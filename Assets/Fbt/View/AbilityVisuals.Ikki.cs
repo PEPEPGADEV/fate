@@ -25,8 +25,9 @@ namespace Fbt.View
             ExecuteSound = "YH-Q",
         };
         static string DescribeIkkiQ(Ability a, Unit u) => a is Core.IkkiQ q
-            ? $"Удар перед Икки на {q.HitRadius:0}: ловкость × {q.DamageMultiplier:0.##}{Dmg(u, q.DamageMultiplier)} урона, оглушение {q.StunDuration:0.##} с " +
-              "и отталкивание. Направление — по взгляду героя."
+            ? $"Удар перед Икки на {q.EffectiveHitRadius(u):0}: ловкость × {q.EffectiveDamageMultiplier(u):0.##}{Dmg(u, q.EffectiveDamageMultiplier(u))} {(IkkiTalents.HasBladeParry(u) ? "чистого" : "магического")} урона, " +
+              $"оглушение {q.StunDuration:0.##} с, отталкивание и короткое фронтальное парирование. Направление — {(IkkiTalents.HasEternalShura(u) ? "по клику" : "по взгляду героя")}." +
+              (IkkiTalents.HasBladeParry(u) ? " Успешное парирование сбрасывает КД Q." : "")
             : null;
 
         // Staging from WC3 Trig_YH_W: spell ready at 1.5 for the 0.40 s stance, spell two at 2 for the dash.
@@ -60,8 +61,9 @@ namespace Fbt.View
             FinishSound = "YH-Q",
         };
         static string DescribeIkkiW(Ability a, Unit u) => a is Core.IkkiW w
-            ? $"Защитная стойка {w.CastTimeFor(u ?? default):0.##} с, затем рывок на {w.DashDistance:0} вперёд: ловкость × {w.DamageMultiplier:0.##}{Dmg(u, w.DamageMultiplier)} " +
-              $"и оглушение {w.StunDuration:0.##} с. Парирование в стойке разворачивает рывок на атакующего, LVL +1."
+            ? $"Защитная стойка {w.CastTimeFor(u ?? default):0.##} с, затем рывок на {w.EffectiveDashDistance(u):0} вперёд: ловкость × {w.EffectiveDamageMultiplier(u):0.###}{Dmg(u, w.EffectiveDamageMultiplier(u))} " +
+              $"и оглушение {w.StunDuration:0.##} с." +
+              (IkkiTalents.HasBladeParry(u) ? " Парирование в стойке разворачивает рывок на атакующего (LVL +1) и сбрасывает КД Q." : "")
             : null;
 
         // ikki_e.lua: no cast animation (ACT_DOTA_DISABLED, no CustomCastVisual); the marker draws ikki_e_main.
@@ -70,13 +72,15 @@ namespace Fbt.View
         {
             Icon = "Hud/ikki_e",
             Title = "Метка",
-            Describe = a => a is Core.IkkiE e
-                ? $"Метка летит к курсору на {e.ProjectileDistance + e.SlowSpeed * e.SlowDuration:0}, Икки невидим {e.InvisibilityDuration:0.##} с. " +
-                  "Пока метка летит, нажмите E ещё раз, чтобы прыгнуть к ней и ударить."
-                : null,
+            Describe = a => DescribeIkkiE(a, null),
+            DescribeWithUnit = DescribeIkkiE,
             ProjectileEffect = "particles/main/heroes/ikki/ikki_e/ikki_e_main.vpcf",
             ExecuteSound = "YH-E",
         };
+        static string DescribeIkkiE(Ability a, Unit u) => a is Core.IkkiE e
+            ? $"Метка летит к курсору на {e.ProjectileDistance + e.SlowSpeed * e.SlowDuration:0}, Икки невидим {e.EffectiveInvisibilityDuration(u):0.##} с. " +
+              "Пока метка летит, нажмите E ещё раз, чтобы прыгнуть к ней и ударить."
+            : null;
 
         // Staging from WC3 Trig_YH_E2: animation at 1.5 from the landing, strike at 0.28 with a camera shake
         // of 8.5 for 0.4 s, pause to 0.40, the clip runs on (no time scale reset). Clip spell_four and the
@@ -100,8 +104,9 @@ namespace Fbt.View
             ExecuteSound = "YH-Q",
         };
         static string DescribeIkkiEE(Ability a, Unit u) => a is Core.IkkiEE ee
-            ? $"Икки появляется на метке и бьёт вокруг клинка на {ee.HitRadius:0}: ловкость × {ee.DamageMultiplier:0.##}{Dmg(u, ee.DamageMultiplier)} " +
-              $"и оглушение {ee.StunDuration:0.##} с. Защита врага того же LVL блокирует удар."
+            ? $"Икки появляется на метке и бьёт вокруг клинка на {ee.HitRadius:0}: ловкость × {ee.EffectiveDamageMultiplier(u):0.###}{Dmg(u, ee.EffectiveDamageMultiplier(u))} " +
+              $"и оглушение {ee.StunDuration:0.##} с. Защита врага того же LVL блокирует удар." +
+              (IkkiTalents.HasBladeParry(u) ? " Стойка при приземлении парирует входящие атаки и сбрасывает КД Q." : "")
             : null;
 
         // Staging from WC3 Trig_YH_F & Trig_YH_F_Duang: paused 1.5 s in the stance (Dota clip spell_channel at 1)
@@ -129,11 +134,26 @@ namespace Fbt.View
             return GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal ? $"{k} + ЛКМ" : k;
         }
 
-        static string DescribeIkkiF(Ability a, Unit u) => a is Core.IkkiF f
-            ? $"Раз за раунд. Стойка {f.CastTime:0.##} с, затем на {f.EffectiveDuration(u):0} с: +{f.EffectiveBonusAgility(u):0} ловкости, скорость {f.MoveSpeed:0}, " +
-              $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. {AttackMoveHint()} — блинк до {f.TeleportRange:0} к курсору " +
-              $"раз в {f.TeleportCooldown:0} с; попадание Q сразу перезаряжает блинк."
-            : null;
+        static string DescribeIkkiF(Ability a, Unit u)
+        {
+            if (!(a is Core.IkkiF f)) return null;
+            string blinkReset = IkkiTalents.HasShuraMastery(u) ? "Q, W, E2 или T" : "Q";
+            float blinkRange = f.EffectiveTeleportRange(u);
+            float blinkCd = f.EffectiveTeleportCooldown(u);
+            if (IkkiTalents.HasEternalShura(u))
+                return $"Пассивно (podpivas mode, активна всегда): +{f.EffectiveBonusAgility(u):0} ловкости, скорость {f.EffectiveMoveSpeed(u):0}, " +
+                       $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E; Q, W, T и R→Q направляются на клик. {AttackMoveHint()} — блинк до {blinkRange:0} к курсору " +
+                       $"раз в {blinkCd:0.#} с; попадание {blinkReset} сразу перезаряжает блинк.";
+            if (IkkiTalents.HasCursedShura(u))
+                return $"Автоматически активируется (нельзя отменить) в начале каждого раунда и действует до конца раунда: " +
+                       $"+{IkkiTalents.CursedShuraAllStatsBonus:0.#} ко всем статам (+{f.EffectiveBonusAgility(u) + IkkiTalents.CursedShuraAllStatsBonus:0.#} ловкости), скорость {f.EffectiveMoveSpeed(u):0}, " +
+                       $"LVL +{f.LevelBonus}, каст всех умений −{IkkiTalents.CursedShuraCastReduction:0.#} с. " +
+                       $"Запрещает лечение, отнимает 1% тек. HP/с и накладывает неразвеиваемый дебафф: −1 ко всем статам и −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости/с, а каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с увеличивает время каста не-комбо способностей с ненулевым кастом на +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с. {AttackMoveHint()} — блинк до {blinkRange:0} " +
+                       $"раз в {blinkCd:0.#} с; попадание {blinkReset} перезаряжает блинк.";
+            return $"Раз за раунд. Стойка {f.CastTime:0.##} с, затем на {f.EffectiveDuration(u):0} с: +{f.EffectiveBonusAgility(u):0} ловкости, скорость {f.EffectiveMoveSpeed(u):0}, " +
+                   $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. {AttackMoveHint()} — блинк до {blinkRange:0} к курсору " +
+                   $"раз в {blinkCd:0.#} с; попадание {blinkReset} сразу перезаряжает блинк.";
+        }
 
         public const string IkkiFCastHandEffect = "war3mapimported/supershinythingy.mdx";
         public const string IkkiFBurstBbbEffect = "war3mapimported/bbb.mdx";
@@ -151,7 +171,7 @@ namespace Fbt.View
         };
         static string DescribeIkkiFF(Ability a, Unit u) => a is Core.IkkiFF f
             ? $"Подготовка {Core.IkkiFF.WindupDuration:0.##} с с движением вперёд и защитой от ненаправленных эффектов; затем рывок на {f.Distance:0} к курсору со скоростью {f.Speed:0}. " +
-              $"Каждому врагу на пути: ловкость × {f.DamageMultiplier:0.##}{Dmg(u, f.DamageMultiplier)} + {f.LostHealthPercent:0}% недостающего здоровья Икки. Расходует Шуру. " +
+              $"Каждому врагу на пути: ловкость × {f.DamageMultiplier:0.##}{Dmg(u, f.DamageMultiplier)} + {f.LostHealthPercent:0.#}% недостающего здоровья Икки. Расходует Шуру. " +
               $"Промах: потеря {f.MissHealthPercent:0}% текущего здоровья (минимум 1 HP) и оглушение {f.MissStunDuration:0.##} с."
             : null;
 
@@ -176,12 +196,14 @@ namespace Fbt.View
             Clip = "spell_channel",
             Rate = 1f,
             CastSound = "YH-G",
-            Describe = a => a is Core.IkkiCombo g
-                ? $"Требует активную Шуру (F) и обновляет её длительность. Каст {g.CastTime:0.#} с с иммунитетом к контролю и отталкиванием врагов в радиусе {g.PushRadius:0}. " +
-                  $"Затем на {g.BuffDuration:0} с замедляет время для всех остальных до {g.MaxSlowPct:0}% (пропорционально потерянному HP Икки), тратит {g.HealthLossPctPerSecond:0.#}% макс. HP/с (до 1 HP) и отключает лечение. " +
-                  "Попадание Q сокращает КД остальных способностей на 3 с. По окончании снимает Шуру."
-                : null,
+            Describe = a => DescribeIkkiCombo(a, null),
+            DescribeWithUnit = DescribeIkkiCombo,
         };
+        static string DescribeIkkiCombo(Ability a, Unit u) => a is Core.IkkiCombo g
+            ? $"Требует активную Шуру (F) и обновляет её длительность. Каст {g.CastTime:0.#} с с иммунитетом к контролю и отталкиванием врагов в радиусе {g.PushRadius:0}. " +
+              $"Затем на {g.BuffDuration:0} с замедляет время для всех остальных до {Core.IkkiCombo.SlowCapFor(u):0}% (пропорционально потерянному HP Икки; до {Core.IkkiCombo.CursedShuraSlowCap:0}% с талантом «Итто Расэцу»), тратит {g.HealthLossPctPerSecond:0.#}% макс. HP/с (до 1 HP) и отключает лечение. " +
+              "Попадание Q сокращает КД остальных способностей на 3 с. По окончании снимает Шуру."
+            : null;
 
         static readonly AbilityVisual IkkiT = new AbilityVisual
         {
@@ -193,9 +215,11 @@ namespace Fbt.View
             DescribeWithUnit = DescribeIkkiT,
         };
         static string DescribeIkkiT(Ability a, Unit u) => a is Core.IkkiT t
-            ? $"Подготовка {t.CastTime:0.##} с: враги в секторе {t.HitAngle:0}° радиусом {t.HitRadius:0} теряют {t.MoveSlowPercent:0}% скорости движения и {t.TurnSlowPercent:0}% скорости поворота на {t.SlowDuration:0.##} с. " +
-              $"Затем замах {Core.IkkiT.Windup:0.##} с и удар через {Core.IkkiT.HitDelay:0.##} с: ловкость × {t.DamageMultiplier:0.##}{Dmg(u, t.DamageMultiplier)}, стан {t.StunDuration:0.##} с и фронтальная защита. " +
-              $"Через секунду выжившие получают ловкость × {t.SecondDamageMultiplier:0.##}{Dmg(u, t.SecondDamageMultiplier)} и стан {t.SecondStunDuration:0.##} с. Оба удара обходят защиту. " +
+            ? $"Подготовка {t.CastTimeFor(u):0.##} с: враги в секторе {t.HitAngle:0}° радиусом {t.HitRadius:0} теряют {t.MoveSlowPercent:0}% скорости движения и {t.TurnSlowPercent:0}% скорости поворота на {t.SlowDuration:0.##} с. " +
+              (IkkiTalents.HasPhantomStrike(u)
+                  ? $"Повторное нажатие T отпускает досрочно: сразу телепортирует Икки за спину ближайшего врага ({Core.IkkiT.TeleportBehindDistance:0}) в текущем радиусе зарядки (до {Core.IkkiT.MaxTeleportSearchRadius:0}) и мгновенно бьёт без замаха: ловкость × {t.DamageMultiplier:0.##}{Dmg(u, t.DamageMultiplier)}, стан {t.StunDuration:0.##} с и фронтальная {(IkkiTalents.HasBladeParry(u) ? "стойка парирования" : "защита")}. "
+                  : $"Замах {Core.IkkiT.Windup:0.##} с и удар через {Core.IkkiT.HitDelay:0.##} с: ловкость × {t.DamageMultiplier:0.##}{Dmg(u, t.DamageMultiplier)}, стан {t.StunDuration:0.##} с и фронтальная {(IkkiTalents.HasBladeParry(u) ? "стойка парирования" : "защита")}. ") +
+              $"Через секунду выжившие получают ловкость × {t.SecondDamageMultiplier:0.###}{Dmg(u, t.SecondDamageMultiplier)} и стан {t.SecondStunDuration:0.##} с. Оба удара обходят защиту. " +
               $"Вражеский каст в радиусе {t.ReactionRadius:0} мгновенно вызывает удар."
             : null;
 
@@ -210,10 +234,16 @@ namespace Fbt.View
         {
             Icon = "Hud/ikki_d",
             Title = "Первый уровень",
-            Describe = a => a is Core.IkkiD d
-                ? $"Пассивно: первый вражеский рывок или снаряд в радиусе {d.Radius:0} замедляется на {d.SlowPercent:0}% на {d.SlowDuration:0.##} с. Базовый LVL способностей Икки — 1 (F-F — LVL 3, маркер E — LVL 0)."
-                : null,
+            Describe = a => DescribeIkkiD(a, null),
+            DescribeWithUnit = DescribeIkkiD,
         };
+        static string DescribeIkkiD(Ability a, Unit u) => a is Core.IkkiD d
+            ? $"Пассивно (КД {d.EffectivePassiveCooldown(u):0} с): первый вражеский рывок или снаряд в радиусе {d.EffectiveRadius(u):0} замедляется на {d.SlowPercent:0}% на {d.EffectiveSlowDuration(u):0.##} с. " +
+              (IkkiTalents.HasPhantomStrike(u)
+                  ? $"Активно (КД {d.ActiveCooldown:0} с, независимо от пассивки): на {d.ActiveDuration:0.##} с убирает КД срабатываний (−{d.ActiveProcReduction:0.##} с за каждый прок). "
+                  : "") +
+              "Базовый LVL способностей Икки — 1 (F-F — LVL 3, маркер E — LVL 0)."
+            : null;
         public const string IkkiDRingEffect = "particles/main/heroes/ikki/ikki_d_passive/ikki_ring_always.vpcf";
         public const string IkkiDProcEffect = "particles/main/heroes/ikki/ikki_d_passive/ikki_ring.vpcf";
 
@@ -229,30 +259,39 @@ namespace Fbt.View
             Title = "Вперёд",
             DashClip = "spell_one",
             DashSound = "YH-R-Q",
-            Describe = a => a is IkkiBookDash bd
-                ? $"Рывок вперёд на {bd.Distance:0}. Повторный Q останавливает рывок, закрывает книгу и запускает обычный Q, сбрасывая его перезарядку."
-                : null,
+            Describe = a => DescribeIkkiRQ(a, null),
+            DescribeWithUnit = DescribeIkkiRQ,
         };
+        static string DescribeIkkiRQ(Ability a, Unit u) => a is IkkiBookDash bd
+            ? $"Рывок вперёд на {bd.EffectiveDashDistance(u):0}." +
+              (IkkiTalents.HasBookMastery(u) ? $" Даёт невидимость на {bd.InvisibilityDuration:0.##} с." : "") +
+              " Повторный Q останавливает рывок, закрывает книгу и запускает обычный Q, сбрасывая его перезарядку."
+            : null;
         static readonly AbilityVisual IkkiRW = new AbilityVisual
         {
             Icon = "Hud/ikki_rw",
             Title = "Отступление",
             DashClip = "spell_ready",
             DashSound = "YH-R-W",
-            Describe = a => a is IkkiBookDash bd
-                ? $"Рывок назад на {bd.Distance:0} с ускорением. Удары по площади не попадают. Отражает рывки и снаряды своего LVL и ниже; равный LVL завершает отступление."
-                : null,
+            Describe = a => DescribeIkkiRW(a, null),
+            DescribeWithUnit = DescribeIkkiRW,
         };
+        static string DescribeIkkiRW(Ability a, Unit u) => a is IkkiBookDash bd
+            ? $"Рывок назад на {bd.EffectiveDashDistance(u):0} с ускорением. Удары по площади не попадают. Отражает рывки и снаряды своего LVL и ниже; равный LVL завершает отступление."
+            : null;
         static readonly AbilityVisual IkkiRE = new AbilityVisual
         {
             Icon = "Hud/ikki_re",
             Title = "Сближение",
             DashClip = "walk",
             DashSound = "YH-R-Q",
-            Describe = a => a is IkkiBookDash bd
-                ? $"Преследующий рывок к выбранному герою в радиусе {bd.CastRange:0}, без урона. Закрывает книгу, сбрасывает обычный Q и даёт невидимость на {bd.InvisibilityDuration:0.##} с."
-                : null,
+            Describe = a => DescribeIkkiRE(a, null),
+            DescribeWithUnit = DescribeIkkiRE,
         };
+        static string DescribeIkkiRE(Ability a, Unit u) => a is IkkiBookDash bd
+            ? $"Преследующий рывок к выбранному герою в радиусе {bd.EffectiveCastRange(u):0}, без урона. Закрывает книгу и сбрасывает обычный Q." +
+              (IkkiTalents.HasBookMastery(u) ? $" Даёт невидимость на {bd.InvisibilityDuration:0.##} с." : "")
+            : null;
 
     }
 }

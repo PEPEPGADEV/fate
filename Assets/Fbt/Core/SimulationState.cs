@@ -34,7 +34,7 @@ namespace Fbt.Core
                 w.Write(u.OwnerUnitId);
                 w.Write(u.Team);
                 w.Write(u.Loadout ?? "");
-                w.Write(u.MaxHealth);
+                w.Write(u.BaseMaxHealth);
             }
             foreach (var u in units)
                 WriteUnitState(w, u, includeHistory);
@@ -161,7 +161,7 @@ namespace Fbt.Core
                     var existing = units[i];
                     existing.Kind = kind;
                     existing.OwnerUnitId = ownerId;
-                    existing.MaxHealth = maxHealth;
+                    existing.BaseMaxHealth = maxHealth;
                     if (existing.Loadout != normLoadout)
                     {
                         existing.ClearAbilities();

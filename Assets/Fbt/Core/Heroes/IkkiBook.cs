@@ -94,10 +94,21 @@ namespace Fbt.Core
         public float StopMargin { get; private set; }
         public float InvisibilityDuration { get; private set; }
         public override bool RequiresUnitTarget => Name == E;
+        public float EffectiveDashDistance(Unit caster) =>
+            Distance + (IkkiTalents.HasMasterPages(caster) ? IkkiTalents.MasterPagesBookRangeBonus : 0f);
+        public float EffectiveCastRange(Unit caster) =>
+            Name == E ? CastRange + (IkkiTalents.HasMasterPages(caster) ? IkkiTalents.MasterPagesBookRangeBonus : 0f) : 0f;
         public override float UnitCastRange => Name == E ? CastRange : 0f;
+        public override float UnitCastRangeFor(Unit caster) => EffectiveCastRange(caster);
+        public override float EffectiveCooldown(Unit caster) =>
+            IkkiTalents.ScaleCooldown(caster, Cooldown, IkkiTalents.HasMasterPages(caster) ? IkkiTalents.MasterPagesBookCdReduction : 0f);
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Name == W ? IkkiCommon.Level(caster, CombatLevel) : CombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) =>
+            Name == W ? IkkiCommon.Level(caster, CombatLevel) : CombatLevel;
         public override float RangeHint => Name == E ? CastRange : Distance;
+        public override float RangeHintFor(Unit caster) => Name == E ? EffectiveCastRange(caster) : EffectiveDashDistance(caster);
+        public override bool AimOnHudClickFor(Unit caster) =>
+            Name == Q && !CanRecastNow(caster) ? IkkiTalents.HasEternalShura(caster) : base.AimOnHudClickFor(caster);
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => CastFrom?.ActiveForm(sim, caster);
         public bool CanRecastNow(Unit caster) =>
             Name == Q && caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this) && caster.IsAlive && !caster.IsStunned;
@@ -106,9 +117,11 @@ namespace Fbt.Core
             CanRecastNow(caster) || (IsBackward(caster) && IsReady && CanCast(sim, caster)) || base.CanUseInCurrentState(sim, caster);
         internal override bool CancelsDashOnOrder(Unit caster) => Name == W;
         internal override bool DeflectsClashingAttacks(Unit caster, DashState dash) => Name == W;
+        protected internal override void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) =>
+            IkkiTalents.OnParry(caster);
         protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
         {
-            if (Recast(sim, caster)) { handled = true; return true; }
+            if (Recast(sim, caster, target)) { handled = true; return true; }
             handled = false;
             return false;
         }
@@ -136,7 +149,7 @@ namespace Fbt.Core
             AccelerationStart = name == W ? HeroData.Value(name, "acceleration_start_pct") / 100f : 1f,
             CastRange = name == E ? Kv1.Float(HeroData.Ability(name), "AbilityCastRange") : 0f,
             StopMargin = name == E ? HeroData.Value(name, "target_stop_margin") : 0f,
-            InvisibilityDuration = name == E ? HeroData.Value(name, "invisibility_duration") : 0f,
+            InvisibilityDuration = name == E || name == Q ? HeroData.Value(E, "invisibility_duration") : 0f,
         };
 
         public static bool IsBackward(Unit caster) =>
@@ -148,19 +161,26 @@ namespace Fbt.Core
             !RequiresUnitTarget || (target.Unit != null && target.Unit != caster && target.Unit.IsTargetable
                 && sim.IsVisibleToTeam(target.Unit, caster.Team));
 
-        internal bool Recast(Simulation sim, Unit caster)
+        internal bool Recast(Simulation sim, Unit caster, CastTarget target = default)
         {
             if (Name != Q || caster.Dash?.AbilityIndex != caster.abilities.IndexOf(this) || !caster.IsAlive || caster.IsStunned) return false;
             sim.EndDash(caster, DashEnd.Interrupted);
             IkkiR.Of(caster).Open = false;
             CastFrom.CooldownRemaining = 0f;
-            return sim.IssueCast(caster, CastFrom, CastTarget.None);
+            var castTarget = IkkiTalents.HasEternalShura(caster) && target.Point != default ? target : CastTarget.None;
+            return sim.IssueCast(caster, CastFrom, castTarget);
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var direction = IkkiCommon.Forward(caster);
-            float distance = Distance;
+            if (Name == Q && IkkiTalents.HasEternalShura(caster)
+                && Simulation.TryDirection(caster.Position, target.Point, out var aimDir, out _))
+            {
+                direction = aimDir;
+                Simulation.Face(caster, direction, instant: true);
+            }
+            float distance = EffectiveDashDistance(caster);
             if (Name == W) direction = -direction;
             if (Name == E)
             {
@@ -174,7 +194,7 @@ namespace Fbt.Core
                 var dest = caster.Position + Vector2.Normalize(direction) * initialGap;
                 var pe = new DashParams
                 {
-                    Duration = Math.Max(initialGap, Distance * 2f) / Speed,
+                    Duration = Math.Max(initialGap, distance * 2f) / Speed,
                     NoUnitHits = true,
                     KeepFacing = false,
                     CollisionRadius = 120f,
@@ -186,7 +206,8 @@ namespace Fbt.Core
                 {
                     caster.Dash.TargetUnitId = target.Unit.Id;
                     caster.Dash.TargetStopDistance = stopDist;
-                    sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);
+                    if (IkkiTalents.HasBookMastery(caster) && InvisibilityDuration > 0f)
+                        sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);
                 }
                 return;
             }
@@ -197,19 +218,21 @@ namespace Fbt.Core
                 NoUnitHits = true,
                 KeepFacing = Name == W,
                 CollisionRadius = 120f, // Lua DashManager's DEFAULT_RADIUS, also used when target_type is NONE.
-                Level = Name == W ? IkkiCommon.Level(caster, CombatLevel) : 0,
+                Level = Name == W ? EffectiveCombatLevel(caster) : 0,
                 AccelerationDuration = AccelerationDuration,
                 AccelerationStart = AccelerationStart,
                 TerrainMode = DashTerrainMode.Slide,
             };
             sim.StartDash(caster, this, caster.Position + Vector2.Normalize(direction) * distance, Speed, p);
+            if (Name == Q && caster.Dash != null && IkkiTalents.HasBookMastery(caster) && InvisibilityDuration > 0f)
+                sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             if (Name != Q) return;
             // Backtrack out of live hulls and blocked terrain when a book Q dash ends.
-            var start = dash.Destination - caster.Facing * Distance;
+            var start = dash.Destination - caster.Facing * EffectiveDashDistance(caster);
             var delta = start - caster.Position;
             float length = delta.Length();
             byte zone = sim.Nav != null && sim.Nav.IsLoaded ? sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) : MapNavGrid.ZoneArena;

@@ -36,7 +36,7 @@ namespace Fbt.Core
             Team = team;
             Loadout = loadout;
             Position = position;
-            MaxHealth = maxHealth;
+            BaseMaxHealth = maxHealth;
             Health = maxHealth;
             MoveSpeed = moveSpeed;
             for (int i = 0; i < history.Length; i++) history[i] = position;
@@ -69,6 +69,7 @@ namespace Fbt.Core
         public int WhiteTalentCurrency { get; internal set; }
         public int YellowTalentCurrency { get; internal set; }
         public int RedTalentCurrency { get; internal set; }
+        public TrainingLevelMode TrainingLevelMode { get; internal set; }
         public int TotalTalentCurrency => WhiteTalentCurrency + YellowTalentCurrency + RedTalentCurrency;
         public ushort Kills { get; internal set; }
         public ushort Deaths { get; internal set; }
@@ -105,7 +106,6 @@ namespace Fbt.Core
             PendingCastTargetId = -1;
         }
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
-        public bool IsAntiStunned => AntiStunModifier.Of(this) != null;
         public bool IsHiddenByItem => VanishStepModifier.Of(this)?.Hidden == true;
         public bool HasBlackMarketGuard => BlackMarketGuardModifier.Of(this) != null;
 
@@ -185,7 +185,18 @@ namespace Fbt.Core
         public string Loadout { get; private set; }
         internal void SetLoadout(string loadout) => Loadout = loadout;
         public Vector2 Position { get; internal set; }
-        public float MaxHealth { get; internal set; }
+        public float BaseMaxHealth { get; internal set; }
+        public float MaxHealth
+        {
+            get
+            {
+                float bonus = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) bonus += ps.MaxHealthBonus(this);
+                return Math.Max(1f, BaseMaxHealth + bonus);
+            }
+            internal set => BaseMaxHealth = value;
+        }
         public float Health { get; internal set; }
         public bool IsAlive => Health > 0f;
         public bool IsTargetable =>
@@ -202,7 +213,7 @@ namespace Fbt.Core
         }
         public bool HasUnitCollision =>
             IsAlive && (Kind == UnitKind.Hero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
-            && !IsHiddenByItem && !IsComboProtected && !HasFreePathing;
+            && !IsHiddenByItem && !IsComboProtected && !HasFreePathing && !IsCamouflaged;
         public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenByItem;
         public bool IsAnchored =>
             IsComboAnchored || HasAnchorModifier || (Kind == UnitKind.Master && MasterState != MasterState.Active);
@@ -273,12 +284,30 @@ namespace Fbt.Core
                 return false;
             }
         }
+        public float HealingMultiplier
+        {
+            get
+            {
+                float pct = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) pct += ps.HealingEfficiencyPercent(this);
+                return Math.Max(0f, 1f + pct / 100f);
+            }
+        }
         public float BaseMagicResistance { get; internal set; }
         public float MagicResistance
         {
             get
             {
                 float mr = BaseMagicResistance;
+                for (int i = 0; i < abilities.Count; i++)
+                {
+                    if (abilities[i] is IPassiveStatsAbility ps)
+                    {
+                        if (ps.ForcesZeroMagicResistance(this)) return 0f;
+                        mr += ps.MagicResistanceBonus(this);
+                    }
+                }
                 for (int i = 0; i < modifiers.Count; i++)
                     mr += modifiers[i].MagicResistanceBonus;
                 return Math.Clamp(mr, -1f, 0.99f);
@@ -295,6 +324,8 @@ namespace Fbt.Core
             get
             {
                 float absolute = -1f, flat = 0f, percent = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) flat += ps.MoveSpeedBonus(this);
                 foreach (var m in modifiers)
                 {
                     absolute = Math.Max(absolute, m.MoveSpeedAbsolute);
@@ -340,6 +371,17 @@ namespace Fbt.Core
 
         internal void SetEffectiveTimeScale(float value) => effectiveTimeScale = Math.Max(value, 0.0001f);
 
+        internal float ModifierTimeScaleFactor()
+        {
+            float factor = 1f;
+            for (int i = 0; i < modifiers.Count; i++)
+            {
+                float f = modifiers[i].UnitTimeScaleFactor;
+                if (f != 1f) factor *= Math.Max(0.0001f, f);
+            }
+            return factor;
+        }
+
         /// <summary>Per-channel clock multiplier on top of <see cref="TimeScale"/> (Lua SimulationClock:SetUnitMultiplier).</summary>
         public float GetChannelMultiplier(TimeChannel channel) =>
             (uint)channel < TimeChannelCount ? channelScales[(int)channel] : 1f;
@@ -382,14 +424,27 @@ namespace Fbt.Core
         public Vector2 FacingGoal { get; internal set; } = Vector2.UnitX;
         /// <summary>Dota MovementTurnRate: radians per 0.03 s.</summary>
         public float TurnRate { get; set; } = 0.6f;
+        float PassiveAllStatsBonus
+        {
+            get
+            {
+                float bonus = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) bonus += ps.AllStatsBonus(this);
+                return bonus;
+            }
+        }
+
         /// <summary>Strength with modifier bonuses; scales strength-based Master abilities (Heracles).</summary>
         public float Strength
         {
             get
             {
-                float v = BaseStrength;
-                foreach (var m in modifiers) v += m.StrengthBonus;
-                return Math.Max(0f, v);
+                float v = BaseStrength + PassiveAllStatsBonus, pct = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) v += ps.StrengthBonus(this);
+                foreach (var m in modifiers) { v += m.StrengthBonus; pct += m.AllStatsPercent; }
+                return Math.Max(0f, v * Math.Max(0f, 1f + pct / 100f));
             }
         }
         /// <summary>Dota base agility (hero attribute).</summary>
@@ -399,9 +454,11 @@ namespace Fbt.Core
         {
             get
             {
-                float agility = BaseAgility;
-                foreach (var m in modifiers) agility += m.AgilityBonus;
-                return Math.Max(0f, agility);
+                float agility = BaseAgility + PassiveAllStatsBonus, pct = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) agility += ps.AgilityBonus(this);
+                foreach (var m in modifiers) { agility += m.AgilityBonus; pct += m.AllStatsPercent; }
+                return Math.Max(0f, agility * Math.Max(0f, 1f + pct / 100f));
             }
         }
         /// <summary>Intelligence with modifier bonuses; scales intelligence-based Master abilities (Kiritsugu, Rin).</summary>
@@ -409,9 +466,21 @@ namespace Fbt.Core
         {
             get
             {
-                float v = BaseIntelligence;
-                foreach (var m in modifiers) v += m.IntelligenceBonus;
-                return Math.Max(0f, v);
+                float v = BaseIntelligence + PassiveAllStatsBonus, pct = 0f;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) v += ps.IntelligenceBonus(this);
+                foreach (var m in modifiers) { v += m.IntelligenceBonus; pct += m.AllStatsPercent; }
+                return Math.Max(0f, v * Math.Max(0f, 1f + pct / 100f));
+            }
+        }
+        /// <summary>Effective multiplier applied to newly started ability cooldowns (1.2 = +20% CD, 0.85 = 15% CDR).</summary>
+        public float CooldownMultiplier
+        {
+            get
+            {
+                float pct = 0f;
+                for (int i = 0; i < modifiers.Count; i++) pct += modifiers[i].CooldownPercent;
+                return Math.Clamp(1f + pct / 100f, 0.1f, 3f);
             }
         }
         /// <summary>Simulated seconds of post-cast control lock left: no orders (Lua CustomControlLock).</summary>
@@ -483,6 +552,19 @@ namespace Fbt.Core
             {
                 foreach (var m in modifiers)
                     if (m is InvisibleModifier) return true;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsPersistentInvisibility(this)) return true;
+                return false;
+            }
+        }
+
+        /// <summary>True while blended optically into the environment: physically visible without invisibility, unclickable/untargetable by unit-clicks, and free of unit collision.</summary>
+        public bool IsCamouflaged
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsCamouflage(this)) return true;
                 return false;
             }
         }
@@ -548,6 +630,8 @@ namespace Fbt.Core
             {
                 float pct = 0f;
                 foreach (var m in modifiers) pct += m.IncomingDamageAmpPercent;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps) pct += ps.IncomingDamageAmpPercent(this);
                 return Math.Max(0f, 1f + pct / 100f);
             }
         }

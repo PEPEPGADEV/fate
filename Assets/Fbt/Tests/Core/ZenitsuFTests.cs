@@ -20,6 +20,9 @@ namespace Fbt.Core.Tests
         {
             sim = new Simulation();
             caster = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(caster, TalentTier.Yellow, 2);
+            Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.RicochetFlash));
+            Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm));
         }
 
         void Run(double seconds) { for (int i = Ticks(seconds); i > 0; i--) sim.Step(); }
@@ -61,24 +64,24 @@ namespace Fbt.Core.Tests
         [Test]
         public void PartialRelease_BlastOnlyPushes_ThenHitsEveryTargetOnceAndFinishesMarks()
         {
-            var nearby = sim.Spawn(1, new Vector2(0f, 250f), 2000f, 0f);
+            var nearby = sim.Spawn(1, new Vector2(0f, 300f), 2000f, 0f);
             var victim = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 0f, Loadouts.Zenitsu);
             Start(5); Point(East); Point(Vector2.Zero); Release();
             Assert.IsNotNull(nearby.Knockback); Assert.IsFalse(nearby.IsStunned);
             Assert.AreEqual(2000f, nearby.Health);
             Assert.IsTrue(F.Releasing); Assert.IsFalse(sim.Apply(caster, Order.Move(East)));
             Run(1.25); Assert.IsNull(caster.Dash);
-            Assert.AreEqual(600f, nearby.Position.Y, 0.01f);
+            Assert.AreEqual(650f, nearby.Position.Y, 0.01f);
             Run(0.25);
             Assert.AreEqual(5500f, caster.Dash.Speed, 0.1f);
             Assert.AreEqual(3, caster.Dash.Params.Level); Assert.IsFalse(caster.IsDirectOnly);
             Run(0.4);
             Assert.AreEqual(Vector2.Zero, caster.Position);
-            Assert.AreEqual(1730f, victim.Health, 0.1f);
+            Assert.AreEqual(1786.25f, victim.Health, 0.1f);
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             CollectionAssert.AreEqual(new[] { victim.Id }, F.HitTargets);
             Run(ZenitsuD.FinisherDelay);
-            Assert.Less(victim.Health, 1730f); Assert.IsTrue(victim.IsStunned);
+            Assert.Less(victim.Health, 1786.25f); Assert.IsTrue(victim.IsStunned);
         }
 
         [Test]
@@ -92,7 +95,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(10f, F.GatheredCharge(caster));
             Run(0.1); Assert.IsTrue(F.Releasing);
             Run(1.5); Assert.AreEqual(10000f, caster.Dash.Speed, 0.1f);
-            Run(0.1); Assert.AreEqual(1280f, victim.Health, 0.1f);
+            Run(0.1); Assert.AreEqual(1430f, victim.Health, 0.1f);
             Assert.IsFalse(caster.IsDirectOnly);
         }
 
@@ -151,6 +154,9 @@ namespace Fbt.Core.Tests
         public void RouteOrders_ResimulateThroughDelayedSnapshots()
         {
             var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Zenitsu);
+            link.Server.AddTalentCurrency(link.ServerUnit, TalentTier.Yellow, 1);
+            Assert.IsTrue(link.Server.UnlockTalent(link.ServerUnit, ZenitsuTalents.RicochetFlash));
+            link.Idle(Ticks(0.25));
             link.Tick(Order.Cast(4, Vector2.Zero));
             link.Idle(Ticks(2));
             link.Tick(Order.Cast(0, East)); link.Tick(Order.Cast(0, Vector2.Zero));

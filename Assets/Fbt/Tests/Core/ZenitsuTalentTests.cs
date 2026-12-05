@@ -1,0 +1,539 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using NUnit.Framework;
+using static Fbt.Core.Tests.TestTime;
+
+namespace Fbt.Core.Tests
+{
+    public sealed class ZenitsuTalentTests
+    {
+        static readonly Vector2 East = new Vector2(2000f, 0f);
+
+        [OneTimeSetUp]
+        public void LoadData() => TestData.EnsureNpcLoaded();
+
+        static void Unlock(Simulation sim, Unit hero, params int[] nodes)
+        {
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                Assert.IsTrue(TalentCatalog.TryGetNode(hero.Loadout, nodes[i], out var def));
+                sim.AddTalentCurrency(hero, def.Tier, def.Cost);
+                Assert.IsTrue(sim.UnlockTalent(hero, nodes[i]), $"Failed to unlock talent {nodes[i]}");
+            }
+        }
+
+        static void Run(Simulation sim, double seconds)
+        {
+            for (int i = Ticks(seconds); i > 0; i--) sim.Step();
+        }
+
+        static byte[] Snapshot(Simulation sim)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new BinaryWriter(ms)) sim.WriteState(w);
+            return ms.ToArray();
+        }
+
+        static Simulation Restore(byte[] bytes, bool authority = false)
+        {
+            var copy = new Simulation(authority);
+            using (var r = new BinaryReader(new MemoryStream(bytes))) copy.ReadState(r);
+            return copy;
+        }
+
+        static MapNavGrid BuildGrid(int width, int height, Action<byte[]> configure = null)
+        {
+            const float cell = 64f;
+            int count = width * height;
+            int hw = width * 2, hh = height * 2;
+            var flags = new byte[count];
+            var zones = new byte[count];
+            var heights = new float[hw * hh];
+            for (int i = 0; i < count; i++)
+            {
+                flags[i] = MapNavGrid.NavWalkable;
+                zones[i] = MapNavGrid.ZoneArena;
+            }
+            configure?.Invoke(flags);
+            for (int i = 0; i < count; i++)
+                if (flags[i] == 0) zones[i] = MapNavGrid.ZoneOutside;
+            return MapNavGrid.Create(width, height, cell, 0f, 0f, hw, hh, cell * 0.5f, flags, zones, heights);
+        }
+
+        [Test]
+        public void ZenitsuTree_AllowsAllYellowsSimultaneously_AndMutuallyExclusiveReds()
+        {
+            var tree = TalentCatalog.TreeForHero(Loadouts.Zenitsu);
+            Assert.AreSame(TalentCatalog.ZenitsuTree, tree);
+            Assert.AreEqual(TalentCatalog.TotalCount, tree.Count);
+
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+            Unlock(sim, zen,
+                ZenitsuTalents.OverchargedMarks,
+                ZenitsuTalents.LightningForm,
+                ZenitsuTalents.ThunderBreathing,
+                ZenitsuTalents.RicochetFlash);
+            Assert.IsTrue(ZenitsuTalents.HasOverchargedMarks(zen));
+            Assert.IsTrue(ZenitsuTalents.HasLightningForm(zen));
+            Assert.IsTrue(ZenitsuTalents.HasThunderBreathing(zen));
+            Assert.IsTrue(ZenitsuTalents.HasRicochetFlash(zen));
+
+            Unlock(sim, zen, ZenitsuTalents.ThunderRetaliation);
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Zenitsu, zen.TalentMask, ZenitsuTalents.EndlessThunder));
+            sim.AddTalentCurrency(zen, TalentTier.Red, 1);
+            Assert.IsFalse(sim.UnlockTalent(zen, ZenitsuTalents.EndlessThunder));
+        }
+
+        [Test]
+        public void ZenitsuRelic_OnlyUnlocksCombo_NotFOrMarkChargeGain()
+        {
+            var sim = new Simulation();
+            var s0 = new Vector2(-1000f, 0f);
+            var s1 = new Vector2(1000f, 0f);
+            var zen = sim.Spawn(0, s0, 2000f, 350f, Loadouts.Zenitsu);
+            sim.Spawn(1, s1, 2000f, 350f, Loadouts.Ikki);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Assert.IsTrue(ZenitsuCombo.Of(zen).IsLocked(sim, zen));
+            Assert.IsTrue(ZenitsuF.Of(zen).IsHiddenSlot(zen));
+            Assert.AreEqual(0f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen));
+
+            zen.Gold = ItemCatalog.RelicCost;
+            Assert.IsTrue(sim.BuyHeroRelic(zen));
+            Assert.IsFalse(ZenitsuCombo.Of(zen).IsLocked(sim, zen), "Relic must unlock Combo (G).");
+            Assert.IsTrue(ZenitsuF.Of(zen).IsHiddenSlot(zen), "Relic must not unlock F (moved to Yellow 4).");
+            Assert.IsFalse(sim.Apply(zen, Order.Cast(4, Vector2.Zero)), "F stays uncastable without Yellow 4.");
+            Assert.AreEqual(0f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen), "Relic must not grant D mark charge gain (moved to Yellow 1).");
+        }
+
+        [Test]
+        public void Red1_ThunderRetaliation_BuildsChargeOnDamage_ProcsAtMaxCharge_StrongDispelsNoKnockbackWith30sCd()
+        {
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 4000f, 350f, Loadouts.Zenitsu);
+            var enemy = sim.Spawn(1, new Vector2(200f, 0f), 4000f, 350f, Loadouts.Ikki);
+            var d = ZenitsuD.Of(zen);
+            Unlock(sim, zen, ZenitsuTalents.ThunderRetaliation);
+
+            // 500 damage -> +5 charge, below max -> no lightning yet.
+            sim.ApplyDamage(enemy, zen, 500f);
+            Assert.AreEqual(5f, d.StoredCharge, 0.01f);
+            Assert.AreEqual(4000f, enemy.Health);
+            Assert.AreEqual(0f, d.RetaliationCooldownRemaining);
+
+            // Apply a pre-existing stun; another 500 damage hits max charge (10) -> strong debuff dispel, 6 non-overlapping lightnings, NO knockback, 30s CD.
+            sim.ApplyModifier<StunModifier>(zen, enemy, 2f);
+            Assert.IsTrue(zen.IsStunned);
+            sim.ApplyDamage(enemy, zen, 500f);
+            Assert.AreEqual(10f, d.StoredCharge, 0.01f);
+            Assert.IsFalse(zen.IsStunned, "Retaliation proc must strong-dispel debuffs/stuns on Zenitsu.");
+            // Same-tick dispellable stun from the triggering attack is also rejected.
+            Assert.IsNull(sim.ApplyModifier<StunModifier>(zen, enemy, 1f));
+            Assert.IsFalse(zen.IsStunned);
+
+            float expectedDmg = zen.Agility * ZenitsuCombo.Of(zen).LightningDamage * (1f - enemy.MagicResistance);
+            Assert.AreEqual(4000f - expectedDmg, enemy.Health, 0.05f, "Enemy takes lightning damage once.");
+            Assert.IsTrue(enemy.IsStunned);
+            Assert.IsNull(enemy.Knockback, "Retaliation must no longer knock enemies back.");
+            Assert.AreEqual(ZenitsuTalents.RetaliationCooldown, d.RetaliationCooldownRemaining, 1e-4f);
+
+            var boltPositions = new List<Vector2>();
+            for (int i = 0; i < sim.Events.Count; i++)
+            {
+                var ev = sim.Events[i];
+                if (ev.UnitId != zen.Id || ev.Kind != SimEventKind.AbilityCue) continue;
+                if (ev.SecondaryId >= ZenitsuD.CueRetaliationLightningBase
+                    && ev.SecondaryId < ZenitsuD.CueRetaliationLightningBase + ZenitsuTalents.RetaliationLightningCount)
+                    boltPositions.Add(ev.Position);
+            }
+            Assert.AreEqual(6, boltPositions.Count);
+            float boltDiameter = ZenitsuCombo.Of(zen).LightningRadius * 2f;
+            for (int i = 0; i < boltPositions.Count; i++)
+            {
+                Assert.AreEqual(ZenitsuTalents.RetaliationRingRadius, boltPositions[i].Length(), 0.1f);
+                for (int j = i + 1; j < boltPositions.Count; j++)
+                    Assert.Greater(Vector2.Distance(boltPositions[i], boltPositions[j]), boltDiameter,
+                        "Adjacent retaliation lightning bolts must not overlap.");
+            }
+
+            // Snapshot round-trip preserves 30s retaliation cooldown and last retaliation tick.
+            var snap = Snapshot(sim);
+            var mirror = Restore(snap, authority: true);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+
+            // While on 30s CD, taking damage at max charge does NOT re-proc lightnings.
+            float hpBeforeCdHit = enemy.Health;
+            sim.ApplyDamage(enemy, zen, 200f);
+            Assert.AreEqual(10f, d.StoredCharge, 0.01f);
+            Assert.AreEqual(hpBeforeCdHit, enemy.Health, 0.01f, "Retaliation must not re-proc while on 30s CD.");
+
+            // After 30s CD finishes, taking damage while ALREADY at max charge (10/10) MUST proc retaliation!
+            Run(sim, ZenitsuTalents.RetaliationCooldown + 0.05);
+            Assert.AreEqual(0f, d.RetaliationCooldownRemaining, 1e-4f);
+            Assert.AreEqual(10f, d.StoredCharge, 0.01f);
+            sim.ApplyModifier<StunModifier>(zen, enemy, 2f);
+            sim.ApplyDamage(enemy, zen, 100f);
+            Assert.IsFalse(zen.IsStunned, "Proc while already at 10/10 charge must strong-dispel Zenitsu.");
+            Assert.Less(enemy.Health, hpBeforeCdHit, "Retaliation must proc when taking damage while already at 10/10 charge.");
+            Assert.IsNull(enemy.Knockback);
+            Assert.AreEqual(ZenitsuTalents.RetaliationCooldown, d.RetaliationCooldownRemaining, 1e-4f);
+        }
+
+        [Test]
+        public void Red2_EndlessThunder_GrantsMaxChargeOnRoundStart_AndRegensPointOnePerSecond()
+        {
+            var sim = new Simulation();
+            var s0 = new Vector2(-1000f, 0f);
+            var s1 = new Vector2(1000f, 0f);
+            var zen = sim.Spawn(0, s0, 2000f, 350f, Loadouts.Zenitsu);
+            sim.Spawn(1, s1, 2000f, 350f, Loadouts.Ikki);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 10f);
+
+            var d = ZenitsuD.Of(zen);
+            Assert.AreEqual(0f, d.StoredCharge);
+            Unlock(sim, zen, ZenitsuTalents.EndlessThunder);
+            Assert.AreEqual(d.MaxCharge, d.StoredCharge, 0.001f, "Unlocking Red 2 in buy phase fills charge.");
+
+            // Drain reserve in round 1, end round, next round starts at max charge again.
+            d.StoredCharge = 2f;
+            sim.EndRound(0);
+            sim.Step();
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Assert.AreEqual(d.MaxCharge, d.StoredCharge, 0.001f);
+
+            // Passive 0.1 charge/s regen when below max.
+            d.StoredCharge = 0f;
+            Run(sim, 5.0);
+            Assert.AreEqual(0.5f, d.StoredCharge, 0.01f);
+        }
+
+        [Test]
+        public void Yellow1_OverchargedMarks_Adds15MarkCharge_AndReducesSkillMaxChargeBy25Percent()
+        {
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+            var enemy = sim.Spawn(1, new Vector2(350f, 0f), 4000f, 350f, Loadouts.Zenitsu);
+            var d = ZenitsuD.Of(zen);
+            var q = (ZenitsuQ)zen.Abilities[0];
+            var r = ZenitsuR.Of(zen);
+            var f = ZenitsuF.Of(zen);
+            Unlock(sim, zen, ZenitsuTalents.OverchargedMarks, ZenitsuTalents.RicochetFlash);
+
+            Assert.AreEqual(1.5f, d.EffectiveMarkChargeGain(zen), 0.001f);
+            Assert.AreEqual(2.25f, q.CastTimeFor(zen), 0.001f);
+            Assert.AreEqual(4.5f, r.CastTimeFor(zen), 0.001f);
+            Assert.AreEqual(7.5f, f.EffectiveMaxCharge(zen), 0.001f);
+
+            // 3.0 reserve -> casting Q consumes only 2.25 (leaving 0.75) and immediately launches a full LVL 3 dash.
+            d.StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, East)));
+            Assert.IsNull(zen.Casting);
+            Assert.AreEqual(0.75f, d.StoredCharge, 0.001f);
+            Assert.AreEqual(q.MaxSpeed, zen.Dash.Speed, 0.01f);
+            Assert.AreEqual(3, zen.Dash.Params.Level);
+
+            // Dash completes & D mark bursts -> +1.5 charge (0.75 + 1.5 = 2.25).
+            Run(sim, 1.0);
+            Assert.AreEqual(2.25f, d.StoredCharge, 0.01f);
+
+            // F with 7.5 reserve hits full 10 segments immediately.
+            d.StoredCharge = 10f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(4, Vector2.Zero)));
+            Assert.AreEqual(2.5f, d.StoredCharge, 0.001f);
+            Assert.AreEqual(7.5f, f.GatheredCharge(zen), 0.001f);
+            Assert.AreEqual((0, 10), f.SlotCounter(zen));
+        }
+
+        [Test]
+        public void Yellow2_LightningForm_GatesPureDamageAndWallPassThrough()
+        {
+            // Wall across cols 5..7 (x = 320..512), rows 0..3.
+            var nav = BuildGrid(16, 6, flags =>
+            {
+                for (int r = 0; r < 4; r++)
+                    for (int c = 5; c <= 7; c++)
+                        flags[r * 16 + c] = 0;
+            });
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var zenBase = sim.Spawn(0, nav.CellCenter(2, 2), 2000f, 350f, Loadouts.Zenitsu);
+            var enemyBase = sim.Spawn(1, nav.CellCenter(4, 2), 2000f, 0f, Loadouts.Zenitsu);
+
+            // Baseline full Q: stops at wall and deals Magical damage (25% MR).
+            ZenitsuD.Of(zenBase).StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zenBase, Order.Cast(0, new Vector2(1500f, zenBase.Position.Y))));
+            Assert.AreEqual(DashTerrainMode.Stop, zenBase.Dash.Params.TerrainMode);
+            Assert.IsFalse(zenBase.IsDirectOnly, "Baseline full Q must NOT grant AoE immunity without Yellow 2.");
+            for (int i = Ticks(1); i > 0 && zenBase.Dash != null; i--) sim.Step();
+            Assert.Less(zenBase.Position.X, 5f * nav.Cell, "Baseline Zenitsu Q must stop at building wall.");
+            float expectedMag = zenBase.Agility * 3.5f * (1f - enemyBase.MagicResistance);
+            Assert.AreEqual(2000f - expectedMag, enemyBase.Health, 0.05f, "Baseline full Q deals Magical damage.");
+
+            // With Yellow 2 (LightningForm): full Q passes straight through wall and deals Pure damage.
+            var zenLight = sim.Spawn(0, nav.CellCenter(2, 1), 2000f, 350f, Loadouts.Zenitsu);
+            var enemyLight = sim.Spawn(1, nav.CellCenter(4, 1), 2000f, 0f, Loadouts.Zenitsu);
+            Unlock(sim, zenLight, ZenitsuTalents.LightningForm);
+            ZenitsuD.Of(zenLight).StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zenLight, Order.Cast(0, new Vector2(1500f, zenLight.Position.Y))));
+            Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, zenLight.Dash.Params.TerrainMode);
+            Assert.IsTrue(zenLight.IsDirectOnly, "Yellow 2 full Q must grant AoE immunity.");
+            for (int i = Ticks(1); i > 0 && zenLight.Dash != null; i--) sim.Step();
+            Assert.Greater(zenLight.Position.X, 8f * nav.Cell, "Yellow 2 Q must pass through the building.");
+            float expectedPure = zenLight.Agility * 3.5f;
+            Assert.AreEqual(2000f - expectedPure, enemyLight.Health, 0.05f, "Yellow 2 full Q deals Pure damage.");
+
+            // Close T passes through obstacles by default even WITHOUT Yellow 2.
+            var zenCloseT = sim.Spawn(0, nav.CellCenter(4, 2), 2000f, 350f, Loadouts.Zenitsu);
+            var targetCloseT = sim.Spawn(1, nav.CellCenter(4, 1), 4000f, 0f, Loadouts.Zenitsu);
+            ZenitsuD.Of(zenCloseT).StoredCharge = 6f;
+            Assert.IsTrue(sim.Apply(zenCloseT, Order.CastOn(8, targetCloseT.Id, targetCloseT.Position)));
+            Assert.AreEqual(ThunderDanceStage.Passes, ZenitsuT.Of(zenCloseT).Stage);
+            Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, zenCloseT.Dash.Params.TerrainMode,
+                "Close T passes must pass through obstacles by default without Yellow 2.");
+        }
+
+        [Test]
+        public void Yellow3_ThunderBreathing_Has30sCd_HealsGraduallyAt100HpPerSecond_SupportsSelfCancel_AndSurvivesSnapshots()
+        {
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+            var enemy = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 350f, Loadouts.Ikki);
+            var d = ZenitsuD.Of(zen);
+
+            // Base D (without Yellow 3) CANNOT be self-canceled via Move, Stop, or re-pressing D (orders buffer instead of canceling).
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Run(sim, 0.1);
+            sim.Apply(zen, Order.Move(East));
+            Assert.AreSame(d, zen.Casting, "Base D must not cancel on Move without Thunder Breathing.");
+            sim.Apply(zen, Order.Cast(1, Vector2.Zero));
+            Assert.AreSame(d, zen.Casting, "Base D must not cancel on re-press without Thunder Breathing.");
+            sim.Apply(zen, Order.Stop());
+            Assert.AreSame(d, zen.Casting, "Base D must not cancel on Stop without Thunder Breathing.");
+            sim.CancelCast(zen, startCooldown: false);
+            Assert.IsNull(zen.Casting);
+            Assert.IsFalse(d.Used);
+
+            Unlock(sim, zen, ZenitsuTalents.ThunderBreathing);
+            Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.EffectiveCooldown(zen), 0.001f);
+            Assert.IsFalse(d.IsExhausted(sim, zen));
+
+            // Full HP -> channels base cast time and grants default 3 charge + 30 s CD.
+            Assert.AreEqual(d.CastTime, d.CastTimeFor(zen), 0.001f);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Run(sim, d.CastTime + 0.05);
+            Assert.IsNull(zen.Casting);
+            Assert.IsFalse(d.Used);
+            Assert.AreEqual(3f, d.StoredCharge, 0.01f, "Full-HP Thunder Breathing D must grant default 3 charge.");
+            Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.1f);
+            Run(sim, ZenitsuTalents.BreathCooldown);
+            Assert.IsTrue(d.IsReady);
+            d.StoredCharge = 0f;
+
+            // Lose 500 HP -> cast time = 5.0 s -> heals gradually at 100 HP/s (+1 charge/s) + default 3 charge on completion = 8 charge.
+            sim.ApplyDamage(enemy, zen, 500f);
+            Assert.AreEqual(1500f, zen.Health, 0.01f);
+            Assert.AreEqual(5.0f, d.CastTimeFor(zen), 0.001f);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Assert.AreEqual(5.0f, zen.CastRemaining, 0.001f);
+
+            // After 2.0 s: gradually healed +200 HP (1700) and +2 charge; snapshot round-trips mid-channel.
+            Run(sim, 2.0);
+            Assert.AreEqual(1700f, zen.Health, 2f, "Must heal gradually at 100 HP/s during cast.");
+            Assert.AreEqual(2f, d.StoredCharge, 0.05f, "Must gain matching 1 charge/s during cast.");
+            var snap = Snapshot(sim);
+            var mirror = Restore(snap, authority: true);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+
+            // Finish remaining 3.0 s -> full 2000 HP, 5 heal + 3 base = 8 charge, D goes on 30 s CD (NOT once-per-round exhausted).
+            Run(sim, 3.1);
+            Assert.IsFalse(d.Used);
+            Assert.IsFalse(d.IsExhausted(sim, zen));
+            Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.15f);
+            Assert.AreEqual(2000f, zen.Health, 0.05f);
+            Assert.AreEqual(8f, d.StoredCharge, 0.05f, "Completed Thunder Breathing D must grant heal charge (5) + base charge (3) = 8.");
+
+            // After 30 s CD expires, D is castable again; self-canceling via Move keeps only partial heal/charge (no base +3) and starts 30 s CD.
+            Run(sim, ZenitsuTalents.BreathCooldown);
+            Assert.IsTrue(d.IsReady);
+            d.StoredCharge = 0f;
+            sim.ApplyDamage(enemy, zen, 500f);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Run(sim, 1.5);
+            Assert.AreEqual(1650f, zen.Health, 2f);
+            Assert.IsTrue(sim.Apply(zen, Order.Move(East)));
+            Assert.IsNull(zen.Casting, "Move order must self-cancel D cast.");
+            Assert.IsFalse(d.Used);
+            Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.05f, "Self-canceling talented D starts 30s CD.");
+            Assert.AreEqual(1650f, zen.Health, 2f);
+            Assert.AreEqual(1.5f, d.StoredCharge, 0.05f, "Early cancel must keep only heal charge without base +3 completion bonus.");
+
+            // Re-pressing D also self-cancels cleanly without granting base completion charge.
+            Run(sim, ZenitsuTalents.BreathCooldown + 0.05);
+            d.StoredCharge = 0f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Run(sim, 0.5);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Assert.IsNull(zen.Casting, "Re-pressing D must cancel D cast.");
+            Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.05f);
+            Assert.AreEqual(0.5f, d.StoredCharge, 0.05f, "Re-press cancel must keep only heal charge without base +3.");
+
+            // Missing > 1000 HP caps heal at 1000 HP (10.0 s cast) and clamps charge (10 + 3) to EffectiveMaxCharge (10).
+            sim.Wtf = true;
+            d.StoredCharge = 0f;
+            zen.Health = 500f;
+            Assert.AreEqual(10.0f, d.CastTimeFor(zen), 0.001f);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
+            Run(sim, 10.1);
+            Assert.AreEqual(1500f, zen.Health, 0.05f);
+            Assert.AreEqual(10f, d.StoredCharge, 0.05f);
+        }
+
+        [Test]
+        public void Yellow4_VectorQER_BouncesOffBuilding_WorksWithYellow2_AndRoundTripsPackets()
+        {
+            // 40x32 grid (2560x2048u): vertical building wall at cols 22..24, rows 4..28.
+            var nav = BuildGrid(40, 32, flags =>
+            {
+                for (int r = 4; r <= 28; r++)
+                    for (int c = 22; c <= 24; c++)
+                        flags[r * 40 + c] = 0;
+            });
+
+            // Wire round-trip check for Order.CastVector.
+            var frames = new List<InputFrame> { new InputFrame(7, Order.CastVector(0, new Vector2(800f, 500f), -2.2f), 10.0) };
+            var decoded = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(InputPacket.Write(frames), decoded));
+            Assert.AreEqual(1, decoded.Count);
+            Assert.IsTrue(decoded[0].Order.IsVector);
+            Assert.AreEqual(-2.2f, decoded[0].Order.Angle, 1e-5f);
+
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var zen = sim.Spawn(0, nav.CellCenter(14, 16), 2000f, 350f, Loadouts.Zenitsu);
+            Unlock(sim, zen, ZenitsuTalents.RicochetFlash, ZenitsuTalents.LightningForm);
+
+            // Victim placed along the bounce-back path north-west of the wall hit point (well inside the 40x32 grid).
+            var wallAim = new Vector2(nav.CellCenter(23, 16).X, zen.Position.Y);
+            float bounceAngle = MathF.PI * 0.75f; // NW bounce off west face of wall (-X, +Y)
+            var q = (ZenitsuQ)zen.Abilities[0];
+            Assert.IsTrue(q.ComputeVectorRoute(sim, zen, wallAim, bounceAngle, out var hit1, out var normal, out var end2));
+            Assert.Less(normal.X, -0.9f, "West face of wall must have -X outward normal.");
+            Assert.Greater(Vector2.Distance(hit1, end2), 1100f, "Second leg must extend full dash distance.");
+
+            var victimOnLeg2 = sim.Spawn(1, Vector2.Lerp(hit1, end2, 0.5f), 2000f, 0f, Loadouts.Zenitsu);
+
+            // Even WITH Yellow 2 (PassThroughAndSettle) unlocked, vector Q bounces off the building onto leg 2!
+            ZenitsuD.Of(zen).StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zen, Order.CastVector(0, wallAim, bounceAngle)));
+            Assert.IsNotNull(zen.Dash);
+            Assert.AreEqual(2, zen.Dash.Waypoints.Length, "Vector cast hitting wall creates a 2-leg bounce dash even with Yellow 2.");
+            for (int i = Ticks(1.5); i > 0 && zen.Dash != null; i--) sim.Step();
+            Assert.Less(victimOnLeg2.Health, 2000f, "Bounced second leg must hit enemies along the ricochet path.");
+            Assert.Less(Vector2.Distance(zen.Position, end2), 120f);
+
+            // Vector cast in open air (aiming West, no wall within 1200u) does NOT produce a second leg.
+            var zenOpen = sim.Spawn(0, nav.CellCenter(20, 2), 2000f, 350f, Loadouts.Zenitsu);
+            Unlock(sim, zenOpen, ZenitsuTalents.RicochetFlash);
+            ZenitsuD.Of(zenOpen).StoredCharge = 3f;
+            var openAim = zenOpen.Position + new Vector2(-1000f, 0f);
+            Assert.IsFalse(((ZenitsuQ)zenOpen.Abilities[0]).ComputeVectorRoute(sim, zenOpen, openAim, 0f, out _, out _, out _));
+            Assert.IsTrue(sim.Apply(zenOpen, Order.CastVector(0, openAim, 0f)));
+            Assert.IsNull(zenOpen.Dash.Waypoints, "Without a building hit on leg 1, no bounce leg is added.");
+
+            // Vector R hitting an enemy on Leg 2 launches and completes the full R circle + final sequence!
+            var zenR = sim.Spawn(0, nav.CellCenter(14, 16), 2000f, 350f, Loadouts.Zenitsu);
+            Unlock(sim, zenR, ZenitsuTalents.RicochetFlash);
+            ZenitsuD.Of(zenR).StoredCharge = 6f;
+            var rTarget = sim.Spawn(1, Vector2.Lerp(hit1, end2, 0.4f), 4000f, 0f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zenR, Order.CastVector(7, wallAim, bounceAngle)));
+            Assert.AreEqual(2, zenR.Dash.Waypoints.Length);
+            Run(sim, 3.5);
+            Assert.AreEqual(ThunderLaunchStage.None, ZenitsuR.Of(zenR).Stage);
+            Assert.GreaterOrEqual(ZenitsuR.Of(zenR).HitTargets.Count, 2, "Vector R must land approach and final dash on leg 2 target.");
+            Assert.Less(rTarget.Health, 3600f);
+
+            // Vector E hitting an enemy on Leg 1 drags them around the wall bounce to end of Leg 2 and lifts them!
+            var zenE = sim.Spawn(0, nav.CellCenter(14, 16), 2000f, 350f, Loadouts.Zenitsu);
+            Unlock(sim, zenE, ZenitsuTalents.RicochetFlash);
+            ZenitsuD.Of(zenE).StoredCharge = 3f;
+            var eTarget = sim.Spawn(1, nav.CellCenter(18, 16), 4000f, 0f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.Apply(zenE, Order.CastVector(3, wallAim, bounceAngle)));
+            Assert.AreEqual(2, zenE.Dash.Waypoints.Length);
+            for (int i = Ticks(1.5); i > 0 && zenE.Dash != null; i--) sim.Step();
+            Assert.IsTrue(ZenitsuE.Of(zenE).Airborne, "Vector full E must lift enemy caught before bounce.");
+            Assert.Greater(eTarget.Position.Y, zenE.Position.Y - 10f);
+            Assert.Greater(eTarget.Position.Y, nav.CellCenter(18, 16).Y + 400f, "Enemy must be dragged along the bounced leg 2.");
+        }
+
+        [Test]
+        public void Yellow4_HalfChargeLightningPulses_TriggerOnQWERF_AndWStaysPlainZigzag()
+        {
+            // Narrow corridor: verify W no longer adds wall-ricochet bounces even with RicochetFlash.
+            var nav = BuildGrid(32, 12, flags =>
+            {
+                for (int c = 0; c < 32; c++)
+                {
+                    flags[0 * 32 + c] = 0;
+                    flags[1 * 32 + c] = 0;
+                    flags[10 * 32 + c] = 0;
+                    flags[11 * 32 + c] = 0;
+                }
+            });
+            var simNav = new Simulation(isAuthority: true, nav: nav);
+            var zenW = simNav.Spawn(0, nav.CellCenter(2, 5), 2000f, 350f, Loadouts.Zenitsu);
+            Unlock(simNav, zenW, ZenitsuTalents.RicochetFlash);
+            var w = (ZenitsuW)zenW.Abilities[2];
+            var route = new List<Vector2>();
+            w.BuildRoute(simNav, zenW, zenW.Position, new Vector2(zenW.Position.X + 1400f, zenW.Position.Y), Vector2.UnitX, 1f, route);
+            Assert.AreEqual(w.MaxJumps, route.Count, "W must use plain zigzag without wall-ricochet waypoints.");
+            Assert.AreEqual(w.DamagePerJump, w.EffectiveDamagePerJump(zenW), 1e-4f);
+
+            // Half-charge lightning pulses on Q (3.0s cast -> starts at 1.5s, every 0.25s, 256u radius, 0.5x AGI dmg + 0.3s stun).
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 4000f, 350f, Loadouts.Zenitsu);
+            var nearEnemy = sim.Spawn(1, new Vector2(200f, 0f), 4000f, 350f, Loadouts.Ikki);
+            var farEnemy = sim.Spawn(1, new Vector2(500f, 0f), 4000f, 350f, Loadouts.Ikki);
+            var d = ZenitsuD.Of(zen);
+            Unlock(sim, zen, ZenitsuTalents.RicochetFlash);
+
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(0f, 1000f))));
+            Run(sim, 1.40);
+            Assert.AreEqual(-1, d.LastChargePulseTick, "No half-charge lightning pulse before 50% cast progress.");
+            Assert.AreEqual(4000f, nearEnemy.Health, 0.01f);
+
+            Run(sim, 0.20); // 1.60 s -> crossed 1.50 s midpoint!
+            Assert.GreaterOrEqual(d.LastChargePulseTick, 0, "Lightning pulse must trigger at 50% Q charge.");
+            Assert.Less(nearEnemy.Health, 4000f, "Nearby enemy within 256u must take pulse damage.");
+            Assert.IsTrue(nearEnemy.IsStunned, "Nearby enemy must be stunned by pulse.");
+            Assert.AreEqual(4000f, farEnemy.Health, 0.01f, "Enemy outside 256u must not be hit by charge pulse.");
+
+            // Snapshot round-trip mid-pulse preserves LastChargePulseTick & pulse schedule.
+            var snap = Snapshot(sim);
+            var mirror = Restore(snap, authority: true);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.AreEqual(d.LastChargePulseTick, ZenitsuD.Of(mirror.GetUnit(zen.Id)).LastChargePulseTick);
+
+            float hpAfterFirst = nearEnemy.Health;
+            Run(sim, 0.30); // crosses 1.75 s -> second pulse!
+            Assert.Less(nearEnemy.Health, hpAfterFirst, "Pulses must keep firing every 0.25 s while charging.");
+
+            // Releasing Q clears the active charge pulse state.
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(0f, 1000f))));
+            sim.Step();
+            Assert.AreEqual(-1, d.LastChargePulseTick);
+
+            // Half-charge lightning pulses also fire on F (10.0s max charge -> starts at 5.0s).
+            var simF = new Simulation();
+            var zenF = simF.Spawn(0, Vector2.Zero, 4000f, 350f, Loadouts.Zenitsu);
+            var fEnemy = simF.Spawn(1, new Vector2(180f, 0f), 4000f, 350f, Loadouts.Ikki);
+            Unlock(simF, zenF, ZenitsuTalents.RicochetFlash);
+            Assert.IsTrue(simF.Apply(zenF, Order.Cast(4, Vector2.Zero)));
+            Run(simF, 4.8);
+            Assert.AreEqual(4000f, fEnemy.Health, 0.01f, "No F charge pulse before 50% (5.0 s).");
+            Run(simF, 0.35);
+            Assert.GreaterOrEqual(ZenitsuD.Of(zenF).LastChargePulseTick, 0, "F must pulse at 50% charge.");
+            Assert.Less(fEnemy.Health, 4000f);
+        }
+    }
+}

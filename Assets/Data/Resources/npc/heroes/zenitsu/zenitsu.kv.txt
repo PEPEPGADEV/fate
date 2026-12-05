@@ -20,7 +20,7 @@
 		"Ability7"					"zenitsu_t"
 		"Ability8"					"zenitsu_combo"
 		"AttributeBaseStrength"		"52"
-		"AttributeBaseAgility"		"72"
+		"AttributeBaseAgility"		"57"
 		"AttributeBaseIntelligence"	"54"
 		"AttributeStrengthGain"		"0"
 		"AttributeAgilityGain"		"0"

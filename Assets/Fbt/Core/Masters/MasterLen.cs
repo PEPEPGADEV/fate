@@ -43,6 +43,8 @@ namespace Fbt.Core
         public override bool RequiresHeroUnstunned => true;
         public override int BaseCombatLevel => CombatLevel;
         public override DamageKind DamageKind => DamageKind.Magical;
+        internal override bool GrantsTrueSightInVision(Unit owner) =>
+            owner != null && owner.MasterState == MasterState.Active && owner.MasterIsLenCat;
 
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             caster != null && caster.MasterUpgraded && caster.MasterState == MasterState.Active && Swap != null ? (Ability)Swap : this;

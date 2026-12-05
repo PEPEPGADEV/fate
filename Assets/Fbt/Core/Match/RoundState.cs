@@ -29,15 +29,14 @@ namespace Fbt.Core
         public const float ZoneCaptureTime = 15f;
         public const int GrailGrantRound = 6;
         public const float GrailStatBonus = 25f;
-        public const int GrailBoonCount = 4;
+        public const int GrailBoonCount = 3;
         public const float BaseShopRadius = 900f;
         /// <summary>Full-refund undo window (seconds) after buying a Base Shop item.</summary>
         public const float SellGraceDuration = 10f;
 
         public const int BoonStats = 1;
-        public const int BoonAntiStun = 2;
-        public const int BoonEmpoweredSeals = 3;
-        public const int BoonMasterUpgrade = 4;
+        public const int BoonEmpoweredSeals = 2;
+        public const int BoonMasterUpgrade = 3;
 
         public bool Enabled { get; internal set; }
         public bool Active { get; internal set; }

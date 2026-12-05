@@ -18,6 +18,8 @@ namespace Fbt.View
         readonly UnitViews views;
         readonly PlayerInput playerInput;
         readonly Action<string> openTalentPreview;
+        readonly Action toggleTalentTree;
+        readonly Func<bool> isTalentTreeOpen;
         readonly VisualElement lobby, lobbyPlayPanel, menu, tooltip;
         readonly VisualElement menuPanel;
         readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
@@ -48,12 +50,14 @@ namespace Fbt.View
             (IsOpen && FocusedPanelElement is TextField)
             || (LobbyShown && IsLobbyTextFieldFocused());
 
-        public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings, PlayerInput playerInput = null, Action<string> openTalentPreview = null)
+        public MatchMenu(VisualElement root, GameNet net, UnitViews views, Action openSettings, PlayerInput playerInput = null, Action<string> openTalentPreview = null, Action toggleTalentTree = null, Func<bool> isTalentTreeOpen = null)
         {
             this.net = net;
             this.views = views;
             this.playerInput = playerInput;
             this.openTalentPreview = openTalentPreview;
+            this.toggleTalentTree = toggleTalentTree;
+            this.isTalentTreeOpen = isTalentTreeOpen;
             lobby = root.Q("lobby");
             lobbyPlayPanel = root.Q("lobby-play-panel");
             menu = root.Q("menu");

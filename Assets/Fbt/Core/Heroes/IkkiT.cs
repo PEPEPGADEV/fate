@@ -12,6 +12,7 @@ namespace Fbt.Core
         public const string Name = "ikki_t";
         public const float Windup = 0.5f, BoostedWindup = 0.2f, HitDelay = 0.16f;
         public const float Recovery = 1.34f, BoostedRecovery = 1.1f, Tail = 0.05f, SecondHitDelay = 1f;
+        public const float MaxTeleportSearchRadius = 500f, TeleportBehindDistance = 275f;
         public int CombatLevel { get; set; }
         public float ReactionRadius { get; set; }
         public float HitRadius { get; set; }
@@ -28,6 +29,7 @@ namespace Fbt.Core
         public HeavySlashStage Stage { get; private set; }
         public float StageRemaining { get; private set; }
         public float CapturedRecovery { get; private set; }
+        public float CapturedCharge { get; private set; }
         public int CastId { get; private set; }
         public int SwingEvent { get; private set; }
         public int StrikeEvent { get; private set; }
@@ -67,9 +69,48 @@ namespace Fbt.Core
             return null;
         }
 
+        public override float EffectiveCooldown(Unit caster) =>
+            IkkiTalents.ScaleCooldown(caster, Cooldown, IkkiTalents.HasFirstLevelEye(caster) ? IkkiTalents.FirstLevelEyeTCooldownReduction : 0f);
+        public override float CastTimeFor(Unit caster) => IkkiCommon.ApplyCastReduction(caster, CastTime);
+        public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, CastTime);
+        public override bool AimOnHudClickFor(Unit caster) => IkkiTalents.HasEternalShura(caster);
+
+        public float ChargeProgress(Unit caster)
+        {
+            float total = CastTimeFor(caster);
+            if (caster == null || total <= 1e-4f) return 1f;
+            return caster.CastRemaining <= 1e-4f ? 1f : Math.Clamp(1f - caster.CastRemaining / total, 0f, 1f);
+        }
+
+        public float CurrentSearchRadius(Unit caster) =>
+            IkkiTalents.HasPhantomStrike(caster)
+                ? MaxTeleportSearchRadius * (caster?.Casting == this ? ChargeProgress(caster) : CapturedCharge)
+                : 0f;
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            (caster.Casting == this && Stage == HeavySlashStage.Preparing && IkkiTalents.HasPhantomStrike(caster)
+                && caster.IsAlive && !caster.IsStunned)
+            || base.CanUseInCurrentState(sim, caster);
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            if (caster.Casting == this && Stage == HeavySlashStage.Preparing && IkkiTalents.HasPhantomStrike(caster)
+                && caster.IsAlive && !caster.IsStunned)
+            {
+                sim.CompleteCast(caster);
+                handled = true;
+                return true;
+            }
+            handled = false;
+            return false;
+        }
+
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             Cancel(sim, caster);
+            if (IkkiTalents.HasEternalShura(caster)
+                && Simulation.TryDirection(caster.Position, caster.CastTarget.Point, out var dir, out _))
+                Simulation.Face(caster, dir, instant: true);
             CastId++;
             Stage = HeavySlashStage.Preparing;
             foreach (var target in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, false))
@@ -79,9 +120,10 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             CapturedRecovery = IkkiCommon.Boosted(caster) ? BoostedRecovery : Recovery;
+            CapturedCharge = IkkiTalents.HasPhantomStrike(caster) ? ChargeProgress(caster) : 0f;
             Stage = HeavySlashStage.Windup;
             StageRemaining = IkkiCommon.Boosted(caster) ? BoostedWindup : Windup;
-            if (reacting) { StartSwing(); Strike(sim, caster); }
+            if (reacting || IkkiTalents.HasPhantomStrike(caster)) { StartSwing(sim, caster); Strike(sim, caster); }
             SetLock(caster);
         }
 
@@ -96,7 +138,7 @@ namespace Fbt.Core
                 sim.CompleteCast(caster);
                 reacting = false;
             }
-            else { StartSwing(); Strike(sim, caster); SetLock(caster); }
+            else { StartSwing(sim, caster); Strike(sim, caster); SetLock(caster); }
         }
 
         internal bool StepSequence(Simulation sim, Unit caster, float dt)
@@ -110,7 +152,7 @@ namespace Fbt.Core
                     float carry = StageRemaining;
                     switch (Stage)
                     {
-                        case HeavySlashStage.Windup: StartSwing(); break;
+                        case HeavySlashStage.Windup: StartSwing(sim, caster); break;
                         case HeavySlashStage.Swing: Strike(sim, caster); break;
                         case HeavySlashStage.Recovery: Stage = HeavySlashStage.Tail; StageRemaining = Tail; break;
                         case HeavySlashStage.Tail: Stage = HeavySlashStage.None; StageRemaining = 0f; break;
@@ -134,18 +176,64 @@ namespace Fbt.Core
             };
         }
 
-        void StartSwing() { Stage = HeavySlashStage.Swing; StageRemaining = HitDelay; SwingEvent++; }
+        void StartSwing(Simulation sim, Unit caster)
+        {
+            if (IkkiTalents.HasPhantomStrike(caster) && CapturedCharge > 1e-4f)
+                TryTeleportBehindEnemy(sim, caster, MaxTeleportSearchRadius * CapturedCharge);
+            CapturedCharge = 0f;
+            Stage = HeavySlashStage.Swing;
+            StageRemaining = HitDelay;
+            SwingEvent++;
+        }
+
+        protected internal override void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) =>
+            IkkiTalents.OnParry(caster);
+
+        void TryTeleportBehindEnemy(Simulation sim, Unit caster, float searchRadius)
+        {
+            float r2 = searchRadius * searchRadius;
+            Unit best = null;
+            float bestDistSq = float.PositiveInfinity;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (!sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                float d2 = Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, u));
+                if (d2 <= r2 && d2 < bestDistSq)
+                {
+                    bestDistSq = d2;
+                    best = u;
+                }
+            }
+            if (best == null) return;
+            var enemyPos = best.Position;
+            var behindDir = -Simulation.SafeForward(best);
+            var desired = enemyPos + behindDir * TeleportBehindDistance;
+            caster.Knockback = null;
+            sim.DisplaceUnit(caster, this);
+            sim.RecordBlink(caster, caster.Position);
+            caster.Position = sim.FindClearSpace(caster, sim.ClampBlink(caster.Position, desired));
+            caster.LastTeleportTick = sim.Tick;
+            if (Simulation.TryDirection(caster.Position, enemyPos, out var toEnemy, out _))
+                Simulation.Face(caster, toEnemy, instant: true);
+            else
+                Simulation.Face(caster, -behindDir, instant: true);
+        }
 
         void Strike(Simulation sim, Unit caster)
         {
             Stage = HeavySlashStage.Recovery; StageRemaining = CapturedRecovery; StrikeEvent++;
             firstHitIds.Clear();
-            sim.ApplyDefense(caster, caster, IkkiCommon.Level(caster, CombatLevel), DefenseDuration, DefenseAngle, ParryKind.Deflect, this);
+            var parry = IkkiTalents.HasBladeParry(caster) ? ParryKind.Deflect : ParryKind.None;
+            sim.ApplyDefense(caster, caster, IkkiCommon.DefenseLevel(caster, CombatLevel, parry), DefenseDuration, DefenseAngle, parry, this);
             var next = new PendingHit { Remaining = SecondHitDelay };
+            float raw = caster.Agility * DamageMultiplier;
             foreach (var target in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, false))
             {
                 firstHitIds.Add(target.Id);
-                sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier);
+                if (sim.ApplyMagicalDamage(caster, target, raw) > 0f
+                    || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f))
+                    IkkiTalents.OnSkillHit(caster, isQ: false);
                 if (!target.IsAlive || target.IsProtected || target.IsComboProtected) continue;
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
                 next.Targets.Add(target.Id);
@@ -162,13 +250,16 @@ namespace Fbt.Core
                 if (hit.Remaining > 0.0001f) { i++; continue; }
                 if (!hitThisTick) { secondHitIds.Clear(); SecondHitEvent++; hitThisTick = true; }
                 pending.RemoveAt(i);
+                float raw = caster.Agility * SecondDamageMultiplier;
                 for (int t = 0; t < hit.Targets.Count; t++)
                 {
                     int id = hit.Targets[t];
                     var target = sim.GetUnit(id);
-                    if (target == null || !target.IsTargetable || target.IsProtected || target.IsDirectOnly || target.IsComboProtected) continue;
+                    if (target == null || !target.IsTargetable || target.IsProtected || sim.IsDirectOnlyFrom(target, caster.Team) || target.IsComboProtected) continue;
                     secondHitIds.Add(id);
-                    sim.ApplyMagicalDamage(caster, target, caster.Agility * SecondDamageMultiplier);
+                    if (sim.ApplyMagicalDamage(caster, target, raw) > 0f
+                        || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f))
+                        IkkiTalents.OnSkillHit(caster, isQ: false);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
                 }
             }
@@ -179,7 +270,7 @@ namespace Fbt.Core
         {
             if (Stage != HeavySlashStage.None && Stage <= HeavySlashStage.Swing) sim.RemoveHeavySlashSlows(caster, CastId);
             if (Controls) caster.LockRemaining = 0f;
-            Stage = HeavySlashStage.None; StageRemaining = 0f;
+            Stage = HeavySlashStage.None; StageRemaining = 0f; CapturedCharge = 0f;
             caster.ClearBufferedOrders();
         }
 
@@ -200,6 +291,16 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => IkkiCommon.Level(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => HitRadius;
+        public override float RangeHintFor(Unit caster) =>
+            IkkiTalents.HasPhantomStrike(caster) ? MaxTeleportSearchRadius : HitRadius;
+        public override float AmbientRangeHintFor(Unit caster) =>
+            caster != null && caster.IsAlive && caster.Casting == this && Stage == HeavySlashStage.Preparing
+            && IkkiTalents.HasPhantomStrike(caster)
+                ? CurrentSearchRadius(caster)
+                : 0f;
+        public override bool CastCountsUpFor(Unit caster) => IkkiTalents.HasPhantomStrike(caster);
+        public override float CastDisplayValue(Unit caster) =>
+            IkkiTalents.HasPhantomStrike(caster) ? ChargeProgress(caster) * CastTimeFor(caster) : caster.CastRemaining;
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             for (int i = 0; i < pending.Count; i++)
@@ -213,20 +314,20 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState => Stage != HeavySlashStage.None || StageRemaining != 0f || CapturedRecovery != 0f
-            || CastId != 0 || SwingEvent != 0 || StrikeEvent != 0 || SecondHitEvent != 0
+            || CapturedCharge != 0f || CastId != 0 || SwingEvent != 0 || StrikeEvent != 0 || SecondHitEvent != 0
             || firstHitIds.Count != 0 || secondHitIds.Count != 0 || pending.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
         internal override void ResetSnapshotState()
         {
-            Stage = HeavySlashStage.None; StageRemaining = CapturedRecovery = 0f;
+            Stage = HeavySlashStage.None; StageRemaining = CapturedRecovery = CapturedCharge = 0f;
             CastId = SwingEvent = StrikeEvent = SecondHitEvent = 0;
             firstHitIds.Clear(); secondHitIds.Clear(); pending.Clear();
         }
 
         internal void Write(BinaryWriter w)
         {
-            w.Write((byte)Stage); w.Write(StageRemaining); w.Write(CapturedRecovery); w.Write(CastId);
+            w.Write((byte)Stage); w.Write(StageRemaining); w.Write(CapturedRecovery); w.Write(CapturedCharge); w.Write(CastId);
             w.Write(SwingEvent); w.Write(StrikeEvent); w.Write(SecondHitEvent);
             Simulation.WriteTargetIds(w, firstHitIds); Simulation.WriteTargetIds(w, secondHitIds);
             w.Write(pending.Count);
@@ -235,9 +336,9 @@ namespace Fbt.Core
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
         {
-            Stage = (HeavySlashStage)r.ReadByte(); StageRemaining = ReadTime(r); CapturedRecovery = ReadTime(r); CastId = r.ReadInt32();
+            Stage = (HeavySlashStage)r.ReadByte(); StageRemaining = ReadTime(r); CapturedRecovery = ReadTime(r); CapturedCharge = r.ReadSingle(); CastId = r.ReadInt32();
             SwingEvent = r.ReadInt32(); StrikeEvent = r.ReadInt32(); SecondHitEvent = r.ReadInt32();
-            if (Stage > HeavySlashStage.Tail || CastId < 0 || SwingEvent < 0 || StrikeEvent < 0 || SecondHitEvent < 0
+            if (Stage > HeavySlashStage.Tail || !(CapturedCharge >= 0f && CapturedCharge <= 1f) || CastId < 0 || SwingEvent < 0 || StrikeEvent < 0 || SecondHitEvent < 0
                 || SwingEvent > CastId || StrikeEvent > SwingEvent || SecondHitEvent > StrikeEvent
                 || (Stage == HeavySlashStage.Preparing && caster.Casting != this)
                 || (Stage >= HeavySlashStage.Windup && CapturedRecovery <= 0f)) throw new InvalidDataException("Bad heavy slash sequence.");

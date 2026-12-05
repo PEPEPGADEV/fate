@@ -32,8 +32,9 @@ their original playback rate.
   taking damage; every 0.1 s enemies within 500 are pushed outward by 60 over 0.15 s.
   Death aborts the cast, stops YH-G and drops the rings immediately.
 - Execution applies `IkkiComboTimeSlowModifier` for 20 s: pins Ikki's own clock
-  (`Unit.TimeScale`), slows `Simulation.GlobalTimeScale` for all other units up to 99%
-  proportionally to Ikki's missing HP (1% HP = 99% slow), drains 1.5% max HP per second
+  (`Unit.TimeScale`), slows `Simulation.GlobalTimeScale` for all other units 1:1 with
+  Ikki's missing HP capped at `IkkiCombo.BaseSlowCap` (`50%`, or `IkkiCombo.CursedShuraSlowCap`
+  `65%` with `IkkiTalents.CursedShura`), drains 1.5% max HP per second
   (non-lethal, clamped to 1 HP), and sets `Unit.HealingDisabled`.
 - While the time slow is active, a damaging `IkkiQ` hit reduces all of Ikki's other
   running cooldowns by 3 s once per Q cast. Expiry or `IkkiFF` completion removes both the
@@ -67,10 +68,17 @@ their original playback rate.
   the new ability's start hook; ordinary instant abilities still execute afterward as in Dota.
   Reaction, slow and hit checks enforce `Simulation.CanHitEnemy`, `Unit.IsTargetable`,
   `Unit.IsProtected` and `Unit.IsComboProtected`.
-- First hit: AGI times 6 and 1.2-second stun, with a 0.2-second frontal 270-degree
-  deflecting defense on Ikki at base LVL1 (F raises it). No knockback. Both hits ignore
-  defenses without breaking them; book W's area immunity is respected.
-- Surviving first-hit targets receive current AGI times 5 and a 1.5-second stun one
+- First hit: AGI times 2.535 and 1.2-second stun, with a 0.2-second frontal 270-degree
+  defense on Ikki at base LVL1 (F raises it; `ParryKind.None` by default, `ParryKind.Deflect`
+  with `IkkiTalents.BladeParry`). No knockback. Both hits ignore defenses without breaking
+  them; book W's area immunity is respected. With `IkkiTalents.PhantomStrike`, T can be
+  released early by pressing T again during preparation, shows its expanding search radius
+  (`500 × charge`, `IkkiT.MaxTeleportSearchRadius`, via `Ability.AmbientRangeHintFor`) with
+  the 500 u outer limit ring while charging, and on release/completion immediately teleports
+  behind the nearest visible enemy at `IkkiT.TeleportBehindDistance` (275 u) facing them and
+  strikes on the same tick (skipping `HeavySlashStage.Windup` and `IkkiT.HitDelay`). With
+  `IkkiTalents.ShuraMastery`, T hits reset Shura's blink cooldown.
+- Surviving first-hit targets receive current AGI times 2.1125 and a 1.5-second stun one
   second later on Ikki's clock. No new range/sector test. The delayed hit survives
   recovery interruption, caster death and later casts, and ignores dead targets.
   Stages, event counters, per-cast slows, pending hits and buffered orders are serialized,
@@ -85,9 +93,13 @@ their original playback rate.
 
 ### D — First Level (`IkkiD`, ikki_d_passive.lua)
 
-- Automatic, no cast order. First enemy dash or custom projectile within radius 750
-  (inclusive) slows by 85% for 1 second of Ikki's ordinary clock; cooldown 15 seconds,
-  beginning at capture. Numbers come from KV. D remains in the HUD while the book is open.
+- Automatic, no cast order by default (`Ability.IsPassiveFor`). First enemy dash or custom
+  projectile within radius 750 (inclusive) slows by 85% for 1 second of Ikki's ordinary
+  clock; passive cooldown 20 seconds (15 seconds with `IkkiTalents.PhantomStrike`), beginning
+  at capture. With `IkkiTalents.PhantomStrike`, D also becomes clickable on an independent
+  45-second active cooldown: pressing D grants a 3-second no-CD overdrive window (slowing
+  multiple attacks without triggering passive CD, `-0.5 s` remaining duration per proc).
+  Numbers come from KV. D remains in the HUD while the book is open.
 - Attacks born inside are caught immediately; others are checked in creation order
   after movement and before clashes. Each dash and projectile carries an `AttackClock`
   with global creation ids; its multiplier and D slow scale movement and lifetime together.
@@ -112,12 +124,14 @@ their original playback rate.
   (3.5 s) from completion; a stun during the cast cancels it and still starts the cooldown.
 - On completion, along Ikki's facing at that moment (not the cursor): every live enemy whose
   origin is within `hit_radius` of his origin and inside `hit_angle` around the facing
-  (boundary included) takes agility × `damage_multiplier`. Survivors get a `stun_duration`
+  (boundary included) takes agility × `damage_multiplier` magical damage (Pure with
+  `IkkiTalents.BladeParry`). Survivors get a `stun_duration`
   (0.625 s) stun on their own clock and a `knockback_distance` push along the facing over
   `knockback_duration` of Ikki's clock, no lift. The hit ignores defenses.
 - Ikki gets a `duration` frontal defense, LVL = KV CombatLevel (1), arc `defense_angle`,
   deflecting (`ParryKind.Deflect`), and a 0.14 s control lock (WC3 staging: strike at 0.36,
-  unpause at 0.50; the Dota copy had 0.1).
+  unpause at 0.50; the Dota copy had 0.1). With `IkkiTalents.BladeParry`, any successful
+  parry resets Q's cooldown.
 - View: attack_2 at rate 1.25 from cast start, held through the lock, then at rate 1 until
   Ikki gets an order or the clip ends (WC3: the pose runs until the next order; the Dota
   copy cut it at 0.46 s). ikki_slash at completion with CP0 at Ikki facing his way,
@@ -129,20 +143,23 @@ their original playback rate.
 
 - No target. The cast is a 0.40 s stance (`IkkiW.StanceTime`, WC3; the KV's
   `custom_cast_time` 0.35 is the Dota copy's): Ikki gets a frontal defense for the
-  cast, LVL = KV CombatLevel (1), arc `defense_angle` (180), deflecting; a stun cancels the
-  cast and the defense, cooldown `custom_cooldown` (18 s) still starts.
-- A parry during the stance (an attack of its LVL or lower in the arc) turns Ikki back along
-  the attack and completes the stance at once into the dash, one LVL higher (cap 5).
+  cast, LVL = KV CombatLevel (1), arc `defense_angle` (180), `ParryKind.None` by default
+  (`ParryKind.Deflect` with `IkkiTalents.BladeParry`); a stun cancels the cast and the
+  defense, cooldown `custom_cooldown` (18 s) still starts.
+- With `IkkiTalents.BladeParry`, a parry during the stance (an attack of its LVL or lower
+  in the arc) turns Ikki back along the attack and completes the stance at once into the
+  dash, one LVL higher (cap 5), while resetting Q's cooldown.
 - The dash: along the facing, `dash_distance` 650 at `dash_speed` 2551.5 (0.25 s),
   hit reach `dash_hit_radius` 150 sideways and `dash_hit_forward_radius` 90 ahead (plus the
   target's hull), front only, `collision_radius` 120 against other dashes, LVL as above.
-  It stops on the first enemy touched, at the contact: agility × `damage_multiplier` (3.5),
+  It stops on the first enemy touched, at the contact: agility × `damage_multiplier` (1.93375),
   `hit_stun_duration` 0.5 s stun, `knockback_distance` 75 along the dash over
   `knockback_duration`. A defense of its LVL blocks it (stops at contact) or deflects it 90°
   aside. An enemy dash touching it clashes by LVL.
 - Completed or hit (WC3: every dash ends in a strike): a Q-shaped strike at the stop point,
   Q's `hit_radius` 260 / `hit_angle` 230 with W's damage, stun and push, sparing the target
-  already hit; Q's frontal defense (`duration` 0.2 s, `defense_angle` 230, LVL 1, deflect);
+  already hit; Q's frontal defense (`duration` 0.2 s, `defense_angle` 230, LVL 1,
+  `ParryKind.None` by default or `ParryKind.Deflect` with `IkkiTalents.BladeParry`);
   a 0.12 s control lock (WC3 Kurogane_Hold_1; the Dota copy had 0.16). W's own KV
   hit_radius 180 / hit_angle 230 are unused. Blocked, clashed or stunned: none of this.
 - View: spell_ready at 1.5 during the stance (WC3); at the dash ikki_w_maybe following Ikki
@@ -164,10 +181,11 @@ their original playback rate.
   dies with Ikki.
 - While the marker flies, the E key casts the recast (`IkkiEE`, slot 3, `IkkiE.Recast`).
   At its start the marker is spent; Ikki appears on it, facing its flight, with a frontal
-  defense for the cast (LVL 1, `defense_angle` 180, no parry). A stun drops the defense.
+  defense for the cast (LVL 1, `defense_angle` 180, `ParryKind.None` by default or
+  `ParryKind.Deflect` with `IkkiTalents.BladeParry`). A stun drops the defense.
 - Strike at 0.28 s (`IkkiEE.StrikeTime`, WC3; KV `custom_cast_time` 0.32 is the Dota
   copy's): enemies within `hit_radius` 240 of a point `IkkiEE.StrikeOffset` 85 ahead
-  (WC3's strike point; Lua uses the sword attachment) take agility × `damage_multiplier` 5
+  (WC3's strike point; Lua uses the sword attachment) take agility × `damage_multiplier` 2.7625
   and a `stun_duration` 2 s stun, unless a defense of LVL ≥ 1 facing the point blocks it.
   Then a 0.12 s lock (WC3 unpause at 0.40; the Dota copy had 0.2).
 - View: the marker draws ikki_e_main (CP0 at the spawn, then bound to the ghost's sword by the
@@ -187,18 +205,38 @@ their original playback rate.
 - F: no target, cooldown `custom_cooldown` 60 s (once per round via `IkkiF.Used` when
   `RoundState.Enabled`, reset each round). A 1.5 s stance (`IkkiF.StanceTime`, WC3; KV
   `custom_cast_time` 2 is the Dota copy's); a stun cancels it and the cooldown is paid.
-  Then the boost for `duration` 30 s (`ItemCatalog.IkkiRelicDuration` with `ItemId.IkkiRelic`).
-- Boost: `bonus_agility` +30 (`ItemCatalog.IkkiRelicBonusAgility` with `ItemId.IkkiRelic`,
-  `Unit.Agility`), walk speed `movespeed` 650
+  Then the boost for `duration` 30 s.
+- Boost: `bonus_agility` +30 (`Unit.Agility`), walk speed `movespeed` 650
   (`Unit.CurrentMoveSpeed`), `level_bonus` +1 on Q, W and E2 LVL (defenses, the W dash and
-  its counter, the E2 strike; capped at 5).
+  its counter, the E2 strike; capped at 5). `ItemId.IkkiRelic` only unlocks `IkkiCombo` (G).
 - Faster skills (WC3 staging): Q casts in `buffed_cast_time` 0.24 and pauses
   `IkkiQ.BoostedPostCastLock` 0.12; W's dash end pauses `IkkiW.BoostedPostCastLock` 0.06; E2
   strikes at `IkkiEE.BoostedStrikeTime` 0.18 and pauses 0.12.
 - Blink: an attack-move order (A + left click) teleports Ikki toward the point, up to
   `teleport_range` 500, facing it (clamped and settled via `Simulation.ClampBlink` +
   `Simulation.FindClearSpace`); then `teleport_cooldown` 8 s, during which attack-move is a
-  plain move. A Q that dealt damage makes the blink ready at once.
+  plain move. A Q that dealt damage makes the blink ready at once (with
+  `IkkiTalents.ShuraMastery`, W, E2 and T hits also reset the blink).
+- Red capstones (`IkkiTalents`): `IkkiTalents.EternalShura` ("podpivas mode") makes F
+  passive and always active (undispellable and not consumed by `IkkiFF`/`IkkiCombo`) and
+  turns Q, W, T, and Book Q into click-aimed skills; `IkkiTalents.CursedShura` auto-casts
+  an uncancelable F stance at every round start (after buy time), lasts until round end,
+  adds +17.5 to all stats from Shura (+47.5 AGI total), reduces all cast times by 0.1 s
+  (scaling cast animation speed via `Ability.CastAnimationRateScale`), raises speed by
+  +75 (725), disables healing, drains 1% current HP/s (non-lethal), and stacks an
+  undispellable `IkkiShuraDrainModifier` (-1 STR/AGI/INT and -5 move speed per second,
+  applied inside `IkkiF.EffectiveMoveSpeed` as well as `Modifier.MoveSpeedBonus`, plus
+  `+0.05` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s on non-combo abilities with
+  non-zero base cast time, keeping cast animation timing synchronized via
+  `Ability.CastAnimationRateScale` and leaving `IkkiCombo` G and instant skills untouched).
+- White talents (`IkkiTalents`): `IkkiTalents.HonedTechnique` (+12 AGI),
+  `IkkiTalents.SwordsmanVigor` (+300 max HP), `IkkiTalents.ShuraStride` (+40 MS incl. Shura,
+  +125 blink range, -2 s blink CD), `IkkiTalents.KeenEdge` (+0.325 × AGI Q, -0.5 s Q CD,
+  +30 Q radius), `IkkiTalents.PiercingLunge` (-3 s W CD, +125 W dash, +0.325 × AGI W),
+  `IkkiTalents.ElusiveShadow` (-3 s E CD, +0.5 s E invis, +0.455 × AGI E2),
+  `IkkiTalents.MasterPages` (-2.5 s Book Q/W/E CD, +100 Book dash/cast range), and
+  `IkkiTalents.FirstLevelEye` (+150 D radius incl. `ikki_ring_always.vpcf` ring, +0.25 s D slow,
+  -8 s T CD). No magic resistance on White talents.
 - View: spell_channel at 1 for the stance with `war3mapimported/supershinythingy.mdx` on right
   palm (`bone_016`, fallback `bone_010`), camera noise 30 for 0.7 s and triple WC3 burst (`bbb.mdx`
   1.0 s, `tx_white2.mdx` 0.4 s, `ldqs_tx.mdx` 0.4 s stand + 2.0 s death flipbook) at completion;
@@ -211,8 +249,8 @@ their original playback rate.
 
 ### F-F — boost dash (`IkkiFF`, ikki_f.lua)
 
-- During Combat Boost, F's slot swaps to F-F, including with the book open (requires
-  `ItemId.IkkiRelic` when `RoundState.Enabled`). Independent 5-second cooldown.
+- During Combat Boost, F's slot swaps to F-F, including with the book open, when
+  `IkkiTalents.ShuraMastery` is unlocked. Independent 5-second cooldown.
 - Instant point cast captures the direction, falling back to facing for a zero-length
   aim. `IkkiFF` advances through `BoostDashStage`: preparation is a separate 1.2-second
   harmless dash, accelerating from 64 to 182 (147.6 units). It ignores D and sets
@@ -220,7 +258,7 @@ their original playback rate.
 - Then an attacking dash travels 900 at 4200, with side/forward reach 120 plus hull,
   front only, base LVL 3 without F's bonus (`Simulation.BoostCombatLevel` still applies
   `Unit.CombatLevelBonus`, e.g. `IlyasvielBlessingModifier`). Each enemy is hit once, without
-  stopping, for current AGI times 10 plus 35% of Ikki's current missing HP. No stun or knockback.
+  stopping, for current AGI times 6.5 plus 22.75% of Ikki's current missing HP. No stun or knockback.
 - Equal/higher defenses block normally; dash clashes and parries use the common system.
   Completion, blocking or a clash freeze the pose for 0.2 seconds. A miss immediately
   costs 35% of current HP (minimum 1) and stuns for 2 seconds; the pose holds for 0.2.
@@ -400,25 +438,25 @@ their original playback rate.
   Press T again anywhere to release the captured target. The current KV limits the
   initial target to 3000; release uses its current seen position without another range check.
   Interruption refunds held plus spent charge and starts the 30-second cooldown.
-- From charge 3, every 0.25 seconds enemies within 256 take 0.5 × agility magical
+- From charge 3, every 0.25 seconds enemies within 256 take 0.325 × agility magical
   damage and a 0.3-second stun. Area protection excludes them. Pulses stop on release,
   stun or death; the original seal starts with the first pulse.
-- Within 400 on release: an area opening hit of 1.5 × agility, then 4–8 straight
+- Within 400 on release: an area opening hit of 0.975 × agility, then 4–8 straight
   passes around the fixed target position, endpoints 500 away and rotated 15 degrees.
   Count is floor((4 + floor(8 × progress)) / 2) + 2; speed retains the source's
   old-route length divided by its 0.75–1.2-second duration and then by two.
-  Each leg can hit each enemy once for 1.5 × agility and stun for one second.
+  Each leg can hit each enemy once for 0.975 × agility and stun for one second.
   Opening and passes do not mark D. They ignore directly protected victims.
   Death of the primary or displacement by 300 from the center stops the series.
 - From charge 3, a completed close series holds spell9 for 0.7 seconds, facing the
   target at windup start. Then a 1200-unit dash aims at its current position, moving
-  at 3600–6000 with fixed 3 × agility damage, 1.5-second stun and D marks.
+  at 3600–6000 with fixed 1.95 × agility damage, 1.5-second stun and D marks.
 - Beyond 400, targets at most 1050 away get the final dash directly. Farther targets
   get a harmless fixed zigzag: ceil((distance - 250) / 400) jumps, capped at eight,
   alternating 420 to each side, plus the on-axis endpoint 250 short of the target.
   Each route point takes 0.2–0.1 seconds on average by charge. After a 0.5-second
   spell9 hold, the final dash aims again and travels 1200 at 1200–6000 speed.
-  Hits deal 1.5–6 × agility, stun for 0–2 seconds and mark D when sufficiently charged.
+  Hits deal 0.975–3.9 × agility, stun for 0–2 seconds and mark D when sufficiently charged.
   A target escaping the actual dash receives no guaranteed damage.
 - All dashes use LVL1/2/3 for charge below 3 / from 3 / full 6; passes use per-leg
   contact history. Protection and model hiding begin at 3; damage becomes pure only at 6.
@@ -445,9 +483,10 @@ their original playback rate.
 ### F — Godspeed (`ZenitsuF`)
 
 - Current Dota Lua/KV only, explicitly requested by the user; no Warcraft staging.
-  F plans for 15 seconds (gated by `ItemId.ZenitsuRelic` when `RoundState.Enabled`),
-  spending up to 10 of D's reserve as initial progress.
-  Gathered charge caps at 10; the remaining time can be used to place points.
+  F is hidden/unlocked by Yellow 4 (`ZenitsuTalents.RicochetFlash`, not `ItemId.ZenitsuRelic`),
+  plans for 15 seconds (12.5 s with Yellow 1 `ZenitsuTalents.OverchargedMarks`),
+  spending up to 10 (7.5 with Yellow 1) of D's reserve as initial progress.
+  Gathered charge caps at 10 (7.5 with Yellow 1); the remaining 5 s can be used to place up to 10 points.
   Cooldown is 75 seconds on release, timeout or interruption.
 - `ZenitsuRouteOrder` swaps Q/W through `Simulation.ActiveForm` into route actions without
   restarting the cast. Q adds up to one segment per whole charge, at most ten. Each segment
@@ -540,8 +579,27 @@ their original playback rate.
 - Each remaining living target bursts for 3 × current agility as magical damage,
   with a one-second stun. Area protection can block the damage and stun, and strong
   `Simulation.Dispel` clears active marks. The base mark gives zero reserve back;
-  `ItemId.ZenitsuRelic` grants `ItemCatalog.ZenitsuRelicMarkChargeGain` per burst
-  (into `ZenitsuCombo` flight charge or D reserve).
+  Yellow 1 (`ZenitsuTalents.OverchargedMarks`) grants `+1.5` charge per burst
+  (into `ZenitsuCombo` flight charge or D reserve; `ItemId.ZenitsuRelic` unlocks `ZenitsuCombo` G only).
+- **Zenitsu Talents (`TalentCatalog.ZenitsuTree`, `ZenitsuTalents`)**: Yellow 1 (`ZenitsuTalents.OverchargedMarks`)
+  adds `+1.5` mark burst charge and cuts max-effect skill charge requirements by `25%` (`3 → 2.25` s, `6 → 4.5` s,
+  `10 → 7.5` on F); Yellow 2 (`ZenitsuTalents.LightningForm`) enables the lightning effect (`DamageKind.Pure` at full
+  charge + `DashTerrainMode.PassThroughAndSettle`, whereas baseline Zenitsu dashes deal `DamageKind.Magical` and stop
+  at buildings, except R's harmless orbit and close T passes/finisher which pass through obstacles by default);
+  Yellow 3 (`ZenitsuTalents.ThunderBreathing`) replaces `ZenitsuD` once-per-round usage with a `30` s CD, scales cast time
+  with missing HP at `100` HP/s (floor `0.4` s, capped at `1000` HP = `10` s), gradually heals `100` HP/s and adds `1`
+  charge/s (`100` HP = `1` charge), and on cast completion additionally grants D's base charge (`3`, or `4` with `ZenitsuTalents.ThunderCapacity`, capped at max charge; unlocks self-cancel on D, whereas base D cannot be self-canceled), with burst-free continuous
+  `zen_breath.vpcf` via `ParticleSystem.SuppressInstantaneousEmitters` and `ParticleSystem.RestartContinuousEmitters`; Yellow 4 (`ZenitsuTalents.RicochetFlash`)
+  unlocks `ZenitsuF`, adds hold-to-vector obstacle ricochet (`IVectorBounceAbility`, `Order.CastVector`) on Q/E/R (up to `2×`
+  dash length off a building, working alongside Yellow 2), and triggers T-style half-charge lightning pulses (`50%` charge on Q/W/E/R/F, `4261000_seal.vpcf`);
+  Red 1 (`ZenitsuTalents.ThunderRetaliation`) grants `+1` charge per `100` damage taken and on taking damage at/reaching max
+  charge (`30` s CD) applies a strong debuff dispel on Zenitsu (blocking the triggering hit's dispellable stun via `ISameTickStunGuardAbility`)
+  and spawns `6` non-overlapping Combo-style lightning strikes (`360` u ring, `SimEventKind.AbilityCue`, no knockback); Red 2 (`ZenitsuTalents.EndlessThunder`) grants max charge (`10`, or `12` with `ZenitsuTalents.ThunderCapacity`) on every round start and
+  passively restores `0.1` charge/s. White talents (`ZenitsuTalents`, no MR): `ZenitsuTalents.LightningAgility` (+12 AGI),
+  `ZenitsuTalents.StormFortitude` (+300 max HP), `ZenitsuTalents.GaleStep` (+35 MS, +15% manual charge speed),
+  `ZenitsuTalents.ThunderclapFinisher` (+0.8 × AGI D burst, +0.25 s stun), `ZenitsuTalents.ThunderCapacity` (+2 max charge, +1 D gain),
+  `ZenitsuTalents.FirstFormFlash` (-2.5 s Q/E CD, +200 Q/E range), `ZenitsuTalents.ZigzagSurge` (-2.5 s W CD, +250 W range, +0.4 × AGI/jump),
+  and `ZenitsuTalents.TempestWrath` (-5 s R/T CD, -10 s F CD, +0.75 × AGI final R/T dashes).
 - `ZenitsuD` keeps reserve, active mark targets and finisher events in snapshots; the view uses
   the drawn caster's marks above health bars and the controlled hero's reserve + active charge
   for the lower HUD. D's icon shows when spent; the cast uses spell7, breath at attach_breath
@@ -722,8 +780,8 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 ### Kiritsugu (`Loadouts.Kiritsugu`, `KiritsuguShot`)
 
 - `5` max Seals (`90` s restore). **F — Kiritsugu's Shot** (`0.4` s cast, `30` s cooldown,
-  LVL 6, requires hero unstunned): manifests `200` behind the hero, fires a `1200`-speed /
-  `1200`-range Origin Bullet (`kiritsugu_bullet`). Strong-dispels enemy buffs before damage
+  LVL 6, requires hero unstunned): manifests `200` behind the hero, fires a `1620`-speed /
+  `1380`-range Origin Bullet (`kiritsugu_bullet`). Strong-dispels enemy buffs before damage
   (`CombatBoostModifier`, `ProtectionModifier`, `IlyasvielBlessingModifier`, `DefenseModifier`,
   `InvisibleModifier`), deals `3 × INT` magical damage, stuns `2.0` s, and applies `1.5` s
   unpurgable `KiritsuguBulletModifier` (`-99%` move/turn speed, `Unit.IsSilenced`,
@@ -737,7 +795,10 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 
 ### Rin (`Loadouts.Rin`, `RinBarrage`)
 
-- `7` max Seals (`90` s restore). **F — Rin's Barrage** (`1.4` s cast, `25` s cooldown,
+- `7` max Seals (`90` s restore). **Upgraded passive toggle**: clicking Rin's
+  `MasterProvisionPassive` (`Simulation.ToggleMasterPassive`) toggles
+  `MasterProvisionPassive.DisableZelretchComboRefresh` so upgraded `ItemId.ZelretchSword`
+  can skip combo (G) refreshes (and their long cooldown sum) on demand. **F — Rin's Barrage** (`1.4` s cast, `25` s cooldown,
   requires hero unstunned): manifests at the hero, hops `250` backward over `0.2` s
   (parabolic height `80`), and fires `4` Gandr shots at `0.45 / 0.70 / 0.95 / 1.20` s
   (`1500` speed, `1200` range, LVL 1 / upgraded LVL 2) curving `±5..15°` over `1` s via
@@ -753,7 +814,7 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 - **F — Ilyasviel's Blessing** (`1.0` s cast, `45` s cooldown, usable while hero is stunned):
   grants `30` s `IlyasvielBlessingModifier` (`+1` Combat LVL capped at `5` via
   `Simulation.BoostCombatLevel`, `+15%` / `+25%` outgoing damage, `+25%` / `+35%` resource gain
-  via `Unit.ResourceGainMultiplier` for Zenitsu charge/reserve and `VespaD` Shin charging;
+  via `Unit.ResourceGainMultiplier` for Zenitsu charge/reserve, `VespaD` Shin charging, and `LiShuwenD` Harmony/Destruction gain;
   upgraded also strong-dispels hero debuffs; `illya_buff_v2`).
 - **Upgraded Q — Heracles' Charge** (`HeraclesCharge`, `1` Seal not discounted by Empowered,
   `30` s cooldown not halved, LVL 3, requires hero unstunned): manifests Ilyasviel (`1.95` s
@@ -768,13 +829,19 @@ and `+1` Seal. Empowered Seals (`Unit.MasterEmpowered`) reduce Q/W/E/D Seal cost
 
 - `5` max Seals (`90` s restore). **Provision**: Move, AttackMove and Cast orders cancel
   ordinary non-combo hero casts without starting cooldown (`Simulation.HasLenOrderCancel`,
-  refunding `ZenitsuChargedDash` / `ZenitsuF` charge to `ZenitsuD`), and lethal damage on an
+  refunding `ZenitsuChargedDash` / `ZenitsuF` charge to `ZenitsuD`); `Simulation.HasLenStealth`
+  hides enemy-only telegraphs (`ZenitsuF` warning route beams, `EnemyVisionConeView` for
+  `LiShuwenQ`, `IkkiD` radius ring), suppresses `Unit.RevealsOwnerToEnemies` FoW/map reveals
+  (`VespaCombo`, `LiShuwenCombo`), and localizes global hero audio (`VespaCombo`,
+  `LiShuwenCombo`, `IkkiCombo` OST) into 3D FoW-gated audio; lethal damage on an
   active Len triggers `1.5` s **Last Dream** (`MasterState.LenLastStand`: `spell14` at
   `0.6×`, `Unit.IsDirectOnly`, stun/displacement immune, Common Seals usable; returns to
   `MasterState.Parked` unless hit by direct unit-target damage).
 - **F — Len's Dream** (`LenDream`, `30` s cooldown, requires hero unstunned): summons
   controllable invisible cat (`Unit.MasterIsLenCat`) `200` ahead for `15` s (`25` s
-  upgraded). Issuing `OrderKind.AttackMove` on the cat triggers `LenCatDash`: LVL 1 `500`
+  upgraded) with True Sight across its `Simulation.MasterVisionRange` (`1200` u, via
+  `Ability.GrantsTrueSightInVision`, exposing invisibility, wards, and camouflage within
+  line of sight). Issuing `OrderKind.AttackMove` on the cat triggers `LenCatDash`: LVL 1 `500`
   pounce at `1995` speed stopping on first hit (`3 × AGI` magical + `1.0` s stun) → `0.5` s
   human `spell1` pause → when upgraded and pounce hit, chains LVL 2 `650` carry dash at
   `640` speed leaving up to `3` stationary `1.5` s `len_clone` traps (`r = 128`,

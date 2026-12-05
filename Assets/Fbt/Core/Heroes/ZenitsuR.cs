@@ -7,7 +7,7 @@ namespace Fbt.Core
 {
     public enum ThunderLaunchStage : byte { None, Approach, Pause, Circle, Windup, Final }
 
-    public sealed class ZenitsuR : ZenitsuChargedDash
+    public sealed class ZenitsuR : ZenitsuChargedDash, IVectorBounceAbility
     {
         public const int CirclePoints = 8;
         public const float CircleDelay = 0.3f, CircleStep = 0.1f, WindupDuration = 0.6f;
@@ -48,6 +48,22 @@ namespace Fbt.Core
 
         public static ZenitsuR FromData() => new ZenitsuR();
         public static ZenitsuR Of(Unit caster) => caster?.FindAbility<ZenitsuR>();
+
+        public override float EffectiveCooldown(Unit caster)
+        {
+            float baseCd = ZenitsuTalents.HasTempestWrath(caster)
+                ? Math.Max(0f, Cooldown - ZenitsuTalents.TempestRTCooldownReduction)
+                : Cooldown;
+            return baseCd * (caster?.CooldownMultiplier ?? 1f);
+        }
+
+        public float FinalDamageBonus(Unit caster) =>
+            ZenitsuTalents.HasTempestWrath(caster) ? ZenitsuTalents.TempestFinalDamageBonus : 0f;
+
+        public bool CanVectorCast(Unit caster) => ZenitsuTalents.HasRicochetFlash(caster);
+        public bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
+            out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd) =>
+            TryComputeVectorBounce(sim, caster, aimPoint, bounceAngle, out firstHit, out hitNormal, out secondEnd);
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing && AirRemaining <= 0f;
         internal override bool AffectsUnitHeight => true;
         internal override bool BlocksOrder(Unit caster, Order order) => Sequencing;
@@ -89,6 +105,14 @@ namespace Fbt.Core
             direction = caster.Facing;
             Stage = ThunderLaunchStage.Approach;
             if (ProtectedDash(null)) speed = ChargedSpeed;
+            if (target.IsVector && TryComputeVectorBounce(sim, caster, target.Point, target.Angle, out var hit1, out _, out var end2))
+            {
+                var points = new[] { hit1, end2 };
+                float routeLen = Simulation.RouteLength(origin, points);
+                dash.Duration = (routeLen + dash.HitRadius + Simulation.HullRadius + StopDistance) / speed + Simulation.TickDt;
+                sim.StartDash(caster, this, points, speed, dash);
+                return;
+            }
             dash.Duration = (Distance + dash.HitRadius + Simulation.HullRadius + StopDistance) / speed + Simulation.TickDt;
             sim.StartDash(caster, this, origin + direction * Distance, speed, dash);
         }
@@ -96,20 +120,23 @@ namespace Fbt.Core
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
             if (Stage == ThunderLaunchStage.Circle || (Stage == ThunderLaunchStage.Approach && TargetId >= 0)) return 0f;
-            float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress;
-            return sim.EstimateHitDamage(caster, target, caster.Agility * multiplier, magical: ChargeProgress < 1f);
+            float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress
+                + (Stage == ThunderLaunchStage.Final ? FinalDamageBonus(caster) : 0f);
+            return sim.EstimateHitDamage(caster, target, caster.Agility * multiplier, magical: !ZenitsuTalents.DealsPureLightning(caster, ChargeProgress));
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
             if (Stage == ThunderLaunchStage.Circle || (Stage == ThunderLaunchStage.Approach && TargetId >= 0)) return;
             hits.Add(target.Id);
-            float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress;
+            float multiplier = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * ChargeProgress
+                + (Stage == ThunderLaunchStage.Final ? FinalDamageBonus(caster) : 0f);
             float raw = caster.Agility * multiplier;
-            float damage = ChargeProgress >= 1f ? raw : raw * (1f - target.MagicResistance);
+            bool pure = ZenitsuTalents.DealsPureLightning(caster, ChargeProgress);
+            float damage = pure ? raw : raw * (1f - target.MagicResistance);
             bool launch = Stage == ThunderLaunchStage.Approach && ProtectedDash(caster.Dash) && !caster.Dash.Parried;
             float hpBefore = target.Health;
-            if (ChargeProgress >= 1f) sim.ApplyDamage(caster, target, raw);
+            if (pure) sim.ApplyDamage(caster, target, raw);
             else sim.ApplyMagicalDamage(caster, target, raw);
             float finalDamage = damage * caster.OutgoingDamageMultiplier;
             if (!sim.SurvivedHit(caster, target, hpBefore, finalDamage))
@@ -140,9 +167,22 @@ namespace Fbt.Core
         void LockApproachOvershoot(Simulation sim, Unit caster, Unit target)
         {
             TargetId = target.Id;
-            float along = Vector2.Dot(sim.SeenPosition(caster, target) - origin, direction) + StopDistance;
-            caster.Dash.Destination = origin + direction * along;
-            caster.Dash.Arrived = false;
+            var dash = caster.Dash;
+            var legDir = dash.Waypoints != null
+                ? Simulation.SafeDirection(caster.Position, dash.Destination, caster.Facing, out _)
+                : direction;
+            var legOrigin = dash.Waypoints != null && dash.WaypointIndex > 0
+                ? dash.Waypoints[dash.WaypointIndex - 1]
+                : origin;
+            float along = Vector2.Dot(sim.SeenPosition(caster, target) - legOrigin, legDir) + StopDistance;
+            if (dash.Waypoints != null)
+            {
+                along = Math.Max(along, Vector2.Dot(caster.Position - legOrigin, legDir));
+                dash.Waypoints = null;
+                dash.WaypointIndex = 0;
+            }
+            dash.Destination = legOrigin + legDir * along;
+            dash.Arrived = false;
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -218,6 +258,7 @@ namespace Fbt.Core
                 Stage = ThunderLaunchStage.Final;
                 var destination = center + caster.Facing * StopDistance;
                 p.FrontOnly = true;
+                p.TerrainMode = ZenitsuTalents.DashTerrainModeFor(caster);
                 p.Duration = Vector2.Distance(caster.Position, destination) / ChargedSpeed + Simulation.TickDt;
                 sim.StartDash(caster, this, destination, ChargedSpeed, p);
             }

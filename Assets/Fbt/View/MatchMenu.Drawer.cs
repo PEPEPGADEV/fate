@@ -13,17 +13,15 @@ namespace Fbt.View
 
         static readonly (string name, float speed)[] SpeedChoices =
         {
-            ("speed-10", 0.1f),
-            ("speed-25", 0.25f),
-            ("speed-50", 0.5f),
-            ("speed-100", 1f),
+            ("speed-10", 0.1f), ("speed-25", 0.25f), ("speed-50", 0.5f), ("speed-100", 1f),
         };
-        static readonly List<string> DummyDefenseChoices = new List<string> { "Защита: Нет", "Защита: Блок", "Защита: Парирование" };
-        static readonly List<string> DummyLevelChoices = new List<string>
+        static readonly List<string> DummyCombatLevelChoices = new List<string>
         {
-            "Уровень защиты: LVL 1", "Уровень защиты: LVL 2", "Уровень защиты: LVL 3", "Уровень защиты: LVL 4", "Уровень защиты: LVL 5",
+            "Авто", "LVL 1", "LVL 2", "LVL 3", "LVL 4", "LVL 5", "+1", "+2", "+3", "+4",
         };
-        static readonly List<string> DummySectorChoices = new List<string> { "Сектор: 180°", "Сектор: 360°" };
+        static readonly string[] DummyDefenseLabels = { "Нет", "Блок", "Парир." };
+        static readonly string[] DummyLevelLabels = { "1", "2", "3", "4", "5" };
+        static readonly string[] DummySectorLabels = { "180°", "360°" };
 
         struct HeroButtonCache
         {
@@ -32,34 +30,40 @@ namespace Fbt.View
             public int Team;
         }
 
-        VisualElement hostOptions, previewOptions, previewSpeed, testHeroes, testHeroesSection;
-        Button restoreHeroesBtn;
+        VisualElement hostOptions, previewOptions, previewSpeedRow, testHeroes, testHeroesSection;
+        Button restoreHeroesBtn, openTalentTreeBtn;
         readonly Button[] speedButtons = new Button[SpeedChoices.Length];
         readonly Button[] drawerTabButtons = new Button[3];
         readonly VisualElement[] drawerPanes = new VisualElement[3];
         ScrollView drawerScroll;
-        Label diagnostics, speedLabel, activeTargetLabel;
+        Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel;
         Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
         DropdownField testHero, testMaster;
         readonly List<Button> heroButtons = new List<Button>();
         readonly List<HeroButtonCache> heroButtonCaches = new List<HeroButtonCache>();
 
+        VisualElement dummyCard, dummyBody, dummyDefenseDetails, dummyTelemetryRow;
         Toggle dummyEnabledToggle, dummyInfiniteHpToggle, dummyAutoFaceToggle, dummyAutoHealToggle, showHitboxesToggle;
-        DropdownField dummyDefenseDropdown, dummyLevelDropdown, dummySectorDropdown;
-        VisualElement dummyDefenseDetails, dummyTelemetryRow;
+        DropdownField dummyCombatLevelDropdown;
+        readonly Button[] dummyDefenseButtons = new Button[DummyDefenseLabels.Length];
+        readonly Button[] dummyLevelButtons = new Button[DummyLevelLabels.Length];
+        readonly Button[] dummySectorButtons = new Button[DummySectorLabels.Length];
         Label dummyStatsLabel;
 
-        int activeTab;
+        int activeTab, dummyModeIndex, dummySectorIndex;
+        int dummyLevelValue = 2;
 
         int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1;
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
-        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText;
-        int shownMasterUpgraded = -1, shownSealsEmpowered = -1, shownTargetIsEnemy = -1, shownVisibleHeroCount = -1;
+        string shownHeroLoadout, shownMasterLoadout, shownTargetBadgeText, shownMatchTargetText;
+        int shownMasterUpgraded = -1, shownSealsEmpowered = -1, shownTargetIsEnemy = -1, shownMatchTargetIsEnemy = -1, shownVisibleHeroCount = -1;
+        int shownTalentMask = -1, shownTalentWhite = -1, shownTalentYellow = -1, shownTalentRed = -1;
+        int shownTalentUnlockable = -1, shownTalentTreeOpen = -1;
 
         int shownHitboxes = -1, shownDummyEnabled = -1, shownDummyInfiniteHp = -1;
-        int shownDummyMode = -1, shownDummyLevel = -1, shownDummySector = -1;
+        int shownDummyCombatLevel = -1, shownDummyMode = -1, shownDummyLevel = -1, shownDummySector = -1;
         int shownDummyAutoFace = -1, shownDummyAutoHeal = -1;
         int shownComboHits = -1, shownComboDmg = -1, shownComboDps = -1;
 
@@ -71,12 +75,15 @@ namespace Fbt.View
         {
             hostOptions = root.Q("host-options");
             previewOptions = root.Q("preview-options");
-            previewSpeed = root.Q("preview-speed");
+            previewSpeedRow = root.Q("preview-speed-row");
             diagnostics = root.Q<Label>("diagnostics");
             speedLabel = root.Q<Label>("speed-label");
             activeTargetLabel = root.Q<Label>("drawer-active-target");
+            talentSummaryLabel = root.Q<Label>("drawer-talent-summary");
+            matchTargetLabel = root.Q<Label>("drawer-match-target");
             wtf = root.Q<Toggle>("wtf");
             restoreHeroesBtn = root.Q<Button>("restore-heroes");
+            openTalentTreeBtn = root.Q<Button>("open-talent-tree-btn");
             testHeroes = root.Q("test-heroes");
             testHeroesSection = root.Q("test-heroes-section");
             if (testHeroesSection != null) testHeroesSection.style.display = DisplayStyle.None;
@@ -101,39 +108,35 @@ namespace Fbt.View
             testHero = HeroPicker(root, "test-hero", playable);
             testHero?.RegisterValueChangedCallback(_ =>
             {
-                if (testHero.index >= 0 && testHero.index < playable.Count)
+                if (testHero.index < 0 || testHero.index >= playable.Count) return;
+                GameAudioManager.PlayUiClick();
+                string hl = playable[testHero.index];
+                net?.RunSoloTest((sim, u) =>
                 {
-                    GameAudioManager.PlayUiClick();
-                    string hl = playable[testHero.index];
-                    net.RunSoloTest((sim, u) =>
-                    {
-                        if (u == null || u.Kind != UnitKind.Hero || u.Loadout == hl) return false;
-                        sim.SetHeroLoadout(u, hl);
-                        return true;
-                    });
-                }
+                    if (u == null || u.Kind != UnitKind.Hero || u.Loadout == hl) return false;
+                    sim.SetHeroLoadout(u, hl);
+                    return true;
+                });
             });
             testMaster = HeroPicker(root, "test-master", masters);
             testMaster?.RegisterValueChangedCallback(_ =>
             {
-                if (testMaster.index >= 0 && testMaster.index < masters.Count)
+                if (testMaster.index < 0 || testMaster.index >= masters.Count) return;
+                GameAudioManager.PlayUiClick();
+                string ml = masters[testMaster.index];
+                net?.RunSoloTest((sim, u) =>
                 {
-                    GameAudioManager.PlayUiClick();
-                    string ml = masters[testMaster.index];
-                    net.RunSoloTest((sim, u) =>
-                    {
-                        var m = sim.GetMaster(u);
-                        if (m == null || m.Loadout == ml) return false;
-                        sim.SetMasterLoadout(m, ml);
-                        return true;
-                    });
-                }
+                    var m = sim.GetMaster(u);
+                    if (m == null || m.Loadout == ml) return false;
+                    sim.SetMasterLoadout(m, ml);
+                    return true;
+                });
             });
             masterUpgraded = root.Q<Toggle>("master-upgraded");
             masterUpgraded?.RegisterValueChangedCallback(e =>
             {
                 GameAudioManager.PlayUiClick();
-                net.RunSoloTest((sim, u) =>
+                net?.RunSoloTest((sim, u) =>
                 {
                     var m = sim.GetMaster(u);
                     if (m == null || m.MasterUpgraded == e.newValue) return false;
@@ -145,7 +148,7 @@ namespace Fbt.View
             sealsEmpowered?.RegisterValueChangedCallback(e =>
             {
                 GameAudioManager.PlayUiClick();
-                net.RunSoloTest((sim, u) =>
+                net?.RunSoloTest((sim, u) =>
                 {
                     var m = sim.GetMaster(u);
                     if (m == null || m.MasterEmpowered == e.newValue) return false;
@@ -155,28 +158,25 @@ namespace Fbt.View
             });
 
             noTimeLimit = root.Q<Toggle>("no-time-limit");
-            noTimeLimit?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.TestNoTimeLimit = e.newValue; });
-            BindClick(root, "round-end-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.EndRound(-1); return true; }));
-            BindClick(root, "round-restart-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.RestartRound(); return true; }));
-            BindClick(root, "win-blue-btn", () => net.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(0)));
-            BindClick(root, "win-red-btn", () => net.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(1)));
-            BindClick(root, "give-gold-btn", () => net.RunSoloTest((_, u) => { if (u == null) return false; u.Gold += 10000; return true; }));
-            BindClick(root, "give-shard-btn", () => net.RunSoloTest((sim, u) => { if (u == null) return false; sim.AddHolyGrailShards(u, 1); return true; }));
-            BindClick(root, "give-relic-btn", () => net.RunSoloTest((sim, u) => u != null && sim.GiveHeroRelic(u)));
-            BindClick(root, "give-talent-white-btn", () => net.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.White, 1)));
-            BindClick(root, "give-talent-yellow-btn", () => net.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Yellow, 1)));
-            BindClick(root, "give-talent-red-btn", () => net.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Red, 1)));
-            BindClick(root, "give-talent-all-btn", () => net.RunSoloTest((sim, u) =>
-            {
-                if (u == null) return false;
-                bool w = sim.AddTalentCurrency(u, TalentTier.White, TalentCatalog.WhiteCount);
-                bool y = sim.AddTalentCurrency(u, TalentTier.Yellow, TalentCatalog.YellowCount);
-                bool r = sim.AddTalentCurrency(u, TalentTier.Red, TalentCatalog.RedCount);
-                return w || y || r;
-            }));
-            BindClick(root, "reset-talents-btn", () => net.RunSoloTest((sim, u) => u != null && sim.ResetTalents(u, refundCurrency: true)));
-            BindClick(root, "bm-resolve-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.BlackMarket.Open) return false; sim.ResolveBlackMarketAuction(); return true; }));
-            BindClick(root, "bm-restart-btn", () => net.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.StartBlackMarketAuction(); return true; }));
+            noTimeLimit?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); if (net != null) net.TestNoTimeLimit = e.newValue; });
+            BindClick(root, "round-end-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.EndRound(-1); return true; }));
+            BindClick(root, "round-restart-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.RestartRound(); return true; }));
+            BindClick(root, "win-blue-btn", () => net?.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(0)));
+            BindClick(root, "win-red-btn", () => net?.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(1)));
+            BindClick(root, "give-gold-btn", () => net?.RunSoloTest((_, u) => { if (u == null) return false; u.Gold += 10000; return true; }));
+            BindClick(root, "give-shard-btn", () => net?.RunSoloTest((sim, u) => { if (u == null) return false; sim.AddHolyGrailShards(u, 1); return true; }));
+            BindClick(root, "give-relic-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.GiveHeroRelic(u)));
+            BindClick(root, "give-talent-white-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.White, 1)));
+            BindClick(root, "give-talent-yellow-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Yellow, 1)));
+            BindClick(root, "give-talent-red-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.AddTalentCurrency(u, TalentTier.Red, 1)));
+            BindClick(root, "give-talent-all-btn", () => net?.RunSoloTest((sim, u) =>
+                u != null && (sim.AddTalentCurrency(u, TalentTier.White, TalentCatalog.WhiteCount)
+                    | sim.AddTalentCurrency(u, TalentTier.Yellow, TalentCatalog.YellowCount)
+                    | sim.AddTalentCurrency(u, TalentTier.Red, TalentCatalog.RedCount))));
+            BindClick(root, "reset-talents-btn", () => net?.RunSoloTest((sim, u) => u != null && sim.ResetTalents(u, refundCurrency: true)));
+            if (openTalentTreeBtn != null) openTalentTreeBtn.clicked += () => { GameAudioManager.PlayUiClick(); toggleTalentTree?.Invoke(); };
+            BindClick(root, "bm-resolve-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.BlackMarket.Open) return false; sim.ResolveBlackMarketAuction(); return true; }));
+            BindClick(root, "bm-restart-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.StartBlackMarketAuction(); return true; }));
 
             var bmLotPicker = root.Q<DropdownField>("bm-lot-picker");
             if (bmLotPicker != null)
@@ -190,20 +190,20 @@ namespace Fbt.View
             BindClick(root, "bm-give-lot-btn", () =>
             {
                 int idx = bmLotPicker != null ? Mathf.Clamp(bmLotPicker.index, 0, ItemCatalog.BlackMarketExclusives.Length - 1) : 0;
-                net.RunSoloTest((sim, u) => u != null && sim.GiveBlackMarketLot(u, ItemCatalog.BlackMarketExclusives[idx]));
+                net?.RunSoloTest((sim, u) => u != null && sim.GiveBlackMarketLot(u, ItemCatalog.BlackMarketExclusives[idx]));
             });
-            BindClick(root, "spawn-test-enemy", () => net.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
-            BindClick(root, "restore-heroes", () => net.RestoreTestHeroes());
+            BindClick(root, "spawn-test-enemy", () => net?.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
+            BindClick(root, "restore-heroes", () => net?.RestoreTestHeroes());
             BindClick(root, "open-settings", () => { Show(false); openSettings?.Invoke(); });
-            BindClick(root, "disconnect", () => { net.Disconnect(); Show(false); });
+            BindClick(root, "disconnect", () => { net?.Disconnect(); Show(false); });
 
-            wtf?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); net.Wtf = e.newValue; });
+            wtf?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); if (net != null) net.Wtf = e.newValue; });
             for (int i = 0; i < SpeedChoices.Length; i++)
             {
                 var (name, speed) = SpeedChoices[i];
                 var btn = root.Q<Button>(name);
                 speedButtons[i] = btn;
-                if (btn != null) btn.clicked += () => { GameAudioManager.PlayUiClick(); net.PreviewSpeed = speed; };
+                if (btn != null) btn.clicked += () => { GameAudioManager.PlayUiClick(); if (net != null) net.PreviewSpeed = speed; };
             }
 
             SelectDrawerTab(0);
@@ -243,6 +243,8 @@ namespace Fbt.View
                 shownSelectedHeroId = int.MinValue;
                 shownHeroLoadout = shownMasterLoadout = shownTargetBadgeText = null;
                 shownMasterUpgraded = shownSealsEmpowered = shownTargetIsEnemy = shownVisibleHeroCount = -1;
+                shownTalentMask = shownTalentWhite = shownTalentYellow = shownTalentRed = -1;
+                shownTalentUnlockable = shownTalentTreeOpen = -1;
                 for (int i = 0; i < heroButtonCaches.Count; i++)
                 {
                     var c = heroButtonCaches[i];
@@ -253,13 +255,14 @@ namespace Fbt.View
             else if (tab == 1)
             {
                 shownHitboxes = shownDummyEnabled = shownDummyInfiniteHp = -1;
-                shownDummyMode = shownDummyLevel = shownDummySector = -1;
+                shownDummyCombatLevel = shownDummyMode = shownDummyLevel = shownDummySector = -1;
                 shownDummyAutoFace = shownDummyAutoHeal = -1;
                 shownComboHits = shownComboDmg = shownComboDps = -1;
             }
             else if (tab == 2)
             {
-                shownNoTimeLimit = -1;
+                shownNoTimeLimit = shownMatchTargetIsEnemy = -1;
+                shownMatchTargetText = null;
             }
         }
 
@@ -279,8 +282,12 @@ namespace Fbt.View
                 var d = canPreview != 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 if (previewOptions != null) previewOptions.style.display = d;
                 if (restoreHeroesBtn != null) restoreHeroesBtn.style.display = d;
-                if (previewSpeed != null) previewSpeed.style.display = d;
-                if (speedLabel != null) speedLabel.style.display = d;
+                if (previewSpeedRow != null) previewSpeedRow.style.display = d;
+                if (wtf != null)
+                {
+                    wtf.EnableInClassList("wtf-full", canPreview == 0);
+                    wtf.label = canPreview != 0 ? "WTF" : "WTF — без КД";
+                }
             }
 
             SyncToggle(wtf, net.Wtf, ref shownWtf);
@@ -289,7 +296,7 @@ namespace Fbt.View
             if (speedHundredths != shownSpeedHundredths)
             {
                 shownSpeedHundredths = speedHundredths;
-                if (speedLabel != null) speedLabel.text = $"Время · {net.PreviewSpeed:0.##}x";
+                if (speedLabel != null) speedLabel.tooltip = $"Скорость времени: {net.PreviewSpeed:0.##}x";
                 for (int i = 0; i < SpeedChoices.Length; i++)
                     speedButtons[i]?.EnableInClassList("drawer-accent", Mathf.Approximately(net.PreviewSpeed, SpeedChoices[i].speed));
             }
@@ -304,7 +311,7 @@ namespace Fbt.View
             {
                 case 0: UpdateTestHeroes(); break;
                 case 1: UpdateDummyDrawerSection(); break;
-                case 2: SyncToggle(noTimeLimit, net.TestNoTimeLimit, ref shownNoTimeLimit); break;
+                case 2: UpdateMatchDrawerSection(); break;
             }
         }
 
@@ -334,7 +341,7 @@ namespace Fbt.View
             {
                 string badgeText = targetHero == null || string.IsNullOrEmpty(heroLoadout)
                     ? "Выбран: —"
-                    : $"Выбран: {HeroVisual.For(heroLoadout).ShortName} {(isOwnTarget ? "(свой)" : isEnemyTarget ? "(враг)" : "(союзник)")}";
+                    : $"Выбран: {HeroVisual.For(heroLoadout).ShortName} {(isOwnTarget ? "· свой" : isEnemyTarget ? "· враг" : "· союз")}";
                 if (badgeText != shownTargetBadgeText)
                 {
                     shownTargetBadgeText = badgeText;
@@ -347,7 +354,8 @@ namespace Fbt.View
                 }
             }
 
-            if (heroLoadout != shownHeroLoadout)
+            bool loadoutChanged = heroLoadout != shownHeroLoadout;
+            if (loadoutChanged)
             {
                 shownHeroLoadout = heroLoadout;
                 SyncLoadoutDropdown(testHero, Loadouts.PlayableHeroes, heroLoadout);
@@ -364,6 +372,36 @@ namespace Fbt.View
                 }
                 SyncToggle(masterUpgraded, targetMaster.MasterUpgraded, ref shownMasterUpgraded);
                 SyncToggle(sealsEmpowered, targetMaster.MasterEmpowered, ref shownSealsEmpowered);
+            }
+
+            if (targetHero != null)
+            {
+                int mask = targetHero.TalentMask;
+                int tw = targetHero.WhiteTalentCurrency, ty = targetHero.YellowTalentCurrency, tr = targetHero.RedTalentCurrency;
+                if (loadoutChanged || mask != shownTalentMask || tw != shownTalentWhite || ty != shownTalentYellow || tr != shownTalentRed)
+                {
+                    shownTalentMask = mask;
+                    shownTalentWhite = tw;
+                    shownTalentYellow = ty;
+                    shownTalentRed = tr;
+                    if (talentSummaryLabel != null)
+                    {
+                        int unlocked = TalentCatalog.CountUnlockedTotal(targetHero.TalentMask, targetHero.Loadout);
+                        talentSummaryLabel.text = $"{unlocked}/{TalentCatalog.TotalCount} · Б:{tw} Ж:{ty} К:{tr}";
+                    }
+                }
+                int unlockable = TalentCatalog.HasAnyUnlockable(targetHero) ? 1 : 0;
+                if (unlockable != shownTalentUnlockable)
+                {
+                    shownTalentUnlockable = unlockable;
+                    openTalentTreeBtn?.EnableInClassList("has-points", unlockable != 0);
+                }
+            }
+            int treeOpen = isTalentTreeOpen?.Invoke() == true ? 1 : 0;
+            if (treeOpen != shownTalentTreeOpen)
+            {
+                shownTalentTreeOpen = treeOpen;
+                openTalentTreeBtn?.EnableInClassList("active", treeOpen != 0);
             }
 
             while (heroButtons.Count < world.Units.Count)
@@ -397,21 +435,23 @@ namespace Fbt.View
                 }
 
                 visibleHeroes++;
-                bool selected = unit.Id == selectedId;
-                bool isOwn = unit.Id == ownId;
-                bool alive = unit.IsAlive;
+                bool selected = unit.Id == selectedId, isOwn = unit.Id == ownId, alive = unit.IsAlive;
                 string loadout = unit.Loadout;
                 int team = unit.Team;
+                bool isEnemy = ownHero != null && team != ownHero.Team;
                 if (!cache.Initialized || !cache.Visible || cache.Loadout != loadout || cache.Alive != alive
                     || cache.Selected != selected || cache.IsOwn != isOwn || cache.Team != team)
                 {
                     var button = heroButtons[i];
                     if (!cache.Initialized || !cache.Visible) button.style.display = DisplayStyle.Flex;
-                    string ownTag = isOwn ? " (свой)" : "";
-                    string deadSuffix = alive ? "" : " (погиб)";
-                    button.text = $"{(selected ? "▶ " : "")}{HeroVisual.For(loadout).ShortName} #{unit.Id + 1} · К{team + 1}{ownTag}{deadSuffix}";
+                    var hv = HeroVisual.For(loadout);
+                    string deadSuffix = alive ? "" : " (×)";
+                    button.text = isOwn
+                        ? $"{(selected ? "▶ " : "")}{hv.ShortName} · свой{deadSuffix}"
+                        : $"{(selected ? "▶ " : "")}{hv.ShortName} #{unit.Id + 1}{deadSuffix}";
+                    button.tooltip = $"{hv.Name} #{unit.Id + 1} · К{team + 1}{(isOwn ? " (свой)" : isEnemy ? " (враг)" : " (союзник)")}{(alive ? "" : " · погиб")}";
                     button.EnableInClassList("selected", selected);
-                    button.EnableInClassList("enemy", ownHero != null && team != ownHero.Team);
+                    button.EnableInClassList("enemy", isEnemy);
                     button.SetEnabled(!selected && (alive || isOwn));
                     heroButtonCaches[i] = new HeroButtonCache
                     {
@@ -430,67 +470,119 @@ namespace Fbt.View
             }
         }
 
+        void UpdateMatchDrawerSection()
+        {
+            SyncToggle(noTimeLimit, net.TestNoTimeLimit, ref shownNoTimeLimit);
+            if (net.Client == null || matchTargetLabel == null) return;
+            var world = net.Client.World;
+            int ownId = net.Client.OwnUnitId;
+            var ownHero = world.GetUnit(ownId);
+            var targetHero = world.GetUnit(ResolveSelectedHeroId(world, ownId)) ?? ownHero;
+            bool isOwn = targetHero != null && targetHero.Id == ownId;
+            bool isEnemy = targetHero != null && ownHero != null && targetHero.Team != ownHero.Team;
+            string text = targetHero == null || string.IsNullOrEmpty(targetHero.Loadout)
+                ? "→ —"
+                : $"→ {HeroVisual.For(targetHero.Loadout).ShortName} {(isOwn ? "(свой)" : isEnemy ? "(враг)" : "(союз)")}";
+            if (text != shownMatchTargetText) { shownMatchTargetText = text; matchTargetLabel.text = text; }
+            int enemyFlag = isEnemy ? 1 : 0;
+            if (enemyFlag != shownMatchTargetIsEnemy) { shownMatchTargetIsEnemy = enemyFlag; matchTargetLabel.EnableInClassList("target-enemy", isEnemy); }
+        }
+
         void InitDummyDrawerSection(VisualElement pane)
         {
             if (pane == null) return;
-            var section = new VisualElement { name = "dummy-hitboxes-section" };
-            section.AddToClassList("drawer-section");
-            section.AddToClassList("drawer-section-first");
-            var title = new Label("УМНЫЙ МАНЕКЕН");
-            title.AddToClassList("drawer-title");
-            section.Add(title);
 
-            dummyEnabledToggle = CreateDrawerToggle("Умный манекен", false, v => net.SetTestDummyEnabled(v));
-            dummyInfiniteHpToggle = CreateDrawerToggle("Бесконечное ХП", true, _ => ApplyDummyConfigFromUi());
-            dummyAutoFaceToggle = CreateDrawerToggle("Поворот к игроку", true, _ => ApplyDummyConfigFromUi());
-            dummyAutoHealToggle = CreateDrawerToggle("Авто-отхил (2 с)", true, _ => ApplyDummyConfigFromUi());
-            dummyDefenseDropdown = CreateDrawerDropdown(DummyDefenseChoices, 0, ApplyDummyConfigFromUi);
+            dummyCard = MakeBox("dummy-hitboxes-section", "drawer-card", "drawer-card-first", "drawer-dummy-card");
+            dummyEnabledToggle = CreateDrawerToggle("УМНЫЙ МАНЕКЕН", false, "drawer-master-toggle", "Включить режим тренировочного манекена для врагов", v => net?.SetTestDummyEnabled(v));
+            dummyCard.Add(dummyEnabledToggle);
 
-            dummyDefenseDetails = new VisualElement { style = { display = DisplayStyle.None } };
-            dummyLevelDropdown = CreateDrawerDropdown(DummyLevelChoices, 1, ApplyDummyConfigFromUi);
-            dummySectorDropdown = CreateDrawerDropdown(DummySectorChoices, 0, ApplyDummyConfigFromUi);
-            dummyDefenseDetails.Add(dummyLevelDropdown);
-            dummyDefenseDetails.Add(dummySectorDropdown);
+            dummyBody = MakeBox(null, "drawer-dummy-body");
+            dummyInfiniteHpToggle = CreateDrawerToggle("Бесконечное ХП", true, "drawer-toggle", "Враг не умирает ниже 1 ХП, но весь урон засчитывается", _ => ApplyDummyConfigFromUi());
+            dummyBody.Add(dummyInfiniteHpToggle);
 
-            dummyTelemetryRow = new VisualElement { style = { display = DisplayStyle.None, marginTop = 4, marginBottom = 2 } };
-            dummyStatsLabel = new Label("Комбо: 0 уд. · 0 ур. · DPS: 0") { style = { marginBottom = 4 } };
-            dummyStatsLabel.AddToClassList("drawer-hint");
-            var resetBtn = new Button(() => { GameAudioManager.PlayUiClick(); net.RunSoloTest((sim, _) => sim.Dummy.ResetCombo()); }) { text = "СБРОСИТЬ КОМБО" };
+            var behaviorRow = MakeBox(null, "drawer-chip-row");
+            dummyAutoFaceToggle = CreateDrawerToggle("Поворот", true, "drawer-toggle-chip", "Автоповорот манекена к игроку", _ => ApplyDummyConfigFromUi());
+            dummyAutoHealToggle = CreateDrawerToggle("Отхил 2 с", true, "drawer-toggle-chip", "Автоматический отхил через 2 с без оглушения", _ => ApplyDummyConfigFromUi());
+            behaviorRow.Add(dummyAutoFaceToggle);
+            behaviorRow.Add(dummyAutoHealToggle);
+            dummyBody.Add(behaviorRow);
+            dummyBody.Add(MakeBox(null, "drawer-sub-divider"));
+
+            dummyBody.Add(BuildSegmentedRow("Защита", DummyDefenseLabels, dummyDefenseButtons, 0, idx =>
+            {
+                dummyModeIndex = shownDummyMode = idx;
+                HighlightSegment(dummyDefenseButtons, idx);
+                if (dummyDefenseDetails != null) dummyDefenseDetails.style.display = idx != 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                ApplyDummyConfigFromUi();
+            }, isLast: false));
+
+            dummyDefenseDetails = MakeBox(null, "drawer-defense-details");
+            dummyDefenseDetails.style.display = DisplayStyle.None;
+            dummyDefenseDetails.Add(BuildSegmentedRow("Уровень", DummyLevelLabels, dummyLevelButtons, dummyLevelValue - 1, idx =>
+            {
+                dummyLevelValue = shownDummyLevel = idx + 1;
+                HighlightSegment(dummyLevelButtons, idx);
+                ApplyDummyConfigFromUi();
+            }, isLast: false));
+            dummyDefenseDetails.Add(BuildSegmentedRow("Сектор", DummySectorLabels, dummySectorButtons, dummySectorIndex, idx =>
+            {
+                dummySectorIndex = shownDummySector = idx;
+                HighlightSegment(dummySectorButtons, idx);
+                ApplyDummyConfigFromUi();
+            }, isLast: true));
+            dummyBody.Add(dummyDefenseDetails);
+
+            dummyTelemetryRow = MakeBox(null, "drawer-telemetry-row");
+            dummyTelemetryRow.style.display = DisplayStyle.None;
+            dummyStatsLabel = new Label("Комбо: 0 уд. · 0 ур. · DPS: 0");
+            dummyStatsLabel.AddToClassList("drawer-telemetry-stats");
+            var resetBtn = new Button(() => { GameAudioManager.PlayUiClick(); net?.RunSoloTest((sim, _) => sim.Dummy.ResetCombo()); })
+            {
+                text = "СБРОС", tooltip = "Сбросить счётчик серии и DPS",
+            };
+            resetBtn.AddToClassList("drawer-telemetry-reset");
             dummyTelemetryRow.Add(dummyStatsLabel);
             dummyTelemetryRow.Add(resetBtn);
+            dummyBody.Add(dummyTelemetryRow);
+            dummyCard.Add(dummyBody);
+            pane.Add(dummyCard);
 
-            section.Add(dummyEnabledToggle);
-            section.Add(dummyInfiniteHpToggle);
-            section.Add(dummyAutoFaceToggle);
-            section.Add(dummyAutoHealToggle);
-            section.Add(dummyDefenseDropdown);
-            section.Add(dummyDefenseDetails);
-            section.Add(dummyTelemetryRow);
-            pane.Add(section);
-
-            var debugSection = new VisualElement();
-            debugSection.AddToClassList("drawer-section");
-            var debugTitle = new Label("ОТЛАДКА");
+            var debugCard = MakeBox(null, "drawer-card");
+            var debugTitle = new Label("ВРАГ И ОТЛАДКА");
             debugTitle.AddToClassList("drawer-title");
-            showHitboxesToggle = CreateDrawerToggle("Боевые хитбоксы", false, v => net.ShowHitboxes = v);
-            debugSection.Add(debugTitle);
-            debugSection.Add(showHitboxesToggle);
-            pane.Add(debugSection);
+            debugCard.Add(debugTitle);
+
+            var lvlRow = MakeBox(null, "drawer-field-row");
+            var lvlLbl = new Label("LVL врага");
+            lvlLbl.AddToClassList("drawer-field-label");
+            dummyCombatLevelDropdown = CreateDrawerDropdown(DummyCombatLevelChoices, 0, ApplyDummyConfigFromUi);
+            dummyCombatLevelDropdown.tooltip = "Переопределение или бонус LVL атак и активных защит способностей врага (1–5)";
+            lvlRow.Add(lvlLbl);
+            lvlRow.Add(dummyCombatLevelDropdown);
+            debugCard.Add(lvlRow);
+
+            showHitboxesToggle = CreateDrawerToggle("Боевые хитбоксы", false, "drawer-toggle", "Отображать боевые хитбоксы рывков, снарядов и ударов", v => { if (net != null) net.ShowHitboxes = v; });
+            showHitboxesToggle.AddToClassList("drawer-toggle-last");
+            debugCard.Add(showHitboxesToggle);
+            pane.Add(debugCard);
         }
 
         void ApplyDummyConfigFromUi()
         {
-            var mode = dummyDefenseDropdown.index switch { 1 => DummyDefenseMode.Block, 2 => DummyDefenseMode.Parry, _ => DummyDefenseMode.None };
+            var mode = dummyModeIndex switch { 1 => DummyDefenseMode.Block, 2 => DummyDefenseMode.Parry, _ => DummyDefenseMode.None };
             if (dummyDefenseDetails != null)
                 dummyDefenseDetails.style.display = mode != DummyDefenseMode.None ? DisplayStyle.Flex : DisplayStyle.None;
-            net.RunSoloTest((sim, _) =>
+            var combatLevel = (TrainingLevelMode)Mathf.Clamp(dummyCombatLevelDropdown.index, 0, (int)TrainingLevelMode.Bonus4);
+            net?.RunSoloTest((sim, _) =>
             {
                 sim.Dummy.InfiniteHp = dummyInfiniteHpToggle.value;
+                sim.Dummy.EnemyCombatLevel = combatLevel;
                 sim.Dummy.DefenseMode = mode;
-                sim.Dummy.DefenseLevel = Mathf.Clamp(dummyLevelDropdown.index + 1, 1, 5);
-                sim.Dummy.DefenseAngle = dummySectorDropdown.index == 1 ? 360f : 180f;
+                sim.Dummy.DefenseLevel = Mathf.Clamp(dummyLevelValue, 1, 5);
+                sim.Dummy.DefenseAngle = dummySectorIndex == 1 ? 360f : 180f;
                 sim.Dummy.AutoFace = dummyAutoFaceToggle.value;
                 sim.Dummy.AutoHeal = dummyAutoHealToggle.value;
+                sim.Dummy.SyncEnemyCombatLevels(sim);
             });
         }
 
@@ -500,23 +592,42 @@ namespace Fbt.View
             var dummy = net.TestDummy;
             if (dummy == null) return;
 
-            if (SyncToggle(dummyEnabledToggle, dummy.Enabled, ref shownDummyEnabled) && dummyTelemetryRow != null)
-                dummyTelemetryRow.style.display = dummy.Enabled ? DisplayStyle.Flex : DisplayStyle.None;
+            if (SyncToggle(dummyEnabledToggle, dummy.Enabled, ref shownDummyEnabled))
+            {
+                dummyCard?.EnableInClassList("is-active", dummy.Enabled);
+                dummyBody?.EnableInClassList("is-muted", !dummy.Enabled);
+                if (dummyTelemetryRow != null)
+                    dummyTelemetryRow.style.display = dummy.Enabled ? DisplayStyle.Flex : DisplayStyle.None;
+            }
             SyncToggle(dummyInfiniteHpToggle, dummy.InfiniteHp, ref shownDummyInfiniteHp);
+            SyncDropdownIndex(dummyCombatLevelDropdown, Mathf.Clamp((int)dummy.EnemyCombatLevel, 0, DummyCombatLevelChoices.Count - 1), ref shownDummyCombatLevel);
 
             int modeIdx = dummy.DefenseMode switch { DummyDefenseMode.Block => 1, DummyDefenseMode.Parry => 2, _ => 0 };
-            if (SyncDropdownIndex(dummyDefenseDropdown, modeIdx, ref shownDummyMode) && dummyDefenseDetails != null)
-                dummyDefenseDetails.style.display = modeIdx != 0 ? DisplayStyle.Flex : DisplayStyle.None;
-            SyncDropdownIndex(dummyLevelDropdown, Mathf.Clamp(dummy.DefenseLevel - 1, 0, DummyLevelChoices.Count - 1), ref shownDummyLevel);
-            SyncDropdownIndex(dummySectorDropdown, dummy.DefenseAngle >= 300f ? 1 : 0, ref shownDummySector);
+            if (modeIdx != shownDummyMode)
+            {
+                shownDummyMode = dummyModeIndex = modeIdx;
+                HighlightSegment(dummyDefenseButtons, modeIdx);
+                if (dummyDefenseDetails != null)
+                    dummyDefenseDetails.style.display = modeIdx != 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            int lvlVal = Mathf.Clamp(dummy.DefenseLevel, 1, 5);
+            if (lvlVal != shownDummyLevel)
+            {
+                shownDummyLevel = dummyLevelValue = lvlVal;
+                HighlightSegment(dummyLevelButtons, lvlVal - 1);
+            }
+            int sectorIdx = dummy.DefenseAngle >= 300f ? 1 : 0;
+            if (sectorIdx != shownDummySector)
+            {
+                shownDummySector = dummySectorIndex = sectorIdx;
+                HighlightSegment(dummySectorButtons, sectorIdx);
+            }
             SyncToggle(dummyAutoFaceToggle, dummy.AutoFace, ref shownDummyAutoFace);
             SyncToggle(dummyAutoHealToggle, dummy.AutoHeal, ref shownDummyAutoHeal);
 
             if (dummy.Enabled && dummyStatsLabel != null)
             {
-                int hits = dummy.ComboHits;
-                int dmg = Mathf.RoundToInt(dummy.ComboDamage);
-                int dps = Mathf.RoundToInt(dummy.ComboDps);
+                int hits = dummy.ComboHits, dmg = Mathf.RoundToInt(dummy.ComboDamage), dps = Mathf.RoundToInt(dummy.ComboDps);
                 if (hits != shownComboHits || dmg != shownComboDmg || dps != shownComboDps)
                 {
                     shownComboHits = hits;
@@ -554,6 +665,41 @@ namespace Fbt.View
                 : $"Очередь: {pending} · Ресим: {resimH * 0.01:0.00} мс · Задержка: {delayMs} мс";
         }
 
+        static VisualElement MakeBox(string name, params string[] classes)
+        {
+            var el = new VisualElement();
+            if (!string.IsNullOrEmpty(name)) el.name = name;
+            for (int i = 0; i < classes.Length; i++) el.AddToClassList(classes[i]);
+            return el;
+        }
+
+        static VisualElement BuildSegmentedRow(string labelText, string[] options, Button[] outButtons, int initialIndex, Action<int> onSelect, bool isLast)
+        {
+            var row = MakeBox(null, isLast ? new[] { "drawer-field-row", "drawer-field-row-last" } : new[] { "drawer-field-row" });
+            var lbl = new Label(labelText);
+            lbl.AddToClassList("drawer-field-label");
+            row.Add(lbl);
+
+            var group = MakeBox(null, "drawer-seg-group");
+            for (int i = 0; i < options.Length; i++)
+            {
+                int idx = i;
+                var btn = new Button(() => { GameAudioManager.PlayUiClick(); onSelect?.Invoke(idx); }) { text = options[i] };
+                btn.AddToClassList("drawer-seg-btn");
+                if (i == initialIndex) btn.AddToClassList("drawer-accent");
+                outButtons[i] = btn;
+                group.Add(btn);
+            }
+            row.Add(group);
+            return row;
+        }
+
+        static void HighlightSegment(Button[] buttons, int activeIndex)
+        {
+            for (int i = 0; i < buttons.Length; i++)
+                buttons[i]?.EnableInClassList("drawer-accent", i == activeIndex);
+        }
+
         static bool SyncToggle(Toggle toggle, bool value, ref int cached)
         {
             int next = value ? 1 : 0;
@@ -585,11 +731,11 @@ namespace Fbt.View
             }
         }
 
-        static Toggle CreateDrawerToggle(string label, bool initial, Action<bool> onChanged)
+        static Toggle CreateDrawerToggle(string label, bool initial, string styleClass, string tooltip, Action<bool> onChanged)
         {
-            var t = new Toggle { label = label, value = initial };
+            var t = new Toggle { label = label, value = initial, tooltip = tooltip };
             t.AddToClassList("settings-toggle");
-            t.AddToClassList("drawer-toggle");
+            t.AddToClassList(styleClass);
             t.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); onChanged?.Invoke(e.newValue); });
             return t;
         }
@@ -597,8 +743,8 @@ namespace Fbt.View
         static DropdownField CreateDrawerDropdown(List<string> choices, int initialIdx, Action onChanged)
         {
             var dd = new DropdownField(choices, Mathf.Clamp(initialIdx, 0, choices.Count - 1));
-            dd.AddToClassList("settings-dropdown");
             dd.AddToClassList("drawer-dropdown");
+            dd.AddToClassList("drawer-field-dd");
             dd.RegisterValueChangedCallback(_ => { GameAudioManager.PlayUiClick(); onChanged?.Invoke(); });
             return dd;
         }

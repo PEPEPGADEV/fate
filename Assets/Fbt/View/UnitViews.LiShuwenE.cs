@@ -21,27 +21,110 @@ namespace Fbt.View
         const float LiShuwenECloneMaxAlpha = 0.80f;
         const float LiShuwenECloneHoldSeconds = 0.08f;
         const float LiShuwenECloneFadeSeconds = 0.22f;
-        const float LiShuwenECloneAfterimageInterval = 0.03f;
-        static readonly Color LiShuwenECloneTint = new Color(1.06f, 1.12f, 1.24f, 1f);
-        static readonly Color LiShuwenECloneGlow = new Color(0.95f, 0.90f, 0.72f, 0.58f);
+        const float LiShuwenECloneAfterimageSpacing = 1.25f;
+        // Keep natural li_shuwen.fbx model colors (no blue ghost tint).
+        static readonly Color LiShuwenECloneTint = Color.white;
+        static readonly Color LiShuwenECloneGlow = Color.clear;
 
-        LiShuwenECloneRig EnsureLiShuwenECloneRig(Entry e, LiShuwenLoadoutView lv)
+        void ShowLiShuwenEExecuteAt(Unit unit, Vector3 pos, Quaternion rot, float scaleMult = 1f)
+        {
+            var dust = SpawnTimed(AbilityVisual.LiShuwenEDashDustEffect, unit, -1, null, 1.55f, pos, rot);
+            if (dust != null) { dust.Scale = 1.10f * scaleMult; dust.SetSequence(0); }
+
+            var burst = SpawnTimed(AbilityVisual.LiShuwenEDashBurstEffect, unit, -1, null, 0.50f, pos, rot);
+            if (burst != null) { burst.Scale = 1.10f * scaleMult; burst.SetSequence(0); }
+        }
+
+        void ShowLiShuwenEExecute(Entry e, Unit unit, float scaleMult = 1f)
+        {
+            if (e.Transform == null) return;
+            var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+            var rot = facing.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(facing) : e.Transform.rotation;
+            ShowLiShuwenEExecuteAt(unit, e.Transform.position, rot, scaleMult);
+        }
+
+        void SpawnLiShuwenEHitAt(Entry soundEntry, Unit caster, Vector3 originPos, Vector3 dir, int targetId, float scaleMult = 1f, bool nituOnly = false)
+        {
+            float wc3Meters = VfxPlayer.Wc3UnitScale * WorldScale.MetersPerUnit;
+            var normDir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.forward;
+            var backRot = Quaternion.LookRotation(-normDir);
+
+            Entry victim = (uint)targetId < (uint)entries.Count ? entries[targetId] : null;
+            bool victimVisible = victim != null && !victim.HiddenByFog && victim.Transform != null && victim.Transform.gameObject.activeSelf;
+
+            var stompPos = victimVisible ? victim.Transform.position : originPos + normDir * (50f * wc3Meters);
+            stompPos.y = WorldScale.GroundY(stompPos.x, stompPos.z);
+
+            var nituPos = victimVisible
+                ? victim.Transform.position + normDir * (30f * wc3Meters)
+                : originPos + normDir * (80f * wc3Meters);
+            nituPos.y = WorldScale.GroundY(nituPos.x, nituPos.z);
+
+            // nitu.mdx extends along -X in model space, so backRot aims the ground wave forward along the knockback.
+            var nitu = SpawnTimed(AbilityVisual.LiShuwenEHitNituEffect, caster, -1, null, 1.50f, nituPos, backRot);
+            if (nitu != null) { nitu.Scale = 1.45f * scaleMult; nitu.SetSequence(0); }
+
+            if (nituOnly) return;
+
+            var stomp = SpawnTimed(AbilityVisual.LiShuwenEHitStompEffect, caster, -1, null, 2.55f, stompPos, backRot);
+            if (stomp != null) { stomp.Scale = 1.55f * scaleMult; stomp.SetSequence(0); }
+
+            if (victimVisible)
+                SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, caster, targetId, victim, 1.20f, Wc3ChestEffectScale * scaleMult);
+            if (soundEntry != null) PlaySound(soundEntry, LiShuwenEHitSound);
+            else if (victimVisible) PlaySound(victim, LiShuwenEHitSound);
+        }
+
+        void SpawnLiShuwenEHit(Entry casterEntry, Unit caster, int targetId, float scaleMult = 1f, bool nituOnly = false)
+        {
+            if (casterEntry.Transform == null) return;
+            var facing = new Vector3(caster.Facing.X, 0f, caster.Facing.Y);
+            var dir = facing.sqrMagnitude > 1e-6f ? facing.normalized : casterEntry.Transform.forward;
+            SpawnLiShuwenEHitAt(casterEntry, caster, casterEntry.Transform.position, dir, targetId, scaleMult, nituOnly);
+        }
+
+        void SpawnLiShuwenEWallHit(Simulation drawnWorld, Unit caster, int targetId, bool fullImpact = false, Entry soundEntry = null)
+        {
+            if ((uint)targetId >= (uint)entries.Count) return;
+            var victim = entries[targetId];
+            if (victim.HiddenByFog || victim.Transform == null || !victim.Transform.gameObject.activeSelf) return;
+
+            var victimUnit = drawnWorld?.GetUnit(targetId);
+            var pos = victimUnit != null ? WorldScale.ToWorld(victimUnit.Position) : victim.Transform.position;
+            pos.y = WorldScale.GroundY(pos.x, pos.z);
+            var rot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+
+            SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, caster, targetId, victim, 1.20f);
+
+            var stomp = SpawnTimed(AbilityVisual.LiShuwenEWallStompEffect, caster, -1, null, 1.50f, pos, rot);
+            if (stomp != null) { stomp.Scale = 0.80f; stomp.SetSequence(0); }
+
+            if (fullImpact)
+            {
+                var burstStomp = SpawnTimed(AbilityVisual.LiShuwenEHitStompEffect, caster, -1, null, 2.55f, pos, rot);
+                if (burstStomp != null) { burstStomp.Scale = 1.55f; burstStomp.SetSequence(0); }
+                if (soundEntry != null) PlaySound(soundEntry, LiShuwenEHitSound);
+                else PlaySound(victim, LiShuwenEHitSound);
+            }
+        }
+
+        LiShuwenECloneRig EnsureLiShuwenCloneRig(ref LiShuwenECloneRig slot, Entry e, string rigName)
         {
             var prefab = e.ModelPrefab != null ? e.ModelPrefab : (liShuwenModel != null ? liShuwenModel : unitModel);
             if (prefab == null) return null;
-            if (lv.ECloneRig != null && lv.ECloneRig.Root != null && lv.ECloneRig.Prefab == prefab)
-                return lv.ECloneRig;
-            if (lv.ECloneRig?.Root != null)
+            if (slot != null && slot.Root != null && slot.Prefab == prefab)
+                return slot;
+            if (slot?.Root != null)
             {
-                if (Application.isPlaying) Destroy(lv.ECloneRig.Root);
-                else DestroyImmediate(lv.ECloneRig.Root);
-                lv.ECloneRig = null;
+                if (Application.isPlaying) Destroy(slot.Root);
+                else DestroyImmediate(slot.Root);
+                slot = null;
             }
             if (ikkiAfterimageShader == null) ikkiAfterimageShader = Shader.Find("Fbt/ParticleModel");
             if (ikkiAfterimageShader == null) return null;
 
             var root = Instantiate(prefab, transform);
-            root.name = "LiShuwen E Clone";
+            root.name = rigName;
             var anim = root.GetComponent<Animation>();
             if (anim != null)
             {
@@ -62,7 +145,7 @@ namespace Fbt.View
                 rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
             root.SetActive(false);
-            lv.ECloneRig = new LiShuwenECloneRig
+            slot = new LiShuwenECloneRig
             {
                 Prefab = prefab,
                 Root = root,
@@ -70,15 +153,18 @@ namespace Fbt.View
                 Bodygroups = bg,
                 Renderers = renderers,
             };
-            return lv.ECloneRig;
+            return slot;
         }
 
-        void SampleAndTintLiShuwenEClone(LiShuwenECloneRig rig, Vector3 pos, Quaternion rot, float clipTime, float alpha)
+        LiShuwenECloneRig EnsureLiShuwenECloneRig(Entry e, LiShuwenLoadoutView lv) =>
+            EnsureLiShuwenCloneRig(ref lv.ECloneRig, e, "LiShuwen E Clone");
+
+        void SampleAndTintLiShuwenClone(LiShuwenECloneRig rig, string clip, Vector3 pos, Quaternion rot, float clipTime, float alpha)
         {
             if (rig?.Root == null) return;
             rig.Root.transform.SetPositionAndRotation(pos, rot);
             if (!rig.Root.activeSelf) rig.Root.SetActive(true);
-            if (rig.Animation != null && rig.Animation[LiShuwenECloneClip] is AnimationState st)
+            if (rig.Animation != null && !string.IsNullOrEmpty(clip) && rig.Animation[clip] is AnimationState st)
             {
                 float sampleTime = st.length > 0f ? Mathf.Clamp(clipTime, 0f, st.length) : clipTime;
                 rig.Bodygroups?.ApplyAt(st.clip, sampleTime);
@@ -97,6 +183,9 @@ namespace Fbt.View
                 if (rig.Renderers[r] != null) rig.Renderers[r].SetPropertyBlock(block);
         }
 
+        void SampleAndTintLiShuwenEClone(LiShuwenECloneRig rig, Vector3 pos, Quaternion rot, float clipTime, float alpha) =>
+            SampleAndTintLiShuwenClone(rig, LiShuwenECloneClip, pos, rot, clipTime, alpha);
+
         void ShowLiShuwenEClone(Entry e, int entryIndex, LiShuwenLoadoutView lv, Unit unit, LiShuwenE eAb,
             bool usePredicted, bool hidden, bool own)
         {
@@ -113,7 +202,7 @@ namespace Fbt.View
                 lv.ECloneAlpha = 0.05f;
                 lv.ECloneHoldRemaining = 0f;
                 lv.ECloneFadeRemaining = 0f;
-                lv.ECloneAfterimageAccum = -1f;
+                lv.ECloneTrail.Reset();
                 lv.ECloneRenderPos = WorldScale.ToWorld(eAb.CloneStart);
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, Quaternion.identity);
                 lv.ECloneHasPos = true;
@@ -129,7 +218,7 @@ namespace Fbt.View
                 lv.ECloneAlpha = LiShuwenECloneMaxAlpha;
                 lv.ECloneHoldRemaining = 0f;
                 lv.ECloneFadeRemaining = 0f;
-                lv.ECloneAfterimageAccum = -1f;
+                lv.ECloneTrail.Reset();
                 var startWorld = WorldScale.ToWorld(eAb.CloneStart);
                 var startRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
                 lv.ECloneRenderPos = startWorld;
@@ -150,9 +239,7 @@ namespace Fbt.View
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
                 lv.ECloneHasPos = true;
                 if (!hidden || IsPointVisible(eAb.CloneHitPos))
-                    SpawnLiShuwenEHitAt(!hidden ? e : null, unit, hitWorld, dir3, eAb.CloneHitTargetId, 0.95f);
-                if (own && !hidden)
-                    FollowCamera.Shake(8.0f, 0.18f);
+                    SpawnLiShuwenEHitAt(!hidden ? e : null, unit, hitWorld, dir3, eAb.CloneHitTargetId, 0.95f, nituOnly: true);
             }
 
             if (eAb.CloneEndSeq == 0 || (!usePredicted && eAb.CloneEndSeq < lv.SeenECloneEndSeq))
@@ -202,27 +289,21 @@ namespace Fbt.View
                 {
                     var rig = EnsureLiShuwenECloneRig(e, lv);
                     SampleAndTintLiShuwenEClone(rig, lv.ECloneRenderPos, lv.ECloneRenderRot, lv.ECloneClipTime, lv.ECloneAlpha);
-
-                    bool spawnNow = lv.ECloneAfterimageAccum < 0f;
-                    if (spawnNow) lv.ECloneAfterimageAccum = 0f;
-                    else lv.ECloneAfterimageAccum += dt;
-                    if (spawnNow || lv.ECloneAfterimageAccum >= LiShuwenECloneAfterimageInterval)
-                    {
-                        lv.ECloneAfterimageAccum %= LiShuwenECloneAfterimageInterval;
-                        var prefab = e.ModelPrefab != null ? e.ModelPrefab : (liShuwenModel != null ? liShuwenModel : unitModel);
-                        SpawnIkkiAfterimage(prefab, lv.ECloneRenderPos, lv.ECloneRenderRot, LiShuwenECloneClip, lv.ECloneClipTime,
-                            entryIndex, unit.TimeScale, animRate: 0f, freezeDuration: 0f,
-                            startAlpha: 0.42f, fadeDelay: 0.04f, fadeDuration: 0.22f,
-                            tint: LiShuwenECloneTint, glow: LiShuwenECloneGlow);
-                    }
+                    StepLiShuwenAfterimageTrail(ref lv.ECloneTrail, e, entryIndex, unit, lv.ECloneRenderPos, lv.ECloneRenderRot,
+                        LiShuwenECloneClip, lv.ECloneClipTime, LiShuwenECloneAfterimageSpacing,
+                        startAlpha: 0.42f, fadeDelay: 0.04f, fadeDuration: 0.22f,
+                        tint: LiShuwenECloneTint, glow: LiShuwenECloneGlow, hideWithOwner: false);
                 }
-                else if (lv.ECloneRig?.Root != null && lv.ECloneRig.Root.activeSelf)
+                else
                 {
-                    lv.ECloneRig.Root.SetActive(false);
+                    lv.ECloneTrail.Reset();
+                    if (lv.ECloneRig?.Root != null && lv.ECloneRig.Root.activeSelf)
+                        lv.ECloneRig.Root.SetActive(false);
                 }
             }
             else
             {
+                lv.ECloneTrail.Reset();
                 if (lv.ECloneLastStage == LiShuwenECloneStage.Windup && lv.ECloneFadeRemaining <= 0f)
                 {
                     lv.HideEClone();

@@ -46,7 +46,7 @@ namespace Fbt.Core.Tests
         public void D_IsPassive_WithDataNumbers_AndCannotInterruptBookW()
         {
             Assert.AreEqual(750f, Passive.Radius); Assert.AreEqual(85f, Passive.SlowPercent);
-            Assert.AreEqual(1f, Passive.SlowDuration); Assert.AreEqual(15f, Passive.Cooldown);
+            Assert.AreEqual(1f, Passive.SlowDuration); Assert.AreEqual(20f, Passive.Cooldown);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
             var dash = ikki.Dash;
@@ -61,13 +61,13 @@ namespace Fbt.Core.Tests
             var projectile = Marker(enemy);
             Assert.AreEqual(0, dash.Clock.SlowOwnerId);
             Assert.AreEqual(-1, projectile.Clock.SlowOwnerId);
-            Assert.AreEqual(15f, Passive.CooldownRemaining);
+            Assert.AreEqual(20f, Passive.CooldownRemaining);
             Assert.AreEqual(-1, ikki.LastExecuteTick);
             Run(0.5);
             Assert.That(enemy.Position.X, Is.EqualTo(645f).Within(0.01f));
             Assert.That(dash.Elapsed, Is.EqualTo(0.075f).Within(0.001f));
             Assert.That(projectile.Traveled, Is.EqualTo(300f).Within(0.01f));
-            Assert.That(Passive.CooldownRemaining, Is.EqualTo(14.5f).Within(0.001f));
+            Assert.That(Passive.CooldownRemaining, Is.EqualTo(19.5f).Within(0.001f));
             Assert.AreEqual(1f, enemy.TimeScale);
         }
 
@@ -137,7 +137,7 @@ namespace Fbt.Core.Tests
         public void OnePassiveNeverRecapturesSameAttack_AfterItsCooldownEnds()
         {
             var p = Marker(enemy, 0f);
-            Run(15);
+            Run(20.02);
             Assert.IsTrue(Passive.IsReady);
             Assert.AreEqual(-1, p.Clock.SlowOwnerId);
             Assert.AreEqual(ikki.Id, Marker(enemy).Clock.SlowOwnerId);
@@ -163,7 +163,7 @@ namespace Fbt.Core.Tests
             Run(0.5);
             Assert.That(p.Traveled, Is.EqualTo(22.5f).Within(0.01f));
             Assert.AreEqual(0.5f, p.Clock.Scale);
-            Assert.That(Passive.CooldownRemaining, Is.EqualTo(14f).Within(0.001f));
+            Assert.That(Passive.CooldownRemaining, Is.EqualTo(19f).Within(0.001f));
             Assert.AreEqual(-1, Marker(enemy).Clock.SlowOwnerId);
         }
 

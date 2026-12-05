@@ -40,6 +40,7 @@ namespace Fbt.View.Tests
             "particles/main/masters/len/len_f/len_dash.vpcf",
             "particles/main/masters/len/len_f/len_clone.vpcf",
             "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf",
+            "particles/main/masters/shiro/shiro_f/shirou_f_main.vpcf",
         };
 
         VfxModelTable modelTable;

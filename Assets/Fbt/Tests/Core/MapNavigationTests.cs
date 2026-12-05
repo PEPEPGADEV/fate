@@ -602,6 +602,8 @@ namespace Fbt.Core.Tests
 
             var sim = new Simulation(isAuthority: true, nav: nav);
             var zen = sim.Spawn(0, nav.CellCenter(2, 2), 1000f, 300f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(zen, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zen, ZenitsuTalents.LightningForm));
             var q = (ZenitsuQ)zen.Abilities[0];
             float startX = zen.Position.X;
 
@@ -616,6 +618,8 @@ namespace Fbt.Core.Tests
 
             // Full-charge Q whose destination lands inside the wide cols 14..17 building settles onto nearest free cell.
             var zen2 = sim.Spawn(0, new Vec2(1024f - q.Distance, nav.CellCenter(0, 2).Y), 1000f, 300f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(zen2, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zen2, ZenitsuTalents.LightningForm));
             Assert.IsTrue(sim.Apply(zen2, Order.Cast(0, new Vec2(zen2.Position.X + 1000f, zen2.Position.Y))));
             for (int i = 0; i < chargeTicks + 60 && (zen2.Casting != null || zen2.Dash != null); i++) sim.Step();
 

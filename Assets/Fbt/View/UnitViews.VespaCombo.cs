@@ -148,8 +148,9 @@ namespace Fbt.View
                 }
                 if (activeProj != null)
                 {
-                    // Combo throw is globally telegraphed; show flying harpoon whenever visible or to teammates.
-                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(activeProj.Position) || unit.RevealsOwnerToEnemies;
+                    // Combo throw is globally telegraphed unless suppressed by Len; show flying harpoon when visible or to teammates.
+                    bool revealProj = unit.RevealsOwnerToEnemies && !drawnWorld.HasLenStealth(unit);
+                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(activeProj.Position) || revealProj;
                     if (visible)
                     {
                         worldPos = WorldScale.ToWorld(activeProj.Position) + Vector3.up * VespaHarpoonHeight;
@@ -166,7 +167,8 @@ namespace Fbt.View
                 // then hover spinning vibrantly in midair until Vespa arrives and catches it.
                 float overshootT = Mathf.Clamp01(vc.StageProgress / 0.35f);
                 var simPos = System.Numerics.Vector2.Lerp(vc.VictimAnchor, vc.HarpoonEndPos, overshootT);
-                bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(simPos) || unit.RevealsOwnerToEnemies;
+                bool revealPursuit = unit.RevealsOwnerToEnemies && !drawnWorld.HasLenStealth(unit);
+                bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(simPos) || revealPursuit;
                 if (visible)
                 {
                     float hoverBob = overshootT >= 1f ? Mathf.Sin(vc.StageProgress * Mathf.PI * 6f) * 0.08f : 0f;
@@ -211,14 +213,23 @@ namespace Fbt.View
             var stage = vc.Stage;
             vv.SeenComboStage = stage;
 
-            // Stage entry cues (global 2D cues on Windup & Throw regardless of fog!).
+            bool localGlobalAudio = !ownShake && drawnWorld.HasLenStealth(unit);
+            // Stage entry cues (global 2D cues on Windup & Throw unless localized by Len).
             if (stage != prevStage && unit.IsAlive)
             {
                 if (stage == VespaComboStage.Windup)
                 {
                     string vo = PickVespaVoice(vv, VespaVoiceFCast);
-                    PlayVespaGlobalSound(e, vv, vo, 1.0f);
-                    PlayVespaGlobalSound(e, vv, "Vespa/vespa_r_recall", 0.90f);
+                    if (!localGlobalAudio)
+                    {
+                        PlayVespaGlobalSound(e, vv, vo, 1.0f);
+                        PlayVespaGlobalSound(e, vv, "Vespa/vespa_r_recall", 0.90f);
+                    }
+                    else if (casterVisible)
+                    {
+                        PlaySound(e, vo, 1.0f);
+                        PlaySound(e, "Vespa/vespa_r_recall", 0.90f);
+                    }
                     if (ownShake) FollowCamera.Shake(3.5f, 0.25f);
                 }
                 else if (stage == VespaComboStage.Pursuit)
@@ -256,11 +267,19 @@ namespace Fbt.View
                 }
             }
 
-            // Global throw release sound + launch slash.
+            // Global throw release sound + launch slash (localized by Len).
             if (NewVespaEvent(vc.LastThrowTick, usePredicted, ref vv.SeenComboThrowTick))
             {
-                PlayVespaGlobalSound(e, vv, "Vespa/vespa_pierce_2", 1.05f);
-                PlayVespaGlobalSound(e, vv, "Vespa/vespa_e2_dash", 0.95f);
+                if (!localGlobalAudio)
+                {
+                    PlayVespaGlobalSound(e, vv, "Vespa/vespa_pierce_2", 1.05f);
+                    PlayVespaGlobalSound(e, vv, "Vespa/vespa_e2_dash", 0.95f);
+                }
+                else if (casterVisible)
+                {
+                    PlaySound(e, "Vespa/vespa_pierce_2", 1.05f);
+                    PlaySound(e, "Vespa/vespa_e2_dash", 0.95f);
+                }
                 if (casterVisible)
                 {
                     var dir = new Vector3(vc.ThrowDirection.X, 0f, vc.ThrowDirection.Y);

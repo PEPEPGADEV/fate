@@ -163,7 +163,7 @@ namespace Fbt.View
                 : CursorLockMode.None;
             if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
 
-            if (settings.WheelCameraZoom && combo?.Active != true && !units.VespaSideCamera.Active && !localConsumedWheel
+            if (settings.WheelCameraZoom && combo?.Active != true && !units.SideCamera.Active && !localConsumedWheel
                 && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame) && mouse != null)
             {
                 // The scroll unit differs by platform and Input System version (1 or 120 per notch): count a sign per frame.
@@ -172,7 +172,7 @@ namespace Fbt.View
                     DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
 
-            bool follow = settings.CameraLock || centerHeld || combo?.Active == true || units.VespaSideCamera.Active || units.RouteCamera.HasValue;
+            bool follow = settings.CameraLock || centerHeld || combo?.Active == true || units.SideCamera.Active || units.RouteCamera.HasValue;
 
             bool snapInitial = false;
             if (own != null && !hasInitializedFocus)
@@ -184,9 +184,12 @@ namespace Fbt.View
 
             float camDt = Time.unscaledDeltaTime;
             UpdateDisorientYaw(VfxPlayer.Paused ? 0f : camDt);
-            Quaternion disorientRot = Mathf.Abs(disorientYaw) > 0.001f
-                ? Quaternion.AngleAxis(disorientYaw, Vector3.up)
+            Quaternion disorientRoll = Mathf.Abs(disorientYaw) > 0.001f
+                ? Quaternion.AngleAxis(disorientYaw, Vector3.forward)
                 : Quaternion.identity;
+            Quaternion panRot = baseRotation * disorientRoll;
+            Vector3 panRight = FlattenPanAxis(panRot * Vector3.right, Vector3.right);
+            Vector3 panForward = FlattenPanAxis(panRot * Vector3.up, Vector3.forward);
 
             if (!uiBlocking && !follow && mouse != null && !IsMiddleMouseBound(settings))
             {
@@ -200,7 +203,7 @@ namespace Fbt.View
                     if (delta.sqrMagnitude > 0.0001f)
                     {
                         float dragScale = (DistancePercent / 100f) * 0.025f;
-                        focusPosition -= disorientRot * (new Vector3(delta.x, 0f, delta.y) * dragScale);
+                        focusPosition -= (panRight * delta.x + panForward * delta.y) * dragScale;
                     }
                 }
             }
@@ -217,25 +220,34 @@ namespace Fbt.View
             {
                 var pan = ReadPanInput(kb, mouse, settings, hud);
                 if (pan.sqrMagnitude > 0f)
-                    focusPosition += disorientRot * (pan * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt));
+                    focusPosition += (panRight * pan.x + panForward * pan.z) * (settings.FreeCameraSpeed * WorldScale.MetersPerUnit * camDt);
             }
 
-            if (units.VespaSideCamera.Active)
+            if (units.SideCamera.Active)
             {
                 float sideDt = camDt;
-                var sc = units.VespaSideCamera;
+                var sc = units.SideCamera;
+                float alpha = 1f - Mathf.Exp(-Mathf.Max(1f, sc.SmoothRate) * sideDt);
                 if (!wasVespaSide)
                 {
-                    basePosition = transform.position;
+                    basePosition = (sc.SnapOnEnter || sc.SnapImmediate) ? sc.Position : transform.position;
                     wasVespaSide = true;
                 }
-                float alpha = 1f - Mathf.Exp(-Mathf.Max(1f, sc.SmoothRate) * sideDt);
-                basePosition = Vector3.Lerp(basePosition, sc.Position, alpha);
+                else if (sc.SnapImmediate)
+                {
+                    basePosition = sc.Position;
+                }
+                else
+                {
+                    basePosition = Vector3.Lerp(basePosition, sc.Position, alpha);
+                }
                 Vector3 lookDir = sc.LookTarget - basePosition;
                 Quaternion targetRot = lookDir.sqrMagnitude > 1e-4f
                     ? Quaternion.LookRotation(lookDir.normalized, Vector3.up)
                     : transform.rotation;
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, alpha);
+                transform.rotation = (sc.SnapOnEnter || sc.SnapImmediate)
+                    ? targetRot
+                    : Quaternion.Slerp(transform.rotation, targetRot, alpha);
                 baseRotation = transform.rotation;
                 hasSmoothedFocus = false;
 
@@ -311,7 +323,7 @@ namespace Fbt.View
             baseRotation = smooth > 0.0001f
                 ? Quaternion.Slerp(baseRotation, normalRotation, 1f - Mathf.Exp(-camDt / smooth))
                 : normalRotation;
-            transform.rotation = disorientRot * baseRotation;
+            transform.rotation = baseRotation * disorientRoll;
             if (MapWorld.Current != null)
             {
                 focusPosition = MapWorld.Current.ClampFocus(focusPosition);
@@ -347,7 +359,7 @@ namespace Fbt.View
                 smoothedFocus = Vector3.SmoothDamp(smoothedFocus, renderFocus, ref velocity, smooth, Mathf.Infinity, camDt);
                 smoothedZoom = Mathf.SmoothDamp(smoothedZoom, targetZoom, ref zoomVelocity, smooth, Mathf.Infinity, camDt);
             }
-            basePosition = smoothedFocus + disorientRot * (offset * smoothedZoom);
+            basePosition = smoothedFocus + offset * smoothedZoom;
             float shakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
             if (shakeRemaining > 0f && shakeDt > 0f)
             {
@@ -420,6 +432,12 @@ namespace Fbt.View
                 if (Mathf.Abs(disorientYaw) < 0.05f) disorientYaw = 0f;
             }
             disorientTargetYaw = disorientYaw;
+        }
+
+        static Vector3 FlattenPanAxis(Vector3 axis, Vector3 fallback)
+        {
+            axis.y = 0f;
+            return axis.sqrMagnitude > 1e-6f ? axis.normalized : fallback;
         }
 
         static Vector3 ReadPanInput(Keyboard kb, Mouse mouse, GameSettings settings, GameHud hud)

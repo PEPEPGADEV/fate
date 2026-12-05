@@ -25,6 +25,7 @@ namespace Fbt.Core
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
         public const string Len = "len";
+        public const string Shiro = "shiro";
         public const string HeraclesSummon = "heracles_summon";
         public const string HeroDecoy = "hero_decoy";
         public const string WardObserver = "ward_observer";
@@ -33,10 +34,10 @@ namespace Fbt.Core
         public const string StrashilkaHunter = "strashilka_hunter";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsMaster(string loadout) =>
-            loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len;
+            loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
 
         public static bool IsKnownLoadout(string loadout) =>
             HeroKey(loadout) != null || IsMaster(loadout)
@@ -61,10 +62,12 @@ namespace Fbt.Core
         static readonly int[] ZenitsuSlots = { 0, 2, 3, 1, 4, 7, 8, 9 };
         // Q(0), W(2), E(3), D(5), F(8), R(6), T(10), G(9); hidden recasts at 1, 4, 7, 11, 12.
         static readonly int[] VespaSlots = { 0, 2, 3, 5, 8, 6, 10, 9 };
-        // Q(0), W(1), E(2), D(5), F(4), R(3), T(8), G(7); hidden Q recast at 6.
-        static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, 8, 7 };
+        // Q(0), W(1), E(2), D(5), F(4), R(3), T(7), G(8); hidden Q recast at 6.
+        static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, 7, 8 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
+        // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
+        static readonly int[] ShiroSlots = { 0, 1, 2, 3, 4, 5, -1, 6 };
 
         /// <summary>Ability index behind each key slot, or -1 for an empty slot.</summary>
         public static System.Collections.Generic.IReadOnlyList<int> Slots(string loadout) => loadout switch
@@ -75,6 +78,7 @@ namespace Fbt.Core
             Vespa => VespaSlots,
             LiShuwen => LiShuwenSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
+            Shiro => ShiroSlots,
             _ => NoSlots,
         };
 
@@ -174,18 +178,21 @@ namespace Fbt.Core
                     unit.AddAbility(LiShuwenW.FromData());
                     unit.AddAbility(LiShuwenE.FromData());
                     unit.AddAbility(LiShuwenR.FromData());
-                    unit.AddAbility(LiShuwenF.FromData());
+                    var lf = unit.AddAbility(LiShuwenF.FromData());
                     unit.AddAbility(LiShuwenD.FromData());
                     lq.Recast = unit.AddAbility(LiShuwenQRecast.FromData());
                     lq.Recast.Primary = lq;
                     lq.Recast.CastFrom = lq;
-                    unit.AddAbility(LiShuwenCombo.FromData());
                     unit.AddAbility(LiShuwenT.FromData());
+                    unit.AddAbility(LiShuwenCombo.FromData());
+                    lf.ShadowClone = unit.AddAbility(LiShuwenShadowF.FromData());
+                    lf.ShadowClone.CastFrom = lf;
                     return;
                 case Kiritsugu:
                 case Rin:
                 case Ilyasviel:
                 case Len:
+                case Shiro:
                     var q = unit.AddAbility(SealDelayedTeleport.FromData());
                     unit.AddAbility(SealShortTeleport.FromData());
                     unit.AddAbility(SealRecoveryBurst.FromData());
@@ -195,10 +202,11 @@ namespace Fbt.Core
                         Kiritsugu => KiritsuguShot.FromData(),
                         Rin => RinBarrage.FromData(),
                         Ilyasviel => IlyasvielBlessing.FromData(),
+                        Shiro => ShiroSwordBarrage.FromData(),
                         _ => LenDream.FromData(),
                     };
                     unit.AddAbility(masterF);
-                    unit.AddAbility(new MasterProvisionPassive(unit.Loadout));
+                    var provision = unit.AddAbility(new MasterProvisionPassive(unit.Loadout));
                     unit.AddAbility(ManaRestoreAbility.FromData(unit.Loadout));
                     unit.AddAbility(new MasterCoreAbility());
                     if (unit.Loadout == Ilyasviel)
@@ -213,7 +221,12 @@ namespace Fbt.Core
                         dream.Swap = unit.AddAbility(LenSwap.FromData());
                         dream.Swap.CastFrom = dream;
                     }
-                    unit.MasterMaxMana = MasterCore.DefaultMaxMana(unit.Loadout);
+                    else if (unit.Loadout == Shiro)
+                    {
+                        provision.ActiveProjection = unit.AddAbility(ShiroProjection.FromData());
+                        provision.ActiveProjection.CastFrom = provision;
+                    }
+                    unit.MasterMaxMana = MasterCore.MaxManaForRound(unit.Loadout, 1, masterUpgraded: false);
                     return;
                 case HeraclesSummon:
                     unit.AddAbility(new HeraclesDashAbility());

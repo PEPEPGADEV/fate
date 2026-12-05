@@ -90,6 +90,12 @@ Shader "Fbt/ParticleModel"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_local _MODE_GHOST _MODE_DISSOLVE _MODE_TEXTURED
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile _ _FORWARD_PLUS
+            #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -156,8 +162,10 @@ Shader "Fbt/ParticleModel"
                 float3 positionWS : TEXCOORD1;
             #if !defined(_MODE_GHOST)
                 float2 uv : TEXCOORD2;
+                float fogFactor : TEXCOORD3;
             #endif
                 UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
             };
 
             Varyings Vert(Attributes v)
@@ -165,28 +173,61 @@ Shader "Fbt/ParticleModel"
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
-                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                VertexPositionInputs pos = GetVertexPositionInputs(v.positionOS.xyz);
+                o.positionWS = pos.positionWS;
+                o.positionCS = pos.positionCS;
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
             #if !defined(_MODE_GHOST)
                 o.uv = TransformUv(v.uv, UNITY_ACCESS_INSTANCED_PROP(Props, _VfxTime));
+                o.fogFactor = ComputeFogFactor(pos.positionCS.z);
             #endif
                 return o;
             }
 
-            // Match URP Lit diffuse + ambient so afterimages keep the hero's natural colours across sunset/night/dawn/day.
+            #if !defined(_MODE_GHOST)
+            // Unshadowed lighting for additive VFX spheres (Blend One One) where shadows/fog would darken or wash out glow.
             float3 NeutralLight(float3 n)
             {
                 Light l = GetMainLight();
                 return l.color * saturate(dot(n, l.direction)) + SampleSH(n);
             }
 
+            // Match HeroLitTwoSided / HeroTranslucent 1-to-1 across day/sunset/night/dawn (shadows, night lights, fog).
+            half3 LitHeroPBR(Varyings i, float3 n, half3 albedo, half3 emission, half alpha)
+            {
+                SurfaceData surfaceData = (SurfaceData)0;
+                surfaceData.albedo = albedo;
+                surfaceData.metallic = 0.0h;
+                surfaceData.specular = half3(0.0h, 0.0h, 0.0h);
+                surfaceData.smoothness = 0.0h;
+                surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
+                surfaceData.emission = emission;
+                surfaceData.occlusion = 1.0h;
+                surfaceData.alpha = alpha;
+
+                InputData inputData = (InputData)0;
+                inputData.positionWS = i.positionWS;
+                inputData.normalWS = n;
+                inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.positionWS);
+                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
+                inputData.shadowCoord = TransformWorldToShadowCoord(i.positionWS);
+                inputData.fogCoord = InitializeInputDataFog(float4(i.positionWS, 1.0), i.fogFactor);
+                inputData.bakedGI = SampleSH(n);
+                inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
+
+                half4 col = UniversalFragmentPBR(inputData, surfaceData);
+                return MixFog(col.rgb, inputData.fogCoord);
+            }
+            #endif
+
             half4 Frag(Varyings i, FRONT_FACE_TYPE frontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 tint = UNITY_ACCESS_INSTANCED_PROP(Props, _Tint).rgb;
                 float alpha = UNITY_ACCESS_INSTANCED_PROP(Props, _Alpha);
-                float3 n = normalize(IS_FRONT_VFACE(frontFace, i.normalWS, -i.normalWS));
+                float3 n = NormalizeNormalPerPixel(IS_FRONT_VFACE(frontFace, i.normalWS, -i.normalWS));
             #if defined(_MODE_GHOST)
                 float3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                 float rim = pow(1.0 - saturate(abs(dot(n, viewDir))), _RimPower);
@@ -197,20 +238,27 @@ Shader "Fbt/ParticleModel"
                 float noise = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, i.uv).r);
                 float alphaTestRef = UNITY_ACCESS_INSTANCED_PROP(Props, _AlphaTestRef);
                 clip(noise - alphaTestRef - 1e-4);
-                float3 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
-                return half4(c * tint * NeutralLight(n), 1.0);
+                half3 c = (half3)SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
+                half3 rgb = LitHeroPBR(i, n, c * (half3)tint, half3(0.0h, 0.0h, 0.0h), 1.0h);
+                return half4(rgb, 1.0h);
             #else
                 float4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
                 float mask = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, i.uv).r);
                 float a = saturate(mask * lerp(1.0, c.a, _TexAlpha) * _Opacity * alpha);
-                float3 rgb = c.rgb * _ColorTint.rgb * tint * NeutralLight(n);
+                float3 albedo = c.rgb * _ColorTint.rgb * tint;
+                float3 glowRgb = 0.0;
                 float4 glow = UNITY_ACCESS_INSTANCED_PROP(Props, _GlowColor);
                 if (glow.a > 0.001)
                 {
                     float3 viewDir = normalize(GetWorldSpaceViewDir(i.positionWS));
                     float rim = pow(1.0 - saturate(abs(dot(n, viewDir))), 2.5);
-                    rgb += glow.rgb * glow.a * (0.06 + 1.20 * rim);
+                    glowRgb = glow.rgb * glow.a * (0.06 + 1.20 * rim);
                 }
+                float3 rgb;
+                if (abs(_DstBlend - 1.0) < 0.5)
+                    rgb = albedo * NeutralLight(n) + glowRgb;
+                else
+                    rgb = LitHeroPBR(i, n, (half3)albedo, (half3)glowRgb, (half)a);
                 return half4(rgb * a, a);
             #endif
             }

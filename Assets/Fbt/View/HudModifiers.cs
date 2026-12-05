@@ -187,47 +187,12 @@ namespace Fbt.View
                 {
                     case CombatBoostModifier boost:
                     {
-                        var fVis = boost.SourceAbility >= 0 && boost.SourceAbility < unit.Abilities.Count
-                            ? AbilityVisual.For(unit.Abilities[boost.SourceAbility])
-                            : null;
-                        var icon = fVis?.IconTexture;
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "combat-boost",
-                            Kind = HudBuffKind.Buff,
-                            Icon = icon,
-                            Glyph = icon == null ? "F" : null,
-                            Badge = FormatPlus(Mathf.RoundToInt(boost.AgilityBonus)),
-                            Remaining = boost.Remaining,
-                            Fraction = boost.TotalDuration > 0f ? Mathf.Clamp01(boost.Remaining / boost.TotalDuration) : -1f,
-                            Title = fVis?.Title ?? "Усиление",
-                            Description = includeTooltipText
-                                ? $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}."
-                                : null,
-                        });
-
-                        bool ready = boost.BlinkReady;
-                        float blinkRem = boost.BlinkCooldownRemaining;
-                        float blinkDur = boost.BlinkCooldownDuration;
-                        string atkKey = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
-                        if (string.IsNullOrEmpty(atkKey)) atkKey = "A";
-                        bool normalAtk = GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal;
-                        string readyBadge = normalAtk ? $"{atkKey}+ЛКМ" : atkKey;
-                        string readyCombo = normalAtk ? $"{atkKey} + ЛКМ" : atkKey;
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "combat-boost-blink",
-                            Kind = ready ? HudBuffKind.Ready : HudBuffKind.Cooldown,
-                            Icon = icon,
-                            Glyph = icon == null ? "БЛК" : null,
-                            Badge = ready ? readyBadge : "БЛИНК",
-                            Remaining = ready ? 0f : blinkRem,
-                            Fraction = !ready && blinkDur > 0f ? Mathf.Clamp01(blinkRem / blinkDur) : -1f,
-                            Title = ready ? "Блинк Шуры — Готов" : "Блинк Шуры — Перезарядка",
-                            Description = !includeTooltipText ? null : ready
-                                ? $"{readyCombo} мгновенно переносит до {boost.TeleportRange:0} к курсору. Перезарядка {blinkDur:0.#} с."
-                                : $"До готовности: {blinkRem:0.0} с. Попадание Q мгновенно сбрасывает перезарядку блинка.",
-                        });
+                        AddIkkiCombatBoostBuffs(unit, boost, results, includeTooltipText);
+                        break;
+                    }
+                    case IkkiShuraDrainModifier drain when drain.Stacks > 0:
+                    {
+                        AddIkkiShuraDrainDebuff(drain, results, includeTooltipText);
                         break;
                     }
                     case IkkiComboTimeSlowModifier timeSlow:
@@ -345,7 +310,7 @@ namespace Fbt.View
                             Fraction = bless.TotalDuration > 0f ? Mathf.Clamp01(bless.Remaining / bless.TotalDuration) : -1f,
                             Title = "Благословение Иллии",
                             Description = includeTooltipText
-                                ? $"Боевой уровень способностей +1 (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост заряда и ресурсов +{bless.GainPct:0}%."
+                                ? $"Боевой уровень способностей +1 (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%."
                                 : null,
                         });
                         break;
@@ -383,25 +348,6 @@ namespace Fbt.View
                             Description = !includeTooltipText ? null : revoke.BlocksMasterAbilities
                                 ? "Командные печати и способности мастера заблокированы."
                                 : "Командные печати Q / W / E / D заблокированы.",
-                        });
-                        break;
-                    }
-                    case AntiStunModifier antiStun:
-                    {
-                        var icon = ItemVisual.IconOf(ItemId.HolyGrailAntiStun);
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "grail-anti-stun",
-                            Kind = HudBuffKind.Parry,
-                            Icon = icon,
-                            Glyph = icon == null ? "АНТИ" : null,
-                            Badge = "АНТИСТАН",
-                            Remaining = antiStun.Remaining,
-                            Fraction = antiStun.TotalDuration > 0f ? Mathf.Clamp01(antiStun.Remaining / antiStun.TotalDuration) : -1f,
-                            Title = "Осколок анти-магии",
-                            Description = includeTooltipText
-                                ? "Новые эффекты оглушения отклоняются. Уже наложенное оглушение не снимается."
-                                : null,
                         });
                         break;
                     }
@@ -500,6 +446,7 @@ namespace Fbt.View
                     }
                     case LiShuwenDisorientModifier disorient:
                     {
+                        bool spinsCamera = Mathf.Abs(disorient.YawDegrees) > 0.1f;
                         results.Add(new HudBuffInfo
                         {
                             Key = "li-shuwen-disorient",
@@ -510,9 +457,16 @@ namespace Fbt.View
                             Fraction = disorient.TotalDuration > 0.001f ? Mathf.Clamp01(disorient.Remaining / disorient.TotalDuration) : -1f,
                             Title = "Дезориентация",
                             Description = includeTooltipText
-                                ? "Каждый удар Удар без второго шанса (R) разворачивает камеру цели и случайно перемешивает раскладку её скиллов и предметов."
+                                ? (spinsCamera
+                                    ? "Переворачивает экран цели (на 90° / 180°) и случайно перемешивает раскладку её скиллов и предметов."
+                                    : "Раскладка активных скиллов и предметов временно перемешана.")
                                 : null,
                         });
+                        break;
+                    }
+                    case LiShuwenShadowBlindModifier shadowBlind:
+                    {
+                        AddLiShuwenShadowBlindBuff(results, shadowBlind, includeTooltipText);
                         break;
                     }
                     case LiShuwenShredModifier shred when shred.Stacks > 0:
@@ -523,6 +477,11 @@ namespace Fbt.View
                     case LiShuwenTStanceModifier stance:
                     {
                         AddLiShuwenTStanceBuff(results, stance, includeTooltipText);
+                        break;
+                    }
+                    case LiShuwenTSlowModifier tSlow:
+                    {
+                        AddLiShuwenTSlowBuff(results, tSlow, includeTooltipText);
                         break;
                     }
                     case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:
@@ -605,51 +564,7 @@ namespace Fbt.View
                 AddVespaFPhaseBuff(unit, results, includeTooltipText);
             }
             if (LiShuwenD.Of(unit) is LiShuwenD liD)
-            {
-                if (liD.IsMeditating)
-                {
-                    var dVis = AbilityVisual.For(liD);
-                    var icon = dVis?.IconTexture;
-                    bool empoweredMed = LiShuwenTalents.HasGrandmasterFlow(unit);
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "li-shuwen-meditation",
-                        Kind = HudBuffKind.Buff,
-                        Icon = icon,
-                        Glyph = icon == null ? "МЕД" : null,
-                        Badge = empoweredMed
-                            ? $"+{Mathf.RoundToInt(liD.HealPerSecond)}/-КД"
-                            : (Mathf.Approximately(liD.HealPerSecond, 50f) ? "+50/с" : $"+{Mathf.RoundToInt(liD.HealPerSecond)}/с"),
-                        Remaining = 0f,
-                        Fraction = -1f,
-                        Title = dVis?.Title ?? "Медитация",
-                        Description = includeTooltipText
-                            ? (empoweredMed
-                                ? $"Ли Шувэнь неподвижен: восстанавливает {liD.HealPerSecond:0} HP/с и {liD.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо)."
-                                : $"Ли Шувэнь неподвижен и восстанавливает {liD.HealPerSecond:0} HP/с.")
-                            : null,
-                    });
-                }
-                else if (LiShuwenTalents.HasLethalShadow(unit))
-                {
-                    var dVis = AbilityVisual.For(liD);
-                    var icon = dVis?.IconTexture;
-                    results.Add(new HudBuffInfo
-                    {
-                        Key = "li-shuwen-red-blink",
-                        Kind = liD.BlinkCharges > 0 ? HudBuffKind.Ready : HudBuffKind.Cooldown,
-                        Icon = icon,
-                        Glyph = icon == null ? "БЛИНК" : null,
-                        Badge = $"{liD.BlinkCharges}/{liD.RedBlinkMaxCharges}",
-                        Remaining = 0f,
-                        Fraction = liD.RedBlinkMaxCharges > 0 ? Mathf.Clamp01((float)liD.BlinkCharges / liD.RedBlinkMaxCharges) : -1f,
-                        Title = "Смертельная тень",
-                        Description = includeTooltipText
-                            ? $"Блинки по атаке-перемещению: {liD.BlinkCharges}/{liD.RedBlinkMaxCharges} (дальность {liD.RedBlinkRange:0}). Попадание скиллом восстанавливает 1 заряд. Все скиллы LVL 1, чистый урон, ×2 в спину."
-                            : null,
-                    });
-                }
-            }
+                AddLiShuwenDBuffs(unit, results, liD, includeTooltipText);
 
             if (unit.Kind == UnitKind.Master)
             {
@@ -784,6 +699,8 @@ namespace Fbt.View
                 }
             }
 
+            CollectIkkiAbilityBuffs(unit, results, includeTooltipText);
+            CollectMasterModifiers(world, unit, results, includeTooltipText);
             for (int u = 0; u < world.Units.Count; u++)
             {
                 var other = world.Units[u];

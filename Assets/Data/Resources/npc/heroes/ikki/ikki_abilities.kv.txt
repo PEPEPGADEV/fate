@@ -22,7 +22,7 @@
 			"defense_angle"                            "230"
 			"hit_radius"                               "260"
 			"hit_angle"                                "230"
-			"damage_multiplier"                        "2.5"
+			"damage_multiplier"                        "1.625"
 			"stun_duration"                            "0.625"
 			"knockback_distance"                       "75"
 			"knockback_duration"                       "0.16"
@@ -51,7 +51,7 @@
 			"collision_radius"                         "120"
 			"hit_radius"                               "180"
 			"hit_angle"                                "230"
-			"damage_multiplier"                        "3.5"
+			"damage_multiplier"                        "1.93375"
 			"hit_stun_duration"                        "0.5"
 			"knockback_distance"                       "75"
 			"knockback_duration"                       "0.16"
@@ -100,7 +100,7 @@
 			"custom_cooldown"                          "0"
 			"defense_angle"                            "180"
 			"hit_radius"                               "240"
-			"damage_multiplier"                        "5"
+			"damage_multiplier"                        "2.7625"
 			"stun_duration"                            "2"
 		}
 	}
@@ -118,7 +118,11 @@
 			"radius"                                   "750"
 			"slow_pct"                                 "85"
 			"slow_duration"                            "1"
-			"custom_cooldown"                          "15"
+			"custom_cooldown"                          "20"
+			"talented_passive_cooldown"                "15"
+			"active_cooldown"                          "45"
+			"active_duration"                          "3"
+			"active_proc_reduction"                    "0.5"
 		}
 	}
 	"ikki_f"
@@ -164,8 +168,8 @@
 			"custom_cooldown"                          "5"
 			"hit_radius"                               "120"
 			"hit_forward_radius"                       "120"
-			"damage_multiplier"                        "10"
-			"lost_health_damage_pct"                   "35"
+			"damage_multiplier"                        "6.5"
+			"lost_health_damage_pct"                   "22.75"
 			"miss_health_loss_pct"                     "35"
 			"miss_stun_duration"                       "2"
 			"dash_distance"                            "900"
@@ -275,8 +279,8 @@
 			"slow_duration"                            "1.5"
 			"move_slow_pct"                            "80"
 			"turn_slow_pct"                            "98"
-			"damage_multiplier"                        "6"
-			"second_hit_damage_multiplier"                       "5"
+			"damage_multiplier"                        "2.535"
+			"second_hit_damage_multiplier"                       "2.1125"
 		}
 	}
 	"ikki_combo"

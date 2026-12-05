@@ -20,37 +20,48 @@ namespace Fbt.View
         internal const string LiShuwenComboDragonAuraEffect = "war3mapimported/li_shuwen_combo_dragon_aura.mdx";
         internal const string LiShuwenComboDragonDashEffect = "war3mapimported/li_shuwen_combo_dragon_dash.mdx";
         internal const string LiShuwenMeditationAuraEffect = "war3mapimported/li_shuwen_yin_yang_aura.mdx";
-        internal const string LiShuwenTCrimsonCoreEffect = "war3mapimported/supershinythingy.mdx";
-        internal const string LiShuwenTCrimsonBurstEffect = "war3mapimported/bbb.mdx";
-        internal const string LiShuwenTCrimsonFlashEffect = "war3mapimported/tx_white2.mdx";
-        internal const string LiShuwenTBlastConeEffect = "war3mapimported/vespa_thrust_impact_yellow.mdx";
+        internal const string LiShuwenTCrimsonChargeEffect = "particles/custom/li_shuwen/li_shuwen_t_crimson_charge.vpcf";
+        internal const string LiShuwenTCrimsonArcsEffect = "war3mapimported/tx_white1.mdx";
+        internal const string LiShuwenTJabRingsEffect = "war3mapimported/li_shuwen_t_jab_rings.mdx";
+        internal const string LiShuwenTJabFlashEffect = "particles/custom/li_shuwen/li_shuwen_t_jab_flash.vpcf";
+        internal const string LiShuwenTConeBurstEffect = "particles/custom/li_shuwen/li_shuwen_t_cone_burst.vpcf";
+        internal const string LiShuwenTBlastConeEffect = "war3mapimported/li_shuwen_t_blast.mdx";
         internal const string LiShuwenTBlastWaveEffect = "war3mapimported/chongfeng2.mdx";
-        internal const string LiShuwenTBlastTremorEffect = "war3mapimported/vespa_tremor_burst_yellow.mdx";
+        internal const string LiShuwenGFlamePlumeEffect = "war3mapimported/vespa_f_start_dash_yellow.mdx";
+        internal const string LiShuwenGImpactBurstEffect = "war3mapimported/vespa_tremor_burst_yellow.mdx";
+        internal const string LiShuwenGStompCracksEffect = "particles/custom/vespa/units/heroes/hero_elder_titan/elder_titan_echo_stomp_cracks.vpcf";
+        internal const string LiShuwenGStompCraterMdx = "war3mapimported/chushou_by_wood_effect_earth_sandycrack_2.mdx";
+        internal const string LiShuwenGStompRockCrackMdx = "war3mapimported/fbt-dilie2.mdx";
+        internal const string LiShuwenGStompFlareEffect = "particles/valve/techies/techies_land_mine_ground_flare.vpcf";
+        internal const string LiShuwenGFireStreaksEffect = "particles/valve/techies/techies_land_mine_explode_streak.vpcf";
 
         static string DmgWord(Unit u) => u != null && LiShuwenTalents.HasLethalShadow(u) ? "чист." : "маг.";
+        static string DmgStr(Unit u, float mult) =>
+            u != null && u.Strength > 0f ? $" ({UnityEngine.Mathf.RoundToInt(u.Strength * mult)})" : "";
+        static string DmgStrAgi(Unit u, float mult) =>
+            u != null && (u.Agility + u.Strength) > 0f ? $" ({UnityEngine.Mathf.RoundToInt((u.Agility + u.Strength) * mult)})" : "";
         internal const string LiShuwenComboThrustEffect = "war3mapimported/li_shuwen_combo_thrust.mdx";
 
-        // qj clip (fbx frames 250..299, 30 fps, 1.633s):
-        //   0.00..0.345s (frames 0..10.4) = rise into peak crane stance -> Rate 0.48 reaches peak at 0.72s of 0.8s cast
-        //   0.72..0.80s cast hold         = CastFreezeAt 0.72 holds peak crane stance until dash launches
-        //   0.345..1.20s (frames 10.4..36)= seamless lunge strike       -> DashRate 2.85 fills 0.30s dash (0.855s) without jumping time
-        //   1.20..1.63s  (frames 36..49)  = recovery back to stand      -> PlayOutRate 1.2
+        // Charge uses ktp (0.00..2.40s coiled Bajiquan stance at Rate 1.20 over 2.0s max charge);
+        // dash keeps wuerda thrust (8.10..9.03s via DashMinStartTime = 8.10f, DashRate = 3.00f).
         static readonly AbilityVisual LiShuwenQ = new AbilityVisual
         {
-            Title = "Выпад тигра",
-            Clip = "qj",
-            Rate = 0.48f,
-            CastFreezeAt = 0.72f,
-            CastFreezeDuration = 0.12f,
-            Effect = LiShuwenQDashEffect,
-            EffectFollows = false,
-            SetControlPoints = (fx, _) => fx.Scale = 0.55f,
-            DashClip = "qj",
-            DashContinuesClip = true,
-            DashRate = 2.85f,
-            RecoveryLock = 0.08f,
-            RecoveryRate = 1.2f,
-            PlayOutRate = 1.2f,
+            Icon = "Hud/li_shuwen_q",
+            Title = "Без второго удара",
+            Clip = "ktp",
+            Rate = 1.20f,
+            DashClip = "wuerda",
+            DashContinuesClip = false,
+            DashMinStartTime = 8.10f,
+            DashRate = 3.00f,
+            RecoveryLock = 0.25f,
+            RecoveryRate = 0.45f,
+            PlayOutRate = 1.0f,
+            DashSound = "LiShuwen/K-UW-DHB",
+            Shake = 5.5f,
+            ShakeSeconds = 0.14f,
+            FinishShake = 7.0f,
+            FinishShakeSeconds = 0.18f,
             Describe = a => DescribeLiShuwenQ(a, null),
             DescribeWithUnit = DescribeLiShuwenQ,
         };
@@ -59,18 +70,32 @@ namespace Fbt.View
         {
             if (!(a is Core.LiShuwenQ q)) return null;
             bool ghost = u != null && LiShuwenTalents.HasGhostLunge(u);
-            string dashWalls = ghost ? "проходит сквозь здания и останавливается рядом за поражённым врагом" : "останавливается о стены и рядом за поражённым врагом";
+            bool harmony = u != null && LiShuwenTalents.HasGrandmasterFlow(u);
+            string walls = ghost ? "рывок проходит сквозь здания" : "останавливается о стены";
+            string aoeGuard = harmony ? " С талантом «Путь гармонии» во время Q защищён от AoE (попадают только таргетные способности)." : "";
+            string stunPart = ghost
+                ? $"оглушение {q.MinStunDuration:0.##}–{q.MaxStunDuration:0.##} с и отбрасывание на {q.MinKnockbackDistance:0}–{q.MaxKnockbackDistance:0}"
+                : $"отбрасывание на {q.MinKnockbackDistance:0}–{q.MaxKnockbackDistance:0} (без оглушения)";
+            float wallDmg = q.EffectiveWallDamageMultiplier(u);
+            float wallStun = q.EffectiveWallStunDuration(u);
+            string wallSlam = $" При столкновении со стеной дополнительно {wallDmg:0.###} × СИЛ{DmgStr(u, wallDmg)} {DmgWord(u)} урона и оглушение на {wallStun:0.##} с.";
+            float recastWin = q.EffectiveRecastWindow(u);
             string recastSuffix = ghost
-                ? $"При попадании открывает неразвеиваемый рекаст на {q.RecastWindow:0.##} с с обзором на цель для бекдеша и телепорта."
-                : $"При попадании открывает рекаст на {q.RecastWindow:0.##} с для бекдеша и телепорта к цели.";
-            return $"Стойка цапли ({q.CastTime:0.##} с, можно поворачивать направление; даёт обзор сквозь препятствия — вокруг сужается, а впереди сильно растёт), " +
-                   $"затем рывок до {q.DashDistance:0} ({dashWalls}), " +
-                   $"LVL {q.EffectiveCombatLevel(u)}: {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} {DmgWord(u)} урона. {recastSuffix}";
+                ? $" При попадании открывает неразвеиваемый рекаст Q2 на {recastWin:0.##} с с обзором на цель."
+                : $" При попадании открывает рекаст Q2 на {recastWin:0.##} с для бекдеша и телепорта к цели.";
+            int fullLvl = q.EffectiveCombatLevel(u);
+            string lvlText = fullLvl > 1 ? $"LVL 1 → {fullLvl} на полном заряде" : $"LVL {fullLvl}";
+            return $"Заряжаемая стойка до {q.CastTime:0.##} с (повторное Q отпускает раньше; можно доводить направление; " +
+                   $"даёт обзор сквозь препятствия — вокруг сужается, а впереди сильно растёт).{aoeGuard} " +
+                   $"Рывок на {q.MinDashDistance:0}–{q.MaxDashDistance:0} ({walls}), {lvlText}: " +
+                   $"{q.MinDamageMultiplier:0.###}–{q.MaxDamageMultiplier:0.###} × СИЛ{DmgStr(u, q.MaxDamageMultiplier)} {DmgWord(u)} урона, " +
+                   $"{stunPart}.{wallSlam}{recastSuffix}";
         }
 
         // zj clip (fbx frames 1450..1499, 30 fps, 1.633s): compact guarded crouch/backstep pose for K-BW-style backdash.
         static readonly AbilityVisual LiShuwenQRecast = new AbilityVisual
         {
+            Icon = "Hud/li_shuwen_q",
             Title = "Шаг к цели",
             DashClip = "zj",
             DashRate = 2.40f,
@@ -82,35 +107,57 @@ namespace Fbt.View
             DescribeWithUnit = DescribeLiShuwenQRecast,
         };
 
-        static string DescribeLiShuwenQRecast(Ability a, Unit u) => a is Core.LiShuwenQRecast q2
-            ? $"Мгновенный бекдеш на {q2.BackdashDistance:0}, затем телепорт к поражённой Q цели и удар LVL {q2.EffectiveCombatLevel(u)}: " +
-              $"{q2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q2.DamageMultiplier)} {DmgWord(u)} урона и оглушение на {q2.StunDuration:0.##} с."
-            : null;
+        static string DescribeLiShuwenQRecast(Ability a, Unit u)
+        {
+            if (!(a is Core.LiShuwenQRecast q2)) return null;
+            string dest = u != null && LiShuwenTalents.HasLethalShadow(u)
+                ? "за спину цели"
+                : "за цель по ходу рывка Q (с противоположной стороны)";
+            return $"Мгновенно прерывает отбрасывание цели от Q/W/E, делает бекдеш на {q2.BackdashDistance:0}, затем телепортируется {dest} и наносит удар LVL {q2.EffectiveCombatLevel(u)}: " +
+                   $"{q2.DamageMultiplier:0.###} × СИЛ{DmgStr(u, q2.DamageMultiplier)} {DmgWord(u)} урона и оглушение на {q2.StunDuration:0.##} с.";
+        }
 
         static readonly AbilityVisual LiShuwenD = new AbilityVisual
         {
+            Icon = "Hud/li_shuwen_d",
             Title = "Медитация",
+            DashClip = "walk",
+            DashRate = 2.60f,
+            DashFreezeAt = -1f,
+            RecoveryLock = 0f,
+            PlayOutRate = -1f,
             Describe = a => DescribeLiShuwenD(a, null),
             DescribeWithUnit = DescribeLiShuwenD,
         };
+        static readonly AbilityVisual LiShuwenDHarmony = LiShuwenD.With(v => v.Icon = "Hud/li_shuwen_d_harmony");
+        static readonly AbilityVisual LiShuwenDDestruction = LiShuwenD.With(v => v.Icon = "Hud/li_shuwen_d_destruction");
 
         static string DescribeLiShuwenD(Ability a, Unit u)
         {
             if (!(a is Core.LiShuwenD d)) return null;
             float statShred = d.EffectiveShredStatPerTick(u);
             float mrShredPct = d.EffectiveShredMagicResistPerTick(u) * 100f;
-            string shred = $"Каждый тик нанесённого урона снижает все характеристики врага на {statShred:0.##} и маг. защиту на {mrShredPct:0.##}% ({d.ShredDuration:0.##} с, до {d.ShredMaxStacks} стаков).";
+            float shredDur = d.EffectiveShredDuration(u);
+            float resourceMult = u?.ResourceGainMultiplier ?? 1f;
+            float harmGain = d.EffectiveHarmonyGainPerSecond(u) * resourceMult;
+            float destGain = d.EffectiveDestructionGainPer100Damage(u) * resourceMult;
+            int kbBaseCutPct = (int)System.MathF.Round((1f - d.KnockbackBaseMultiplier) * 100f);
+            string kbNote = $"Сила и скорость отбрасывания Ли Шувэня растут от стаков на цели (база -{kbBaseCutPct}%, +{d.KnockbackDistancePerStack * 100f:0.#}% дальности и +{d.KnockbackSpeedPerStack * 100f:0.#}% скорости за стак).";
+            string harmonyText = $"Гармония (0–{d.HarmonyMax:0}, копится в медитации по {harmGain:0.##}/с, падает от урона способностей): до +{d.HarmonyMax * d.HarmonyMagicResistPerPoint * 100f:0.#}% маг. защиты и +{d.HarmonyHealPercentPerPoint:0.#}% эффективности лечения за очко.";
+            string destructionText = $"Разрушение (0–{d.DestructionMax:0}, копится от урона способностей по {destGain:0.##} за 100 урона, падает от медитации и получения урона): до +{d.DestructionMax * d.DestructionStatsPerPoint:0.#} ко всем статам, +{d.DestructionIncomingDamagePercentPerPoint:0.#}% входящего урона по Ли Шувэню за очко и +1% скорости рывков и клона F (при 100% — ×2 скорость и проход рывков сквозь здания).";
             if (u != null && LiShuwenTalents.HasLethalShadow(u))
             {
-                return $"Смертельная тень: регенерация HP заменена на {d.RedBlinkMaxCharges} блинка по атаке-перемещению (дальность {d.RedBlinkRange:0}), " +
-                       $"попадание скиллом восстанавливает 1 заряд блинка. Все скиллы становятся LVL 1, наносят чистый урон и удваивают урон в спину. {shred}";
+                string red1Shred = $"Каждый тик урона способностей замедляет врага на {d.Red1ShredMoveSpeedPercentPerTick:0.#}% бега и {d.Red1ShredTurnRatePercentPerTick:0.#}% скорости поворота ({shredDur:0.##} с, до {d.Red1ShredMaxStacks} стаков, вместо снижения статов и маг. защиты). {kbNote}";
+                return $"Путь разрушения: магрезист Ли Шувэня равен 0%, шкала Гармонии убрана ({destructionText}) Регенерация HP заменена на рывок с послеобразами по атаке-перемещению за {d.RedBlinkDestructionCost:0} Разрушения (дальность {d.RedBlinkRange:0}; на 100% Разрушения проходит сквозь здания). " +
+                       $"Все скиллы становятся LVL 1, наносят чистый урон и удваивают урон в спину (кроме комбо G). {red1Shred}";
             }
+            string shred = $"Каждый тик урона способностей снижает все характеристики врага на {statShred:0.##} и маг. защиту на {mrShredPct:0.##}% ({shredDur:0.##} с, до {d.ShredMaxStacks} стаков). {kbNote}";
             if (u != null && LiShuwenTalents.HasGrandmasterFlow(u))
             {
-                return $"Пассивная способность: стоя неподвижно {d.StandDelay:0.##} с, Ли Шувэнь входит в усиленную медитацию, восстанавливая {d.HealPerSecond:0} HP/с " +
-                       $"и {d.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо). Базовая W, E, Q и Q2 наносят урон в {d.Red2MultiHitTicks} тика. {shred}";
+                return $"Путь гармонии (шкала Разрушения убрана): стоя неподвижно {d.StandDelay:0.##} с, Ли Шувэнь входит в усиленную медитацию, восстанавливая {d.HealPerSecond:0} HP/с " +
+                       $"и {d.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо). Клик автоатакой по вражескому герою в радиусе {d.ShadowStartRange:0} из медитации или пока враг не видит Ли Шувэня (КД {d.ShadowCooldown:0.#} с) мгновенно переносит Ли Шувэня за его спину, где он неслышно следует с любой его скоростью (включая быстрые рывки), сливаясь с окружением (не невидимость, отбрасывает тень, полоска HP скрыта, нельзя выделить и выбрать целью, защищён от AoE; сбивается получением урона и раскрывается истинным зрением — становится доступен для выделения, таргетных и AoE-атак, а также заметно медленнее следует за врагом и копирует его поворот), сохраняя лечение, набор Гармонии и откат скиллов от медитации. При достижении {d.HarmonyMax:0} Гармонии даёт невидимость (не сбивается способностями, сбрасывается на {d.HarmonyStealthDropThreshold:0} Гармонии или при попадании комбо). {harmonyText} Базовая W, E, Q и Q2 наносят урон в {d.Red2MultiHitTicks} тика. {shred}";
             }
-            return $"Пассивная способность: стоя неподвижно {d.StandDelay:0.##} с, Ли Шувэнь входит в медитацию и восстанавливает {d.HealPerSecond:0} HP/с. {shred}";
+            return $"Пассивная способность: стоя неподвижно {d.StandDelay:0.##} с, Ли Шувэнь входит в медитацию и восстанавливает {d.HealPerSecond:0} HP/с. {harmonyText} {destructionText} {shred}";
         }
 
         // attack_3 clip (fbx frames 920..961, 30 fps, 1.367s):
@@ -118,12 +165,14 @@ namespace Fbt.View
         //   0.52..0.64s (Tail 0.18s @ 0.65) = holds extended arm through impact before natural PlayOutRate 1.15 recovery
         static readonly AbilityVisual LiShuwenW = new AbilityVisual
         {
+            Icon = "Hud/li_shuwen_w_flurry",
             Title = "Удар плечом",
             Clip = "attack_3",
             Rate = 2.60f,
             Tail = 0.18f,
             TailRate = 0.65f,
             PlayOutRate = 1.15f,
+            ExecuteSound = "LiShuwen/li_shuwen_w_voice",
             Shake = 9.5f,
             ShakeSeconds = 0.22f,
             Describe = a => DescribeLiShuwenW(a, null),
@@ -133,19 +182,22 @@ namespace Fbt.View
         static string DescribeLiShuwenW(Ability a, Unit u)
         {
             if (!(a is Core.LiShuwenW w)) return null;
+            float castRange = w.EffectiveCastRange(u);
+            float wallDmg = w.EffectiveWallDamageMultiplier(u);
+            float wallStun = w.EffectiveWallStunDuration(u);
             if (u != null && LiShuwenTalents.HasFlurryOfStrikes(u))
             {
-                return $"Шквал бацзи: серия из {w.FlurryStrikes} быстрых ударов по цели в радиусе {w.CastRange:0} " +
-                       $"(LVL {w.EffectiveCombatLevel(u)}, каждый: {w.FlurryStrikeDamageMultiplier:0.##} × ЛОВ{Dmg(u, w.FlurryStrikeDamageMultiplier)} маг. урона, " +
-                       $"оглушение {w.FlurryStrikeStunDuration:0.##} с, отбрасывание {w.FlurryStrikeKnockbackDistance:0}), " +
-                       $"затем мощный финальный удар двумя ладонями на {w.FlurryFinisherDamageMultiplier:0.##} × ЛОВ{Dmg(u, w.FlurryFinisherDamageMultiplier)} маг. урона, " +
-                       $"оглушение {w.FlurryFinisherStunDuration:0.##} с и отбрасывание на {w.FlurryFinisherKnockbackDistance:0}. " +
-                       $"При столкновении со стеной дополнительно {w.WallDamageMultiplier:0.##} × ЛОВ{Dmg(u, w.WallDamageMultiplier)} урона и оглушение на {w.WallStunDuration:0.##} с.";
+                return $"Шквал бацзи (без LVL): вызывает независимого клона, который наносит цели в радиусе {castRange:0} серию из {w.FlurryStrikes} быстрых ударов " +
+                       $"(каждый: {w.FlurryStrikeDamageMultiplier:0.###} × ЛОВ{Dmg(u, w.FlurryStrikeDamageMultiplier)} {DmgWord(u)} урона, " +
+                       $"оглушение {w.FlurryStrikeStunDuration:0.##} с, отбрасывание {w.FlurryStrikeKnockbackDistance:0}) " +
+                       $"и мощный финальный удар двумя ладонями в сторону Ли Шувэня на {w.FlurryFinisherDamageMultiplier:0.###} × СИЛ{DmgStr(u, w.FlurryFinisherDamageMultiplier)} {DmgWord(u)} урона, " +
+                       $"оглушение {w.FlurryFinisherStunDuration:0.##} с и отбрасывание на {w.FlurryFinisherKnockbackDistance:0}, пока сам Ли Шувэнь свободно действует. " +
+                       $"При столкновении со стеной дополнительно {wallDmg:0.###} × СИЛ{DmgStr(u, wallDmg)} урона и оглушение на {wallStun:0.##} с.";
             }
-            return $"Направленный удар по цели в радиусе {w.CastRange:0} ({w.CastTime:0.##} с), " +
-                   $"LVL {w.EffectiveCombatLevel(u)}: {w.DamageMultiplier:0.##} × ЛОВ{Dmg(u, w.DamageMultiplier)} урона, " +
+            return $"Направленный удар без LVL по цели в радиусе {castRange:0} ({w.CastTime:0.##} с): " +
+                   $"{w.DamageMultiplier:0.###} × СИЛ{DmgStr(u, w.DamageMultiplier)} {DmgWord(u)} урона, " +
                    $"оглушение на {w.StunDuration:0.##} с и отбрасывание на {w.KnockbackDistance:0}. " +
-                   $"При столкновении со стеной дополнительно {w.WallDamageMultiplier:0.##} × ЛОВ{Dmg(u, w.WallDamageMultiplier)} урона и оглушение на {w.WallStunDuration:0.##} с.";
+                   $"При столкновении со стеной дополнительно {wallDmg:0.###} × СИЛ{DmgStr(u, wallDmg)} урона и оглушение на {wallStun:0.##} с.";
         }
 
         // tsk clip (fbx frames 190..235, 30 fps, 1.500s):
@@ -154,6 +206,7 @@ namespace Fbt.View
         //   1.00..1.50s  (frames 30..45) = recovery back to stand -> PlayOutRate 1.3
         static readonly AbilityVisual LiShuwenE = new AbilityVisual
         {
+            Icon = "Hud/li_shuwen_e",
             Title = "Сокрушающее плечо",
             Clip = "tsk",
             Rate = 1.65f,
@@ -163,6 +216,7 @@ namespace Fbt.View
             RecoveryLock = 0.06f,
             RecoveryRate = 0.0f,
             PlayOutRate = 1.3f,
+            ExecuteSound = "LiShuwen/li_shuwen_e_voice",
             FinishShake = 7.0f,
             FinishShakeSeconds = 0.16f,
             Describe = a => DescribeLiShuwenE(a, null),
@@ -172,10 +226,13 @@ namespace Fbt.View
         static string DescribeLiShuwenE(Ability a, Unit u)
         {
             if (!(a is Core.LiShuwenE e)) return null;
+            float dashDist = e.EffectiveDashDistance(u);
+            float wallDmg = e.EffectiveWallDamageMultiplier(u);
+            float wallStun = e.EffectiveWallStunDuration(u);
             string baseDesc =
-                $"Разгон ({e.CastTime:0.##} с), затем таран плечом на {e.DashDistance:0}, LVL {e.EffectiveCombatLevel(u)}: " +
-                $"{e.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e.DamageMultiplier)} урона и отбрасывание на {e.KnockbackDistance:0}. " +
-                $"При столкновении со стеной дополнительно {e.WallDamageMultiplier:0.##} × ЛОВ{Dmg(u, e.WallDamageMultiplier)} урона и оглушение на {e.WallStunDuration:0.##} с.";
+                $"Разгон ({e.CastTime:0.##} с), затем таран плечом на {dashDist:0}, LVL {e.EffectiveCombatLevel(u)}: " +
+                $"{e.DamageMultiplier:0.###} × СИЛ{DmgStr(u, e.DamageMultiplier)} {DmgWord(u)} урона и отбрасывание на {e.KnockbackDistance:0}. " +
+                $"При столкновении со стеной дополнительно {wallDmg:0.###} × СИЛ{DmgStr(u, wallDmg)} урона и оглушение на {wallStun:0.##} с.";
             if (u != null && LiShuwenTalents.HasTwinBarge(u))
                 baseDesc += " Встречный таран: на противоположном конце рывка появляется клон и таранит навстречу — попадание между ними срабатывает как удар о препятствие.";
             return baseDesc;
@@ -186,11 +243,13 @@ namespace Fbt.View
         //   0.60..1.30s (frames 18..39) = holds glare before turning at frame 42 (1.40s) -> Rate 1.60 hits 0.80s (frame 24) at 0.50s cast end
         static readonly AbilityVisual LiShuwenR = new AbilityVisual
         {
+            Icon = "Hud/li_shuwen_r",
             Title = "Удар без второго шанса",
             Clip = "wuerda",
             Rate = 1.60f,
             Tail = 0f,
             PlayOutRate = -1f,
+            CastSound = "LiShuwen/li_shuwen_r_voice",
             Describe = a => DescribeLiShuwenR(a, null),
             DescribeWithUnit = DescribeLiShuwenR,
         };
@@ -198,19 +257,24 @@ namespace Fbt.View
         static string DescribeLiShuwenR(Ability a, Unit u)
         {
             if (!(a is Core.LiShuwenR r)) return null;
+            float castRange = r.EffectiveCastRange(u);
+            float strikeMult = r.EffectiveStrikeDamageMultiplier(u);
+            int effLvl = r.EffectiveCombatLevel(u);
+            string lvlText = effLvl > 0 ? $"LVL {effLvl}" : "без LVL";
             string baseDesc =
-                $"Подготовка ({r.CastTime:0.##} с), затем телепорт за цель по направлению каста и {r.StrikesPerPhase} удара " +
-                $"(интервал {r.StrikeInterval:0.##} с), после чего телепорт на противоположную сторону и ещё {r.StrikesPerPhase} удара, " +
-                $"LVL {r.EffectiveCombatLevel(u)}: каждый удар наносит {r.StrikeDamageMultiplier:0.##} × ЛОВ{Dmg(u, r.StrikeDamageMultiplier)} урона " +
+                $"Подготовка ({r.CastTime:0.##} с, дальность {castRange:0}), затем телепорт за цель по направлению каста и {r.StrikesPerPhase} удара " +
+                $"(интервал {r.StrikeInterval:0.##} с), после чего телепорт на противоположную сторону и ещё {r.StrikesPerPhase} удара " +
+                $"({lvlText}): каждый удар наносит {strikeMult:0.###} × ЛОВ{Dmg(u, strikeMult)} {DmgWord(u)} урона " +
                 $"и отбрасывает на {r.StrikeKnockbackDistance:0}.";
             if (u != null && LiShuwenTalents.HasPhantomAssault(u))
-                baseDesc += $" Фантомный натиск: можно применять и не в цель — Ли Шувэнь бросает очки на дальность до {r.GlassesRange:0}, и при попадании сразу начинает серию ударов. Во время ударов в Ли Шувэня попадают только таргетные способности, а каждый удар поворачивает камеру врага и перемешивает раскладку скиллов и предметов на {r.DisorientDuration:0.##} с.";
+                baseDesc += $" Фантомный натиск: можно применять и не в цель — Ли Шувэнь бросает очки (LVL {r.EffectiveGlassesCombatLevel(u)}) на дальность до {r.GlassesRange:0} (каст и серия ударов через очки быстрее на {r.GlassesSpeedBonusPercent:0}%), и при попадании сразу начинает серию ударов. Во время ударов в Ли Шувэня попадают только таргетные способности, а каждый удар переворачивает экран врага (на 90° / 180°) и перемешивает раскладку скиллов и предметов на {r.DisorientDuration:0.##} с.";
             return baseDesc;
         }
 
         // sp clip (fbx frames 1260..1314, 30 fps, 1.800s): 0..0.60s drops into low Bajiquan guard, 0.60..1.40s holds guard, 1.40..1.80s recovers.
         static readonly AbilityVisual LiShuwenF = new AbilityVisual
         {
+            Icon = "Hud/li_shuwen_f",
             Title = "Ответный поток",
             Clip = "sp",
             Rate = 1.80f,
@@ -220,57 +284,77 @@ namespace Fbt.View
             DescribeWithUnit = DescribeLiShuwenF,
         };
 
-        static string DescribeLiShuwenF(Ability a, Unit u) => a is Core.LiShuwenF f
-            ? $"Контрстойка на {f.StanceDuration:0.##} с. При получении вражеского урона гасит удар, телепортируется за спину атакующему " +
-              $"и через {f.StrikeDelay:0.##} с наносит удар LVL {f.EffectiveCombatLevel(u)} на {f.StrikeDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.StrikeDamageMultiplier)} " +
-              $"маг. урона, замораживая цель на {f.BurstDelay:0.##} с. Затем отталкивает цель ({f.BurstDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.BurstDamageMultiplier)}) " +
-              $"и выпускает перед собой чёрное торнадо на {f.TornadoDuration:0.##} с, толкающее всех врагов ({f.TornadoDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.TornadoDamageMultiplier)})."
-            : null;
+        static string DescribeLiShuwenF(Ability a, Unit u)
+        {
+            if (!(a is Core.LiShuwenF f)) return null;
+            return $"Контрстойка на {f.StanceDuration:0.##} с. При получении вражеского урона гасит удар, телепортируется за спину атакующему " +
+                   $"и через {f.StrikeDelay:0.##} с наносит удар LVL {f.EffectiveCombatLevel(u)} на {f.StrikeDamageMultiplier:0.###} × ЛОВ{Dmg(u, f.StrikeDamageMultiplier)} " +
+                   $"маг. урона, замораживая цель на {f.BurstDelay:0.##} с. Затем отталкивает цель ({f.BurstDamageMultiplier:0.###} × ЛОВ{Dmg(u, f.BurstDamageMultiplier)}) " +
+                   $"и выпускает перед собой вихревое торнадо на {f.TornadoDuration:0.##} с, толкающее всех врагов ({f.TornadoDamageMultiplier:0.###} × ЛОВ{Dmg(u, f.TornadoDamageMultiplier)}).";
+        }
 
-        // wuerda clip (fbx frames 310..581, 30 fps, 9.033s):
-        //   0.00..8.10s (frames 0..243)   = full sunglasses-off + Bajiquan kata -> peak right-fist coil at 8.10s (Rate 3.24 hits 8.10s at 2.50s cast end)
-        //   8.10..8.20s (frames 243..246) = explosive right-fist thrust (rHand.z -0.48 -> +0.87)
-        //   8.20..9.03s (frames 246..271) = held full-extension thrust pose with coat streaming back -> DashRate 3.00 fills 0.30s dash (8.10 -> 9.00s)
+        static readonly AbilityVisual LiShuwenShadowF = new AbilityVisual
+        {
+            Icon = "Hud/li_shuwen_f_destruction",
+            Title = "Теневой двойник",
+            PlayOutRate = -1f,
+            Describe = a => DescribeLiShuwenShadowF(a, null),
+            DescribeWithUnit = DescribeLiShuwenShadowF,
+        };
+
+        static string DescribeLiShuwenShadowF(Ability a, Unit u)
+        {
+            if (!(a is Core.LiShuwenShadowF sf)) return null;
+            return $"Ли Шувэнь получает невидимость на {sf.InvisDuration:0.##} с и запускает в точку клика клона (до {sf.CloneRange:0}). " +
+                   $"При попадании клон наносит удар LVL {sf.EffectiveCombatLevel(u)} на {sf.DamageMultiplier:0.###} × ЛОВ{Dmg(u, sf.DamageMultiplier)} {DmgWord(u)} урона " +
+                   $"(не снимает невидимость), перемешивает раскладку скиллов и предметов на {sf.ScrambleDuration:0.##} с, а при пробеге от {sf.MinEffectRangeFraction * 100f:0}% до 100% дальности " +
+                   $"снижает радиус обзора цели до -{sf.VisionReductionPercent:0}% ({sf.VisionDuration:0.##} с) и замедляет до {sf.SlowPercent:0}% с плавным восстановлением за {sf.SlowDuration:0.##} с.";
+        }
+
+        // FGO Old Li Shuwen 3rd Ascension NP ("No Second Strike — Zesshou: Mouko Kouhaizan"):
+        // Stance (wuerda 0..1.24s) -> Dash & slide (tsk 0.33..0.86s) -> Chamber stomp & bow stance (attack_2 0.28..1.38s) ->
+        // StrikeImpact punch (attack_3 0.22..0.46s -> zp 0.46..0.59s) -> CrimsonPierce (zp 0.59..0.72s) -> SumiEFreeze (zp 0.62s).
         static readonly AbilityVisual LiShuwenCombo = new AbilityVisual
         {
-            Title = "Без второго удара",
-            Clip = "wuerda",
-            Rate = 3.24f,
-            DashClip = "wuerda",
-            DashContinuesClip = true,
-            DashMinStartTime = 8.10f,
-            DashRate = 3.00f,
-            RecoveryLock = 0.35f,
-            RecoveryRate = 0.40f,
-            PlayOutRate = 1.0f,
-            DashSound = "LiShuwen/K-UW-DHB",
-            Shake = 7.0f,
-            ShakeSeconds = 0.16f,
-            FinishShake = 10.0f,
-            FinishShakeSeconds = 0.24f,
+            Icon = "Hud/li_shuwen_g",
+            Title = "Без второго удара · 猛虎硬爬山",
+            PlayOutRate = -1f,
             Describe = a => DescribeLiShuwenCombo(a, null),
             DescribeWithUnit = DescribeLiShuwenCombo,
         };
 
-        static string DescribeLiShuwenCombo(Ability a, Unit u) => a is Core.LiShuwenCombo c
-            ? $"Комбо: подготовка {c.CastTime:0.##} с (нельзя сбить; направление можно доводить до финального замаха), затем стремительный рывок на {c.DashDistance:0} сквозь здания. " +
-              $"LVL {c.EffectiveCombatLevel(u)}: при попадании наносит {c.DamageMultiplier:0.##} × ЛОВ{Dmg(u, c.DamageMultiplier)} маг. урона, " +
-              $"оглушает на {c.StunDuration:0.##} с и мощно отбрасывает цель на {c.KnockbackDistance:0} сквозь здания."
-            : null;
+        static string DescribeLiShuwenCombo(Ability a, Unit u)
+        {
+            if (!(a is Core.LiShuwenCombo c)) return null;
+            return $"Комбо (глобально слышно и раскрывает Ли Шувэня сквозь туман): стойка ауры {c.CastTime:0.##} с " +
+                   $"(нельзя сбить; направление доводится до последних {c.AimLockBeforeLaunch:0.##} с), затем огненный рывок " +
+                   $"LVL {c.EffectiveCombatLevel(u)} на {c.DashDistance:0} сквозь препятствия. " +
+                   $"При попадании в героя или Мастера обездвиживает цель, входит в стойку и наносит один сокрушительный удар бацзицюань " +
+                   $"({c.TotalDamageMultiplier:0.##} × ЛОВ{Dmg(u, c.TotalDamageMultiplier)} {DmgWord(u)} урона, +{c.BonusDamagePercentPerStack * 100f:0.#}% урона за каждый стак пассивки на цели; без бонуса ×2 в спину). " +
+                   $"Выжившую цель оглушает на {c.SurvivorStunDuration:0.##} с и отбрасывает на {c.SurvivorKnockbackDistance:0}.";
+        }
 
         static readonly AbilityVisual LiShuwenT = new AbilityVisual
         {
+            Icon = "Hud/li_shuwen_t",
             Title = "Цунь Цзинь",
             Describe = a => DescribeLiShuwenT(a, null),
             DescribeWithUnit = DescribeLiShuwenT,
         };
 
-        static string DescribeLiShuwenT(Ability a, Unit u) => a is Core.LiShuwenT t
-            ? $"Неудержимая походка на {t.WalkDuration:0.##} с (скорость {t.WalkMoveSpeed:0}, -{t.DamageReduction * 100f:0}% входящего урона, " +
-              $"иммунитет к обычным оглушениям и отбрасыванию). При сближении с врагом ({t.TriggerRadius:0}) или повторном нажатии T " +
-              $"Ли Шувэнь упирает кулак в грудь цели ({t.ChargeDuration:0.##} с) и выпускает сквозь неё пробивной конус ударной волны на {t.ConeLength:0}: " +
-              $"LVL {t.EffectiveCombatLevel(u)} (пробивает блок LVL ≤ {t.EffectiveCombatLevel(u)}), {t.BurstTicks} нарастающих тика на суммарные " +
-              $"{t.DamageMultiplier:0.##} × ЛОВ{Dmg(u, t.DamageMultiplier)} {DmgWord(u)} урона, оглушение на {t.FinalStunDuration:0.##} с и отбрасывание на {t.KnockbackDistance:0}."
-            : null;
+        static string DescribeLiShuwenT(Ability a, Unit u)
+        {
+            if (!(a is Core.LiShuwenT t)) return null;
+            float dmgMult = t.EffectiveDamageMultiplier(u);
+            string extra = "";
+            if (u != null && LiShuwenTalents.HasGrandmasterFlow(u))
+                extra = $" Путь гармонии: всю фазу подготовки создаёт перед собой поле, замедляющее самих врагов (бег, рывки, касты, повороты) на {t.HarmonySlowBasePercent:0}% + Гармония (сейчас {t.HarmonySlowPercentFor(u):0}%, лимит {t.HarmonySlowMaxPercent:0}%); снимается при выходе из зоны или начале ударов.";
+            else if (u != null && LiShuwenTalents.HasLethalShadow(u))
+                extra = " Путь разрушения: если первая тычка задевает врага перед собой, все последующие удары идут прямо по этой цели независимо от расстояния.";
+            return $"Входит в стойку удара (иммунитет к отбрасыванию, но прерывается оглушением) и останавливает отбрасывание пойманного врага, " +
+                   $"упирает кулак в сторону цели ({t.ChargeDuration:0.##} с) и выпускает конус ударной волны без LVL на {t.ConeLength:0}: " +
+                   $"{t.BurstTicks} нарастающих тика на суммарные " +
+                   $"{dmgMult:0.###} × (ЛОВ + СИЛ){DmgStrAgi(u, dmgMult)} {DmgWord(u)} урона, оглушение на {t.FinalStunDuration:0.##} с и отбрасывание на {t.KnockbackDistance:0}.{extra}";
+        }
     }
 }

@@ -122,7 +122,8 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 var slow = u.IsAlive ? FindGlobalTimeSlow(u) : null;
-                u.SetEffectiveTimeScale(slow != null ? slow.PinnedOwnerTimeScale : u.BaseTimeScale * GlobalTimeScale);
+                float baseScale = slow != null ? slow.PinnedOwnerTimeScale : u.BaseTimeScale * GlobalTimeScale;
+                u.SetEffectiveTimeScale(u.IsAlive ? baseScale * u.ModifierTimeScaleFactor() : baseScale);
             }
         }
 
@@ -158,13 +159,13 @@ namespace Fbt.Core
         public IReadOnlyList<Unit> Units => units;
 
         public static int BoostCombatLevel(Unit caster, int level) =>
-            level >= 1 && level <= 5 && caster != null && caster.CombatLevelBonus != 0
-                ? Math.Clamp(level + caster.CombatLevelBonus, 1, 5)
+            level >= 1 && level <= 5 && caster != null
+                ? TrainingDummyState.ApplyLevelMode(caster, caster.CombatLevelBonus != 0 ? Math.Clamp(level + caster.CombatLevelBonus, 1, 5) : level)
                 : level;
 
         public static int BoostDefenseLevel(Unit caster, int level) =>
-            level >= 1 && level <= 5 && caster != null && caster.DefenseLevelBonus != 0
-                ? Math.Clamp(level + caster.DefenseLevelBonus, 1, 5)
+            level >= 1 && level <= 5 && caster != null
+                ? TrainingDummyState.ApplyLevelMode(caster, caster.DefenseLevelBonus != 0 ? Math.Clamp(level + caster.DefenseLevelBonus, 1, 5) : level)
                 : level;
 
         public Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
@@ -235,7 +236,7 @@ namespace Fbt.Core
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
             if (drop > 0) events.RemoveRange(0, drop);
             StepRound();
-            if (IsAuthority && Dummy.Enabled) Dummy.Step(this);
+            if (IsAuthority && (Dummy.Enabled || Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)) Dummy.Step(this);
             RecordHistory();
         }
 

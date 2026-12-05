@@ -3,6 +3,8 @@ using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.RenderGraphModule.Util;
+using UnityEngine.Rendering.RendererUtils;
 using UnityEngine.Rendering.Universal;
 
 namespace Fbt.View
@@ -12,7 +14,7 @@ namespace Fbt.View
     /// hovered unit (red for enemies, green for allies), plus surface status FX overlays (hit-flash,
     /// invulnerability, silence, stealth). Skips RenderGraph passes with zero cost when idle.
     /// </summary>
-    public sealed class HoverOutlineRenderFeature : ScriptableRendererFeature
+    public sealed partial class HoverOutlineRenderFeature : ScriptableRendererFeature
     {
         internal struct StatusDrawEntry
         {
@@ -27,6 +29,7 @@ namespace Fbt.View
         {
             public Renderer[] Renderers;
             public Renderer Skip;
+            public bool Chameleon;
         }
 
         static readonly int IdHoverColor = Shader.PropertyToID("_HoverColor");
@@ -43,6 +46,8 @@ namespace Fbt.View
         static readonly int IdRendSpaceLine = Shader.PropertyToID("_RendSpaceLine");
         static readonly int IdRendSpaceParams = Shader.PropertyToID("_RendSpaceParams");
         static readonly int IdRendSpaceExtra = Shader.PropertyToID("_RendSpaceExtra");
+        static readonly int IdChameleonBgTex = Shader.PropertyToID("_FbtChameleonBgTex");
+        static readonly int IdChameleonBgScale = Shader.PropertyToID("_FbtChameleonBgScale");
         static readonly Vector4 FullBlitScaleBias = new Vector4(1f, 1f, 0f, 0f);
 
         static Renderer[] targetRenderers;
@@ -51,6 +56,7 @@ namespace Fbt.View
         static bool hasTarget;
         static readonly List<StatusDrawEntry> statusEntries = new List<StatusDrawEntry>(8);
         static readonly List<TranslucentDepthEntry> translucentEntries = new List<TranslucentDepthEntry>(8);
+        static bool hasChameleonEntries;
         static Texture fowTexture;
         static Vector4 fowBounds;
         static Vector4 fowTexelSize;
@@ -71,7 +77,9 @@ namespace Fbt.View
 
         Material material;
         Pass pass;
+        TranslucentHeroPass translucentHeroPass;
         RendSpacePass rendSpacePass;
+        SumiEPass sumiEPass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
         {
@@ -105,11 +113,20 @@ namespace Fbt.View
         internal static void SetTranslucentEntries(List<TranslucentDepthEntry> entries)
         {
             translucentEntries.Clear();
+            hasChameleonEntries = false;
             if (entries != null && entries.Count > 0)
+            {
                 translucentEntries.AddRange(entries);
+                for (int i = 0; i < entries.Count; i++)
+                    if (entries[i].Chameleon) { hasChameleonEntries = true; break; }
+            }
         }
 
-        internal static void ClearTranslucentEntries() => translucentEntries.Clear();
+        internal static void ClearTranslucentEntries()
+        {
+            translucentEntries.Clear();
+            hasChameleonEntries = false;
+        }
 
         internal static void SetFogOfWar(Texture tex, Vector4 bounds, Vector4 texelSize, Color color)
         {
@@ -168,7 +185,6 @@ namespace Fbt.View
             readonly List<Renderer> drawList = new List<Renderer>(8);
             readonly List<Material> matScratch = new List<Material>(8);
             readonly List<StatusDrawEntry> statusScratch = new List<StatusDrawEntry>(8);
-            readonly List<Renderer> translucentDepthList = new List<Renderer>(16);
 
             sealed class FogData
             {
@@ -204,13 +220,6 @@ namespace Fbt.View
                 public float OutlineWidth;
                 public bool UseScissor;
                 public Rect ScissorRect;
-            }
-
-            sealed class TranslucentDepthData
-            {
-                public List<Renderer> Renderers;
-                public List<Material> MatScratch;
-                public Material Material;
             }
 
             public Material Material;
@@ -277,47 +286,6 @@ namespace Fbt.View
 
                 if (hasTarget && targetRenderers != null)
                     RecordHoverPasses(renderGraph, frameData.Get<UniversalCameraData>(), resources);
-
-                if (translucentEntries.Count > 0 && resources.activeDepthTexture.IsValid())
-                    RecordTranslucentDepthPass(renderGraph, resources);
-            }
-
-            void RecordTranslucentDepthPass(RenderGraph renderGraph, UniversalResourceData resources)
-            {
-                translucentDepthList.Clear();
-                for (int i = 0; i < translucentEntries.Count; i++)
-                {
-                    var entry = translucentEntries[i];
-                    if (entry.Renderers == null) continue;
-                    for (int rIdx = 0; rIdx < entry.Renderers.Length; rIdx++)
-                    {
-                        var r = entry.Renderers[rIdx];
-                        if (r != null && r != entry.Skip && r.enabled && r.gameObject.activeInHierarchy)
-                            translucentDepthList.Add(r);
-                    }
-                }
-                if (translucentDepthList.Count == 0) return;
-
-                using (var builder = renderGraph.AddRasterRenderPass<TranslucentDepthData>("Fbt Hero Depth Prepass", out var data))
-                {
-                    data.Renderers = translucentDepthList;
-                    data.MatScratch = matScratch;
-                    data.Material = Material;
-                    builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
-                    builder.AllowPassCulling(false);
-                    builder.SetRenderFunc((TranslucentDepthData d, RasterGraphContext ctx) =>
-                    {
-                        for (int i = 0; i < d.Renderers.Count; i++)
-                        {
-                            var r = d.Renderers[i];
-                            if (r == null) continue;
-                            r.GetSharedMaterials(d.MatScratch);
-                            int subCount = Mathf.Max(1, d.MatScratch.Count);
-                            for (int s = 0; s < subCount; s++)
-                                ctx.cmd.DrawRenderer(r, d.Material, s, 4);
-                        }
-                    });
-                }
             }
 
             void RecordFogPass(RenderGraph renderGraph, UniversalResourceData resources)
@@ -490,6 +458,99 @@ namespace Fbt.View
             }
         }
 
+        /// <summary>
+        /// Draws translucent heroes (<c>Fbt/HeroTranslucent</c>) right after RenderTransparents (skybox,
+        /// water, selection rings) and before VfxRenderFeature: writes whole-unit depth first, then shades
+        /// the outer silhouette once per pixel with full URP PBR lighting and shadows.
+        /// </summary>
+        sealed class TranslucentHeroPass : ScriptableRenderPass
+        {
+            readonly ShaderTagId depthTag = new ShaderTagId("FbtHeroDepthPrepass");
+            readonly ShaderTagId colorTag = new ShaderTagId("FbtHeroTranslucent");
+
+            sealed class HeroData
+            {
+                public RendererListHandle DepthList;
+                public RendererListHandle ColorList;
+                public TextureHandle ChameleonBg;
+                public bool HasChameleon;
+            }
+
+            public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
+            {
+                if (!HasTranslucentEntries) return;
+                var resources = frameData.Get<UniversalResourceData>();
+                if (!resources.activeColorTexture.IsValid() || !resources.activeDepthTexture.IsValid()) return;
+
+                var renderingData = frameData.Get<UniversalRenderingData>();
+                var cameraData = frameData.Get<UniversalCameraData>();
+
+                TextureHandle chameleonBg = default;
+                if (hasChameleonEntries)
+                {
+                    var desc = cameraData.cameraTargetDescriptor;
+                    desc.depthBufferBits = 0;
+                    desc.msaaSamples = 1;
+                    desc.bindMS = false;
+                    chameleonBg = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtChameleonBgTex", false, FilterMode.Bilinear);
+
+                    using (var copyBuilder = renderGraph.AddBlitPass(resources.activeColorTexture, chameleonBg, Vector2.one, Vector2.zero,
+                        returnBuilder: true, passName: "Fbt Chameleon Scene Copy"))
+                    {
+                        copyBuilder.SetGlobalTextureAfterPass(chameleonBg, IdChameleonBgTex);
+                    }
+                }
+
+                var depthDesc = new RendererListDesc(depthTag, renderingData.cullResults, cameraData.camera)
+                {
+                    renderQueueRange = RenderQueueRange.transparent,
+                    sortingCriteria = SortingCriteria.CommonOpaque,
+                };
+                var colorDesc = new RendererListDesc(colorTag, renderingData.cullResults, cameraData.camera)
+                {
+                    renderQueueRange = RenderQueueRange.transparent,
+                    sortingCriteria = SortingCriteria.CommonTransparent,
+                    rendererConfiguration = PerObjectData.LightProbe | PerObjectData.LightData
+                        | PerObjectData.LightIndices | PerObjectData.ReflectionProbes,
+                };
+
+                var depthList = renderGraph.CreateRendererList(depthDesc);
+                var colorList = renderGraph.CreateRendererList(colorDesc);
+
+                using (var builder = renderGraph.AddRasterRenderPass<HeroData>("Fbt Translucent Heroes", out var data))
+                {
+                    data.DepthList = depthList;
+                    data.ColorList = colorList;
+                    data.ChameleonBg = chameleonBg;
+                    data.HasChameleon = hasChameleonEntries && chameleonBg.IsValid();
+                    builder.UseRendererList(depthList);
+                    builder.UseRendererList(colorList);
+                    builder.UseAllGlobalTextures(true);
+                    if (data.HasChameleon)
+                    {
+                        builder.UseTexture(chameleonBg, AccessFlags.Read);
+                        builder.AllowGlobalStateModification(true);
+                    }
+                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
+                    builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
+                    builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((HeroData d, RasterGraphContext ctx) =>
+                    {
+                        if (d.HasChameleon)
+                        {
+                            RTHandle bg = d.ChameleonBg;
+                            Vector4 bgScale = bg != null && bg.useScaling
+                                ? new Vector4(bg.rtHandleProperties.rtHandleScale.x, bg.rtHandleProperties.rtHandleScale.y, 0f, 0f)
+                                : new Vector4(1f, 1f, 0f, 0f);
+                            ctx.cmd.SetGlobalVector(IdChameleonBgScale, bgScale);
+                        }
+                        ctx.cmd.DrawRendererList(d.DepthList);
+                        ctx.cmd.DrawRendererList(d.ColorList);
+                    });
+                }
+            }
+        }
+
         sealed class RendSpacePass : ScriptableRenderPass
         {
             sealed class CopyData
@@ -568,37 +629,57 @@ namespace Fbt.View
                 Material = material,
                 OutlineWidth = outlineWidth,
             };
-            rendSpacePass = new RendSpacePass
+            translucentHeroPass = new TranslucentHeroPass
             {
                 renderPassEvent = RenderPassEvent.AfterRenderingTransparents,
+            };
+            rendSpacePass = new RendSpacePass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 2,
+                Material = material,
+            };
+            sumiEPass = new SumiEPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 2,
                 Material = material,
             };
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            bool runOpaquePass = HasFogOfWar || HasActiveTarget || HasStatusEntries || HasTranslucentEntries;
+            bool runOpaquePass = HasFogOfWar || HasActiveTarget || HasStatusEntries;
+            bool runTranslucentHeroes = HasTranslucentEntries;
             bool runRendSpace = HasRendSpace;
-            if (!runOpaquePass && !runRendSpace) return;
+            bool runSumiE = HasSumiE;
+            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
-            if (material == null)
+            if (runOpaquePass || runRendSpace || runSumiE)
             {
-                if (outlineShader == null) outlineShader = Shader.Find("Fbt/HoverOutline");
-                if (outlineShader == null) return;
-                material = CoreUtils.CreateEngineMaterial(outlineShader);
+                if (material == null)
+                {
+                    if (outlineShader == null) outlineShader = Shader.Find("Fbt/HoverOutline");
+                    if (outlineShader != null) material = CoreUtils.CreateEngineMaterial(outlineShader);
+                }
             }
-            if (runOpaquePass)
+            if (runOpaquePass && material != null)
             {
                 pass.Material = material;
                 pass.OutlineWidth = outlineWidth;
                 pass.ConfigureInput(ScriptableRenderPassInput.Depth);
                 renderer.EnqueuePass(pass);
             }
-            if (runRendSpace)
+            if (runTranslucentHeroes)
+                renderer.EnqueuePass(translucentHeroPass);
+            if (runRendSpace && material != null)
             {
                 rendSpacePass.Material = material;
                 renderer.EnqueuePass(rendSpacePass);
+            }
+            if (runSumiE && material != null)
+            {
+                sumiEPass.Material = material;
+                renderer.EnqueuePass(sumiEPass);
             }
         }
 

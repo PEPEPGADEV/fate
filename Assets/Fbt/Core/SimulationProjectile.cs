@@ -120,7 +120,7 @@ namespace Fbt.Core
         public float TurnRateRad { get; internal set; }
         public float TurnRemaining { get; internal set; }
 
-        internal Vector2 From;
+        public Vector2 From { get; internal set; }
         internal ProjectileEnd? PendingEnd;
         internal readonly Dictionary<int, float> hitTimes = new Dictionary<int, float>();
 
@@ -195,6 +195,22 @@ namespace Fbt.Core
             for (int i = projectiles.Count - 1; i >= 0; i--)
                 if (projectiles[i].SourceId == source.Id && projectiles[i].AbilityIndex == index) return projectiles[i];
             return null;
+        }
+
+        internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
+        {
+            if (losing == null || losing.AbilityIndex < 0) return false;
+            var source = GetUnit(losing.SourceId);
+            return source != null && losing.AbilityIndex < source.abilities.Count
+                && source.abilities[losing.AbilityIndex].OnProjectileLostClash(this, source, losing, winningProjectile, winningDasher, contactT);
+        }
+
+        internal bool ProjectileEngagesIgnoringHigherClash(Projectile p)
+        {
+            if (p == null || p.AbilityIndex < 0) return false;
+            var source = GetUnit(p.SourceId);
+            return source != null && p.AbilityIndex < source.abilities.Count
+                && source.abilities[p.AbilityIndex].EngagesIgnoringHigherClash(source);
         }
 
         /// <summary>Lua ProjectileManagerEx:Destroy.</summary>
@@ -381,7 +397,7 @@ namespace Fbt.Core
                     var other = units[i];
                     if (!other.IsTargetable || other.Team == p.Team || other.IsComboProtected) continue;
                     if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
-                    if (!p.Params.DirectOnly && other.IsDirectOnly) continue;
+                    if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
                     if (!p.Parried && other.Id == p.SourceId) continue;
                     var at = !p.Parried && source != null ? SeenPosition(source, other) : other.Position;
                     if (DistanceToSegment(at, p.From, p.Position) > queryRadius) continue;
@@ -402,7 +418,7 @@ namespace Fbt.Core
                 if (p.PendingEnd != null) break;
                 if (!target.IsTargetable || target.IsComboProtected
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
-                    || (!p.Params.DirectOnly && target.IsDirectOnly)) continue;
+                    || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
                 p.hitTimes[target.Id] = p.Elapsed;
                 var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * Progress(at);
                 var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at);

@@ -189,8 +189,13 @@ namespace Fbt.View.Tests
             Assert.AreEqual(DisplayStyle.Flex, masterCard.style.display.value);
             Assert.AreEqual(DisplayStyle.Flex, bottomRight.style.display.value);
             Assert.AreEqual(DisplayStyle.Flex, comboCol.style.display.value);
+            var zenSlots = Loadouts.Slots(Loadouts.Zenitsu);
             for (int i = 0; i < abilities.childCount; i++)
-                Assert.AreEqual(DisplayStyle.Flex, abilities[i].style.display.value);
+            {
+                var expected = i < zenSlots.Count && zenSlots[i] >= 0 && sim.IsSlotVisible(zen, zenSlots[i])
+                    ? DisplayStyle.Flex : DisplayStyle.None;
+                Assert.AreEqual(expected, abilities[i].style.display.value);
+            }
         }
 
         [Test]
@@ -892,8 +897,9 @@ namespace Fbt.View.Tests
             var ikkiFRelic = ikkiRelic.PrimaryAbilities.First(n => n.Ability is IkkiF);
             Assert.AreEqual(1, ikkiF.Children.Count);
             Assert.IsInstanceOf<IkkiFF>(ikkiF.Children[0].Ability);
-            Assert.IsTrue(ikkiF.Children[0].RequiresRelic);
-            Assert.AreNotEqual(ikkiF.Description, ikkiFRelic.Description, "Relic preview should update Ikki F numbers.");
+            Assert.IsFalse(ikkiF.Children[0].RequiresRelic);
+            Assert.AreEqual(ikkiF.Description, ikkiFRelic.Description, "Ikki relic only unlocks G without changing F numbers.");
+            Assert.IsTrue(ikkiBase.SecondaryAbilities.First(n => n.Ability is IkkiCombo).RequiresRelic);
 
             // Zenitsu route commands (F->Q/W) and combo flight dash (G->Q).
             var zenBase = CodexCatalog.BuildHeroKit(Loadouts.Zenitsu, withRelic: false);
@@ -904,10 +910,11 @@ namespace Fbt.View.Tests
             var zenG = zenBase.SecondaryAbilities.First(n => n.Ability is ZenitsuCombo);
             Assert.AreEqual(1, zenG.Children.Count);
             Assert.AreEqual(CodexLinkKind.ComboForm, zenG.Children[0].LinkKind);
-            Assert.AreNotEqual(
+            Assert.IsFalse(zenF.RequiresRelic, "Zenitsu F is unlocked by Yellow 4 talent, not Relic.");
+            Assert.AreEqual(
                 zenBase.PrimaryAbilities.First(n => n.Ability is ZenitsuD).Description,
                 zenRelic.PrimaryAbilities.First(n => n.Ability is ZenitsuD).Description,
-                "Relic preview should update Zenitsu D mark gain.");
+                "Zenitsu relic only unlocks G without altering D mark gain.");
 
             // Vespa recasts & stack replacement (Q->Q2, E->Stinger, R->Return).
             var vespaBase = CodexCatalog.BuildHeroKit(Loadouts.Vespa, withRelic: false);
@@ -973,7 +980,7 @@ namespace Fbt.View.Tests
 
             int expectedRelicCount = Loadouts.PlayableHeroes.Count(h => ItemCatalog.RelicForHero(h) != ItemId.None);
             Assert.AreEqual(expectedRelicCount, CodexCatalog.GetRelicItems().Count);
-            Assert.AreEqual(2, CodexCatalog.GetSpecialItems().Count);
+            Assert.AreEqual(1, CodexCatalog.GetSpecialItems().Count);
             Assert.AreEqual(RoundState.GrailBoonCount, CodexCatalog.GetGrailBoons().Count);
         }
 
@@ -1025,7 +1032,7 @@ namespace Fbt.View.Tests
 
             int expectedRelicCount = Loadouts.PlayableHeroes.Count(h => ItemCatalog.RelicForHero(h) != ItemId.None);
             codex.SelectItemsSubTab(CodexItemsSubTab.RelicsAndGrail);
-            Assert.AreEqual(expectedRelicCount + 2 + RoundState.GrailBoonCount, itemsView.Query(className: "codex-item-card").ToList().Count);
+            Assert.AreEqual(expectedRelicCount + 1 + RoundState.GrailBoonCount, itemsView.Query(className: "codex-item-card").ToList().Count);
 
             var compactInspector = new KitInspectorView(compact: true);
             compactInspector.ShowHero(Loadouts.Ikki);
@@ -1152,6 +1159,11 @@ namespace Fbt.View.Tests
             Assert.IsNotNull(root.Q("drawer-scroll"));
             Assert.IsNotNull(root.Q("drawer-footer"));
             Assert.IsNotNull(root.Q<Label>("drawer-active-target"));
+            Assert.IsNotNull(paneHeroes.Q<Button>("give-talent-white-btn"), "Talent currency controls must live in Heroes tab");
+            Assert.IsNotNull(paneHeroes.Q<Button>("give-talent-all-btn"));
+            Assert.IsNotNull(paneHeroes.Q<Button>("reset-talents-btn"));
+            Assert.IsNotNull(paneHeroes.Q<Button>("open-talent-tree-btn"));
+            Assert.IsNull(paneMatch.Q<Button>("give-talent-white-btn"), "Talents must be moved out of Match tab");
 
             var matchMenu = new MatchMenu(root, net: null, views: null, openSettings: null, playerInput: null);
             Assert.AreEqual(DisplayStyle.Flex, paneHeroes.style.display.value);

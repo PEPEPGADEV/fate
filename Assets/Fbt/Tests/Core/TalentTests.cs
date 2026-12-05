@@ -32,7 +32,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(14, TalentCatalog.TotalCount);
             Assert.AreEqual((ushort)0x3FFF, TalentCatalog.ValidMask);
             Assert.AreSame(tree, TalentCatalog.TreeForHero(null));
-            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.Ikki));
+            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.Proto));
 
             int white = 0, yellow = 0, red = 0;
             var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -383,7 +383,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Vespa, hero.TalentMask, VespaTalents.GungnirMastery));
         }
 
-        [TestCase(Loadouts.Ikki)]
+        [TestCase(Loadouts.Proto)]
         public void UnlockTalent_EnforcesPerWingYellowAndSingleRedMutualExclusion(string loadout)
         {
             var sim = new Simulation();

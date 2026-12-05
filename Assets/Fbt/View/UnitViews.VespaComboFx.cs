@@ -29,11 +29,23 @@ namespace Fbt.View
             public Vector3 Position;
             public Vector3 LookTarget;
             public float SmoothRate;
+            public bool SnapOnEnter;
+            public bool SnapImmediate;
         }
 
-        internal SideComboCamera VespaSideCamera;
-        bool vespaSideCameraPending;
+        internal SideComboCamera SideCamera;
+        internal SideComboCamera VespaSideCamera => SideCamera;
+        bool sideCameraPending;
         SideComboCamera pendingSideCamera;
+
+        internal void QueueSideComboCamera(in SideComboCamera cam)
+        {
+            sideCameraPending = true;
+            pendingSideCamera = cam;
+        }
+
+        internal static float MeasureSideCameraNavClearance(MapNavGrid nav, System.Numerics.Vector2 origin, Vector3 dir3, float maxDist) =>
+            MeasureNavClearance(nav, origin, dir3, maxDist);
 
         bool rendScreenPending;
         Vector2 rendScreenCenter;
@@ -214,14 +226,13 @@ namespace Fbt.View
                 vc.Stage, vc.StageProgress, vespaPos, victimPos, lineDir, sideDir, maxClearMeters,
                 out var camPos, out var lookTarget, out float smoothRate);
 
-            vespaSideCameraPending = true;
-            pendingSideCamera = new SideComboCamera
+            QueueSideComboCamera(new SideComboCamera
             {
                 Active = true,
                 Position = camPos,
                 LookTarget = lookTarget,
                 SmoothRate = smoothRate,
-            };
+            });
         }
 
         internal static void ComputeVespaSideCameraFrame(
@@ -318,14 +329,14 @@ namespace Fbt.View
 
         void CommitRendSpaceScreenFx()
         {
-            if (vespaSideCameraPending)
+            if (sideCameraPending)
             {
-                VespaSideCamera = pendingSideCamera;
-                vespaSideCameraPending = false;
+                SideCamera = pendingSideCamera;
+                sideCameraPending = false;
             }
             else
             {
-                VespaSideCamera.Active = false;
+                SideCamera.Active = false;
             }
 
             if (rendScreenPending)
@@ -340,6 +351,8 @@ namespace Fbt.View
             {
                 HoverOutlineRenderFeature.ClearRendSpace();
             }
+
+            CommitSumiEScreenFx();
         }
 
         void SpawnRendSpaceWorldFx(int clockUnitId, Vector3 center, Vector3 cutDir, float duration, bool showWorldLaser)
@@ -466,8 +479,9 @@ namespace Fbt.View
                 if (rendSpaceWorldFx[i]?.Root != null) Destroy(rendSpaceWorldFx[i].Root);
             rendSpaceWorldFx.Clear();
             rendScreenPending = false;
-            vespaSideCameraPending = false;
-            VespaSideCamera.Active = false;
+            sideCameraPending = false;
+            SideCamera.Active = false;
+            ClearSumiEScreenFx();
         }
 
         static bool EnsureRendSpaceAssets()

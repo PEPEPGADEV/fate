@@ -222,7 +222,7 @@ namespace Fbt.View
                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active) continue;
 
                 bool isFriend = u.Team == ownTeam;
-                if (!isFriend && (u.IsHiddenByItem || (own != null && !world.IsVisibleToTeam(u, ownTeam))))
+                if (!isFriend && (u.IsHiddenByItem || world.IsCamouflagedFrom(u, own != null ? ownTeam : -1) || (own != null && !world.IsVisibleToTeam(u, ownTeam))))
                     continue;
 
                 markers.Add(new Marker

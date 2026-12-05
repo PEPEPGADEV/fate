@@ -45,8 +45,8 @@ namespace Fbt.View
             ItemId.IkkiRelic => LoadIcon("Hud/item_ikki_relic"),
             ItemId.ZenitsuRelic => LoadIcon("Hud/item_zenitsu_relic"),
             ItemId.VespaRelic => LoadIcon("Hud/item_vespa_relic"),
+            ItemId.LiShuwenRelic => LoadIcon("Hud/item_li_shuwen_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
-            ItemId.HolyGrailAntiStun => LoadIcon("Hud/item_holy_grail_anti_stun") is var g && g != null ? g : LoadIcon("Hud/grail_anti_magic"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
             ItemId.GuardCharm => LoadIcon("Hud/item_guard_charm"),
@@ -59,6 +59,7 @@ namespace Fbt.View
             ItemId.FatePig => LoadIcon("Hud/item_fate_pig"),
             ItemId.DanteClock => LoadIcon("Hud/item_dante_clock"),
             ItemId.BlackMarketGuard => LoadIcon("Hud/item_black_market_guard"),
+            ItemId.BlinkDagger => LoadIcon("Hud/item_blink_dagger"),
             ItemId.Strashilka => LoadIcon("Hud/item_ward_sentry"),
             _ => null,
         };
@@ -68,8 +69,8 @@ namespace Fbt.View
             ItemId.IkkiRelic => "Реликвия Икки",
             ItemId.ZenitsuRelic => "Реликвия Зеницу",
             ItemId.VespaRelic => "Distortion detective",
+            ItemId.LiShuwenRelic => "Реликвия Ли Шувэня",
             ItemId.ZelretchSword => "Меч Зельретча",
-            ItemId.HolyGrailAntiStun => "Осколок анти-магии",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
             ItemId.GuardCharm => "Оберег защиты",
@@ -82,6 +83,7 @@ namespace Fbt.View
             ItemId.FatePig => "Свинья Судьбы",
             ItemId.DanteClock => "Часы Данте",
             ItemId.BlackMarketGuard => "Страж реакции (Чёрный рынок)",
+            ItemId.BlinkDagger => "Блинк Даггер",
             ItemId.Strashilka => "Страшилка",
             _ => "Предмет",
         };
@@ -91,20 +93,24 @@ namespace Fbt.View
             switch (id)
             {
                 case ItemId.IkkiRelic:
-                    return $"Открывает комбо Итто Шура (G) и Последний рывок (F-F). Шура (F) длится {ItemCatalog.IkkiRelicDuration:0} с и даёт +{ItemCatalog.IkkiRelicBonusAgility:0} ловкости. Не передаётся.";
+                    return "Открывает комбо Итто Шура (G). Не передаётся.";
                 case ItemId.ZenitsuRelic:
-                    return $"Открывает Божественную скорость (F) и комбо Восхождение грома (G). Срабатывание метки D даёт {ItemCatalog.ZenitsuRelicMarkChargeGain:0.#} заряда (или заряда полёта в комбо). Не передаётся.";
+                    return "Открывает комбо Восхождение грома (G). Не передаётся.";
                 case ItemId.VespaRelic:
                     return "Открывает комбо Rend Space (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                case ItemId.LiShuwenRelic:
+                    return "Открывает комбо Без второго удара (G). Не передаётся.";
                 case ItemId.ZelretchSword:
                 {
-                    bool upg = world?.GetMaster(hero)?.MasterUpgraded == true;
+                    var master = world?.GetMaster(hero);
+                    bool upg = master?.MasterUpgraded == true;
+                    bool comboOff = upg && MasterProvisionPassive.Of(master)?.DisableZelretchComboRefresh == true;
                     return upg
-                        ? $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
+                        ? (comboOff
+                            ? $"Улучшенная Рин (обновление комбо G отключено пассивкой Рин): сбрасывает КД всех способностей и предметов, кроме комбо, и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
+                            : $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо; можно отключить кликом по пассивке Рин) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было).")
                         : $"Сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча. Перезарядка {ItemCatalog.ZelretchCooldown:0} с.";
                 }
-                case ItemId.HolyGrailAntiStun:
-                    return $"Активно: защищает героя от новых оглушений на {ItemCatalog.AntiStunDuration:0} с (КД {ItemCatalog.AntiStunCooldown:0} с). Не снимает уже наложенный стан. Последний заряд удаляет предмет.";
                 case ItemId.PigBrick:
                     return $"LVL 1 (наведённый, дальность {ItemCatalog.CastRange(id):0}, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает.";
                 case ItemId.PigBrickPoint:
@@ -129,11 +135,13 @@ namespace Fbt.View
                 case ItemId.WardSentry:
                     return $"Устанавливает Sentry Ward (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 1 удар): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку.";
                 case ItemId.FatePig:
-                    return $"Чёрный рынок · LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). Парирование/столкновение взрывает досрочно.";
+                    return $"Чёрный рынок · всегда LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). При парировании отражается без взрыва.";
                 case ItemId.DanteClock:
                     return $"Чёрный рынок (КД {ItemCatalog.DanteClockCooldown:0} с): запоминает текущее ХП (и заряд Зеницу) на {ItemCatalog.DanteClockDuration:0} с. По истечении возвращает ХП и воскрешает на месте гибели, если не развеять сильным диспелом.";
                 case ItemId.BlackMarketGuard:
                     return "Чёрный рынок (постоянный бафф): талисманы реакции (Тосака, Мышь, Каварими) отклоняют оглушения сработавшего удара до срабатывания реакции, позволяя довести каст.";
+                case ItemId.BlinkDagger:
+                    return $"Чёрный рынок (1 зар., КД {ItemCatalog.BlinkDaggerCooldown:0} с): мгновенно телепортирует к точке на расстояние до {ItemCatalog.BlinkDaggerRange:0} и даёт невидимость на {ItemCatalog.BlinkDaggerInvisDuration:0.#} с. Ломается и исчезает после использования или получения урона.";
                 case ItemId.Strashilka:
                     return $"Чёрный рынок (1 зар., дальность {ItemCatalog.CastRange(id):0}): ставит сундук-мину (радиус {ItemCatalog.StrashilkaRadius:0} u). Враги внутри получают {ItemCatalog.StrashilkaStunDuration:0.#} с стана и блок печатей, а сзади прибегает Охотник с серией ударов и броском.";
                 default:
@@ -144,7 +152,6 @@ namespace Fbt.View
         public static Texture2D GrailBoonIcon(int boon) => boon switch
         {
             RoundState.BoonStats => LoadIcon("Hud/grail_avarice"),
-            RoundState.BoonAntiStun => LoadIcon("Hud/grail_anti_magic"),
             RoundState.BoonEmpoweredSeals => LoadIcon("Hud/grail_replenishment"),
             RoundState.BoonMasterUpgrade => LoadIcon("Hud/grail_prosperity"),
             _ => null,
@@ -153,7 +160,6 @@ namespace Fbt.View
         public static string GrailBoonTitle(int boon) => boon switch
         {
             RoundState.BoonStats => "Осколок алчности",
-            RoundState.BoonAntiStun => "Осколок анти-магии",
             RoundState.BoonEmpoweredSeals => "Осколок наполнения",
             RoundState.BoonMasterUpgrade => "Осколок процветания",
             _ => "Дар Грааля",
@@ -162,7 +168,6 @@ namespace Fbt.View
         public static string GrailBoonDescription(int boon) => boon switch
         {
             RoundState.BoonStats => $"1 осколок: навсегда +{RoundState.GrailStatBonus:0} ко всем атрибутам героя (Сила, Ловкость, Интеллект).",
-            RoundState.BoonAntiStun => $"1 осколок: предмет на {ItemCatalog.AntiStunCharges} заряда. Активация защищает от новых оглушений на {ItemCatalog.AntiStunDuration:0} с (КД {ItemCatalog.AntiStunCooldown:0} с).",
             RoundState.BoonEmpoweredSeals => "1 осколок: усиливает Командные Печати (стоимость −1, Q без лимита дальности, W вдвое дальше, E вдвое сильнее, D длится 1 с, сильный диспел).",
             RoundState.BoonMasterUpgrade => "1 осколок: открывает улучшение вашего Мастера.",
             _ => "",

@@ -13,8 +13,8 @@ namespace Fbt.Core
         public const string Name = "player_support_kiritsugu_master_ability";
         public const float Linger = 0.6f;
         public const float AmbushBehind = 135f;
-        public const float BulletSpeed = 1200f;
-        public const float BulletDistance = 1200f;
+        public const float BulletSpeed = 1620f;
+        public const float BulletDistance = 1380f;
 
         public int CombatLevel { get; set; } = 6;
         public float AmbushCastTime { get; set; }

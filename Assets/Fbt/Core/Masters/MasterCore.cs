@@ -35,8 +35,38 @@ namespace Fbt.Core
             Loadouts.Kiritsugu => 5,
             Loadouts.Ilyasviel => 10,
             Loadouts.Len => 5,
+            Loadouts.Shiro => 3,
             _ => 5,
         };
+
+        public static int RawMaxManaForRound(string loadout, int roundNumber)
+        {
+            int baseMax = DefaultMaxMana(loadout);
+            if (loadout != Loadouts.Shiro) return baseMax;
+            int rounds = Math.Max(0, roundNumber - 1);
+            float perRound = HeroData.HasAbility(ShiroProjection.PassiveName)
+                ? HeroData.Value(ShiroProjection.PassiveName, "mana_per_round")
+                : 0.2f;
+            int cap = HeroData.HasAbility(ShiroProjection.PassiveName)
+                ? (int)HeroData.Value(ShiroProjection.PassiveName, "max_mana_cap")
+                : 6;
+            return Math.Min(cap, (int)MathF.Floor(baseMax + perRound * rounds + 1e-4f));
+        }
+
+        public static int MaxManaForRound(string loadout, int roundNumber, bool masterUpgraded = false)
+        {
+            int raw = RawMaxManaForRound(loadout, roundNumber);
+            if (loadout != Loadouts.Shiro) return raw;
+            return Math.Max(1, raw - (masterUpgraded ? 0 : 1));
+        }
+
+        internal static void SpendMana(Unit master, int amount, bool wtf)
+        {
+            if (master == null || amount <= 0) return;
+            if (!wtf) master.MasterMana = Math.Max(0, master.MasterMana - amount);
+            if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
+                core.TotalManaSpent += amount;
+        }
 
         public static float ManaInterval(string loadout) =>
             loadout == Loadouts.Ilyasviel ? 45f : HeroData.HasAbility(ManaRestoreKey) ? HeroData.Value(ManaRestoreKey, "interval") : 90f;
@@ -209,8 +239,11 @@ namespace Fbt.Core
         public int ManaCost(Unit master) =>
             IsCommonSeal && master != null && master.MasterEmpowered ? Math.Max(0, BaseManaCost - 1) : BaseManaCost;
 
-        public override float EffectiveCooldown(Unit master) =>
-            IsCommonSeal && master?.Loadout == Loadouts.Ilyasviel ? Cooldown * 0.5f : Cooldown;
+        public override float EffectiveCooldown(Unit master)
+        {
+            float cd = IsCommonSeal && master?.Loadout == Loadouts.Ilyasviel ? Cooldown * 0.5f : Cooldown;
+            return master != null ? cd * master.CooldownMultiplier : cd;
+        }
 
         internal void StartMasterCooldown(Simulation sim, Unit master, float elapsed = 0f) =>
             CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, EffectiveCooldown(master) - elapsed);
@@ -269,12 +302,27 @@ namespace Fbt.Core
     public sealed class MasterProvisionPassive : Ability
     {
         public string MasterType { get; }
+        public ShiroProjection ActiveProjection { get; internal set; }
+        /// <summary>Rin upgrade toggle: when true, upgraded Zelretch skips combo (G) cooldown/usage refresh.</summary>
+        public bool DisableZelretchComboRefresh { get; internal set; }
         public override bool IsPassive => true;
+        internal override bool HasActiveForm => ActiveProjection != null;
 
         public MasterProvisionPassive(string masterType)
         {
             MasterType = masterType;
         }
+
+        public static MasterProvisionPassive Of(Unit master)
+        {
+            if (master != null)
+                for (int i = 0; i < master.Abilities.Count; i++)
+                    if (master.Abilities[i] is MasterProvisionPassive p) return p;
+            return null;
+        }
+
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
+            ActiveProjection != null && ActiveProjection.IsUnlocked(caster) ? (Ability)ActiveProjection : this;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
 
@@ -288,6 +336,11 @@ namespace Fbt.Core
             state = new ResourceBarState(ResourceBarStyle.Seals, caster.MasterMana, caster.MasterMana, caster.MasterMaxMana, stepTick: 1f);
             return true;
         }
+
+        internal override bool HasSnapshotState => DisableZelretchComboRefresh;
+        internal override void WriteState(BinaryWriter w) => w.Write(DisableZelretchComboRefresh);
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => DisableZelretchComboRefresh = r.ReadBoolean();
+        internal override void ResetSnapshotState() => DisableZelretchComboRefresh = false;
     }
 
     /// <summary>Periodic +1 Command Seal mana timer on the hero's clock; exempt from WTF mode.</summary>
@@ -336,6 +389,7 @@ namespace Fbt.Core
         public float LastStandRemaining { get; private set; }
         public bool KeepsHealth { get; private set; }
         public long LastFallTick { get; private set; } = -1;
+        public int TotalManaSpent { get; internal set; }
 
         public static MasterCoreAbility Of(Unit master)
         {
@@ -395,6 +449,7 @@ namespace Fbt.Core
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
+            if (master.Loadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
             if (master.MasterState == MasterState.LenLastStand)
             {
                 LastStandRemaining -= masterDt;
@@ -415,6 +470,19 @@ namespace Fbt.Core
 
         internal void OnRoundStart(Simulation sim, Unit master)
         {
+            int targetMax = MasterCore.MaxManaForRound(master.Loadout, sim.Rounds.RoundNumber, master.MasterUpgraded);
+            if (master.Loadout == Loadouts.Shiro)
+            {
+                if (!sim.Rounds.UniversalShop)
+                    master.MasterMaxMana = targetMax;
+                ShiroEvolution.Sync(sim, master);
+                if (master.MasterMana > master.MasterMaxMana) master.MasterMana = master.MasterMaxMana;
+            }
+            else if (targetMax > 0 && targetMax != master.MasterMaxMana)
+            {
+                master.MasterMaxMana = targetMax;
+                if (master.MasterMana > master.MasterMaxMana) master.MasterMana = master.MasterMaxMana;
+            }
             if (master.MasterState == MasterState.Downed)
             {
                 master.MasterState = MasterState.Parked;
@@ -431,7 +499,7 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState => HoldingPosition != default || HasReturnTimer || ReturnRemaining != 0f
-            || LastStandRemaining != 0f || KeepsHealth || LastFallTick != -1;
+            || LastStandRemaining != 0f || KeepsHealth || LastFallTick != -1 || TotalManaSpent != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -442,6 +510,7 @@ namespace Fbt.Core
             w.Write(LastStandRemaining);
             w.Write(KeepsHealth);
             w.Write(LastFallTick);
+            w.Write(TotalManaSpent);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -452,10 +521,12 @@ namespace Fbt.Core
             LastStandRemaining = r.ReadSingle();
             KeepsHealth = r.ReadBoolean();
             LastFallTick = r.ReadInt64();
+            TotalManaSpent = r.ReadInt32();
             if (!Simulation.IsFinite(HoldingPosition)
                 || !(ReturnRemaining >= 0f) || float.IsInfinity(ReturnRemaining)
                 || !(LastStandRemaining >= 0f && LastStandRemaining <= MasterCore.LenLastStandDuration + 0.1f)
-                || LastFallTick < -1 || LastFallTick > sim.Tick)
+                || LastFallTick < -1 || LastFallTick > sim.Tick
+                || TotalManaSpent < 0 || TotalManaSpent > 100000)
                 throw new InvalidDataException("Bad master core state.");
         }
 
@@ -467,6 +538,7 @@ namespace Fbt.Core
             LastStandRemaining = 0f;
             KeepsHealth = false;
             LastFallTick = -1;
+            TotalManaSpent = 0;
         }
     }
 }

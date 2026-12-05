@@ -5,6 +5,67 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        struct LiShuwenTrailState
+        {
+            public Vector3 LastPos;
+            public bool Active;
+
+            public void Reset() => Active = false;
+        }
+
+        void StepLiShuwenAfterimageTrail(
+            ref LiShuwenTrailState trail,
+            Entry e,
+            int entryIndex,
+            Unit unit,
+            Vector3 currentPos,
+            Quaternion rot,
+            string clip,
+            float clipTime,
+            float spacing,
+            float startAlpha,
+            float fadeDelay,
+            float fadeDuration,
+            Color tint,
+            Color glow,
+            bool hideWithOwner = true,
+            float freezeDuration = 0f,
+            int maxSpawnsPerFrame = 3)
+        {
+            if (!trail.Active)
+            {
+                trail.LastPos = currentPos;
+                trail.Active = true;
+                return;
+            }
+            var delta = currentPos - trail.LastPos;
+            delta.y = 0f;
+            float dist = delta.magnitude;
+            if (dist < spacing) return;
+
+            var stepDir = delta / dist;
+            var prefab = e.ModelPrefab != null ? e.ModelPrefab : (liShuwenModel != null ? liShuwenModel : unitModel);
+            int spawns = 0;
+            while (dist >= spacing && spawns < maxSpawnsPerFrame)
+            {
+                var ghostPos = trail.LastPos;
+                ghostPos.y = WorldScale.GroundY(ghostPos.x, ghostPos.z);
+                SpawnIkkiAfterimage(prefab, ghostPos, rot, clip, clipTime, entryIndex, unit.TimeScale,
+                    animRate: 0f, freezeDuration: freezeDuration, startAlpha: startAlpha,
+                    fadeDelay: fadeDelay, fadeDuration: fadeDuration, tint: tint, glow: glow,
+                    hideWithOwner: hideWithOwner);
+                trail.LastPos += stepDir * spacing;
+                trail.LastPos.y = WorldScale.GroundY(trail.LastPos.x, trail.LastPos.z);
+                dist -= spacing;
+                spawns++;
+            }
+            if (dist >= spacing)
+            {
+                trail.LastPos = currentPos - stepDir * spacing;
+                trail.LastPos.y = WorldScale.GroundY(trail.LastPos.x, trail.LastPos.z);
+            }
+        }
+
         const float LiShuwenComboDragonAuraHeightOffset = 0.75f;
         const float LiShuwenComboDragonAuraScale = 1.35f;
         const float LiShuwenComboDragonAuraSpeed = 1.35f;
@@ -13,8 +74,23 @@ namespace Fbt.View
         const float LiShuwenComboDragonDashScale = 1.50f;
         const float LiShuwenComboThrustHeightOffset = 1.00f;
         const float LiShuwenComboThrustScale = 1.65f;
+        // Adaptive Harmony/Destruction Q palette (dragon, takeoff fan, and dash afterimages only):
+        // sapphire-azure when Harmony > Destruction (or Red #2 Path of Harmony), crimson when Destruction >= Harmony (or Red #1).
+        const float LiShuwenHarmonyDragonHueShift = 0.59f;
+        static readonly Color LiShuwenHarmonyDragonPreTint = new Color(1.0f, 0.72f, 0.66f, 1f);
+        static readonly Color LiShuwenHarmonyAfterimageGlow = new Color(0.45f, 0.78f, 1.35f, 0.68f);
+        static readonly Color LiShuwenDestructionAfterimageGlow = new Color(1.32f, 0.36f, 0.24f, 0.68f);
 
-        void ShowLiShuwenComboThrust(Entry e, Unit unit)
+        internal static bool IsLiShuwenHarmonyDominant(Unit unit)
+        {
+            if (unit == null || unit.Loadout != Loadouts.LiShuwen) return false;
+            if (LiShuwenTalents.HasLethalShadow(unit)) return false;
+            if (LiShuwenTalents.HasGrandmasterFlow(unit)) return true;
+            var d = LiShuwenD.Of(unit);
+            return d != null && d.Harmony > d.Destruction + 1e-3f;
+        }
+
+        void ShowLiShuwenComboThrust(Entry e, Unit unit, bool harmonyBlue = false)
         {
             if (e.Transform == null) return;
             var rot = WorldScale.ToRotation(unit.Facing, e.Transform.rotation);
@@ -24,19 +100,68 @@ namespace Fbt.View
             if (thrust != null)
             {
                 thrust.Scale = LiShuwenComboThrustScale;
+                if (harmonyBlue) thrust.SetHueShift(LiShuwenHarmonyDragonHueShift);
                 thrust.SetSequence(0);
             }
         }
 
-        void ShowLiShuwenCombo(Entry e, int entryIndex, LiShuwenLoadoutView lv, Unit unit, LiShuwenCombo combo,
-            bool usePredicted, bool hidden, bool own)
+        void ShowLiShuwenQ(Entry e, int entryIndex, LiShuwenLoadoutView lv, Unit unit, LiShuwenQ q, bool hidden)
         {
-            bool charging = unit.IsAlive && !hidden && unit.Casting == combo && e.Transform != null;
-            DashState comboDash = unit.IsAlive && !hidden && e.Transform != null
+            bool charging = unit.IsAlive && !hidden && unit.Casting == q && e.Transform != null;
+            DashState qDash = unit.IsAlive && !hidden && e.Transform != null
                 && unit.Dash is DashState cDash && cDash.AbilityIndex >= 0 && cDash.AbilityIndex < unit.Abilities.Count
-                && unit.Abilities[cDash.AbilityIndex] is LiShuwenCombo
+                && unit.Abilities[cDash.AbilityIndex] is LiShuwenQ
                 ? cDash : null;
-            bool inDash = comboDash != null;
+            float dist = qDash != null
+                ? q.MinDashDistance + (q.MaxDashDistance - q.MinDashDistance) * q.ChargeFromDash(qDash)
+                : q.MaxDashDistance;
+            float speed = qDash != null ? qDash.Speed : q.MaxDashSpeed;
+            ShowLiShuwenThrustFx(e, entryIndex, lv, unit, charging, charging ? q.Progress(unit) : 0f, qDash, dist, speed, hidden);
+        }
+
+        void HandleLiShuwenQHitCue(Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
+        {
+            if (LiShuwenQ.TryDecodeWallHitCue(ev.SecondaryId, out int wallTargetId))
+            {
+                SpawnLiShuwenEWallHit(boundClient?.World, unit, wallTargetId);
+                if (own && !hidden) FollowCamera.Shake(7.5f, 0.18f);
+                return;
+            }
+            LiShuwenQ.DecodeHitCue(ev.SecondaryId, out int hitId, out float chargeFrac);
+            if (unit.IsAlive && !hidden && e.Animation != null && e.Animation["wuerda"] is AnimationState hitSt && hitSt.time < LiShuwenComboThrustClipTime)
+            {
+                hitSt.time = LiShuwenComboThrustClipTime;
+                e.Bodygroups?.ApplyAt(hitSt.clip, LiShuwenComboThrustClipTime);
+                e.Animation.Sample();
+            }
+            float scaleMult = Mathf.Lerp(0.90f, 1.30f, chargeFrac);
+            Entry targetEntry = hitId >= 0 && hitId < entries.Count ? entries[hitId] : null;
+            bool victimVisible = targetEntry != null && !targetEntry.HiddenByFog && targetEntry.Transform != null && targetEntry.Transform.gameObject.activeSelf;
+            if (!hidden)
+            {
+                SpawnLiShuwenEHit(e, unit, hitId, scaleMult: scaleMult);
+                PlaySound(e, LiShuwenFHitSound);
+            }
+            else if (victimVisible)
+            {
+                SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, unit, hitId, targetEntry, 1.20f, Wc3ChestEffectScale * scaleMult);
+                PlaySound(targetEntry, LiShuwenEHitSound);
+                PlaySound(targetEntry, LiShuwenFHitSound);
+            }
+            if (own && !hidden)
+                FollowCamera.Shake(Mathf.Lerp(6.5f, 12.0f, chargeFrac), Mathf.Lerp(0.16f, 0.30f, chargeFrac));
+        }
+
+        void ShowLiShuwenThrustFx(Entry e, int entryIndex, LiShuwenLoadoutView lv, Unit unit, bool charging,
+            float chargeFrac, DashState thrustDash, float dashDistance, float dashSpeed, bool hidden)
+        {
+            bool inDash = thrustDash != null;
+            if (charging) lv.ComboDragonBlue = IsLiShuwenHarmonyDominant(unit);
+            else if (inDash && (lv.ComboDragonDashFx == null || !lv.ComboDragonDashFx.IsAlive || lv.ComboDragonDashStopped))
+                lv.ComboDragonBlue = IsLiShuwenHarmonyDominant(unit);
+            bool blueDragon = lv.ComboDragonBlue;
+            float dragonHue = blueDragon ? LiShuwenHarmonyDragonHueShift : 0f;
+            var dragonBaseTint = blueDragon ? LiShuwenHarmonyDragonPreTint : Color.white;
 
             bool destroyChargeOnEnd = hidden || !unit.IsAlive;
             var groundPos = e.Transform != null ? e.Transform.position : Vector3.zero;
@@ -47,7 +172,7 @@ namespace Fbt.View
             SyncLoopEffect(ref lv.ComboGatherFx, charging, AbilityVisual.LiShuwenComboGatherEffect, unit.Id,
                 groundPos, rot, destroyOnEnd: destroyChargeOnEnd, onSpawn: fx => fx.SetSequence(0));
             if (charging && lv.ComboGatherFx != null)
-                lv.ComboGatherFx.SetUniformScale(Mathf.Lerp(0.50f, 0.78f, Mathf.Clamp01(combo.CastFraction(unit))));
+                lv.ComboGatherFx.SetUniformScale(Mathf.Lerp(0.50f, 0.78f, Mathf.Clamp01(chargeFrac)));
 
             if (lv.ComboTakeoffFx != null)
             {
@@ -61,7 +186,8 @@ namespace Fbt.View
             if (charging && lv.ComboDragonAuraFx != null)
             {
                 lv.ComboDragonAuraFx.Scale = LiShuwenComboDragonAuraScale;
-                lv.ComboDragonAuraFx.SetTint(Color.white);
+                lv.ComboDragonAuraFx.SetTint(dragonBaseTint);
+                lv.ComboDragonAuraFx.SetHueShift(dragonHue);
                 lv.ComboDragonAuraFx.TimeScale = unit.TimeScale * LiShuwenComboDragonAuraSpeed;
             }
 
@@ -70,10 +196,10 @@ namespace Fbt.View
                 var dashPos = e.Transform.position;
                 dashPos.y = WorldScale.GroundY(dashPos.x, dashPos.z) + LiShuwenComboDragonDashHeightOffset;
                 var dashRot = e.Transform.rotation;
-                float distRem = System.Numerics.Vector2.Distance(unit.Position, comboDash.Destination);
-                float distFrac = combo.DashDistance > 1e-3f ? 1f - Mathf.Clamp01(distRem / combo.DashDistance) : 1f;
-                float expectedDur = combo.DashSpeed > 1e-3f ? combo.DashDistance / combo.DashSpeed : 0.30f;
-                float timeFrac = expectedDur > 1e-3f ? Mathf.Clamp01(comboDash.Elapsed / expectedDur) : 1f;
+                float distRem = System.Numerics.Vector2.Distance(unit.Position, thrustDash.Destination);
+                float distFrac = dashDistance > 1e-3f ? 1f - Mathf.Clamp01(distRem / dashDistance) : 1f;
+                float expectedDur = dashSpeed > 1e-3f ? dashDistance / dashSpeed : 0.30f;
+                float timeFrac = expectedDur > 1e-3f ? Mathf.Clamp01(thrustDash.Elapsed / expectedDur) : 1f;
                 float dashProgress = Mathf.Clamp01(Mathf.Max(distFrac, timeFrac));
                 float dashAlpha = Mathf.Clamp01(1f - dashProgress);
 
@@ -94,7 +220,8 @@ namespace Fbt.View
                 {
                     lv.ComboDragonDashFx.SetControlPoint(0, dashPos, dashRot);
                     lv.ComboDragonDashFx.Scale = LiShuwenComboDragonDashScale;
-                    lv.ComboDragonDashFx.SetTint(new Color(1f, 1f, 1f, dashAlpha));
+                    lv.ComboDragonDashFx.SetTint(new Color(dragonBaseTint.r, dragonBaseTint.g, dragonBaseTint.b, dashAlpha));
+                    lv.ComboDragonDashFx.SetHueShift(dragonHue);
                     lv.ComboDragonDashFx.TimeScale = unit.TimeScale * 2.2f;
                     if (dashAlpha <= 0.02f)
                         lv.StopComboDragonDashFx();
@@ -109,21 +236,13 @@ namespace Fbt.View
                 float clipTime = e.Animation != null && e.Animation["wuerda"] is AnimationState ws
                     ? Mathf.Max(ws.time, LiShuwenComboThrustClipTime)
                     : LiShuwenComboThrustClipTime;
-                bool spawnNow = lv.ComboAfterimageAccum < 0f;
-                if (spawnNow) lv.ComboAfterimageAccum = 0f;
-                else lv.ComboAfterimageAccum += frameDt * unit.TimeScale;
-                if (spawnNow || lv.ComboAfterimageAccum >= LiShuwenComboAfterimageInterval)
-                {
-                    lv.ComboAfterimageAccum %= LiShuwenComboAfterimageInterval;
-                    var prefab = e.ModelPrefab != null ? e.ModelPrefab : (liShuwenModel != null ? liShuwenModel : unitModel);
-                    SpawnAfterimage(prefab, e.Transform.position, e.Transform.rotation, "wuerda", clipTime, entryIndex, unit.TimeScale,
-                        animRate: 0f, freezeDuration: 0f, startAlpha: 0.56f, fadeDelay: 0.12f, fadeDuration: 0.34f,
-                        tint: LiShuwenAfterimageTint, glow: LiShuwenFinisherAfterimageGlow);
-                }
+                StepLiShuwenAfterimageTrail(ref lv.ComboTrail, e, entryIndex, unit, e.Transform.position, e.Transform.rotation,
+                    "wuerda", clipTime, LiShuwenComboAfterimageSpacing, startAlpha: 0.50f, fadeDelay: 0.08f, fadeDuration: 0.30f,
+                    tint: LiShuwenAfterimageTint, glow: blueDragon ? LiShuwenHarmonyAfterimageGlow : LiShuwenDestructionAfterimageGlow);
             }
             else
             {
-                lv.ComboAfterimageAccum = -1f;
+                lv.ComboTrail.Reset();
                 if (lv.ComboDragonDashFx != null)
                 {
                     if (hidden || !unit.IsAlive || !lv.ComboDragonDashFx.IsAlive || lv.ComboDragonDashLinger <= 0f || lv.ComboDragonDashAlpha <= 0.04f)
@@ -141,41 +260,13 @@ namespace Fbt.View
                         lv.ComboDragonDashPos += lv.ComboDragonDashDir * (surgeSpeed * dt);
                         lv.ComboDragonDashPos.y = WorldScale.GroundY(lv.ComboDragonDashPos.x, lv.ComboDragonDashPos.z) + LiShuwenComboDragonDashHeightOffset;
                         lv.ComboDragonDashFx.SetControlPoint(0, lv.ComboDragonDashPos, lv.ComboDragonDashRot);
-                        lv.ComboDragonDashFx.SetTint(new Color(1f, 1f, 1f, alpha));
+                        lv.ComboDragonDashFx.SetTint(new Color(dragonBaseTint.r, dragonBaseTint.g, dragonBaseTint.b, alpha));
+                        lv.ComboDragonDashFx.SetHueShift(dragonHue);
                         lv.ComboDragonDashFx.TimeScale = unit.TimeScale * Mathf.Lerp(1.0f, 2.2f, u);
                         if (alpha <= 0.02f || lv.ComboDragonDashLinger <= 0f)
                             lv.StopComboDragonDashFx();
                     }
                 }
-            }
-
-            if (combo.HitSeq == 0 || (!usePredicted && combo.HitSeq < lv.SeenComboHitSeq))
-                lv.SeenComboHitSeq = combo.HitSeq;
-            if (combo.HitSeq > lv.SeenComboHitSeq)
-            {
-                lv.SeenComboHitSeq = combo.HitSeq;
-                if (unit.IsAlive && !hidden && e.Animation != null && e.Animation["wuerda"] is AnimationState hitSt && hitSt.time < LiShuwenComboThrustClipTime)
-                {
-                    hitSt.time = LiShuwenComboThrustClipTime;
-                    e.Bodygroups?.ApplyAt(hitSt.clip, LiShuwenComboThrustClipTime);
-                    e.Animation.Sample();
-                }
-                int hitId = combo.HitTargetId;
-                Entry targetEntry = hitId >= 0 && hitId < entries.Count ? entries[hitId] : null;
-                bool victimVisible = targetEntry != null && !targetEntry.HiddenByFog && targetEntry.Transform != null && targetEntry.Transform.gameObject.activeSelf;
-                if (!hidden)
-                {
-                    SpawnLiShuwenEHit(e, unit, hitId, scaleMult: 1.35f);
-                    PlaySound(e, LiShuwenFHitSound);
-                }
-                else if (victimVisible)
-                {
-                    SpawnWc3ChestEffect(AbilityVisual.LiShuwenEHitEnemyEffect, unit, hitId, targetEntry, 1.20f, Wc3ChestEffectScale * 1.35f);
-                    PlaySound(targetEntry, LiShuwenEHitSound);
-                    PlaySound(targetEntry, LiShuwenFHitSound);
-                }
-                if (own && !hidden)
-                    FollowCamera.Shake(14.0f, 0.35f);
             }
         }
     }

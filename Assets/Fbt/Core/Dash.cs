@@ -108,6 +108,7 @@ namespace Fbt.Core
         internal DashEnd? PendingEnd;
 
         // Only routed dashes allocate waypoints and per-tick segments.
+        public bool IsRouted => Waypoints != null;
         internal Vector2[] Waypoints;
         internal Vector2 RouteEndFacing;
         internal int WaypointIndex;

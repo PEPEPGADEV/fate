@@ -170,10 +170,27 @@ namespace Fbt.View
                         var curMaster = this.world != null && cardHero != null ? this.world.GetMaster(cardHero) : null;
                         if (curMaster != null && ms.AbilityIndex < curMaster.Abilities.Count
                             && curMaster.Abilities[ms.AbilityIndex] is MasterProvisionPassive prov
-                            && prov.MasterType == Loadouts.Kiritsugu && curMaster.MasterUpgraded)
+                            && curMaster.MasterUpgraded)
+                        {
+                            if (prov.MasterType == Loadouts.Kiritsugu)
+                            {
+                                GameAudioManager.PlayUiClick();
+                                toggleBlackMarket?.Invoke();
+                                return;
+                            }
+                            if (prov.MasterType == Loadouts.Rin)
+                            {
+                                GameAudioManager.PlayUiClick();
+                                net?.RequestToggleMasterPassive();
+                                return;
+                            }
+                        }
+                        if (curMaster != null && this.world != null && ms.AbilityIndex < curMaster.Abilities.Count
+                            && this.world.ActiveForm(curMaster, ms.AbilityIndex) is IItemProjectionAbility
+                            && playerInput != null)
                         {
                             GameAudioManager.PlayUiClick();
-                            toggleBlackMarket?.Invoke();
+                            playerInput.OpenProjectionPicker(cardHero, curMaster, ms.AbilityIndex);
                             return;
                         }
                         if (isCommandingInspected)
@@ -208,8 +225,11 @@ namespace Fbt.View
                         ? new StyleBackground(ms.ShownIcon)
                         : new StyleBackground(StyleKeyword.None);
                 }
-                bool passive = ab.IsPassive;
+                bool passive = ab.IsPassiveFor(master);
+                bool passiveDisabled = ab is MasterProvisionPassive rProv && rProv.MasterType == Loadouts.Rin
+                    && master.MasterUpgraded && rProv.DisableZelretchComboRefresh;
                 ms.Root.EnableInClassList("passive", passive);
+                ms.Root.EnableInClassList("passive-off", passiveDisabled);
                 ms.Keycap.style.display = passive ? DisplayStyle.None : DisplayStyle.Flex;
 
                 float rem = ab.CooldownRemaining;
@@ -217,7 +237,9 @@ namespace Fbt.View
                 float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
                 ms.Progress.SetProgress(cdFrac, -1f, -1f);
                 ms.Root.EnableInClassList("cooling", rem > 0f);
-                string txt = rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem)) : rem > 0f ? FormatTenths(rem) : "";
+                string txt = rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem))
+                    : rem > 0f ? FormatTenths(rem)
+                    : passiveDisabled ? "G✕" : "";
                 if (txt != ms.ShownCooldown) ms.Cooldown.text = ms.ShownCooldown = txt;
             }
         }
@@ -369,11 +391,12 @@ namespace Fbt.View
             }
             bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net != null && net.CanPreview);
             tooltipTitle.text = look?.Title ?? "Способность";
-            tooltipKey.text = ability.IsPassive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText;
+            bool passive = ability.IsPassiveFor(fogged ? null : targetUnit);
+            tooltipKey.text = passive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText;
             ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit));
 
             var dmg = fogged ? ability.DamageKind : ability.DamageKindFor(targetUnit);
-            tooltipType.text = ability.IsPassive ? "Пассивная"
+            tooltipType.text = passive ? "Пассивная"
                 : dmg == DamageKind.Pure ? "Чистый урон"
                 : dmg == DamageKind.Magical ? "Магический урон"
                 : dmg == DamageKind.Adaptive ? "Маг. → Чистый"
@@ -387,7 +410,7 @@ namespace Fbt.View
             string castMeta = manaCost > 0
                 ? (castTime > 0f ? $"Печати: {manaCost} · Каст: {castTime:0.##} с" : $"Печати: {manaCost}")
                 : castTime > 0f
-                    ? (ability.CastCountsUp ? $"Заряд: до {castTime:0.##} с" : $"Каст: {castTime:0.##} с")
+                    ? (ability.CastCountsUpFor(fogged ? null : targetUnit) ? $"Заряд: до {castTime:0.##} с" : $"Каст: {castTime:0.##} с")
                     : "";
             tooltipCast.text = castMeta;
             tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
@@ -486,7 +509,11 @@ namespace Fbt.View
             tooltipCd.text = cdText;
             tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
 
-            string body = ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero) ?? "";
+            string body = item.Projected && item.Id == ItemId.ZelretchSword
+                ? "Воссозданная копия (1 зар., базовый эффект): сбрасывает КД всех способностей и предметов героя, кроме комбо. Исчезает после использования. Нельзя продать."
+                : ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero) ?? "";
+            if (item.Projected && item.Id != ItemId.ZelretchSword)
+                body = string.IsNullOrEmpty(body) ? "Воссоздано Широ · нельзя продать за золото." : $"{body}\nВоссоздано Широ · нельзя продать за золото.";
             if (!IsReadOnlyInspect && economyHero != null && world != null)
             {
                 string hint = null;

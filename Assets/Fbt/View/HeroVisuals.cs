@@ -122,6 +122,25 @@ namespace Fbt.View
                 "particles/main/heroes/zenitsu/zenitsu_shared/stormspirit_orchid_ball_lightning_simple.vpcf",
             },
         };
+        static string[] MasterEffects(params string[] masterSpecific)
+        {
+            var list = new List<string>(10 + masterSpecific.Length)
+            {
+                AbilityVisual.SealQPreviewEffect,
+                AbilityVisual.SealQWEffect,
+                AbilityVisual.SealWDepartEffect,
+                AbilityVisual.SealWArriveEffect,
+                AbilityVisual.SealEBurstRingEffect,
+                AbilityVisual.SealEBurstLevelUpEffect,
+                AbilityVisual.SealEBurstShockEffect,
+                AbilityVisual.SealEBurstPortalEffect,
+                AbilityVisual.SealEHitChestEffect,
+                AbilityVisual.SealDEffect,
+            };
+            list.AddRange(masterSpecific);
+            return list.ToArray();
+        }
+
         static readonly HeroVisual Kiritsugu = new HeroVisual
         {
             Name = "ЭМИЯ КИРИЦУГУ",
@@ -130,18 +149,12 @@ namespace Fbt.View
             UpgradeSummary = "Улучшение Мастера (Грааль): Выстрел Истока (F) пробивает защиту D, добавляет +25% макс. HP чистым уроном и засаду за спину вражеского Мастера (100% его HP). Открывает аукцион Чёрного рынка каждый раунд.",
             AccentColor = HudTheme.Crimson,
             Portrait = "Hud/kiritsugu_portrait",
-            Effects = new[]
-            {
-                AbilityVisual.SealQPreviewEffect,
-                AbilityVisual.SealQWEffect,
-                AbilityVisual.SealEEffect,
-                AbilityVisual.SealDEffect,
+            Effects = MasterEffects(
                 AbilityVisual.KiritsuguDashEffect,
                 AbilityVisual.KiritsuguBulletStartEffect,
                 AbilityVisual.KiritsuguBulletEffect,
                 AbilityVisual.KiritsuguHitEffect,
-                AbilityVisual.KiritsuguMarkEffect,
-            },
+                AbilityVisual.KiritsuguMarkEffect),
         };
         static readonly HeroVisual Rin = new HeroVisual
         {
@@ -151,17 +164,11 @@ namespace Fbt.View
             UpgradeSummary = "Улучшение Мастера (Грааль): Шквал Гандра (F) получает LVL 2 и ближний веер из 6 самоцветов (≤ 350 u). Меч Зельретча сбрасывает даже Комбо и умения «раз за раунд».",
             AccentColor = HudTheme.CrimsonSoft,
             Portrait = "Hud/rin_portrait",
-            Effects = new[]
-            {
-                AbilityVisual.SealQPreviewEffect,
-                AbilityVisual.SealQWEffect,
-                AbilityVisual.SealEEffect,
-                AbilityVisual.SealDEffect,
+            Effects = MasterEffects(
                 AbilityVisual.RinShotStartEffect,
                 AbilityVisual.RinShotEffect,
                 AbilityVisual.RinStoneEffect,
-                "particles/items2_fx/refresher.vpcf",
-            },
+                "particles/items2_fx/refresher.vpcf"),
         };
         static readonly HeroVisual Ilyasviel = new HeroVisual
         {
@@ -171,12 +178,7 @@ namespace Fbt.View
             UpgradeSummary = "Улучшение Мастера (Грааль): Благословение (F) усиливает бонусы урона/заряда и даёт сильный диспел. Печать Q заменяется на «Натиск Геракла». Предмет «Шаг в тень» срабатывает мгновенно.",
             AccentColor = HudTheme.ComboFill,
             Portrait = "Hud/ilyasviel_portrait",
-            Effects = new[]
-            {
-                AbilityVisual.SealQPreviewEffect,
-                AbilityVisual.SealQWEffect,
-                AbilityVisual.SealEEffect,
-                AbilityVisual.SealDEffect,
+            Effects = MasterEffects(
                 AbilityVisual.IlyaCastEffect,
                 AbilityVisual.IlyaCompleteEffect,
                 AbilityVisual.HeraclesAppearEffect,
@@ -190,8 +192,7 @@ namespace Fbt.View
                 AbilityVisual.HeraclesSlamCrackEffect,
                 AbilityVisual.HeraclesSlamSandyCrackEffect,
                 AbilityVisual.HeraclesFollowupRingEffect,
-                AbilityVisual.HeraclesFollowupCraterEffect,
-            },
+                AbilityVisual.HeraclesFollowupCraterEffect),
         };
         static readonly HeroVisual Len = new HeroVisual
         {
@@ -201,17 +202,22 @@ namespace Fbt.View
             UpgradeSummary = "Улучшение Мастера (Грааль): Сон Лен (F) длится дольше, атака кошки переходит в комбо-рывок LVL 2 с 3 клонами-ловушками, а повторная F открывает «Подмену Лен» (приманка + телепорт).",
             AccentColor = HudTheme.Mana,
             Portrait = "Hud/len_portrait",
-            Effects = new[]
-            {
-                AbilityVisual.SealQPreviewEffect,
-                AbilityVisual.SealQWEffect,
-                AbilityVisual.SealEEffect,
-                AbilityVisual.SealDEffect,
+            Effects = MasterEffects(
                 AbilityVisual.LenDashEffect,
                 AbilityVisual.LenSweepEffect,
                 AbilityVisual.LenCloneEffect,
-                AbilityVisual.LenHitImpulseEffect,
-            },
+                AbilityVisual.LenHitImpulseEffect),
+        };
+        static readonly HeroVisual Shiro = new HeroVisual
+        {
+            Name = "ЭМИЯ ШИРО",
+            ShortName = "ШИРО",
+            RoleSubtitle = "Маг проекции · 7 этапов развития, мечи и копирование предметов",
+            UpgradeSummary = "Улучшение Мастера (Грааль) — 7-й этап: снимает дебафф −1 макс. печати (до 6), пул мечей увеличивается до 4, проигравшие столкновение мечи замедляют вражеские рывки/снаряды на −30% за меч, F по врагу призывает 4 самонаводящихся меча с микростаном (УБВ — в разработке).",
+            AccentColor = new Color(0.95f, 0.56f, 0.22f, 1f),
+            Portrait = "Hud/shiro_portrait",
+            Effects = MasterEffects(
+                AbilityVisual.ShiroCastEffect),
         };
         static readonly HeroVisual Vespa = new HeroVisual
         {
@@ -259,6 +265,8 @@ namespace Fbt.View
             ShortName = "ЛИ ШУВЭНЬ",
             RoleSubtitle = "Мастер бацзицюань · Стойки и пронзающие выпады",
             AccentColor = HudTheme.CrimsonSoft,
+            Portrait = "Hud/li_shuwen_portrait",
+            TopBanner = "Hud/li_shuwen_top",
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,
@@ -279,6 +287,20 @@ namespace Fbt.View
                 AbilityVisual.LiShuwenComboDragonAuraEffect,
                 AbilityVisual.LiShuwenComboDragonDashEffect,
                 AbilityVisual.LiShuwenComboThrustEffect,
+                AbilityVisual.LiShuwenTCrimsonChargeEffect,
+                AbilityVisual.LiShuwenTCrimsonArcsEffect,
+                AbilityVisual.LiShuwenTJabRingsEffect,
+                AbilityVisual.LiShuwenTJabFlashEffect,
+                AbilityVisual.LiShuwenTConeBurstEffect,
+                AbilityVisual.LiShuwenTBlastConeEffect,
+                AbilityVisual.LiShuwenTBlastWaveEffect,
+                AbilityVisual.LiShuwenGFlamePlumeEffect,
+                AbilityVisual.LiShuwenGImpactBurstEffect,
+                AbilityVisual.LiShuwenGStompCracksEffect,
+                AbilityVisual.LiShuwenGStompCraterMdx,
+                AbilityVisual.LiShuwenGStompRockCrackMdx,
+                AbilityVisual.LiShuwenGStompFlareEffect,
+                AbilityVisual.LiShuwenGFireStreaksEffect,
             },
         };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
@@ -293,6 +315,7 @@ namespace Fbt.View
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,
             Loadouts.Len => Len,
+            Loadouts.Shiro => Shiro,
             _ => Unknown,
         };
     }

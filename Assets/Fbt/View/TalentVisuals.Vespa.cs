@@ -134,31 +134,10 @@ namespace Fbt.View
         static readonly Color VespaGlowWhite = new Color(0.92f, 0.95f, 1.00f, 1.00f);
         static readonly Color VespaGlowCrimson = new Color(0.92f, 0.24f, 0.22f, 1.00f);
 
-        static float VespaEmblemScale(float stageW, float stageH) =>
-            Mathf.Min(stageH * 0.94f, stageW * 0.86f) / VespaLogoSpan;
-
-        static Vector2 VespaMapPoint(float lx, float ly, float stageW, float stageH)
+        static EmblemSpace VespaSpace(float stageW, float stageH)
         {
-            float scale = VespaEmblemScale(stageW, stageH);
-            return new Vector2(
-                stageW * 0.5f + (lx - 0.5f) * scale,
-                stageH * 0.5f + (ly - VespaLogoCenterY) * scale);
-        }
-
-        static Vector2 VespaUnmapPoint(Vector2 localPos, float stageW, float stageH)
-        {
-            float scale = Mathf.Max(1f, VespaEmblemScale(stageW, stageH));
-            return new Vector2(
-                (localPos.x - stageW * 0.5f) / scale + 0.5f,
-                (localPos.y - stageH * 0.5f) / scale + VespaLogoCenterY);
-        }
-
-        // Sleek small colored diamond markers (no text clutter) so Vespa's emblem remains unobstructed.
-        static float VespaNodeSize(TalentTier tier, float stageW, float stageH)
-        {
-            float scaleNorm = Mathf.Clamp(VespaEmblemScale(stageW, stageH) / 500f, 0.80f, 1.16f);
-            float baseSize = tier == TalentTier.Yellow ? 14f : tier == TalentTier.Red ? 13f : 12f;
-            return Mathf.Round(baseSize * scaleNorm);
+            float scale = Mathf.Min(stageH * 0.94f, stageW * 0.86f) / VespaLogoSpan;
+            return new EmblemSpace(stageW, stageH, scale, scale, VespaLogoCenterY, 500f);
         }
 
         static bool TryGetVespaTitle(TalentNodeDef node, out string title)
@@ -231,7 +210,7 @@ namespace Fbt.View
         static int HitTestVespaEmblem(Rect rect, Vector2 localPos)
         {
             if (rect.width <= 4f || rect.height <= 4f) return -1;
-            var p = VespaUnmapPoint(localPos, rect.width, rect.height);
+            var p = VespaSpace(rect.width, rect.height).Unmap(localPos);
             if (p.x < 0.04f || p.x > 0.96f || p.y < 0.04f || p.y > 0.96f) return -1;
 
             // 1. Eyes (checked first with slight expansion so they feel effortless inside the head).
@@ -255,244 +234,84 @@ namespace Fbt.View
             if (PointInPolygonOrNear(p, VespaFrameCornerLeft, right, 0.009f)) return right ? 7 : 3;
 
             // 5. Fallback: marker pin radius so clicking any visible marker always registers.
-            int best = -1;
-            float bestD2 = 0.024f * 0.024f;
-            var tree = TalentCatalog.VespaTree;
-            for (int i = 0; i < tree.Length; i++)
-            {
-                float dx = p.x - tree[i].LayoutX;
-                float dy = p.y - tree[i].LayoutY;
-                float d2 = dx * dx + dy * dy;
-                if (d2 < bestD2) { bestD2 = d2; best = i; }
-            }
-            return best;
-        }
-
-        static bool PointInPolygonOrNear(Vector2 p, Vector2[] poly, bool mirrorX, float margin)
-        {
-            if (PointInPolygon(p, poly, mirrorX)) return true;
-            if (margin <= 0f) return false;
-            float m2 = margin * margin;
-            int n = poly.Length;
-            for (int i = 0, j = n - 1; i < n; j = i++)
-            {
-                var a = mirrorX ? new Vector2(1f - poly[j].x, poly[j].y) : poly[j];
-                var b = mirrorX ? new Vector2(1f - poly[i].x, poly[i].y) : poly[i];
-                if (DistSqToSegment(p, a, b) <= m2) return true;
-            }
-            return false;
-        }
-
-        static bool PointInPolygon(Vector2 p, Vector2[] poly, bool mirrorX)
-        {
-            bool inside = false;
-            int n = poly.Length;
-            for (int i = 0, j = n - 1; i < n; j = i++)
-            {
-                float xi = mirrorX ? 1f - poly[i].x : poly[i].x;
-                float yi = poly[i].y;
-                float xj = mirrorX ? 1f - poly[j].x : poly[j].x;
-                float yj = poly[j].y;
-                if (((yi > p.y) != (yj > p.y)) && (p.x < (xj - xi) * (p.y - yi) / ((yj - yi) + 1e-6f) + xi))
-                    inside = !inside;
-            }
-            return inside;
-        }
-
-        static float DistSqToSegment(Vector2 p, Vector2 a, Vector2 b)
-        {
-            var ab = b - a;
-            float ab2 = ab.x * ab.x + ab.y * ab.y;
-            float t = ab2 <= 1e-8f ? 0f : Mathf.Clamp01(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / ab2);
-            float dx = p.x - (a.x + ab.x * t);
-            float dy = p.y - (a.y + ab.y * t);
-            return dx * dx + dy * dy;
-        }
-
-        readonly struct PartState
-        {
-            public readonly bool Unlocked;
-            public readonly bool Excluded;
-            public readonly bool Available;
-            public readonly bool Hovered;
-            public readonly bool Rejected;
-
-            public PartState(ushort mask, ushort availMask, int idx, int hoveredIdx, int rejectedIdx)
-            {
-                Unlocked = (mask & (1 << idx)) != 0;
-                Excluded = !Unlocked && TalentCatalog.IsExcluded(Loadouts.Vespa, mask, idx);
-                Available = !Unlocked && !Excluded && (availMask & (1 << idx)) != 0;
-                Hovered = hoveredIdx == idx;
-                Rejected = rejectedIdx == idx;
-            }
+            return HitTestNearestAnchor(p, TalentCatalog.VespaTree, 0.024f);
         }
 
         static void DrawVespaEmblemStage(
             Painter2D p, Rect rect, IReadOnlyList<TalentNodeDef> tree,
             ushort mask, ushort availMask, int hoveredNodeIndex, int rejectedNodeIndex)
         {
-            float w = rect.width, h = rect.height;
-            float scale = VespaEmblemScale(w, h);
-            float scaleNorm = Mathf.Clamp(scale / 500f, 0.70f, 1.25f);
+            var space = VespaSpace(rect.width, rect.height);
             p.lineJoin = LineJoin.Round;
             p.lineCap = LineCap.Round;
 
             // Evaluate all 14 emblem objects.
-            var sHornL = new PartState(mask, availMask, 0, hoveredNodeIndex, rejectedNodeIndex);
-            var sElbowL = new PartState(mask, availMask, 1, hoveredNodeIndex, rejectedNodeIndex);
-            var sEyeL = new PartState(mask, availMask, 2, hoveredNodeIndex, rejectedNodeIndex);
-            var sCornerL = new PartState(mask, availMask, 3, hoveredNodeIndex, rejectedNodeIndex);
-            var sHornR = new PartState(mask, availMask, 4, hoveredNodeIndex, rejectedNodeIndex);
-            var sElbowR = new PartState(mask, availMask, 5, hoveredNodeIndex, rejectedNodeIndex);
-            var sEyeR = new PartState(mask, availMask, 6, hoveredNodeIndex, rejectedNodeIndex);
-            var sCornerR = new PartState(mask, availMask, 7, hoveredNodeIndex, rejectedNodeIndex);
-            var sWingOuterL = new PartState(mask, availMask, 8, hoveredNodeIndex, rejectedNodeIndex);
-            var sWingInnerL = new PartState(mask, availMask, 9, hoveredNodeIndex, rejectedNodeIndex);
-            var sWingInnerR = new PartState(mask, availMask, 10, hoveredNodeIndex, rejectedNodeIndex);
-            var sWingOuterR = new PartState(mask, availMask, 11, hoveredNodeIndex, rejectedNodeIndex);
-            var sStingerL = new PartState(mask, availMask, 12, hoveredNodeIndex, rejectedNodeIndex);
-            var sStingerR = new PartState(mask, availMask, 13, hoveredNodeIndex, rejectedNodeIndex);
+            var sHornL = new EmblemPartState(Loadouts.Vespa, mask, availMask, 0, hoveredNodeIndex, rejectedNodeIndex);
+            var sElbowL = new EmblemPartState(Loadouts.Vespa, mask, availMask, 1, hoveredNodeIndex, rejectedNodeIndex);
+            var sEyeL = new EmblemPartState(Loadouts.Vespa, mask, availMask, 2, hoveredNodeIndex, rejectedNodeIndex);
+            var sCornerL = new EmblemPartState(Loadouts.Vespa, mask, availMask, 3, hoveredNodeIndex, rejectedNodeIndex);
+            var sHornR = new EmblemPartState(Loadouts.Vespa, mask, availMask, 4, hoveredNodeIndex, rejectedNodeIndex);
+            var sElbowR = new EmblemPartState(Loadouts.Vespa, mask, availMask, 5, hoveredNodeIndex, rejectedNodeIndex);
+            var sEyeR = new EmblemPartState(Loadouts.Vespa, mask, availMask, 6, hoveredNodeIndex, rejectedNodeIndex);
+            var sCornerR = new EmblemPartState(Loadouts.Vespa, mask, availMask, 7, hoveredNodeIndex, rejectedNodeIndex);
+            var sWingOuterL = new EmblemPartState(Loadouts.Vespa, mask, availMask, 8, hoveredNodeIndex, rejectedNodeIndex);
+            var sWingInnerL = new EmblemPartState(Loadouts.Vespa, mask, availMask, 9, hoveredNodeIndex, rejectedNodeIndex);
+            var sWingInnerR = new EmblemPartState(Loadouts.Vespa, mask, availMask, 10, hoveredNodeIndex, rejectedNodeIndex);
+            var sWingOuterR = new EmblemPartState(Loadouts.Vespa, mask, availMask, 11, hoveredNodeIndex, rejectedNodeIndex);
+            var sStingerL = new EmblemPartState(Loadouts.Vespa, mask, availMask, 12, hoveredNodeIndex, rejectedNodeIndex);
+            var sStingerR = new EmblemPartState(Loadouts.Vespa, mask, availMask, 13, hoveredNodeIndex, rejectedNodeIndex);
 
             bool headLit = sEyeL.Unlocked || sEyeR.Unlocked;
 
             // 1. Warm amber aura behind the unified crest (no internal cut strokes).
-            DrawWingGlow(p, VespaOuterWingLeft, false, w, h, scaleNorm, sWingOuterL);
-            DrawWingGlow(p, VespaInnerWingLeft, false, w, h, scaleNorm, sWingInnerL);
-            DrawWingGlow(p, VespaInnerWingLeft, true, w, h, scaleNorm, sWingInnerR);
-            DrawWingGlow(p, VespaOuterWingLeft, true, w, h, scaleNorm, sWingOuterR);
-            DrawPolygonGlow(p, VespaBodyHalfLeft, false, w, h, scaleNorm, 0.95f, VespaGlowAmber);
-            DrawPolygonGlow(p, VespaBodyHalfLeft, true, w, h, scaleNorm, 0.95f, VespaGlowAmber);
-            DrawPolygonGlow(p, VespaHead, false, w, h, scaleNorm, headLit ? 1.15f : 0.90f, VespaGlowAmber);
-            DrawActiveFrameSegGlow(p, VespaFrameHornOuter, VespaFrameHornInner, false, w, h, scaleNorm, sHornL);
-            DrawActiveFrameSegGlow(p, VespaFrameElbowOuter, VespaFrameElbowInner, false, w, h, scaleNorm, sElbowL);
-            DrawActiveFrameSegGlow(p, VespaFrameCornerOuter, VespaFrameCornerInner, false, w, h, scaleNorm, sCornerL);
-            DrawActiveFrameSegGlow(p, VespaFrameHornOuter, VespaFrameHornInner, true, w, h, scaleNorm, sHornR);
-            DrawActiveFrameSegGlow(p, VespaFrameElbowOuter, VespaFrameElbowInner, true, w, h, scaleNorm, sElbowR);
-            DrawActiveFrameSegGlow(p, VespaFrameCornerOuter, VespaFrameCornerInner, true, w, h, scaleNorm, sCornerR);
-            DrawStingerGlow(p, false, w, h, scaleNorm, sStingerL);
-            DrawStingerGlow(p, true, w, h, scaleNorm, sStingerR);
+            DrawVespaWingGlow(p, space, VespaOuterWingLeft, false, sWingOuterL);
+            DrawVespaWingGlow(p, space, VespaInnerWingLeft, false, sWingInnerL);
+            DrawVespaWingGlow(p, space, VespaInnerWingLeft, true, sWingInnerR);
+            DrawVespaWingGlow(p, space, VespaOuterWingLeft, true, sWingOuterR);
+            DrawEmblemPolygonGlow(p, space, VespaBodyHalfLeft, false, 0.95f, VespaGlowAmber);
+            DrawEmblemPolygonGlow(p, space, VespaBodyHalfLeft, true, 0.95f, VespaGlowAmber);
+            DrawEmblemPolygonGlow(p, space, VespaHead, false, headLit ? 1.15f : 0.90f, VespaGlowAmber);
+            DrawVespaFrameSegGlow(p, space, VespaFrameHornOuter, VespaFrameHornInner, false, sHornL);
+            DrawVespaFrameSegGlow(p, space, VespaFrameElbowOuter, VespaFrameElbowInner, false, sElbowL);
+            DrawVespaFrameSegGlow(p, space, VespaFrameCornerOuter, VespaFrameCornerInner, false, sCornerL);
+            DrawVespaFrameSegGlow(p, space, VespaFrameHornOuter, VespaFrameHornInner, true, sHornR);
+            DrawVespaFrameSegGlow(p, space, VespaFrameElbowOuter, VespaFrameElbowInner, true, sElbowR);
+            DrawVespaFrameSegGlow(p, space, VespaFrameCornerOuter, VespaFrameCornerInner, true, sCornerR);
+            DrawVespaStingerGlow(p, space, false, sStingerL);
+            DrawVespaStingerGlow(p, space, true, sStingerR);
 
             // 2. Opaque base crest (seamless frame + stinger + head) -> active segment overlays -> wings -> eyes.
-            DrawWingFacets(p, VespaOuterWingLeft, false, w, h, scaleNorm, sWingOuterL);
-            DrawWingFacets(p, VespaInnerWingLeft, false, w, h, scaleNorm, sWingInnerL);
-            DrawWingFacets(p, VespaInnerWingLeft, true, w, h, scaleNorm, sWingInnerR);
-            DrawWingFacets(p, VespaOuterWingLeft, true, w, h, scaleNorm, sWingOuterR);
+            DrawVespaWingFacets(p, space, VespaOuterWingLeft, false, sWingOuterL);
+            DrawVespaWingFacets(p, space, VespaInnerWingLeft, false, sWingInnerL);
+            DrawVespaWingFacets(p, space, VespaInnerWingLeft, true, sWingInnerR);
+            DrawVespaWingFacets(p, space, VespaOuterWingLeft, true, sWingOuterR);
 
-            FillPolygon(p, VespaBodyHalfLeft, false, w, h, VespaGoldBase);
-            FillPolygon(p, VespaBodyHalfLeft, true, w, h, VespaGoldBase);
+            FillEmblemPolygon(p, space, VespaBodyHalfLeft, false, VespaGoldBase);
+            FillEmblemPolygon(p, space, VespaBodyHalfLeft, true, VespaGoldBase);
 
-            DrawFrameSegOverlay(p, VespaFrameHornLeft, VespaFrameHornOuter, VespaFrameHornInner, false, w, h, scaleNorm, sHornL);
-            DrawFrameSegOverlay(p, VespaFrameElbowLeft, VespaFrameElbowOuter, VespaFrameElbowInner, false, w, h, scaleNorm, sElbowL);
-            DrawFrameSegOverlay(p, VespaFrameCornerLeft, VespaFrameCornerOuter, VespaFrameCornerInner, false, w, h, scaleNorm, sCornerL);
-            DrawFrameSegOverlay(p, VespaFrameHornLeft, VespaFrameHornOuter, VespaFrameHornInner, true, w, h, scaleNorm, sHornR);
-            DrawFrameSegOverlay(p, VespaFrameElbowLeft, VespaFrameElbowOuter, VespaFrameElbowInner, true, w, h, scaleNorm, sElbowR);
-            DrawFrameSegOverlay(p, VespaFrameCornerLeft, VespaFrameCornerOuter, VespaFrameCornerInner, true, w, h, scaleNorm, sCornerR);
+            DrawVespaFrameSegOverlay(p, space, VespaFrameHornLeft, VespaFrameHornOuter, VespaFrameHornInner, false, sHornL);
+            DrawVespaFrameSegOverlay(p, space, VespaFrameElbowLeft, VespaFrameElbowOuter, VespaFrameElbowInner, false, sElbowL);
+            DrawVespaFrameSegOverlay(p, space, VespaFrameCornerLeft, VespaFrameCornerOuter, VespaFrameCornerInner, false, sCornerL);
+            DrawVespaFrameSegOverlay(p, space, VespaFrameHornLeft, VespaFrameHornOuter, VespaFrameHornInner, true, sHornR);
+            DrawVespaFrameSegOverlay(p, space, VespaFrameElbowLeft, VespaFrameElbowOuter, VespaFrameElbowInner, true, sElbowR);
+            DrawVespaFrameSegOverlay(p, space, VespaFrameCornerLeft, VespaFrameCornerOuter, VespaFrameCornerInner, true, sCornerR);
 
-            DrawStingerBladeOverlay(p, false, w, h, scaleNorm, sStingerL);
-            DrawStingerBladeOverlay(p, true, w, h, scaleNorm, sStingerR);
+            DrawVespaStingerBladeOverlay(p, space, false, sStingerL);
+            DrawVespaStingerBladeOverlay(p, space, true, sStingerR);
 
-            FillPolygon(p, VespaHead, false, w, h, headLit ? VespaGoldAvail : VespaGoldBase);
-            DrawEye(p, false, w, h, scaleNorm, sEyeL);
-            DrawEye(p, true, w, h, scaleNorm, sEyeR);
+            FillEmblemPolygon(p, space, VespaHead, false, headLit ? VespaGoldAvail : VespaGoldBase);
+            DrawVespaEye(p, space, false, sEyeL);
+            DrawVespaEye(p, space, true, sEyeR);
 
             // 3. Post-factum constellation conduits (ignite along the emblem between unlocked talents).
             if (tree != null && tree.Count > 0)
             {
-                DrawVespaConduits(p, w, h, scaleNorm, tree, mask, hoveredNodeIndex);
-                DrawVespaGemMarkers(p, w, h, scaleNorm, tree, mask, availMask, hoveredNodeIndex, rejectedNodeIndex);
+                DrawEmblemConduits(p, space, Loadouts.Vespa, VespaConduits, tree, mask, hoveredNodeIndex);
+                DrawEmblemGemMarkers(p, space, Loadouts.Vespa, tree, mask, availMask, hoveredNodeIndex, rejectedNodeIndex);
             }
         }
 
-        static void DrawVespaGemMarkers(
-            Painter2D p, float w, float h, float scaleNorm,
-            IReadOnlyList<TalentNodeDef> tree, ushort mask, ushort availMask, int hoveredIdx, int rejectedIdx)
-        {
-            p.lineJoin = LineJoin.Miter;
-            for (int i = 0; i < tree.Count; i++)
-            {
-                var node = tree[i];
-                var s = new PartState(mask, availMask, node.Index, hoveredIdx, rejectedIdx);
-                var center = VespaMapPoint(node.LayoutX, node.LayoutY, w, h);
-
-                float baseR = node.Tier == TalentTier.Yellow ? 8.2f : node.Tier == TalentTier.Red ? 7.6f : 7.0f;
-                float mult = s.Hovered ? 1.24f : s.Unlocked ? 1.08f : 1.0f;
-                float r = baseR * scaleNorm * mult;
-                float innerR = r * 0.45f;
-
-                Color tierCol = TierColor(node.Tier);
-                Color outerFill, rimCol, coreCol;
-                if (s.Rejected)
-                {
-                    outerFill = new Color(0.62f, 0.10f, 0.14f, 0.96f);
-                    rimCol = new Color(1.00f, 0.42f, 0.44f, 1.00f);
-                    coreCol = new Color(1.00f, 0.72f, 0.72f, 1.00f);
-                }
-                else if (s.Excluded)
-                {
-                    outerFill = new Color(0.08f, 0.06f, 0.08f, 0.62f);
-                    rimCol = new Color(0.42f, 0.24f, 0.26f, 0.56f);
-                    coreCol = new Color(0.32f, 0.18f, 0.20f, 0.52f);
-                }
-                else if (s.Unlocked)
-                {
-                    outerFill = new Color(tierCol.r, tierCol.g, tierCol.b, 0.96f);
-                    rimCol = HudTheme.Lighten(tierCol, 0.42f);
-                    rimCol.a = 1.00f;
-                    coreCol = new Color(1.00f, 1.00f, 1.00f, 0.98f);
-                }
-                else if (s.Available)
-                {
-                    outerFill = new Color(0.05f, 0.06f, 0.10f, 0.92f);
-                    rimCol = HudTheme.Lighten(tierCol, 0.14f);
-                    rimCol.a = 1.00f;
-                    coreCol = HudTheme.Lighten(tierCol, 0.30f);
-                    coreCol.a = 1.00f;
-                }
-                else
-                {
-                    outerFill = new Color(0.05f, 0.06f, 0.10f, 0.90f);
-                    rimCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.92f);
-                    coreCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.95f);
-                }
-
-                if (s.Hovered && !s.Rejected)
-                    rimCol = new Color(1.00f, 0.98f, 0.88f, 1.00f);
-
-                // Subtle dark backing diamond for crisp contrast over gold/white emblem fills.
-                FillDiamond(p, center, r + 1.8f * scaleNorm, new Color(0.02f, 0.03f, 0.06f, s.Excluded ? 0.35f : 0.72f));
-                FillDiamond(p, center, r, outerFill);
-                StrokeDiamond(p, center, r, rimCol, (s.Hovered ? 2.1f : 1.7f) * scaleNorm);
-                FillDiamond(p, center, innerR, coreCol);
-            }
-            p.lineJoin = LineJoin.Round;
-        }
-
-        static void FillDiamond(Painter2D p, Vector2 c, float r, Color color)
-        {
-            p.fillColor = color;
-            p.BeginPath();
-            p.MoveTo(new Vector2(c.x, c.y - r));
-            p.LineTo(new Vector2(c.x + r, c.y));
-            p.LineTo(new Vector2(c.x, c.y + r));
-            p.LineTo(new Vector2(c.x - r, c.y));
-            p.ClosePath();
-            p.Fill();
-        }
-
-        static void StrokeDiamond(Painter2D p, Vector2 c, float r, Color color, float width)
-        {
-            p.strokeColor = color;
-            p.lineWidth = width;
-            p.BeginPath();
-            p.MoveTo(new Vector2(c.x, c.y - r));
-            p.LineTo(new Vector2(c.x + r, c.y));
-            p.LineTo(new Vector2(c.x, c.y + r));
-            p.LineTo(new Vector2(c.x - r, c.y));
-            p.ClosePath();
-            p.Stroke();
-        }
-
-        static void DrawWingGlow(Painter2D p, Vector2[][] polys, bool mirrorX, float w, float h, float scaleNorm, PartState s)
+        static void DrawVespaWingGlow(Painter2D p, in EmblemSpace space, Vector2[][] polys, bool mirrorX, EmblemPartState s)
         {
             if (s.Excluded && !s.Hovered) return;
             var tint = s.Rejected ? VespaGlowCrimson : VespaGlowAmber;
@@ -501,10 +320,10 @@ namespace Fbt.View
                 : s.Unlocked ? 1.65f
                 : 0.75f;
             for (int i = 0; i < polys.Length; i++)
-                DrawPolygonGlow(p, polys[i], mirrorX, w, h, scaleNorm, boost, tint);
+                DrawEmblemPolygonGlow(p, space, polys[i], mirrorX, boost, tint);
         }
 
-        static void DrawWingFacets(Painter2D p, Vector2[][] polys, bool mirrorX, float w, float h, float scaleNorm, PartState s)
+        static void DrawVespaWingFacets(Painter2D p, in EmblemSpace space, Vector2[][] polys, bool mirrorX, EmblemPartState s)
         {
             Color fill = s.Rejected ? VespaRejectTint
                 : s.Excluded ? (s.Hovered ? new Color(0.42f, 0.34f, 0.24f, 0.56f) : VespaGoldDim)
@@ -512,7 +331,7 @@ namespace Fbt.View
                 : s.Hovered ? VespaGoldHover
                 : VespaGoldBase;
             for (int i = 0; i < polys.Length; i++)
-                FillPolygon(p, polys[i], mirrorX, w, h, fill);
+                FillEmblemPolygon(p, space, polys[i], mirrorX, fill);
 
             if (s.Hovered || s.Unlocked || s.Rejected)
             {
@@ -520,57 +339,57 @@ namespace Fbt.View
                     : s.Excluded ? new Color(0.68f, 0.40f, 0.40f, 0.58f)
                     : s.Hovered ? new Color(1f, 0.98f, 0.80f, 0.95f)
                     : new Color(1f, 0.96f, 0.68f, 0.68f);
-                float rw = (s.Hovered || s.Rejected ? 2.1f : 1.4f) * scaleNorm;
+                float rw = (s.Hovered || s.Rejected ? 2.1f : 1.4f) * space.ScaleNorm;
                 for (int i = 0; i < polys.Length; i++)
-                    StrokePolygon(p, polys[i], mirrorX, w, h, rim, rw);
+                    StrokeEmblemPolygon(p, space, polys[i], mirrorX, rim, rw);
             }
         }
 
-        static void DrawActiveFrameSegGlow(
-            Painter2D p, Vector2[] outerWall, Vector2[] innerWall, bool mirrorX, float w, float h, float scaleNorm, PartState s)
+        static void DrawVespaFrameSegGlow(
+            Painter2D p, in EmblemSpace space, Vector2[] outerWall, Vector2[] innerWall, bool mirrorX, EmblemPartState s)
         {
             if (!s.Hovered && !s.Unlocked && !s.Rejected) return;
             var tint = s.Rejected ? VespaGlowCrimson : VespaGlowWhite;
             float boost = s.Rejected ? 1.55f : s.Hovered ? 1.45f : 1.05f;
-            DrawPolylineGlow(p, outerWall, mirrorX, w, h, scaleNorm, boost, tint);
-            DrawPolylineGlow(p, innerWall, mirrorX, w, h, scaleNorm, boost * 0.75f, tint);
+            DrawEmblemPolylineGlow(p, space, outerWall, mirrorX, boost, tint);
+            DrawEmblemPolylineGlow(p, space, innerWall, mirrorX, boost * 0.75f, tint);
         }
 
-        static void DrawFrameSegOverlay(
-            Painter2D p, Vector2[] poly, Vector2[] outerWall, Vector2[] innerWall, bool mirrorX, float w, float h, float scaleNorm, PartState s)
+        static void DrawVespaFrameSegOverlay(
+            Painter2D p, in EmblemSpace space, Vector2[] poly, Vector2[] outerWall, Vector2[] innerWall, bool mirrorX, EmblemPartState s)
         {
             if (!s.Rejected && !s.Unlocked && !s.Hovered) return;
             Color fill = s.Rejected ? VespaRejectTint
                 : s.Unlocked ? VespaWhiteUnlocked
                 : VespaGoldHover;
-            FillPolygon(p, poly, mirrorX, w, h, fill);
+            FillEmblemPolygon(p, space, poly, mirrorX, fill);
 
             Color rim = s.Rejected ? new Color(1f, 0.45f, 0.42f, 0.96f)
                 : s.Hovered ? new Color(1f, 0.99f, 0.86f, 0.96f)
                 : new Color(1f, 1f, 1f, 0.82f);
-            float rw = (s.Hovered || s.Rejected ? 2.2f : 1.6f) * scaleNorm;
-            StrokePath(p, outerWall, mirrorX, w, h, rim, rw);
-            StrokePath(p, innerWall, mirrorX, w, h, rim, rw);
+            float rw = (s.Hovered || s.Rejected ? 2.2f : 1.6f) * space.ScaleNorm;
+            StrokeEmblemPath(p, space, outerWall, mirrorX, rim, rw);
+            StrokeEmblemPath(p, space, innerWall, mirrorX, rim, rw);
         }
 
-        static void DrawStingerGlow(Painter2D p, bool mirrorX, float w, float h, float scaleNorm, PartState s)
+        static void DrawVespaStingerGlow(Painter2D p, in EmblemSpace space, bool mirrorX, EmblemPartState s)
         {
             if (!s.Rejected && !s.Unlocked && !s.Hovered) return;
             if (s.Excluded && !s.Hovered) return;
             float boost = s.Rejected ? 1.75f
                 : s.Hovered ? (s.Excluded ? 0.35f : 1.75f)
                 : 1.55f;
-            DrawPolylineGlow(p, VespaStingerRim, mirrorX, w, h, scaleNorm, boost, VespaGlowCrimson);
+            DrawEmblemPolylineGlow(p, space, VespaStingerRim, mirrorX, boost, VespaGlowCrimson);
         }
 
-        static void DrawStingerBladeOverlay(Painter2D p, bool mirrorX, float w, float h, float scaleNorm, PartState s)
+        static void DrawVespaStingerBladeOverlay(Painter2D p, in EmblemSpace space, bool mirrorX, EmblemPartState s)
         {
             if (!s.Rejected && !s.Excluded && !s.Unlocked && !s.Hovered) return;
             Color fill = s.Rejected ? VespaRejectTint
                 : s.Excluded ? (s.Hovered ? new Color(0.32f, 0.25f, 0.20f, 1f) : VespaGoldDim)
                 : s.Unlocked ? VespaStingerUnlocked
                 : VespaStingerHover;
-            FillPolygon(p, VespaStingerLeft, mirrorX, w, h, fill);
+            FillEmblemPolygon(p, space, VespaStingerLeft, mirrorX, fill);
 
             if (s.Hovered || s.Unlocked || s.Rejected)
             {
@@ -578,90 +397,30 @@ namespace Fbt.View
                     : s.Excluded ? new Color(0.70f, 0.40f, 0.42f, 0.58f)
                     : s.Hovered ? new Color(1f, 0.86f, 0.78f, 0.96f)
                     : new Color(1f, 0.64f, 0.62f, 0.82f);
-                float rw = (s.Hovered || s.Rejected ? 2.2f : 1.6f) * scaleNorm;
-                StrokePath(p, VespaStingerRim, mirrorX, w, h, rim, rw);
+                float rw = (s.Hovered || s.Rejected ? 2.2f : 1.6f) * space.ScaleNorm;
+                StrokeEmblemPath(p, space, VespaStingerRim, mirrorX, rim, rw);
             }
         }
 
-        static void DrawPolylineGlow(
-            Painter2D p, Vector2[] pts, bool mirrorX, float w, float h, float scaleNorm, float boost, Color tint)
-        {
-            StrokePath(p, pts, mirrorX, w, h, new Color(tint.r, tint.g, tint.b, 0.055f * boost), 16f * scaleNorm);
-            StrokePath(p, pts, mirrorX, w, h, new Color(tint.r, tint.g, tint.b, 0.095f * boost), 8.5f * scaleNorm);
-            StrokePath(p, pts, mirrorX, w, h, new Color(tint.r, tint.g, tint.b, 0.135f * boost), 3.8f * scaleNorm);
-        }
-
-        static void DrawEye(Painter2D p, bool mirrorX, float w, float h, float scaleNorm, PartState s)
+        static void DrawVespaEye(Painter2D p, in EmblemSpace space, bool mirrorX, EmblemPartState s)
         {
             if (s.Unlocked || s.Hovered || s.Rejected)
             {
                 var tint = s.Rejected ? VespaGlowCrimson : VespaGlowWhite;
-                DrawPolygonGlow(p, VespaEyeLeft, mirrorX, w, h, scaleNorm, s.Unlocked ? 1.65f : 1.40f, tint);
+                DrawEmblemPolygonGlow(p, space, VespaEyeLeft, mirrorX, s.Unlocked ? 1.65f : 1.40f, tint);
             }
 
             Color fill = s.Rejected ? VespaRejectTint
                 : s.Unlocked ? VespaEyeUnlocked
                 : s.Hovered ? VespaEyeHover : VespaEyeDark;
-            FillPolygon(p, VespaEyeLeft, mirrorX, w, h, fill);
+            FillEmblemPolygon(p, space, VespaEyeLeft, mirrorX, fill);
 
             Color rim = s.Rejected ? new Color(1f, 0.45f, 0.45f, 0.98f)
                 : s.Hovered ? new Color(1f, 0.98f, 0.86f, 0.98f)
                 : s.Unlocked ? new Color(1f, 1f, 1f, 0.92f)
                 : new Color(0.84f, 0.72f, 0.34f, 0.36f);
-            float rw = (s.Hovered || s.Rejected ? 2.4f : s.Unlocked ? 1.7f : 1.1f) * scaleNorm;
-            StrokePolygon(p, VespaEyeLeft, mirrorX, w, h, rim, rw);
-        }
-
-        static void DrawPolygonGlow(
-            Painter2D p, Vector2[] pts, bool mirrorX, float w, float h, float scaleNorm, float boost, Color tint)
-        {
-            StrokePolygon(p, pts, mirrorX, w, h, new Color(tint.r, tint.g, tint.b, 0.055f * boost), 18f * scaleNorm);
-            StrokePolygon(p, pts, mirrorX, w, h, new Color(tint.r, tint.g, tint.b, 0.095f * boost), 9.5f * scaleNorm);
-            StrokePolygon(p, pts, mirrorX, w, h, new Color(tint.r, tint.g, tint.b, 0.135f * boost), 4.2f * scaleNorm);
-        }
-
-        static void FillPolygon(Painter2D p, Vector2[] pts, bool mirrorX, float w, float h, Color color)
-        {
-            if (pts == null || pts.Length < 3) return;
-            p.fillColor = color;
-            p.BeginPath();
-            p.MoveTo(MapPt(pts[0], mirrorX, w, h));
-            for (int i = 1; i < pts.Length; i++)
-                p.LineTo(MapPt(pts[i], mirrorX, w, h));
-            p.ClosePath();
-            p.Fill();
-        }
-
-        static void StrokePolygon(Painter2D p, Vector2[] pts, bool mirrorX, float w, float h, Color color, float width)
-        {
-            if (pts == null || pts.Length < 3) return;
-            p.strokeColor = color;
-            p.lineWidth = width;
-            p.BeginPath();
-            p.MoveTo(MapPt(pts[0], mirrorX, w, h));
-            for (int i = 1; i < pts.Length; i++)
-                p.LineTo(MapPt(pts[i], mirrorX, w, h));
-            p.ClosePath();
-            p.Stroke();
-        }
-
-        static Vector2 MapPt(Vector2 pt, bool mirrorX, float w, float h) =>
-            VespaMapPoint(mirrorX ? 1f - pt.x : pt.x, pt.y, w, h);
-
-        readonly struct VespaConduit
-        {
-            public readonly int A;
-            public readonly int B;
-            public readonly Vector2[] Path;
-            public readonly bool MirrorX;
-
-            public VespaConduit(int a, int b, Vector2[] path, bool mirrorX = false)
-            {
-                A = a;
-                B = b;
-                Path = path;
-                MirrorX = mirrorX;
-            }
+            float rw = (s.Hovered || s.Rejected ? 2.4f : s.Unlocked ? 1.7f : 1.1f) * space.ScaleNorm;
+            StrokeEmblemPolygon(p, space, VespaEyeLeft, mirrorX, rim, rw);
         }
 
         // Post-factum constellation conduits traced strictly along the crest geometry:
@@ -678,85 +437,32 @@ namespace Fbt.View
         static readonly Vector2[] PathInnerWingToStinger = { new Vector2(0.282f, 0.188f), new Vector2(0.333f, 0.333f), new Vector2(0.384f, 0.590f), new Vector2(0.482f, 0.646f), new Vector2(0.482f, 0.720f), new Vector2(0.470f, 0.782f) };
         static readonly Vector2[] PathHornBridge = { new Vector2(0.440f, 0.193f), new Vector2(0.500f, 0.291f), new Vector2(0.560f, 0.193f) };
 
-        static readonly VespaConduit[] VespaConduits =
+        static readonly EmblemConduit[] VespaConduits =
         {
             // Left crest
-            new VespaConduit(0, 1, PathHornToElbow),
-            new VespaConduit(1, 3, PathElbowToCorner),
-            new VespaConduit(0, 2, PathHornToEye),
-            new VespaConduit(2, 3, PathEyeToCorner),
-            new VespaConduit(0, 9, PathHornToInnerWing),
-            new VespaConduit(1, 9, PathElbowToInnerWing),
-            new VespaConduit(1, 8, PathElbowToOuterWing),
-            new VespaConduit(3, 12, PathCornerToStinger),
-            new VespaConduit(8, 12, PathOuterWingToStinger),
-            new VespaConduit(9, 12, PathInnerWingToStinger),
+            new EmblemConduit(0, 1, PathHornToElbow),
+            new EmblemConduit(1, 3, PathElbowToCorner),
+            new EmblemConduit(0, 2, PathHornToEye),
+            new EmblemConduit(2, 3, PathEyeToCorner),
+            new EmblemConduit(0, 9, PathHornToInnerWing),
+            new EmblemConduit(1, 9, PathElbowToInnerWing),
+            new EmblemConduit(1, 8, PathElbowToOuterWing),
+            new EmblemConduit(3, 12, PathCornerToStinger),
+            new EmblemConduit(8, 12, PathOuterWingToStinger),
+            new EmblemConduit(9, 12, PathInnerWingToStinger),
             // Right crest (mirrored)
-            new VespaConduit(4, 5, PathHornToElbow, mirrorX: true),
-            new VespaConduit(5, 7, PathElbowToCorner, mirrorX: true),
-            new VespaConduit(4, 6, PathHornToEye, mirrorX: true),
-            new VespaConduit(6, 7, PathEyeToCorner, mirrorX: true),
-            new VespaConduit(4, 10, PathHornToInnerWing, mirrorX: true),
-            new VespaConduit(5, 10, PathElbowToInnerWing, mirrorX: true),
-            new VespaConduit(5, 11, PathElbowToOuterWing, mirrorX: true),
-            new VespaConduit(7, 13, PathCornerToStinger, mirrorX: true),
-            new VespaConduit(11, 13, PathOuterWingToStinger, mirrorX: true),
-            new VespaConduit(10, 13, PathInnerWingToStinger, mirrorX: true),
+            new EmblemConduit(4, 5, PathHornToElbow, mirrorX: true),
+            new EmblemConduit(5, 7, PathElbowToCorner, mirrorX: true),
+            new EmblemConduit(4, 6, PathHornToEye, mirrorX: true),
+            new EmblemConduit(6, 7, PathEyeToCorner, mirrorX: true),
+            new EmblemConduit(4, 10, PathHornToInnerWing, mirrorX: true),
+            new EmblemConduit(5, 10, PathElbowToInnerWing, mirrorX: true),
+            new EmblemConduit(5, 11, PathElbowToOuterWing, mirrorX: true),
+            new EmblemConduit(7, 13, PathCornerToStinger, mirrorX: true),
+            new EmblemConduit(11, 13, PathOuterWingToStinger, mirrorX: true),
+            new EmblemConduit(10, 13, PathInnerWingToStinger, mirrorX: true),
             // Top center V-bridge
-            new VespaConduit(0, 4, PathHornBridge),
+            new EmblemConduit(0, 4, PathHornBridge),
         };
-
-        static void DrawVespaConduits(
-            Painter2D p, float w, float h, float scaleNorm,
-            IReadOnlyList<TalentNodeDef> tree, ushort mask, int hoveredDefIdx)
-        {
-            // Pass 0: subtle hover preview when hovering a node that would link to an already-unlocked node.
-            // Pass 1: post-factum lit conduits connecting pairs of unlocked talents together.
-            for (int pass = 0; pass < 2; pass++)
-            {
-                for (int i = 0; i < VespaConduits.Length; i++)
-                {
-                    var c = VespaConduits[i];
-                    if ((uint)c.A >= (uint)tree.Count || (uint)c.B >= (uint)tree.Count) continue;
-                    bool aUnlocked = (mask & (1 << c.A)) != 0;
-                    bool bUnlocked = (mask & (1 << c.B)) != 0;
-                    bool bothUnlocked = aUnlocked && bUnlocked;
-
-                    TalentTier topTier = tree[c.A].Tier > tree[c.B].Tier ? tree[c.A].Tier : tree[c.B].Tier;
-                    Color tierColor = TierColor(topTier);
-                    bool hi = hoveredDefIdx == c.A || hoveredDefIdx == c.B;
-
-                    if (pass == 0)
-                    {
-                        if (bothUnlocked || !hi || (!aUnlocked && !bUnlocked)) continue;
-                        int unlearnedIdx = aUnlocked ? c.B : c.A;
-                        if (TalentCatalog.IsExcluded(Loadouts.Vespa, mask, unlearnedIdx)) continue;
-                        StrokePath(p, c.Path, c.MirrorX, w, h, new Color(tierColor.r, tierColor.g, tierColor.b, 0.24f), 6.5f * scaleNorm);
-                        StrokePath(p, c.Path, c.MirrorX, w, h, new Color(tierColor.r, tierColor.g, tierColor.b, 0.72f), 2.3f * scaleNorm);
-                    }
-                    else
-                    {
-                        if (!bothUnlocked) continue;
-                        var glow = new Color(tierColor.r, tierColor.g, tierColor.b, hi ? 0.46f : 0.30f);
-                        var core = HudTheme.Lighten(tierColor, 0.30f);
-                        core.a = 0.96f;
-                        StrokePath(p, c.Path, c.MirrorX, w, h, glow, (hi ? 9.5f : 7.2f) * scaleNorm);
-                        StrokePath(p, c.Path, c.MirrorX, w, h, core, (hi ? 3.5f : 2.7f) * scaleNorm);
-                    }
-                }
-            }
-        }
-
-        static void StrokePath(Painter2D p, Vector2[] path, bool mirror, float w, float h, Color color, float width)
-        {
-            if (path == null || path.Length < 2) return;
-            p.strokeColor = color;
-            p.lineWidth = width;
-            p.BeginPath();
-            p.MoveTo(MapPt(path[0], mirror, w, h));
-            for (int i = 1; i < path.Length; i++)
-                p.LineTo(MapPt(path[i], mirror, w, h));
-            p.Stroke();
-        }
     }
 }

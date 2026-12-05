@@ -71,7 +71,7 @@ namespace Fbt.View
         readonly List<ScoreRowView> team0Rows = new List<ScoreRowView>(4);
         readonly List<ScoreRowView> team1Rows = new List<ScoreRowView>(4);
 
-        bool pinnedOpen, holdOpen, minimalHud;
+        bool pinnedOpen, holdOpen, minimalHud, shownDrawerOpen;
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
         int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
         bool trackedBuyPhase, trackedMatchEnded, wasFogRound1Buy;
@@ -83,6 +83,13 @@ namespace Fbt.View
 
         public bool IsOpen => pinnedOpen || holdOpen;
         public void SetMinimalHud(bool minimal) => minimalHud = minimal;
+
+        public void SetDrawerOpen(bool open)
+        {
+            if (open == shownDrawerOpen) return;
+            shownDrawerOpen = open;
+            if (dummyCard != null) dummyCard.style.left = open ? 342f : 16f;
+        }
 
         public ScoreboardPanel(VisualElement root, GameNet net)
         {

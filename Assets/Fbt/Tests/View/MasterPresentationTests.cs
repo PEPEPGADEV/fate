@@ -115,6 +115,7 @@ namespace Fbt.View.Tests
         [TestCase("Assets/Art/Masters/BerserkerCar/berserker_car.fbx", new[] { "stand", "spell_two", "spell_three", "spell_four", "spell_five" }, new[] { "attach_hand_hit" })]
         [TestCase("Assets/Art/Masters/Len/len.fbx", new[] { "stand", "walk", "death", "spell1", "spell12", "spell14" }, new[] { "attach_hitloc" })]
         [TestCase("Assets/Art/Masters/LenCat/lencat.fbx", new[] { "stand", "walk" }, new string[0])]
+        [TestCase("Assets/Art/Masters/Shiro/shirou.fbx", new[] { "stand", "shirou_anim" }, new[] { "attach_hand" })]
         public void MasterAndSummonPrefabs_HaveExpectedClipsAttachmentsAndNoRendererEnableCurves(
             string fbxPath, string[] requiredClips, string[] requiredAttachments)
         {
@@ -277,6 +278,7 @@ namespace Fbt.View.Tests
                 "Hud/rin_f", "Hud/rin_passive", "Hud/rin_portrait",
                 "Hud/iliya_f", "Hud/iliya_q", "Hud/iliya_passive", "Hud/ilyasviel_portrait",
                 "Hud/len_f", "Hud/len_f2", "Hud/len_passive", "Hud/len_portrait",
+                "Hud/shiro_f", "Hud/shiro_passive", "Hud/shiro_portrait",
             };
             foreach (string icon in requiredIcons)
                 Assert.IsNotNull(Resources.Load<Texture2D>(icon), "Missing HUD icon: " + icon);

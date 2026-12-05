@@ -61,7 +61,7 @@ namespace Fbt.View
 
         Pass pass;
 
-        public override void Create() => pass = new Pass { renderPassEvent = RenderPassEvent.AfterRenderingTransparents };
+        public override void Create() => pass = new Pass { renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 1 };
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {

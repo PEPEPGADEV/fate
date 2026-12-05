@@ -190,6 +190,7 @@ namespace Fbt.View
                 Core.LiShuwenR _ => LiShuwenR,
                 Core.LiShuwenD _ => LiShuwenD,
                 Core.LiShuwenF _ => LiShuwenF,
+                Core.LiShuwenShadowF _ => LiShuwenShadowF,
                 Core.LiShuwenT _ => LiShuwenT,
                 Core.LiShuwenCombo _ => LiShuwenCombo,
                 Core.IkkiW _ => IkkiW,
@@ -212,6 +213,7 @@ namespace Fbt.View
                     Loadouts.Rin => RinProvision,
                     Loadouts.Ilyasviel => IlyaProvision,
                     Loadouts.Len => LenProvision,
+                    Loadouts.Shiro => ShiroProvision,
                     _ => KiritsuguProvision,
                 },
                 KiritsuguShot _ => KiritsuguF,
@@ -221,6 +223,8 @@ namespace Fbt.View
                 LenDream _ => LenF,
                 LenCatDash _ => LenCatDashVis,
                 LenSwap _ => LenSwapVis,
+                ShiroSwordBarrage _ => ShiroF,
+                ShiroProjection _ => ShiroProjectionVis,
                 _ => null,
             };
             return boosted && visual?.Boosted != null ? visual.Boosted : visual;
@@ -233,6 +237,15 @@ namespace Fbt.View
                 return VespaFMaximizeSpeed;
             if (ability is Core.VespaE && VespaTalents.HasHwando(caster))
                 return VespaEHwando;
+            if (ability is Core.LiShuwenD)
+            {
+                if (LiShuwenTalents.HasGrandmasterFlow(caster)) return LiShuwenDHarmony;
+                if (LiShuwenTalents.HasLethalShadow(caster)) return LiShuwenDDestruction;
+            }
+            if (ability is MasterProvisionPassive mp && mp.MasterType == Loadouts.Shiro && ShiroEvolution.HasAllStages(caster))
+                return ShiroProvisionComplete;
+            if (ability is ShiroProjection && ShiroEvolution.HasAllStages(caster))
+                return ShiroProjectionVisComplete;
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

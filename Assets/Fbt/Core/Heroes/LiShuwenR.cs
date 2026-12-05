@@ -15,7 +15,8 @@ namespace Fbt.Core
         // Fixed 6-hit kata: attack_1 -> zp2 -> cc | [teleport] | attack_1 -> zp -> attack_2 (finisher).
         static readonly int[] StrikeAnimOrder = { 0, 4, 2, 0, 3, 1 };
 
-        public int CombatLevel { get; set; } = 2;
+        public int CombatLevel { get; set; } = 0;
+        public int GlassesCombatLevel { get; set; } = 1;
         public float CastRange { get; private set; }
         public float LeashRange { get; private set; }
         public float TeleportOffset { get; private set; }
@@ -26,17 +27,22 @@ namespace Fbt.Core
         public float StrikeKnockbackDistance { get; private set; }
         public float StrikeKnockbackDuration { get; private set; }
         public float StrikeStunDuration { get; private set; }
-        public float DisorientDuration { get; private set; } = 2.5f;
+        public float DisorientDuration { get; private set; } = 0.7f;
         public float DisorientStepDegrees { get; private set; } = 85f;
         public float DisorientMinOffset { get; private set; } = 70f;
         public float GlassesRange { get; private set; } = 1100f;
         public float GlassesSpeed { get; private set; } = 1650f;
         public float GlassesRadius { get; private set; } = 95f;
+        public float GlassesSpeedBonusPercent { get; private set; } = 35f;
+
+        public float GlassesSpeedMultiplier => 1f + Math.Max(0f, GlassesSpeedBonusPercent) / 100f;
+        public float GlassesCastTime => GlassesSpeedMultiplier > 1e-4f ? CastTime / GlassesSpeedMultiplier : CastTime;
 
         public bool Active { get; private set; }
         public int TargetId { get; private set; } = -1;
         public int StrikeIndex { get; private set; }
         public bool WaitingHit { get; private set; }
+        public bool IsProjectileCombo { get; private set; }
         public float Timer { get; private set; }
         public Vector2 SavedTargetFacing { get; private set; }
         public int StrikeSeq { get; private set; }
@@ -44,9 +50,10 @@ namespace Fbt.Core
         public int CurrentAnimIndex { get; private set; } = -1;
         public int ActiveProjectileId { get; private set; } = -1;
         public int GlassesThrowSeq { get; private set; }
-        bool blinkGranted;
 
         public bool IsCastingGlassesThrow(Unit caster) => caster?.Casting == this && caster.CastTarget.Unit == null;
+        public float EffectiveStrikeWindup => IsProjectileCombo && GlassesSpeedMultiplier > 1e-4f ? StrikeWindup / GlassesSpeedMultiplier : StrikeWindup;
+        public float EffectiveStrikeInterval => IsProjectileCombo && GlassesSpeedMultiplier > 1e-4f ? StrikeInterval / GlassesSpeedMultiplier : StrikeInterval;
 
         public static LiShuwenR FromData()
         {
@@ -54,7 +61,8 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new LiShuwenR
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
+                GlassesCombatLevel = (int)Kv1.Float(values, "glasses_combat_level", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 CastRange = Kv1.Float(values, "cast_range"),
@@ -67,12 +75,13 @@ namespace Fbt.Core
                 StrikeKnockbackDistance = Kv1.Float(values, "strike_knockback_distance"),
                 StrikeKnockbackDuration = Kv1.Float(values, "strike_knockback_duration"),
                 StrikeStunDuration = Kv1.Float(values, "strike_stun_duration"),
-                DisorientDuration = Kv1.Float(values, "disorient_duration", 2.5f),
+                DisorientDuration = Kv1.Float(values, "disorient_duration", 0.7f),
                 DisorientStepDegrees = Kv1.Float(values, "disorient_step_degrees", 85f),
                 DisorientMinOffset = Kv1.Float(values, "disorient_min_offset", 70f),
                 GlassesRange = Kv1.Float(values, "glasses_range", 1100f),
                 GlassesSpeed = Kv1.Float(values, "glasses_speed", 1650f),
                 GlassesRadius = Kv1.Float(values, "glasses_radius", 95f),
+                GlassesSpeedBonusPercent = Math.Max(0f, Kv1.Float(values, "glasses_speed_bonus_percent", 35f)),
             };
         }
 
@@ -86,16 +95,29 @@ namespace Fbt.Core
             return null;
         }
 
+        public float EffectiveCastRange(Unit caster) =>
+            CastRange + (LiShuwenTalents.HasCloseQuarters(caster) ? LiShuwenTalents.CloseQuartersCastRangeBonus : 0f);
+        public float EffectiveStrikeDamageMultiplier(Unit caster) =>
+            StrikeDamageMultiplier + (LiShuwenTalents.HasCloseQuarters(caster) ? LiShuwenTalents.CloseQuartersRStrikeDamageBonus : 0f);
+
         public override bool RequiresUnitTarget => true;
         public override bool AllowsPointTarget(Unit caster) => LiShuwenTalents.HasPhantomAssault(caster);
         public override float UnitCastRange => CastRange;
+        public override float UnitCastRangeFor(Unit caster) => EffectiveCastRange(caster);
         public override float RangeHint => CastRange;
-        public override float RangeHintFor(Unit caster) => LiShuwenTalents.HasPhantomAssault(caster) ? GlassesRange : CastRange;
+        public override float RangeHintFor(Unit caster) =>
+            LiShuwenTalents.HasPhantomAssault(caster) ? GlassesRange : EffectiveCastRange(caster);
         public override bool AimOnHudClick => true;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
+        public int EffectiveGlassesCombatLevel(Unit caster) => LiShuwenTalents.EffectiveSkillLevel(caster, GlassesCombatLevel);
+        public override float CastTimeFor(Unit caster) => IsCastingGlassesThrow(caster) ? GlassesCastTime : CastTime;
+        public override float CastTimeFor(Unit caster, CastTarget target) =>
+            target.Unit == null && LiShuwenTalents.HasPhantomAssault(caster) ? GlassesCastTime : CastTime;
+        public override float CastAnimationRateScale(Unit caster) => IsCastingGlassesThrow(caster) ? GlassesSpeedMultiplier : 1f;
+        protected override float MinCastTime => Math.Min(CastTime, GlassesCastTime);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Active;
 
@@ -134,7 +156,7 @@ namespace Fbt.Core
                 if (!LiShuwenTalents.HasPhantomAssault(caster)) return;
                 var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
                 Simulation.Face(caster, dir, instant: true);
-                var pp = ProjectileParams.Linear(GlassesRadius, EffectiveCombatLevel(caster), destroyOnHit: true, dieWithSource: true);
+                var pp = ProjectileParams.Linear(GlassesRadius, LiShuwenTalents.EffectiveSkillLevel(caster, GlassesCombatLevel), destroyOnHit: true, dieWithSource: true);
                 float duration = GlassesSpeed > 0f ? GlassesRange / GlassesSpeed + 0.15f : 0.75f;
                 var proj = sim.LaunchProjectile(caster, this, dir, GlassesSpeed, GlassesRange, duration, pp);
                 ActiveProjectileId = proj.Id;
@@ -144,10 +166,10 @@ namespace Fbt.Core
             if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
             if (Vector2.Distance(caster.Position, sim.SeenPosition(caster, victim)) > LeashRange) return;
 
-            StartStrikeSequence(sim, caster, victim, Simulation.SafeForward(caster));
+            StartStrikeSequence(sim, caster, victim, Simulation.SafeForward(caster), fromProjectile: false);
         }
 
-        void StartStrikeSequence(Simulation sim, Unit caster, Unit victim, Vector2 approachDir)
+        void StartStrikeSequence(Simulation sim, Unit caster, Unit victim, Vector2 approachDir, bool fromProjectile)
         {
             var normApproach = approachDir.LengthSquared() > 1e-6f ? Vector2.Normalize(approachDir) : Simulation.SafeForward(caster);
             TargetId = victim.Id;
@@ -160,15 +182,15 @@ namespace Fbt.Core
             caster.AttackSwingRemaining = 0f;
 
             Active = true;
+            IsProjectileCombo = fromProjectile;
             StrikeIndex = 0;
-            blinkGranted = false;
             TeleportRelativeToTarget(sim, caster, victim, behind: true);
             BeginStrike();
         }
 
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target) =>
             source != null && target != null
-                ? LiShuwenTalents.EstimateSkillDamage(sim, source, target, source.Agility * StrikeDamageMultiplier)
+                ? LiShuwenTalents.EstimateSkillDamage(sim, source, target, source.Agility * EffectiveStrikeDamageMultiplier(source))
                 : 0f;
 
         protected internal override bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier)
@@ -190,7 +212,7 @@ namespace Fbt.Core
 
             if (source.Dash != null) sim.EndDash(source, DashEnd.Interrupted);
             if (source.Casting != null) sim.CancelCast(source, startCooldown: false);
-            StartStrikeSequence(sim, source, target, projectile.Direction);
+            StartStrikeSequence(sim, source, target, projectile.Direction, fromProjectile: true);
         }
 
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
@@ -212,22 +234,32 @@ namespace Fbt.Core
             var faceDir = Simulation.SafeDirection(caster.Position, victim.Position, caster.Facing, out _);
             Simulation.Face(caster, faceDir, instant: true);
 
-            // Lunge forward INTO the punch during the 0.10s windup, then plant feet solid on impact (zero ice-skating).
-            if (WaitingHit && StrikeWindup > 1e-4f)
+            // Lunge forward INTO the punch during the strike windup, then plant feet solid on impact (zero ice-skating).
+            // If an obstacle sits between caster and victim, phase cleanly past it onto the victim's walkable side.
+            float windup = EffectiveStrikeWindup;
+            if (WaitingHit && windup > 1e-4f)
             {
                 var axis = SavedTargetFacing.LengthSquared() > 1e-6f ? SavedTargetFacing : -Simulation.SafeForward(caster);
                 var strikeAxis = StrikeIndex < StrikesPerPhase ? axis : -axis;
-                float ahead = Vector2.Dot(victim.Position - caster.Position, strikeAxis);
+                var toVictimDir = Simulation.SafeDirection(caster.Position, victim.Position, strikeAxis, out double distToVictim);
                 const float contactSep = 105f;
-                float budget = ahead - contactSep;
-                float speed = StrikeKnockbackDistance / StrikeWindup;
+                float budget = (float)distToVictim - contactSep;
+                float scaledDist = StrikeKnockbackDistance * LiShuwenTalents.KnockbackDistanceMultiplier(caster, victim);
+                float speed = Math.Max(scaledDist, budget) / windup;
                 if (speed > 0f && budget > 1e-3f)
                 {
                     float step = Math.Min(budget, speed * dt);
-                    var desired = caster.Position + strikeAxis * step;
-                    if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceSegment(caster.Position, desired, out var safe))
-                        desired = safe;
-                    caster.Position = sim.FindClearSpace(caster, desired);
+                    var desired = caster.Position + toVictimDir * step;
+                    if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceSegment(caster.Position, desired, out _))
+                    {
+                        var phasePos = FindTeleportSpot(sim, caster, victim, -toVictimDir, contactSep);
+                        caster.Position = phasePos;
+                        caster.LastTeleportTick = sim.Tick;
+                    }
+                    else
+                    {
+                        caster.Position = sim.FindClearSpace(caster, desired);
+                    }
                 }
             }
 
@@ -239,13 +271,12 @@ namespace Fbt.Core
                 var seen = sim.SeenPosition(caster, victim);
                 var strikeDir = Simulation.SafeDirection(caster.Position, seen, caster.Facing, out _);
                 Simulation.Face(caster, strikeDir, instant: true);
+                float strikeDmg = caster.Agility * EffectiveStrikeDamageMultiplier(caster);
                 var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier));
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, strikeDmg));
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
-                    float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier,
-                        out bool landed, grantBlink: !blinkGranted);
-                    if (landed) blinkGranted = true;
+                    float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, strikeDmg);
                     bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
                     if (!countered)
                     {
@@ -255,7 +286,7 @@ namespace Fbt.Core
                             if (StrikeStunDuration > 0f)
                                 sim.ApplyModifier<StunModifier>(victim, caster, StrikeStunDuration);
                             if (StrikeKnockbackDistance > 0f && StrikeKnockbackDuration > 0f)
-                                sim.ApplyKnockback(victim, caster, strikeDir, StrikeKnockbackDistance, StrikeKnockbackDuration);
+                                LiShuwenTalents.ApplyScaledKnockback(sim, victim, caster, strikeDir, StrikeKnockbackDistance, StrikeKnockbackDuration);
                             if (LiShuwenTalents.HasPhantomAssault(caster))
                                 ApplyDisorient(sim, caster, victim, StrikeIndex);
                         }
@@ -268,7 +299,7 @@ namespace Fbt.Core
                     return true;
                 }
                 WaitingHit = false;
-                Timer = StrikeInterval;
+                Timer = EffectiveStrikeInterval;
                 return true;
             }
 
@@ -282,8 +313,8 @@ namespace Fbt.Core
         void TeleportRelativeToTarget(Simulation sim, Unit caster, Unit victim, bool behind)
         {
             var axis = SavedTargetFacing.LengthSquared() > 1e-6f ? SavedTargetFacing : -Simulation.SafeForward(caster);
-            var desired = victim.Position + (behind ? -axis : axis) * TeleportOffset;
-            caster.Position = sim.FindClearSpace(caster, desired);
+            var offsetDir = behind ? -axis : axis;
+            caster.Position = FindTeleportSpot(sim, caster, victim, offsetDir, TeleportOffset);
             caster.LastTeleportTick = sim.Tick;
             caster.MoveTarget = null;
             caster.Knockback = null;
@@ -291,17 +322,66 @@ namespace Fbt.Core
             Simulation.Face(caster, faceDir, instant: true);
         }
 
+        internal static Vector2 FindTeleportSpot(Simulation sim, Unit caster, Unit victim, Vector2 offsetDir, float offset)
+        {
+            var desired = victim.Position + offsetDir * offset;
+            if (sim.Nav == null || !sim.Nav.IsLoaded)
+                return sim.FindClearSpace(caster, desired);
+
+            byte vZone = sim.Nav.ZoneId(victim.Position.X, victim.Position.Y);
+            ushort vComp = sim.Nav.ComponentId(victim.Position.X, victim.Position.Y);
+            if (vZone != MapNavGrid.ZoneOutside
+                && sim.Nav.IsTraversableInZone(desired.X, desired.Y, vZone)
+                && (vComp == 0 || sim.Nav.ComponentId(desired.X, desired.Y) == vComp)
+                && sim.Nav.TraceDashSegment(victim.Position, desired, out _))
+            {
+                return sim.FindClearSpace(caster, desired);
+            }
+
+            // Desired spot is inside a wall/obstacle: try hugging the victim's side of the wall first.
+            if (!sim.Nav.TraceDashSegment(victim.Position, desired, out var edge)
+                && Vector2.DistanceSquared(victim.Position, edge) >= 52f * 52f
+                && (vZone == MapNavGrid.ZoneOutside || sim.Nav.IsTraversableInZone(edge.X, edge.Y, vZone)))
+            {
+                return sim.FindClearSpace(caster, edge);
+            }
+
+            // Otherwise sweep angles around the target on the victim's own walkable component.
+            float baseAngle = MathF.Atan2(offsetDir.Y, offsetDir.X);
+            ReadOnlySpan<float> radii = stackalloc float[] { offset, Math.Min(offset, 88f), 68f };
+            for (int r = 0; r < radii.Length; r++)
+            {
+                float rad = radii[r];
+                for (int s = 1; s <= 12; s++)
+                {
+                    int signed = s % 2 == 1 ? (s + 1) / 2 : -s / 2;
+                    float a = baseAngle + signed * (MathF.PI / 6f);
+                    var cand = victim.Position + new Vector2(MathF.Cos(a) * rad, MathF.Sin(a) * rad);
+                    if (vZone != MapNavGrid.ZoneOutside
+                        && (!sim.Nav.IsTraversableInZone(cand.X, cand.Y, vZone)
+                            || (vComp != 0 && sim.Nav.ComponentId(cand.X, cand.Y) != vComp)))
+                        continue;
+                    if (!sim.Nav.TraceDashSegment(victim.Position, cand, out _))
+                        continue;
+                    return sim.FindClearSpace(caster, cand);
+                }
+            }
+
+            return sim.FindClearSpace(caster, sim.SettleOnNav(desired, vZone, vComp));
+        }
+
         void BeginStrike()
         {
             CurrentAnimIndex = StrikeAnimOrder[StrikeIndex % StrikeAnimOrder.Length];
             StrikeSeq++;
             WaitingHit = true;
-            Timer = StrikeWindup;
+            Timer = EffectiveStrikeWindup;
         }
 
         void StopSequence()
         {
             Active = false;
+            IsProjectileCombo = false;
             TargetId = -1;
             StrikeIndex = 0;
             WaitingHit = false;
@@ -330,7 +410,7 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Active || StrikeSeq != 0 || HitSeq != 0 || CurrentAnimIndex >= 0 || ActiveProjectileId >= 0 || GlassesThrowSeq != 0;
+            Active || IsProjectileCombo || StrikeSeq != 0 || HitSeq != 0 || CurrentAnimIndex >= 0 || ActiveProjectileId >= 0 || GlassesThrowSeq != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -338,6 +418,7 @@ namespace Fbt.Core
             w.Write(TargetId);
             w.Write((byte)StrikeIndex);
             w.Write(WaitingHit);
+            w.Write(IsProjectileCombo);
             w.Write(Timer);
             w.Write(SavedTargetFacing.X);
             w.Write(SavedTargetFacing.Y);
@@ -354,6 +435,7 @@ namespace Fbt.Core
             TargetId = r.ReadInt32();
             StrikeIndex = r.ReadByte();
             WaitingHit = r.ReadBoolean();
+            IsProjectileCombo = r.ReadBoolean();
             Timer = r.ReadSingle();
             float fx = r.ReadSingle();
             float fy = r.ReadSingle();
@@ -372,7 +454,8 @@ namespace Fbt.Core
                 || ActiveProjectileId < -1
                 || GlassesThrowSeq < 0
                 || TargetId < -1 || (TargetId >= 0 && sim.GetUnit(TargetId) == null)
-                || (Active && TargetId < 0))
+                || (Active && TargetId < 0)
+                || (IsProjectileCombo && !Active))
                 throw new InvalidDataException("Bad LiShuwenR state.");
 
             var f = new Vector2(fx, fy);
@@ -423,25 +506,36 @@ namespace Fbt.Core
             float stepDegrees, float minOffsetDegrees, out float appliedDelta)
         {
             float dir = strikesPerPhase > 0 && strikeIndex >= strikesPerPhase ? -1f : 1f;
-            float baseStep = MathF.Max(15f, MathF.Abs(stepDegrees));
-            float minOff = Math.Clamp(minOffsetDegrees, 0f, 150f);
-            float delta = dir * baseStep;
-            float candidate = NormalizeYaw(currentYaw + delta);
-            if (minOff > 0f && MathF.Abs(candidate) < minOff)
+            float cur = MathF.Abs(currentYaw) < 45f ? 0f
+                : MathF.Abs(currentYaw) > 135f ? 180f
+                : currentYaw > 0f ? 90f : -90f;
+            float delta;
+            float candidate;
+            if (cur == 0f)
             {
-                float push = dir > 0f ? (minOff - candidate) + 25f : -(minOff + candidate) - 25f;
-                delta += push;
-                candidate = NormalizeYaw(currentYaw + delta);
+                delta = dir * 180f;
+                candidate = 180f;
             }
-            appliedDelta = Math.Clamp(delta, -359f, 359f);
+            else
+            {
+                delta = dir * 90f;
+                candidate = NormalizeYaw(cur + delta);
+                if (MathF.Abs(candidate) < 45f)
+                {
+                    delta += dir * 90f;
+                    candidate = NormalizeYaw(cur + delta);
+                }
+            }
+            if (candidate <= -179.9f) candidate = 180f;
+            appliedDelta = delta;
             return candidate;
         }
     }
 
     /// <summary>
     /// Camera &amp; control disorientation debuff applied on each landed strike of talented Li Shuwen R
-    /// (<see cref="LiShuwenTalents.PhantomAssault"/>). Rotates the afflicted player's camera around their view focus
-    /// and randomly permutes their active skill and inventory keybind layouts on each hit.
+    /// (<see cref="LiShuwenTalents.PhantomAssault"/>). Flips the afflicted player's screen across cardinal
+    /// orientations (90°/180°/-90°) and randomly permutes their active skill and inventory keybind layouts on each hit.
     /// </summary>
     public sealed class LiShuwenDisorientModifier : Modifier
     {
@@ -453,7 +547,7 @@ namespace Fbt.Core
 
         public float YawDegrees { get; internal set; }
         public float LastStepDegrees { get; internal set; }
-        public float TotalDuration { get; internal set; } = 2.5f;
+        public float TotalDuration { get; internal set; } = 0.7f;
         public int HitSeq { get; internal set; }
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
@@ -492,6 +586,35 @@ namespace Fbt.Core
             return null;
         }
 
+        /// <summary>Applies or refreshes a control-scramble debuff without adding camera yaw rotation.</summary>
+        internal static void ApplyScramble(Simulation sim, Unit caster, Unit victim, float duration)
+        {
+            if (!sim.IsAuthority || caster == null || victim == null || !victim.IsAlive || !(duration > 0f)) return;
+            var mod = Of(victim);
+            if (mod == null)
+            {
+                mod = new LiShuwenDisorientModifier
+                {
+                    Parent = victim,
+                    Caster = caster,
+                    Remaining = duration,
+                    TotalDuration = duration,
+                    YawDegrees = 0f,
+                    LastStepDegrees = 0f,
+                    HitSeq = 1,
+                };
+                victim.modifiers.Add(mod);
+                mod.ScrambleLayout(sim, caster, victim, 1);
+                return;
+            }
+            mod.Caster = caster;
+            mod.Remaining = Math.Max(mod.Remaining, duration);
+            mod.TotalDuration = Math.Max(mod.TotalDuration, duration);
+            mod.LastStepDegrees = 0f;
+            mod.HitSeq++;
+            mod.ScrambleLayout(sim, caster, victim, mod.HitSeq);
+        }
+
         internal void ScrambleLayout(Simulation sim, Unit caster, Unit victim, int hitSeq)
         {
             ulong state = MixSeed(sim?.Tick ?? 0, caster?.Id ?? 0, victim?.Id ?? 0, hitSeq,
@@ -506,7 +629,7 @@ namespace Fbt.Core
                 {
                     int abIdx = slots[s];
                     if (abIdx < 0 || abIdx >= victim.Abilities.Count) continue;
-                    if (victim.Abilities[abIdx].IsPassive) continue;
+                    if (victim.Abilities[abIdx].IsPassiveFor(victim)) continue;
                     if (sim != null && !sim.IsSlotVisible(victim, abIdx)) continue;
                     eligible[eligibleCount++] = s;
                 }

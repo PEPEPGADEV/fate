@@ -11,6 +11,15 @@ namespace Fbt.View
         public const string SealEEffect = "particles/main/masters/e_seal_release.vpcf";
         public const string SealDEffect = "particles/valve/abaddon/abaddon_death_coil_explosion.vpcf";
 
+        // WC3 Command Seals W (Trig_F2_W / A060) & E (Trig_F2_E / A064) effects from jo_fbt.
+        public const string SealWDepartEffect = "war3mapimported/huifuhudun_shousun.mdx";
+        public const string SealWArriveEffect = "war3mapimported/funengfuhuo.mdx";
+        public const string SealEBurstRingEffect = "war3mapimported/[spell]robinwolveshunting.mdx";
+        public const string SealEBurstLevelUpEffect = "war3mapimported/[spell]levelaup.mdx";
+        public const string SealEBurstShockEffect = "war3mapimported/afb_satomirentaro_kuding.mdx";
+        public const string SealEBurstPortalEffect = "war3mapimported/[spell]townportal2.mdx";
+        public const string SealEHitChestEffect = "war3mapimported/qqqqqr.mdx";
+
         public const string KiritsuguDashEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_dash.vpcf";
         public const string KiritsuguBulletStartEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet_start.vpcf";
         public const string KiritsuguBulletEffect = "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf";
@@ -42,6 +51,8 @@ namespace Fbt.View
         public const string LenSweepEffect = "particles/main/masters/len/len_f/ursa_fury_sweep_right.vpcf";
         public const string LenCloneEffect = "particles/main/masters/len/len_f/len_clone.vpcf";
         public const string LenHitImpulseEffect = "particles/main/vfx/vfx_hit_impulse.vpcf";
+
+        public const string ShiroCastEffect = "particles/main/masters/shiro/shiro_f/shirou_f_main.vpcf";
 
         static readonly AbilityVisual SealQ = new AbilityVisual
         {
@@ -100,7 +111,13 @@ namespace Fbt.View
         {
             Icon = "Hud/rin_passive",
             Title = "Подготовка Рин",
-            Describe = _ => "Увеличенный запас 7 Командных Печатей, восстановление 1 печати каждые 90 с.",
+            DescribeWithUnit = (a, u) =>
+            {
+                const string baseText = "Увеличенный запас 7 Командных Печатей, восстановление 1 печати каждые 90 с.";
+                if (u?.MasterUpgraded != true) return baseText;
+                bool off = a is MasterProvisionPassive mp && mp.DisableZelretchComboRefresh;
+                return baseText + $"\nУлучшение (клик — переключить): обновление комбо (G) Мечом Зельретча — {(off ? "ВЫКЛ (КД комбо не сбрасывается)" : "ВКЛ")}.";
+            },
         };
         static readonly AbilityVisual IlyaProvision = new AbilityVisual
         {
@@ -112,8 +129,32 @@ namespace Fbt.View
         {
             Icon = "Hud/len_passive",
             Title = "Подготовка Лен",
-            Describe = _ => "Позволяет герою отменять обычные касты (не комбо) движением или новой способностью без запуска КД (заряд Зеницу возвращается в запас). При падении здоровья Лен до 1 HP активируется «Последний сон» на 1.5 с.",
+            Describe = _ => "Позволяет герою отменять обычные касты (не комбо) движением или новой способностью без запуска КД (заряд Зеницу возвращается в запас). " +
+                "Скрывает вражеские предупреждения и телеграфы героя: маршрут F Зеницу, конус взгляда Q Шувэня, кольцо пассивки D Икки, подсветку героя на карте/через туман войны и превращает глобальные звуки способностей в локальные.\n\n" +
+                $"Последний сон ({MasterCore.LenLastStandDuration:0.#} с): когда здоровье Лен падает до 1 HP, она не падает сразу, а замирает на месте в форме человека на {MasterCore.LenLastStandDuration:0.#} с (нельзя сдвинуть или оглушить, F недоступна, но общие печати Q/W/E/D работают; защищена от AoE — урон наносят только таргетные/прямые атаки). " +
+                "Если Лен переживёт это время — благополучно вернётся в запас живой; если получит прямой урон (при 1 HP) или потеряет оставшееся HP (после Подмены) — будет повержена до конца раунда.",
         };
+        static string FormatShiroStagesSummary(Unit u)
+        {
+            int spent = ShiroEvolution.TotalManaSpent(u);
+            string S(int n) => ShiroEvolution.HasStage(u, n) ? "✓" : "○";
+            return $"7 последовательных этапов (этап N открывается после 1..N−1; потрачено печатей: {spent}/{ShiroEvolution.Stage4SpentThreshold}; Апгрейд Мастера сразу снимает дебафф −1 макс. печати, не дожидаясь 7-го этапа):\n" +
+                   $"{S(1)} 1. Старт: −20% статов, +20% КД (герой и мастер), −20% маг. резиста, −1 макс. печать (2 на старте).\n" +
+                   $"{S(2)} 2. 3 макс. печати: дебаффы снижены до 10%.\n" +
+                   $"{S(3)} 3. 3 макс. печати: открывает Проекцию предметов (R) и +15% статов героя.\n" +
+                   $"{S(4)} 4. 25 потраченных печатей: F по земле метает Меч (LVL 2) вместо трубы, +10% маг. резиста.\n" +
+                   $"{S(5)} 5. 4 макс. печати: 2 меча, −25% стоимость Проекции; с Апгрейдом Мастера — F на себя или союзного героя (орбита мечей LVL 1 на 15 с, +1 меч/5 с, автоперехват).\n" +
+                   $"{S(6)} 6. 5 макс. печатей: сняты дебаффы статов, КД и маг. резиста, 3 меча, −15% КД.\n" +
+                   $"{S(7)} 7. Этап 6 + Апгрейд Мастера (Грааль): 4 меча, проигрыш LVL замедляет вражескую атаку на −30%/меч, F по врагу (4 самонаводящихся меча LVL 1 с микростаном).";
+        }
+
+        static readonly AbilityVisual ShiroProvision = new AbilityVisual
+        {
+            Icon = "Hud/shiro_passive",
+            Title = "Путь Проекции (7 этапов)",
+            DescribeWithUnit = (_, u) => FormatShiroStagesSummary(u),
+        };
+        static readonly AbilityVisual ShiroProvisionComplete = ShiroProvision.With(v => v.Icon = "Hud/shiro_passive_complete");
 
         static readonly AbilityVisual KiritsuguF = new AbilityVisual
         {
@@ -150,7 +191,7 @@ namespace Fbt.View
             Title = "Благословение Иллии",
             DescribeWithUnit = (a, u) => a is IlyasvielBlessing b
                 ? $"Каст {b.CastTime:0.#} с (доступно даже когда герой оглушён). На {IlyasvielBlessing.BuffDuration:0} с даёт герою LVL +1 (до 5), " +
-                  $"+{(u?.MasterUpgraded == true ? b.UpgradedBonusDamagePct : b.BonusDamagePct):0}% урона и +{(u?.MasterUpgraded == true ? b.UpgradedGainPct : b.GainPct):0}% прироста заряда." +
+                  $"+{(u?.MasterUpgraded == true ? b.UpgradedBonusDamagePct : b.BonusDamagePct):0}% урона и +{(u?.MasterUpgraded == true ? b.UpgradedGainPct : b.GainPct):0}% прироста ресурсов (заряд, Shin, Гармония и Разрушение)." +
                   (u?.MasterUpgraded == true ? " Мгновенно снимает с героя оглушение и дебаффы сильным диспелом." : "")
                 : null,
         };
@@ -173,7 +214,7 @@ namespace Fbt.View
             Title = "Сон Лен",
             RejectReason = (_, _, caster, _) => caster.MasterState != MasterState.Parked ? "УЖЕ ПРИЗВАНА" : null,
             DescribeWithUnit = (a, u) => a is LenDream d
-                ? $"Призывает невидимую кошку Лен на {(u?.MasterUpgraded == true ? d.UpgradedManifestDuration : d.ManifestDuration):0} с. " +
+                ? $"Призывает невидимую кошку Лен на {(u?.MasterUpgraded == true ? d.UpgradedManifestDuration : d.ManifestDuration):0} с — кошка обладает истинным зрением (раскрывает невидимость, варды и маскировку в своём обзоре {Simulation.MasterVisionRange:0}). " +
                   $"Приказ атаки ({AttackMoveHint()}) запускает рывок LVL 1 на {d.DashDistance:0} ({d.DashAgiMultiplier:0.#} × ЛОВ и стан {d.DashStunDuration:0.#} с)." +
                   (u?.MasterUpgraded == true
                       ? $" При попадании продолжает рывком LVL {d.SecondDashCombatLevel} с 3 клонами-ловушками по {d.CloneAgiMultiplier:0.#} × ЛОВ и подбросом; повторная F меняет героя и кошку местами."
@@ -197,9 +238,39 @@ namespace Fbt.View
             Title = "Подмена Лен",
             RejectReason = (world, _, caster, active) => !active.CanUseInCurrentState(world, caster) ? "ГЕРОЙ ЗАНЯТ" : null,
             DescribeWithUnit = (a, _) => a is LenSwap s
-                ? $"Оставляет на месте героя приманку на {s.DecoyDuration:0.#} с (продолжающую анимацию каста или бег), переносит героя к кошке с невидимостью на {s.InvisibilityDuration:0.#} с. Если приманка выжила, на её месте проявляется Лен в «Последнем сне»."
+                ? $"Оставляет на месте героя приманку на {s.DecoyDuration:0.#} с (продолжающую анимацию каста или бег), переносит героя к кошке с невидимостью на {s.InvisibilityDuration:0.#} с. " +
+                  $"Если приманка выжила, на её месте на {MasterCore.LenLastStandDuration:0.#} с проявляется Лен в «Последнем сне» с текущим HP (защищена от AoE и контроля; если не опустить до 1 HP прямыми атаками — вернётся в запас, иначе падёт до конца раунда)."
                 : null,
         };
+
+        static readonly AbilityVisual ShiroF = new AbilityVisual
+        {
+            Icon = "Hud/shiro_f",
+            Title = "Проецируемое оружие",
+            DescribeWithUnit = (a, u) => a is ShiroSwordBarrage b
+                ? (ShiroEvolution.HasStage(u, 4)
+                    ? $"Каст {b.CastTime:0.#} с (остаётся {b.LingerDuration:0.#} с): по земле выпускает {ShiroEvolution.SwordCount(u)} меч(а) LVL 2 ({b.SwordIntMultiplier:0.#} × ИНТ маг. урона, микростан {b.SwordMicroStun:0.##} с, дальность {b.Range:0})."
+                    : $"Каст {b.CastTime:0.#} с (остаётся {b.LingerDuration:0.#} с): запускает металлическую трубу LVL 1 ({b.PipeIntMultiplier:0.#} × ИНТ маг. урона, стан {b.PipeStunDuration:0.##} с, дальность {b.Range:0}).") +
+                  (u?.MasterUpgraded == true && ShiroEvolution.HasStage(u, 5)
+                      ? $" Клик по своему или союзному герою (≤ {b.Range:0}): орбита мечей LVL 1 на {b.OrbitDuration:0} с (+1 меч / {b.OrbitRegenInterval:0} с), автоперехват вражеских рывков и снарядов."
+                      : "") +
+                  (ShiroEvolution.HasStage(u, 7)
+                      ? $" Клик по врагу (≤ {b.EnemyCastRange:0}): 4 самонаводящихся меча LVL 1 атакуют через {b.EnemySwordDelay:0.#} с. Проигравшие LVL-столкновение мечи замедляют атаку врага на −{b.ClashSlowPerSwordPct:0}% за меч."
+                      : "")
+                : null,
+        };
+
+        static readonly AbilityVisual ShiroProjectionVis = new AbilityVisual
+        {
+            Icon = "Hud/shiro_passive",
+            Title = "Проекция предметов (R)",
+            DescribeWithUnit = (a, u) => a is ShiroProjection p
+                ? $"Воссоздаёт любой предмет (Лавка базы, Чёрный рынок, одноразовый базовый Меч Зельретча, реликвия героя). " +
+                  $"Цена: {p.GoldPerMana:N0} з. = 1 печать (бесценные = {p.PricelessGold:N0} з.{(p.DiscountPercent(u) > 0 ? $", скидка −{p.DiscountPercent(u)}%" : "")}), каст {p.SecondsPerMana:0.#} с / печать, прогресс сохраняется.\n\n" +
+                  FormatShiroStagesSummary(u)
+                : null,
+        };
+        static readonly AbilityVisual ShiroProjectionVisComplete = ShiroProjectionVis.With(v => v.Icon = "Hud/shiro_passive_complete");
 
     }
 }

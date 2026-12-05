@@ -5,11 +5,11 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        sealed class MasterLoadoutView : IUnitLoadoutView
+        sealed partial class MasterLoadoutView : IUnitLoadoutView
         {
             public Transform Gun, HandHit;
             public VfxPlayer.Effect SealQPreview, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx;
-            public int SeenSealQPreview, SeenSealQArrival, SeenSealW, SeenSealE, SeenSealD;
+            public int SeenSealQPreview, SeenSealQArrival, SeenSealD;
             public int SeenKiritsuguDash, SeenKiritsuguShot, SeenKiritsuguHit;
             public float KiritsuguHideRemaining;
             public int SeenRinStart, SeenRinShot, SeenRinStones, SeenRinHit;
@@ -25,8 +25,6 @@ namespace Fbt.View
             {
                 SeenSealQPreview = SealDelayedTeleport.Of(unit)?.PreviewEvent ?? 0;
                 SeenSealQArrival = SealDelayedTeleport.Of(unit)?.ArrivalEvent ?? 0;
-                SeenSealW = SealShortTeleport.Of(unit)?.TeleportEvent ?? 0;
-                SeenSealE = SealRecoveryBurst.Of(unit)?.BurstEvent ?? 0;
                 SeenSealD = SealProtection.Of(unit)?.ProtectEvent ?? 0;
 
                 var ks = KiritsuguShot.Of(unit);
@@ -77,10 +75,9 @@ namespace Fbt.View
                 IlyaCastFx?.Destroy(); IlyaCastFx = null;
                 HeraclesAppearFx?.Destroy(); HeraclesAppearFx = null;
                 HeraclesRoarFx?.Destroy(); HeraclesRoarFx = null;
-                HeraclesFollowupRingSpawned = false;
-                HeraclesDragDustAccum = 0f;
-                KiritsuguHideRemaining = 0f;
-                SeenRinAnimCycle = -1;
+                HeraclesFollowupRingSpawned = false; HeraclesDragDustAccum = 0f;
+                KiritsuguHideRemaining = 0f; SeenRinAnimCycle = -1;
+                CleanupShiro();
             }
         }
 
@@ -103,8 +100,6 @@ namespace Fbt.View
                 var dst = EnsureMaster(to);
                 dst.SeenSealQPreview = src.SeenSealQPreview;
                 dst.SeenSealQArrival = src.SeenSealQArrival;
-                dst.SeenSealW = src.SeenSealW;
-                dst.SeenSealE = src.SeenSealE;
                 dst.SeenSealD = src.SeenSealD;
                 dst.SeenLenSummon = src.SeenLenSummon;
                 dst.SeenLenCatDash = src.SeenLenCatDash;
@@ -176,31 +171,6 @@ namespace Fbt.View
                     mv.SeenSealQArrival = sq.ArrivalEvent;
                     if (heroVisible)
                         SpawnTimed(AbilityVisual.SealQWEffect, hero, hero.Id, heroEntry.Transform, 3f, heroEntry.Transform.position, heroEntry.Transform.rotation);
-                }
-            }
-
-            if (SealShortTeleport.Of(unit) is SealShortTeleport sw)
-            {
-                if (sw.TeleportEvent < mv.SeenSealW) mv.SeenSealW = sw.TeleportEvent;
-                if (sw.TeleportEvent > mv.SeenSealW)
-                {
-                    mv.SeenSealW = sw.TeleportEvent;
-                    if (heroVisible)
-                        SpawnTimed(AbilityVisual.SealQWEffect, hero, hero.Id, heroEntry.Transform, 3f, heroEntry.Transform.position, heroEntry.Transform.rotation);
-                }
-            }
-
-            if (SealRecoveryBurst.Of(unit) is SealRecoveryBurst se)
-            {
-                if (se.BurstEvent < mv.SeenSealE) mv.SeenSealE = se.BurstEvent;
-                if (se.BurstEvent > mv.SeenSealE)
-                {
-                    mv.SeenSealE = se.BurstEvent;
-                    if (heroVisible)
-                    {
-                        PlaySound(heroEntry, "Masters/e_seal");
-                        SpawnTimed(AbilityVisual.SealEEffect, hero, hero.Id, heroEntry.Transform, 3f, heroEntry.Transform.position, heroEntry.Transform.rotation);
-                    }
                 }
             }
 
@@ -497,6 +467,7 @@ namespace Fbt.View
                     }
                 }
             }
+            if (ShowShiroMaster(e, mv, unit, hidden)) return true;
             return false;
         }
 

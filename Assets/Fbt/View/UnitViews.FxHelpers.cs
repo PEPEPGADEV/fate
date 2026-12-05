@@ -6,6 +6,42 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        readonly HashSet<int> cinematicHiddenBarUnits = new HashSet<int>();
+        readonly HashSet<int> cinematicHiddenOutlineUnits = new HashSet<int>();
+
+        void BeginCinematicChromeFrame()
+        {
+            cinematicHiddenBarUnits.Clear();
+            cinematicHiddenOutlineUnits.Clear();
+        }
+
+        void HideCinematicChromeFor(int unitId, bool hideBar = true, bool hideOutline = true)
+        {
+            if (unitId < 0) return;
+            if (hideBar) cinematicHiddenBarUnits.Add(unitId);
+            if (hideOutline) cinematicHiddenOutlineUnits.Add(unitId);
+        }
+
+        internal bool IsOverheadBarHidden(int unitId) =>
+            unitId >= 0 && cinematicHiddenBarUnits.Contains(unitId);
+
+        void FilterCinematicStatusOutlines()
+        {
+            if (cinematicHiddenOutlineUnits.Count == 0 || statusDrawList.Count == 0) return;
+            for (int i = statusDrawList.Count - 1; i >= 0; i--)
+            {
+                var r = statusDrawList[i].Renderers;
+                for (int u = 0; u < entries.Count; u++)
+                {
+                    if (entries[u].Renderers == r && cinematicHiddenOutlineUnits.Contains(u))
+                    {
+                        statusDrawList.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+        }
+
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             CreateLoadoutViewForUnit(unit)?.SnapsTurn(unit) == true;
 
@@ -107,7 +143,7 @@ namespace Fbt.View
             return source;
         }
 
-        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1)
+        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f)
         {
             if (string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath, defaultIkkiFolder: true);
@@ -123,7 +159,7 @@ namespace Fbt.View
             var source = lightningPool[idx];
             lightningOwners[idx] = unitId;
             source.transform.position = position;
-            source.volume = GameSettings.Current.SfxVolume;
+            source.volume = GameSettings.Current.SfxVolume * volumeScale;
             ViewClock.ApplyBulletTimeAudio(source, null, lightningLowPassPool[idx], unitTimeScale);
             source.clip = clip;
             source.Play();

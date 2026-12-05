@@ -25,6 +25,10 @@ namespace Fbt.Core
         /// <summary>Dota MODIFIER_PROPERTY_STATS_AGILITY_BONUS.</summary>
         public virtual float AgilityBonus => 0f;
         public virtual float IntelligenceBonus => 0f;
+        /// <summary>Additive percentage modifier on Strength, Agility and Intelligence (e.g. -20 or +15).</summary>
+        public virtual float AllStatsPercent => 0f;
+        /// <summary>Additive percentage modifier on ability cooldowns (+20 = 20% longer, -15 = 15% CDR).</summary>
+        public virtual float CooldownPercent => 0f;
         /// <summary>Additive magic resistance modifier (0.005 = +0.5% MR; negative reduces MR).</summary>
         public virtual float MagicResistanceBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
@@ -33,6 +37,10 @@ namespace Fbt.Core
         // T slows movement and turning independently of action clocks.
         public virtual float MoveSpeedPercent => 0f;
         public virtual float TurnRatePercent => 0f;
+        /// <summary>Multiplicative factor on the parent unit's effective <see cref="Unit.TimeScale"/> (1 = normal, 0.25 = 75% time slow).</summary>
+        public virtual float UnitTimeScaleFactor => 1f;
+        /// <summary>Additive percentage modifier on unit vision radius (e.g. -75 reduces vision to 25% of base).</summary>
+        public virtual float VisionRadiusPercent => 0f;
         public virtual float OutgoingDamagePercent => 0f;
         public virtual float IncomingDamageReductionPercent => 0f;
         public virtual float IncomingDamageAmpPercent => 0f;
@@ -42,6 +50,15 @@ namespace Fbt.Core
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
         public virtual int DefenseLevelBonus => CombatLevelBonus;
+
+        /// <summary>Optional overhead counter pill shown above the unit's HP bar (e.g. orbiting sword pool).</summary>
+        public virtual bool TryGetOverheadBadge(out string prefix, out int count, out int max)
+        {
+            prefix = null;
+            count = 0;
+            max = 0;
+            return false;
+        }
 
         public virtual bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         internal virtual void OnDispelled(Simulation sim, Unit target) { }
@@ -346,26 +363,6 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Holy Grail Shard of Anti-Magic buff: rejects new stuns for 7 s without dispelling existing stuns.</summary>
-    public sealed class AntiStunModifier : Modifier
-    {
-        public float TotalDuration { get; internal set; } = 7f;
-
-        public static AntiStunModifier Of(Unit unit)
-        {
-            if (unit != null) foreach (var m in unit.modifiers) if (m is AntiStunModifier a) return a;
-            return null;
-        }
-
-        internal override void Write(BinaryWriter w) => w.Write(TotalDuration);
-        internal override void Read(BinaryReader r)
-        {
-            TotalDuration = r.ReadSingle();
-            if (!(TotalDuration > 0f) || float.IsInfinity(TotalDuration))
-                throw new InvalidDataException("Bad anti-stun modifier.");
-        }
-    }
-
     /// <summary>Vanish Step (items/vanish_step.lua): optional 0.5 s fade lock, then 2 s hidden invulnerability at blinked target.</summary>
     public sealed class VanishStepModifier : Modifier
     {
@@ -609,7 +606,6 @@ namespace Fbt.Core
             Register<RevokeModifier>();
             Register<IlyasvielBlessingModifier>();
             Register<LenJuggleModifier>();
-            Register<AntiStunModifier>();
             Register<VanishStepModifier>();
             Register<ReactionCharmModifier>();
             Register<BlackMarketGuardModifier>();
@@ -626,6 +622,12 @@ namespace Fbt.Core
             Register<LiShuwenDisorientModifier>();
             Register<LiShuwenShredModifier>();
             Register<LiShuwenTStanceModifier>();
+            Register<ShiroEvolutionModifier>();
+            Register<ShiroSwordOrbitModifier>();
+            Register<LiShuwenComboHoldModifier>();
+            Register<IkkiShuraDrainModifier>();
+            Register<LiShuwenShadowBlindModifier>();
+            Register<LiShuwenTSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

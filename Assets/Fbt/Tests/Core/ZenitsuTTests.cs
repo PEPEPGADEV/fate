@@ -64,16 +64,17 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(8, Loadouts.Slots(Loadouts.Zenitsu)[6]);
         }
 
-        [TestCase(0d, 4, 1, 81f)]
-        [TestCase(3d, 6, 2, 81f)]
-        [TestCase(6d, 8, 3, 108f)]
+        [TestCase(0d, 4, 1, 41.68125f)]
+        [TestCase(3d, 6, 2, 41.68125f)]
+        [TestCase(6d, 8, 3, 55.575f)]
         public void CloseSeries_HitsPrimaryAndCollateralOnceEveryPass(double charge, int passes, int level, float hit)
         {
+            if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
             var target = Enemy(300f); var other = Enemy(300f, 10f);
             Start(target, charge);
             Assert.AreEqual(10000f - hit, target.Health, 0.01f);
             Assert.AreEqual(level, caster.Dash.Params.Level);
-            Assert.AreEqual(charge >= 3d, caster.IsDirectOnly);
+            Assert.AreEqual(charge >= 6d, caster.IsDirectOnly);
             float expectedSpeed = (800f + ((4 + MathF.Floor(8f * (float)charge / 6f)) - 1)
                 * 1000f * (1f + MathF.Sin(MathF.PI / 24f))) / (0.75f + 0.45f * (float)charge / 6f) / 2f;
             Assert.AreEqual(expectedSpeed, caster.Dash.Speed, 0.01f);
@@ -86,10 +87,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, caster));
         }
 
-        [TestCase(3d, 3600f, 162f)]
-        [TestCase(6d, 6000f, 216f)]
+        [TestCase(3d, 3600f, 83.3625f)]
+        [TestCase(6d, 6000f, 111.15f)]
         public void ChargedClose_HoldsThenUsesFixedFinisherDamageAndD(double charge, float speed, float damage)
         {
+            if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
             var target = Enemy(300f);
             Start(target, charge); Until(ThunderDanceStage.CloseWindup);
             float before = target.Health;
@@ -104,7 +106,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(before - damage, target.Health, 0.03f);
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             Run(0.6);
-            Assert.AreEqual(before - damage - 162f, target.Health, 0.03f);
+            Assert.AreEqual(before - damage - 128.25f, target.Health, 0.03f);
         }
 
         [TestCase(299f, false)]
@@ -117,16 +119,17 @@ namespace Fbt.Core.Tests
             if (breaks) { Assert.IsNull(caster.Dash); Run(2); Assert.IsFalse(T.Sequencing); }
         }
 
-        [TestCase(0d, 1200f, 81f)]
-        [TestCase(3d, 3600f, 202.5f)]
-        [TestCase(6d, 6000f, 432f)]
+        [TestCase(0d, 1200f, 41.68125f)]
+        [TestCase(3d, 3600f, 104.203125f)]
+        [TestCase(6d, 6000f, 222.3f)]
         public void DistantInReach_SkipsApproach_HitsAllAndTravelsFullRange(double charge, float speed, float damage)
         {
+            if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
             var target = Enemy(700f); var other = Enemy(1000f);
             Start(target, charge);
             Assert.AreEqual(ThunderDanceStage.Final, T.Stage);
             Assert.AreEqual(speed, caster.Dash.Speed, 0.01f);
-            Assert.AreEqual(charge >= 3d, caster.IsDirectOnly);
+            Assert.AreEqual(charge >= 6d, caster.IsDirectOnly);
             Until(ThunderDanceStage.None);
             Assert.AreEqual(new Vector2(1200f, 0f), caster.Position);
             Assert.AreEqual(10000f - damage, target.Health, 0.02f);
@@ -151,7 +154,7 @@ namespace Fbt.Core.Tests
             Until(ThunderDanceStage.Final);
             Assert.Greater(caster.Dash.Destination.Y, 1000f);
             Until(ThunderDanceStage.None);
-            Assert.AreEqual(9797.5f, target.Health, 0.02f);
+            Assert.AreEqual(9895.796875f, target.Health, 0.02f);
         }
 
         [Test]
@@ -170,13 +173,13 @@ namespace Fbt.Core.Tests
             var target = Enemy(200f); var outside = Enemy(257f);
             sim.Apply(caster, Order.CastOn(8, target.Id, target.Position));
             Run(2.9); Assert.AreEqual(10000f, target.Health);
-            Run(0.1); Assert.AreEqual(9973f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
+            Run(0.1); Assert.AreEqual(9986.10625f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
             Assert.AreEqual(10000f, outside.Health);
-            Run(0.25); Assert.AreEqual(9946f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
+            Run(0.25); Assert.AreEqual(9972.2125f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
             Assert.GreaterOrEqual(T.LastPulseTick, 0);
             sim.Apply(caster, Order.Cast(8, -East));
             Position(target, new Vector2(3000f, 0f)); Run(0.1);
-            Assert.AreEqual(9946f - 81f, target.Health, 0.02f); // Only the close opening preceded the escape.
+            Assert.AreEqual(9972.2125f - 41.68125f, target.Health, 0.02f); // Only the close opening preceded the escape.
         }
 
         [Test]
@@ -210,7 +213,7 @@ namespace Fbt.Core.Tests
             var other = Enemy(300f);
             sim.ApplyDamage(caster, target, 20000f);
             Until(ThunderDanceStage.None);
-            Assert.AreEqual(9838f, other.Health, 0.02f);
+            Assert.AreEqual(9916.6375f, other.Health, 0.02f);
         }
 
         static byte[] Snapshot(Simulation world)
@@ -293,6 +296,11 @@ namespace Fbt.Core.Tests
         public void DirectOnlyPrimary_IgnoresOpeningAndPasses_ButAcceptsDirectFinal()
         {
             var target = Enemy(300f);
+            // Both units unlock LightningForm: target needs IsDirectOnly, and caster's T passes cross target's frozen AoE Q hitbox.
+            sim.AddTalentCurrency(target, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(target, ZenitsuTalents.LightningForm));
+            sim.AddTalentCurrency(caster, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm));
             typeof(ZenitsuD).GetMethod("AddCharge", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(ZenitsuD.Of(target), new object[] { 3f });
             sim.Apply(target, Order.Cast(0, East));

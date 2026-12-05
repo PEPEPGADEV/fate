@@ -620,6 +620,7 @@ MonoBehaviour:
   berserkerCarModel: {fileID: 919132149155446097, guid: d1dcbd7f1c9785349986c73d41a11a1d, type: 3}
   lenModel: {fileID: 919132149155446097, guid: 1a4baf4b22520454e805667a159790a9, type: 3}
   lenCatModel: {fileID: 919132149155446097, guid: 5eb34751d1f7a6e4db6d31953570e6c8, type: 3}
+  shiroModel: {fileID: 919132149155446097, guid: 16097923681ffa84b8a113c5013a82e3, type: 3}
 --- !u!4 &867889905
 Transform:
   m_ObjectHideFlags: 0

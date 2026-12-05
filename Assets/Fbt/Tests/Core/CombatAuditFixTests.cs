@@ -41,6 +41,8 @@ namespace Fbt.Core.Tests
             var shooter = sim.Spawn(0, new Vector2(0f, 0f), 2000f, 300f, Loadouts.Vespa);
             var kiri = sim.SpawnMaster(shooter, Loadouts.Kiritsugu);
             var zenitsu = sim.Spawn(1, new Vector2(450f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(zenitsu, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zenitsu, ZenitsuTalents.LightningForm));
             ZenitsuD.Of(zenitsu).StoredCharge = 3f;
 
             // Fire Kiritsugu F (master index 4) east toward Zenitsu (1.0 s cast from 200 behind shooter = x=-200).
@@ -255,10 +257,11 @@ namespace Fbt.Core.Tests
             Run(5.1);
             float initialGlobal = sim.GlobalTimeScale;
 
-            // Deal heavy damage right after activation: slow must tighten on the very next tick, not 1 s later.
+            // Deal heavy damage right after activation: slow must tighten on the very next tick, not 1 s later, and cap at 50% base.
             sim.ApplyDamage(enemy, ikki, 1500f);
             sim.Step();
-            Assert.Less(sim.GlobalTimeScale, initialGlobal * 0.5f, "IkkiComboTimeSlow must update GlobalTimeScale immediately on damage.");
+            Assert.Less(sim.GlobalTimeScale, initialGlobal, "IkkiComboTimeSlow must update GlobalTimeScale immediately on damage.");
+            Assert.AreEqual(0.5f, sim.GlobalTimeScale, 0.01f, "Base IkkiComboTimeSlow caps at 50% slow (0.5 time scale).");
 
             // Put IkkiD on cooldown, cast IkkiQ hitting enemy: Combo and IkkiD cooldowns must not be reduced by 3 s.
             var combo = IkkiCombo.Of(ikki);

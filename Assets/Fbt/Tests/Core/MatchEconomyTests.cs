@@ -237,8 +237,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, ikki.GrailShards, "Kiritsugu grants 2 Holy Grail shards at round 6");
             Assert.AreEqual(1, zen.GrailShards, "Other masters grant 1 Holy Grail shard at round 6");
 
-            // Give Ikki 2 more shards so we can test all 4 boons.
-            sim.AddHolyGrailShards(ikki, 2);
+            // Give Ikki 1 more shard so we can test all 3 boons (2 from Kiritsugu + 1 = 3).
+            sim.AddHolyGrailShards(ikki, 1);
             float baseStr = ikki.BaseStrength, baseAgi = ikki.BaseAgility, baseInt = ikki.BaseIntelligence;
 
             // Boon 1: +25 all stats.
@@ -248,67 +248,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseInt + 25f, ikki.BaseIntelligence, 0.01f);
             Assert.IsFalse(sim.SpendHolyGrailShard(ikki, RoundState.BoonStats), "Each boon can only be taken once");
 
-            // Boon 2: Anti-Stun item (3 charges).
-            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
-            int antiSlot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
-            Assert.GreaterOrEqual(antiSlot, 0);
-            Assert.AreEqual(3, ikki.Inventory[antiSlot].Charges);
-
-            // Boon 3: Empowered Seals.
+            // Boon 2: Empowered Seals.
             Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonEmpoweredSeals));
             Assert.IsTrue(kiri.MasterEmpowered);
 
-            // Boon 4: Master Upgrade.
+            // Boon 3: Master Upgrade.
             Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonMasterUpgrade));
             Assert.IsTrue(kiri.MasterUpgraded);
             Assert.AreEqual(0, ikki.GrailShards);
-
-            // Full inventory + stash rejects Boon 2 without consuming shard.
-            sim.AddHolyGrailShards(zen, 1);
-            for (int s = 0; s < ItemCatalog.TotalSlotCount; s++)
-                sim.TryAddItem(zen, ItemId.IkkiRelic, preferMain: true);
-            int shardsBefore = zen.GrailShards;
-            Assert.IsFalse(sim.SpendHolyGrailShard(zen, RoundState.BoonAntiStun));
-            Assert.AreEqual(shardsBefore, zen.GrailShards, "Shard must not be consumed if item cannot fit");
-        }
-
-        [Test]
-        public void AntiStunItem_BlocksNewStuns_PreservesExistingStun_AndDeletesOnLastCharge()
-        {
-            var s0 = new Vector2(-2000f, 0f);
-            var s1 = new Vector2(2000f, 0f);
-            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
-            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
-            sim.StartMatch(s0, s1, Vector2.Zero);
-
-            sim.AddHolyGrailShards(ikki, 1);
-            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
-            int slot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
-
-            // Use charge 1 via Order.UseItem.
-            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(slot)));
-            Assert.IsTrue(ikki.IsAntiStunned);
-            Assert.AreEqual(2, ikki.Inventory[slot].Charges);
-            Assert.AreEqual(ItemCatalog.AntiStunCooldown, ikki.Inventory[slot].CooldownRemaining, 0.05f);
-
-            // New stun is rejected while AntiStunModifier is active.
-            Assert.IsNull(sim.ApplyModifier<StunModifier>(ikki, zen, 2f));
-            Assert.IsFalse(ikki.IsStunned);
-
-            // Expires after 7s -> stuns work again.
-            Run(7.1);
-            Assert.IsFalse(ikki.IsAntiStunned);
-            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(ikki, zen, 1f));
-            Assert.IsTrue(ikki.IsStunned);
-            Assert.IsFalse(sim.Apply(ikki, Order.UseItem(slot)), "Cannot use item while stunned");
-
-            // Wait out stun + cooldown, use 2nd and 3rd charges -> last charge removes item.
-            Run(8.2);
-            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(slot)));
-            Assert.AreEqual(1, ikki.Inventory[slot].Charges);
-            Run(15.2);
-            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(slot)));
-            Assert.IsTrue(ikki.Inventory[slot].IsEmpty, "Last charge removes item_holy_grail_anti_stun");
+            Assert.IsFalse(sim.SpendHolyGrailShard(zen, RoundState.GrailBoonCount + 1), "Out-of-range boon id is rejected");
         }
 
         [Test]
@@ -320,11 +268,11 @@ namespace Fbt.Core.Tests
             var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 4000f);
             sim.StartMatch(s0, s1, Vector2.Zero);
 
-            // Relic locks Ikki G / F-F and Zenitsu F / G during matches.
+            // Relic locks Ikki G and Zenitsu G during matches (Zenitsu F is unlocked by Yellow 4 talent).
             Assert.IsTrue(IkkiCombo.Of(ikki).IsLocked(sim, ikki));
-            Assert.IsTrue(ZenitsuF.Of(zen).IsLocked(sim, zen));
+            Assert.IsTrue(ZenitsuF.Of(zen).IsHiddenSlot(zen));
             Assert.IsTrue(ZenitsuCombo.Of(zen).IsLocked(sim, zen));
-            Assert.IsFalse(sim.Apply(zen, Order.Cast(4, Vector2.Zero)), "Zenitsu F locked without relic");
+            Assert.IsFalse(sim.Apply(zen, Order.Cast(4, Vector2.Zero)), "Zenitsu F hidden/locked without Yellow 4 talent");
             Assert.IsFalse(sim.Apply(zen, Order.Cast(9, Vector2.Zero)), "Zenitsu G locked without relic");
 
             // Ikki F without relic has base duration/agility and does not swap to F-F.
@@ -350,23 +298,24 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, ikki.Gold);
             Assert.IsTrue(ikki.HasItem(ItemId.IkkiRelic));
             Assert.IsFalse(IkkiCombo.Of(ikki).IsLocked(sim, ikki));
-            Assert.AreEqual(45f, ikkiF.EffectiveDuration(ikki), 0.01f);
-            Assert.AreEqual(60f, ikkiF.EffectiveBonusAgility(ikki), 0.01f);
+            Assert.AreEqual(30f, ikkiF.EffectiveDuration(ikki), 0.01f);
+            Assert.AreEqual(30f, ikkiF.EffectiveBonusAgility(ikki), 0.01f);
             Assert.IsFalse(sim.BuyHeroRelic(ikki), "Cannot buy duplicate relic");
 
-            // F swaps to F-F now that Ikki has his relic.
+            // Relic unlocks G combo and boosts F stats/duration (F-F is unlocked by Yellow 3 ShuraMastery).
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
             Run(1.6);
-            Assert.IsInstanceOf<IkkiFF>(sim.ActiveForm(ikki, 4));
+            Assert.IsInstanceOf<IkkiF>(sim.ActiveForm(ikki, 4));
+            Assert.IsTrue(IkkiCombo.Of(ikki).CanUseInCurrentState(sim, ikki));
 
-            // Zenitsu relic unlocks F/G and boosts mark charge gain from 0 to 1.5 (bought at team 1 Base Shop).
+            // Zenitsu relic unlocks G combo only (F and mark charge gain moved to Zenitsu talents).
             Assert.AreEqual(0f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen), 0.01f);
             Assert.IsTrue(sim.IsInBaseShop(zen));
             zen.Gold = 10000;
             Assert.IsTrue(sim.BuyHeroRelic(zen));
-            Assert.IsFalse(ZenitsuF.Of(zen).IsLocked(sim, zen));
+            Assert.IsTrue(ZenitsuF.Of(zen).IsHiddenSlot(zen));
             Assert.IsFalse(ZenitsuCombo.Of(zen).IsLocked(sim, zen));
-            Assert.AreEqual(1.5f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen), 0.01f);
+            Assert.AreEqual(0f, ZenitsuD.Of(zen).EffectiveMarkChargeGain(zen), 0.01f);
         }
 
         [Test]
@@ -388,11 +337,10 @@ namespace Fbt.Core.Tests
             swordSlot = ikki.FindItemSlot(ItemId.ZelretchSword);
             Assert.GreaterOrEqual(swordSlot, 0);
 
-            // Base Rin: cast Q, F, G (with relic), and Anti-Stun so all have real cooldowns.
+            // Base Rin: cast Q, F, G (with relic), and GuardCharm so all have real cooldowns.
             Assert.IsTrue(sim.GiveHeroRelic(ikki));
-            sim.AddHolyGrailShards(ikki, 1);
-            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
-            int antiSlot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.GuardCharm, preferMain: true));
+            int itemSlot = ikki.FindItemSlot(ItemId.GuardCharm);
 
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero))); // F (once per round)
             Run(1.6);
@@ -401,17 +349,17 @@ namespace Fbt.Core.Tests
             sim.ForceEndHeroCombos(ikki);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(-1900f, 0f)))); // Q
             Run(0.7);
-            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(antiSlot))); // Anti-Stun (15s CD)
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(itemSlot))); // GuardCharm (20s CD)
 
             float comboCdBefore = IkkiCombo.Of(ikki).CooldownRemaining;
             Assert.Greater(comboCdBefore, 10f);
             Assert.Greater(ikki.Abilities[0].CooldownRemaining, 0.5f);
-            Assert.Greater(ikki.Inventory[antiSlot].CooldownRemaining, 10f);
+            Assert.Greater(ikki.Inventory[itemSlot].CooldownRemaining, 10f);
 
-            // Base sword refreshes Q and Anti-Stun, leaves G and F.Used untouched, sets sword CD to 360s.
+            // Base sword refreshes Q and GuardCharm, leaves G and F.Used untouched, sets sword CD to 360s.
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(swordSlot)));
             Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, 0.001f);
-            Assert.AreEqual(0f, ikki.Inventory[antiSlot].CooldownRemaining, 0.001f);
+            Assert.AreEqual(0f, ikki.Inventory[itemSlot].CooldownRemaining, 0.001f);
             Assert.AreEqual(comboCdBefore, IkkiCombo.Of(ikki).CooldownRemaining, 0.1f, "Base sword does not refresh combo");
             Assert.IsTrue(IkkiF.Of(ikki).Used, "Base sword does not reset once_per_round");
             Assert.AreEqual(360f, ikki.Inventory[swordSlot].CooldownRemaining, 0.05f);
@@ -438,6 +386,36 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(IkkiF.Of(ikki).Used, "Upgraded Rin sword resets once_per_round");
             Assert.AreEqual(expectedSum, ikki.Inventory[swordSlot].CooldownRemaining, 0.1f, "CD = sum of refreshed CDs");
 
+            // Upgraded Rin passive toggle: disabling combo refresh skips G while still refreshing Q and using sum-of-CDs formula.
+            Assert.IsTrue(sim.ToggleMasterPassive(ikki));
+            Assert.IsTrue(MasterProvisionPassive.Of(rin).DisableZelretchComboRefresh);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, Snapshot(sim));
+            Assert.IsTrue(MasterProvisionPassive.Of(mirror.GetUnit(rin.Id)).DisableZelretchComboRefresh, "Rin toggle must survive snapshot round-trip");
+
+            sim.Wtf = true;
+            sim.Wtf = false;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero))); // F
+            Run(1.6);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, Vector2.Zero))); // G
+            Run(5.2);
+            sim.ForceEndHeroCombos(ikki);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(-1900f, 0f)))); // Q
+            Run(0.5);
+
+            float gCdBeforeToggle = IkkiCombo.Of(ikki).CooldownRemaining;
+            float qCdBeforeToggle = ikki.Abilities[0].CooldownRemaining;
+            float expectedNonComboSum = 0f;
+            for (int i = 0; i < ikki.Abilities.Count; i++)
+                if (!ikki.Abilities[i].IsCombo) expectedNonComboSum += ikki.Abilities[i].CooldownRemaining;
+            Assert.Greater(gCdBeforeToggle, 100f);
+            Assert.Greater(qCdBeforeToggle, 0.5f);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(swordSlot)));
+            Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, 0.001f);
+            Assert.AreEqual(gCdBeforeToggle, IkkiCombo.Of(ikki).CooldownRemaining, 0.1f, "Toggled-off Rin passive must NOT refresh combo CD");
+            Assert.IsFalse(IkkiF.Of(ikki).Used, "Non-combo once_per_round still resets");
+            Assert.AreEqual(expectedNonComboSum, ikki.Inventory[swordSlot].CooldownRemaining, 0.1f, "Zelretch CD must equal non-combo sum only");
+
             // Empty refresh -> 5s CD.
             sim.Wtf = true;
             sim.Wtf = false;
@@ -455,8 +433,8 @@ namespace Fbt.Core.Tests
             sim.StartMatch(s0, s1, Vector2.Zero);
 
             Assert.IsTrue(sim.TryAddItem(ikki, ItemId.IkkiRelic, preferMain: true)); // slot 0
-            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.HolyGrailAntiStun, preferMain: false)); // stash slot 6
-            Assert.AreEqual(ItemId.HolyGrailAntiStun, ikki.Inventory[6].Id);
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.GuardCharm, preferMain: false)); // stash slot 6
+            Assert.AreEqual(ItemId.GuardCharm, ikki.Inventory[6].Id);
 
             // Outside base shop: main-to-main swap works, stash ops fail.
             Assert.IsFalse(sim.IsInBaseShop(ikki));
@@ -469,10 +447,10 @@ namespace Fbt.Core.Tests
             WalkTo(ikki, s0);
             Assert.IsTrue(sim.IsInBaseShop(ikki));
             Assert.IsTrue(sim.TransferStashToInventory(ikki));
-            Assert.AreEqual(ItemId.HolyGrailAntiStun, ikki.Inventory[0].Id);
+            Assert.AreEqual(ItemId.GuardCharm, ikki.Inventory[0].Id);
             Assert.IsTrue(ikki.Inventory[6].IsEmpty);
             Assert.IsTrue(sim.SwapItemSlots(ikki, 0, 6));
-            Assert.AreEqual(ItemId.HolyGrailAntiStun, ikki.Inventory[6].Id);
+            Assert.AreEqual(ItemId.GuardCharm, ikki.Inventory[6].Id);
         }
 
         [Test]
@@ -485,12 +463,13 @@ namespace Fbt.Core.Tests
             sim.StartMatch(s0, s1, Vector2.Zero);
 
             sim.AddHolyGrailShards(ikki, 2);
-            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonAntiStun));
+            Assert.IsTrue(sim.SpendHolyGrailShard(ikki, RoundState.BoonEmpoweredSeals));
             Assert.IsTrue(sim.GiveHeroRelic(ikki));
-            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.HolyGrailAntiStun, preferMain: false));
-            int antiSlot = ikki.FindItemSlot(ItemId.HolyGrailAntiStun);
-            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(antiSlot)));
-            Run(3.0);
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.GuardCharm, preferMain: true));
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.GuardCharm, preferMain: false));
+            int guardSlot = ikki.FindItemSlot(ItemId.GuardCharm);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(guardSlot)));
+            Run(1.0);
             sim.ApplyDamage(ikki, zen, 9999f);
             Run(1.0);
 
@@ -507,10 +486,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ikki.Gold, mIkki.Gold);
             Assert.AreEqual(ikki.GrailShards, mIkki.GrailShards);
             Assert.AreEqual(ikki.GrailBoonsMask, mIkki.GrailBoonsMask);
-            Assert.IsTrue(mIkki.IsAntiStunned);
+            Assert.IsTrue(mIkki.HasGrailBoon(RoundState.BoonEmpoweredSeals));
             Assert.IsTrue(mIkki.HasItem(ItemId.IkkiRelic));
             Assert.IsTrue(mIkki.HasItem(ItemId.ZelretchSword));
-            Assert.AreEqual(ItemId.HolyGrailAntiStun, mIkki.Inventory[6].Id);
+            Assert.AreEqual(ItemId.GuardCharm, mIkki.Inventory[6].Id);
 
             // InputPacket preserves OrderKind.UseItem.
             var frames = new List<InputFrame> { new InputFrame(7, Order.UseItem(3), 12.5) };

@@ -53,6 +53,8 @@ namespace Fbt.Core.Tests
             Run(KiritsuguShot.Of(kiri).CastTime);
             Assert.AreEqual(1, sim.Projectiles.Count);
             Assert.AreEqual(6, sim.Projectiles[0].Params.Level);
+            Assert.AreEqual(1620f, sim.Projectiles[0].Speed, 0.1f, "Kiritsugu bullet speed buffed +35%");
+            Assert.AreEqual(1380f, sim.Projectiles[0].Distance, 0.1f, "Kiritsugu bullet range buffed +15%");
 
             sim.LaunchProjectile(enemy, enemy.Abilities[0], -Vector2.UnitX, 1200f, 800f, 1f,
                 ProjectileParams.Linear(64f, level: 5, destroyOnHit: true), origin: enemy.Position);
@@ -397,6 +399,22 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MasterState.LenLastStand, len.MasterState);
             sim.ApplyDamage(enemy, len, 50f);
             Assert.AreEqual(MasterState.Downed, len.MasterState, "Direct hit during Last Dream downed Len");
+
+            // Len stealth suppresses self-revealing combos (Vespa G / Li Shuwen G) through Fog of War.
+            var nav = TestData.FuyukiNav();
+            var fogSim = new Simulation(isAuthority: true, nav: nav);
+            var pos0 = nav.NearestFree(new Vector2(-2400f, -2400f), MapNavGrid.ZoneArena);
+            var pos1 = nav.NearestFree(new Vector2(2400f, 2400f), MapNavGrid.ZoneArena);
+            var li = fogSim.Spawn(0, pos0, 2000f, 320f, Loadouts.LiShuwen);
+            var liLen = fogSim.SpawnMaster(li, Loadouts.Len);
+            var observer = fogSim.Spawn(1, pos1, 2000f, 320f, Loadouts.Ikki);
+            fogSim.GiveHeroRelic(li);
+            Assert.IsTrue(fogSim.Apply(li, Order.Cast(8, pos1)));
+            Assert.IsTrue(li.RevealsOwnerToEnemies);
+            Assert.IsTrue(fogSim.HasLenStealth(li));
+            Assert.IsFalse(fogSim.IsVisibleToTeam(li, observer.Team), "Len must suppress FoW self-reveal during Li Shuwen G");
+            fogSim.SetMasterLoadout(liLen, Loadouts.Rin);
+            Assert.IsTrue(fogSim.IsVisibleToTeam(li, observer.Team), "Without Len, Li Shuwen G reveals caster through FoW");
         }
 
         [Test]
@@ -558,6 +576,55 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Loadouts.Zenitsu, mHero.Loadout);
             Assert.IsNotNull(ZenitsuD.Of(mHero));
             Assert.IsTrue(mHero.HasItem(ItemId.ZenitsuRelic));
+        }
+
+        [Test]
+        public void LenCat_HasTrueSightInVision_RevealsInvisibleAndShadowWalk_ClearsOnHumanOrPark()
+        {
+            var (hero, len) = SpawnPair(Loadouts.Ikki, Loadouts.Len);
+            var enemy = sim.Spawn(1, new Vector2(600f, 0f), 3000f, 320f, Loadouts.LiShuwen);
+            sim.ApplyModifier<InvisibleModifier>(enemy, enemy, 10f);
+
+            // Parked Len grants no True Sight.
+            Assert.IsFalse(sim.HasTrueSight(enemy, hero.Team));
+            Assert.IsFalse(sim.IsVisibleToTeam(enemy, hero.Team));
+
+            // Summon Len's cat at (200, 0): enemy at (600, 0) is 400 u away (inside 1200 u MasterVisionRange).
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Assert.AreEqual(MasterState.Active, len.MasterState);
+            Assert.IsTrue(len.MasterIsLenCat);
+            Assert.IsTrue(sim.HasTrueSight(enemy, hero.Team), "Active Len cat must grant True Sight within cat vision");
+            Assert.IsTrue(sim.IsVisibleToTeam(enemy, hero.Team), "Active Len cat must reveal invisible enemies");
+
+            // Enemy beyond 1200 u cat vision is NOT revealed by Len's cat.
+            enemy.Position = new Vector2(len.Position.X + Simulation.MasterVisionRange + 150f, 0f);
+            Assert.IsFalse(sim.HasTrueSight(enemy, hero.Team), "Len cat True Sight must respect cat vision radius");
+            Assert.IsFalse(sim.IsVisibleToTeam(enemy, hero.Team));
+
+            // Also reveals camouflaged Shadow-Walking Li Shuwen inside cat vision.
+            enemy.modifiers.RemoveAll(m => m is InvisibleModifier);
+            enemy.Position = new Vector2(len.Position.X + 200f, 0f);
+            hero.Position = new Vector2(len.Position.X + 420f, 0f);
+            Assert.IsTrue(sim.AddTalentCurrency(enemy, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(enemy, LiShuwenTalents.GrandmasterFlow));
+            var liD = LiShuwenD.Of(enemy);
+            for (int i = 0; i < TestTime.Ticks(liD.StandDelay + 0.1f); i++) sim.Step();
+            Assert.IsTrue(sim.Apply(enemy, Order.AttackUnit(hero.Id, hero.Position)));
+            sim.Step();
+            Assert.IsTrue(liD.IsShadowWalking);
+            Assert.IsTrue(sim.HasTrueSight(enemy, hero.Team), "Active Len cat must expose Shadow-Walking Li Shuwen");
+            Assert.IsFalse(sim.IsCamouflagedFrom(enemy, hero.Team));
+            Assert.IsFalse(sim.IsDirectOnlyFrom(enemy, hero.Team));
+
+            // Returning to human form or holding immediately removes cat True Sight.
+            len.MasterIsLenCat = false;
+            Assert.IsFalse(sim.HasTrueSight(enemy, hero.Team), "Human-form Len must not retain cat True Sight");
+            Assert.IsTrue(sim.IsCamouflagedFrom(enemy, hero.Team));
+
+            len.MasterIsLenCat = true;
+            Assert.IsTrue(sim.HasTrueSight(enemy, hero.Team));
+            MasterCore.ReturnToHolding(sim, len);
+            Assert.IsFalse(sim.HasTrueSight(enemy, hero.Team), "Parked Len must not grant True Sight");
         }
     }
 }

@@ -24,8 +24,8 @@ namespace Fbt.Core.Tests
             Run(1.5);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, -East)));
             Run(0.45);
-            Assert.AreEqual(1865f, first.Health, 0.01f);
-            Assert.AreEqual(1865f, second.Health, 0.01f);
+            Assert.AreEqual(1893.125f, first.Health, 0.01f);
+            Assert.AreEqual(1893.125f, second.Health, 0.01f);
             Assert.IsTrue(first.IsStunned && second.IsStunned);
             Assert.AreEqual(0f, E.AirRemaining);
             Assert.IsTrue(ZenitsuD.Of(zenitsu).Finishing);
@@ -39,7 +39,7 @@ namespace Fbt.Core.Tests
             sim.Apply(zenitsu, Order.Cast(3, East));
             Run(0.1);
             Assert.IsTrue(target.IsStunned);
-            Assert.AreEqual(1892f, target.Health, 0.01f);
+            Assert.AreEqual(1914.5f, target.Health, 0.01f);
             Assert.IsFalse(ZenitsuD.Of(zenitsu).HasMark(target.Id));
         }
 
@@ -57,7 +57,7 @@ namespace Fbt.Core.Tests
             sim.Apply(zenitsu, Order.Cast(3, East));
             Run(3);
             Run(0.1);
-            Assert.AreEqual(1748f, first.Health, 0.01f);
+            Assert.AreEqual(1800.5f, first.Health, 0.01f);
             Assert.AreEqual(zenitsu.Position, first.Position);
             FinishEDash();
             Assert.IsTrue(E.Airborne);
@@ -70,9 +70,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(800f, ZenitsuE.HeightOf(sim, zenitsu), 0.01f);
             Assert.AreEqual(600f, ZenitsuE.HeightOf(sim, first), 0.01f);
             Run(0.5);
-            Assert.AreEqual(1748f, first.Health, 0.01f);
+            Assert.AreEqual(1800.5f, first.Health, 0.01f);
             Run(0.6);
-            Assert.AreEqual(1424f, first.Health, 0.01f);
+            Assert.AreEqual(1544f, first.Health, 0.01f);
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, zenitsu));
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, first));
             Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
@@ -174,7 +174,7 @@ namespace Fbt.Core.Tests
                 Assert.IsFalse(sim.Apply(zenitsu, Order.Move(East)));
             }
             Run(1);
-            Assert.AreEqual(1748f, target.Health, 0.01f);
+            Assert.AreEqual(1800.5f, target.Health, 0.01f);
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
             Assert.IsFalse(E.Airborne || ZenitsuD.Of(zenitsu).Finishing);
             Assert.AreEqual(-1, ZenitsuD.Of(zenitsu).LastBurstTick);
@@ -192,7 +192,7 @@ namespace Fbt.Core.Tests
             sim.ApplyKnockback(target, zenitsu, Vector2.UnitY, 500f, 0.1f);
             Run(2);
             Assert.AreEqual(500f, target.Position.Y, 0.01f);
-            Assert.AreEqual(duringFlight ? 1532f : 1748f, target.Health, 0.01f);
+            Assert.AreEqual(duringFlight ? 1629.5f : 1800.5f, target.Health, 0.01f);
             Assert.IsFalse(E.Airborne || E.OwnTarget);
         }
 
@@ -206,7 +206,7 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(0.6); i > 0; i--) link.Tick(Order.None);
             Assert.IsTrue(ZenitsuE.Of(link.Client.OwnUnit).Airborne);
             for (int i = Ticks(1.5); i > 0; i--) link.Tick(Order.None);
-            Assert.AreEqual(478f, link.ServerRemote.Health, 0.02f);
+            Assert.AreEqual(658f, link.ServerRemote.Health, 0.02f);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.AreEqual(link.ServerRemote.Position, link.ClientRemote.Position);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
@@ -267,7 +267,7 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(zenitsu.Position, restored.GetUnit(zenitsu.Id).Position);
                 Assert.AreEqual(target.Health, restored.GetUnit(target.Id).Health);
             }
-            Assert.AreEqual(1748f, target.Health, 0.01f);
+            Assert.AreEqual(1800.5f, target.Health, 0.01f);
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
         }
 
@@ -297,7 +297,7 @@ namespace Fbt.Core.Tests
             // New abilities preserve Q/W/D indexes and physical keys.
             CollectionAssert.AreEqual(new[] { 0, 2, 3, 1, 4, 7, 8, 9 }, Loadouts.Slots(Loadouts.Zenitsu));
             Assert.AreEqual(11, zenitsu.Abilities.Count);
-            Assert.AreEqual(72f, zenitsu.Agility);
+            Assert.AreEqual(57f, zenitsu.Agility);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
             Assert.IsTrue(sim.Apply(zenitsu, Order.Move(-East)));
             Assert.IsNull(zenitsu.MoveTarget, "charging Q buffers move instead of moving");
@@ -314,8 +314,8 @@ namespace Fbt.Core.Tests
             // Ikki's D slows the first second of this dash, even though the charge is already over.
             Run(1.3);
             Assert.AreEqual(1200f, zenitsu.Position.X, 0.02f);
-            Assert.AreEqual(1865f, first.Health, 0.01f);
-            Assert.AreEqual(1865f, second.Health, 0.01f);
+            Assert.AreEqual(1893.125f, first.Health, 0.01f);
+            Assert.AreEqual(1893.125f, second.Health, 0.01f);
             Assert.IsTrue(first.IsStunned && second.IsStunned);
             Assert.AreEqual(2000f, ally.Health);
             Assert.AreEqual(2000f, behind.Health);
@@ -334,13 +334,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Run(1.05);
             Assert.AreEqual(700f, zenitsu.Position.X, 0.02f);
-            Assert.AreEqual(1892f, enemy.Health, 0.01f);
+            Assert.AreEqual(1914.5f, enemy.Health, 0.01f);
             Assert.IsFalse(enemy.IsStunned);
         }
 
         [Test]
         public void FullCharge_ReleasesAutomatically_WithPureDamageAndTemporaryProtection()
         {
+            sim.AddTalentCurrency(zenitsu, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zenitsu, ZenitsuTalents.LightningForm));
             var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Ikki);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
             Run(3.0 - Simulation.TickDt);
@@ -351,7 +353,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, zenitsu.Dash.Params.Level);
             Assert.IsTrue(zenitsu.IsDirectOnly);
             Run(1.1);
-            Assert.AreEqual(1748f, enemy.Health, 0.01f);
+            Assert.AreEqual(1800.5f, enemy.Health, 0.01f);
             Assert.IsTrue(enemy.IsStunned);
             Assert.IsFalse(zenitsu.IsDirectOnly);
         }
@@ -420,8 +422,8 @@ namespace Fbt.Core.Tests
             Run(0.48);
             Assert.AreEqual(route[2], zenitsu.Position);
             Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
-            Assert.AreEqual(1865f, first.Health, 0.02f, "the overlap with the second leg cannot hit again");
-            Assert.AreEqual(1757f, last.Health, 0.02f);
+            Assert.AreEqual(1893.125f, first.Health, 0.02f, "the overlap with the second leg cannot hit again");
+            Assert.AreEqual(1807.625f, last.Health, 0.02f);
             Assert.IsTrue(ZenitsuD.Of(zenitsu).Finishing);
             CollectionAssert.AreEquivalent(new[] { first.Id, last.Id }, ZenitsuD.Of(zenitsu).MarkedTargets);
         }
@@ -429,6 +431,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void FullW_UsesDAndResolvesTheRealPathAcrossMultipleTurnsInATick()
         {
+            sim.AddTalentCurrency(zenitsu, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zenitsu, ZenitsuTalents.LightningForm));
             var aim = new Vector2(1200f, 0f);
             var first = sim.Spawn(1, new Vector2(200f, 320f), 2000f, 350f, Loadouts.Zenitsu);
             var last = sim.Spawn(1, new Vector2(1160f, 64f), 2000f, 350f, Loadouts.Zenitsu);
@@ -445,13 +449,13 @@ namespace Fbt.Core.Tests
             zenitsu.TimeScale = 1f;
             Assert.AreEqual(aim, zenitsu.Position);
             Assert.AreEqual(Vector2.Normalize(new Vector2(200f, -320f)), zenitsu.Facing);
-            Assert.AreEqual(1748f, first.Health, 0.01f);
-            Assert.AreEqual(1388f, last.Health, 0.01f);
+            Assert.AreEqual(1800.5f, first.Health, 0.01f);
+            Assert.AreEqual(1515.5f, last.Health, 0.01f);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             Assert.IsTrue(reserve.Finishing);
             Run(ZenitsuD.FinisherDelay);
-            Assert.AreEqual(1586f, first.Health, 0.01f);
-            Assert.AreEqual(1226f, last.Health, 0.01f);
+            Assert.AreEqual(1672.25f, first.Health, 0.01f);
+            Assert.AreEqual(1387.25f, last.Health, 0.01f);
         }
 
         [TestCase(1)]
@@ -531,7 +535,7 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(1.5); i > 0; i--) link.Tick(Order.None);
             Assert.AreEqual(aim, link.ServerUnit.Position);
             Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
-            Assert.AreEqual(586f, link.ServerRemote.Health, 0.02f);
+            Assert.AreEqual(722.125f, link.ServerRemote.Health, 0.02f);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
         }
@@ -607,6 +611,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void CompletedDash_BurstsEveryMark_AndReplaysOnlyTheLastOrder()
         {
+            sim.AddTalentCurrency(zenitsu, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zenitsu, ZenitsuTalents.LightningForm));
             var d = ZenitsuD.Of(zenitsu);
             var first = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 350f, Loadouts.Zenitsu);
             var second = sim.Spawn(1, new Vector2(850f, 0f), 2000f, 350f, Loadouts.Zenitsu);
@@ -616,8 +622,8 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(0.3); !d.Finishing && i > 0; i--) sim.Step();
             Assert.IsTrue(d.Used && d.Finishing);
             Assert.IsTrue(d.HasMark(first.Id) && d.HasMark(second.Id));
-            Assert.AreEqual(1748f, first.Health, 0.001f);
-            Assert.AreEqual(1748f, second.Health, 0.001f);
+            Assert.AreEqual(1800.5f, first.Health, 0.001f);
+            Assert.AreEqual(1800.5f, second.Health, 0.001f);
 
             Assert.IsTrue(sim.Apply(zenitsu, Order.Move(-East)));
             Assert.IsTrue(sim.Apply(zenitsu, Order.Move(East)));
@@ -625,10 +631,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, zenitsu.BufferedOrderCount);
             zenitsu.BaseAgility = 100f;
             Run(ZenitsuD.FinisherDelay - Simulation.TickDt);
-            Assert.AreEqual(1748f, first.Health, 0.001f);
+            Assert.AreEqual(1800.5f, first.Health, 0.001f);
             sim.Step();
-            Assert.AreEqual(1523f, first.Health, 0.001f);
-            Assert.AreEqual(1523f, second.Health, 0.001f);
+            Assert.AreEqual(1575.5f, first.Health, 0.001f);
+            Assert.AreEqual(1575.5f, second.Health, 0.001f);
             Assert.IsTrue(first.IsStunned && second.IsStunned);
             Assert.IsFalse(d.Finishing || d.HasMark(first.Id) || d.HasMark(second.Id));
             CollectionAssert.AreEqual(new[] { first.Id, second.Id }, d.BurstTargets);
@@ -652,7 +658,7 @@ namespace Fbt.Core.Tests
             sim.ApplyModifier<StunModifier>(zenitsu, enemy, duringFinisher ? Simulation.TickDt / 3f : 0.25f);
             Run(1);
             Assert.IsFalse(d.Finishing || d.HasMark(enemy.Id));
-            Assert.AreEqual(1748f, enemy.Health, 0.001f);
+            Assert.AreEqual(1800.5f, enemy.Health, 0.001f);
             Assert.AreEqual(-1, d.LastBurstTick);
         }
 
@@ -668,7 +674,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(link.Client.OwnUnit).Finishing);
             link.Tick(Order.Move(East));
             for (int i = Ticks(1); i > 0; i--) link.Tick(Order.None);
-            Assert.AreEqual(586f, link.ServerRemote.Health, 0.001f);
+            Assert.AreEqual(722.125f, link.ServerRemote.Health, 0.001f);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.Greater(link.ServerUnit.Position.X, 1200f);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);

@@ -1,0 +1,122 @@
+using Fbt.Core;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace Fbt.View
+{
+    public sealed partial class HeroPanel
+    {
+        void CreateSecondaryResourceTrack(out VisualElement track, out GradientBar bar, out Label label)
+        {
+            track = null;
+            bar = null;
+            label = null;
+            if (resourceTrack?.parent == null) return;
+
+            track = new VisualElement { name = "secondary-resource-bar", pickingMode = PickingMode.Ignore };
+            track.AddToClassList("resource-track");
+            track.style.display = DisplayStyle.None;
+
+            bar = new GradientBar();
+            bar.SetColor(HudTheme.DestructionFill);
+            track.Add(bar);
+
+            label = new Label { name = "secondary-resource-label", pickingMode = PickingMode.Ignore };
+            label.AddToClassList("resource-label");
+            track.Add(label);
+
+            int idx = resourceTrack.parent.IndexOf(resourceTrack);
+            resourceTrack.parent.Insert(idx + 1, track);
+        }
+
+        void UpdateResourceBar(Simulation world, Unit unit)
+        {
+            bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.Team != ownHero.Team
+                && !(net != null && net.CanPreview);
+
+            ResourceBarState res = default, secRes = default;
+            bool hasPrimary = world != null && unit != null && world.TryGetResourceBar(unit, out res) && res.Max > 0f
+                && !(hideEnemySeals && res.Style == ResourceBarStyle.Seals);
+            bool hasSecondary = hasPrimary && world.TryGetSecondaryResourceBar(unit, out secRes) && secRes.Max > 0f
+                && !(hideEnemySeals && secRes.Style == ResourceBarStyle.Seals);
+
+            ApplyResourceTrack(resourceTrack, resourceBar, resourceLabel, hasPrimary, res,
+                ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, compact: hasSecondary);
+            ApplyResourceTrack(secondaryResourceTrack, secondaryResourceBar, secondaryResourceLabel, hasSecondary, secRes,
+                ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, compact: hasSecondary);
+        }
+
+        static void ApplyResourceTrack(VisualElement track, GradientBar bar, Label label, bool visible, in ResourceBarState res,
+            ref ResourceBarStyle shownStyle, ref int shownTenths, ref int shownMaxTenths, bool compact)
+        {
+            if (track == null || bar == null || label == null) return;
+            if (!visible)
+            {
+                track.style.display = DisplayStyle.None;
+                shownTenths = -1;
+                return;
+            }
+
+            track.style.display = DisplayStyle.Flex;
+            track.style.height = compact ? 14f : StyleKeyword.Null;
+
+            bool styleChanged = res.Style != shownStyle;
+            if (styleChanged)
+            {
+                shownStyle = res.Style;
+                var fill = res.Style == ResourceBarStyle.Overcharge ? HudTheme.OverchargeFill
+                    : res.Style == ResourceBarStyle.Shin ? HudTheme.ShinFill
+                    : res.Style == ResourceBarStyle.ShinActive ? HudTheme.ShinActiveFill
+                    : res.Style == ResourceBarStyle.ComboFlight ? HudTheme.ComboFill
+                    : res.Style == ResourceBarStyle.Seals ? HudTheme.SealsFill
+                    : res.Style == ResourceBarStyle.Harmony ? HudTheme.HarmonyFill
+                    : res.Style == ResourceBarStyle.Destruction ? HudTheme.DestructionFill
+                    : HudTheme.ManaFill;
+                var reserve = res.Style == ResourceBarStyle.Seals || res.Style == ResourceBarStyle.Destruction
+                    ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
+                    : res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive
+                        ? new Color(1f, 0.72f, 0.18f, 0.35f)
+                        : res.Style == ResourceBarStyle.Harmony
+                            ? new Color(0.22f, 0.76f, 0.64f, 0.35f)
+                            : new Color(0.27f, 0.60f, 0.84f, 0.35f);
+                bar.SetColor(fill, reserve);
+            }
+
+            float fillFrac = Mathf.Clamp01(res.Value / res.Max);
+            float reserveFrac = Mathf.Clamp01(res.Reserve / res.Max);
+            bar.SetFill(fillFrac, 0f, reserveFrac);
+            bar.SetResourceTicks(res.Max, res.StepTick, res.Threshold1, res.Threshold2, res.Threshold3);
+
+            int valTenths = Mathf.RoundToInt(res.Value * 10f);
+            int maxTenths = Mathf.RoundToInt(res.Max * 10f);
+            if (styleChanged || valTenths != shownTenths || maxTenths != shownMaxTenths)
+            {
+                shownTenths = valTenths;
+                shownMaxTenths = maxTenths;
+                if (res.Style == ResourceBarStyle.Seals)
+                {
+                    label.text = $"ПЕЧАТИ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive)
+                {
+                    string shinPrefix = res.Style == ResourceBarStyle.ShinActive ? "SHIN (心)" : "SHIN";
+                    label.text = $"{shinPrefix}   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.Harmony)
+                {
+                    label.text = $"ГАРМОНИЯ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.Destruction)
+                {
+                    label.text = $"РАЗРУШЕНИЕ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else
+                {
+                    string prefix = res.Style == ResourceBarStyle.ComboFlight ? "ПОЛЁТ"
+                        : res.Style == ResourceBarStyle.Overcharge ? "КОМБО-ЗАРЯД" : "ЗАРЯД";
+                    label.text = $"{prefix}   {valTenths / 10f:0.0} / {maxTenths / 10f:0.#}";
+                }
+            }
+        }
+    }
+}

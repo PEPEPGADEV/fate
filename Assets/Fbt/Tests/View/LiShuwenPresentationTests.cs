@@ -38,7 +38,7 @@ namespace Fbt.View.Tests
         }
 
         [Test]
-        public void LiShuwenQVisual_MatchesCraneStanceCastAndDashTiming()
+        public void LiShuwenQVisual_MatchesChargedWuerdaTimingAndVoiceClips()
         {
             var sim = new Simulation();
             var kv = HeroData.Hero(Loadouts.LiShuwenHero);
@@ -50,38 +50,49 @@ namespace Fbt.View.Tests
 
             var vis = AbilityVisual.For(q);
             Assert.IsNotNull(vis);
-            Assert.AreEqual("qj", vis.Clip);
-            Assert.AreEqual("qj", vis.DashClip);
-            Assert.IsTrue(vis.DashContinuesClip);
+            Assert.AreEqual("ktp", vis.Clip);
+            Assert.AreEqual("wuerda", vis.DashClip);
+            Assert.IsFalse(vis.DashContinuesClip);
+            Assert.AreEqual(8.10f, vis.DashMinStartTime, 1e-3f);
+            Assert.AreEqual(2.40f, q.CastTime * vis.Rate, 0.05f, "Full 2.0s charge must reach ktp coiled peak stance (2.40s)");
             Assert.IsFalse(string.IsNullOrEmpty(vis.GetDescription(q, li)));
-
-            // Reaches peak crane stance at 0.72s (frame ~10.4 = 0.345s) and holds frozen through the 0.8s castpoint.
-            Assert.AreEqual(0.72f, vis.CastFreezeAt, 1e-4f);
-            Assert.GreaterOrEqual(vis.CastFreezeAt + vis.CastFreezeDuration, q.CastTime);
-            float stanceReachedClipTime = vis.CastFreezeAt * vis.Rate;
-            Assert.GreaterOrEqual(stanceReachedClipTime, 0.30f);
-            Assert.LessOrEqual(stanceReachedClipTime, 0.38f);
-            Assert.Less(vis.DashMinStartTime, 0f);
-
-            // 750u dash plays seamlessly from stance hold (~0.345s -> ~1.20s) and leaves recovery for PlayOut.
-            float dashDuration = q.DashDistance / q.DashSpeed;
-            float dashEndClipTime = stanceReachedClipTime + dashDuration * vis.DashRate;
-            Assert.GreaterOrEqual(dashEndClipTime, 1.15f);
-            Assert.LessOrEqual(dashEndClipTime, 1.35f);
             Assert.Greater(vis.PlayOutRate, 0f);
+            Assert.AreEqual("Hud/li_shuwen_w_flurry", AbilityVisual.For(LiShuwenW.Of(li)).Icon);
+            Assert.AreEqual("Hud/li_shuwen_q", AbilityVisual.For(LiShuwenQRecast.Of(li)).Icon);
 
-            // Dash-start WC3 MDX particle & all its textures resolve cleanly and are precached by HeroVisual.
-            Assert.AreEqual(AbilityVisual.LiShuwenQDashEffect, vis.Effect);
-            Assert.IsFalse(vis.EffectFollows);
-            CollectionAssert.Contains(heroVis.Effects, AbilityVisual.LiShuwenQDashEffect);
-            var mdx = VfxLibrary.Mdx(AbilityVisual.LiShuwenQDashEffect);
-            Assert.IsNotNull(mdx, $"Missing WC3 MDX {AbilityVisual.LiShuwenQDashEffect}");
-            Assert.AreEqual(0, mdx.UnsupportedChunks.Count);
-            foreach (var tex in mdx.Textures)
+            // Charged Q WC3 MDX effects (gather, dragon aura/dash, thrust) resolve cleanly and are precached.
+            foreach (var fxPath in new[]
             {
-                if (!string.IsNullOrEmpty(tex.NormalizedStem))
-                    Assert.IsNotNull(VfxLibrary.Wc3Texture(tex.NormalizedStem), $"Missing WC3 texture {tex.NormalizedStem}");
+                AbilityVisual.LiShuwenComboGatherEffect,
+                AbilityVisual.LiShuwenComboDragonAuraEffect,
+                AbilityVisual.LiShuwenComboDragonDashEffect,
+                AbilityVisual.LiShuwenComboThrustEffect,
+            })
+            {
+                CollectionAssert.Contains(heroVis.Effects, fxPath);
+                var mdx = VfxLibrary.Mdx(fxPath);
+                Assert.IsNotNull(mdx, $"Missing WC3 MDX {fxPath}");
+                Assert.AreEqual(0, mdx.UnsupportedChunks.Count);
+                foreach (var tex in mdx.Textures)
+                {
+                    if (!string.IsNullOrEmpty(tex.NormalizedStem))
+                        Assert.IsNotNull(VfxLibrary.Wc3Texture(tex.NormalizedStem), $"Missing WC3 texture {tex.NormalizedStem}");
+                }
             }
+
+            // All 5 Old Li Shuwen (Assassin) FGO voice clips load cleanly and are wired onto W, E, R, F, T.
+            Assert.AreEqual(UnitViews.LiShuwenWVoiceSound, AbilityVisual.For(LiShuwenW.Of(li)).ExecuteSound);
+            Assert.AreEqual(UnitViews.LiShuwenEVoiceSound, AbilityVisual.For(LiShuwenE.Of(li)).ExecuteSound);
+            Assert.AreEqual(UnitViews.LiShuwenRVoiceSound, AbilityVisual.For(LiShuwenR.Of(li)).CastSound);
+            foreach (var voicePath in new[]
+            {
+                UnitViews.LiShuwenWVoiceSound,
+                UnitViews.LiShuwenEVoiceSound,
+                UnitViews.LiShuwenRVoiceSound,
+                UnitViews.LiShuwenFVoiceSound,
+                UnitViews.LiShuwenTVoiceSound,
+            })
+                Assert.IsNotNull(Resources.Load<AudioClip>("Audio/" + voicePath), $"Missing voice clip Audio/{voicePath}");
         }
 
         [Test]

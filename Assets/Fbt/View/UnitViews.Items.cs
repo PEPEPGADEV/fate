@@ -7,7 +7,7 @@ namespace Fbt.View
     {
         static readonly string[] StrashilkaHitSounds = { "Items/Strashilka/BS-Hit2", "Items/Strashilka/BS-Hit3" };
 
-        void ShowItemVisuals(Entry e, Simulation world, Unit unit, bool hidden)
+        void ShowItemVisuals(Entry e, Simulation world, Unit unit, bool hidden, bool friendly, bool camoHidden)
         {
             bool hasGuard = !hidden && unit.IsAlive && HasPersistentDefense(unit);
             SyncLoopEffect(ref e.GuardCharmFx, hasGuard, "particles/valve/other/items_fx/immunity_sphere_buff.vpcf",
@@ -28,12 +28,14 @@ namespace Fbt.View
 
             var vanish = !hidden && unit.IsAlive ? VanishStepModifier.Of(unit) : null;
             float vanishAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
-            bool stealth = !hidden && unit.IsAlive && unit.IsInvisible;
+            bool camouflaged = !hidden && unit.IsAlive && unit.IsCamouflaged;
+            bool stealth = !hidden && unit.IsAlive && (unit.IsInvisible || (camouflaged && !camoHidden));
             if (unit.Kind != UnitKind.Ward)
             {
-                float targetAlpha = vanishAlpha * (stealth ? StealthAlpha : 1f);
-                var targetTint = stealth ? StealthTint : Color.white;
-                ApplyUnitAlpha(e, targetAlpha, targetTint);
+                if (camouflaged && camoHidden)
+                    ApplyUnitAlpha(e, vanishAlpha * StealthAlpha, Color.white, stealth: friendly, chameleon: true);
+                else
+                    ApplyUnitAlpha(e, vanishAlpha * (stealth ? StealthAlpha : 1f), stealth ? StealthTint : Color.white, stealth: stealth, chameleon: false);
             }
 
             if (unit.Kind == UnitKind.Ward && unit.IsAlive && e.Renderers != null)

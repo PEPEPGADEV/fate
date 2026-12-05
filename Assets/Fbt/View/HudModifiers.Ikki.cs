@@ -1,0 +1,105 @@
+using System.Collections.Generic;
+using Fbt.Core;
+using UnityEngine;
+
+namespace Fbt.View
+{
+    public static partial class HudModifiers
+    {
+        static void AddIkkiCombatBoostBuffs(Unit unit, CombatBoostModifier boost, List<HudBuffInfo> results, bool includeTooltipText)
+        {
+            var fVis = boost.SourceAbility >= 0 && boost.SourceAbility < unit.Abilities.Count
+                ? AbilityVisual.For(unit.Abilities[boost.SourceAbility])
+                : null;
+            var icon = fVis?.IconTexture;
+            bool permanent = boost.IsPermanent;
+            bool cursed = boost.IsCursed;
+            bool shuraMastery = IkkiTalents.HasShuraMastery(unit);
+
+            results.Add(new HudBuffInfo
+            {
+                Key = "combat-boost",
+                Kind = HudBuffKind.Buff,
+                Icon = icon,
+                Glyph = icon == null ? "F" : null,
+                Badge = FormatPlus(Mathf.RoundToInt(boost.AgilityBonus)),
+                Remaining = permanent ? 0f : boost.Remaining,
+                Fraction = permanent ? -1f : (boost.TotalDuration > 0f ? Mathf.Clamp01(boost.Remaining / boost.TotalDuration) : -1f),
+                Title = cursed ? "Итто Расэцу" : boost.IsEternal ? "podpivas mode" : (fVis?.Title ?? "Усиление"),
+                Description = !includeTooltipText ? null
+                    : cursed
+                        ? $"+{boost.StrengthBonus:0.#} силы/интеллекта, +{boost.AgilityBonus:0.#} ловкости, скорость {boost.MoveSpeedAbsolute:0}, " +
+                          $"LVL +{boost.LevelBonus}, каст −{IkkiTalents.CursedShuraCastReduction:0.#} с. Исцеление отключено, −1% тек. HP/с, неразвеиваемый дебафф: −1 к статам и −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости/с, +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (кроме G и мгновенных). Действует до конца раунда."
+                        : boost.IsEternal
+                            ? $"Постоянная Шура (podpivas mode): +{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}. Q, W, T и R→Q направляются на клик."
+                            : $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}.",
+            });
+
+            bool ready = boost.BlinkReady;
+            float blinkRem = boost.BlinkCooldownRemaining;
+            float blinkDur = boost.BlinkCooldownDuration;
+            string atkKey = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
+            if (string.IsNullOrEmpty(atkKey)) atkKey = "A";
+            bool normalAtk = GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal;
+            string readyBadge = normalAtk ? $"{atkKey}+ЛКМ" : atkKey;
+            string readyCombo = normalAtk ? $"{atkKey} + ЛКМ" : atkKey;
+            string resetSkills = shuraMastery ? "Q, W, E2 или T" : "Q";
+            results.Add(new HudBuffInfo
+            {
+                Key = "combat-boost-blink",
+                Kind = ready ? HudBuffKind.Ready : HudBuffKind.Cooldown,
+                Icon = icon,
+                Glyph = icon == null ? "БЛК" : null,
+                Badge = ready ? readyBadge : "БЛИНК",
+                Remaining = ready ? 0f : blinkRem,
+                Fraction = !ready && blinkDur > 0f ? Mathf.Clamp01(blinkRem / blinkDur) : -1f,
+                Title = ready ? "Блинк Шуры — Готов" : "Блинк Шуры — Перезарядка",
+                Description = !includeTooltipText ? null : ready
+                    ? $"{readyCombo} мгновенно переносит до {boost.TeleportRange:0} к курсору. Перезарядка {blinkDur:0.#} с."
+                    : $"До готовности: {blinkRem:0.0} с. Попадание {resetSkills} мгновенно сбрасывает перезарядку блинка.",
+            });
+        }
+
+        static void AddIkkiShuraDrainDebuff(IkkiShuraDrainModifier drain, List<HudBuffInfo> results, bool includeTooltipText)
+        {
+            int msLoss = Mathf.RoundToInt(drain.Stacks * IkkiTalents.CursedShuraMoveSpeedDrainPerStack);
+            float castPenalty = drain.CastTimePenalty;
+            results.Add(new HudBuffInfo
+            {
+                Key = "ikki-shura-drain",
+                Kind = HudBuffKind.Debuff,
+                Glyph = "ИСТОЩ",
+                Badge = $"-{drain.Stacks}",
+                Remaining = 0f,
+                Fraction = -1f,
+                Title = "Истощение Шуры",
+                Description = includeTooltipText
+                    ? $"−{drain.Stacks} к Силе, Ловкости и Интеллекту, −{msLoss} к скорости передвижения и +{castPenalty:0.##} с к времени каста не-комбо способностей с ненулевым кастом (+{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с). Накапливается по 1 в секунду под Итто Расэцу; не снимается развеиванием."
+                    : null,
+            });
+        }
+
+        static void CollectIkkiAbilityBuffs(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
+        {
+            if (IkkiD.Of(unit) is IkkiD ikkiD && ikkiD.IsActiveWindow)
+            {
+                var dVis = AbilityVisual.For(ikkiD);
+                var icon = dVis?.IconTexture;
+                results.Add(new HudBuffInfo
+                {
+                    Key = "ikki-d-overdrive",
+                    Kind = HudBuffKind.Parry,
+                    Icon = icon,
+                    Glyph = icon == null ? "D" : null,
+                    Badge = $"{ikkiD.ActiveRemaining:0.0}",
+                    Remaining = ikkiD.ActiveRemaining,
+                    Fraction = ikkiD.ActiveDuration > 0f ? Mathf.Clamp01(ikkiD.ActiveRemaining / ikkiD.ActiveDuration) : -1f,
+                    Title = "Первый уровень — Активен",
+                    Description = includeTooltipText
+                        ? $"Замедление вражеских рывков и снарядов в радиусе {ikkiD.EffectiveRadius(unit):0} без перезарядки (−{ikkiD.ActiveProcReduction:0.#} с за каждое срабатывание)."
+                        : null,
+                });
+            }
+        }
+    }
+}

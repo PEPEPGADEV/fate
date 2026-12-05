@@ -20,6 +20,7 @@ namespace Fbt.View
         static readonly int IdWc3Vertices = Shader.PropertyToID("_Wc3Vertices");
         static readonly int IdWc3MainTex = Shader.PropertyToID("_MainTex");
         static readonly int IdWc3WrapMode = Shader.PropertyToID("_WrapMode");
+        static readonly int IdWc3HueShift = Shader.PropertyToID("_HueShift");
 
         sealed class Wc3BlockEntry
         {
@@ -38,6 +39,13 @@ namespace Fbt.View
                     Mdx.Scale = 1f;
                     Mdx.UnitScale = value * Wc3UnitScale;
                 }
+            }
+
+            /// <summary>Rotates WC3 MDX fragment hue in [0..1] (0 = off; e.g. 0.59 shifts crimson fire/lightning to sapphire blue).</summary>
+            public void SetHueShift(float hueShift)
+            {
+                if (!Destroyed && Mdx != null)
+                    Mdx.HueShift = hueShift;
             }
         }
 
@@ -232,6 +240,7 @@ namespace Fbt.View
                 mdx.Reset(seed++);
                 mdx.UnitScale = Wc3UnitScale;
                 mdx.Tint = Num.Vector4.One;
+                mdx.HueShift = 0f;
                 pool.Push(mdx);
             }
         }
@@ -265,6 +274,7 @@ namespace Fbt.View
             }
             mdx.UnitScale = Wc3UnitScale;
             mdx.Tint = Num.Vector4.One;
+            mdx.HueShift = 0f;
             var cp = boneAttachment ? ToBoneAttachmentControlPoint(position, rotation) : ToControlPoint(position, rotation);
             var mainCam = mdx.Definition.HasBillboardedNodes ? Camera.main : null;
             if (mainCam != null)
@@ -294,10 +304,10 @@ namespace Fbt.View
             if (wc3Shader == null) return;
             wc3Draws.Clear();
             mdx.Fill(in view, alpha, ref batch.Wc3Vertices.Items, ref batch.Wc3Vertices.Count, wc3Draws);
-            EmitSortedWc3Draws(batch);
+            EmitSortedWc3Draws(batch, mdx.HueShift);
         }
 
-        void EmitSortedWc3Draws(CameraBatch batch)
+        void EmitSortedWc3Draws(CameraBatch batch, float hueShift = 0f)
         {
             int cmdCount = wc3Draws.Count;
             if (cmdCount == 0) return;
@@ -316,15 +326,15 @@ namespace Fbt.View
                 wc3SortedDraws.Clear();
                 for (int i = 0; i < cmdCount; i++) wc3SortedDraws.Add((wc3Draws[i], i));
                 wc3SortedDraws.Sort((a, b) => Wc3DrawCommand.CompareSortOrder(in a.cmd, a.index, in b.cmd, b.index));
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, wc3SortedDraws[i].cmd);
+                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, wc3SortedDraws[i].cmd, hueShift);
             }
             else
             {
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, wc3Draws[i]);
+                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, wc3Draws[i], hueShift);
             }
         }
 
-        void EmitWc3Command(CameraBatch batch, in Wc3DrawCommand cmd)
+        void EmitWc3Command(CameraBatch batch, in Wc3DrawCommand cmd, float hueShift = 0f)
         {
             if (cmd.VertexCount <= 0) return;
             Texture2D tex;
@@ -339,7 +349,7 @@ namespace Fbt.View
             }
             byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
             var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading);
-            var block = GetOrCreateWc3Block(batch, tex, wrapMode);
+            var block = GetOrCreateWc3Block(batch, tex, wrapMode, hueShift);
             if (batch.Draws.Count > 0)
             {
                 int last = batch.Draws.Count - 1;
@@ -363,13 +373,16 @@ namespace Fbt.View
             });
         }
 
-        static MaterialPropertyBlock GetOrCreateWc3Block(CameraBatch batch, Texture2D tex, byte wrapMode)
+        static MaterialPropertyBlock GetOrCreateWc3Block(CameraBatch batch, Texture2D tex, byte wrapMode, float hueShift)
         {
-            var key = (tex, wrapMode);
+            float wrapped = Mathf.Abs(hueShift) > 1e-4f ? Mathf.Repeat(hueShift, 1f) : 0f;
+            ushort hueKey = wrapped > 1e-4f ? (ushort)Mathf.Clamp(Mathf.RoundToInt(wrapped * 1000f), 1, 999) : (ushort)0;
+            var key = (tex, wrapMode, hueKey);
             if (batch.Wc3Blocks.TryGetValue(key, out var entry)) return entry.Block;
             var block = new MaterialPropertyBlock();
             block.SetTexture(IdWc3MainTex, tex);
             block.SetFloat(IdWc3WrapMode, wrapMode);
+            block.SetFloat(IdWc3HueShift, hueKey * 0.001f);
             entry = new Wc3BlockEntry { Block = block };
             if (batch.Wc3Buffer != null)
             {
@@ -436,6 +449,12 @@ namespace Fbt.View
             int cull = (masked & MdxShadingFlags.TwoSided) != 0 ? 0 : 2;
             float unshaded = (masked & MdxShadingFlags.Unshaded) != 0 ? 1f : 0f;
 
+            float softFade = zWrite == 0 && zTest == CompareFunction.LessEqual
+                && filterMode != MdxFilterMode.None
+                && filterMode != MdxFilterMode.Transparent
+                && filterMode != MdxFilterMode.AlphaKey
+                ? 0.90f : 0f;
+
             m = new Material(wc3Shader) { name = $"VFX wc3 {filterMode} {(uint)masked}" };
             m.SetFloat("_SrcBlend", (float)src);
             m.SetFloat("_DstBlend", (float)dst);
@@ -446,6 +465,7 @@ namespace Fbt.View
             m.SetFloat("_IgnoreTexAlpha", ignoreTexAlpha);
             m.SetFloat("_Unshaded", unshaded);
             m.SetFloat("_FilterMode", (int)filterMode);
+            m.SetFloat("_SoftFade", softFade);
             return wc3Materials[key] = m;
         }
     }

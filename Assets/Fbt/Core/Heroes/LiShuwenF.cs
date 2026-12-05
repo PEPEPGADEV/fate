@@ -15,15 +15,17 @@ namespace Fbt.Core
     /// <summary>
     /// Li Shuwen F: 1.0 s counter stance (sp). On any enemy damage, negates the hit, teleports behind the
     /// attacker, plays cqq and lands a freezing strike at 0.30 s; 0.60 s later unfreezes the victim with a
-    /// delayed QQQQQ push and unleashes a 1.0 s stationary horizontal black tornado that pushes any enemy.
+    /// delayed QQQQQ push and unleashes a 1.0 s stationary wind tornado that seamlessly picks up and carries enemies.
     /// </summary>
     public sealed class LiShuwenF : Ability
     {
+        public const short CueTornadoHitBase = 100;
+
         const float MaxStrikeLeash = 450f;
         const float FreezeTimeScale = 0.0001f;
         const float TornadoOriginOffset = 45f;
         const float TornadoTickStunDuration = 0.15f;
-        const float TornadoEaseDuration = 0.20f;
+        const float TornadoEaseDuration = 0.28f;
 
         public int CombatLevel { get; private set; }
         public float StanceDuration { get; private set; }
@@ -40,6 +42,7 @@ namespace Fbt.Core
         public float TornadoWidth { get; private set; }
         public float TornadoPushSpeed { get; private set; }
         public float TornadoDamageMultiplier { get; private set; }
+        public float TornadoDamageInterval { get; private set; }
         public float TornadoStunDuration { get; private set; }
 
         public LiShuwenFStage Stage { get; private set; }
@@ -57,10 +60,19 @@ namespace Fbt.Core
         public float TornadoRemaining { get; private set; }
         public Vector2 TornadoOrigin { get; private set; }
         public Vector2 TornadoDir { get; private set; }
+        float tornadoDamageTimer;
+        int tornadoDamageTicksDone;
+        int tornadoBurstTargetId = -1;
+        float tornadoBurstEaseElapsed = -1f;
+        float tornadoBurstPeakSpeed;
+        float burstKbRemBeforeTick = -1f;
+        long tornadoBurstTick = -1;
         long procTick = -1;
-        bool blinkGranted;
 
         public const string Name = "li_shuwen_f";
+
+        /// <summary>Red #1 (<see cref="LiShuwenTalents.LethalShadow"/>) shadow-clone F cast through this slot.</summary>
+        public LiShuwenShadowF ShadowClone { get; internal set; }
 
         public static LiShuwenF FromData()
         {
@@ -85,6 +97,7 @@ namespace Fbt.Core
                 TornadoWidth = Kv1.Float(values, "tornado_width"),
                 TornadoPushSpeed = Kv1.Float(values, "tornado_push_speed"),
                 TornadoDamageMultiplier = Kv1.Float(values, "tornado_damage_multiplier"),
+                TornadoDamageInterval = Kv1.Float(values, "tornado_damage_interval", 0.1f),
                 TornadoStunDuration = Kv1.Float(values, "tornado_stun_duration"),
             };
         }
@@ -115,7 +128,12 @@ namespace Fbt.Core
             return -1f;
         }
 
-        internal override bool IsHiddenSlot(Unit caster) => !LiShuwenTalents.HasGrandmasterFlow(caster);
+        internal override bool HasActiveForm => ShadowClone != null;
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
+            LiShuwenTalents.HasLethalShadow(caster) && ShadowClone != null ? ShadowClone : this;
+
+        internal override bool IsHiddenSlot(Unit caster) =>
+            !LiShuwenTalents.HasGrandmasterFlow(caster) && !LiShuwenTalents.HasLethalShadow(caster);
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             LiShuwenTalents.HasGrandmasterFlow(caster) && Stage == LiShuwenFStage.None;
         internal override bool BlocksActions(Unit caster) => Stage != LiShuwenFStage.None;
@@ -164,7 +182,6 @@ namespace Fbt.Core
             TargetId = attacker.Id;
             StrikeDir = faceDir;
             procTick = sim.Tick;
-            blinkGranted = false;
             ProcSeq++;
             return true;
         }
@@ -229,9 +246,7 @@ namespace Fbt.Core
 
             StrikeSeq++;
             StrikeDir = dir;
-            LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier,
-                out bool landed, grantBlink: !blinkGranted);
-            if (landed) blinkGranted = true;
+            LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier);
             if (!victim.IsAlive)
             {
                 StopSequence(sim);
@@ -258,39 +273,67 @@ namespace Fbt.Core
             var dir = Simulation.SafeDirection(caster.Position, victim.Position, StrikeDir, out _);
             StrikeDir = dir;
 
+            float burstScaledDur = BurstKnockbackDuration;
+            tornadoBurstPeakSpeed = 0f;
             if (victim.IsAlive && sim.CanHitEnemy(caster, victim, isDirect: true))
             {
-                LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * BurstDamageMultiplier,
-                    out bool landed, grantBlink: !blinkGranted);
-                if (landed) blinkGranted = true;
+                LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * BurstDamageMultiplier);
                 if (victim.IsAlive)
                 {
                     if (TornadoStunDuration > 0f)
                         sim.ApplyModifier<StunModifier>(victim, caster, TornadoStunDuration);
                     if (BurstKnockbackDistance > 0f && BurstKnockbackDuration > 0f)
-                        sim.ApplyKnockback(victim, caster, dir, BurstKnockbackDistance, BurstKnockbackDuration);
+                    {
+                        LiShuwenTalents.ScaleKnockback(caster, victim, BurstKnockbackDistance, BurstKnockbackDuration, out float scaledDist, out burstScaledDur);
+                        tornadoBurstPeakSpeed = burstScaledDur > 1e-4f ? scaledDist / burstScaledDur : 0f;
+                        LiShuwenTalents.ApplyScaledKnockback(sim, victim, caster, dir, BurstKnockbackDistance, BurstKnockbackDuration);
+                    }
                 }
             }
 
             TornadoOrigin = caster.Position + dir * TornadoOriginOffset;
             TornadoDir = dir;
-            if (TornadoDelay > 1e-4f)
+            tornadoBurstTargetId = victim != null && victim.IsAlive ? victim.Id : -1;
+            tornadoBurstEaseElapsed = -1f;
+            burstKbRemBeforeTick = -1f;
+            tornadoBurstTick = sim.Tick;
+            float effectiveDelay = Math.Min(TornadoDelay, burstScaledDur);
+            if (effectiveDelay > 1e-4f)
             {
-                TornadoDelayRemaining = TornadoDelay;
+                TornadoDelayRemaining = effectiveDelay;
                 TornadoRemaining = 0f;
+                tornadoDamageTimer = 0f;
+                tornadoDamageTicksDone = 0;
             }
             else
             {
                 TornadoDelayRemaining = 0f;
                 TornadoRemaining = TornadoDuration;
+                tornadoDamageTimer = 0f;
+                tornadoDamageTicksDone = 0;
                 TornadoSeq++;
             }
             BurstSeq++;
             StopSequence(sim);
         }
 
+        int TotalTornadoDamageTicks =>
+            TornadoDuration > 1e-4f && TornadoDamageInterval > 1e-4f
+                ? Math.Max(1, (int)MathF.Round(TornadoDuration / TornadoDamageInterval))
+                : 1;
+
         internal override void StepAlways(Simulation sim, Unit caster)
         {
+            if (tornadoBurstTargetId >= 0 && (TornadoDelayRemaining > 0f || TornadoRemaining > 0f)
+                && sim.GetUnit(tornadoBurstTargetId)?.Knockback is KnockbackState k)
+                burstKbRemBeforeTick = Math.Max(0f, k.Duration - k.Elapsed);
+            else
+                burstKbRemBeforeTick = -1f;
+        }
+
+        internal override void FollowAfterDashes(Simulation sim, Unit caster)
+        {
+            if (tornadoBurstTick == sim.Tick) return;
             if (TornadoDelayRemaining <= 0f && TornadoRemaining <= 0f) return;
             float clock = caster.IsAlive ? caster.TimeScale : sim.GlobalTimeScale;
             float dt = Simulation.TickDt * clock;
@@ -301,32 +344,55 @@ namespace Fbt.Core
                 dt = Math.Max(0f, -TornadoDelayRemaining);
                 TornadoDelayRemaining = 0f;
                 TornadoRemaining = TornadoDuration;
+                tornadoDamageTimer = 0f;
+                tornadoDamageTicksDone = 0;
                 TornadoSeq++;
                 if (dt <= 1e-5f) return;
             }
 
             float stepDt = Math.Min(dt, TornadoRemaining);
             TornadoRemaining -= dt;
+            float elapsed = Math.Max(0f, TornadoDuration - Math.Max(0f, TornadoRemaining));
 
             if (sim.IsAuthority && stepDt > 0f && TornadoDuration > 1e-4f)
-                StepTornadoPush(sim, caster, stepDt);
+                StepTornadoPush(sim, caster, stepDt, elapsed);
 
-            if (TornadoRemaining <= 1e-4f) TornadoRemaining = 0f;
+            if (TornadoRemaining <= 1e-4f)
+            {
+                TornadoRemaining = 0f;
+                tornadoDamageTimer = 0f;
+                tornadoDamageTicksDone = 0;
+                tornadoBurstTargetId = -1;
+                tornadoBurstEaseElapsed = -1f;
+                burstKbRemBeforeTick = -1f;
+            }
         }
 
-        void StepTornadoPush(Simulation sim, Unit caster, float stepDt)
+        void StepTornadoPush(Simulation sim, Unit caster, float stepDt, float elapsed)
         {
             var dir = Simulation.SafeForwardOr(TornadoDir, Vector2.UnitX);
             var right = new Vector2(-dir.Y, dir.X);
             float halfWidth = TornadoWidth * 0.5f;
-            float tickDmg = caster.Agility * TornadoDamageMultiplier * (stepDt / TornadoDuration);
-            // Smooth quadratic ease-out from the burst knockback velocity into steady tornado push speed.
-            float elapsed = Math.Max(0f, TornadoDuration - TornadoRemaining);
-            float peakSpeed = BurstKnockbackDuration > 1e-4f
-                ? Math.Max(TornadoPushSpeed, (BurstKnockbackDistance / BurstKnockbackDuration) * 0.75f)
+
+            int tickIndex = -1;
+            float tickDmg = 0f;
+            float interval = TornadoDamageInterval > 1e-4f ? TornadoDamageInterval : 0.1f;
+            int totalTicks = TotalTornadoDamageTicks;
+            if (tornadoDamageTicksDone < totalTicks)
+            {
+                tornadoDamageTimer -= stepDt;
+                if (tornadoDamageTimer <= 1e-4f)
+                {
+                    tickIndex = tornadoDamageTicksDone++;
+                    tornadoDamageTimer = Math.Max(0f, tornadoDamageTimer + interval);
+                    tickDmg = caster.Agility * TornadoDamageMultiplier / totalTicks;
+                }
+            }
+
+            // Match burst knockback exit velocity at exact handoff, then ease smoothly down to steady tornado carry speed.
+            float basePeakSpeed = BurstKnockbackDuration > 1e-4f
+                ? Math.Max(TornadoPushSpeed, BurstKnockbackDistance / BurstKnockbackDuration)
                 : TornadoPushSpeed;
-            float ease = elapsed < TornadoEaseDuration ? 1f - elapsed / TornadoEaseDuration : 0f;
-            float pushStep = (TornadoPushSpeed + (peakSpeed - TornadoPushSpeed) * ease * ease) * stepDt;
 
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
@@ -340,25 +406,64 @@ namespace Fbt.Core
                 float perp = MathF.Abs(Vector2.Dot(rel, right));
                 if (perp > halfWidth + Simulation.HullRadius) continue;
 
+                // Snapshot speed multiplier before this tick's DealSkillDamage adds a new stack so the
+                // burst->tornado handoff tick matches burst knockback's exact velocity with zero spike.
+                float speedMult = LiShuwenTalents.KnockbackSpeedMultiplier(caster, enemy);
+
                 if (tickDmg > 0f)
                 {
                     LiShuwenTalents.DealSkillDamage(sim, caster, enemy, tickDmg, out bool landed,
-                        isDirect: false, attackOrigin: TornadoOrigin, grantBlink: !blinkGranted);
-                    if (landed) blinkGranted = true;
+                        isDirect: false, attackOrigin: TornadoOrigin);
+                    if (landed)
+                        EmitTornadoHitCue(sim, caster, enemy, tickIndex);
                 }
                 if (!enemy.IsAlive) continue;
 
                 sim.ApplyModifier<StunModifier>(enemy, caster, TornadoTickStunDuration, isDirect: false);
-                if (!enemy.IsAnchored && enemy.Knockback == null && pushStep > 0f)
+                if (!enemy.IsAnchored && enemy.Knockback == null)
                 {
-                    var desired = enemy.Position + dir * pushStep;
-                    if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceSegment(enemy.Position, desired, out var safe))
-                        desired = safe;
-                    enemy.Position = sim.FindClearSpace(enemy, desired);
-                    enemy.MoveTarget = null;
-                    sim.DisplaceUnit(enemy, this);
+                    bool isBurstTarget = enemy.Id == tornadoBurstTargetId;
+                    float carryDt = stepDt;
+                    float sinceEaseStart = elapsed;
+                    if (isBurstTarget)
+                    {
+                        if (tornadoBurstEaseElapsed < 0f)
+                        {
+                            // On the exact tick the burst knockback ends, carry only the un-moved remainder of this tick.
+                            carryDt = burstKbRemBeforeTick >= 0f ? Math.Clamp(stepDt - burstKbRemBeforeTick, 0f, stepDt) : stepDt;
+                            tornadoBurstEaseElapsed = 0f;
+                        }
+                        sinceEaseStart = tornadoBurstEaseElapsed;
+                        tornadoBurstEaseElapsed += carryDt;
+                    }
+                    if (carryDt > 1e-5f)
+                    {
+                        float steadySpeed = TornadoPushSpeed * speedMult;
+                        float peakSpeed = isBurstTarget && tornadoBurstPeakSpeed > 1e-3f
+                            ? tornadoBurstPeakSpeed
+                            : basePeakSpeed * speedMult;
+                        float ease = sinceEaseStart < TornadoEaseDuration ? 1f - sinceEaseStart / TornadoEaseDuration : 0f;
+                        float pushStep = (steadySpeed + (peakSpeed - steadySpeed) * ease * ease) * carryDt;
+                        if (pushStep > 0f)
+                        {
+                            var desired = enemy.Position + dir * pushStep;
+                            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceSegment(enemy.Position, desired, out var safe))
+                                desired = safe;
+                            enemy.Position = sim.FindClearSpace(enemy, desired);
+                            enemy.MoveTarget = null;
+                            sim.DisplaceUnit(enemy, this);
+                        }
+                    }
                 }
             }
+        }
+
+        void EmitTornadoHitCue(Simulation sim, Unit caster, Unit enemy, int tickIndex)
+        {
+            int idx = caster.abilities.IndexOf(this);
+            if (idx < 0) return;
+            short cue = (short)(CueTornadoHitBase + (tickIndex & 63) * 64 + (enemy.Id & 63));
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: enemy.Position, secondaryId: cue);
         }
 
         void UnfreezeVictim(Simulation sim)
@@ -409,6 +514,12 @@ namespace Fbt.Core
             TornadoRemaining = 0f;
             TornadoOrigin = default;
             TornadoDir = default;
+            tornadoDamageTimer = 0f;
+            tornadoDamageTicksDone = 0;
+            tornadoBurstTargetId = -1;
+            tornadoBurstEaseElapsed = -1f;
+            burstKbRemBeforeTick = -1f;
+            tornadoBurstTick = -1;
         }
 
         internal override bool HasSnapshotState =>
@@ -434,6 +545,10 @@ namespace Fbt.Core
             w.Write(TornadoOrigin.Y);
             w.Write(TornadoDir.X);
             w.Write(TornadoDir.Y);
+            w.Write(tornadoDamageTimer);
+            w.Write((short)tornadoDamageTicksDone);
+            w.Write(tornadoBurstTargetId);
+            w.Write(tornadoBurstEaseElapsed);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -452,17 +567,25 @@ namespace Fbt.Core
             TornadoRemaining = r.ReadSingle();
             float ox = r.ReadSingle(), oy = r.ReadSingle();
             float dx = r.ReadSingle(), dy = r.ReadSingle();
+            float dmgTimer = r.ReadSingle();
+            short dmgTicks = r.ReadInt16();
+            int burstTargetId = r.ReadInt32();
+            float burstEase = r.ReadSingle();
 
             if (stage > (byte)LiShuwenFStage.FrozenHold
                 || !(Timer >= 0f && Timer <= 10f)
                 || TargetId < -1 || (TargetId >= 0 && sim.GetUnit(TargetId) == null)
                 || FrozenTargetId < -1 || (FrozenTargetId >= 0 && sim.GetUnit(FrozenTargetId) == null)
+                || burstTargetId < -1 || (burstTargetId >= 0 && sim.GetUnit(burstTargetId) == null)
                 || !float.IsFinite(sx) || !float.IsFinite(sy)
                 || StanceSeq < 0 || ProcSeq < 0 || StrikeSeq < 0 || BurstSeq < 0 || TornadoSeq < 0
                 || !(TornadoDelayRemaining >= 0f && TornadoDelayRemaining <= 10f)
                 || !(TornadoRemaining >= 0f && TornadoRemaining <= 10f)
                 || !float.IsFinite(ox) || !float.IsFinite(oy)
-                || !float.IsFinite(dx) || !float.IsFinite(dy))
+                || !float.IsFinite(dx) || !float.IsFinite(dy)
+                || !(dmgTimer >= 0f && dmgTimer <= 10f)
+                || dmgTicks < 0 || dmgTicks > 1000
+                || !(burstEase >= -1f && burstEase <= 10f))
                 throw new InvalidDataException("Bad LiShuwenF state.");
 
             Stage = (LiShuwenFStage)stage;
@@ -471,6 +594,12 @@ namespace Fbt.Core
             TornadoOrigin = new Vector2(ox, oy);
             var d = new Vector2(dx, dy);
             TornadoDir = d.LengthSquared() > 1e-6f ? Vector2.Normalize(d) : default;
+            tornadoDamageTimer = dmgTimer;
+            tornadoDamageTicksDone = dmgTicks;
+            tornadoBurstTargetId = burstTargetId;
+            tornadoBurstEaseElapsed = burstEase;
+            burstKbRemBeforeTick = -1f;
+            tornadoBurstTick = -1;
         }
     }
 }

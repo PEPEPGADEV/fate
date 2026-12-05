@@ -268,7 +268,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DashEnd.Collide, b.LastDashEnd);
             Assert.AreEqual(new[] { ProjectileEnd.Collide }, skill.Ends);
 
-            // Zenitsu full-charge Q (LVL 3) ignores LVL 1 projectile clash and is DirectOnly-protected from area hits.
+            // Zenitsu full-charge Q (LVL 3) ignores LVL 1 projectile clash; AoE projectile immunity (IsDirectOnly) requires LightningForm.
             sim = new Simulation();
             var z = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
             var shooter = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f);
@@ -277,7 +277,20 @@ namespace Fbt.Core.Tests
             Run(3.01); // full charge Q releases (LVL 3)
             Assert.IsTrue(sim.IssueCast(shooter, pSkill, CastTarget.At(z.Position)));
             Run(0.3);
-            Assert.AreEqual(2000f, z.Health, "full-charge Zenitsu dash ignores lower-LVL area projectile");
+            Assert.AreNotEqual(DashEnd.Collide, z.LastDashEnd, "full-charge Zenitsu dash ignores lower-LVL clash even without LightningForm");
+            Assert.Less(z.Health, 2000f, "without LightningForm, AoE projectile still damages Zenitsu during Lightning dash");
+
+            sim = new Simulation();
+            z = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(z, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(z, ZenitsuTalents.LightningForm));
+            shooter = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f);
+            pSkill = shooter.AddAbility(new TestProjectileAbility { Speed = 2000f, Params = ProjectileParams.Linear(64f, level: 1) });
+            Assert.IsTrue(sim.Apply(z, Order.Cast(0, new Vector2(1200f, 0f))));
+            Run(3.01); // full charge Q releases (LVL 3)
+            Assert.IsTrue(sim.IssueCast(shooter, pSkill, CastTarget.At(z.Position)));
+            Run(0.3);
+            Assert.AreEqual(2000f, z.Health, "with LightningForm, full-charge Zenitsu dash ignores lower-LVL area projectile");
             Assert.AreNotEqual(DashEnd.Collide, z.LastDashEnd);
         }
 

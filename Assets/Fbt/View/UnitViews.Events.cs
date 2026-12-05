@@ -20,7 +20,7 @@ namespace Fbt.View
                 ? entries[unitId].CurrentTimeScale
                 : ViewClock.GlobalTimeScale;
 
-        Unit ResolveDrawnUnit(int unitId) =>
+        internal Unit ResolveDrawnUnit(int unitId) =>
             (uint)unitId < (uint)entries.Count ? entries[unitId].CurrentUnit : null;
 
         internal bool TryGetPickCapsule(int unitId, Unit unit, out Vector3 bottom, out Vector3 top, out float radius)
@@ -103,7 +103,7 @@ namespace Fbt.View
             e.SeenCastSeq = unit.CastSeq;
             e.SeenExecuteSeq = unit.ExecuteSeq;
             e.SeenDashEndSeq = unit.DashEndSeq;
-            e.SeenTeleportTick = unit.LastTeleportTick;
+            e.SeenTeleportTick = e.SeenTurnTeleportTick = unit.LastTeleportTick;
             e.SeenAttackTick = unit.LastAttackTick;
             e.PredictedEvents.MarkSeen(events, drawnWorld.Tick, unit.Id);
 
@@ -204,18 +204,15 @@ namespace Fbt.View
                 {
                     var visual = Visual(unit, ev.AbilityIndex);
                     if (!hidden) { PlaySound(e, visual?.CastSound); e.LoadoutView?.OnCastStart(this, e, unit, ev.AbilityIndex, hidden); }
-                    if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is ZenitsuD)
-                    {
-                        var breath = e.LoadoutView is ZenitsuLoadoutView zk ? zk.Breath : null;
-                        SpawnTimed(ZenitsuBreath, unit, unit.Id, breath, 1.6f, e.Transform.position, e.Transform.rotation, boneAttachment: breath != null);
-                    }
                     if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
                         ShowIkkiFCastStart(e, unit);
                     bool skipCastClip = ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenW lwStart && lwStart.Active;
-                    if (!skipCastClip && unit.IsAlive && visual?.Clip != null && ev.AbilityIndex >= 0 && PlayFromStart(e, visual.Clip, visual.Rate * unit.TimeScale, unit.TimeScale))
+                    var castAbility = ev.AbilityIndex >= 0 ? unit.Abilities[ev.AbilityIndex] : null;
+                    float castRate = visual != null && castAbility != null ? visual.Rate * castAbility.CastAnimationRateScale(unit) : 1f;
+                    if (!skipCastClip && unit.IsAlive && visual?.Clip != null && castAbility != null && PlayFromStart(e, visual.Clip, castRate * unit.TimeScale, unit.TimeScale))
                     {
-                        e.ActionBaseRate = visual.Rate;
-                        e.ActionRemaining = unit.Abilities[ev.AbilityIndex].CastTimeFor(unit) + visual.Tail;
+                        e.ActionBaseRate = castRate;
+                        e.ActionRemaining = castAbility.CastTimeFor(unit) + visual.Tail;
                         e.PlayOutRate = visual.PlayOutRate;
                     }
                     break;
@@ -233,23 +230,25 @@ namespace Fbt.View
                         if (visual?.Effect != null) Spawn(e, unit, visual.Effect, visual.EffectFollows, visual.SetControlPoints, visual.EffectAhead);
                         if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
                             ShowIkkiFExecute(e, unit);
-                        if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenE or Core.LiShuwenCombo)
+                        if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenQ or Core.LiShuwenE or Core.LiShuwenCombo)
                         {
-                            bool isCombo = unit.Abilities[ev.AbilityIndex] is Core.LiShuwenCombo;
-                            ShowLiShuwenEExecute(e, unit, isCombo ? 1.35f : 1f);
-                            if (isCombo) ShowLiShuwenComboThrust(e, unit);
+                            bool isQ = unit.Abilities[ev.AbilityIndex] is Core.LiShuwenQ;
+                            bool isThrust = isQ || unit.Abilities[ev.AbilityIndex] is Core.LiShuwenCombo;
+                            ShowLiShuwenEExecute(e, unit, isThrust ? 1.25f : 1f);
+                            if (isThrust) ShowLiShuwenComboThrust(e, unit, harmonyBlue: isQ && IsLiShuwenHarmonyDominant(unit));
                         }
                     }
                     bool skipExecShake = ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenW lwExec && lwExec.Active;
                     if (own && !skipExecShake && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
                     if (visual?.DashClip != null && unit.Dash != null)
                         StartDashClip(e, unit, visual);
-                    else if (visual != null && visual.TailRate >= 0f && visual.Tail > 0f && e.Clip == visual.Clip
-                        && e.Animation != null && e.Animation[visual.Clip] is AnimationState tailState)
+                    else if (visual != null && visual.Tail > 0f && (visual.TailRate >= 0f || !Mathf.Approximately(e.ActionBaseRate, visual.Rate))
+                        && e.Clip == visual.Clip && e.Animation != null && e.Animation[visual.Clip] is AnimationState tailState)
                     {
+                        float tailRate = visual.TailRate >= 0f ? visual.TailRate : visual.Rate;
                         e.ActionRemaining = visual.Tail;
-                        e.ActionBaseRate = visual.TailRate;
-                        tailState.speed = visual.TailRate * unit.TimeScale;
+                        e.ActionBaseRate = tailRate;
+                        tailState.speed = tailRate * unit.TimeScale;
                     }
                     break;
                 }
@@ -350,10 +349,6 @@ namespace Fbt.View
                             SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 3f, at, e.Transform.rotation, positionOnly: true);
                             PlaySound(e, "Items/refresher");
                         }
-                        else if (itemId == ItemId.HolyGrailAntiStun)
-                        {
-                            PlaySound(e, "Items/black_king_bar");
-                        }
                         else if (itemId == ItemId.FatePig)
                         {
                             PlaySound(e, "Items/fate_pig_summon");
@@ -401,6 +396,13 @@ namespace Fbt.View
                             break;
                         case ItemId.DanteClock:
                             if (!hidden) PlaySound(e, "Items/dante_finish");
+                            break;
+                        case ItemId.BlinkDagger:
+                            if (posVisible)
+                            {
+                                SpawnTimed("particles/main/items/bat/phantom_assassin_phantom_strike_end.vpcf", unit, -1, null, 2f, worldPos, e.Transform.rotation);
+                                PlayPositionalSound("Items/kawarimi", worldPos, unit.TimeScale, unit.Id);
+                            }
                             break;
                         case ItemId.VespaRelic:
                             TriggerBleedBurstFx(e, unit, hidden, playSound: true);
@@ -516,6 +518,14 @@ namespace Fbt.View
             slopeScale = Mathf.Clamp(Mathf.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, maxScale);
         }
 
+        void DrawAllProjectiles(Simulation ownWorld, float ownT, Simulation remoteWorld, float remoteT, int ownUnitId, bool worldPaused)
+        {
+            SyncProjectilePoseTracks(ownWorld, remoteWorld, ownUnitId);
+            DrawProjectiles(ownWorld, ownT, ownProjectiles, ownUnitId, own: true);
+            DrawProjectiles(remoteWorld, remoteT, remoteProjectiles, ownUnitId, own: false);
+            UpdateShiroWorldVisuals(ownWorld, remoteWorld, ownT, remoteT, ownUnitId, worldPaused);
+        }
+
         void DrawProjectiles(Simulation world, float t, Dictionary<int, ProjectileView> projectileViews, int ownUnitId, bool own)
         {
             var visionWorld = boundClient?.World;
@@ -568,13 +578,14 @@ namespace Fbt.View
                     projectileViews.Add(p.Id, view);
                 }
                 view.Seen = true;
-                float scale = (source?.TimeScale ?? world.GlobalTimeScale) * p.Clock.Scale;
+                float sourceScale = source?.TimeScale ?? world.GlobalTimeScale;
+                float scale = sourceScale * p.Clock.Scale;
                 float tick = Simulation.TickDt * scale;
+                var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out bool pushed, out var actualStep);
                 view.NearEnd = p.Duration - p.Elapsed <= 2f * tick || p.Distance - p.Traveled <= 2f * p.CurrentSpeed * tick;
                 if (view.Effect == null || !view.Effect.IsAlive) continue;
                 view.Effect.ClockMultiplier = p.Clock.Scale;
                 view.Effect.TimeScale = scale;
-                var simPos = p.Position + p.Direction * System.Math.Min(p.CurrentSpeed * tick * t, p.Distance - p.Traveled);
                 view.Effect.Hidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(simPos, ownTeam);
                 EvaluateProjectileSlopeLookAhead(
                     simPos, p.Direction, p.CurrentSpeed,
@@ -591,6 +602,20 @@ namespace Fbt.View
                 if (view.Effect.Mdx != null)
                 {
                     view.Effect.SetControlPoint(0, pos, rot);
+                }
+                else if (pushed)
+                {
+                    // Sync single-particle projectile VFX (e.g. PigBrick) to the real pushed position so it never detaches forward!
+                    view.Effect.SetControlPoint(3, pos, rot);
+                    view.Effect.SetControlPoint(1, pos, Quaternion.identity);
+                    float realSpeed = actualStep.Length() / Mathf.Max(1e-4f, Simulation.TickDt * Mathf.Max(0.1f, sourceScale));
+                    VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(realSpeed / Mathf.Max(0.1f, p.Clock.Scale), 0f, 0f));
+                    if (view.Effect.System != null && view.Effect.System.Particles.Count == 1)
+                    {
+                        var srcPos = VfxPlayer.ToSource(pos);
+                        view.Effect.System.Particles.Vectors(Fbt.Vfx.Field.Position)[0] = srcPos;
+                        view.Effect.System.Particles.Vectors(Fbt.Vfx.Field.PositionPrevious)[0] = srcPos;
+                    }
                 }
                 else
                 {

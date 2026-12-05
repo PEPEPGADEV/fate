@@ -113,11 +113,13 @@ namespace Fbt.View
             TextureVersion++;
             HoverOutlineRenderFeature.ClearFogOfWar();
             Shader.SetGlobalFloat(IdFowEnabled, 0f);
+            EnemyVisionConeView.HideAll();
         }
 
         internal static void Dispose()
         {
             Clear();
+            EnemyVisionConeView.Dispose();
             DestroyTexture();
             targetMask = null;
             smoothMask = null;
@@ -135,9 +137,16 @@ namespace Fbt.View
 
         internal static void Update(Simulation world, Unit ownUnit, UnitViews views = null, bool active = true)
         {
-            if (!active || world == null || ownUnit == null || world.Nav == null || !world.Nav.IsLoaded)
+            if (!active || world == null || ownUnit == null)
             {
                 if (IsActive || boundNav != null) Clear();
+                else EnemyVisionConeView.HideAll();
+                return;
+            }
+            if (world.Nav == null || !world.Nav.IsLoaded)
+            {
+                if (IsActive || boundNav != null) Clear();
+                EnemyVisionConeView.Update(world, ownUnit, views, active: true);
                 return;
             }
 
@@ -355,6 +364,7 @@ namespace Fbt.View
                 Shader.SetGlobalFloat(IdFowEnabled, 1f);
                 HoverOutlineRenderFeature.SetFogOfWar(fowTex, fowBounds, fowTexelSize, FogColor);
             }
+            EnemyVisionConeView.Update(world, ownUnit, views, active: true);
         }
 
         static void GatherVisionInputs(Simulation world, int ownTeam, UnitViews views, out VisionHeader header)
@@ -393,7 +403,7 @@ namespace Fbt.View
                 }
                 else
                 {
-                    bool selfRevealed = u.RevealsOwnerToEnemies || world.HasTeamTargetReveal(u, ownTeam);
+                    bool selfRevealed = (u.RevealsOwnerToEnemies && !world.HasLenStealth(u)) || world.HasTeamTargetReveal(u, ownTeam);
                     if (!selfRevealed && (!enemyFogVision
                         || u.Kind == UnitKind.Ward
                         || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)

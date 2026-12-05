@@ -154,8 +154,8 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `Bodygroups` (`Bodygroups.ApplyAt`), binds CPs emitted by `SetControlPointsToModelParticles`
   (`IParticleModel.TryAttachment` via `SceneModelObject`), and renders with `Fbt/ParticleModel` and
   `VfxLibrary` `.vmat` overrides (`Fbt/ParticleModel` is used for C_OP_RenderModels only; live hero
-  translucency uses `Assets/Fbt/View/Resources/HeroTranslucent.shader` + `HoverOutlineRenderFeature`
-  Pass 4). `VfxPreview` + `VfxPreviewEditor` (`Fbt.Tools`) + `PreviewOrbitCamera` inspect single
+  translucency & stealth use `Assets/Fbt/View/Resources/HeroTranslucent.shader` rendered by
+  `HoverOutlineRenderFeature` after transparents and before `VfxRenderFeature`). `VfxPreview` + `VfxPreviewEditor` (`Fbt.Tools`) + `PreviewOrbitCamera` inspect single
   effects with scene CP handles and step/pause controls.
 
 ## Warcraft 3 Classic MDX (`Assets/Fbt/Vfx/Wc3`, `Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`)
@@ -243,7 +243,13 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   before emitters and emitters preserving authored order per `mdx-m3-viewer` `setupgroups.ts`) using pure `tex.rgb * color.rgb` Linear blending
   (mip LOD clamped `<= 2.0` so flipbooks and sparse `A = 0` grain sheets never smear into solid fog at high mips,
   plus `< 0.02` texture alpha discard on `MdxFilterMode.Modulate`/`MdxFilterMode.Modulate2x`) and
-  `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. `Wc3RibbonTrail` and
+  `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. Translucent depth-tested non-ZWrite
+  materials also request `VfxPlayer.WantsSceneDepth` and apply depth-based soft-fade (`0.90 m`) weighted off
+  flat horizontal triangles so vertical shockwave rings and billboards feather smoothly into the ground while
+  ground-hugging decals stay crisp. Optional per-effect HSV hue rotation (`MdxInstance.HueShift` /
+  `VfxPlayer.Effect.SetHueShift`, `_HueShift` in `Assets/Fbt/View/Vfx/Wc3Mdx.shader` and `uHsvShift` in
+  `VfxPlayer.Collect.cs` for Source 2 spritecards/trails/ropes) recolors authored fire/lightning effects
+  without duplicating assets. `Wc3RibbonTrail` and
   `VfxPlayer.CreateBladeRibbon` drive live model-attached WC3 weapon ribbons (such as Ikki's `htyh2222.mdx`
   RibbonBlur1 sword trail) in Phase 2 through the same pass.
 

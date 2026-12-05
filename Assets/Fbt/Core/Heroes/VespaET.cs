@@ -93,7 +93,7 @@ namespace Fbt.Core
             Simulation.BoostCombatLevel(caster, VespaTalents.HasHwando(caster) ? HwandoCombatLevel : CombatLevel);
         public override float CastTimeFor(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoCastTime : CastTime;
         protected override float MinCastTime => Math.Min(CastTime, HwandoCastTime);
-        public override float EffectiveCooldown(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoCooldown : Cooldown;
+        public override float EffectiveCooldown(Unit caster) => (VespaTalents.HasHwando(caster) ? HwandoCooldown : Cooldown) * (caster?.CooldownMultiplier ?? 1f);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => HitRadius;
         public override float RangeHintFor(Unit caster) => VespaTalents.HasHwando(caster) ? HwandoWaveRange : HitRadius;

@@ -12,6 +12,14 @@ namespace Fbt.View
         internal const float LiShuwenFCqqCoatFlareTime = 2.52f;
         const float LiShuwenFSpClipLength = 1.80f;
 
+        // Neutralizes zk_ms_lj_h.mdx's baked sand-brown geoset/emitter tint (0.49, 0.33, 0.22) into an airy
+        // silver-white / pale wind-cyan cyclone funnel instead of an opaque brown dust cloud.
+        static readonly Color LiShuwenFTornadoFunnelTint = new Color(1.52f, 2.55f, 4.75f, 0.62f);
+        static readonly Color LiShuwenFTornadoWindTint = new Color(0.88f, 0.96f, 1.08f, 0.78f);
+        static readonly Color LiShuwenFTornadoCoreTint = new Color(0.86f, 0.95f, 1.08f, 0.52f);
+        static readonly Color LiShuwenFTornadoGroundWindTint = new Color(0.86f, 0.94f, 1.05f, 0.68f);
+        static readonly Color LiShuwenFTornadoHitSparkTint = new Color(0.92f, 0.98f, 1.08f, 1.0f);
+
         internal static (float strikeRate, float holdRate) ResolveLiShuwenFCqqRates(float strikeDelay, float burstDelay)
         {
             float strikeRate = strikeDelay > 1e-4f ? LiShuwenFCqqStrikeTime / strikeDelay : 2.80f;
@@ -28,14 +36,93 @@ namespace Fbt.View
                 || IsPointVisible(f.TornadoOrigin + dir * f.TornadoLength);
         }
 
-        void SpawnLiShuwenFTornado(Unit caster, LiShuwenF f)
+        void SpawnLiShuwenFTornado(Entry casterEntry, Unit caster, LiShuwenF f, bool casterHidden)
         {
             var dir2 = f.TornadoDir.LengthSquared() > 1e-6f ? f.TornadoDir : Simulation.SafeForward(caster);
-            // zk_ms_lj_h.mdx cone mouth sits at local X~0 and extends forward to +1687: spawn directly at Li Shuwen's fist.
-            var pos = WorldScale.ToWorld(f.TornadoOrigin) + Vector3.up * 1.25f;
+            var dir3 = new Vector3(dir2.X, 0f, dir2.Y).normalized;
+            var originGround = WorldScale.ToWorld(f.TornadoOrigin);
+            var funnelPos = originGround + Vector3.up * 1.38f;
             var rot = WorldScale.ToRotation(dir2, Quaternion.identity);
-            var fx = SpawnTimed(AbilityVisual.LiShuwenFTornadoEffect, caster, -1, null, f.TornadoDuration, pos, rot);
-            if (fx != null) { fx.Scale = 0.78f; fx.SetSequence(0); }
+
+            // Primary swirling cyclone funnel (Scale 0.92 * Wc3UnitScale 0.65 = 0.598: mouth ~1.62m -> far end ~5.88m, length ~1009u).
+            var fx = SpawnTimed(AbilityVisual.LiShuwenFTornadoEffect, caster, -1, null, f.TornadoDuration, funnelPos, rot);
+            if (fx != null)
+            {
+                fx.Scale = 0.92f;
+                fx.SetTint(LiShuwenFTornadoFunnelTint);
+                fx.SetSequence(0);
+            }
+
+            // Nozzle pressure wave anchoring the tornado eruption to Li Shuwen's palm.
+            var mouthGround = originGround + dir3 * 0.35f;
+            mouthGround.y = WorldScale.GroundY(mouthGround.x, mouthGround.z);
+            var wave = SpawnTimed(AbilityVisual.LiShuwenTBlastWaveEffect, caster, -1, null, 0.95f, mouthGround, rot);
+            if (wave != null)
+            {
+                wave.Scale = 1.28f;
+                wave.SetTint(LiShuwenFTornadoWindTint);
+                wave.SetSequence(0);
+            }
+
+            // Crisp translucent wind-core concentric vortex rings at the funnel throat.
+            var core = SpawnTimed(AbilityVisual.LiShuwenTBlastConeEffect, caster, -1, null, 0.85f, funnelPos + dir3 * 0.25f, rot);
+            if (core != null)
+            {
+                core.Scale = 1.05f;
+                core.SetTint(LiShuwenFTornadoCoreTint);
+                core.SetSequence(0);
+            }
+
+            // Sweeping ground wind drafts scouring along the tornado path.
+            var windNearPos = originGround + dir3 * 1.45f;
+            windNearPos.y = WorldScale.GroundY(windNearPos.x, windNearPos.z);
+            var windNear = SpawnTimed(AbilityVisual.LiShuwenEDashDustEffect, caster, -1, null, f.TornadoDuration + 0.15f, windNearPos, rot);
+            if (windNear != null)
+            {
+                windNear.Scale = 1.25f;
+                windNear.SetTint(LiShuwenFTornadoGroundWindTint);
+                windNear.SetSequence(0);
+            }
+
+            var windFarPos = originGround + dir3 * 4.70f;
+            windFarPos.y = WorldScale.GroundY(windFarPos.x, windFarPos.z);
+            var windFar = SpawnTimed(AbilityVisual.LiShuwenEDashDustEffect, caster, -1, null, f.TornadoDuration + 0.20f, windFarPos, rot);
+            if (windFar != null)
+            {
+                windFar.Scale = 1.65f;
+                windFar.SetTint(LiShuwenFTornadoGroundWindTint);
+                windFar.SetSequence(0);
+            }
+
+            if (!casterHidden && casterEntry != null)
+                PlaySound(casterEntry, LiShuwenFProcSound, 0.78f);
+            else
+                PlayPositionalSound(LiShuwenFProcSound, funnelPos, caster.TimeScale, caster.Id);
+        }
+
+        void HandleLiShuwenFCue(Unit caster, in SimEvent ev)
+        {
+            short cue = (short)ev.SecondaryId;
+            if (cue < LiShuwenF.CueTornadoHitBase) return;
+            int rel = cue - LiShuwenF.CueTornadoHitBase;
+            int tickIndex = (rel >> 6) & 63;
+            int victimId = rel & 63;
+            Entry victim = (uint)victimId < (uint)entries.Count ? entries[victimId] : null;
+            if (victim == null || victim.HiddenByFog || victim.Transform == null || !victim.Transform.gameObject.activeSelf) return;
+
+            var jitter = new Vector3(Random.Range(-0.22f, 0.22f), Random.Range(-0.14f, 0.20f), Random.Range(-0.22f, 0.22f));
+            var pos = HitPos(victim) + jitter;
+            var rot = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+            var fx = SpawnTimed(AbilityVisual.LiShuwenEHitEnemyEffect, caster, victimId, null, 0.42f, pos, rot);
+            if (fx != null)
+            {
+                fx.Scale = 0.55f;
+                fx.SetTint(LiShuwenFTornadoHitSparkTint);
+                fx.SetSequence(0);
+            }
+
+            string hitSfx = (tickIndex & 1) == 0 ? "LiShuwen/K-UW-FHit2" : "LiShuwen/K-UW-FHit3";
+            PlaySound(victim, hitSfx, 0.55f);
         }
 
         void SpawnLiShuwenFEmote(Entry e, Unit unit)
@@ -83,6 +170,7 @@ namespace Fbt.View
                 if (unit.IsAlive && !hidden)
                 {
                     PlaySound(e, LiShuwenFProcSound);
+                    PlaySound(e, LiShuwenFVoiceSound);
                     SpawnLiShuwenFEmote(e, unit);
                     if (e.Animation != null && e.Animation["cqq"] is AnimationState st)
                     {
@@ -128,7 +216,7 @@ namespace Fbt.View
             if (f.TornadoSeq > lv.SeenFTornadoSeq)
             {
                 lv.SeenFTornadoSeq = f.TornadoSeq;
-                if (IsLiShuwenFTornadoVisible(f, unit, hidden)) SpawnLiShuwenFTornado(unit, f);
+                if (IsLiShuwenFTornadoVisible(f, unit, hidden)) SpawnLiShuwenFTornado(e, unit, f, hidden);
             }
 
             if (f.Active && unit.IsAlive)

@@ -491,5 +491,51 @@ namespace Fbt.Core.Tests
             Assert.That(cards.Count, Is.EqualTo(1));
             Assert.That(float.IsNaN(cards[0].AxisU.X) || float.IsNaN(cards[0].AxisV.X), Is.False);
         }
+
+        [Test]
+        public void RotateVector_RotatesFieldAroundAxis_RespectsScaleNormalizeAndStrength()
+        {
+            // Fixed Z axis, 90 deg/s, scale 2 -> 180 deg/s; starting Normal = (2, 0, 0), dt = 0.5s -> 90 deg around Z = (0, 2, 0) -> normalized (0, 1, 0).
+            var normSys = Make(@"m_nMaxParticles = 4 m_flConstantLifespan = 5 m_flMaximumTimeStep = 0.5 m_ConstantNormal = [ 2, 0, 0 ]
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Operators = [
+                    { _class = ""C_OP_RotateVector"" m_vecRotAxisMin = [ 0, 0, 2 ] m_vecRotAxisMax = [ 0, 0, 2 ]
+                      m_flRotRateMin = 90 m_flRotRateMax = 90 m_flScale = 2 m_bNormalize = true }
+                ]");
+            Assert.That(normSys.Definition.Unsupported, Is.Empty);
+            normSys.Step(0.5f); // first frame spawns + advances 0.5s -> 90 deg around +Z
+            var n = normSys.Particles.Vectors(Field.Normal)[0];
+            Assert.That(n.X, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(n.Y, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(n.Z, Is.EqualTo(0f).Within(1e-4f));
+
+            // m_bNormalize = false preserves vector length and m_flOpStrength blends toward rotated result.
+            var unnormSys = Make(@"m_nMaxParticles = 4 m_flConstantLifespan = 5 m_flMaximumTimeStep = 0.5 m_ConstantNormal = [ 2, 0, 0 ]
+                m_Emitters = [ { _class = ""C_OP_InstantaneousEmitter"" m_nParticlesToEmit = 1 } ]
+                m_Operators = [
+                    { _class = ""C_OP_RotateVector"" m_vecRotAxisMin = [ 0, 0, 1 ] m_vecRotAxisMax = [ 0, 0, 1 ]
+                      m_flRotRateMin = 180 m_flRotRateMax = 180 m_bNormalize = false m_flOpStrength = 0.5 }
+                ]");
+            unnormSys.Step(0.5f); // current=(2,0,0), rotated=(0,2,0), lerp 0.5 -> (1,1,0)
+            var u = unnormSys.Particles.Vectors(Field.Normal)[0];
+            Assert.That(u.X, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(u.Y, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(u.Z, Is.EqualTo(0f).Within(1e-4f));
+
+            // Real Li Shuwen T crimson core/sphere assets load with zero unsupported classes and spin Normal.
+            string corePath = System.IO.Path.Combine(UnityEngine.Application.dataPath, "Art/Vfx/Resources/vfx/particles/custom/li_shuwen/li_shuwen_t_crimson_core.vpcf.txt");
+            if (System.IO.File.Exists(corePath))
+            {
+                var def = new ParticleSystemDefinition("particles/custom/li_shuwen/li_shuwen_t_crimson_core.vpcf", System.IO.File.ReadAllText(corePath), null);
+                Assert.That(def.Unsupported, Is.Empty);
+                var s = new ParticleSystem(def, seed: 7);
+                s.Step(Dt);
+                var before = s.Particles.Vectors(Field.Normal)[0];
+                s.Step(Dt);
+                var after = s.Particles.Vectors(Field.Normal)[0];
+                Assert.That(Vector3.Distance(before, after), Is.GreaterThan(1e-4f));
+                Assert.That(after.Length(), Is.EqualTo(1f).Within(1e-4f));
+            }
+        }
     }
 }

@@ -32,7 +32,7 @@ namespace Fbt.View
                 look = AbilityVisual.ForSlot(world, unit, slot.AbilityIndex, out ability);
             }
             bool recast = !inspectedFogged && ability != baseAbility;
-            bool passive = ability.IsPassive;
+            bool passive = ability.IsPassiveFor(inspectedFogged ? null : unit);
             bool toggled = !inspectedFogged && ability.IsToggleOn(unit);
             bool casting = !inspectedFogged && unit.Casting == ability;
             bool lockedByRelic = !inspectedFogged && ability.IsLocked(world, unit);
@@ -55,7 +55,7 @@ namespace Fbt.View
             var (chargeRem, chargeTotal) = hideEnemyCd || inspectedFogged ? (0f, 0f) : ability.ChargeCooldown;
             bool chargeActive = chargeRem > 0f && chargeTotal > 0f;
             bool showingChargeAsMainCd = false;
-            if (!hideEnemyCd && !inspectedFogged && remaining <= 0f && !usable && chargeActive)
+            if (!hideEnemyCd && !inspectedFogged && remaining <= 0f && !usable && !spent && chargeActive)
             {
                 remaining = chargeRem;
                 cdTotal = chargeTotal;
@@ -67,11 +67,14 @@ namespace Fbt.View
             float chargeFraction = chargeActive && !showingChargeAsMainCd ? Mathf.Clamp01(1f - chargeRem / chargeTotal) : -1f;
             slot.Progress.SetProgress(cdFraction, castFraction, activeWindow, chargeFraction);
 
+            bool passiveOff = !inspectedFogged && ability is MasterProvisionPassive rProv
+                && rProv.MasterType == Loadouts.Rin && unit.MasterUpgraded && rProv.DisableZelretchComboRefresh;
             string text = lockedByRelic ? "РЕЛ."
                 : spent ? "ИСП."
                 : casting ? FormatTenths(ability.CastDisplayValue(unit))
                 : remaining >= 1f ? FormatWholeInt(Mathf.CeilToInt(remaining))
-                : remaining > 0f ? FormatTenths(remaining) : "";
+                : remaining > 0f ? FormatTenths(remaining)
+                : passiveOff ? "G✕" : "";
             if (text != slot.ShownCooldown) slot.Cooldown.text = slot.ShownCooldown = text;
 
             string chargeText = chargeActive && !showingChargeAsMainCd
@@ -110,6 +113,7 @@ namespace Fbt.View
                 slot.Keycap.style.display = IsReadOnlyInspect || passive ? DisplayStyle.None : DisplayStyle.Flex;
 
             slot.Root.EnableInClassList("passive", passive);
+            slot.Root.EnableInClassList("passive-off", passiveOff);
             slot.Root.EnableInClassList("recast", recast && !toggled);
             slot.Root.EnableInClassList("toggled", toggled);
             slot.Root.EnableInClassList("casting", casting);
@@ -283,11 +287,20 @@ namespace Fbt.View
                     e.StopPropagation();
                     if (unit != null && slot.AbilityIndex < unit.Abilities.Count
                         && unit.Abilities[slot.AbilityIndex] is MasterProvisionPassive prov
-                        && prov.MasterType == Loadouts.Kiritsugu && unit.MasterUpgraded)
+                        && unit.MasterUpgraded)
                     {
-                        GameAudioManager.PlayUiClick();
-                        toggleBlackMarket?.Invoke();
-                        return;
+                        if (prov.MasterType == Loadouts.Kiritsugu)
+                        {
+                            GameAudioManager.PlayUiClick();
+                            toggleBlackMarket?.Invoke();
+                            return;
+                        }
+                        if (prov.MasterType == Loadouts.Rin)
+                        {
+                            GameAudioManager.PlayUiClick();
+                            net?.RequestToggleMasterPassive();
+                            return;
+                        }
                     }
                     if (playerInput != null) playerInput.ClickHudSlot(slot.SlotIndex);
                 });

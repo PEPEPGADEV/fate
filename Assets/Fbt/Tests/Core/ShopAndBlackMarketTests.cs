@@ -245,26 +245,68 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void FatePig_ExplodesOnChargeEnd_AndEarlyOnParry()
+        public void FatePig_IsAlwaysLevel3_ExplodesOnChargeEnd_AndReflectsWithoutExplodingOnParry()
         {
             var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
             var (enemy, _) = SpawnPair(1, new Vector2(1200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            // Even with +1 CombatLevel buff (Vespa Mang stack), Fate Pig stays strictly LVL 3.
+            var mang = sim.ApplyModifier<MangModifier>(ikki, ikki, 20f);
+            mang.Stacks = 1;
+            Assert.AreEqual(1, ikki.CombatLevelBonus);
             sim.TryAddItem(ikki, ItemId.FatePig);
 
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1200f, 0f))));
             Assert.IsTrue(ikki.Inventory[0].IsEmpty, "Single-charge Fate Pig clears slot on launch");
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Assert.AreEqual(3, sim.Projectiles[0].Params.Level, "Fate Pig must always be LVL 3");
             float enemyHp = enemy.Health;
             Run(3.1);
             Assert.Less(enemy.Health, enemyHp, "Fate Pig explodes at 3s charge");
             Assert.IsTrue(enemy.IsStunned);
 
-            // Early parry detonation.
+            // Parrying Fate Pig reflects it cleanly without exploding.
             var (parryEnemy, _) = SpawnPair(1, new Vector2(300f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
             sim.TryAddItem(ikki, ItemId.FatePig);
-            sim.ApplyDefense(parryEnemy, parryEnemy, 4, 3f, 360f, ParryKind.Reflect);
+            sim.ApplyDefense(parryEnemy, parryEnemy, 3, 3f, 360f, ParryKind.Reflect);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(600f, 0f))));
             Run(0.6);
-            Assert.Less(parryEnemy.Health, parryEnemy.MaxHealth, "Parrying Fate Pig detonates it early with partial charge");
+            Assert.AreEqual(parryEnemy.MaxHealth, parryEnemy.Health, 0.01f, "Parrying Fate Pig must NOT explode it");
+            Assert.AreEqual(1, sim.Projectiles.Count, "Parried Fate Pig continues flying back");
+            Assert.IsTrue(sim.Projectiles[0].Parried);
+            Assert.Less(sim.Projectiles[0].Direction.X, 0f, "Parried Fate Pig reverses direction");
+        }
+
+        [Test]
+        public void BlinkDagger_PurpleTier3000_Teleports800With1sInvis_ConsumesChargeWith15sCd_AndBreaksOnDamage()
+        {
+            Assert.AreEqual(3000, ItemCatalog.Cost(ItemId.BlinkDagger));
+            Assert.AreEqual(15f, ItemCatalog.BlinkDaggerCooldown, 0.01f);
+            Assert.AreEqual(800f, ItemCatalog.BlinkDaggerRange, 0.01f);
+            Assert.AreEqual(1f, ItemCatalog.BlinkDaggerInvisDuration, 0.01f);
+            Assert.IsTrue(BlackMarketState.IsLotItem(ItemId.BlinkDagger));
+
+            var (hero, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(1500f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.BlinkDagger));
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.BlinkDagger));
+
+            // Use first dagger toward (1200, 0) -> clamps to 800, grants 1s invis, consumes slot 0, puts slot 1 on 15s CD.
+            Assert.IsTrue(sim.Apply(hero, Order.UseItem(0, new Vector2(1200f, 0f))));
+            Assert.AreEqual(800f, hero.Position.X, 1f);
+            Assert.IsTrue(hero.IsInvisible, "Blink Dagger grants 1s invisibility");
+            Assert.IsTrue(hero.Inventory[0].IsEmpty, "Blink Dagger disappears after use");
+            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[1].Id);
+            Assert.AreEqual(15f, hero.Inventory[1].CooldownRemaining, 0.1f, "Duplicate Blink Dagger receives 15s CD");
+
+            Run(1.1);
+            Assert.IsFalse(hero.IsInvisible, "Blink Dagger invis expires after 1s");
+
+            // Taking damage breaks and removes Blink Dagger from main inventory (stash stays intact).
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.BlinkDagger, preferMain: false)); // stash slot 6
+            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[6].Id);
+            sim.ApplyDamage(enemy, hero, 50f);
+            Assert.IsTrue(hero.Inventory[1].IsEmpty, "Blink Dagger breaks and disappears on taking damage");
+            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[6].Id, "Stash Blink Dagger is untouched");
         }
 
         [Test]
@@ -436,11 +478,11 @@ namespace Fbt.Core.Tests
             var (zen, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
             Assert.Greater(zen.MagicResistance, 0f);
 
-            // Ikki Q is Pure (ignores MagicResistance).
+            // Ikki Q is Magical by default (reduced by MagicResistance), Pure with Yellow 2 BladeParry.
             float hp0 = zen.Health;
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
             Run(0.4);
-            Assert.AreEqual(hp0 - ikki.Agility * 2.5f, zen.Health, 0.05f, "Ikki Q deals pure damage");
+            Assert.AreEqual(hp0 - ikki.Agility * 1.625f * (1f - zen.MagicResistance), zen.Health, 0.05f, "Ikki Q deals magical damage by default");
             Run(1.5); // Let Q's 1.25s stun expire before Zenitsu activates Tohsaka.
 
             // ReactionCharm threshold (300) checks pre-resistance damage: 350 raw magical -> 262.5 actual still triggers Tohsaka!
@@ -604,9 +646,9 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsHiddenByItem);
             Assert.AreEqual(0f, ikki.Position.X, 0.01f);
 
-            // AntiStun blocks the stun so VanishStep finishes fade normally.
+            // Protection blocks the stun so VanishStep finishes fade normally.
             Run(30.5);
-            sim.ApplyModifier<AntiStunModifier>(ikki, ikki, 5f);
+            sim.ApplyModifier<ProtectionModifier>(ikki, ikki, 5f);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(500f, 0f))));
             Assert.IsNull(sim.ApplyModifier<StunModifier>(ikki, enemy, 1f));
             Run(0.6);

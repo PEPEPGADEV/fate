@@ -41,7 +41,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void NumbersComeFromCurrentKv_AndTStaysAvailableInBook()
         {
-            Assert.AreEqual((1.2f, 50f, 6f, 5f), (T.CastTime, T.Cooldown, T.DamageMultiplier, T.SecondDamageMultiplier));
+            Assert.AreEqual((1.2f, 50f, 2.535f, 2.1125f), (T.CastTime, T.Cooldown, T.DamageMultiplier, T.SecondDamageMultiplier));
             Assert.AreEqual((350f, 270f, 500f), (T.HitRadius, T.HitAngle, T.ReactionRadius));
             Assert.AreEqual(0, T.MinRecastTicks(1f, wtf: true), "a reaction can complete preparation instantly");
             sim.Apply(ikki, Order.Cast(5, Vector2.Zero));
@@ -113,16 +113,16 @@ namespace Fbt.Core.Tests
         {
             var guard = sim.ApplyDefense(enemy, enemy, 6, 10f, 360f, ParryKind.Reflect);
             Cast(); FirstStrike();
-            Assert.AreEqual(10000f - 65f * 6f, enemy.Health);
+            Assert.AreEqual(10000f - 65f * 2.535f, enemy.Health, 1e-2f);
             Assert.Contains(guard, enemy.Modifiers.ToList());
             var defense = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((1, 270f, ParryKind.Deflect), (defense.Level, defense.Angle, defense.Parry));
+            Assert.AreEqual((1, 270f, ParryKind.None), (defense.Level, defense.Angle, defense.Parry));
             Assert.AreEqual(0.2f, defense.Remaining);
             Assert.IsNull(enemy.Knockback);
             sim.ApplyKnockback(enemy, enemy, Vector2.UnitX, 2000f, 0.2f);
             Run(0.98); Assert.AreEqual(0, T.SecondHitEvent);
             sim.Step();
-            Assert.AreEqual(10000f - 65f * 11f, enemy.Health);
+            Assert.AreEqual(10000f - 65f * (2.535f + 2.1125f), enemy.Health, 1e-2f);
             Assert.Greater(enemy.Position.X, T.HitRadius);
             Assert.IsTrue(enemy.IsStunned);
             Assert.Contains(guard, enemy.Modifiers.ToList());
@@ -136,7 +136,7 @@ namespace Fbt.Core.Tests
             if (death) sim.ApplyDamage(enemy, ikki, 10000f);
             else sim.ApplyModifier<StunModifier>(ikki, enemy, 2f);
             Run(1);
-            Assert.AreEqual(10000f - 65f * 11f, enemy.Health);
+            Assert.AreEqual(10000f - 65f * (2.535f + 2.1125f), enemy.Health, 1e-2f);
             Assert.AreEqual(1, T.SecondHitEvent);
             Assert.AreEqual(HeavySlashStage.None, T.Stage);
         }
@@ -148,7 +148,7 @@ namespace Fbt.Core.Tests
             Cast(); FirstStrike();
             sim.ApplyDamage(ikki, victim, 10000f); ikki.BaseAgility = 100f;
             Run(1);
-            Assert.AreEqual(10000f - 65f * 6f - 100f * 5f, enemy.Health);
+            Assert.AreEqual(10000f - 65f * 2.535f - 100f * 2.1125f, enemy.Health, 1e-2f);
             Assert.AreEqual(0f, victim.Health);
             CollectionAssert.AreEqual(new[] { enemy.Id }, T.SecondHitIds);
         }

@@ -124,6 +124,8 @@ namespace Fbt.Core
     public sealed class SealShortTeleport : MasterAbilityBase
     {
         public const string Name = "player_support_teleport_short";
+        public const int CueDepart = 1;
+        public const int CueArrive = 2;
         public float MaxDistance { get; set; }
         public int TeleportEvent { get; private set; }
 
@@ -159,9 +161,19 @@ namespace Fbt.Core
             bool empowered = caster.MasterEmpowered;
             sim.Dispel(hero, strong: empowered, buffs: false, debuffs: true);
             sim.InterruptHeroForSupportTeleport(hero);
+            var fromPos = hero.Position;
             var dest = MasterCore.ClampTeleportLocation(hero, target.Point, MaxDistance * (empowered ? 2f : 1f));
-            MasterCore.TryTeleportHero(sim, hero, dest);
+            bool teleported = MasterCore.TryTeleportHero(sim, hero, dest);
             TeleportEvent++;
+            if (teleported)
+            {
+                int abilityIndex = caster.abilities.IndexOf(this);
+                if (abilityIndex >= 0)
+                {
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex, position: fromPos, secondaryId: CueDepart);
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex, position: hero.Position, secondaryId: CueArrive);
+                }
+            }
         }
 
         internal override bool HasSnapshotState => TeleportEvent != 0;
@@ -178,6 +190,7 @@ namespace Fbt.Core
     public sealed class SealRecoveryBurst : MasterAbilityBase
     {
         public const string Name = "player_support_recovery_burst";
+        public const int CueBurst = -1;
         public float MissingHealthPct { get; set; }
         public float StatBonus { get; set; }
         public float StatDuration { get; set; }
@@ -231,6 +244,10 @@ namespace Fbt.Core
                 stats.TotalDuration = StatDuration;
             }
 
+            int abilityIndex = caster.abilities.IndexOf(this);
+            if (abilityIndex >= 0)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex, position: hero.Position, secondaryId: CueBurst);
+
             float r2 = Radius * Radius;
             foreach (var enemy in sim.Units)
             {
@@ -239,6 +256,8 @@ namespace Fbt.Core
                 if (delta.LengthSquared() > r2) continue;
                 sim.ApplyModifier<StunModifier>(enemy, caster, StunDuration);
                 sim.ApplyKnockback(enemy, caster, delta, KnockbackDistance, KnockbackDuration);
+                if (abilityIndex >= 0)
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex, position: enemy.Position, secondaryId: enemy.Id);
             }
             BurstEvent++;
         }

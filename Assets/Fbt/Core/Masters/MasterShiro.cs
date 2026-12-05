@@ -1,0 +1,763 @@
+using System;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    /// <summary>
+    /// Tracks Master Shirou's 7-stage evolution on both Hero (stats, MR, CD, HUD display)
+    /// and Master (CD scaling only, hidden from HUD). Permanent and undispellable.
+    /// </summary>
+    public sealed class ShiroEvolutionModifier : Modifier
+    {
+        public byte StagesMask { get; internal set; } = 1;
+        public int TotalManaSpent { get; internal set; }
+        public bool ForMaster { get; internal set; }
+        public bool MasterUpgraded { get; internal set; }
+
+        public override bool SurvivesDeath => true;
+        public override bool InfiniteDuration => true;
+
+        public bool HasStage(int stage) => stage >= 1 && stage <= 7 && (StagesMask & (1 << (stage - 1))) != 0;
+        public bool HasAllStages => (StagesMask & 0x7F) == 0x7F;
+
+        public int HighestStage
+        {
+            get
+            {
+                for (int s = 7; s >= 1; s--)
+                    if (HasStage(s)) return s;
+                return 1;
+            }
+        }
+
+        public float DebuffPercent => HasStage(6) ? 0f : HasStage(2) ? 10f : 20f;
+        public float BuffStatsPercent => HasStage(3) ? 15f : 0f;
+        public float BuffMagicResistPercent => HasStage(4) ? 10f : 0f;
+        public float BuffCooldownReductionPercent => HasStage(6) ? 15f : 0f;
+        public bool HasMaxSealPenalty => !MasterUpgraded;
+
+        public override float AllStatsPercent => ForMaster ? 0f : BuffStatsPercent - DebuffPercent;
+        public override float MagicResistanceBonus => ForMaster ? 0f : (BuffMagicResistPercent - DebuffPercent) / 100f;
+        public override float CooldownPercent => DebuffPercent - BuffCooldownReductionPercent;
+
+        public static ShiroEvolutionModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is ShiroEvolutionModifier m) return m;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(StagesMask);
+            w.Write(TotalManaSpent);
+            w.Write(ForMaster);
+            w.Write(MasterUpgraded);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            StagesMask = r.ReadByte();
+            TotalManaSpent = r.ReadInt32();
+            ForMaster = r.ReadBoolean();
+            MasterUpgraded = r.ReadBoolean();
+            if (StagesMask == 0 || (StagesMask & ~0x7F) != 0 || TotalManaSpent < 0 || TotalManaSpent > 100000)
+                throw new InvalidDataException("Bad Shiro evolution modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Upgraded Stage 5+ self/ally-cast F buff on a Hero: 15 s orbiting sword shield (2/4 swords, +1 every 5 s)
+    /// that automatically launches swords to clash with incoming enemy dashes and projectiles.
+    /// </summary>
+    public sealed class ShiroSwordOrbitModifier : Modifier
+    {
+        public const float OrbitRadius = 165f;
+        public const float OrbitAngularSpeed = 1.9f;
+
+        public byte Swords { get; internal set; }
+        public byte MaxSwords { get; internal set; }
+        public byte ActiveSlotMask { get; internal set; }
+        public byte SwordLevel { get; internal set; } = 1;
+        public float OrbitAngle { get; internal set; }
+        public float RegenTimer { get; internal set; }
+        public float RegenInterval { get; internal set; } = 5f;
+        public float TotalDuration { get; internal set; } = 15f;
+        public int MasterUnitId { get; internal set; } = -1;
+
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
+
+        public override bool TryGetOverheadBadge(out string prefix, out int count, out int max)
+        {
+            if (MaxSwords == 0) { prefix = null; count = max = 0; return false; }
+            prefix = "МЕЧИ";
+            count = Swords;
+            max = MaxSwords;
+            return true;
+        }
+
+        public float SlotAngle(int slotIndex) =>
+            OrbitAngle + slotIndex * (MathF.PI * 2f / Math.Max(1, (int)MaxSwords));
+
+        public Vector2 SlotPosition(Vector2 heroPos, int slotIndex)
+        {
+            float a = SlotAngle(slotIndex);
+            return heroPos + new Vector2(MathF.Cos(a), MathF.Sin(a)) * OrbitRadius;
+        }
+
+        internal void InitSlots(byte maxSwords)
+        {
+            MaxSwords = maxSwords;
+            Swords = maxSwords;
+            ActiveSlotMask = (byte)((1 << Math.Min(8, (int)maxSwords)) - 1);
+        }
+
+        internal bool ConsumeClosestSlot(Vector2 heroPos, Vector2 threatPos, out Vector2 origin)
+        {
+            int bestSlot = -1;
+            float bestDistSq = float.MaxValue;
+            Vector2 bestPos = heroPos;
+            for (int k = 0; k < MaxSwords; k++)
+            {
+                if ((ActiveSlotMask & (1 << k)) == 0) continue;
+                var p = SlotPosition(heroPos, k);
+                float d2 = Vector2.DistanceSquared(p, threatPos);
+                if (d2 < bestDistSq)
+                {
+                    bestDistSq = d2;
+                    bestSlot = k;
+                    bestPos = p;
+                }
+            }
+            if (bestSlot < 0)
+            {
+                origin = heroPos;
+                return false;
+            }
+            ActiveSlotMask &= (byte)~(1 << bestSlot);
+            Swords = CountMaskBits(ActiveSlotMask, MaxSwords);
+            origin = bestPos;
+            return true;
+        }
+
+        static byte CountMaskBits(byte mask, byte maxSwords)
+        {
+            byte c = 0;
+            for (int k = 0; k < maxSwords; k++)
+                if ((mask & (1 << k)) != 0) c++;
+            return c;
+        }
+
+        public static ShiroSwordOrbitModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is ShiroSwordOrbitModifier m) return m;
+            return null;
+        }
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            const float TwoPi = MathF.PI * 2f;
+            OrbitAngle += OrbitAngularSpeed * dt;
+            if (OrbitAngle >= TwoPi) OrbitAngle -= TwoPi;
+
+            if (Swords < MaxSwords && RegenInterval > 0f)
+            {
+                RegenTimer -= dt;
+                while (Swords < MaxSwords && RegenTimer <= 1e-4f)
+                {
+                    for (int k = 0; k < MaxSwords; k++)
+                    {
+                        if ((ActiveSlotMask & (1 << k)) == 0)
+                        {
+                            ActiveSlotMask |= (byte)(1 << k);
+                            break;
+                        }
+                    }
+                    Swords = CountMaskBits(ActiveSlotMask, MaxSwords);
+                    RegenTimer += RegenInterval;
+                }
+            }
+            else
+            {
+                RegenTimer = RegenInterval;
+            }
+            return base.StepModifier(sim, unit, dt, ref syncTime);
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Swords);
+            w.Write(MaxSwords);
+            w.Write(ActiveSlotMask);
+            w.Write(SwordLevel);
+            w.Write(OrbitAngle);
+            w.Write(RegenTimer);
+            w.Write(RegenInterval);
+            w.Write(TotalDuration);
+            w.Write(MasterUnitId);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Swords = r.ReadByte();
+            MaxSwords = r.ReadByte();
+            ActiveSlotMask = r.ReadByte();
+            SwordLevel = r.ReadByte();
+            OrbitAngle = r.ReadSingle();
+            RegenTimer = r.ReadSingle();
+            RegenInterval = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            MasterUnitId = r.ReadInt32();
+            if (MaxSwords < 1 || MaxSwords > 8 || Swords > MaxSwords || SwordLevel < 1 || SwordLevel > 6
+                || !float.IsFinite(OrbitAngle) || !float.IsFinite(RegenTimer)
+                || !(RegenInterval > 0f && RegenInterval <= 60f)
+                || !(TotalDuration > 0f && TotalDuration <= 120f) || MasterUnitId < -1)
+                throw new InvalidDataException("Bad Shiro sword orbit modifier.");
+        }
+    }
+
+    /// <summary>Shared stage progression logic for Master Shirou's 7-stage passive.</summary>
+    public static class ShiroEvolution
+    {
+        public static int Stage4SpentThreshold =>
+            HeroData.HasAbility(ShiroProjection.PassiveName)
+                ? Math.Max(1, (int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage4_spent_seals", 25f))
+                : 25;
+
+        public static int Stage5DiscountPercent =>
+            HeroData.HasAbility(ShiroProjection.PassiveName)
+                ? Math.Clamp((int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage5_projection_discount_pct", 25f), 0, 90)
+                : 25;
+
+        public static int TotalManaSpent(Unit master) => MasterCoreAbility.Of(master)?.TotalManaSpent ?? 0;
+
+        public static byte ComputeStagesMask(Unit master)
+        {
+            if (master == null || master.Loadout != Loadouts.Shiro) return 0;
+            byte mask = 1 << 0; // Stage 1: always open at start
+            int maxSeals = master.MasterMaxMana;
+            if (maxSeals < 3) return mask;
+            mask |= 1 << 1; // Stage 2: 3 max seals
+            mask |= 1 << 2; // Stage 3: 3 max seals (requires Stage 2)
+            if (TotalManaSpent(master) < Stage4SpentThreshold) return mask;
+            mask |= 1 << 3; // Stage 4: 25 seals spent (requires Stage 3)
+            if (maxSeals < 4) return mask;
+            mask |= 1 << 4; // Stage 5: 4 max seals (requires Stage 4)
+            if (maxSeals < 5) return mask;
+            mask |= 1 << 5; // Stage 6: 5 max seals (requires Stage 5)
+            if (master.MasterUpgraded)
+                mask |= 1 << 6; // Stage 7: Master Upgrade (requires Stage 6)
+            return mask;
+        }
+
+        public static bool HasStage(Unit master, int stage) =>
+            stage >= 1 && stage <= 7 && (ComputeStagesMask(master) & (1 << (stage - 1))) != 0;
+
+        public static bool HasAllStages(Unit master) => (ComputeStagesMask(master) & 0x7F) == 0x7F;
+
+        /// <summary>True once projected swords replace the LVL 1 pipe (Stage 4+).</summary>
+        public static bool UsesSwords(Unit master) => HasStage(master, 4);
+
+        public static int SwordCount(Unit master)
+        {
+            if (HasStage(master, 7)) return 4;
+            if (HasStage(master, 6)) return 3;
+            if (HasStage(master, 5)) return 2;
+            return 1;
+        }
+
+        public static void Sync(Simulation sim, Unit master)
+        {
+            if (sim == null || master == null || master.Kind != UnitKind.Master) return;
+            var hero = sim.GetHero(master);
+            if (master.Loadout != Loadouts.Shiro)
+            {
+                if (sim.IsAuthority)
+                {
+                    master.modifiers.RemoveAll(m => m is ShiroEvolutionModifier);
+                    hero?.modifiers.RemoveAll(m => m is ShiroEvolutionModifier);
+                }
+                return;
+            }
+
+            // Solo training mode (UniversalShop) unlocks all 7 stages automatically.
+            if (sim.Rounds.UniversalShop)
+            {
+                if (sim.IsAuthority)
+                {
+                    bool upgradedNow = !master.MasterUpgraded;
+                    master.MasterUpgraded = true;
+                    if (MasterCoreAbility.Of(master) is MasterCoreAbility core && core.TotalManaSpent < Stage4SpentThreshold)
+                        core.TotalManaSpent = Stage4SpentThreshold;
+                    if (master.MasterMaxMana < 6)
+                    {
+                        master.MasterMaxMana = 6;
+                        master.MasterMana = 6;
+                    }
+                    else if (upgradedNow)
+                    {
+                        master.MasterMana = Math.Max(master.MasterMana, master.MasterMaxMana);
+                    }
+                }
+            }
+            else
+            {
+                int roundNum = sim.Rounds.Enabled ? Math.Max(1, sim.Rounds.RoundNumber) : 1;
+                int expectedMax = MasterCore.MaxManaForRound(Loadouts.Shiro, roundNum, master.MasterUpgraded);
+                if (sim.Rounds.Enabled)
+                {
+                    if (master.MasterMaxMana != expectedMax)
+                    {
+                        master.MasterMaxMana = expectedMax;
+                        if (master.MasterMana > master.MasterMaxMana) master.MasterMana = master.MasterMaxMana;
+                    }
+                }
+                else
+                {
+                    if (master.MasterUpgraded && master.MasterMaxMana < expectedMax)
+                        master.MasterMaxMana = expectedMax;
+                    if (HasStage(master, 7) && master.MasterMaxMana < 6)
+                        master.MasterMaxMana = 6;
+                }
+            }
+
+            if (!sim.IsAuthority) return;
+            byte mask = ComputeStagesMask(master);
+            int spent = TotalManaSpent(master);
+            bool upgraded = master.MasterUpgraded;
+            SyncModifier(master, master, mask, spent, forMaster: true, masterUpgraded: upgraded);
+            if (hero != null) SyncModifier(hero, master, mask, spent, forMaster: false, masterUpgraded: upgraded);
+        }
+
+        static void SyncModifier(Unit target, Unit caster, byte mask, int spent, bool forMaster, bool masterUpgraded)
+        {
+            var mod = ShiroEvolutionModifier.Of(target);
+            if (mod == null)
+            {
+                mod = new ShiroEvolutionModifier
+                {
+                    Parent = target,
+                    Caster = caster,
+                    Remaining = 1f,
+                    StagesMask = mask,
+                    TotalManaSpent = spent,
+                    ForMaster = forMaster,
+                    MasterUpgraded = masterUpgraded,
+                };
+                target.modifiers.Add(mod);
+                return;
+            }
+            mod.StagesMask = mask;
+            mod.TotalManaSpent = spent;
+            mod.ForMaster = forMaster;
+            mod.MasterUpgraded = masterUpgraded;
+            mod.Caster = caster;
+        }
+    }
+
+    /// <summary>
+    /// Shirou R (unlocked at Stage 3): Shiro's Projection — selects any game item (Base Shop,
+    /// Black Market, one-use base Zelretch Sword, Anti-Stun, or own hero Relic) and channels
+    /// Command Seals at 1 s per seal (ceil(cost / 1000), priceless = 20000; -25% discount at Stage 5).
+    /// Partial progress persists per item across casts, interrupts, and rounds.
+    /// </summary>
+    public sealed class ShiroProjection : MasterCastAbility, IItemProjectionAbility
+    {
+        public const string Name = "player_support_shiro_projection";
+        public const string PassiveName = "player_support_shiro_passive";
+        public const int CueMaskComplete = 0x100;
+
+        readonly byte[] progress = new byte[(int)ItemCatalog.MaxItemId + 1];
+
+        public float SecondsPerMana { get; set; } = 1f;
+        public int GoldPerMana { get; set; } = 1000;
+        public int PricelessGold { get; set; } = 20000;
+
+        public ItemId ActiveItem { get; private set; }
+        public byte ActivePlannedSeals { get; private set; }
+        public byte ActiveInfusedSeals { get; private set; }
+        public float ActiveCastDuration { get; private set; }
+
+        public override bool RequiresHeroUnstunned => true;
+        internal override bool CancelsOnMoveOrOtherCast => true;
+        protected override float MinCastTime => Math.Max(0.1f, SecondsPerMana);
+
+        public override float CastTimeFor(Unit caster) =>
+            caster != null && caster.Casting == this && ActiveCastDuration > 0f ? ActiveCastDuration : SecondsPerMana;
+
+        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        {
+            if (caster == null || caster.Kind != UnitKind.Master || caster.MasterMaxMana <= 0)
+            {
+                state = default;
+                return false;
+            }
+            state = new ResourceBarState(ResourceBarStyle.Seals, caster.MasterMana, caster.MasterMana, caster.MasterMaxMana, stepTick: 1f);
+            return true;
+        }
+
+        public static ShiroProjection FromData()
+        {
+            float secPerMana = HeroData.HasAbility(PassiveName) ? Kv1.Float(Kv1.Block(HeroData.Ability(PassiveName), "AbilityValues"), "seconds_per_mana", 1f) : 1f;
+            int goldPerMana = HeroData.HasAbility(PassiveName) ? (int)Kv1.Float(Kv1.Block(HeroData.Ability(PassiveName), "AbilityValues"), "gold_per_mana", 1000f) : 1000;
+            int pricelessGold = HeroData.HasAbility(PassiveName) ? (int)Kv1.Float(Kv1.Block(HeroData.Ability(PassiveName), "AbilityValues"), "priceless_gold", 20000f) : 20000;
+            return new ShiroProjection
+            {
+                CastTime = secPerMana,
+                Cooldown = 0f,
+                SecondsPerMana = Math.Max(0.1f, secPerMana),
+                GoldPerMana = Math.Max(1, goldPerMana),
+                PricelessGold = Math.Max(1, pricelessGold),
+            };
+        }
+
+        public static ShiroProjection Of(Unit master)
+        {
+            if (master != null)
+                for (int i = 0; i < master.Abilities.Count; i++)
+                    if (master.Abilities[i] is ShiroProjection p) return p;
+            return null;
+        }
+
+        public static ItemId DecodeItem(float angle)
+        {
+            if (!float.IsFinite(angle)) return ItemId.None;
+            int raw = (int)MathF.Round(angle);
+            return raw >= 1 && raw <= (int)ItemCatalog.MaxItemId ? (ItemId)raw : ItemId.None;
+        }
+
+        public bool IsUnlocked(Unit caster) => ShiroEvolution.HasStage(caster, 3);
+
+        public int DiscountPercent(Unit caster) =>
+            ShiroEvolution.HasStage(caster, 5) ? ShiroEvolution.Stage5DiscountPercent : 0;
+
+        public bool IsProjectableItem(Unit hero, ItemId item)
+        {
+            if (item == ItemId.None || (int)item > (int)ItemCatalog.MaxItemId) return false;
+            if (ItemCatalog.IsBaseShopItem(item)) return true;
+            for (int i = 0; i < ItemCatalog.BlackMarketExclusives.Length; i++)
+                if (ItemCatalog.BlackMarketExclusives[i] == item) return true;
+            for (int i = 0; i < ItemCatalog.ProjectionSpecialItems.Length; i++)
+                if (ItemCatalog.ProjectionSpecialItems[i] == item) return true;
+            if (ItemCatalog.IsRelic(item))
+                return hero != null && item == ItemCatalog.RelicForHero(hero.Loadout);
+            return false;
+        }
+
+        public int CostInSeals(ItemId item, Unit caster = null)
+        {
+            int gold = ItemCatalog.Cost(item);
+            if (gold <= 0) gold = PricelessGold;
+            int step = Math.Max(1, GoldPerMana);
+            int baseCost = Math.Max(1, (gold + step - 1) / step);
+            int discount = DiscountPercent(caster);
+            if (discount <= 0) return baseCost;
+            return Math.Max(1, (int)MathF.Ceiling(baseCost * (100 - discount) / 100f - 1e-4f));
+        }
+
+        public int GetProgress(ItemId item)
+        {
+            int idx = (int)item;
+            return (uint)idx < (uint)progress.Length ? progress[idx] : 0;
+        }
+
+        public int PlannedSeals(Simulation sim, Unit caster, ItemId item)
+        {
+            if (caster == null || item == ItemId.None) return 0;
+            int remaining = Math.Max(0, CostInSeals(item, caster) - GetProgress(item));
+            if (remaining <= 0) return 0;
+            int available = sim != null && sim.Wtf
+                ? Math.Max(1, Math.Max(caster.MasterMana, caster.MasterMaxMana))
+                : caster.MasterMana;
+            return Math.Min(remaining, available);
+        }
+
+        public float PlannedDuration(Simulation sim, Unit caster, ItemId item) =>
+            PlannedSeals(sim, caster, item) * SecondsPerMana;
+
+        public bool CanStartProjection(Simulation sim, Unit caster, ItemId item, out string rejectReason)
+        {
+            rejectReason = null;
+            if (sim == null || caster == null || caster.Kind != UnitKind.Master)
+            {
+                rejectReason = "НЕДОСТУПНО";
+                return false;
+            }
+            if (!IsUnlocked(caster))
+            {
+                rejectReason = "НУЖЕН 3 ЭТАП (3 ПЕЧАТИ)";
+                return false;
+            }
+            if (sim.Rounds.InBuyPhase)
+            {
+                rejectReason = "ФАЗА ПОКУПОК";
+                return false;
+            }
+            if (caster.MasterState == MasterState.Downed)
+            {
+                rejectReason = "МАСТЕР ПАЛ";
+                return false;
+            }
+            if (caster.IsStunned || caster.IsSilenced)
+            {
+                rejectReason = "НЕДОСТУПНО";
+                return false;
+            }
+            var hero = sim.GetHero(caster);
+            if (hero == null || !hero.IsAlive)
+            {
+                rejectReason = "ГЕРОЙ ПОГИБ";
+                return false;
+            }
+            if (hero.IsStunned || hero.AreMasterAbilitiesRevoked)
+            {
+                rejectReason = "ГЕРОЙ ОГЛУШЁН";
+                return false;
+            }
+            if (!IsReady)
+            {
+                rejectReason = "ПЕРЕЗАРЯДКА";
+                return false;
+            }
+            if (!IsProjectableItem(hero, item))
+            {
+                rejectReason = "НЕДОСТУПНО";
+                return false;
+            }
+            if (ItemCatalog.IsRelic(item) && hero.HasItem(item))
+            {
+                rejectReason = "УЖЕ ЕСТЬ";
+                return false;
+            }
+            int cost = CostInSeals(item, caster);
+            int planned = PlannedSeals(sim, caster, item);
+            if (planned <= 0)
+            {
+                // Already met discounted cost (e.g. Stage 5 discount lowered cost below saved progress): allow 1-tick free finish if space exists.
+                if (GetProgress(item) >= cost)
+                {
+                    if (!sim.CanReceiveItem(hero, item, projected: true))
+                    {
+                        rejectReason = "ИНВЕНТАРЬ ПОЛОН";
+                        return false;
+                    }
+                    return true;
+                }
+                rejectReason = "НЕТ ПЕЧАТЕЙ";
+                return false;
+            }
+            if (GetProgress(item) + planned >= cost && !sim.CanReceiveItem(hero, item, projected: true))
+            {
+                rejectReason = "ИНВЕНТАРЬ ПОЛОН";
+                return false;
+            }
+            return true;
+        }
+
+        protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
+            IsUnlocked(caster) && (sim.Wtf || caster.MasterMana >= 1 || HasAlreadyFundedItem(caster));
+
+        bool HasAlreadyFundedItem(Unit caster)
+        {
+            for (int i = 1; i < progress.Length; i++)
+                if (progress[i] > 0 && progress[i] >= CostInSeals((ItemId)i, caster)) return true;
+            return false;
+        }
+
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
+            CanStartProjection(sim, caster, DecodeItem(target.Angle), out _);
+
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            base.OnCastStart(sim, caster);
+            var hero = sim.GetHero(caster);
+            if (hero == null || !hero.IsAlive) return;
+
+            var item = DecodeItem(caster.CastTarget.Angle);
+            int cost = CostInSeals(item, caster);
+            int planned = PlannedSeals(sim, caster, item);
+            bool alreadyFunded = planned <= 0 && GetProgress(item) >= cost;
+            if (planned <= 0 && !alreadyFunded)
+            {
+                sim.CancelCast(caster, startCooldown: false);
+                return;
+            }
+
+            ActiveItem = item;
+            ActivePlannedSeals = (byte)Math.Min(255, planned);
+            ActiveInfusedSeals = 0;
+            ActiveCastDuration = alreadyFunded ? 0.25f : planned * SecondsPerMana;
+            caster.CastRemaining = ActiveCastDuration;
+
+            var facing = MasterCore.SafeForward(hero);
+            MasterCore.Manifest(sim, caster, ActiveCastDuration, hero.Position - facing * 200f);
+            Simulation.Face(caster, facing, instant: true);
+            caster.MasterCastFacingLocked = true;
+        }
+
+        internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
+        {
+            if (master.Casting != this) return;
+            var hero = sim.GetHero(master);
+            if (hero == null || !hero.IsAlive || ActiveItem == ItemId.None)
+            {
+                sim.CancelCast(master, startCooldown: true);
+                return;
+            }
+
+            float elapsed = ActiveCastDuration - master.CastRemaining;
+            while (ActiveInfusedSeals < ActivePlannedSeals - 1
+                && elapsed >= (ActiveInfusedSeals + 1) * SecondsPerMana - 1e-4f)
+            {
+                if (!InfuseOneSeal(sim, master, hero, allowComplete: false))
+                {
+                    sim.CancelCast(master, startCooldown: false);
+                    return;
+                }
+            }
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
+        {
+            var hero = sim.GetHero(caster);
+            if (hero != null && hero.IsAlive && ActiveItem != ItemId.None)
+            {
+                if (ActivePlannedSeals == 0 && GetProgress(ActiveItem) >= CostInSeals(ActiveItem, caster))
+                    CompleteFundedItem(sim, caster, hero);
+                else if (ActiveInfusedSeals < ActivePlannedSeals)
+                    InfuseOneSeal(sim, caster, hero, allowComplete: true);
+            }
+            ClearActiveCast(caster);
+            MasterCore.ReturnWhenFree(caster);
+        }
+
+        protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
+        {
+            ClearActiveCast(caster);
+            base.OnCastInterrupted(sim, caster);
+        }
+
+        internal override void CancelActive(Simulation sim, Unit caster) => ClearActiveCast(caster);
+
+        void ClearActiveCast(Unit caster)
+        {
+            ActiveItem = ItemId.None;
+            ActivePlannedSeals = 0;
+            ActiveInfusedSeals = 0;
+            ActiveCastDuration = 0f;
+            if (caster != null) caster.MasterCastFacingLocked = false;
+        }
+
+        void CompleteFundedItem(Simulation sim, Unit master, Unit hero)
+        {
+            int idx = (int)ActiveItem;
+            if (ItemCatalog.IsRelic(ActiveItem) && hero.HasItem(ActiveItem)) return;
+            if (!sim.CanReceiveItem(hero, ActiveItem, projected: true)) return;
+            progress[idx] = 0;
+            if (sim.IsAuthority) sim.GrantProjectedItem(hero, ActiveItem);
+            sim.EmitEvent(master.Id, SimEventKind.AbilityCue, master.abilities.IndexOf(this), position: master.Position, secondaryId: idx | CueMaskComplete);
+        }
+
+        bool InfuseOneSeal(Simulation sim, Unit master, Unit hero, bool allowComplete)
+        {
+            if (!sim.Wtf && master.MasterMana <= 0) return false;
+            int idx = (int)ActiveItem;
+            if ((uint)idx >= (uint)progress.Length || ActiveItem == ItemId.None) return false;
+
+            int cost = CostInSeals(ActiveItem, master);
+            int next = progress[idx] + 1;
+            int abilityIndex = master.abilities.IndexOf(this);
+
+            if (next >= cost)
+            {
+                if (!allowComplete) return false;
+                if (ItemCatalog.IsRelic(ActiveItem) && hero.HasItem(ActiveItem)) return false;
+                if (!sim.CanReceiveItem(hero, ActiveItem, projected: true)) return false;
+                MasterCore.SpendMana(master, 1, sim.Wtf);
+                ActiveInfusedSeals++;
+                progress[idx] = 0;
+                if (sim.IsAuthority) sim.GrantProjectedItem(hero, ActiveItem);
+                sim.EmitEvent(master.Id, SimEventKind.AbilityCue, abilityIndex, position: master.Position, secondaryId: idx | CueMaskComplete);
+                ShiroEvolution.Sync(sim, master);
+                return true;
+            }
+
+            MasterCore.SpendMana(master, 1, sim.Wtf);
+            ActiveInfusedSeals++;
+            progress[idx] = (byte)Math.Min(255, next);
+            sim.EmitEvent(master.Id, SimEventKind.AbilityCue, abilityIndex, position: master.Position, secondaryId: idx);
+            ShiroEvolution.Sync(sim, master);
+            return true;
+        }
+
+        bool HasAnyProgress()
+        {
+            for (int i = 1; i < progress.Length; i++)
+                if (progress[i] != 0) return true;
+            return false;
+        }
+
+        internal override bool HasSnapshotState =>
+            ActiveItem != ItemId.None || ActivePlannedSeals != 0 || ActiveInfusedSeals != 0
+            || ActiveCastDuration != 0f || HasAnyProgress();
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write((byte)ActiveItem);
+            w.Write(ActivePlannedSeals);
+            w.Write(ActiveInfusedSeals);
+            w.Write(ActiveCastDuration);
+            byte count = 0;
+            for (int i = 1; i < progress.Length; i++)
+                if (progress[i] != 0) count++;
+            w.Write(count);
+            for (int i = 1; i < progress.Length; i++)
+            {
+                if (progress[i] == 0) continue;
+                w.Write((byte)i);
+                w.Write(progress[i]);
+            }
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            byte activeByte = r.ReadByte();
+            byte planned = r.ReadByte();
+            byte infused = r.ReadByte();
+            float dur = r.ReadSingle();
+            byte count = r.ReadByte();
+            if (activeByte > (byte)ItemCatalog.MaxItemId
+                || infused > planned
+                || !float.IsFinite(dur) || dur < 0f || dur > 600f
+                || count > (int)ItemCatalog.MaxItemId)
+                throw new InvalidDataException("Bad Shiro projection state.");
+
+            Array.Clear(progress, 0, progress.Length);
+            for (int i = 0; i < count; i++)
+            {
+                byte id = r.ReadByte();
+                byte amt = r.ReadByte();
+                if (id == 0 || id > (byte)ItemCatalog.MaxItemId || amt == 0)
+                    throw new InvalidDataException("Bad Shiro projection progress.");
+                progress[id] = amt;
+            }
+            ActiveItem = (ItemId)activeByte;
+            ActivePlannedSeals = planned;
+            ActiveInfusedSeals = infused;
+            ActiveCastDuration = dur;
+        }
+
+        internal override void ResetSnapshotState()
+        {
+            Array.Clear(progress, 0, progress.Length);
+            ActiveItem = ItemId.None;
+            ActivePlannedSeals = 0;
+            ActiveInfusedSeals = 0;
+            ActiveCastDuration = 0f;
+        }
+    }
+}

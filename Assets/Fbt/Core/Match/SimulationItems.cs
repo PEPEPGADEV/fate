@@ -14,99 +14,6 @@ namespace Fbt.Core
         public const float MasterVisionRange = 1200f;
         public const float ObserverWardVisionRange = 1600f;
 
-        public VisionProfile GetUnitVision(Unit unit)
-        {
-            if (unit == null || !unit.IsAlive || unit.IsHiddenByItem) return default;
-            float baseRadius = unit.Kind switch
-            {
-                UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
-                UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
-                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter => MasterVisionRange,
-                UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
-                _ => 0f,
-            };
-            if (baseRadius <= 0f) return default;
-            for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
-                    return modified;
-            return VisionProfile.Circle(baseRadius);
-        }
-
-        public bool HasTeamSight(Vector2 point, int viewerTeam)
-        {
-            if (Nav == null || !Nav.IsLoaded) return true;
-            if (Rounds.Enabled && Rounds.HasCaptureZone
-                && Vector2.DistanceSquared(point, Rounds.ZoneCenter) <= Rounds.ZoneRadius * Rounds.ZoneRadius)
-                return true;
-            if (Rounds.Enabled && (viewerTeam == 0 || viewerTeam == 1)
-                && Vector2.DistanceSquared(point, Rounds.SpawnOf(viewerTeam)) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius)
-                return true;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (!u.IsAlive || u.Team != viewerTeam || u.IsHiddenByItem) continue;
-                var vision = GetUnitVision(u);
-                if (vision.MaxRadius > 0f && vision.Contains(u.Position, point)
-                    && (vision.Unobstructed || Nav.HasLineOfSight(u.Position, point)))
-                    return true;
-            }
-            return false;
-        }
-
-        /// <summary>True if any living allied ability explicitly reveals <paramref name="target"/> with true sight (e.g. Vespa R Perfect attunement).</summary>
-        public bool HasTeamTargetReveal(Unit target, int viewerTeam)
-        {
-            if (target == null || !target.IsAlive) return false;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (!u.IsAlive || u.Team != viewerTeam) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a].RevealsTargetWithTrueSight(u, target)) return true;
-            }
-            return false;
-        }
-
-        /// <summary>True if any living allied Sentry ward or true-sight reveal exposes <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
-        public bool HasTrueSight(Unit target, int viewerTeam)
-        {
-            if (target == null) return false;
-            if (HasTeamTargetReveal(target, viewerTeam)) return true;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (u.Kind != UnitKind.Ward || !u.IsAlive || u.Team != viewerTeam) continue;
-                var wm = WardModifier.Of(u);
-                if (wm != null && wm.TrueSightRadius > 0f
-                    && Vector2.DistanceSquared(u.Position, target.Position) <= wm.TrueSightRadius * wm.TrueSightRadius)
-                    return true;
-            }
-            return false;
-        }
-
-        public bool HasTeamEnemyFogVision(int viewerTeam)
-        {
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (u.IsAlive && u.Team == viewerTeam && u.GrantsEnemyFogVision)
-                    return true;
-            }
-            return false;
-        }
-
-        public bool IsVisibleToTeam(Unit target, int viewerTeam)
-        {
-            if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
-            if (target.Team == viewerTeam) return true;
-            bool selfRevealed = target.RevealsOwnerToEnemies || HasTeamTargetReveal(target, viewerTeam);
-            bool fogBypass = selfRevealed || (target.Kind != UnitKind.Ward
-                && !(target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
-                && HasTeamEnemyFogVision(viewerTeam));
-            if (!fogBypass && !HasTeamSight(target.Position, viewerTeam)) return false;
-            return selfRevealed || !target.IsInvisible || HasTrueSight(target, viewerTeam);
-        }
-
         float SharedCooldownRemaining(Unit hero, ItemId id)
         {
             string group = ItemCatalog.SharedCooldownGroup(id);
@@ -224,10 +131,6 @@ namespace Fbt.Core
                     BreakInvisForItem(unit);
                     ExecuteZelretchSword(unit, slot);
                     return true;
-                case ItemId.HolyGrailAntiStun:
-                    BreakInvisForItem(unit);
-                    ExecuteAntiStun(unit, slot);
-                    return true;
                 case ItemId.GuardCharm:
                     BreakInvisForItem(unit);
                     ExecuteGuardCharm(unit, slot);
@@ -278,6 +181,8 @@ namespace Fbt.Core
                     BreakInvisForItem(unit);
                     ExecuteStrashilka(unit, slot, point);
                     return true;
+                case ItemId.BlinkDagger:
+                    return ExecuteBlinkDagger(unit, slot, point);
                 default:
                     return false;
             }
@@ -288,15 +193,17 @@ namespace Fbt.Core
 
         void ExecuteZelretchSword(Unit hero, int slot)
         {
+            bool isProjected = hero.inventory[slot].Projected;
             var master = GetMaster(hero);
-            bool upgraded = master?.MasterUpgraded == true;
+            bool upgraded = !isProjected && master?.MasterUpgraded == true;
+            bool refreshCombo = upgraded && MasterProvisionPassive.Of(master)?.DisableZelretchComboRefresh != true;
 
             float refreshed = 0f;
             for (int i = 0; i < hero.abilities.Count; i++)
             {
                 var a = hero.abilities[i];
-                if (upgraded) a.ResetRoundUsage();
-                if (!upgraded && a.IsCombo) continue;
+                if (upgraded && (!a.IsCombo || refreshCombo)) a.ResetRoundUsage();
+                if (!refreshCombo && a.IsCombo) continue;
                 if (a.CooldownRemaining > 0f)
                 {
                     refreshed += a.CooldownRemaining;
@@ -315,20 +222,18 @@ namespace Fbt.Core
                 }
             }
 
-            float cd = Wtf ? 0f
-                : upgraded ? (refreshed > 0f ? refreshed : ItemCatalog.ZelretchEmptyCooldown)
-                : ItemCatalog.ZelretchCooldown;
-            hero.inventory[slot].CooldownRemaining = cd;
+            if (isProjected)
+            {
+                ConsumeItemCharge(hero, slot, ItemId.ZelretchSword, 0f);
+            }
+            else
+            {
+                float cd = Wtf ? 0f
+                    : upgraded ? (refreshed > 0f ? refreshed : ItemCatalog.ZelretchEmptyCooldown)
+                    : ItemCatalog.ZelretchCooldown;
+                hero.inventory[slot].CooldownRemaining = cd;
+            }
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.ZelretchSword);
-        }
-
-        void ExecuteAntiStun(Unit hero, int slot)
-        {
-            float duration = ItemCatalog.AntiStunDuration;
-            var mod = ApplyModifier<AntiStunModifier>(hero, hero, duration);
-            if (mod != null) mod.TotalDuration = duration;
-            ConsumeItemCharge(hero, slot, ItemId.HolyGrailAntiStun, ItemCatalog.AntiStunCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.HolyGrailAntiStun);
         }
 
         // ── Pig Brick / Point / Fate Pig (items/pig_brick.lua) ───────────────
@@ -336,7 +241,7 @@ namespace Fbt.Core
         bool ExecutePigBrick(Unit hero, int slot, int targetUnitId)
         {
             var target = GetUnit(targetUnitId);
-            if (!CanHitEnemy(hero, target, isDirect: true) || !IsVisibleToTeam(target, hero.Team))
+            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero.Team) || !IsVisibleToTeam(target, hero.Team))
                 return false;
             float range = ItemCatalog.CastRange(ItemId.PigBrick);
             if (Vector2.DistanceSquared(hero.Position, SeenPosition(hero, target)) > range * range)
@@ -369,8 +274,7 @@ namespace Fbt.Core
             var dir = TryDirection(hero.Position, point, out var d, out _) ? d : MasterCore.SafeForward(hero);
             float speed = ItemCatalog.FatePigSpeed;
             float duration = ItemCatalog.FatePigChargeTime;
-            var p = ProjectileParams.Linear(64f,
-                BoostCombatLevel(hero, ItemCatalog.CombatLevelOf(ItemId.FatePig)), destroyOnHit: false);
+            var p = ProjectileParams.Linear(64f, ItemCatalog.CombatLevelOf(ItemId.FatePig), destroyOnHit: false);
             LaunchProjectile(hero, null, dir, speed, speed * duration * 2f, duration, p, sourceItem: ItemId.FatePig);
             ConsumeItemCharge(hero, slot, ItemId.FatePig, ItemCatalog.FatePigCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.FatePig);
@@ -397,8 +301,7 @@ namespace Fbt.Core
             ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
         }
 
-        bool OnItemProjectileParried(Unit source, Projectile p, Unit parrier) =>
-            p.SourceItem == ItemId.FatePig;
+        bool OnItemProjectileParried(Unit source, Projectile p, Unit parrier) => false;
 
         void OnItemProjectileFinish(Unit source, Projectile p, ProjectileEnd reason)
         {
@@ -419,7 +322,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || u.IsDirectOnly) continue;
+                    if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
                     var uPos = attacker != null && !p.Parried && u.Team != attacker.Team ? SeenPosition(attacker, u) : u.Position;
                     float d2 = Vector2.DistanceSquared(uPos, p.Position);
                     if (d2 > r2) continue;
@@ -656,6 +559,32 @@ namespace Fbt.Core
             if (dante.SavedZenitsuCharge >= 0f)
                 FindRewindableResource(hero)?.RestoreClockResource(dante.SavedZenitsuCharge);
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DanteClock, position: hero.Position);
+        }
+
+        // ── Blink Dagger (Black Market purple tier) ──────────────────────────
+
+        bool ExecuteBlinkDagger(Unit hero, int slot, Vector2 point)
+        {
+            if (hero.IsAnchored) return false;
+            var oldPos = hero.Position;
+            var dest = MasterCore.ClampTeleportLocation(hero, point, ItemCatalog.BlinkDaggerRange);
+            if (!MasterCore.TryTeleportHero(this, hero, dest)) return false;
+            if (TryDirection(oldPos, dest, out var dir, out _))
+                Face(hero, dir, instant: true);
+            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+            hero.modifiers.Add(new InvisibleModifier { Parent = hero, Caster = hero, Remaining = ItemCatalog.BlinkDaggerInvisDuration });
+            ConsumeItemCharge(hero, slot, ItemId.BlinkDagger, ItemCatalog.BlinkDaggerCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BlinkDagger);
+            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.BlinkDagger, position: oldPos);
+            return true;
+        }
+
+        internal void BreakFragileItemsOnDamage(Unit hero)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return;
+            for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                if (hero.inventory[s].Id == ItemId.BlinkDagger)
+                    hero.inventory[s].Clear();
         }
 
         // ── Kiritsugu Black Market Auction (black_market.lua) ────────────────

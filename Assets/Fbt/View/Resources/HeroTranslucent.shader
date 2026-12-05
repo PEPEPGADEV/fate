@@ -1,8 +1,9 @@
 // Translucent hero shader using URP's exact UniversalFragmentPBR (matching URP/Lit Smoothness=0,
 // Metallic=0 1-to-1 across day/sunset/night/dawn with zero brightness or tint jump at alpha 1->0.99).
-// Paired with HoverOutlineRenderFeature's HeroDepthPrepass (writes depth for all geosets of a
-// translucent unit before RenderTransparents) so multi-geoset heroes blend onto the scene once
-// per pixel with zero internal bleed-through and zero double-alpha overlap between geosets.
+// Rendered by HoverOutlineRenderFeature's TranslucentHeroPass right after RenderTransparents (water,
+// skybox, selection rings) and before VfxRenderFeature: Pass 0 (FbtHeroDepthPrepass) writes whole-unit
+// depth for all translucent geosets first, then Pass 1 (FbtHeroTranslucent) shades the outer silhouette
+// once per pixel with zero internal X-ray overlap and optional optical-cloak stealth Fresnel (_Stealth).
 Shader "Fbt/HeroTranslucent"
 {
     Properties
@@ -11,17 +12,68 @@ Shader "Fbt/HeroTranslucent"
         _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
         _Tint ("Tint", Color) = (1, 1, 1, 1)
         _Alpha ("Alpha", Range(0, 1)) = 1
+        _Stealth ("Stealth", Range(0, 1)) = 0
+        _Chameleon ("Chameleon", Range(0, 1)) = 0
         [HideInInspector] _Cull ("Cull", Float) = 2
     }
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent" "RenderType" = "Transparent" }
 
+        // Pass 0: Whole-unit depth pre-pass matching Pass 1 vertex transform & cull mode bit-for-bit.
+        Pass
+        {
+            Name "HeroTranslucentDepth"
+            Tags { "LightMode" = "FbtHeroDepthPrepass" }
+            ColorMask 0
+            ZWrite On
+            ZTest LEqual
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertDepth
+            #pragma fragment FragDepth
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+                float _Cull;
+            CBUFFER_END
+
+            struct AttributesDepth
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsDepth
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsDepth VertDepth(AttributesDepth input)
+            {
+                VaryingsDepth output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = GetVertexPositionInputs(input.positionOS.xyz).positionCS;
+                return output;
+            }
+
+            half4 FragDepth(VaryingsDepth input) : SV_Target { return 0; }
+            ENDHLSL
+        }
+
+        // Pass 1: Single-layer PBR translucency + optional optical-cloak stealth shading.
         Pass
         {
             Name "HeroTranslucentForward"
-            Tags { "LightMode" = "UniversalForward" }
-            Blend SrcAlpha OneMinusSrcAlpha
+            Tags { "LightMode" = "FbtHeroTranslucent" }
+            Blend SrcAlpha OneMinusSrcAlpha, Zero One
             ZWrite Off
             ZTest LEqual
             Cull [_Cull]
@@ -34,7 +86,7 @@ Shader "Fbt/HeroTranslucent"
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
-            #pragma multi_compile _ _FORWARD_PLUS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -42,6 +94,9 @@ Shader "Fbt/HeroTranslucent"
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
+            TEXTURE2D_X(_FbtChameleonBgTex);
+            SAMPLER(sampler_FbtChameleonBgTex);
+            float4 _FbtChameleonBgScale;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
@@ -52,6 +107,8 @@ Shader "Fbt/HeroTranslucent"
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _Tint)
                 UNITY_DEFINE_INSTANCED_PROP(float, _Alpha)
+                UNITY_DEFINE_INSTANCED_PROP(float, _Stealth)
+                UNITY_DEFINE_INSTANCED_PROP(float, _Chameleon)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             struct Attributes
@@ -96,6 +153,8 @@ Shader "Fbt/HeroTranslucent"
                 half3 baseRgb = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb * _BaseColor.rgb;
                 half3 tint = (half3)UNITY_ACCESS_INSTANCED_PROP(Props, _Tint).rgb;
                 half alpha = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Alpha));
+                half stealth = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Stealth));
+                half chameleon = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Chameleon));
                 float3 sidedNormal = IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS);
 
                 SurfaceData surfaceData = (SurfaceData)0;
@@ -119,10 +178,174 @@ Shader "Fbt/HeroTranslucent"
                 inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
 
                 half4 col = UniversalFragmentPBR(inputData, surfaceData);
-                col.rgb = MixFog(col.rgb, inputData.fogCoord);
+                if (chameleon > 0.001h)
+                {
+                    half ndv = saturate(dot(inputData.normalWS, inputData.viewDirectionWS));
+                    half fresnel = 1.0h - ndv;
+                    half rimSharp = pow(fresnel, 3.6h);
+                    half rimSoft = pow(fresnel, 2.0h);
+                    // When _Chameleon is active, _Stealth carries the friendly/owner readability hint
+                    // (0 for enemies = near-seamless environmental blend; 1 for owner/ally = soft trackable contour).
+                    half ownerHint = stealth;
+
+                    float3 normalVS = TransformWorldToViewDir(inputData.normalWS, true);
+                    #if UNITY_UV_STARTS_AT_TOP
+                        normalVS.y = -normalVS.y;
+                    #endif
+                    float2 bgScale = _FbtChameleonBgScale.x > 0.001 ? _FbtChameleonBgScale.xy : float2(1.0, 1.0);
+                    float2 screenUV = inputData.normalizedScreenSpaceUV;
+                    float wave = 0.90 + 0.10 * sin(input.positionWS.y * 8.5 - _Time.y * 1.9 + input.positionWS.x * 2.0);
+
+                    // Enemy view: micro-refraction (~1.5-3 px at 1080p), zero chromatic aberration, zero additive rim
+                    // so Li Shuwen melts seamlessly into dark shadows, sunlit tiles, and water alike.
+                    float refractScale = lerp(0.0009, 0.0034, ownerHint);
+                    float refractEdge = lerp(0.0015, 0.0044, ownerHint);
+                    float edgeFactor = lerp(sqrt(fresnel), 1.0, ownerHint * 0.65);
+                    float2 refractOff = normalVS.xy * (refractScale + refractEdge * fresnel) * edgeFactor * wave;
+
+                    float2 uvMax = max(float2(0.004, 0.004), bgScale - 0.002);
+                    float2 baseUV = clamp(screenUV * bgScale, 0.002, uvMax);
+                    float2 offUV = refractOff * bgScale;
+                    float disp = lerp(0.0, 0.055, ownerHint);
+
+                    half3 refractedBg;
+                    if (disp > 0.001)
+                    {
+                        float2 uvR = clamp(baseUV + offUV * (1.0 + disp), 0.002, uvMax);
+                        float2 uvG = clamp(baseUV + offUV,                0.002, uvMax);
+                        float2 uvB = clamp(baseUV + offUV * (1.0 - disp), 0.002, uvMax);
+                        refractedBg = half3(
+                            (half)SAMPLE_TEXTURE2D_X_LOD(_FbtChameleonBgTex, sampler_FbtChameleonBgTex, uvR, 0).r,
+                            (half)SAMPLE_TEXTURE2D_X_LOD(_FbtChameleonBgTex, sampler_FbtChameleonBgTex, uvG, 0).g,
+                            (half)SAMPLE_TEXTURE2D_X_LOD(_FbtChameleonBgTex, sampler_FbtChameleonBgTex, uvB, 0).b);
+                    }
+                    else
+                    {
+                        refractedBg = (half3)SAMPLE_TEXTURE2D_X_LOD(_FbtChameleonBgTex, sampler_FbtChameleonBgTex,
+                            clamp(baseUV + offUV, 0.002, uvMax), 0).rgb;
+                    }
+
+                    half3 envPigment = (half3)SAMPLE_TEXTURE2D_X_LOD(_FbtChameleonBgTex, sampler_FbtChameleonBgTex, baseUV, 0).rgb;
+                    half heroLuma = dot(col.rgb, half3(0.299h, 0.587h, 0.114h));
+
+                    // Purely multiplicative ambient relief (enemy: ±2%, zero dark blob or bright outline in shadows).
+                    half shadeLo = lerp(0.978h, 0.86h, ownerHint);
+                    half shadeHi = lerp(1.018h, 1.10h, ownerHint);
+                    half formShade = lerp(shadeLo, shadeHi, saturate(heroLuma * 1.4h + ndv * 0.30h));
+                    half3 adaptedSkin = envPigment * formShade;
+
+                    half skinMix = lerp(0.14h, 0.26h, ownerHint) + lerp(0.08h, 0.16h, ownerHint) * rimSoft;
+                    half3 cloakRgb = lerp(refractedBg, adaptedSkin, skinMix);
+
+                    // Owner gets a very faint cloth fold hint + delicate pearl rim; enemies see pure environment color only.
+                    half3 ownerCloth = lerp(heroLuma.xxx * envPigment * 1.30h, col.rgb, 0.16h);
+                    cloakRgb = lerp(cloakRgb, ownerCloth, 0.06h * ownerHint);
+
+                    half3 envEdge = envPigment * 1.05h;
+                    half3 ownerEdge = lerp(envPigment * 1.28h + half3(0.08h, 0.13h, 0.12h), half3(0.76h, 0.94h, 0.90h), 0.38h);
+                    half3 edgeGlint = lerp(envEdge, ownerEdge, ownerHint);
+                    half edgeStrength = lerp(0.035h, 0.22h, ownerHint) * rimSharp + lerp(0.0h, 0.035h, ownerHint) * rimSoft;
+                    cloakRgb += edgeGlint * (edgeStrength * (half)wave);
+
+                    half3 foggedBase = MixFog(col.rgb, inputData.fogCoord);
+                    col.rgb = lerp(foggedBase, cloakRgb, chameleon);
+                    // Full opacity on the composited refracted scene prevents double-image ghosts of the background.
+                    alpha = lerp(alpha, 1.0h, chameleon);
+                }
+                else if (stealth > 0.001h)
+                {
+                    half ndv = saturate(dot(inputData.normalWS, inputData.viewDirectionWS));
+                    half fresnel = 1.0h - ndv;
+                    half rimSharp = pow(fresnel, 3.0h);
+                    half rimSoft = pow(fresnel, 1.8h);
+
+                    // Keep real PBR texture/folds readable while shifting into a sleek cool-silver optical cloak.
+                    half luma = dot(col.rgb, half3(0.299h, 0.587h, 0.114h));
+                    half3 cloakBody = lerp(col.rgb, luma.xxx, 0.34h);
+                    cloakBody = cloakBody * half3(0.76h, 0.88h, 1.08h) + half3(0.008h, 0.016h, 0.030h);
+
+                    // Subtle upward optical-camo shimmer wave along world height so stealth feels alive.
+                    half wave = (half)(0.86 + 0.14 * sin(input.positionWS.y * 9.5 - _Time.y * 3.0));
+                    half3 rimLight = half3(0.62h, 0.86h, 1.12h) * ((rimSharp * 0.60h + rimSoft * 0.08h) * wave);
+
+                    col.rgb = MixFog(lerp(col.rgb, cloakBody + rimLight, stealth), inputData.fogCoord);
+                    // Transparent interior lets ground/water read clearly; crisp Fresnel rim holds the silhouette.
+                    alpha = lerp(alpha, saturate(alpha + 0.44h * rimSharp + 0.08h * rimSoft), stealth);
+                }
+                else
+                {
+                    col.rgb = MixFog(col.rgb, inputData.fogCoord);
+                }
                 col.a = alpha;
                 return col;
             }
+            ENDHLSL
+        }
+
+        // Pass 2: Standard URP shadow caster (enabled selectively via renderer.shadowCastingMode, e.g. Chameleon camouflage).
+        Pass
+        {
+            Name "HeroTranslucentShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull [_Cull]
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertShadow
+            #pragma fragment FragShadow
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+                float _Cull;
+            CBUFFER_END
+
+            struct AttributesShadow
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsShadow
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsShadow VertShadow(AttributesShadow input)
+            {
+                VaryingsShadow output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                float3 posWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normWS = TransformObjectToWorldNormal(input.normalOS);
+                #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                    float3 lightDirWS = normalize(_LightPosition - posWS);
+                #else
+                    float3 lightDirWS = _LightDirection;
+                #endif
+                float4 posCS = TransformWorldToHClip(ApplyShadowBias(posWS, normWS, lightDirWS));
+                #if UNITY_REVERSED_Z
+                    posCS.z = min(posCS.z, UNITY_NEAR_CLIP_VALUE);
+                #else
+                    posCS.z = max(posCS.z, UNITY_NEAR_CLIP_VALUE);
+                #endif
+                output.positionCS = posCS;
+                return output;
+            }
+
+            half4 FragShadow(VaryingsShadow input) : SV_Target { return 0; }
             ENDHLSL
         }
     }

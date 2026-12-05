@@ -36,7 +36,7 @@ namespace Fbt.Core
             bool friendly = caster != null && caster.Team == target.Team;
             if (!friendly && target.IsComboProtected) return false;
             if (!friendly && target.IsProtected && !(bypassInvulnerability && target.Kind == UnitKind.Hero)) return false;
-            if (caster != target && target.IsDirectOnly && !isDirect) return false;
+            if (caster != target && IsDirectOnlyFrom(target, caster?.Team ?? -1) && !isDirect) return false;
             return true;
         }
 
@@ -48,8 +48,10 @@ namespace Fbt.Core
         {
             if (!IsAuthority || target == null || !target.IsAlive || target.HealingDisabled || !(amount > 0f))
                 return 0f;
+            float effAmount = amount * target.HealingMultiplier;
+            if (!(effAmount > 0f)) return 0f;
             float before = target.Health;
-            target.Health = Math.Min(target.MaxHealth, target.Health + amount);
+            target.Health = Math.Min(target.MaxHealth, target.Health + effAmount);
             return target.Health - before;
         }
 
@@ -345,6 +347,24 @@ namespace Fbt.Core
             unit.Facing = new Vector2(MathF.Cos(a), MathF.Sin(a));
         }
 
+        /// <summary>Rotates Facing toward <paramref name="direction"/> at a scaled turn rate and syncs FacingGoal so standard turning does not snap ahead.</summary>
+        internal static void StepFacingToward(Unit unit, Vector2 direction, float turnRateScale, float dt)
+        {
+            if (unit == null || !(dt > 0f)) return;
+            float lenSq = direction.LengthSquared();
+            if (!float.IsFinite(lenSq) || lenSq < 1e-6f) return;
+            var goalDir = Vector2.Normalize(direction);
+            float step = Math.Max(0f, unit.CurrentTurnRate * turnRateScale) / 0.03f * dt;
+            float current = MathF.Atan2(unit.Facing.Y, unit.Facing.X);
+            float goal = MathF.Atan2(goalDir.Y, goalDir.X);
+            float delta = goal - current;
+            while (delta > MathF.PI) delta -= 2f * MathF.PI;
+            while (delta < -MathF.PI) delta += 2f * MathF.PI;
+            if (MathF.Abs(delta) <= step) unit.Facing = goalDir;
+            else { float a = current + MathF.Sign(delta) * step; unit.Facing = new Vector2(MathF.Cos(a), MathF.Sin(a)); }
+            unit.FacingGoal = unit.Facing;
+        }
+
         // Refreshing the same modifier type from the same caster keeps the later deadline.
         public T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true) where T : Modifier, new()
         {
@@ -353,7 +373,7 @@ namespace Fbt.Core
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
             if (modifier.Stuns)
             {
-                if (target.IsAnchored || target.IsAntiStunned || ReactionCharmModifier.IsStunGuarded(target))
+                if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target))
                     return null;
                 for (int i = 0; i < target.abilities.Count; i++)
                 {
@@ -384,11 +404,11 @@ namespace Fbt.Core
         }
 
         /// <summary>Applies magical damage (reduced by target <see cref="Unit.MagicResistance"/>) while passing raw pre-resistance damage to reaction charms.</summary>
-        public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true) =>
-            ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount, isDirect);
+        public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true) =>
+            ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount, isDirect, breaksInvisibility);
 
         // Returns the damage actually dealt (including damage absorbed by all-damage barriers).
-        public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true)
+        public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true, bool breaksInvisibility = true)
         {
             if (!IsAuthority || !(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
             if (source != null && source != target && source.Team != target.Team)
@@ -403,8 +423,9 @@ namespace Fbt.Core
             if (dr > 0f) amount *= 1f - dr;
             float amp = target.IncomingDamageMultiplier;
             if (amp != 1f) amount *= amp;
-            // Lua modifier_custom_invisible: dealing damage breaks invisibility.
-            source?.modifiers.RemoveAll(m => m is InvisibleModifier);
+            // Lua modifier_custom_invisible: dealing damage breaks invisibility (except independent clone hits).
+            if (breaksInvisibility)
+                source?.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (target.Kind == UnitKind.Master)
             {
                 float before = target.Health;
@@ -459,6 +480,7 @@ namespace Fbt.Core
                     for (int i = 0; i < target.abilities.Count; i++)
                         target.abilities[i].OnOwnerTookDamage(this, target, source, dealt);
                 }
+                if (target.Kind == UnitKind.Hero) BreakFragileItemsOnDamage(target);
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);
             }
             if (!target.IsAlive) Kill(target);

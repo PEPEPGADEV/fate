@@ -61,7 +61,7 @@ namespace Fbt.Core
         }
 
         internal bool IsValidAttackTarget(Unit hero, Unit target) =>
-            hero != null && target != null && target != hero && target.IsAlive && target.Team != hero.Team
+            hero != null && target != null && target != hero && target.IsAlive && target.Team != hero.Team && !IsCamouflagedFrom(target, hero.Team)
             && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
 
         Unit FindAttackMoveTarget(Unit hero, Vector2 point)
@@ -106,13 +106,15 @@ namespace Fbt.Core
                     hero.ClearBufferedOrders();
                     CancelCast(hero, startCooldown: false);
                 }
-                else if (hero.Casting != null && hero.Casting.CancelsOnMoveOrOtherCast)
+                else if (hero.Casting != null && hero.Casting.CancelsOnMoveOrOtherCastFor(hero))
                 {
                     hero.ClearBufferedOrders();
                     CancelCast(hero, startCooldown: true);
                 }
             }
             if (!CanAct(hero)) return false;
+            if (TryStartAbilityShadow(hero, target)) return true;
+            CancelAbilityShadow(hero);
             hero.ClearPendingItem();
             hero.ClearPendingCast();
 
@@ -306,7 +308,7 @@ namespace Fbt.Core
                 case ItemTargetKind.UnitEnemy:
                 {
                     var target = GetUnit(targetUnitId);
-                    if (!CanHitEnemy(hero, target, isDirect: true) || !IsVisibleToTeam(target, hero.Team))
+                    if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero.Team) || !IsVisibleToTeam(target, hero.Team))
                         return false;
                     float range = ItemCatalog.CastRange(id);
                     var seen = SeenPosition(hero, target);
@@ -321,7 +323,7 @@ namespace Fbt.Core
                 }
                 case ItemTargetKind.Point:
                 {
-                    if (TryDirection(hero.Position, point, out dir, out _))
+                    if (id != ItemId.BlinkDagger && TryDirection(hero.Position, point, out dir, out _))
                         needsTurn = Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }
@@ -403,6 +405,132 @@ namespace Fbt.Core
             bool upgradedIlya = master?.Loadout == Loadouts.Ilyasviel && master.MasterUpgraded;
             ExecuteNonImmediateItem(hero, slot, id, point, targetId, upgradedIlya);
             return true;
+        }
+
+        // ── Vision & True Sight ──────────────────────────────────────────────
+
+        public VisionProfile GetUnitVision(Unit unit)
+        {
+            if (unit == null || !unit.IsAlive || unit.IsHiddenByItem) return default;
+            float baseRadius = unit.Kind switch
+            {
+                UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
+                UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
+                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter => MasterVisionRange,
+                UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
+                _ => 0f,
+            };
+            if (baseRadius <= 0f) return default;
+            float visionPct = 0f;
+            for (int i = 0; i < unit.modifiers.Count; i++)
+                visionPct += unit.modifiers[i].VisionRadiusPercent;
+            if (visionPct != 0f)
+                baseRadius = Math.Max(220f, baseRadius * Math.Max(0.1f, 1f + visionPct / 100f));
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
+                    return modified;
+            return VisionProfile.Circle(baseRadius);
+        }
+
+        public bool HasTeamSight(Vector2 point, int viewerTeam)
+        {
+            if (Nav == null || !Nav.IsLoaded) return true;
+            if (Rounds.Enabled && Rounds.HasCaptureZone
+                && Vector2.DistanceSquared(point, Rounds.ZoneCenter) <= Rounds.ZoneRadius * Rounds.ZoneRadius)
+                return true;
+            if (Rounds.Enabled && (viewerTeam == 0 || viewerTeam == 1)
+                && Vector2.DistanceSquared(point, Rounds.SpawnOf(viewerTeam)) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius)
+                return true;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team != viewerTeam || u.IsHiddenByItem) continue;
+                var vision = GetUnitVision(u);
+                if (vision.MaxRadius > 0f && vision.Contains(u.Position, point)
+                    && (vision.Unobstructed || Nav.HasLineOfSight(u.Position, point)))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>True if any living allied ability explicitly reveals <paramref name="target"/> with true sight (e.g. Vespa R Perfect attunement).</summary>
+        public bool HasTeamTargetReveal(Unit target, int viewerTeam)
+        {
+            if (target == null || !target.IsAlive) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team != viewerTeam) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a].RevealsTargetWithTrueSight(u, target)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>True if any living allied Sentry ward, vision true-sight aura (e.g. Len's cat), or target reveal exposes <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
+        public bool HasTrueSight(Unit target, int viewerTeam)
+        {
+            if (target == null) return false;
+            if (HasTeamTargetReveal(target, viewerTeam)) return true;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team != viewerTeam || u.IsHiddenByItem) continue;
+                if (u.Kind == UnitKind.Ward)
+                {
+                    var wm = WardModifier.Of(u);
+                    if (wm != null && wm.TrueSightRadius > 0f
+                        && Vector2.DistanceSquared(u.Position, target.Position) <= wm.TrueSightRadius * wm.TrueSightRadius)
+                        return true;
+                    continue;
+                }
+                bool grantsTrueSight = false;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a].GrantsTrueSightInVision(u))
+                    {
+                        grantsTrueSight = true;
+                        break;
+                    }
+                }
+                if (!grantsTrueSight) continue;
+                var vision = GetUnitVision(u);
+                if (vision.MaxRadius > 0f && vision.Contains(u.Position, target.Position)
+                    && (vision.Unobstructed || Nav == null || !Nav.IsLoaded || Nav.HasLineOfSight(u.Position, target.Position)))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>True when <paramref name="target"/> is optically camouflaged and not exposed by True Sight for <paramref name="viewerTeam"/>.</summary>
+        public bool IsCamouflagedFrom(Unit target, int viewerTeam) =>
+            target != null && target.IsCamouflaged && (viewerTeam < 0 || !HasTrueSight(target, viewerTeam));
+
+        /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attackerTeam"/>.</summary>
+        public bool IsDirectOnlyFrom(Unit target, int attackerTeam) =>
+            target != null && (target.IsDirectOnly || IsCamouflagedFrom(target, attackerTeam));
+
+        public bool HasTeamEnemyFogVision(int viewerTeam)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.IsAlive && u.Team == viewerTeam && u.GrantsEnemyFogVision)
+                    return true;
+            }
+            return false;
+        }
+
+        public bool IsVisibleToTeam(Unit target, int viewerTeam)
+        {
+            if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
+            if (target.Team == viewerTeam) return true;
+            bool selfRevealed = (target.RevealsOwnerToEnemies && !HasLenStealth(target)) || HasTeamTargetReveal(target, viewerTeam);
+            bool fogBypass = selfRevealed || (target.Kind != UnitKind.Ward
+                && !(target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
+                && HasTeamEnemyFogVision(viewerTeam));
+            if (!fogBypass && !HasTeamSight(target.Position, viewerTeam)) return false;
+            return selfRevealed || !target.IsInvisible || HasTrueSight(target, viewerTeam);
         }
     }
 }

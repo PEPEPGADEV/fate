@@ -685,4 +685,50 @@ namespace Fbt.Vfx
             }
         }
     }
+
+    /// <summary>VRF RotateVector: rotates a vector field each frame around a per-particle random axis at a per-particle rate.</summary>
+    sealed class RotateVector : Operator
+    {
+        readonly Field outputField;
+        readonly Vector3 rotAxisMin, rotAxisMax;
+        readonly float rotRateMin, rotRateMax;
+        readonly FloatInput scale;
+        readonly bool normalize;
+
+        public RotateVector(Kv kv) : base(kv)
+        {
+            outputField = kv.Field("m_nFieldOutput", Field.Normal);
+            rotAxisMin = PMath.SafeNormalize(kv.Vec("m_vecRotAxisMin", Vector3.UnitZ), Vector3.UnitZ, 0f);
+            rotAxisMax = PMath.SafeNormalize(kv.Vec("m_vecRotAxisMax", Vector3.UnitZ), Vector3.UnitZ, 0f);
+            rotRateMin = kv.Float("m_flRotRateMin", 180f);
+            rotRateMax = kv.Float("m_flRotRateMax", 180f);
+            scale = kv.FloatInput("m_flScale", 1f);
+            normalize = kv.Bool("m_bNormalize", true);
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            var b = s.Particles;
+            int count = b.Count;
+            if (count == 0) return;
+            var scales = PMath.FloatScratch(count);
+            for (int i = 0; i < count; i++) scales[i] = scale.Eval(s, i);
+            if (!Fields.IsVector(outputField)) return;
+            var output = b.Vectors(outputField);
+            var ids = b.Floats(Field.ParticleId);
+            float dt = s.FrameTime;
+            int seed = s.Random.Seed;
+            for (int i = 0; i < count; i++)
+            {
+                // VRF: the rotation rate shares the axis draw rather than taking one of its own.
+                float random = ParticleRandom.ForSample(seed + (int)ids[i]);
+                var axis = PMath.SafeNormalize(Vector3.Lerp(rotAxisMin, rotAxisMax, random), Vector3.Zero, 0f);
+                float rate = PMath.Deg(PMath.Lerp(rotRateMin, rotRateMax, random));
+                var current = output[i];
+                var rotated = Vector3.TransformNormal(current, Matrix4x4.CreateFromAxisAngle(axis, rate * scales[i] * dt));
+                if (normalize) rotated = PMath.SafeNormalize(rotated, Vector3.Zero, 0f);
+                output[i] = Vector3.Lerp(current, rotated, strength);
+            }
+        }
+    }
 }

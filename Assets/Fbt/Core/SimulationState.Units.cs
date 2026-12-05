@@ -61,7 +61,7 @@ namespace Fbt.Core
                     {
                         if ((itemMask & (1 << s)) == 0) continue;
                         var slot = u.inventory[s];
-                        w.Write((byte)slot.Id);
+                        w.Write((byte)((byte)slot.Id | (slot.Projected ? 0x80 : 0)));
                         w.Write(slot.Charges);
                         w.Write(slot.CooldownRemaining);
                     }
@@ -98,11 +98,13 @@ namespace Fbt.Core
                 if (u.WhiteTalentCurrency != 0) talentFlags |= 1 << 1;
                 if (u.YellowTalentCurrency != 0) talentFlags |= 1 << 2;
                 if (u.RedTalentCurrency != 0) talentFlags |= 1 << 3;
+                if (u.TrainingLevelMode != TrainingLevelMode.Auto) talentFlags |= 1 << 4;
                 w.Write(talentFlags);
                 if ((talentFlags & (1 << 0)) != 0) w.Write(u.TalentMask);
                 if ((talentFlags & (1 << 1)) != 0) w.Write((ushort)Math.Clamp(u.WhiteTalentCurrency, 0, TalentCatalog.MaxCurrency));
                 if ((talentFlags & (1 << 2)) != 0) w.Write((ushort)Math.Clamp(u.YellowTalentCurrency, 0, TalentCatalog.MaxCurrency));
                 if ((talentFlags & (1 << 3)) != 0) w.Write((ushort)Math.Clamp(u.RedTalentCurrency, 0, TalentCatalog.MaxCurrency));
+                if ((talentFlags & (1 << 4)) != 0) w.Write((byte)u.TrainingLevelMode);
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -177,6 +179,7 @@ namespace Fbt.Core
                 Write(w, u.CastTarget.Point);
                 w.Write(u.CastTarget.Unit?.Id ?? -1);
                 w.Write(u.CastTarget.Angle);
+                w.Write(u.CastTarget.IsVector);
             }
             w.Write((sbyte)u.PendingCastAbilityIndex);
             if (u.PendingCastAbilityIndex >= 0)
@@ -298,12 +301,14 @@ namespace Fbt.Core
                 for (int s = 0; s < u.inventory.Length; s++)
                 {
                     if ((itemMask & (1 << s)) == 0) { u.inventory[s].Clear(); continue; }
-                    byte idByte = r.ReadByte();
+                    byte rawId = r.ReadByte();
+                    bool projected = (rawId & 0x80) != 0;
+                    byte idByte = (byte)(rawId & 0x7F);
                     byte charges = r.ReadByte();
                     float cd = ReadFiniteNonNegative(r, "item cooldown");
                     if (idByte == 0 || idByte > (byte)ItemCatalog.MaxItemId)
                         throw new InvalidDataException("Bad item id.");
-                    u.inventory[s] = new ItemSlot { Id = (ItemId)idByte, Charges = charges, CooldownRemaining = cd };
+                    u.inventory[s] = new ItemSlot { Id = (ItemId)idByte, Charges = charges, CooldownRemaining = cd, Projected = projected };
                 }
                 if ((ecoFlags & (1 << 7)) != 0)
                 {
@@ -369,18 +374,22 @@ namespace Fbt.Core
                     u.PendingItemTargetId = pTarget;
                 }
                 byte talentFlags = r.ReadByte();
-                if ((talentFlags & ~0x0F) != 0) throw new InvalidDataException("Bad talent flags.");
+                if ((talentFlags & ~0x1F) != 0) throw new InvalidDataException("Bad talent flags.");
                 ushort talentMask = (talentFlags & (1 << 0)) != 0 ? r.ReadUInt16() : (ushort)0;
                 if ((talentMask & ~TalentCatalog.ValidMask) != 0) throw new InvalidDataException("Bad talent mask.");
                 ushort whiteCur = (talentFlags & (1 << 1)) != 0 ? r.ReadUInt16() : (ushort)0;
                 ushort yellowCur = (talentFlags & (1 << 2)) != 0 ? r.ReadUInt16() : (ushort)0;
                 ushort redCur = (talentFlags & (1 << 3)) != 0 ? r.ReadUInt16() : (ushort)0;
+                byte trainLvl = (talentFlags & (1 << 4)) != 0 ? r.ReadByte() : (byte)0;
                 if (whiteCur > TalentCatalog.MaxCurrency || yellowCur > TalentCatalog.MaxCurrency || redCur > TalentCatalog.MaxCurrency)
                     throw new InvalidDataException("Bad talent currency.");
+                if (trainLvl > (byte)TrainingLevelMode.Bonus4)
+                    throw new InvalidDataException("Bad training level mode.");
                 u.TalentMask = talentMask;
                 u.WhiteTalentCurrency = whiteCur;
                 u.YellowTalentCurrency = yellowCur;
                 u.RedTalentCurrency = redCur;
+                u.TrainingLevelMode = (TrainingLevelMode)trainLvl;
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -504,8 +513,9 @@ namespace Fbt.Core
                 var castPoint = ReadFiniteVector(r, "cast point");
                 var castUnit = GetUnit(r.ReadInt32());
                 float castAngle = r.ReadSingle();
+                bool castVector = r.ReadBoolean();
                 if (!float.IsFinite(castAngle)) throw new InvalidDataException("Bad cast angle.");
-                u.CastTarget = new CastTarget(castPoint, castUnit, castAngle);
+                u.CastTarget = new CastTarget(castPoint, castUnit, castAngle, castVector);
             }
             else if (casting == -1)
             {
@@ -745,7 +755,9 @@ namespace Fbt.Core
 
         internal static void WriteBufferedOrder(BinaryWriter w, Order o)
         {
-            w.Write((byte)o.Kind);
+            byte kindByte = (byte)o.Kind;
+            if (o.Kind == OrderKind.Cast && o.IsVector) kindByte |= 0x20;
+            w.Write(kindByte);
             if (o.Kind == OrderKind.None) return;
             w.Write(o.AbilityIndex);
             w.Write(o.Point.X);
@@ -757,7 +769,11 @@ namespace Fbt.Core
         internal static Order ReadBufferedOrder(BinaryReader r, Simulation sim, Unit caster, bool allowNone = false,
             bool allowPassiveCast = false, string errMsg = "Bad buffered order.")
         {
-            var kind = (OrderKind)r.ReadByte();
+            byte rawKind = r.ReadByte();
+            bool isVector = (rawKind & 0x20) != 0;
+            var kind = (OrderKind)(rawKind & 0x1F);
+            if ((rawKind & 0xC0) != 0 || (isVector && kind != OrderKind.Cast))
+                throw new InvalidDataException(errMsg);
             if (allowNone && kind == OrderKind.None) return Order.None;
             int ability = r.ReadInt32();
             var point = new Vector2(r.ReadSingle(), r.ReadSingle());
@@ -765,10 +781,10 @@ namespace Fbt.Core
             float angle = r.ReadSingle();
             if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
                 || !IsFinite(point) || !float.IsFinite(angle)
-                || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassive && !caster.Abilities[ability].HasActiveForm)))
+                || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassiveFor(caster) && !caster.Abilities[ability].HasActiveForm)))
                 || (target != -1 && sim.GetUnit(target) == null))
                 throw new InvalidDataException(errMsg);
-            return new Order(kind, point, ability, target, angle);
+            return new Order(kind, point, ability, target, angle, isVector: isVector);
         }
     }
 }

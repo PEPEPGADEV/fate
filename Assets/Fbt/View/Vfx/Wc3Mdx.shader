@@ -17,6 +17,8 @@ Shader "Fbt/Wc3Mdx"
         _IgnoreTexAlpha ("Ignore Tex Alpha", Float) = 0
         _Unshaded ("Unshaded", Float) = 1
         _FilterMode ("Filter Mode", Float) = 0
+        _SoftFade ("Soft Fade Distance", Float) = 0
+        _HueShift ("Hue Shift", Float) = 0
     }
     SubShader
     {
@@ -35,6 +37,7 @@ Shader "Fbt/Wc3Mdx"
             #pragma vertex vert
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
             struct Wc3Vertex
             {
@@ -54,6 +57,8 @@ Shader "Fbt/Wc3Mdx"
             float _IgnoreTexAlpha;
             float _Unshaded;
             float _FilterMode;
+            float _SoftFade;
+            float _HueShift;
 
             TEXTURE2D(_MainTex);
             SamplerState sampler_trilinear_repeat_aniso4;
@@ -75,12 +80,29 @@ Shader "Fbt/Wc3Mdx"
                 return float3(c.r <= 0.0031308 ? lin.r : ex.r, c.g <= 0.0031308 ? lin.g : ex.g, c.b <= 0.0031308 ? lin.b : ex.b);
             }
 
+            float3 ShiftHueLinear(float3 linRgb, float shift)
+            {
+                float3 c = LinearToSrgbGamma(max(linRgb, 0.0));
+                float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+                float4 p = lerp(float4(c.bg, K.wz), float4(c.gb, K.xy), step(c.b, c.g));
+                float4 q = lerp(float4(p.xyw, c.r), float4(c.r, p.yzx), step(p.x, c.r));
+                float d = q.x - min(q.w, q.y);
+                float e = 1.0e-5;
+                float3 hsv = float3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+                hsv.x = frac(hsv.x + shift);
+                float4 K2 = float4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+                float3 pr = abs(frac(hsv.xxx + K2.xyz) * 6.0 - K2.www);
+                float3 srgb = hsv.z * lerp(K2.xxx, saturate(pr - K2.xxx), hsv.y);
+                return SrgbGammaToLinear(srgb);
+            }
+
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
                 float3 normalWS : TEXCOORD0;
                 float2 uv : TEXCOORD1;
                 float4 color : TEXCOORD2;
+                float3 worldPos : TEXCOORD3;
             };
 
             Varyings vert(uint vertexID : SV_VertexID)
@@ -94,6 +116,7 @@ Shader "Fbt/Wc3Mdx"
                 o.normalWS = nrmLen > 1e-5 ? rawNrm / nrmLen : float3(0.0, 1.0, 0.0);
                 o.uv = float2(v.Uv.x, 1.0 - v.Uv.y);
                 o.color = float4(SrgbGammaToLinear(saturate(v.Color.rgb)), saturate(v.Color.a));
+                o.worldPos = worldPos;
                 return o;
             }
 
@@ -128,7 +151,27 @@ Shader "Fbt/Wc3Mdx"
                 if ((filterMode == 5 || filterMode == 6) && tex.a * i.color.a < 0.02) discard;
                 if (filterMode > 1 && outAlpha <= 0.001) discard;
 
+                if (_SoftFade > 0.001 && filterMode > 1)
+                {
+                    float3 cr = cross(ddx(i.worldPos), ddy(i.worldPos));
+                    float crLen = length(cr);
+                    float horizFlatness = crLen > 1e-8 ? abs(cr.y) / crLen : 0.0;
+                    // Keep flat ground-hugging WC3 decals crisp; feather vertical rings, cones, and angled billboards into scene depth.
+                    float softWeight = 1.0 - smoothstep(0.92, 0.975, horizFlatness);
+                    if (softWeight > 0.001)
+                    {
+                        float2 screenUV = GetNormalizedScreenSpaceUV(i.positionCS.xy);
+                        float sceneEye = LinearEyeDepth(SampleSceneDepth(screenUV), _ZBufferParams);
+                        float fragEye = LinearEyeDepth(i.positionCS.z, _ZBufferParams);
+                        float depthFade = smoothstep(0.0, _SoftFade, max(0.0, sceneEye - fragEye));
+                        outAlpha *= lerp(1.0, depthFade, softWeight);
+                        if (outAlpha <= 0.001) discard;
+                    }
+                }
+
                 float3 baseRgb = tex.rgb * i.color.rgb;
+                if (_HueShift > 0.0005)
+                    baseRgb = ShiftHueLinear(baseRgb, _HueShift);
 
                 if (_Unshaded < 0.5)
                 {

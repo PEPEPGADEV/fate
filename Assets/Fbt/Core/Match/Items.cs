@@ -8,7 +8,6 @@ namespace Fbt.Core
         IkkiRelic = 1,
         ZenitsuRelic = 2,
         ZelretchSword = 3,
-        HolyGrailAntiStun = 4,
         PigBrick = 5,
         PigBrickPoint = 6,
         GuardCharm = 7,
@@ -23,6 +22,8 @@ namespace Fbt.Core
         BlackMarketGuard = 16,
         Strashilka = 17,
         VespaRelic = 18,
+        LiShuwenRelic = 19,
+        BlinkDagger = 20,
     }
 
     public enum ItemTargetKind : byte
@@ -39,6 +40,7 @@ namespace Fbt.Core
         public byte Charges;
         public float CooldownRemaining;
         public float RefundRemaining;
+        public bool Projected;
 
         public bool IsEmpty => Id == ItemId.None;
         public bool IsReady => CooldownRemaining <= 0f;
@@ -49,6 +51,7 @@ namespace Fbt.Core
             Charges = 0;
             CooldownRemaining = 0f;
             RefundRemaining = 0f;
+            Projected = false;
         }
     }
 
@@ -63,8 +66,8 @@ namespace Fbt.Core
         public const string IkkiRelicKey = "item_ikki_relic";
         public const string ZenitsuRelicKey = "item_zenitsu_relic";
         public const string VespaRelicKey = "item_vespa_relic";
+        public const string LiShuwenRelicKey = "item_li_shuwen_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
-        public const string HolyGrailAntiStunKey = "item_holy_grail_anti_stun";
         public const string PigBrickKey = "item_pig_brick";
         public const string PigBrickPointKey = "item_pig_brick_point";
         public const string GuardCharmKey = "item_guard_charm";
@@ -78,8 +81,9 @@ namespace Fbt.Core
         public const string DanteClockKey = "item_dante_clock";
         public const string BlackMarketGuardKey = "item_black_market_guard";
         public const string StrashilkaKey = "item_strashilka";
+        public const string BlinkDaggerKey = "item_blink_dagger";
 
-        public const ItemId MaxItemId = ItemId.VespaRelic;
+        public const ItemId MaxItemId = ItemId.BlinkDagger;
 
         public static readonly ItemId[] BaseShopItems =
         {
@@ -99,7 +103,13 @@ namespace Fbt.Core
             ItemId.FatePig,
             ItemId.DanteClock,
             ItemId.BlackMarketGuard,
+            ItemId.BlinkDagger,
             ItemId.Strashilka,
+        };
+
+        public static readonly ItemId[] ProjectionSpecialItems =
+        {
+            ItemId.ZelretchSword,
         };
 
         static int cachedVersion = -1;
@@ -112,8 +122,7 @@ namespace Fbt.Core
         static int relicCost;
         static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain;
         static float zelretchCooldown, zelretchEmptyCooldown;
-        static byte antiStunCharges, pigBrickCharges;
-        static float antiStunCooldown, antiStunDuration;
+        static byte pigBrickCharges;
         static float pigBrickCooldown, pigBrickDamage, pigBrickStunDuration, pigBrickSpeed, pigBrickRadius, pigBrickLifetime;
         static float pigBrickPointDistance, pigBrickKnockbackDistance, pigBrickKnockbackDuration;
         static float fatePigCooldown, fatePigSpeed, fatePigChargeTime, fatePigMaxDamage, fatePigMaxRadius, fatePigMaxStun;
@@ -124,6 +133,7 @@ namespace Fbt.Core
         static float tohsakaRadius, tohsakaStunDuration, batBehindDistance, kawarimiMinRadius, kawarimiMaxRadius;
         static float wardObserverLifetime, wardSentryLifetime, wardSentryTrueSightRange;
         static float danteClockCooldown, danteClockDuration;
+        static float blinkDaggerCooldown, blinkDaggerRange, blinkDaggerInvisDuration;
         static float strashilkaRadius, strashilkaStunDuration, strashilkaHitDamage, strashilkaHitStun, strashilkaThrowDamage, strashilkaThrowDistance;
 
         static float KvFloat(string key, string field, float fallback) =>
@@ -144,12 +154,9 @@ namespace Fbt.Core
             relicCost = (int)KvFloat(RelicTokenKey, "ItemCost", 10000f);
             ikkiRelicDuration = AbilityVal(IkkiRelicKey, "duration", 45f);
             ikkiRelicBonusAgility = AbilityVal(IkkiRelicKey, "bonus_agility", 60f);
-            zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 1.5f);
+            zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 0f);
             zelretchCooldown = AbilityVal(ZelretchSwordKey, "custom_cooldown", 360f);
             zelretchEmptyCooldown = AbilityVal(ZelretchSwordKey, "empty_refresh_cooldown", 5f);
-            antiStunCharges = (byte)Math.Clamp((int)KvFloat(HolyGrailAntiStunKey, "ItemInitialCharges", 3f), 1, 99);
-            antiStunCooldown = AbilityVal(HolyGrailAntiStunKey, "custom_cooldown", 15f);
-            antiStunDuration = AbilityVal(HolyGrailAntiStunKey, "duration", 7f);
 
             pigBrickCharges = (byte)Math.Clamp((int)KvFloat(PigBrickKey, "ItemInitialCharges", 6f), 1, 99);
             pigBrickCooldown = AbilityVal(PigBrickKey, "custom_cooldown", 15f);
@@ -194,6 +201,10 @@ namespace Fbt.Core
             danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 30f);
             danteClockDuration = AbilityVal(DanteClockKey, "duration", 5f);
 
+            blinkDaggerCooldown = AbilityVal(BlinkDaggerKey, "custom_cooldown", 15f);
+            blinkDaggerRange = AbilityVal(BlinkDaggerKey, "blink_range", 800f);
+            blinkDaggerInvisDuration = AbilityVal(BlinkDaggerKey, "invisibility_duration", 1f);
+
             strashilkaRadius = AbilityVal(StrashilkaKey, "radius", 300f);
             strashilkaStunDuration = AbilityVal(StrashilkaKey, "stun_duration", 4.5f);
             strashilkaHitDamage = AbilityVal(StrashilkaKey, "hunter_hit_damage", 35f);
@@ -214,10 +225,12 @@ namespace Fbt.Core
             costs[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "ItemCost", 6000f);
             costs[(int)ItemId.DanteClock] = (int)KvFloat(DanteClockKey, "ItemCost", 6000f);
             costs[(int)ItemId.BlackMarketGuard] = (int)KvFloat(BlackMarketGuardKey, "ItemCost", 6000f);
+            costs[(int)ItemId.BlinkDagger] = (int)KvFloat(BlinkDaggerKey, "ItemCost", 3000f);
             costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 10000f);
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
             costs[(int)ItemId.VespaRelic] = relicCost;
+            costs[(int)ItemId.LiShuwenRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -226,6 +239,7 @@ namespace Fbt.Core
             castRanges[(int)ItemId.WardObserver] = KvFloat(WardObserverKey, "AbilityCastRange", 500f);
             castRanges[(int)ItemId.WardSentry] = KvFloat(WardSentryKey, "AbilityCastRange", 500f);
             castRanges[(int)ItemId.Strashilka] = KvFloat(StrashilkaKey, "AbilityCastRange", 400f);
+            castRanges[(int)ItemId.BlinkDagger] = blinkDaggerRange;
 
             Array.Clear(combatLevels, 0, combatLevels.Length);
             combatLevels[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "CombatLevel", 1f);
@@ -246,12 +260,13 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.WardSentry, WardSentryKey, defaultDroppable: true);
             CacheItemFlags(ItemId.FatePig, FatePigKey, defaultDroppable: true);
             CacheItemFlags(ItemId.DanteClock, DanteClockKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.BlinkDagger, BlinkDaggerKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Strashilka, StrashilkaKey, defaultDroppable: true);
             CacheItemFlags(ItemId.IkkiRelic, IkkiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZenitsuRelic, ZenitsuRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.VespaRelic, VespaRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.LiShuwenRelic, LiShuwenRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
-            CacheItemFlags(ItemId.HolyGrailAntiStun, HolyGrailAntiStunKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
         }
 
@@ -264,7 +279,6 @@ namespace Fbt.Core
         public static ItemTargetKind TargetKindOf(ItemId id) => id switch
         {
             ItemId.ZelretchSword => ItemTargetKind.NoTarget,
-            ItemId.HolyGrailAntiStun => ItemTargetKind.NoTarget,
             ItemId.GuardCharm => ItemTargetKind.NoTarget,
             ItemId.TohsakaTokiomi => ItemTargetKind.NoTarget,
             ItemId.Bat => ItemTargetKind.NoTarget,
@@ -275,6 +289,7 @@ namespace Fbt.Core
             ItemId.WardObserver => ItemTargetKind.Point,
             ItemId.WardSentry => ItemTargetKind.Point,
             ItemId.FatePig => ItemTargetKind.Point,
+            ItemId.BlinkDagger => ItemTargetKind.Point,
             ItemId.Strashilka => ItemTargetKind.Point,
             ItemId.PigBrick => ItemTargetKind.UnitEnemy,
             _ => ItemTargetKind.None,
@@ -286,7 +301,6 @@ namespace Fbt.Core
         public static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false) => id switch
         {
             ItemId.ZelretchSword => true,
-            ItemId.HolyGrailAntiStun => true,
             ItemId.GuardCharm => true,
             ItemId.TohsakaTokiomi => true,
             ItemId.Bat => true,
@@ -297,7 +311,7 @@ namespace Fbt.Core
         };
 
         public static bool IsRelic(ItemId id) =>
-            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic;
+            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LiShuwenRelic;
 
         public static bool IsBaseShopItem(ItemId id) => id switch
         {
@@ -324,6 +338,7 @@ namespace Fbt.Core
             Loadouts.Ikki => ItemId.IkkiRelic,
             Loadouts.Zenitsu => ItemId.ZenitsuRelic,
             Loadouts.Vespa => ItemId.VespaRelic,
+            Loadouts.LiShuwen => ItemId.LiShuwenRelic,
             _ => ItemId.None,
         };
 
@@ -346,9 +361,6 @@ namespace Fbt.Core
         public static float ZenitsuRelicMarkChargeGain { get { EnsureCache(); return zenitsuRelicMarkChargeGain; } }
         public static float ZelretchCooldown { get { EnsureCache(); return zelretchCooldown; } }
         public static float ZelretchEmptyCooldown { get { EnsureCache(); return zelretchEmptyCooldown; } }
-        public static byte AntiStunCharges { get { EnsureCache(); return antiStunCharges; } }
-        public static float AntiStunCooldown { get { EnsureCache(); return antiStunCooldown; } }
-        public static float AntiStunDuration { get { EnsureCache(); return antiStunDuration; } }
 
         public static byte PigBrickCharges { get { EnsureCache(); return pigBrickCharges; } }
         public static float PigBrickCooldown { get { EnsureCache(); return pigBrickCooldown; } }
@@ -393,6 +405,10 @@ namespace Fbt.Core
         public static float DanteClockCooldown { get { EnsureCache(); return danteClockCooldown; } }
         public static float DanteClockDuration { get { EnsureCache(); return danteClockDuration; } }
 
+        public static float BlinkDaggerCooldown { get { EnsureCache(); return blinkDaggerCooldown; } }
+        public static float BlinkDaggerRange { get { EnsureCache(); return blinkDaggerRange; } }
+        public static float BlinkDaggerInvisDuration { get { EnsureCache(); return blinkDaggerInvisDuration; } }
+
         public static float StrashilkaRadius { get { EnsureCache(); return strashilkaRadius; } }
         public static float StrashilkaStunDuration { get { EnsureCache(); return strashilkaStunDuration; } }
         public static float StrashilkaHitDamage { get { EnsureCache(); return strashilkaHitDamage; } }
@@ -402,12 +418,12 @@ namespace Fbt.Core
 
         public static byte InitialCharges(ItemId id) => id switch
         {
-            ItemId.HolyGrailAntiStun => AntiStunCharges,
             ItemId.PigBrick => PigBrickCharges,
             ItemId.PigBrickPoint => PigBrickCharges,
             ItemId.WardObserver => 1,
             ItemId.WardSentry => 1,
             ItemId.FatePig => 1,
+            ItemId.BlinkDagger => 1,
             ItemId.Strashilka => 1,
             _ => 0,
         };
@@ -415,7 +431,6 @@ namespace Fbt.Core
         public static float BaseCooldown(ItemId id) => id switch
         {
             ItemId.ZelretchSword => ZelretchCooldown,
-            ItemId.HolyGrailAntiStun => AntiStunCooldown,
             ItemId.PigBrick => PigBrickCooldown,
             ItemId.PigBrickPoint => PigBrickCooldown,
             ItemId.GuardCharm => GuardCharmCooldown,
@@ -425,6 +440,7 @@ namespace Fbt.Core
             ItemId.Kawarimi => ReactionCharmCooldown,
             ItemId.FatePig => FatePigCooldown,
             ItemId.DanteClock => DanteClockCooldown,
+            ItemId.BlinkDagger => BlinkDaggerCooldown,
             _ => 0f,
         };
     }

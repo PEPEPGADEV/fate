@@ -25,6 +25,8 @@ namespace Fbt.View
         {
             if (loadout == Loadouts.Vespa && TryGetVespaTitle(node, out var custom)) return custom;
             if (loadout == Loadouts.LiShuwen && TryGetLiShuwenTitle(node, out var liCustom)) return liCustom;
+            if (loadout == Loadouts.Ikki && TryGetIkkiTitle(node, out var ikkiCustom)) return ikkiCustom;
+            if (loadout == Loadouts.Zenitsu && TryGetZenitsuTitle(node, out var zenCustom)) return zenCustom;
             int local = LocalIndex(node);
             string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
             return $"{TierName(node.Tier)} талант {num}";
@@ -49,6 +51,8 @@ namespace Fbt.View
         {
             if (loadout == Loadouts.Vespa && TryGetVespaDescription(node, out var custom)) return custom;
             if (loadout == Loadouts.LiShuwen && TryGetLiShuwenDescription(node, out var liCustom)) return liCustom;
+            if (loadout == Loadouts.Ikki && TryGetIkkiDescription(node, out var ikkiCustom)) return ikkiCustom;
+            if (loadout == Loadouts.Zenitsu && TryGetZenitsuDescription(node, out var zenCustom)) return zenCustom;
             return node.Tier switch
             {
                 TalentTier.Yellow => "Ощутимое усиление и изменение механики одного из умений героя (можно выбрать только 1 в крыле).\nЗаготовка: игровой эффект будет добавлен позже.",
@@ -60,7 +64,7 @@ namespace Fbt.View
         public static string StageHint(string loadout = null, bool preview = false)
         {
             string action = preview ? "Наведите или нажмите ЛКМ на талант для просмотра." : "ЛКМ — изучить.";
-            return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen
+            return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen || loadout == Loadouts.Ikki || loadout == Loadouts.Zenitsu
                 ? $"Белые (8) — малые бонусы · Жёлтые (4, можно оба с одного крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}"
                 : $"Белые (8) — малые бонусы · Жёлтые (по 1 с каждого крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}";
         }
@@ -68,19 +72,27 @@ namespace Fbt.View
         public static Color TierColor(TalentTier tier) =>
             tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;
 
-        public static bool UsesCompactNodes(string loadout) => loadout == Loadouts.Vespa;
+        public static bool UsesCompactNodes(string loadout) =>
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu;
 
-        public static bool UsesEmblemHitTest(string loadout) => loadout == Loadouts.Vespa;
+        public static bool UsesEmblemHitTest(string loadout) =>
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu;
 
         public static int HitTestCustomStage(string loadout, Rect rect, Vector2 localPos)
         {
             if (loadout == Loadouts.Vespa) return HitTestVespaEmblem(rect, localPos);
+            if (loadout == Loadouts.Ikki) return HitTestIkkiEmblem(rect, localPos);
+            if (loadout == Loadouts.LiShuwen) return HitTestLiShuwenEmblem(rect, localPos);
+            if (loadout == Loadouts.Zenitsu) return HitTestZenitsuEmblem(rect, localPos);
             return -1;
         }
 
         public static float NodeSize(string loadout, TalentTier tier, float stageWidth, float stageHeight)
         {
-            if (loadout == Loadouts.Vespa) return VespaNodeSize(tier, stageWidth, stageHeight);
+            if (loadout == Loadouts.Vespa) return EmblemNodeSize(VespaSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.Ikki) return EmblemNodeSize(IkkiSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.LiShuwen) return EmblemNodeSize(LiShuwenSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.Zenitsu) return EmblemNodeSize(ZenitsuSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             return tier == TalentTier.Yellow ? DefaultYellowNodeSize
                 : tier == TalentTier.Red ? DefaultRedNodeSize
                 : DefaultWhiteNodeSize;
@@ -88,7 +100,10 @@ namespace Fbt.View
 
         public static Vector2 MapNodePosition(string loadout, TalentNodeDef node, float stageWidth, float stageHeight)
         {
-            if (loadout == Loadouts.Vespa) return VespaMapPoint(node.LayoutX, node.LayoutY, stageWidth, stageHeight);
+            if (loadout == Loadouts.Vespa) return VespaSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.Ikki) return IkkiSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.LiShuwen) return LiShuwenSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.Zenitsu) return ZenitsuSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             return new Vector2(node.LayoutX * stageWidth, node.LayoutY * stageHeight);
         }
 
@@ -102,7 +117,348 @@ namespace Fbt.View
                 DrawVespaEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
                 return true;
             }
+            if (loadout == Loadouts.Ikki)
+            {
+                DrawIkkiEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
+            if (loadout == Loadouts.LiShuwen)
+            {
+                DrawLiShuwenEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
+            if (loadout == Loadouts.Zenitsu)
+            {
+                DrawZenitsuEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
             return false;
+        }
+
+        // --- Shared emblem geometry, hit-testing, gem markers, glow, and post-factum conduits ---
+
+        readonly struct EmblemSpace
+        {
+            public readonly float OriginX;
+            public readonly float OriginY;
+            public readonly float ScaleX;
+            public readonly float ScaleY;
+            public readonly float CenterY;
+            public readonly float Aspect;
+            public readonly float ScaleNorm;
+            public readonly float NodeScaleNorm;
+
+            public EmblemSpace(float stageW, float stageH, float scaleX, float scaleY, float centerY, float refScale)
+            {
+                OriginX = stageW * 0.5f;
+                OriginY = stageH * 0.5f;
+                ScaleX = scaleX;
+                ScaleY = scaleY;
+                CenterY = centerY;
+                Aspect = scaleY > 1e-4f ? scaleX / scaleY : 1f;
+                float norm = scaleY / refScale;
+                ScaleNorm = Mathf.Clamp(norm, 0.70f, 1.25f);
+                NodeScaleNorm = Mathf.Clamp(norm, 0.80f, 1.16f);
+            }
+
+            public Vector2 Map(float lx, float ly, bool mirrorX = false) =>
+                new Vector2(
+                    OriginX + ((mirrorX ? 1f - lx : lx) - 0.5f) * ScaleX,
+                    OriginY + (ly - CenterY) * ScaleY);
+
+            public Vector2 Map(Vector2 pt, bool mirrorX = false) => Map(pt.x, pt.y, mirrorX);
+
+            public Vector2 Unmap(Vector2 localPos) =>
+                new Vector2(
+                    (localPos.x - OriginX) / Mathf.Max(1f, ScaleX) + 0.5f,
+                    (localPos.y - OriginY) / Mathf.Max(1f, ScaleY) + CenterY);
+        }
+
+        readonly struct EmblemPartState
+        {
+            public readonly bool Unlocked;
+            public readonly bool Excluded;
+            public readonly bool Available;
+            public readonly bool Hovered;
+            public readonly bool Rejected;
+
+            public EmblemPartState(string loadout, ushort mask, ushort availMask, int idx, int hoveredIdx, int rejectedIdx)
+            {
+                Unlocked = (mask & (1 << idx)) != 0;
+                Excluded = !Unlocked && TalentCatalog.IsExcluded(loadout, mask, idx);
+                Available = !Unlocked && !Excluded && (availMask & (1 << idx)) != 0;
+                Hovered = hoveredIdx == idx;
+                Rejected = rejectedIdx == idx;
+            }
+        }
+
+        readonly struct EmblemConduit
+        {
+            public readonly int A;
+            public readonly int B;
+            public readonly Vector2[] Path;
+            public readonly bool MirrorX;
+
+            public EmblemConduit(int a, int b, Vector2[] path, bool mirrorX = false)
+            {
+                A = a;
+                B = b;
+                Path = path;
+                MirrorX = mirrorX;
+            }
+        }
+
+        static float EmblemNodeSize(float nodeScaleNorm, TalentTier tier)
+        {
+            float baseSize = tier == TalentTier.Yellow ? 14f : tier == TalentTier.Red ? 13f : 12f;
+            return Mathf.Round(baseSize * nodeScaleNorm);
+        }
+
+        static bool PointInPolygonOrNear(Vector2 p, Vector2[] poly, bool mirrorX, float margin, float aspect = 1f)
+        {
+            if (PointInPolygon(p, poly, mirrorX)) return true;
+            if (margin <= 0f) return false;
+            float m2 = margin * margin;
+            var ps = new Vector2(p.x * aspect, p.y);
+            int n = poly.Length;
+            for (int i = 0, j = n - 1; i < n; j = i++)
+            {
+                float ax = (mirrorX ? 1f - poly[j].x : poly[j].x) * aspect;
+                float bx = (mirrorX ? 1f - poly[i].x : poly[i].x) * aspect;
+                if (DistSqToSegment(ps, new Vector2(ax, poly[j].y), new Vector2(bx, poly[i].y)) <= m2) return true;
+            }
+            return false;
+        }
+
+        static bool PointInPolygon(Vector2 p, Vector2[] poly, bool mirrorX)
+        {
+            bool inside = false;
+            int n = poly.Length;
+            for (int i = 0, j = n - 1; i < n; j = i++)
+            {
+                float xi = mirrorX ? 1f - poly[i].x : poly[i].x;
+                float yi = poly[i].y;
+                float xj = mirrorX ? 1f - poly[j].x : poly[j].x;
+                float yj = poly[j].y;
+                if (((yi > p.y) != (yj > p.y)) && (p.x < (xj - xi) * (p.y - yi) / ((yj - yi) + 1e-6f) + xi))
+                    inside = !inside;
+            }
+            return inside;
+        }
+
+        static float DistSqToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            float ab2 = ab.x * ab.x + ab.y * ab.y;
+            float t = ab2 <= 1e-8f ? 0f : Mathf.Clamp01(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / ab2);
+            float dx = p.x - (a.x + ab.x * t);
+            float dy = p.y - (a.y + ab.y * t);
+            return dx * dx + dy * dy;
+        }
+
+        static int HitTestNearestAnchor(Vector2 p, TalentNodeDef[] tree, float maxRadius, float aspect = 1f)
+        {
+            int best = -1;
+            float bestD2 = maxRadius * maxRadius;
+            for (int i = 0; i < tree.Length; i++)
+            {
+                float dx = (p.x - tree[i].LayoutX) * aspect;
+                float dy = p.y - tree[i].LayoutY;
+                float d2 = dx * dx + dy * dy;
+                if (d2 < bestD2) { bestD2 = d2; best = i; }
+            }
+            return best;
+        }
+
+        static void DrawEmblemGemMarkers(
+            Painter2D p, in EmblemSpace space, string loadout,
+            IReadOnlyList<TalentNodeDef> tree, ushort mask, ushort availMask, int hoveredIdx, int rejectedIdx,
+            float backingExtra = 1.8f, float backingAlpha = 0.72f)
+        {
+            float scaleNorm = space.ScaleNorm;
+            p.lineJoin = LineJoin.Miter;
+            for (int i = 0; i < tree.Count; i++)
+            {
+                var node = tree[i];
+                var s = new EmblemPartState(loadout, mask, availMask, node.Index, hoveredIdx, rejectedIdx);
+                var center = space.Map(node.LayoutX, node.LayoutY);
+
+                float baseR = node.Tier == TalentTier.Yellow ? 8.2f : node.Tier == TalentTier.Red ? 7.6f : 7.0f;
+                float mult = s.Hovered ? 1.24f : s.Unlocked ? 1.08f : 1.0f;
+                float r = baseR * scaleNorm * mult;
+                float innerR = r * 0.45f;
+
+                Color tierCol = TierColor(node.Tier);
+                Color outerFill, rimCol, coreCol;
+                if (s.Rejected)
+                {
+                    outerFill = new Color(0.62f, 0.10f, 0.14f, 0.96f);
+                    rimCol = new Color(1.00f, 0.42f, 0.44f, 1.00f);
+                    coreCol = new Color(1.00f, 0.72f, 0.72f, 1.00f);
+                }
+                else if (s.Excluded)
+                {
+                    outerFill = new Color(0.08f, 0.06f, 0.08f, 0.62f);
+                    rimCol = new Color(0.42f, 0.24f, 0.26f, 0.56f);
+                    coreCol = new Color(0.32f, 0.18f, 0.20f, 0.52f);
+                }
+                else if (s.Unlocked)
+                {
+                    outerFill = new Color(tierCol.r, tierCol.g, tierCol.b, 0.96f);
+                    rimCol = HudTheme.Lighten(tierCol, 0.42f);
+                    rimCol.a = 1.00f;
+                    coreCol = new Color(1.00f, 1.00f, 1.00f, 0.98f);
+                }
+                else if (s.Available)
+                {
+                    outerFill = new Color(0.05f, 0.06f, 0.10f, 0.92f);
+                    rimCol = HudTheme.Lighten(tierCol, 0.14f);
+                    rimCol.a = 1.00f;
+                    coreCol = HudTheme.Lighten(tierCol, 0.30f);
+                    coreCol.a = 1.00f;
+                }
+                else
+                {
+                    outerFill = new Color(0.05f, 0.06f, 0.10f, 0.90f);
+                    rimCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.92f);
+                    coreCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.95f);
+                }
+
+                if (s.Hovered && !s.Rejected)
+                    rimCol = new Color(1.00f, 0.98f, 0.88f, 1.00f);
+
+                FillDiamond(p, center, r + backingExtra * scaleNorm, new Color(0.02f, 0.03f, 0.06f, s.Excluded ? 0.35f : backingAlpha));
+                FillDiamond(p, center, r, outerFill);
+                StrokeDiamond(p, center, r, rimCol, (s.Hovered ? 2.1f : 1.7f) * scaleNorm);
+                FillDiamond(p, center, innerR, coreCol);
+            }
+            p.lineJoin = LineJoin.Round;
+        }
+
+        static void FillDiamond(Painter2D p, Vector2 c, float r, Color color)
+        {
+            p.fillColor = color;
+            p.BeginPath();
+            p.MoveTo(new Vector2(c.x, c.y - r));
+            p.LineTo(new Vector2(c.x + r, c.y));
+            p.LineTo(new Vector2(c.x, c.y + r));
+            p.LineTo(new Vector2(c.x - r, c.y));
+            p.ClosePath();
+            p.Fill();
+        }
+
+        static void StrokeDiamond(Painter2D p, Vector2 c, float r, Color color, float width)
+        {
+            p.strokeColor = color;
+            p.lineWidth = width;
+            p.BeginPath();
+            p.MoveTo(new Vector2(c.x, c.y - r));
+            p.LineTo(new Vector2(c.x + r, c.y));
+            p.LineTo(new Vector2(c.x, c.y + r));
+            p.LineTo(new Vector2(c.x - r, c.y));
+            p.ClosePath();
+            p.Stroke();
+        }
+
+        static void DrawEmblemPolygonGlow(Painter2D p, in EmblemSpace space, Vector2[] pts, bool mirrorX, float boost, Color tint)
+        {
+            float scaleNorm = space.ScaleNorm;
+            StrokeEmblemPolygon(p, space, pts, mirrorX, new Color(tint.r, tint.g, tint.b, 0.055f * boost), 18f * scaleNorm);
+            StrokeEmblemPolygon(p, space, pts, mirrorX, new Color(tint.r, tint.g, tint.b, 0.095f * boost), 9.5f * scaleNorm);
+            StrokeEmblemPolygon(p, space, pts, mirrorX, new Color(tint.r, tint.g, tint.b, 0.135f * boost), 4.2f * scaleNorm);
+        }
+
+        static void DrawEmblemPolylineGlow(Painter2D p, in EmblemSpace space, Vector2[] pts, bool mirrorX, float boost, Color tint)
+        {
+            float scaleNorm = space.ScaleNorm;
+            StrokeEmblemPath(p, space, pts, mirrorX, new Color(tint.r, tint.g, tint.b, 0.055f * boost), 16f * scaleNorm);
+            StrokeEmblemPath(p, space, pts, mirrorX, new Color(tint.r, tint.g, tint.b, 0.095f * boost), 8.5f * scaleNorm);
+            StrokeEmblemPath(p, space, pts, mirrorX, new Color(tint.r, tint.g, tint.b, 0.135f * boost), 3.8f * scaleNorm);
+        }
+
+        static void FillEmblemPolygon(Painter2D p, in EmblemSpace space, Vector2[] pts, bool mirrorX, Color color)
+        {
+            if (pts == null || pts.Length < 3) return;
+            p.fillColor = color;
+            p.BeginPath();
+            p.MoveTo(space.Map(pts[0], mirrorX));
+            for (int i = 1; i < pts.Length; i++)
+                p.LineTo(space.Map(pts[i], mirrorX));
+            p.ClosePath();
+            p.Fill();
+        }
+
+        static void StrokeEmblemPolygon(Painter2D p, in EmblemSpace space, Vector2[] pts, bool mirrorX, Color color, float width)
+        {
+            if (pts == null || pts.Length < 3) return;
+            p.strokeColor = color;
+            p.lineWidth = width;
+            p.BeginPath();
+            p.MoveTo(space.Map(pts[0], mirrorX));
+            for (int i = 1; i < pts.Length; i++)
+                p.LineTo(space.Map(pts[i], mirrorX));
+            p.ClosePath();
+            p.Stroke();
+        }
+
+        static void StrokeEmblemPath(Painter2D p, in EmblemSpace space, Vector2[] path, bool mirrorX, Color color, float width)
+        {
+            if (path == null || path.Length < 2) return;
+            p.strokeColor = color;
+            p.lineWidth = width;
+            p.BeginPath();
+            p.MoveTo(space.Map(path[0], mirrorX));
+            for (int i = 1; i < path.Length; i++)
+                p.LineTo(space.Map(path[i], mirrorX));
+            p.Stroke();
+        }
+
+        static void DrawEmblemConduits(
+            Painter2D p, in EmblemSpace space, string loadout, EmblemConduit[] conduits,
+            IReadOnlyList<TalentNodeDef> tree, ushort mask, int hoveredDefIdx, bool contrastWhite = false)
+        {
+            float scaleNorm = space.ScaleNorm;
+            // Pass 0: subtle hover preview when hovering a node that would link to an already-unlocked node.
+            // Pass 1: post-factum lit conduits connecting pairs of unlocked talents together.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < conduits.Length; i++)
+                {
+                    var c = conduits[i];
+                    if ((uint)c.A >= (uint)tree.Count || (uint)c.B >= (uint)tree.Count) continue;
+                    bool aUnlocked = (mask & (1 << c.A)) != 0;
+                    bool bUnlocked = (mask & (1 << c.B)) != 0;
+                    bool bothUnlocked = aUnlocked && bUnlocked;
+
+                    TalentTier topTier = tree[c.A].Tier > tree[c.B].Tier ? tree[c.A].Tier : tree[c.B].Tier;
+                    Color tierColor = contrastWhite && topTier == TalentTier.White
+                        ? new Color(0.67f, 0.80f, 0.97f, 1f)
+                        : TierColor(topTier);
+                    bool hi = hoveredDefIdx == c.A || hoveredDefIdx == c.B;
+
+                    if (pass == 0)
+                    {
+                        if (bothUnlocked || !hi || (!aUnlocked && !bUnlocked)) continue;
+                        int unlearnedIdx = aUnlocked ? c.B : c.A;
+                        if (TalentCatalog.IsExcluded(loadout, mask, unlearnedIdx)) continue;
+                        StrokeEmblemPath(p, space, c.Path, c.MirrorX, new Color(tierColor.r, tierColor.g, tierColor.b, 0.24f), 6.5f * scaleNorm);
+                        StrokeEmblemPath(p, space, c.Path, c.MirrorX, new Color(tierColor.r, tierColor.g, tierColor.b, 0.72f), 2.3f * scaleNorm);
+                    }
+                    else
+                    {
+                        if (!bothUnlocked) continue;
+                        if (contrastWhite && topTier == TalentTier.White)
+                            StrokeEmblemPath(p, space, c.Path, c.MirrorX, new Color(0.07f, 0.10f, 0.17f, 0.38f), (hi ? 6.2f : 5.0f) * scaleNorm);
+                        var glow = new Color(tierColor.r, tierColor.g, tierColor.b, hi ? 0.48f : 0.32f);
+                        var core = contrastWhite && topTier == TalentTier.White
+                            ? new Color(1.00f, 1.00f, 1.00f, 0.98f)
+                            : HudTheme.Lighten(tierColor, 0.30f);
+                        core.a = 0.96f;
+                        StrokeEmblemPath(p, space, c.Path, c.MirrorX, glow, (hi ? 9.5f : 7.2f) * scaleNorm);
+                        StrokeEmblemPath(p, space, c.Path, c.MirrorX, core, (hi ? 3.5f : 2.7f) * scaleNorm);
+                    }
+                }
+            }
         }
     }
 }

@@ -173,6 +173,7 @@ namespace Fbt.View
             var master = sim.SpawnMaster(hero, masterLoadout);
             master.MasterUpgraded = withUpgrade;
             master.MasterEmpowered = withEmpowered;
+            if (masterLoadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
 
             var kit = new CodexUnitKit
             {
@@ -181,9 +182,9 @@ namespace Fbt.View
                 Visual = HeroVisual.For(masterLoadout),
                 PreviewUnit = master,
                 SpecialMasterItem = masterLoadout == Loadouts.Rin ? ItemId.ZelretchSword : ItemId.None,
-                SpecialMasterItemDescription = masterLoadout == Loadouts.Rin
+                    SpecialMasterItemDescription = masterLoadout == Loadouts.Rin
                     ? (withUpgrade
-                        ? $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
+                        ? $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо; обновление комбо G можно переключать кликом по пассивке Рин) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
                         : $"Сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча. Перезарядка {ItemCatalog.ZelretchCooldown:0} с.")
                     : null,
                 MaxSeals = master.MasterMaxMana,
@@ -204,7 +205,22 @@ namespace Fbt.View
                     if (masterLoadout == Loadouts.Ilyasviel)
                         pNode.Tags.Add(new CodexTag("−50% КД общих печатей", CodexTagKind.Synergy));
                     else if (masterLoadout == Loadouts.Len)
-                        pNode.Tags.Add(new CodexTag("Сон Лен при 1 HP (1.5 с)", CodexTagKind.Synergy));
+                    {
+                        pNode.Tags.Add(new CodexTag("Скрывает предупреждения, подсветку и глобал. звуки", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("Последний сон (1.5 с): защита от AoE, шанс вернуться в запас", CodexTagKind.Synergy));
+                    }
+                    else if (masterLoadout == Loadouts.Shiro)
+                    {
+                        pNode.Tags.Add(new CodexTag("7 последовательных этапов (2 → 6 печатей)", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("Апгрейд сразу снимает −1 макс. печать", CodexTagKind.Upgrade));
+                        if (ab is MasterProvisionPassive mp && mp.ActiveProjection != null)
+                        {
+                            var projNode = CreateNode(mp.ActiveProjection, master, -1, "R (этап 3)", "ПРОЕКЦИЯ · 3 макс. печати", CodexLinkKind.MasterAction);
+                            projNode.Tags.Add(new CodexTag("1000 з. = 1 печать · −25% на 5 этапе", CodexTagKind.Synergy));
+                            projNode.Tags.Add(new CodexTag("Зельретч: одноразовый базовый", CodexTagKind.Relic));
+                            pNode.Children.Add(projNode);
+                        }
+                    }
                     kit.PrimaryAbilities.Add(pNode);
                     break;
                 }
@@ -301,12 +317,10 @@ namespace Fbt.View
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("1× за раунд", CodexTagKind.OncePerRound));
                     node.Tags.Add(new CodexTag($"{AttackMoveHint()} — блинк", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Открывает F-F и G", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Открывает G (и F-F с талантом)", CodexTagKind.Combo));
                     if (f.Dash != null)
                     {
-                        var ffNode = CreateNode(f.Dash, unit, -1, "F → F", "РЕКАСТ · требует реликвию, расходует Шуру", CodexLinkKind.Recast);
-                        ffNode.RequiresRelic = true;
-                        ffNode.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                        var ffNode = CreateNode(f.Dash, unit, -1, "F → F", "РЕКАСТ · талант «Вспышка Шуры», расходует Шуру", CodexLinkKind.Recast);
                         ffNode.Tags.Add(new CodexTag("Расходует Шуру (F)", CodexTagKind.Synergy));
                         node.Children.Add(ffNode);
                     }
@@ -342,22 +356,18 @@ namespace Fbt.View
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Активно: 1× за раунд", CodexTagKind.OncePerRound));
                     node.Tags.Add(new CodexTag("Пассивно: взрыв меток Q/W/E/F/R", CodexTagKind.Synergy));
-                    if (withRelic) node.Tags.Add(new CodexTag("Усилено реликвией (+1.5 заряда)", CodexTagKind.Relic));
                     break;
                 case ZenitsuF f:
-                    node.RequiresRelic = true;
-                    node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("Талант: Отражённая вспышка", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag("Питается от запаса D", CodexTagKind.Synergy));
                     if (f.RouteQ != null)
                     {
                         var rq = CreateNode(f.RouteQ, unit, -1, "F → Q", "МАРШРУТ · добавить точку", CodexLinkKind.RouteCommand);
-                        rq.RequiresRelic = true;
                         node.Children.Add(rq);
                     }
                     if (f.RouteW != null)
                     {
                         var rw = CreateNode(f.RouteW, unit, -1, "F → W", "МАРШРУТ · запустить рывок", CodexLinkKind.RouteCommand);
-                        rw.RequiresRelic = true;
                         node.Children.Add(rw);
                     }
                     break;
@@ -442,12 +452,24 @@ namespace Fbt.View
                         node.Children.Add(recast);
                     }
                     break;
-                case LiShuwenF:
+                case LiShuwenF lf:
                     node.Tags.Add(new CodexTag("Талант: Совершенство ци", CodexTagKind.Upgrade));
+                    if (lf.ShadowClone != null)
+                    {
+                        var shadow = CreateNode(lf.ShadowClone, unit, -1, "F", "Смертельная тень · невидимость и теневой клон", CodexLinkKind.StanceForm);
+                        shadow.Tags.Add(new CodexTag("Талант: Смертельная тень", CodexTagKind.Upgrade));
+                        node.Children.Add(shadow);
+                    }
                     break;
                 case LiShuwenT lt:
                     node.Tags.Add(new CodexTag("Неудержимая походка", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"{lt.BurstTicks} тика · пробивает LVL ≤ {lt.EffectiveCombatLevel(unit)}", CodexTagKind.Synergy));
+                    break;
+                case LiShuwenCombo:
+                    node.RequiresRelic = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag("Глобальный телеграф", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Захват · Суми-э казнь", CodexTagKind.Combo));
                     break;
                 case VespaCombo:
                     node.RequiresRelic = true;
@@ -471,11 +493,12 @@ namespace Fbt.View
                     break;
                 case IlyasvielBlessing:
                     node.Tags.Add(new CodexTag("Работает в стане героя", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag(withUpgrade ? "Улучшение: +25% ур., +35% зар., диспел" : "С улучш.: +урон/заряд + диспел", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag(withUpgrade ? "Улучшение: +25% ур., +35% рес., диспел" : "С улучш.: +урон/ресурсы + диспел", CodexTagKind.Upgrade));
                     break;
                 case LenDream dream:
                 {
                     node.Tags.Add(new CodexTag("Призывает невидимую кошку", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"Истинное зрение кошки ({Simulation.MasterVisionRange:0})", CodexTagKind.Synergy));
                     var catDash = LenCatDash.Of(master);
                     if (catDash != null)
                     {
@@ -499,6 +522,11 @@ namespace Fbt.View
                     }
                     break;
                 }
+                case ShiroSwordBarrage:
+                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4: мечи LVL 2", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Этап 5 + Апгрейд: на себя/союзника (орбита 15 с)", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Этап 7: на врага (4 самонавод.) + −30% слоу", CodexTagKind.Upgrade));
+                    break;
             }
         }
 
@@ -652,10 +680,7 @@ namespace Fbt.View
                 $"Улучшенная Рин: сбрасывает также Комбо и умения «раз за раунд»; свой КД становится равен сумме сброшенных КД (минимум {ItemCatalog.ZelretchEmptyCooldown:0} с).";
             zelretch.Tags.Add(new CodexTag($"Мастер: {HeroVisual.For(Loadouts.Rin).ShortName}", CodexTagKind.Upgrade));
 
-            var antiStun = CreateItemEntry(ItemId.HolyGrailAntiStun);
-            antiStun.Tags.Add(new CodexTag("Дар Святого Грааля", CodexTagKind.Relic));
-
-            return new List<CodexItemEntry> { zelretch, antiStun };
+            return new List<CodexItemEntry> { zelretch };
         }
 
         public static List<CodexGrailBoonEntry> GetGrailBoons()

@@ -21,6 +21,8 @@ namespace Fbt.Core.Tests
         {
             sim = new Simulation();
             ikki = sim.Spawn(0, Vector2.Zero, 10000f, 300f, Loadouts.Ikki);
+            sim.AddTalentCurrency(ikki, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(ikki, IkkiTalents.ShuraMastery));
             enemy = sim.Spawn(1, new Vector2(500f, 0f), 10000f, 300f);
         }
         void Run(double seconds) { for (int i = Ticks(seconds); i > 0; i--) sim.Step(); }
@@ -42,7 +44,7 @@ namespace Fbt.Core.Tests
         public void KvAndSwap_UsesItsOwnCooldownInBothPanels_ExpiryRestoresF()
         {
             Assert.AreEqual((5f, 900f, 4200f, 120f, 120f, 3), (FF.Cooldown, FF.Distance, FF.Speed, FF.HitRadius, FF.ForwardRadius, FF.CombatLevel));
-            Assert.AreEqual((10f, 35f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.MissHealthPercent, FF.MissStunDuration));
+            Assert.AreEqual((6.5f, 22.75f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.MissHealthPercent, FF.MissStunDuration));
             Assert.IsFalse(sim.IssueCast(ikki, FF, CastTarget.None));
             Boost(); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
             sim.Apply(ikki, Order.Cast(5, Vector2.Zero)); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
@@ -64,7 +66,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, ikki.Dash.Params.Level, "F does not raise F-F's plain combat LVL");
             EndStrike();
             Assert.AreEqual(1047.6f, ikki.Position.X, 0.05f);
-            Assert.AreEqual(8700f, enemy.Health, 0.01f); Assert.AreEqual(enemy.Health, second.Health);
+            Assert.AreEqual(9155f, enemy.Health, 0.01f); Assert.AreEqual(enemy.Health, second.Health);
             // The first snapshot after the dash still carries both impact cues.
             CollectionAssert.AreEqual(new[] { enemy.Id, second.Id }, FF.HitTargetIds);
             var mirror = new Simulation(false); Restore(mirror, Snapshot(sim));
@@ -138,7 +140,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DashEnd.Completed, ikki.LastDashEnd);
             Assert.IsTrue(FF.Hit);
             CollectionAssert.AreEqual(new[] { enemy.Id }, FF.HitTargetIds);
-            Assert.AreEqual(10000f - 95f * 10f, enemy.Health, 0.01f);
+            Assert.AreEqual(10000f - 95f * 6.5f, enemy.Health, 0.01f);
             Assert.AreEqual(10000f, ikki.Health, 0.01f);
             Assert.IsFalse(enemy.Modifiers.Any(m => m is DefenseModifier));
             Assert.IsTrue(sim.Events.Any(e => e.Kind == SimEventKind.DefensePierced && e.UnitId == enemy.Id));
@@ -177,7 +179,10 @@ namespace Fbt.Core.Tests
         public void DelayedNetworkReplaysBothStagesAndRestoresF_AfterSpendingBoost()
         {
             var link = new SyncTests.Link(Ticks(0.08), loadout: Loadouts.Ikki, remoteAt: new Vector2(500f, 0f));
+            link.Server.AddTalentCurrency(link.ServerUnit, TalentTier.Yellow, 1);
+            Assert.IsTrue(link.Server.UnlockTalent(link.ServerUnit, IkkiTalents.ShuraMastery));
             void Idle(double seconds) { for (int i = Ticks(seconds); i > 0; i--) link.Tick(Order.None); }
+            Idle(0.25f);
             link.Tick(Order.Cast(4, Vector2.Zero)); Idle(2f);
             link.Tick(Order.Cast(4, new Vector2(2000f, 0f))); Idle(3f);
             Assert.AreEqual(BoostDashStage.None, IkkiFF.Of(link.ServerUnit).Stage);

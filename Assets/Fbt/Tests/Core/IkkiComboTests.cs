@@ -164,20 +164,20 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void G_SlowsGlobalTimeByMissingHealth_PinsIkkiClock_DrainsNonLethalHp_AndDisablesHealing()
+        public void G_SlowsGlobalTimeByMissingHealth_PinsIkkiClock_DrainsNonLethalHp_AndCapsAt50Or65WithCursedShura()
         {
             ActivateBoost();
-            // Drop Ikki to 50% HP before activating G -> ~50% missing HP -> ~50% global slow.
-            sim.ApplyDamage(enemy, ikki, 1000f);
+            // Drop Ikki to 70% HP before activating G -> 30% missing HP -> ~30% global slow (below 50% cap).
+            sim.ApplyDamage(enemy, ikki, 600f);
             Assert.IsTrue(CastG());
             Run(Combo.CastTime + 0.05);
 
             var slow = IkkiComboTimeSlowModifier.Of(ikki);
             Assert.IsNotNull(slow);
             Assert.IsTrue(ikki.HealingDisabled);
-            Assert.That(slow.SlowPercent, Is.EqualTo(50f).Within(0.5f));
+            Assert.That(slow.SlowPercent, Is.EqualTo(30f).Within(0.6f));
             Assert.That(ikki.TimeScale, Is.EqualTo(1f).Within(1e-4f), "Ikki's own clock stays pinned at 1x");
-            Assert.That(enemy.TimeScale, Is.EqualTo(0.5f).Within(0.02f), "other units slow by global factor");
+            Assert.That(enemy.TimeScale, Is.EqualTo(0.7f).Within(0.02f), "other units slow by global factor");
 
             // After 1 second on Ikki's clock, Ikki loses 1.5% max HP (30 HP) and slow increases.
             float hpBefore = ikki.Health;
@@ -186,13 +186,20 @@ namespace Fbt.Core.Tests
             Assert.That(ikki.Health, Is.EqualTo(hpBefore - 30f).Within(1f));
             Assert.Greater(slow.SlowPercent, slowBefore);
 
-            // Non-lethal drain at 1 HP gives max slow (99%).
+            // Non-lethal drain at 1 HP caps base slow at 50%.
             sim.ApplyDamage(enemy, ikki, ikki.Health - 5f);
             Run(1.0);
             Assert.AreEqual(1f, ikki.Health);
             Assert.IsTrue(ikki.IsAlive);
-            Assert.That(slow.SlowPercent, Is.EqualTo(99f).Within(0.5f));
-            Assert.That(enemy.TimeScale, Is.EqualTo(0.01f).Within(0.005f));
+            Assert.That(slow.SlowPercent, Is.EqualTo(50f).Within(0.5f));
+            Assert.That(enemy.TimeScale, Is.EqualTo(0.50f).Within(0.01f));
+
+            // With Red 2 (CursedShura), slow cap rises to 65%.
+            sim.AddTalentCurrency(ikki, TalentTier.Red, 1);
+            Assert.IsTrue(sim.UnlockTalent(ikki, IkkiTalents.CursedShura));
+            Run(0.1);
+            Assert.That(slow.SlowPercent, Is.EqualTo(65f).Within(0.5f));
+            Assert.That(enemy.TimeScale, Is.EqualTo(0.35f).Within(0.01f));
         }
 
         [Test]
@@ -240,6 +247,8 @@ namespace Fbt.Core.Tests
         [Test]
         public void G_FFRemovesTimeSlowAndCombatBoost()
         {
+            sim.AddTalentCurrency(ikki, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(ikki, IkkiTalents.ShuraMastery));
             ActivateBoost();
             sim.ApplyDamage(enemy, ikki, 1000f);
             Assert.IsTrue(CastG());

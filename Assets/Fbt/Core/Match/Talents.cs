@@ -99,32 +99,101 @@ namespace Fbt.Core
         };
 
         /// <summary>
-        /// Li Shuwen's talent tree: standard 14-node layout with unrestricted Yellow selection (allowing any combination
-        /// of Yellow talents simultaneously, matching VespaTree) and mutually exclusive Red capstones.
+        /// Li Shuwen's Yin-Yang (Taijitu) emblem talent tree (coordinates in 0..1 square crest space with 180-degree
+        /// rotational symmetry): 8 White nodes flowing along the outer Yang (0..3) and Yin (4..7) magatama bodies,
+        /// 4 Yellow nodes forming the swirling S-curve waves around the opposing eyes (all 4 learnable), and 2 mutually
+        /// exclusive Red capstones on the opposing eyes (<see cref="LiShuwenTalents.LethalShadow"/> top black eye,
+        /// <see cref="LiShuwenTalents.GrandmasterFlow"/> bottom white eye).
         /// </summary>
         public static readonly TalentNodeDef[] LiShuwenTree =
         {
-            new TalentNodeDef(0, "li_shuwen_white_1", TalentTier.White, 1, Array.Empty<int>(), 0.09f, 0.83f),
-            new TalentNodeDef(1, "li_shuwen_white_2", TalentTier.White, 1, Array.Empty<int>(), 0.20f, 0.83f),
-            new TalentNodeDef(2, "li_shuwen_white_3", TalentTier.White, 1, Array.Empty<int>(), 0.31f, 0.83f),
-            new TalentNodeDef(3, "li_shuwen_white_4", TalentTier.White, 1, Array.Empty<int>(), 0.42f, 0.83f),
-            new TalentNodeDef(4, "li_shuwen_white_5", TalentTier.White, 1, Array.Empty<int>(), 0.58f, 0.83f),
-            new TalentNodeDef(5, "li_shuwen_white_6", TalentTier.White, 1, Array.Empty<int>(), 0.69f, 0.83f),
-            new TalentNodeDef(6, "li_shuwen_white_7", TalentTier.White, 1, Array.Empty<int>(), 0.80f, 0.83f),
-            new TalentNodeDef(7, "li_shuwen_white_8", TalentTier.White, 1, Array.Empty<int>(), 0.91f, 0.83f),
+            // Left Yang (white) magatama body Whites (0..3): crown, upper back, lower flank, sweeping tail
+            new TalentNodeDef(LiShuwenTalents.IronFist, "li_shuwen_iron_fist", TalentTier.White, 1, Array.Empty<int>(), 0.320f, 0.205f),
+            new TalentNodeDef(LiShuwenTalents.TemperedBody, "li_shuwen_tempered_body", TalentTier.White, 1, Array.Empty<int>(), 0.252f, 0.402f),
+            new TalentNodeDef(LiShuwenTalents.WallCrusher, "li_shuwen_wall_crusher", TalentTier.White, 1, Array.Empty<int>(), 0.214f, 0.586f),
+            new TalentNodeDef(LiShuwenTalents.OneInchPower, "li_shuwen_one_inch_power", TalentTier.White, 1, Array.Empty<int>(), 0.254f, 0.768f),
+            // Right Yin (black) magatama body Whites (4..7): exact 180-degree twin (tail, upper flank, lower back, crown)
+            new TalentNodeDef(LiShuwenTalents.SwiftStep, "li_shuwen_swift_step", TalentTier.White, 1, Array.Empty<int>(), 0.746f, 0.232f),
+            new TalentNodeDef(LiShuwenTalents.RelentlessAdvance, "li_shuwen_relentless_advance", TalentTier.White, 1, Array.Empty<int>(), 0.786f, 0.414f),
+            new TalentNodeDef(LiShuwenTalents.CloseQuarters, "li_shuwen_close_quarters", TalentTier.White, 1, Array.Empty<int>(), 0.748f, 0.598f),
+            new TalentNodeDef(LiShuwenTalents.YinYangFlow, "li_shuwen_yin_yang_flow", TalentTier.White, 1, Array.Empty<int>(), 0.680f, 0.795f),
 
-            new TalentNodeDef(LiShuwenTalents.FlurryOfStrikes, "li_shuwen_flurry_of_strikes", TalentTier.Yellow, 1, Array.Empty<int>(), 0.145f, 0.50f, NoExclusiveGroup),
-            new TalentNodeDef(LiShuwenTalents.TwinBarge, "li_shuwen_twin_barge", TalentTier.Yellow, 1, Array.Empty<int>(), 0.365f, 0.50f, NoExclusiveGroup),
-            new TalentNodeDef(LiShuwenTalents.PhantomAssault, "li_shuwen_phantom_assault", TalentTier.Yellow, 1, Array.Empty<int>(), 0.635f, 0.50f, NoExclusiveGroup),
-            new TalentNodeDef(LiShuwenTalents.GhostLunge, "li_shuwen_ghost_lunge", TalentTier.Yellow, 1, Array.Empty<int>(), 0.855f, 0.50f, NoExclusiveGroup),
+            // Swirling golden S-curve head waves Yellows (8..11, all learnable): upper Yang S-wave (8..9), lower Yin S-wave (10..11)
+            new TalentNodeDef(LiShuwenTalents.FlurryOfStrikes, "li_shuwen_flurry_of_strikes", TalentTier.Yellow, 1, Array.Empty<int>(), 0.599f, 0.188f, NoExclusiveGroup),
+            new TalentNodeDef(LiShuwenTalents.TwinBarge, "li_shuwen_twin_barge", TalentTier.Yellow, 1, Array.Empty<int>(), 0.599f, 0.387f, NoExclusiveGroup),
+            new TalentNodeDef(LiShuwenTalents.PhantomAssault, "li_shuwen_phantom_assault", TalentTier.Yellow, 1, Array.Empty<int>(), 0.401f, 0.613f, NoExclusiveGroup),
+            new TalentNodeDef(LiShuwenTalents.GhostLunge, "li_shuwen_ghost_lunge", TalentTier.Yellow, 1, Array.Empty<int>(), 0.401f, 0.812f, NoExclusiveGroup),
 
-            new TalentNodeDef(LiShuwenTalents.LethalShadow, "li_shuwen_lethal_shadow", TalentTier.Red, 1, Array.Empty<int>(), 0.255f, 0.17f, RedGroup),
-            new TalentNodeDef(LiShuwenTalents.GrandmasterFlow, "li_shuwen_grandmaster_flow", TalentTier.Red, 1, Array.Empty<int>(), 0.745f, 0.17f, RedGroup),
+            // Opposing Taijitu eye Reds (12..13, pick 1): top black Destruction eye, bottom white Harmony eye
+            new TalentNodeDef(LiShuwenTalents.LethalShadow, "li_shuwen_lethal_shadow", TalentTier.Red, 1, Array.Empty<int>(), 0.500f, 0.2875f, RedGroup),
+            new TalentNodeDef(LiShuwenTalents.GrandmasterFlow, "li_shuwen_grandmaster_flow", TalentTier.Red, 1, Array.Empty<int>(), 0.500f, 0.7125f, RedGroup),
+        };
+
+        /// <summary>
+        /// Ikki Kurogane's rat-emblem talent tree (coordinates in normalized 1.66:1 crest space):
+        /// 8 White nodes across the seamless tail, body, sleek snout, and piercing eye, 4 Yellow nodes on the
+        /// agile extremities (tail whip tip, far front arm, coiled hind legs, near front arm; all 4 learnable),
+        /// and 2 mutually exclusive Red capstones on the twin cupped rat ears (1 total).
+        /// </summary>
+        public static readonly TalentNodeDef[] IkkiTree =
+        {
+            // Core rat skeleton & head Whites (0..7): tail mid, tail base, haunch, spine, belly, shoulder, snout/head, eye
+            new TalentNodeDef(IkkiTalents.HonedTechnique, "ikki_honed_technique", TalentTier.White, 1, Array.Empty<int>(), 0.068f, 0.564f),
+            new TalentNodeDef(IkkiTalents.SwordsmanVigor, "ikki_swordsman_vigor", TalentTier.White, 1, Array.Empty<int>(), 0.246f, 0.722f),
+            new TalentNodeDef(IkkiTalents.ShuraStride, "ikki_shura_stride", TalentTier.White, 1, Array.Empty<int>(), 0.376f, 0.548f),
+            new TalentNodeDef(IkkiTalents.KeenEdge, "ikki_keen_edge", TalentTier.White, 1, Array.Empty<int>(), 0.494f, 0.346f),
+            new TalentNodeDef(IkkiTalents.PiercingLunge, "ikki_piercing_lunge", TalentTier.White, 1, Array.Empty<int>(), 0.514f, 0.548f),
+            new TalentNodeDef(IkkiTalents.ElusiveShadow, "ikki_elusive_shadow", TalentTier.White, 1, Array.Empty<int>(), 0.630f, 0.492f),
+            new TalentNodeDef(IkkiTalents.MasterPages, "ikki_master_pages", TalentTier.White, 1, Array.Empty<int>(), 0.836f, 0.492f),
+            new TalentNodeDef(IkkiTalents.FirstLevelEye, "ikki_first_level_eye", TalentTier.White, 1, Array.Empty<int>(), 0.775f, 0.428f),
+
+            // Agile extremity Yellows (8..11, all learnable): tail whip tip, far front arm, hind legs, near front arm
+            new TalentNodeDef(IkkiTalents.PhantomStrike, "ikki_phantom_strike", TalentTier.Yellow, 1, Array.Empty<int>(), 0.184f, 0.264f, NoExclusiveGroup),
+            new TalentNodeDef(IkkiTalents.BladeParry, "ikki_blade_parry", TalentTier.Yellow, 1, Array.Empty<int>(), 0.748f, 0.680f, NoExclusiveGroup),
+            new TalentNodeDef(IkkiTalents.ShuraMastery, "ikki_shura_mastery", TalentTier.Yellow, 1, Array.Empty<int>(), 0.396f, 0.818f, NoExclusiveGroup),
+            new TalentNodeDef(IkkiTalents.BookMastery, "ikki_book_mastery", TalentTier.Yellow, 1, Array.Empty<int>(), 0.658f, 0.762f, NoExclusiveGroup),
+
+            // Twin cupped rat-ear Reds (12..13, pick 1): back ear, front ear
+            new TalentNodeDef(IkkiTalents.EternalShura, "ikki_eternal_shura", TalentTier.Red, 1, Array.Empty<int>(), 0.630f, 0.256f, RedGroup),
+            new TalentNodeDef(IkkiTalents.CursedShura, "ikki_cursed_shura", TalentTier.Red, 1, Array.Empty<int>(), 0.724f, 0.262f, RedGroup),
+        };
+
+        /// <summary>
+        /// Zenitsu Agatsuma's twin-lightning-bolts emblem talent tree (coordinates in normalized 1.48:1 crest space,
+        /// mirrored across x = 0.5): two pure classic lightning bolts with 8 White nodes along the upper blades and
+        /// lower necks (0..3 left bolt, 4..7 right bolt), 4 Yellow nodes on the wide central Z-step wings (all 4
+        /// learnable, enabling Yellow 2 + Yellow 4 synergy), and 2 mutually exclusive Red capstones on the piercing
+        /// bottom strike tips (12 left, 13 right).
+        /// </summary>
+        public static readonly TalentNodeDef[] ZenitsuTree =
+        {
+            // Left lightning bolt Whites (0..3): top crown, upper blade, mid-upper blade, lower spear neck
+            new TalentNodeDef(ZenitsuTalents.LightningAgility, "zenitsu_lightning_agility", TalentTier.White, 1, Array.Empty<int>(), 0.225f, 0.138f),
+            new TalentNodeDef(ZenitsuTalents.StormFortitude, "zenitsu_storm_fortitude", TalentTier.White, 1, Array.Empty<int>(), 0.269f, 0.264f),
+            new TalentNodeDef(ZenitsuTalents.GaleStep, "zenitsu_gale_step", TalentTier.White, 1, Array.Empty<int>(), 0.313f, 0.388f),
+            new TalentNodeDef(ZenitsuTalents.ThunderclapFinisher, "zenitsu_thunderclap_finisher", TalentTier.White, 1, Array.Empty<int>(), 0.307f, 0.630f),
+            // Right lightning bolt Whites (4..7): symmetric mirror
+            new TalentNodeDef(ZenitsuTalents.ThunderCapacity, "zenitsu_thunder_capacity", TalentTier.White, 1, Array.Empty<int>(), 0.775f, 0.138f),
+            new TalentNodeDef(ZenitsuTalents.FirstFormFlash, "zenitsu_first_form_flash", TalentTier.White, 1, Array.Empty<int>(), 0.731f, 0.264f),
+            new TalentNodeDef(ZenitsuTalents.ZigzagSurge, "zenitsu_zigzag_surge", TalentTier.White, 1, Array.Empty<int>(), 0.687f, 0.388f),
+            new TalentNodeDef(ZenitsuTalents.TempestWrath, "zenitsu_tempest_wrath", TalentTier.White, 1, Array.Empty<int>(), 0.693f, 0.630f),
+
+            // Iconic central Z-step wings Yellows (8..11, all learnable): outer & inner Z-peaks per bolt
+            new TalentNodeDef(ZenitsuTalents.OverchargedMarks, "zenitsu_overcharged_marks", TalentTier.Yellow, 1, Array.Empty<int>(), 0.239f, 0.512f, NoExclusiveGroup),
+            new TalentNodeDef(ZenitsuTalents.LightningForm, "zenitsu_lightning_form", TalentTier.Yellow, 1, Array.Empty<int>(), 0.361f, 0.506f, NoExclusiveGroup),
+            new TalentNodeDef(ZenitsuTalents.ThunderBreathing, "zenitsu_thunder_breathing", TalentTier.Yellow, 1, Array.Empty<int>(), 0.639f, 0.506f, NoExclusiveGroup),
+            new TalentNodeDef(ZenitsuTalents.RicochetFlash, "zenitsu_ricochet_flash", TalentTier.Yellow, 1, Array.Empty<int>(), 0.761f, 0.512f, NoExclusiveGroup),
+
+            // Twin piercing strike tip Reds (12..13, pick 1): left bolt tip, right bolt tip
+            new TalentNodeDef(ZenitsuTalents.ThunderRetaliation, "zenitsu_thunder_retaliation", TalentTier.Red, 1, Array.Empty<int>(), 0.361f, 0.766f, RedGroup),
+            new TalentNodeDef(ZenitsuTalents.EndlessThunder, "zenitsu_endless_thunder", TalentTier.Red, 1, Array.Empty<int>(), 0.639f, 0.766f, RedGroup),
         };
 
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
+            : loadout == Loadouts.Ikki ? IkkiTree
+            : loadout == Loadouts.Zenitsu ? ZenitsuTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -228,16 +297,21 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !TalentCatalog.CanUnlock(hero, nodeIndex)) return false;
             if (!TalentCatalog.TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
+            float oldMax = hero.MaxHealth;
             hero.SetTalentCurrency(node.Tier, hero.GetTalentCurrency(node.Tier) - node.Cost);
             hero.TalentMask |= (ushort)(1 << nodeIndex);
+            SyncTalentMaxHealthDelta(hero, oldMax);
             VespaTalents.OnTalentsChanged(this, hero, nodeIndex);
             LiShuwenTalents.OnTalentsChanged(this, hero, nodeIndex);
+            IkkiTalents.OnTalentsChanged(this, hero, nodeIndex);
+            ZenitsuTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
         public bool ResetTalents(Unit hero, bool refundCurrency = true)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || hero.TalentMask == 0) return false;
+            float oldMax = hero.MaxHealth;
             if (refundCurrency)
             {
                 var tree = TalentCatalog.TreeForHero(hero.Loadout);
@@ -252,9 +326,22 @@ namespace Fbt.Core
                 }
             }
             hero.TalentMask = 0;
+            SyncTalentMaxHealthDelta(hero, oldMax);
             VespaTalents.OnTalentsChanged(this, hero, -1);
             LiShuwenTalents.OnTalentsChanged(this, hero, -1);
+            IkkiTalents.OnTalentsChanged(this, hero, -1);
+            ZenitsuTalents.OnTalentsChanged(this, hero, -1);
             return true;
+        }
+
+        static void SyncTalentMaxHealthDelta(Unit hero, float oldMax)
+        {
+            if (hero == null || !hero.IsAlive) return;
+            float newMax = hero.MaxHealth;
+            if (newMax > oldMax + 1e-4f)
+                hero.Health = Math.Min(newMax, hero.Health + (newMax - oldMax));
+            else if (newMax < oldMax - 1e-4f)
+                hero.Health = Math.Min(hero.Health, newMax);
         }
     }
 }

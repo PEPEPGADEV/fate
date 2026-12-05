@@ -81,6 +81,8 @@ namespace Fbt.Core.Tests
 
             // Cancelable cast (Zenitsu F) is cancelled by Stop.
             var zen = sim.Spawn(1, new Vector2(800f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(zen, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zen, ZenitsuTalents.RicochetFlash));
             Assert.IsTrue(sim.Apply(zen, Order.Cast(4, new Vector2(900f, 0f))));
             Assert.IsInstanceOf<ZenitsuF>(zen.Casting);
             Assert.IsTrue(sim.Apply(zen, Order.Stop()));
@@ -157,6 +159,8 @@ namespace Fbt.Core.Tests
 
             // 2. Zenitsu F charge: NoCancel Move/AttackMove/other Cast (E = index 3) neither cancels nor buffers stale orders; Stop still cancels.
             var zen = sim.Spawn(1, new Vector2(800f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(zen, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zen, ZenitsuTalents.RicochetFlash));
             Assert.IsTrue(sim.Apply(zen, Order.Cast(4, new Vector2(900f, 0f))));
             Assert.IsInstanceOf<ZenitsuF>(zen.Casting);
 
@@ -283,8 +287,10 @@ namespace Fbt.Core.Tests
         {
             var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
             var enemy = sim.Spawn(1, new Vector2(150f, 0f), 2000f, 350f, Loadouts.Zenitsu);
+            sim.AddTalentCurrency(enemy, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(enemy, ZenitsuTalents.LightningForm));
 
-            // Full-charge Zenitsu Q dash sets IsDirectOnly.
+            // Full-charge Zenitsu Q dash with LightningForm sets IsDirectOnly.
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, new Vector2(800f, 0f))));
             Run(3.05);
             Assert.IsTrue(enemy.IsDirectOnly);

@@ -306,10 +306,11 @@ namespace Fbt.View
                     PlaySound(e, LiShuwenFProcSound, 0.85f);
                     if (e.Animation != null && e.Clip == "zp2" && e.Animation["zp2"] is AnimationState zs)
                     {
-                        e.ActionBaseRate = 1.25f;
-                        zs.speed = 1.25f * unit.TimeScale;
-                        e.ActionRemaining = 0.14f;
-                        e.PlayOutRate = 1.25f;
+                        float followScale = r.GlassesSpeedMultiplier;
+                        e.ActionBaseRate = 1.25f * followScale;
+                        zs.speed = e.ActionBaseRate * unit.TimeScale;
+                        e.ActionRemaining = 0.14f / followScale;
+                        e.PlayOutRate = 1.25f * followScale;
                     }
                 }
             }

@@ -40,7 +40,7 @@ namespace Fbt.View
 
         float stageWidth, stageHeight, feedbackUntil;
         int hoveredNodeIndex = -1, pinnedNodeIndex = -1, feedbackNodeIndex = -1;
-        int shownWhite = -1, shownYellow = -1, shownRed = -1;
+        int shownHeroId = -1, shownWhite = -1, shownYellow = -1, shownRed = -1;
         ushort shownMask;
         bool forceRefresh = true;
 
@@ -312,11 +312,12 @@ namespace Fbt.View
             int yCurr = hero.YellowTalentCurrency;
             int rCurr = hero.RedTalentCurrency;
 
-            if (!forceRefresh && mask == shownMask && wCurr == shownWhite && yCurr == shownYellow
+            if (!forceRefresh && hero.Id == shownHeroId && mask == shownMask && wCurr == shownWhite && yCurr == shownYellow
                 && rCurr == shownRed && hero.Loadout == shownHeroLoadout)
                 return;
 
             forceRefresh = false;
+            shownHeroId = hero.Id;
             shownMask = mask;
             shownWhite = wCurr;
             shownYellow = yCurr;

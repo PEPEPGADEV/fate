@@ -199,18 +199,13 @@
                                 </ui:VisualElement>
                                 <ui:VisualElement name="grail-boon-2" class="grail-boon">
                                     <ui:VisualElement name="grail-boon-2-icon" class="grail-boon-icon" picking-mode="Ignore" />
-                                    <ui:Label text="АНТИСТАН" class="grail-boon-name" picking-mode="Ignore" />
+                                    <ui:Label text="ПЕЧАТИ" class="grail-boon-name" picking-mode="Ignore" />
                                     <ui:Label name="grail-boon-2-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
                                 </ui:VisualElement>
                                 <ui:VisualElement name="grail-boon-3" class="grail-boon">
                                     <ui:VisualElement name="grail-boon-3-icon" class="grail-boon-icon" picking-mode="Ignore" />
-                                    <ui:Label text="ПЕЧАТИ" class="grail-boon-name" picking-mode="Ignore" />
-                                    <ui:Label name="grail-boon-3-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
-                                </ui:VisualElement>
-                                <ui:VisualElement name="grail-boon-4" class="grail-boon">
-                                    <ui:VisualElement name="grail-boon-4-icon" class="grail-boon-icon" picking-mode="Ignore" />
                                     <ui:Label text="МАСТЕР" class="grail-boon-name" picking-mode="Ignore" />
-                                    <ui:Label name="grail-boon-4-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
+                                    <ui:Label name="grail-boon-3-state" text="1 ОСК." class="grail-boon-state" picking-mode="Ignore" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
                         </ui:VisualElement>
@@ -356,14 +351,18 @@
                     <ui:Label text="F10" class="drawer-key" />
                 </ui:VisualElement>
                 <ui:VisualElement name="host-options" class="drawer-quickbar">
-                    <ui:Button name="restore-heroes" text="ВОССТАНОВИТЬ ХП И КД" class="drawer-restore" tooltip="Оживить и исцелить всех тестовых героев, сбросить перезарядки" />
-                    <ui:Toggle name="wtf" class="settings-toggle drawer-toggle" label="WTF — без КД" />
-                    <ui:Label name="speed-label" text="Время · 1x" class="drawer-hint drawer-speed-label" tooltip="Скорость времени" />
-                    <ui:VisualElement name="preview-speed" class="speed-options">
-                        <ui:Button name="speed-10" text="0.1x" />
-                        <ui:Button name="speed-25" text="0.25x" />
-                        <ui:Button name="speed-50" text="0.5x" />
-                        <ui:Button name="speed-100" text="1x" />
+                    <ui:VisualElement class="drawer-quick-row">
+                        <ui:Button name="restore-heroes" text="ВОССТАНОВИТЬ ХП/КД" class="drawer-restore" tooltip="Оживить и исцелить всех тестовых героев, сбросить перезарядки" />
+                        <ui:Toggle name="wtf" class="settings-toggle drawer-toggle-chip drawer-wtf-chip" label="WTF" tooltip="WTF — способности без перезарядки" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="preview-speed-row" class="drawer-speed-row">
+                        <ui:Label name="speed-label" text="ВРЕМЯ" class="drawer-field-label drawer-speed-label" tooltip="Скорость времени" />
+                        <ui:VisualElement name="preview-speed" class="drawer-seg-group speed-options">
+                            <ui:Button name="speed-10" text="0.1x" class="drawer-seg-btn" />
+                            <ui:Button name="speed-25" text="0.25x" class="drawer-seg-btn" />
+                            <ui:Button name="speed-50" text="0.5x" class="drawer-seg-btn" />
+                            <ui:Button name="speed-100" text="1x" class="drawer-seg-btn" />
+                        </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>
                 <ui:VisualElement name="preview-options" class="drawer-preview">
@@ -374,61 +373,77 @@
                     </ui:VisualElement>
                     <ui:ScrollView name="drawer-scroll" class="drawer-scroll" mode="Vertical" horizontal-scroller-visibility="Hidden">
                         <ui:VisualElement name="drawer-pane-heroes" class="drawer-pane">
-                            <ui:Label name="drawer-active-target" text="Выбран: —" class="drawer-target-badge" />
-                            <ui:VisualElement class="drawer-section drawer-section-first">
-                                <ui:Label text="ГЕРОЙ И МАСТЕР" class="drawer-title" />
-                                <ui:DropdownField name="test-hero" tooltip="Сменить выбранного героя" />
-                                <ui:DropdownField name="test-master" tooltip="Мастер выбранного героя" />
-                                <ui:Toggle name="master-upgraded" class="settings-toggle drawer-toggle" label="Улучшение мастера" />
-                                <ui:Toggle name="seals-empowered" class="settings-toggle drawer-toggle" label="Усиленные печати" />
+                            <ui:VisualElement class="drawer-card drawer-card-first drawer-target-card">
+                                <ui:Label name="drawer-active-target" text="Выбран: —" class="drawer-target-badge" />
+                                <ui:VisualElement name="test-heroes-section" class="drawer-target-switcher">
+                                    <ui:VisualElement name="test-heroes" class="test-heroes" tooltip="Переключить управляемого героя (также ЛКМ на арене)" />
+                                </ui:VisualElement>
                             </ui:VisualElement>
-                            <ui:VisualElement class="drawer-section">
-                                <ui:Label text="СОЗДАТЬ ВРАГА" class="drawer-title" />
+                            <ui:VisualElement class="drawer-card">
+                                <ui:Label text="ГЕРОЙ И МАСТЕР" class="drawer-title" />
+                                <ui:VisualElement class="drawer-field-row">
+                                    <ui:Label text="Слуга" class="drawer-field-label" />
+                                    <ui:DropdownField name="test-hero" class="drawer-field-dd" tooltip="Сменить выбранного героя" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-field-row">
+                                    <ui:Label text="Мастер" class="drawer-field-label" />
+                                    <ui:DropdownField name="test-master" class="drawer-field-dd" tooltip="Мастер выбранного героя" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-chip-row">
+                                    <ui:Toggle name="master-upgraded" class="settings-toggle drawer-toggle-chip" label="Улучш. мастера" tooltip="Улучшение мастера (дар Святого Грааля)" />
+                                    <ui:Toggle name="seals-empowered" class="settings-toggle drawer-toggle-chip" label="Усил. печати" tooltip="Усиленные командные печати" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="drawer-card">
+                                <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="ТАЛАНТЫ" class="drawer-title" />
+                                    <ui:Label name="drawer-talent-summary" text="0/14 · Б:0 Ж:0 К:0" class="drawer-meta-pill" tooltip="Изучено талантов · Белая / Жёлтая / Красная валюта выбранного героя" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row">
+                                    <ui:Button name="give-talent-white-btn" text="+1 БЕЛ." class="drawer-talent-white" tooltip="Выдать 1 белую валюту талантов" />
+                                    <ui:Button name="give-talent-yellow-btn" text="+1 ЖЁЛТ." class="drawer-talent-yellow" tooltip="Выдать 1 жёлтую валюту талантов" />
+                                    <ui:Button name="give-talent-red-btn" text="+1 КРАСН." class="drawer-talent-red" tooltip="Выдать 1 красную валюту талантов" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="give-talent-all-btn" text="+8/4/2" class="drawer-accent" tooltip="Выдать полный набор валюты (8 белых, 4 жёлтых, 2 красных)" />
+                                    <ui:Button name="reset-talents-btn" text="СБРОС" tooltip="Сбросить изученные таланты с возвратом валюты" />
+                                    <ui:Button name="open-talent-tree-btn" text="ДРЕВО" class="drawer-talent-open" tooltip="Открыть древо талантов выбранного героя" />
+                                </ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement class="drawer-card">
+                                <ui:Label text="ДОБАВИТЬ ВРАГА" class="drawer-title" />
                                 <ui:VisualElement class="drawer-create">
                                     <ui:DropdownField name="enemy-hero" tooltip="Вражеский герой" />
                                     <ui:Button name="spawn-test-enemy" text="+ ВРАГ" class="drawer-accent" tooltip="Создать вражеского героя" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
-                            <ui:VisualElement name="test-heroes-section" class="drawer-section">
-                                <ui:Label text="ВЫБОР ГЕРОЯ (ЛКМ)" class="drawer-title" tooltip="Героя также можно выбрать ЛКМ на арене." />
-                                <ui:VisualElement name="test-heroes" class="test-heroes" />
-                            </ui:VisualElement>
                         </ui:VisualElement>
                         <ui:VisualElement name="drawer-pane-dummy" class="drawer-pane" />
                         <ui:VisualElement name="drawer-pane-match" class="drawer-pane">
-                            <ui:VisualElement class="drawer-section drawer-section-first">
+                            <ui:VisualElement class="drawer-card drawer-card-first">
                                 <ui:Label text="РАУНДЫ" class="drawer-title" />
                                 <ui:VisualElement class="drawer-btn-row">
                                     <ui:Button name="round-end-btn" text="КОНЕЦ РАУНДА" />
                                     <ui:Button name="round-restart-btn" text="РЕСТАРТ" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="win-blue-btn" text="+1 СИНИЕ" />
-                                    <ui:Button name="win-red-btn" text="+1 КРАСНЫЕ" />
+                                    <ui:Button name="win-blue-btn" text="+1 СИНИЕ" class="drawer-team-blue" />
+                                    <ui:Button name="win-red-btn" text="+1 КРАСНЫЕ" class="drawer-team-red" />
                                 </ui:VisualElement>
-                                <ui:Toggle name="no-time-limit" class="settings-toggle drawer-toggle" label="Без лимита времени" />
+                                <ui:Toggle name="no-time-limit" class="settings-toggle drawer-toggle drawer-toggle-last" label="Без лимита времени" />
                             </ui:VisualElement>
-                            <ui:VisualElement class="drawer-section">
-                                <ui:Label text="ЭКОНОМИКА" class="drawer-title" />
-                                <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="give-gold-btn" text="+10К ЗОЛ." />
-                                    <ui:Button name="give-shard-btn" text="+1 ГРААЛЬ" />
-                                    <ui:Button name="give-relic-btn" text="РЕЛИКВИЯ" />
+                            <ui:VisualElement class="drawer-card">
+                                <ui:VisualElement class="drawer-card-head">
+                                    <ui:Label text="ЭКОНОМИКА" class="drawer-title" />
+                                    <ui:Label name="drawer-match-target" text="→ —" class="drawer-meta-pill" tooltip="Герой, получающий золото, Грааль, реликвию и лоты" />
                                 </ui:VisualElement>
-                            </ui:VisualElement>
-                            <ui:VisualElement class="drawer-section">
-                                <ui:Label text="ТАЛАНТЫ" class="drawer-title" />
-                                <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="give-talent-white-btn" text="+1 БЕЛ." tooltip="Выдать 1 белую валюту талантов" />
-                                    <ui:Button name="give-talent-yellow-btn" text="+1 ЖЁЛТ." tooltip="Выдать 1 жёлтую валюту талантов" />
-                                    <ui:Button name="give-talent-red-btn" text="+1 КРАСН." tooltip="Выдать 1 красную валюту талантов" />
-                                </ui:VisualElement>
-                                <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="give-talent-all-btn" text="+8/4/2 ТАЛ." tooltip="Выдать полный набор валюты (8 белых, 4 жёлтых, 2 красных)" />
-                                    <ui:Button name="reset-talents-btn" text="СБРОС ТАЛ." tooltip="Сбросить изученные таланты с возвратом валюты" />
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last">
+                                    <ui:Button name="give-gold-btn" text="+10К ЗОЛ." class="drawer-accent" tooltip="Выдать 10 000 золота выбранному герою" />
+                                    <ui:Button name="give-shard-btn" text="+1 ГРААЛЬ" tooltip="Выдать 1 осколок Святого Грааля выбранному герою" />
+                                    <ui:Button name="give-relic-btn" text="РЕЛИКВИЯ" tooltip="Выдать реликвию выбранному герою" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
-                            <ui:VisualElement class="drawer-section">
+                            <ui:VisualElement class="drawer-card">
                                 <ui:Label text="ЧЁРНЫЙ РЫНОК" class="drawer-title" />
                                 <ui:VisualElement class="drawer-btn-row">
                                     <ui:Button name="bm-resolve-btn" text="ЗАКР. РЫНОК" />
@@ -436,7 +451,7 @@
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-create">
                                     <ui:DropdownField name="bm-lot-picker" tooltip="Лот Чёрного рынка" />
-                                    <ui:Button name="bm-give-lot-btn" text="+ ЛОТ" class="drawer-accent" />
+                                    <ui:Button name="bm-give-lot-btn" text="+ ЛОТ" class="drawer-accent" tooltip="Выдать выбранный лот Чёрного рынка" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
                         </ui:VisualElement>

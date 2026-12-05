@@ -11,6 +11,7 @@ namespace Fbt.View
         static readonly Color AllyHoverOutline = new Color(0.28f, 0.94f, 0.48f, 0.94f);
         static readonly Color EnemyHoverRing = new Color(0.98f, 0.30f, 0.26f, 0.90f);
         static readonly Color AllyHoverRing = new Color(0.34f, 0.92f, 0.48f, 0.88f);
+        readonly System.Collections.Generic.List<System.Numerics.Vector2> wPreviewRoute = new System.Collections.Generic.List<System.Numerics.Vector2>(24);
 
         void UpdateOverlays(Simulation world, Unit commandHero, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
             GameSettings settings, Vector2 mousePos, bool overWorld, bool worldInput, System.Numerics.Vector2 point)
@@ -99,6 +100,14 @@ namespace Fbt.View
                     showedRange = true;
                 }
             }
+            else if (aimSlot < 0 && caster.Casting is Ability castingAb
+                && castingAb.AmbientRangeHintFor(caster) is float castAmbient && castAmbient > 0f)
+            {
+                float castMax = castingAb.RangeHintFor(caster);
+                hud.ShowRangeCircle(caster.Position, castAmbient, new Color(1.00f, 0.78f, 0.32f, 0.88f),
+                    castMax > castAmbient + 1f ? castMax : 0f, new Color(1.00f, 0.78f, 0.32f, 0.28f));
+                showedRange = true;
+            }
             else if (aimSlot < 0 && settings.RangeOnHover && HoveredItemSlot >= 0
                 && HoveredItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[HoveredItemSlot].IsEmpty)
             {
@@ -129,6 +138,20 @@ namespace Fbt.View
                     }
                 }
             }
+            if (!showedRange)
+            {
+                float ambientRange = 0f;
+                for (int i = 0; i < caster.Abilities.Count; i++)
+                {
+                    float r = caster.Abilities[i].AmbientRangeHintFor(caster);
+                    if (r > ambientRange) ambientRange = r;
+                }
+                if (ambientRange > 0f)
+                {
+                    hud.ShowRangeCircle(caster.Position, ambientRange, new Color(0.38f, 0.90f, 0.80f, 0.48f));
+                    showedRange = true;
+                }
+            }
             if (!showedRange) hud.ClearRangeCircle();
 
             // Cursor AoE ring
@@ -141,6 +164,10 @@ namespace Fbt.View
             else if (worldInput && IsAttackArmed)
             {
                 hud.ShowCursorRing(point, 60f, new Color(0.95f, 0.25f, 0.2f, 0.9f));
+            }
+            else if (TryGetVectorBouncePoint(out var vectorBouncePt))
+            {
+                hud.ShowCursorRing(vectorBouncePt, 52f, new Color(1f, 0.86f, 0.24f, 0.95f));
             }
             else if (aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0)
             {
@@ -159,19 +186,45 @@ namespace Fbt.View
         internal bool TryCancelArmedOrder()
         {
             bool cancelled = attackArmed || attackReleaseArmed || armedSlot >= 0 || armedItemSlot >= 0
-                || releaseAimSlot >= 0 || releaseAimItemSlot >= 0 || aimingW >= 0;
+                || releaseAimSlot >= 0 || releaseAimItemSlot >= 0 || aimingW >= 0 || IsVectorAiming;
             attackArmed = false;
             attackReleaseArmed = false;
             armedSlot = -1;
             armedItemSlot = -1;
             releaseAimSlot = -1;
+            releaseAimKeySlot = -1;
             releaseAimItemSlot = -1;
+            releaseAimItemKeySlot = -1;
+            CancelVectorAim();
             if (aimingW >= 0)
             {
                 aimingW = -1;
                 if (hud != null) hud.ClearDashRoute();
             }
             return cancelled;
+        }
+
+        void ClearTransientStateOnDisable()
+        {
+            inspectedUnitId = -1;
+            CanCommandInspected = false;
+            CommandHeroId = -1;
+            IsCommandingMaster = false;
+            if (net != null) net.SelectedTestUnitId = -1;
+            TryCancelArmedOrder();
+            suppressRmbMoveUntilRelease = false;
+            HoveredSlot = -1;
+            HoveredItemSlot = -1;
+            if (hud != null)
+            {
+                hud.ClearDashRoute();
+                hud.ClearRangeCircle();
+                hud.ClearCursorRing();
+                hud.ClearHoverRing();
+                hud.ClearGroundClicks();
+            }
+            if (views != null) views.ClearHoveredUnit();
+            GameCursor.Reset();
         }
 
         /// <summary>Keys of the ability slots, in <see cref="Loadouts.Slots"/> order.</summary>
@@ -213,7 +266,7 @@ namespace Fbt.View
             {
                 if (predicted.Id == excludeUnitId) continue;
                 var unit = predicted.Id == net.Client.OwnUnitId ? predicted : (remote.GetUnit(predicted.Id) ?? predicted);
-                bool matches = (includeTargetable && unit.IsTargetable && (includeProtected || !unit.IsProtected))
+                bool matches = (includeTargetable && unit.IsTargetable && (includeProtected || !unit.IsProtected || (own != null && unit.Team == own.Team)))
                     || (includeAllWards && unit.Kind == UnitKind.Ward && unit.IsAlive)
                     || (includeEnemyWardsOnly && unit.Kind == UnitKind.Ward && unit.IsAlive && own != null && unit.Team != own.Team);
                 if (!matches) continue;
@@ -310,19 +363,31 @@ namespace Fbt.View
             return true;
         }
 
+        void ShowWPreview(Simulation world, Unit own, ZenitsuW ability, System.Numerics.Vector2 target, bool charging)
+        {
+            float maxCast = ability.CastTimeFor(own);
+            float progress = charging ? ability.Progress(own) : Mathf.Clamp01(ZenitsuD.Of(own).StoredCharge / Mathf.Max(1e-4f, maxCast));
+            ability.BuildRoute(world, own, own.Position, target, own.Facing, progress, wPreviewRoute);
+            int count = wPreviewRoute.Count;
+            System.Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[count];
+            for (int i = 0; i < count; i++) route[i] = wPreviewRoute[i];
+            hud.ShowDashRoute(own.Position, route);
+        }
+
         // First W chooses the cursor on key-up; a second press releases the charge.
         bool UpdateWAim(Simulation world, Unit own, ZenitsuW ability, GameSettings settings, Keyboard keyboard, Mouse mouse, bool worldInput, System.Numerics.Vector2 point, int wKeySlot = 1)
         {
+            bool keepVectorRoute = HasVectorRoutePreview || (own != null && own.Casting is IVectorBounceAbility && own.CastTarget.IsVector);
             if (ability == null || !own.IsAlive || own.IsStunned)
             {
                 aimingW = -1;
-                if (hud != null) hud.ClearDashRoute();
+                if (hud != null && !keepVectorRoute) hud.ClearDashRoute();
                 return false;
             }
             var slotBind = settings.GetSlotBind(wKeySlot);
             bool charging = own.Casting == ability;
             bool normalArmed = armedSlot == 1;
-            bool useReleaseAim = !slotBind.IsEmpty && !slotBind.UsesWheel && settings.GetEffectiveSlotCastMode(1) == CastMode.QuickRelease;
+            bool useReleaseAim = !slotBind.IsEmpty && !slotBind.UsesWheel && settings.GetEffectiveSlotCastMode(1) != CastMode.Normal;
             bool hudAlive = hud != null;
 
             if (!normalArmed && useReleaseAim)
@@ -337,29 +402,20 @@ namespace Fbt.View
                     releaseAimItemSlot = -1;
                     attackArmed = false;
                     attackReleaseArmed = false;
+                    CancelVectorAim();
                 }
                 bool release = worldInput && slotBind.BaseWasReleasedThisFrame(keyboard, mouse) && aimingW == own.Id && !charging;
                 if (release || !IsBaseBindHeld(slotBind, keyboard, mouse) || aimingW != own.Id || charging) aimingW = -1;
                 if (hudAlive && (charging ? !hud.LobbyBlocking : worldInput && aimingW == own.Id && ability.IsReady))
-                {
-                    float progress = charging ? ability.Progress(own) : Mathf.Clamp01(ZenitsuD.Of(own).StoredCharge / ability.CastTime);
-                    System.Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[ability.JumpCount(progress)];
-                    ability.Route(own.Position, charging ? own.CastTarget.Point : point, own.Facing, route);
-                    hud.ShowDashRoute(own.Position, route);
-                }
-                else if (hudAlive) hud.ClearDashRoute();
+                    ShowWPreview(world, own, ability, charging ? own.CastTarget.Point : point, charging);
+                else if (hudAlive && !keepVectorRoute) hud.ClearDashRoute();
                 return release;
             }
 
             aimingW = -1;
             if (hudAlive && (charging || (normalArmed && worldInput && ability.IsReady)))
-            {
-                float progress = charging ? ability.Progress(own) : Mathf.Clamp01(ZenitsuD.Of(own).StoredCharge / ability.CastTime);
-                System.Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[ability.JumpCount(progress)];
-                ability.Route(own.Position, charging ? own.CastTarget.Point : point, own.Facing, route);
-                hud.ShowDashRoute(own.Position, route);
-            }
-            else if (hudAlive) hud.ClearDashRoute();
+                ShowWPreview(world, own, ability, charging ? own.CastTarget.Point : point, charging);
+            else if (hudAlive && !keepVectorRoute) hud.ClearDashRoute();
             return false;
         }
 
@@ -380,6 +436,26 @@ namespace Fbt.View
             if (kb == null || bind.Key == Key.None) return false;
             var control = kb[bind.Key];
             return control != null && control.isPressed;
+        }
+
+        bool TryOpenProjectionPicker(Unit hero, Unit caster, int abilityIndex, Ability active)
+        {
+            if (!(active is IItemProjectionAbility)) return false;
+            OpenProjectionPicker(hero, caster, abilityIndex);
+            return true;
+        }
+
+        internal void OpenProjectionPicker(Unit hero, Unit caster, int abilityIndex)
+        {
+            armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
+            attackArmed = attackReleaseArmed = false;
+            hud?.ToggleItemProjection(hero, caster, abilityIndex);
+        }
+
+        internal void QueueMasterProjectionCast(int abilityIndex, ItemId item)
+        {
+            if (item == ItemId.None) return;
+            QueueCommandOrder(Order.CastLine(abilityIndex, default, (int)item).WithMaster(true));
         }
 
         void NotifyRejected(int slot, string reason)

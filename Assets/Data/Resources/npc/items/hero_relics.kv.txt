@@ -27,7 +27,6 @@
 		"ItemStackable" "0"
 		"AbilityValues"
 		{
-			"mark_charge_gain" "1.5"
 		}
 	}
 	"item_ikki_relic"
@@ -54,6 +53,23 @@
 		"BaseClass" "item_lua"
 		"ScriptFile" "items/hero_relics"
 		"AbilityTextureName" "custom/vespa_item"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+		}
+	}
+	"item_li_shuwen_relic"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/hero_relics"
+		"AbilityTextureName" "custom/li_shuwen_item"
 		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
 		"ItemCost" "0"
 		"ItemPurchasable" "0"

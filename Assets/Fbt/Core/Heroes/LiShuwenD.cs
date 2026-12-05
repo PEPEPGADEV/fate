@@ -7,46 +7,219 @@ namespace Fbt.Core
     /// <summary>
     /// Li Shuwen D passive (li_shuwen_d_passive): standing still enters Meditation, restoring Health per second
     /// with a Yin-Yang aura, and every damage tick dealt shreds 1 STR/AGI/INT and 0.5% Magic Resistance on the target.
-    /// With <see cref="LiShuwenTalents.LethalShadow"/> (Red #1), Meditation HP regen is replaced by 2 Attack-Move blinks
-    /// that refresh whenever a skill lands.
+    /// With <see cref="LiShuwenTalents.LethalShadow"/> (Red #1), Meditation HP regen is replaced by Attack-Move dashes
+    /// costing 25 Destruction each.
     /// </summary>
-    public sealed class LiShuwenD : Ability, IAttackMoveBlinkAbility
+    public sealed class LiShuwenD : Ability, IAttackMoveBlinkAbility, IAttackUnitShadowAbility, IPassiveStatsAbility, IChargeAbility
     {
         public const string Name = "li_shuwen_d_passive";
 
         public float StandDelay { get; private set; } = 0.5f;
         public float HealPerSecond { get; private set; } = 50f;
         public float ShredStatPerTick { get; private set; } = 1f;
-        public float ShredMagicResistPerTick { get; private set; } = 0.005f;
+        public float ShredMagicResistPerTick { get; private set; } = 0.0025f;
         public float ShredDuration { get; private set; } = 10f;
         public int ShredMaxStacks { get; private set; } = 50;
-        public int RedBlinkMaxCharges { get; private set; } = 2;
+        public float KnockbackBaseMultiplier { get; private set; } = 0.65f;
+        public float KnockbackDistancePerStack { get; private set; } = 0.03f;
+        public float KnockbackSpeedPerStack { get; private set; } = 0.035f;
+        public float RedBlinkDestructionCost { get; private set; } = 25f;
         public float RedBlinkRange { get; private set; } = 500f;
+        public float RedBlinkSpeed { get; private set; } = 1900f;
+        public float Red1ShredMoveSpeedPercentPerTick { get; private set; } = 2.5f;
+        public float Red1ShredTurnRatePercentPerTick { get; private set; } = 3.0f;
+        public float Red1ShredMaxMoveSpeedSlowPercent { get; private set; } = 75f;
+        public float Red1ShredMaxTurnRateSlowPercent { get; private set; } = 80f;
+        public int Red1ShredMaxStacks { get; private set; } = 25;
         public float Red2MeditationCdPerSecond { get; private set; } = 0.5f;
         public float Red2ShredStatPerTick { get; private set; } = 1.5f;
-        public float Red2ShredMagicResistPerTick { get; private set; } = 0.01f;
+        public float Red2ShredMagicResistPerTick { get; private set; } = 0.005f;
         public int Red2MultiHitTicks { get; private set; } = 3;
+        public float HarmonyMax { get; private set; } = 100f;
+        public float HarmonyGainPerSecond { get; private set; } = 10f;
+        public float HarmonyLossPer100Damage { get; private set; } = 8f;
+        public float HarmonyMagicResistPerPoint { get; private set; } = 0.001f;
+        public float HarmonyStatsPerPoint { get; private set; } = 0f;
+        public float HarmonyHealPercentPerPoint { get; private set; } = 1.0f;
+        public float HarmonyStealthDropThreshold { get; private set; } = 50f;
+        public float ShadowStartRange { get; private set; } = 450f;
+        public float ShadowCooldown { get; private set; } = 15f;
+        public float ShadowTrueSightSpeedMultiplier { get; private set; } = 0.55f;
+        public float ShadowTrueSightTurnMultiplier { get; private set; } = 0.18f;
+        public float DestructionMax { get; private set; } = 100f;
+        public float DestructionGainPer100Damage { get; private set; } = 2.5f;
+        public float DestructionLossPerSecondMeditation { get; private set; } = 12f;
+        public float DestructionLossPer100DamageTaken { get; private set; } = 2.5f;
+        public float DestructionStatsPerPoint { get; private set; } = 0.1f;
+        public float DestructionIncomingDamagePercentPerPoint { get; private set; } = 1.0f;
+
+        const float ShadowFollowDistance = 108f;
+        const float ShadowBreakRange = 750f;
+        const float ShadowStopRadius = 18f;
+
+        public float Harmony { get; private set; }
+        public float Destruction { get; private set; }
+        public bool HarmonyStealthActive { get; private set; }
+        public int ShadowTargetId { get; private set; } = -1;
+        public bool HasShadowTargetPos { get; private set; }
+        public Vector2 ShadowLastTargetPos { get; private set; }
+        public float ShadowCooldownRemaining { get; internal set; }
+        public bool IsShadowWalking => ShadowTargetId >= 0;
+
+        public float EffectiveShadowCooldown(Unit caster) =>
+            caster != null ? ShadowCooldown * caster.CooldownMultiplier : ShadowCooldown;
+
+        public override (float remaining, float total) ChargeCooldown =>
+            ShadowCooldownRemaining > 0f && ShadowCooldown > 0f
+                ? (ShadowCooldownRemaining, ShadowCooldown)
+                : (0f, 0f);
+
+        float IChargeAbility.RefillCharges(Unit caster)
+        {
+            float refunded = ShadowCooldownRemaining;
+            ShadowCooldownRemaining = 0f;
+            return refunded;
+        }
+
+        public bool HasHarmonyBar(Unit caster) => !LiShuwenTalents.HasLethalShadow(caster);
+        public bool HasDestructionBar(Unit caster) => !LiShuwenTalents.HasGrandmasterFlow(caster);
+
+        public float DestructionFraction(Unit caster) =>
+            caster != null && !caster.ArePassivesDisabled && HasDestructionBar(caster) && DestructionMax > 1e-4f
+                ? Math.Clamp(Destruction / DestructionMax, 0f, 1f)
+                : 0f;
+
+        /// <summary>1.0x at 0 Destruction up to 2.0x at 100% Destruction (restores full speed on Red #1 dash &amp; Shadow F).</summary>
+        public float DestructionSpeedMultiplier(Unit caster) => 1f + DestructionFraction(caster);
+
+        /// <summary>At 100% Destruction, Red #1 Attack-Move dashes pass through buildings.</summary>
+        public bool IsDestructionFull(Unit caster) =>
+            caster != null && !caster.ArePassivesDisabled && HasDestructionBar(caster) && Destruction >= DestructionMax - 1e-3f;
+
+        float IPassiveStatsAbility.AllStatsBonus(Unit owner)
+        {
+            if (owner == null || owner.ArePassivesDisabled) return 0f;
+            float bonus = 0f;
+            if (HasHarmonyBar(owner)) bonus += Harmony * HarmonyStatsPerPoint;
+            if (HasDestructionBar(owner)) bonus += Destruction * DestructionStatsPerPoint;
+            return bonus;
+        }
+
+        float IPassiveStatsAbility.MaxHealthBonus(Unit owner) =>
+            LiShuwenTalents.HasTemperedBody(owner) ? LiShuwenTalents.TemperedBodyMaxHealthBonus : 0f;
+
+        float IPassiveStatsAbility.StrengthBonus(Unit owner) =>
+            LiShuwenTalents.HasIronFist(owner) ? LiShuwenTalents.IronFistStrengthBonus : 0f;
+
+        float IPassiveStatsAbility.AgilityBonus(Unit owner) =>
+            LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepAgilityBonus : 0f;
+
+        float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
+            LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepMoveSpeedBonus : 0f;
+
+        float IPassiveStatsAbility.MagicResistanceBonus(Unit owner) =>
+            owner != null && !owner.ArePassivesDisabled && HasHarmonyBar(owner)
+                ? Harmony * HarmonyMagicResistPerPoint
+                : 0f;
+
+        bool IPassiveStatsAbility.ForcesZeroMagicResistance(Unit owner) =>
+            LiShuwenTalents.HasLethalShadow(owner);
+
+        float IPassiveStatsAbility.HealingEfficiencyPercent(Unit owner) =>
+            owner != null && !owner.ArePassivesDisabled && HasHarmonyBar(owner)
+                ? Harmony * HarmonyHealPercentPerPoint
+                : 0f;
+
+        float IPassiveStatsAbility.IncomingDamageAmpPercent(Unit owner) =>
+            owner != null && !owner.ArePassivesDisabled && HasDestructionBar(owner)
+                ? Destruction * DestructionIncomingDamagePercentPerPoint
+                : 0f;
+
+        bool IPassiveStatsAbility.GrantsPersistentInvisibility(Unit owner) =>
+            owner != null && !owner.ArePassivesDisabled
+            && LiShuwenTalents.HasGrandmasterFlow(owner) && HarmonyStealthActive && !IsShadowWalking;
+
+        bool IPassiveStatsAbility.GrantsCamouflage(Unit owner) =>
+            owner != null && !owner.ArePassivesDisabled
+            && LiShuwenTalents.HasGrandmasterFlow(owner) && IsShadowWalking;
+
+        public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        {
+            if (caster == null)
+            {
+                state = default;
+                return false;
+            }
+            if (HasHarmonyBar(caster))
+            {
+                state = new ResourceBarState(ResourceBarStyle.Harmony, Harmony, 0f, HarmonyMax, stepTick: 25f);
+                return true;
+            }
+            state = new ResourceBarState(ResourceBarStyle.Destruction, Destruction, 0f, DestructionMax, stepTick: 25f);
+            return true;
+        }
+
+        public override bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
+        {
+            if (caster != null && HasHarmonyBar(caster) && HasDestructionBar(caster))
+            {
+                state = new ResourceBarState(ResourceBarStyle.Destruction, Destruction, 0f, DestructionMax, stepTick: 25f);
+                return true;
+            }
+            state = default;
+            return false;
+        }
 
         public float EffectiveShredStatPerTick(Unit caster) =>
-            LiShuwenTalents.HasGrandmasterFlow(caster) ? Red2ShredStatPerTick : ShredStatPerTick;
+            LiShuwenTalents.HasLethalShadow(caster) ? 0f
+            : (LiShuwenTalents.HasGrandmasterFlow(caster) ? Red2ShredStatPerTick : ShredStatPerTick);
 
         public float EffectiveShredMagicResistPerTick(Unit caster) =>
-            LiShuwenTalents.HasGrandmasterFlow(caster) ? Red2ShredMagicResistPerTick : ShredMagicResistPerTick;
+            LiShuwenTalents.HasLethalShadow(caster) ? 0f
+            : (LiShuwenTalents.HasGrandmasterFlow(caster) ? Red2ShredMagicResistPerTick : ShredMagicResistPerTick);
+
+        public float EffectiveShredMoveSpeedSlowPerTick(Unit caster) =>
+            LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredMoveSpeedPercentPerTick : 0f;
+
+        public float EffectiveShredTurnRateSlowPerTick(Unit caster) =>
+            LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredTurnRatePercentPerTick : 0f;
+
+        public int EffectiveShredMaxStacks(Unit caster) =>
+            LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredMaxStacks : ShredMaxStacks;
+
+        public float EffectiveShredDuration(Unit caster) =>
+            ShredDuration + (LiShuwenTalents.HasYinYangFlow(caster) ? LiShuwenTalents.YinYangFlowShredDurationBonus : 0f);
+
+        public float EffectiveHarmonyGainPerSecond(Unit caster) =>
+            HarmonyGainPerSecond * (LiShuwenTalents.HasYinYangFlow(caster) ? 1f + LiShuwenTalents.YinYangFlowResourceGainPercent / 100f : 1f);
+
+        public float EffectiveDestructionGainPer100Damage(Unit caster) =>
+            DestructionGainPer100Damage * (LiShuwenTalents.HasYinYangFlow(caster) ? 1f + LiShuwenTalents.YinYangFlowResourceGainPercent / 100f : 1f);
 
         public float StillTime { get; private set; }
         public bool IsMeditating { get; private set; }
         public bool HasLastPosition { get; private set; }
         public Vector2 LastPosition { get; private set; }
-        public int BlinkCharges { get; private set; }
 
         public override bool IsPassive => true;
 
+        public override float RangeHintFor(Unit caster) =>
+            caster != null && !caster.ArePassivesDisabled
+                ? (LiShuwenTalents.HasGrandmasterFlow(caster) ? ShadowStartRange
+                    : LiShuwenTalents.HasLethalShadow(caster) ? RedBlinkRange : 0f)
+                : 0f;
+
+        public override float AmbientRangeHintFor(Unit caster) =>
+            caster != null && caster.IsAlive && !caster.ArePassivesDisabled
+            && LiShuwenTalents.HasGrandmasterFlow(caster)
+            && !IsShadowWalking && ShadowCooldownRemaining <= 1e-4f
+            && (IsMeditating || HarmonyStealthActive)
+                ? ShadowStartRange
+                : 0f;
+
         public bool HasBlinkReady(Unit caster) =>
             caster != null && caster.IsAlive && !caster.ArePassivesDisabled
-            && LiShuwenTalents.HasLethalShadow(caster) && BlinkCharges > 0;
-
-        public override (int current, int max) SlotCounter(Unit caster) =>
-            LiShuwenTalents.HasLethalShadow(caster) ? (BlinkCharges, RedBlinkMaxCharges) : (0, 0);
+            && LiShuwenTalents.HasLethalShadow(caster) && Destruction >= RedBlinkDestructionCost - 1e-3f;
 
         public static LiShuwenD FromData()
         {
@@ -56,15 +229,41 @@ namespace Fbt.Core
                 StandDelay = Math.Max(0f, Kv1.Float(values, "stand_delay", 0.5f)),
                 HealPerSecond = Math.Max(0f, Kv1.Float(values, "heal_per_second", 50f)),
                 ShredStatPerTick = Math.Max(0f, Kv1.Float(values, "shred_stat_per_tick", 1f)),
-                ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "shred_mr_percent_per_tick", 0.5f)) / 100f,
+                ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "shred_mr_percent_per_tick", 0.25f)) / 100f,
                 ShredDuration = Math.Max(0.1f, Kv1.Float(values, "shred_duration", 10f)),
                 ShredMaxStacks = Math.Max(1, (int)Kv1.Float(values, "shred_max_stacks", 50f)),
-                RedBlinkMaxCharges = Math.Max(1, (int)Kv1.Float(values, "red_blink_charges", 2f)),
+                KnockbackBaseMultiplier = Math.Clamp(Kv1.Float(values, "knockback_base_multiplier", 0.65f), 0.1f, 2f),
+                KnockbackDistancePerStack = Math.Max(0f, Kv1.Float(values, "knockback_distance_per_stack", 0.03f)),
+                KnockbackSpeedPerStack = Math.Max(0f, Kv1.Float(values, "knockback_speed_per_stack", 0.035f)),
+                RedBlinkDestructionCost = Math.Max(0f, Kv1.Float(values, "red_blink_destruction_cost", 25f)),
                 RedBlinkRange = Math.Max(50f, Kv1.Float(values, "red_blink_range", 500f)),
+                RedBlinkSpeed = Math.Max(400f, Kv1.Float(values, "red_blink_speed", 1900f)),
+                Red1ShredMoveSpeedPercentPerTick = Math.Max(0f, Kv1.Float(values, "red1_shred_ms_percent_per_tick", 2.5f)),
+                Red1ShredTurnRatePercentPerTick = Math.Max(0f, Kv1.Float(values, "red1_shred_turn_percent_per_tick", 3.0f)),
+                Red1ShredMaxMoveSpeedSlowPercent = Math.Clamp(Kv1.Float(values, "red1_shred_max_ms_slow_percent", 75f), 0f, 95f),
+                Red1ShredMaxTurnRateSlowPercent = Math.Clamp(Kv1.Float(values, "red1_shred_max_turn_slow_percent", 80f), 0f, 95f),
+                Red1ShredMaxStacks = Math.Max(1, (int)Kv1.Float(values, "red1_shred_max_stacks", 25f)),
                 Red2MeditationCdPerSecond = Math.Max(0f, Kv1.Float(values, "red2_meditation_cd_per_second", 0.5f)),
                 Red2ShredStatPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_stat_per_tick", 1.5f)),
-                Red2ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_mr_percent_per_tick", 1.0f)) / 100f,
+                Red2ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_mr_percent_per_tick", 0.5f)) / 100f,
                 Red2MultiHitTicks = Math.Max(1, (int)Kv1.Float(values, "red2_multi_hit_ticks", 3f)),
+                HarmonyMax = Math.Max(1f, Kv1.Float(values, "harmony_max", 100f)),
+                HarmonyGainPerSecond = Math.Max(0f, Kv1.Float(values, "harmony_gain_per_second", 10f)),
+                HarmonyLossPer100Damage = Math.Max(0f, Kv1.Float(values, "harmony_loss_per_100_damage", 8f)),
+                HarmonyMagicResistPerPoint = Math.Max(0f, Kv1.Float(values, "harmony_mr_percent_per_point", 0.1f)) / 100f,
+                HarmonyStatsPerPoint = Math.Max(0f, Kv1.Float(values, "harmony_stats_per_point", 0f)),
+                HarmonyHealPercentPerPoint = Math.Max(0f, Kv1.Float(values, "harmony_heal_percent_per_point", 1.0f)),
+                HarmonyStealthDropThreshold = Math.Max(0f, Kv1.Float(values, "harmony_stealth_drop_threshold", 50f)),
+                ShadowStartRange = Math.Max(50f, Kv1.Float(values, "shadow_start_range", 450f)),
+                ShadowCooldown = Math.Max(0f, Kv1.Float(values, "shadow_cooldown", 15f)),
+                ShadowTrueSightSpeedMultiplier = Math.Clamp(Kv1.Float(values, "shadow_truesight_speed_multiplier", 0.55f), 0.1f, 1f),
+                ShadowTrueSightTurnMultiplier = Math.Clamp(Kv1.Float(values, "shadow_truesight_turn_multiplier", 0.18f), 0.05f, 1f),
+                DestructionMax = Math.Max(1f, Kv1.Float(values, "destruction_max", 100f)),
+                DestructionGainPer100Damage = Math.Max(0f, Kv1.Float(values, "destruction_gain_per_100_damage", 2.5f)),
+                DestructionLossPerSecondMeditation = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_second_meditation", 12f)),
+                DestructionLossPer100DamageTaken = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_100_damage_taken", 2.5f)),
+                DestructionStatsPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_stats_per_point", 0.1f)),
+                DestructionIncomingDamagePercentPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_incoming_damage_percent_per_point", 1.0f)),
             };
         }
 
@@ -86,18 +285,146 @@ namespace Fbt.Core
             {
                 StillTime = 0f;
                 IsMeditating = false;
-                BlinkCharges = RedBlinkMaxCharges;
+                ClearShadow();
+                Harmony = 0f;
+                HarmonyStealthActive = false;
             }
             else
             {
-                BlinkCharges = 0;
+                if (!LiShuwenTalents.HasGrandmasterFlow(caster))
+                {
+                    HarmonyStealthActive = false;
+                    ShadowCooldownRemaining = 0f;
+                    ClearShadow();
+                }
+                if (!HasDestructionBar(caster))
+                    Destruction = 0f;
             }
         }
 
-        internal void GrantRedBlink(Unit caster)
+        internal void BreakHarmonyStealth()
         {
-            if (LiShuwenTalents.HasLethalShadow(caster) && BlinkCharges < RedBlinkMaxCharges)
-                BlinkCharges++;
+            HarmonyStealthActive = false;
+            ClearShadow();
+        }
+
+        void ClearShadow()
+        {
+            ShadowTargetId = -1;
+            HasShadowTargetPos = false;
+            ShadowLastTargetPos = default;
+        }
+
+        bool IAttackUnitShadowAbility.TryStartAttackUnitShadow(Simulation sim, Unit caster, Unit target)
+        {
+            if (sim == null || caster == null || target == null || !caster.IsAlive || caster.ArePassivesDisabled
+                || caster.IsStunned || caster.IsAnchored || caster.HasModifierActionBlocker
+                || caster.IsHiddenByItem || LenJuggleModifier.Of(caster) != null)
+                return false;
+            if (!LiShuwenTalents.HasGrandmasterFlow(caster))
+                return false;
+            if (target.Kind != UnitKind.Hero || !target.IsAlive || target.Team == caster.Team
+                || !target.IsTargetable || !sim.IsVisibleToTeam(target, caster.Team))
+                return false;
+            bool sameTarget = IsShadowWalking && ShadowTargetId == target.Id;
+            if (!sameTarget)
+            {
+                bool unseenByTarget = !sim.IsVisibleToTeam(caster, target.Team);
+                if (!IsMeditating && !IsShadowWalking && !unseenByTarget)
+                    return false;
+                if (!sim.Wtf && ShadowCooldownRemaining > 1e-4f)
+                    return false;
+                if (Vector2.DistanceSquared(caster.Position, target.Position) > ShadowStartRange * ShadowStartRange)
+                    return false;
+
+                var targetFwd = Simulation.SafeForward(target);
+                caster.Position = FindShadowBackSpot(sim, target, targetFwd);
+                Simulation.Face(caster, targetFwd, instant: true);
+                caster.LastTeleportTick = sim.Tick;
+                ShadowCooldownRemaining = sim.Wtf ? 0f : EffectiveShadowCooldown(caster);
+            }
+            ShadowTargetId = target.Id;
+            ShadowLastTargetPos = target.Position;
+            HasShadowTargetPos = true;
+            StillTime = 0f;
+            IsMeditating = false;
+            caster.MoveTarget = null;
+            caster.AttackWardId = -1;
+            caster.AttackSwingRemaining = 0f;
+            caster.ClearPendingCast();
+            caster.ClearPendingItem();
+            return true;
+        }
+
+        void IAttackUnitShadowAbility.CancelShadow(Unit caster) => ClearShadow();
+
+        bool CanContinueShadow(Simulation sim, Unit caster, out Unit target)
+        {
+            target = null;
+            if (!IsShadowWalking || sim == null || caster == null || !caster.IsAlive || caster.ArePassivesDisabled
+                || !LiShuwenTalents.HasGrandmasterFlow(caster))
+                return false;
+            if (caster.IsStunned || caster.IsAnchored || caster.HasModifierActionBlocker || caster.IsHiddenByItem
+                || caster.LockRemaining > 0f || LenJuggleModifier.Of(caster) != null
+                || caster.Dash != null || caster.Knockback != null || caster.Casting != null
+                || caster.MoveTarget.HasValue || caster.HasPendingCast || caster.HasPendingItem
+                || caster.AttackSwingRemaining > 0f || caster.AttackWardId >= 0 || caster.HasActionBlocker)
+                return false;
+            target = sim.GetUnit(ShadowTargetId);
+            if (target == null || !target.IsAlive || target.Kind != UnitKind.Hero || target.Team == caster.Team
+                || !target.IsTargetable || !sim.IsVisibleToTeam(target, caster.Team))
+                return false;
+            return Vector2.DistanceSquared(caster.Position, target.Position) <= ShadowBreakRange * ShadowBreakRange;
+        }
+
+        static Vector2 FindShadowBackSpot(Simulation sim, Unit target, Vector2 targetFwd)
+        {
+            var nav = sim.Nav;
+            float baseAngle = MathF.Atan2(-targetFwd.Y, -targetFwd.X);
+            if (nav == null || !nav.IsLoaded)
+                return target.Position + new Vector2(MathF.Cos(baseAngle), MathF.Sin(baseAngle)) * ShadowFollowDistance;
+
+            ReadOnlySpan<float> offsets = stackalloc float[] { 0f, 0.55f, -0.55f, 1.10f, -1.10f, 1.75f, -1.75f };
+            ReadOnlySpan<float> dists = stackalloc float[] { ShadowFollowDistance, 78f };
+            for (int d = 0; d < dists.Length; d++)
+            {
+                for (int i = 0; i < offsets.Length; i++)
+                {
+                    float a = baseAngle + offsets[i];
+                    var cand = target.Position + new Vector2(MathF.Cos(a), MathF.Sin(a)) * dists[d];
+                    if (nav.TraceSegment(target.Position, cand, out _))
+                        return cand;
+                }
+            }
+            return target.Position;
+        }
+
+        void ApplyMeditationRegen(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (sim.IsAuthority)
+            {
+                if (HealPerSecond > 0f)
+                    sim.Heal(caster, HealPerSecond * dt);
+                float harmonyGain = EffectiveHarmonyGainPerSecond(caster);
+                if (HasHarmonyBar(caster) && harmonyGain > 0f)
+                {
+                    Harmony = Math.Min(HarmonyMax, Harmony + harmonyGain * dt * caster.ResourceGainMultiplier);
+                    if (LiShuwenTalents.HasGrandmasterFlow(caster) && Harmony >= HarmonyMax - 1e-3f)
+                        HarmonyStealthActive = true;
+                }
+                if (HasDestructionBar(caster) && DestructionLossPerSecondMeditation > 0f)
+                    Destruction = Math.Max(0f, Destruction - DestructionLossPerSecondMeditation * dt);
+            }
+            if (LiShuwenTalents.HasGrandmasterFlow(caster) && Red2MeditationCdPerSecond > 0f && cdDt > 0f)
+            {
+                float cdStep = Red2MeditationCdPerSecond * cdDt;
+                for (int i = 0; i < caster.abilities.Count; i++)
+                {
+                    var ab = caster.abilities[i];
+                    if (!ab.IsCombo && !ab.IsPassive && ab.CooldownRemaining > 0f)
+                        ab.CooldownRemaining = Math.Max(0f, ab.CooldownRemaining - cdStep);
+                }
+            }
         }
 
         bool IAttackMoveBlinkAbility.TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point) =>
@@ -107,26 +434,52 @@ namespace Fbt.Core
         {
             if (!HasBlinkReady(caster) || !Simulation.TryDirection(caster.Position, point, out var direction, out double distance))
                 return false;
+            float travel = (float)Math.Min(distance, RedBlinkRange);
+            if (travel < 1f) return false;
             caster.Knockback = null;
-            sim.DisplaceUnit(caster);
-            sim.RecordBlink(caster, caster.Position);
-            var dest = caster.Position + direction * (float)Math.Min(distance, RedBlinkRange);
-            caster.Position = sim.FindClearSpace(caster, sim.ClampBlink(caster.Position, dest));
             caster.MoveTarget = null;
             Simulation.Face(caster, direction, instant: true);
-            BlinkCharges = Math.Max(0, BlinkCharges - 1);
+            var dest = caster.Position + direction * travel;
+            float baseSpeed = RedBlinkSpeed > 1e-3f ? RedBlinkSpeed : 1900f;
+            float speed = baseSpeed * DestructionSpeedMultiplier(caster);
+            var dp = new DashParams
+            {
+                Duration = travel / speed + 0.05f,
+                Level = 0,
+                NoUnitHits = true,
+                TerrainMode = IsDestructionFull(caster) ? DashTerrainMode.PassThroughAndSettle : DashTerrainMode.Stop,
+            };
+            sim.RecordBlink(caster, caster.Position);
+            sim.StartDash(caster, this, dest, speed, dp);
+            Destruction = Math.Max(0f, Destruction - RedBlinkDestructionCost);
             return true;
         }
 
-        internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
+        internal void OnSkillDamageDealt(Simulation sim, Unit owner, Unit target, float damage)
         {
             if (!sim.IsAuthority || owner == null || target == null || target == owner || target.Team == owner.Team
                 || !target.IsAlive || !(damage > 0f) || owner.ArePassivesDisabled)
                 return;
+
+            float unitsOf100 = damage / 100f;
+            if (HasHarmonyBar(owner) && HarmonyLossPer100Damage > 0f)
+            {
+                Harmony = Math.Max(0f, Harmony - unitsOf100 * HarmonyLossPer100Damage);
+                if (HarmonyStealthActive && Harmony <= HarmonyStealthDropThreshold + 1e-3f)
+                    HarmonyStealthActive = false;
+            }
+            float destructionGain = EffectiveDestructionGainPer100Damage(owner);
+            if (HasDestructionBar(owner) && destructionGain > 0f)
+                Destruction = Math.Min(DestructionMax, Destruction + unitsOf100 * destructionGain * owner.ResourceGainMultiplier);
+
             float statPerTick = EffectiveShredStatPerTick(owner);
             float mrPerTick = EffectiveShredMagicResistPerTick(owner);
-            if (statPerTick <= 0f && mrPerTick <= 0f) return;
+            float msSlowPerTick = EffectiveShredMoveSpeedSlowPerTick(owner);
+            float turnSlowPerTick = EffectiveShredTurnRateSlowPerTick(owner);
+            if (statPerTick <= 0f && mrPerTick <= 0f && msSlowPerTick <= 0f && turnSlowPerTick <= 0f) return;
 
+            float shredDur = EffectiveShredDuration(owner);
+            int maxStacks = EffectiveShredMaxStacks(owner);
             var mod = LiShuwenShredModifier.Of(target);
             if (mod == null)
             {
@@ -134,39 +487,87 @@ namespace Fbt.Core
                 {
                     Parent = target,
                     Caster = owner,
-                    Remaining = ShredDuration,
-                    TotalDuration = ShredDuration,
+                    Remaining = shredDur,
+                    TotalDuration = shredDur,
                     Stacks = 1,
-                    MaxStacks = ShredMaxStacks,
+                    MaxStacks = maxStacks,
                     StatReductionPerStack = statPerTick,
                     MagicResistReductionPerStack = mrPerTick,
+                    MoveSpeedSlowPercentPerStack = msSlowPerTick,
+                    TurnRateSlowPercentPerStack = turnSlowPerTick,
+                    MaxMoveSpeedSlowPercent = Red1ShredMaxMoveSpeedSlowPercent,
+                    MaxTurnRateSlowPercent = Red1ShredMaxTurnRateSlowPercent,
                 });
                 return;
             }
             mod.Caster = owner;
-            mod.Remaining = Math.Max(mod.Remaining, ShredDuration);
-            mod.TotalDuration = Math.Max(mod.TotalDuration, ShredDuration);
-            mod.MaxStacks = Math.Max(mod.MaxStacks, ShredMaxStacks);
+            mod.Remaining = Math.Max(mod.Remaining, shredDur);
+            mod.TotalDuration = Math.Max(mod.TotalDuration, shredDur);
+            mod.MaxStacks = maxStacks;
             mod.StatReductionPerStack = statPerTick;
             mod.MagicResistReductionPerStack = mrPerTick;
-            if (mod.Stacks < mod.MaxStacks) mod.Stacks++;
+            mod.MoveSpeedSlowPercentPerStack = msSlowPerTick;
+            mod.TurnRateSlowPercentPerStack = turnSlowPerTick;
+            mod.MaxMoveSpeedSlowPercent = Red1ShredMaxMoveSpeedSlowPercent;
+            mod.MaxTurnRateSlowPercent = Red1ShredMaxTurnRateSlowPercent;
+            mod.Stacks = Math.Min(mod.Stacks + 1, mod.MaxStacks);
+        }
+
+        internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
+        {
+            if (!sim.IsAuthority || owner == null || !(damage > 0f))
+                return;
+            if (source != owner && IsShadowWalking)
+                ClearShadow();
+            if (source == owner || owner.ArePassivesDisabled)
+                return;
+            if (HasDestructionBar(owner) && DestructionLossPer100DamageTaken > 0f)
+                Destruction = Math.Max(0f, Destruction - (damage / 100f) * DestructionLossPer100DamageTaken);
+        }
+
+        internal override void StepWhileDead(Simulation sim, Unit caster, float dt)
+        {
+            if (ShadowCooldownRemaining > 0f)
+                ShadowCooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, ShadowCooldownRemaining - dt);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
+            if (ShadowCooldownRemaining > 0f)
+                ShadowCooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, ShadowCooldownRemaining - cdDt);
+
             if (caster == null || !caster.IsAlive)
             {
                 ClearState();
+                HarmonyStealthActive = false;
                 return;
             }
+
+            if (HarmonyStealthActive && (!LiShuwenTalents.HasGrandmasterFlow(caster) || Harmony <= HarmonyStealthDropThreshold + 1e-3f))
+                HarmonyStealthActive = false;
 
             if (LiShuwenTalents.HasLethalShadow(caster))
             {
                 StillTime = 0f;
                 IsMeditating = false;
+                HarmonyStealthActive = false;
                 LastPosition = caster.Position;
                 HasLastPosition = true;
                 return;
+            }
+
+            if (IsShadowWalking)
+            {
+                if (CanContinueShadow(sim, caster, out _))
+                {
+                    StillTime = 0f;
+                    IsMeditating = false;
+                    LastPosition = caster.Position;
+                    HasLastPosition = true;
+                    ApplyMeditationRegen(sim, caster, dt, cdDt);
+                    return;
+                }
+                ClearShadow();
             }
 
             bool moved = HasLastPosition && Vector2.DistanceSquared(caster.Position, LastPosition) > 1e-2f;
@@ -175,6 +576,11 @@ namespace Fbt.Core
 
             bool canMeditate = !caster.ArePassivesDisabled
                 && !caster.IsStunned
+                && !caster.IsAnchored
+                && !caster.HasModifierActionBlocker
+                && !caster.IsHiddenByItem
+                && caster.LockRemaining <= 0f
+                && LenJuggleModifier.Of(caster) == null
                 && caster.Dash == null
                 && caster.Knockback == null
                 && caster.Casting == null
@@ -204,19 +610,85 @@ namespace Fbt.Core
             }
 
             if (IsMeditating)
+                ApplyMeditationRegen(sim, caster, dt, cdDt);
+        }
+
+        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
+        {
+            if (!IsShadowWalking) return false;
+            if (caster.bufferedOrders.Count > 0) return false;
+            if (!CanContinueShadow(sim, caster, out _))
             {
-                if (sim.IsAuthority && HealPerSecond > 0f)
-                    sim.Heal(caster, HealPerSecond * dt);
-                if (LiShuwenTalents.HasGrandmasterFlow(caster) && Red2MeditationCdPerSecond > 0f && cdDt > 0f)
-                {
-                    float cdStep = Red2MeditationCdPerSecond * cdDt;
-                    for (int i = 0; i < caster.abilities.Count; i++)
-                    {
-                        var ab = caster.abilities[i];
-                        if (!ab.IsCombo && !ab.IsPassive && ab.CooldownRemaining > 0f)
-                            ab.CooldownRemaining = Math.Max(0f, ab.CooldownRemaining - cdStep);
-                    }
-                }
+                ClearShadow();
+                return false;
+            }
+            return true;
+        }
+
+        internal override void FollowAfterDashes(Simulation sim, Unit caster)
+        {
+            if (!IsShadowWalking || caster == null || !caster.IsAlive || caster.bufferedOrders.Count > 0)
+                return;
+            if (!CanContinueShadow(sim, caster, out var target))
+            {
+                ClearShadow();
+                return;
+            }
+
+            var targetPos = target.Position;
+            float targetMoved = HasShadowTargetPos ? Vector2.Distance(targetPos, ShadowLastTargetPos) : 0f;
+            if (targetMoved > ShadowBreakRange)
+            {
+                ClearShadow();
+                return;
+            }
+
+            float stepDt = Simulation.TickDt * caster.TimeScale;
+            float targetActualSpeed = stepDt > 1e-5f ? targetMoved / stepDt : 0f;
+            ShadowLastTargetPos = targetPos;
+            HasShadowTargetPos = true;
+
+            var targetFwd = Simulation.SafeForward(target);
+            var backSpot = FindShadowBackSpot(sim, target, targetFwd);
+            float distToSpot = Vector2.Distance(caster.Position, backSpot);
+            bool spottedByTrueSight = sim.HasTrueSight(caster, target.Team);
+
+            if (distToSpot <= ShadowStopRadius && targetActualSpeed < 15f)
+            {
+                if (spottedByTrueSight)
+                    Simulation.StepFacingToward(caster, targetFwd, ShadowTrueSightTurnMultiplier, stepDt);
+                else
+                    Simulation.Face(caster, targetFwd, instant: false);
+                return;
+            }
+
+            float followSpeed;
+            if (spottedByTrueSight)
+            {
+                followSpeed = Math.Max(80f, caster.CurrentMoveSpeed * ShadowTrueSightSpeedMultiplier);
+            }
+            else if (targetActualSpeed >= 15f)
+            {
+                float baseSpeed = Math.Max(targetActualSpeed, Math.Max(120f, target.CurrentMoveSpeed));
+                float glue = Math.Clamp((distToSpot - ShadowStopRadius) * 4.0f, 0f, Math.Max(180f, baseSpeed * 0.35f));
+                followSpeed = baseSpeed + glue;
+            }
+            else
+            {
+                float baseSpeed = Math.Max(caster.CurrentMoveSpeed, Math.Max(120f, target.CurrentMoveSpeed));
+                float orbitGlue = Math.Clamp((distToSpot - ShadowStopRadius) * 5.0f, 0f, 450f);
+                followSpeed = baseSpeed + orbitGlue;
+            }
+
+            bool stepped = sim.StepFollowToward(caster, backSpot, followSpeed, stepDt, out var stepDir, updateFacing: !spottedByTrueSight);
+            if (spottedByTrueSight)
+            {
+                var desiredFacing = (!stepped || Vector2.DistanceSquared(caster.Position, backSpot) <= 60f * 60f) ? targetFwd : stepDir;
+                Simulation.StepFacingToward(caster, desiredFacing, ShadowTrueSightTurnMultiplier, stepDt);
+            }
+            else if (Vector2.DistanceSquared(caster.Position, backSpot) <= 60f * 60f)
+            {
+                Simulation.Face(caster, targetFwd, instant: false);
             }
         }
 
@@ -226,29 +698,47 @@ namespace Fbt.Core
             IsMeditating = false;
             HasLastPosition = false;
             LastPosition = default;
+            ClearShadow();
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
             StillTime = 0f;
             IsMeditating = false;
+            ClearShadow();
         }
 
-        internal override void OnOwnerKilled(Simulation sim, Unit caster) => ClearState();
+        internal override void OnOwnerOtherCastStart(Simulation sim, Unit owner, Ability started) => ClearShadow();
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            ClearState();
+            HarmonyStealthActive = false;
+        }
+
+        internal override void ResetRoundUsage() => ShadowCooldownRemaining = 0f;
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             ClearState();
-            BlinkCharges = LiShuwenTalents.HasLethalShadow(caster) ? RedBlinkMaxCharges : 0;
+            Harmony = 0f;
+            Destruction = 0f;
+            HarmonyStealthActive = false;
+            ShadowCooldownRemaining = 0f;
         }
 
         internal override void ResetSnapshotState()
         {
             ClearState();
-            BlinkCharges = 0;
+            Harmony = 0f;
+            Destruction = 0f;
+            HarmonyStealthActive = false;
+            ShadowCooldownRemaining = 0f;
         }
 
-        internal override bool HasSnapshotState => StillTime > 0f || IsMeditating || HasLastPosition || BlinkCharges > 0;
+        internal override bool HasSnapshotState =>
+            StillTime > 0f || IsMeditating || HasLastPosition || Harmony > 0f || Destruction > 0f
+            || HarmonyStealthActive || IsShadowWalking || HasShadowTargetPos || ShadowCooldownRemaining > 0f;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -257,7 +747,14 @@ namespace Fbt.Core
             w.Write(HasLastPosition);
             w.Write(LastPosition.X);
             w.Write(LastPosition.Y);
-            w.Write((byte)Math.Clamp(BlinkCharges, 0, 255));
+            w.Write(Harmony);
+            w.Write(Destruction);
+            w.Write(HarmonyStealthActive);
+            w.Write((short)Math.Clamp(ShadowTargetId, -1, short.MaxValue));
+            w.Write(HasShadowTargetPos);
+            w.Write(ShadowLastTargetPos.X);
+            w.Write(ShadowLastTargetPos.Y);
+            w.Write(ShadowCooldownRemaining);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -266,63 +763,20 @@ namespace Fbt.Core
             IsMeditating = r.ReadBoolean();
             HasLastPosition = r.ReadBoolean();
             float px = r.ReadSingle(), py = r.ReadSingle();
-            BlinkCharges = r.ReadByte();
-            if (!(StillTime >= 0f && StillTime <= 60f) || !float.IsFinite(px) || !float.IsFinite(py) || BlinkCharges > 32)
+            Harmony = r.ReadSingle();
+            Destruction = r.ReadSingle();
+            HarmonyStealthActive = r.ReadBoolean();
+            ShadowTargetId = r.ReadInt16();
+            HasShadowTargetPos = r.ReadBoolean();
+            float stx = r.ReadSingle(), sty = r.ReadSingle();
+            ShadowCooldownRemaining = r.ReadSingle();
+            if (!(StillTime >= 0f && StillTime <= 60f) || !float.IsFinite(px) || !float.IsFinite(py)
+                || !(Harmony >= 0f && Harmony <= 500f) || !(Destruction >= 0f && Destruction <= 500f)
+                || ShadowTargetId < -1 || !float.IsFinite(stx) || !float.IsFinite(sty)
+                || !(ShadowCooldownRemaining >= 0f && ShadowCooldownRemaining <= 600f))
                 throw new InvalidDataException("Bad LiShuwenD state.");
             LastPosition = new Vector2(px, py);
-        }
-    }
-
-    /// <summary>
-    /// Stacking debuff applied by <see cref="LiShuwenD"/> on every damage tick dealt:
-    /// reduces Strength, Agility, Intelligence by 1 and Magic Resistance by 0.5% per stack.
-    /// </summary>
-    public sealed class LiShuwenShredModifier : Modifier
-    {
-        public int Stacks { get; internal set; }
-        public int MaxStacks { get; internal set; } = 50;
-        public float StatReductionPerStack { get; internal set; } = 1f;
-        public float MagicResistReductionPerStack { get; internal set; } = 0.005f;
-        public float TotalDuration { get; internal set; } = 10f;
-
-        public float TotalStatReduction => Stacks * StatReductionPerStack;
-        public float TotalMagicResistReduction => Stacks * MagicResistReductionPerStack;
-
-        public override float StrengthBonus => -TotalStatReduction;
-        public override float AgilityBonus => -TotalStatReduction;
-        public override float IntelligenceBonus => -TotalStatReduction;
-        public override float MagicResistanceBonus => -TotalMagicResistReduction;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
-
-        public static LiShuwenShredModifier Of(Unit unit)
-        {
-            if (unit != null)
-                for (int i = 0; i < unit.modifiers.Count; i++)
-                    if (unit.modifiers[i] is LiShuwenShredModifier m) return m;
-            return null;
-        }
-
-        internal override void Write(BinaryWriter w)
-        {
-            w.Write(Stacks);
-            w.Write(MaxStacks);
-            w.Write(StatReductionPerStack);
-            w.Write(MagicResistReductionPerStack);
-            w.Write(TotalDuration);
-        }
-
-        internal override void Read(BinaryReader r)
-        {
-            Stacks = r.ReadInt32();
-            MaxStacks = r.ReadInt32();
-            StatReductionPerStack = r.ReadSingle();
-            MagicResistReductionPerStack = r.ReadSingle();
-            TotalDuration = r.ReadSingle();
-            if (Stacks < 0 || Stacks > 200 || MaxStacks <= 0 || MaxStacks > 200
-                || !(StatReductionPerStack >= 0f && StatReductionPerStack <= 100f)
-                || !(MagicResistReductionPerStack >= 0f && MagicResistReductionPerStack <= 1f)
-                || !(TotalDuration > 0f && TotalDuration <= 120f))
-                throw new InvalidDataException("Bad LiShuwenShred modifier.");
+            ShadowLastTargetPos = new Vector2(stx, sty);
         }
     }
 }

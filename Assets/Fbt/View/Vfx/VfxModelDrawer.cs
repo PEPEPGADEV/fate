@@ -426,8 +426,8 @@ namespace Fbt.View
         /// A model's own material as drawn by a particle: its base map and colour, tinted and faded by
         /// the particle, with the depth pre-pass so a faded model does not show its own inside.
         /// </summary>
-        // shortcut: own materials lose URP Lit shading (normal maps, shadows cast and received) for the
-        // particles' neutral light; switch back to the original material when the alpha is 1 if it shows.
+        // shortcut: own materials omit normal maps and shadow casting (they receive shadows, additional
+        // lights, and fog via UniversalFragmentPBR in Fbt/ParticleModel); switch back at alpha 1 if it shows.
         Material Own(Material source)
         {
             if (source == null) return null;

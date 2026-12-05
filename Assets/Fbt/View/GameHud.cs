@@ -71,6 +71,7 @@ namespace Fbt.View
         SettingsMenu settingsMenu;
         HeroPanel hero;
         BlackMarketPanel blackMarket;
+        ShiroProjectionPanel shiroProjection;
         TalentTreePanel talentTree;
         ScoreboardPanel scoreboard;
         UnitBars bars;
@@ -102,8 +103,8 @@ namespace Fbt.View
         readonly List<ProjectedClickDot> projectedClickDots = new List<ProjectedClickDot>(MaxGroundClicks);
         bool hasRangeCircle;
         System.Numerics.Vector2 rangeCircleOrigin;
-        float rangeCircleRadius;
-        Color rangeCircleColor;
+        float rangeCircleRadius, rangeOuterRadius;
+        Color rangeCircleColor, rangeOuterColor;
 
         bool hasCursorRing;
         System.Numerics.Vector2 cursorRingOrigin;
@@ -189,6 +190,14 @@ namespace Fbt.View
             topBar = new DuelTopBar(root, net, playerInput);
             minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
             talentTree = new TalentTreePanel(root, net);
+            void ToggleTalentTreePanel()
+            {
+                if (talentTree == null) return;
+                if (!talentTree.IsOpen) { blackMarket?.Close(); shiroProjection?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
+                talentTree.Toggle();
+            }
+            bool IsTalentTreeOpen() => talentTree?.IsOpen == true;
+
             menu = new MatchMenu(root, net, views, () =>
             {
                 hero?.HideTooltip();
@@ -197,7 +206,7 @@ namespace Fbt.View
             {
                 hero?.HideTooltip();
                 talentTree?.OpenPreview(loadout);
-            });
+            }, toggleTalentTree: ToggleTalentTreePanel, isTalentTreeOpen: IsTalentTreeOpen);
             if (bmThemeSource == null)
             {
                 bmThemeSource = gameObject.AddComponent<AudioSource>();
@@ -211,6 +220,7 @@ namespace Fbt.View
                 bmSfxSource.playOnAwake = false;
             }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
+            shiroProjection = new ShiroProjectionPanel(root, net, (abilityIndex, item) => playerInput?.QueueMasterProjectionCast(abilityIndex, item));
             hero = new HeroPanel(
                 root,
                 playerInput,
@@ -218,16 +228,11 @@ namespace Fbt.View
                 toggleBlackMarket: () =>
                 {
                     if (blackMarket == null) return;
-                    if (!blackMarket.IsOpen) talentTree?.Close();
+                    if (!blackMarket.IsOpen) { talentTree?.Close(); shiroProjection?.Close(); }
                     blackMarket.Toggle();
                 },
-                toggleTalentTree: () =>
-                {
-                    if (talentTree == null) return;
-                    if (!talentTree.IsOpen) blackMarket?.Close();
-                    talentTree.Toggle();
-                },
-                isTalentTreeOpen: () => talentTree?.IsOpen == true);
+                toggleTalentTree: ToggleTalentTreePanel,
+                isTalentTreeOpen: IsTalentTreeOpen);
             scoreboard = new ScoreboardPanel(root, net);
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
 
@@ -303,6 +308,13 @@ namespace Fbt.View
 
         internal void NotifySlotRejected(int slot, string reason) => hero?.NotifySlotRejected(slot, reason);
 
+        internal void ToggleItemProjection(Unit heroUnit, Unit masterUnit, int abilityIndex)
+        {
+            if (shiroProjection == null) return;
+            if (!shiroProjection.IsOpen) { blackMarket?.Close(); talentTree?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
+            shiroProjection.Toggle(heroUnit, masterUnit, abilityIndex);
+        }
+
         internal void ShowDashRoute(System.Numerics.Vector2 origin, System.ReadOnlySpan<System.Numerics.Vector2> route)
         {
             dashRouteSimPoints.Clear();
@@ -312,15 +324,17 @@ namespace Fbt.View
 
         internal void ClearDashRoute() => dashRouteSimPoints.Clear();
 
-        internal void ShowRangeCircle(System.Numerics.Vector2 origin, float radius, Color color)
+        internal void ShowRangeCircle(System.Numerics.Vector2 origin, float radius, Color color, float outerRadius = 0f, Color outerColor = default)
         {
-            hasRangeCircle = radius > 0f;
+            hasRangeCircle = radius > 0f || outerRadius > 0f;
             rangeCircleOrigin = origin;
             rangeCircleRadius = radius;
             rangeCircleColor = color;
+            rangeOuterRadius = outerRadius;
+            rangeOuterColor = outerColor;
         }
 
-        internal void ClearRangeCircle() => hasRangeCircle = false;
+        internal void ClearRangeCircle() { hasRangeCircle = false; rangeOuterRadius = 0f; }
 
         internal void ShowCursorRing(System.Numerics.Vector2 origin, float radius, Color color)
         {
@@ -462,7 +476,7 @@ namespace Fbt.View
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
@@ -470,9 +484,9 @@ namespace Fbt.View
             return picked != null && picked != root;
         }
 
-        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
+        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
-        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
+        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
 
         void Update()
         {
@@ -485,6 +499,10 @@ namespace Fbt.View
                 if (blackMarket?.IsOpen == true)
                 {
                     blackMarket.Close();
+                }
+                else if (shiroProjection?.IsOpen == true)
+                {
+                    shiroProjection.Close();
                 }
                 else if (talentTree?.IsOpen == true)
                 {
@@ -519,6 +537,7 @@ namespace Fbt.View
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             bool minimalHud = world != null && own != null && world.HidesHud(own);
             if (minimalHud && blackMarket?.IsOpen == true) blackMarket.Close();
+            if (minimalHud && shiroProjection?.IsOpen == true) shiroProjection.Close();
             if (minimalHud && talentTree?.IsOpen == true) talentTree.Close();
             ApplyMinimalHud(minimalHud);
             menu.Update(hideToggle: minimalHud);
@@ -581,10 +600,15 @@ namespace Fbt.View
                 suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
             blackMarket?.Update(world, own);
-            talentTree?.Update(world, own, lobbyHidden: menu?.LobbyShown == true);
+            var projHero = canCommandInspected && inspected != null
+                ? (inspected.Kind == UnitKind.Hero ? inspected : world?.GetHero(inspected) ?? own)
+                : own;
+            shiroProjection?.Update(world, projHero, world?.GetMaster(projHero));
+            talentTree?.Update(world, projHero, lobbyHidden: menu?.LobbyShown == true);
             if (scoreboard != null)
             {
                 scoreboard.SetMinimalHud(minimalHud);
+                scoreboard.SetDrawerOpen(menu?.IsOpen == true);
                 scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, menu?.LobbyShown == true || victoryShown, out bool sbWheel);
                 if (sbWheel) ConsumedWheelThisFrame = true;
             }

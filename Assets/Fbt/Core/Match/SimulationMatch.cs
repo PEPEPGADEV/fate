@@ -256,6 +256,7 @@ namespace Fbt.Core
                     u.MasterState = MasterState.Parked;
                     u.MasterIsLenCat = false;
                     u.MasterCastFacingLocked = false;
+                    u.MasterMaxMana = MasterCore.MaxManaForRound(u.Loadout, 1, masterUpgraded: false);
                     u.MasterMana = u.MasterMaxMana;
                     u.Health = u.MaxHealth;
                     u.BaseTimeScale = 1f;
@@ -273,7 +274,10 @@ namespace Fbt.Core
             UpdateMasterHoldingOrigins();
             for (int i = 0; i < units.Count; i++)
                 if (units[i].Kind == UnitKind.Master)
+                {
                     SyncZelretchSword(units[i]);
+                    ShiroEvolution.Sync(this, units[i]);
+                }
             SyncTimeScales();
             StartRound();
         }
@@ -485,6 +489,9 @@ namespace Fbt.Core
                 else Rounds.DefeatRemaining1 = -1f;
                 return false;
             }
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].IsAlive && units[i].IsComboProtected)
+                    return false;
             rem = Math.Max(0f, rem - globalDt);
             if (team == 0) Rounds.DefeatRemaining0 = rem;
             else Rounds.DefeatRemaining1 = rem;
@@ -552,7 +559,9 @@ namespace Fbt.Core
             if (!IsAuthority || master == null || master.Kind != UnitKind.Master) return;
             var hero = GetHero(master);
             if (hero == null) return;
-            int slot = hero.FindItemSlot(ItemId.ZelretchSword);
+            int slot = -1;
+            for (int s = 0; s < hero.inventory.Length; s++)
+                if (hero.inventory[s].Id == ItemId.ZelretchSword && !hero.inventory[s].Projected) { slot = s; break; }
             if (master.Loadout == Loadouts.Rin)
             {
                 if (slot < 0) TryAddItem(hero, ItemId.ZelretchSword, preferMain: true);
@@ -582,7 +591,7 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero || slot < 0 || slot >= ItemCatalog.TotalSlotCount)
                 return 0;
             var item = hero.inventory[slot];
-            if (item.IsEmpty || !ItemCatalog.IsDroppable(item.Id) || !IsInBaseShop(hero))
+            if (item.IsEmpty || item.Projected || !ItemCatalog.IsDroppable(item.Id) || !IsInBaseShop(hero))
                 return 0;
             int cost = ItemCatalog.Cost(item.Id);
             if (cost <= 0) return 0;
@@ -627,14 +636,16 @@ namespace Fbt.Core
         public bool TryAddItem(Unit hero, ItemId id, bool preferMain = true) =>
             TryAddItem(hero, id, preferMain, out _);
 
-        bool TryAddItem(Unit hero, ItemId id, bool preferMain, out int placedSlot)
+        bool TryAddItem(Unit hero, ItemId id, bool preferMain, out int placedSlot, bool projected = false)
         {
             placedSlot = -1;
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
-            byte addCharges = ItemCatalog.InitialCharges(id);
+            byte addCharges = projected && id == ItemId.ZelretchSword ? (byte)1 : ItemCatalog.InitialCharges(id);
             if (ItemCatalog.IsStackable(id))
             {
-                int existing = hero.FindItemSlot(id);
+                int existing = -1;
+                for (int s = 0; s < hero.inventory.Length; s++)
+                    if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected) { existing = s; break; }
                 if (existing >= 0 && hero.inventory[existing].Charges + addCharges <= 99)
                 {
                     hero.inventory[existing].Charges = (byte)(hero.inventory[existing].Charges + addCharges);
@@ -650,6 +661,7 @@ namespace Fbt.Core
                 Id = id,
                 Charges = addCharges,
                 CooldownRemaining = SharedCooldownRemaining(hero, id),
+                Projected = projected,
             };
             placedSlot = slot;
             return true;
@@ -657,7 +669,7 @@ namespace Fbt.Core
 
         static bool TryMergeItemStacks(ref ItemSlot source, ref ItemSlot destination)
         {
-            if (source.IsEmpty || source.Id != destination.Id) return false;
+            if (source.IsEmpty || source.Id != destination.Id || source.Projected != destination.Projected) return false;
             byte maxStack = ItemCatalog.MaxStackCharges(source.Id);
             if (maxStack <= 1 || source.Charges == 0 || destination.Charges == 0
                 || source.Charges >= maxStack || destination.Charges >= maxStack)
@@ -752,15 +764,12 @@ namespace Fbt.Core
                     hero.BaseAgility += RoundState.GrailStatBonus;
                     hero.BaseIntelligence += RoundState.GrailStatBonus;
                     break;
-                case RoundState.BoonAntiStun:
-                    if (!TryAddItem(hero, ItemId.HolyGrailAntiStun, preferMain: true))
-                        return false;
-                    break;
                 case RoundState.BoonEmpoweredSeals:
                     master.MasterEmpowered = true;
                     break;
                 case RoundState.BoonMasterUpgrade:
                     master.MasterUpgraded = true;
+                    ShiroEvolution.Sync(this, master);
                     break;
                 default:
                     return false;

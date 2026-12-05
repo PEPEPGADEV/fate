@@ -17,52 +17,53 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Q_Has08sCastPoint_StopsNearStruckEnemy_AndMissDashesFull750()
+        public void Q_ChargesUpTo2s_EarlyReleaseScalesDistanceAndDamage_FullChargeIsLvl2AndBlastsEnemy()
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
-            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Proto);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 5000f, 300f, Loadouts.Proto);
 
             var q = (LiShuwenQ)li.Abilities[0];
-            Assert.AreEqual(0.8f, q.CastTime, 1e-4f);
-            Assert.AreEqual(750f, q.DashDistance, 1e-3f);
-            Assert.AreEqual(200f, q.HitOvershoot, 1e-3f);
+            Assert.AreEqual(2.0f, q.CastTime, 1e-4f);
+            Assert.AreEqual(2, q.CombatLevel);
+            Assert.AreEqual(LiShuwenCombo.AbilitySlotIndex, Loadouts.Slots(Loadouts.LiShuwen)[7], "Slot G must map to LiShuwenCombo");
 
+            // 1. Early release (0.4s charge): launches immediately on second Q press at LVL 1 with scaled distance/damage.
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))));
             Assert.AreSame(q, li.Casting);
-            Assert.AreEqual(1f, li.Facing.X, 1e-4f);
-
-            // Just before 0.8s castpoint: still casting, has not started dashing or moved.
-            int beforeTicks = TestTime.Ticks(q.CastTime) - 1;
-            for (int i = 0; i < beforeTicks; i++) sim.Step();
-            Assert.AreSame(q, li.Casting, "Should still be in crane stance cast before 0.8s");
-            Assert.IsNull(li.Dash);
-            Assert.AreEqual(0f, li.Position.X, 1e-3f);
-
-            // Next tick crosses 0.8s castpoint -> dash launches.
-            sim.Step();
+            Assert.AreEqual(1, q.EffectiveCombatLevel(li), "Uncharged/partial Q must be LVL 1");
+            for (int i = 0; i < TestTime.Ticks(0.4f); i++) sim.Step();
+            Assert.AreSame(q, li.Casting);
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))), "Second Q press must release charge early");
             Assert.IsNull(li.Casting);
             Assert.IsNotNull(li.Dash);
-            Assert.AreEqual(0, li.Dash.AbilityIndex);
+            Assert.AreEqual(1, li.Dash.Params.Level);
 
-            // Step until dash completes: stops shortly past the struck enemy (~400 + 200 = 600u), not full 750u.
-            float startHp = enemy.Health;
-            for (int i = 0; i < TestTime.Ticks(1f) && li.Dash != null; i++) sim.Step();
-
+            float hpBeforeEarly = enemy.Health;
+            for (int i = 0; i < TestTime.Ticks(0.8f) && li.Dash != null; i++) sim.Step();
             Assert.IsNull(li.Dash);
-            Assert.AreEqual(enemy.Position.X + q.HitOvershoot, li.Position.X, 15f, "Q hit must end dash shortly past the enemy");
-            Assert.Less(li.Position.X, 660f);
-            Assert.AreEqual(0f, li.Position.Y, 1e-3f);
-            Assert.Less(enemy.Health, startHp, "Q dash should damage enemy along its line");
+            float earlyDmg = hpBeforeEarly - enemy.Health;
+            Assert.Greater(earlyDmg, 0f);
+            Assert.IsFalse(enemy.IsStunned, "Base Q without GhostLunge must knock back without stunning");
+            Assert.IsNotNull(enemy.Knockback);
+            Assert.IsTrue(q.RecastOpen, "Early-released Q hit must still open Q2 recast");
             Assert.Greater(q.CooldownRemaining, 0f);
 
-            // A Q that hits nobody still travels the full 750 units.
+            // 2. Full 2.0s charge on miss travels full MaxDashDistance (1350u) at LVL 2.
             var missSim = new Simulation();
             var mLi = SpawnLiShuwen(missSim, 0, 0f, 0f);
-            Assert.IsTrue(missSim.Apply(mLi, Order.Cast(0, new Vector2(1000f, 0f))));
-            for (int i = 0; i < TestTime.Ticks(1.5f); i++) missSim.Step();
+            var mQ = LiShuwenQ.Of(mLi);
+            Assert.IsTrue(missSim.Apply(mLi, Order.Cast(0, new Vector2(2000f, 0f))));
+            int beforeTicks = TestTime.Ticks(mQ.CastTime) - 1;
+            for (int i = 0; i < beforeTicks; i++) missSim.Step();
+            Assert.AreSame(mQ, mLi.Casting);
+            missSim.Step();
+            Assert.IsNull(mLi.Casting);
+            Assert.IsNotNull(mLi.Dash);
+            Assert.AreEqual(2, mLi.Dash.Params.Level, "Full 2.0s Q charge must launch at LVL 2");
+            for (int i = 0; i < TestTime.Ticks(0.6f) && mLi.Dash != null; i++) missSim.Step();
             Assert.IsNull(mLi.Dash);
-            Assert.AreEqual(750f, mLi.Position.X, 15f);
+            Assert.AreEqual(mQ.MaxDashDistance, mLi.Position.X, 20f);
         }
 
         [Test]
@@ -84,9 +85,10 @@ namespace Fbt.Core.Tests
 
             var sim = new Simulation { Nav = nav };
             var li = SpawnLiShuwen(sim, 0, 128f, 512f);
+            var q = LiShuwenQ.Of(li);
 
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(960f, 512f))));
-            for (int i = 0; i < TestTime.Ticks(2.0f); i++) sim.Step();
+            for (int i = 0; i < TestTime.Ticks(q.CastTime + 0.6f); i++) sim.Step();
 
             Assert.IsNull(li.Dash);
             Assert.Less(li.Position.X, 448f, "Q dash must stop before the wall");
@@ -99,10 +101,10 @@ namespace Fbt.Core.Tests
         {
             var server = new Simulation();
             var li = SpawnLiShuwen(server, 0, 0f, 0f);
-            Assert.IsTrue(server.Apply(li, Order.Cast(0, new Vector2(800f, 0f))));
+            Assert.IsTrue(server.Apply(li, Order.Cast(0, new Vector2(1200f, 0f))));
 
             // Mid-cast snapshot.
-            for (int i = 0; i < TestTime.Ticks(0.3f); i++) server.Step();
+            for (int i = 0; i < TestTime.Ticks(0.5f); i++) server.Step();
             var mirror = new Simulation();
             RoundTrip(server, mirror);
             var mLi = mirror.GetUnit(li.Id);
@@ -110,8 +112,9 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<LiShuwenQ>(mLi.Casting);
             Assert.AreEqual(li.CastRemaining, mLi.CastRemaining, 1e-4f);
 
-            // Mid-dash snapshot (after 0.8s castpoint).
-            for (int i = 0; i < TestTime.Ticks(0.6f); i++) server.Step();
+            // Release charge early -> mid-dash snapshot.
+            Assert.IsTrue(server.Apply(li, Order.Cast(0, new Vector2(1200f, 0f))));
+            server.Step();
             Assert.IsNotNull(li.Dash);
             RoundTrip(server, mirror);
             mLi = mirror.GetUnit(li.Id);
@@ -152,11 +155,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(startHp, nearEnemy.Health, 1e-3f);
             Assert.IsFalse(nearEnemy.IsStunned);
 
-            // Next tick crosses 0.2s castpoint -> deals magical damage + stun + 350u knockback + HitSeq.
+            // Next tick crosses 0.2s castpoint -> deals magical damage (Strength) + stun + 350u knockback + HitSeq.
             float startMr = nearEnemy.MagicResistance;
+            float startStr = li.Strength;
             sim.Step();
             Assert.IsNull(li.Casting);
-            float expectedDamage = li.Agility * w.DamageMultiplier * (1f - startMr);
+            float expectedDamage = startStr * w.DamageMultiplier * (1f - startMr);
             Assert.AreEqual(startHp - expectedDamage, nearEnemy.Health, 1e-2f);
             Assert.AreEqual(1, w.HitSeq);
             Assert.AreEqual(nearEnemy.Id, w.HitTargetId);
@@ -173,7 +177,8 @@ namespace Fbt.Core.Tests
 
             for (int i = 0; i < TestTime.Ticks(1f) && nearEnemy.Knockback != null; i++) sim.Step();
             Assert.IsNull(nearEnemy.Knockback);
-            Assert.AreEqual(nearX + w.KnockbackDistance, nearEnemy.Position.X, 5f);
+            float expectedKb = w.KnockbackDistance * LiShuwenTalents.KnockbackDistanceMultiplier(li, nearEnemy);
+            Assert.AreEqual(nearX + expectedKb, nearEnemy.Position.X, 5f);
         }
 
         [Test]
@@ -187,6 +192,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.2f, e.CastTime, 1e-4f);
 
             float startHp = enemy.Health;
+            float startStr = li.Strength;
             Assert.IsTrue(sim.Apply(li, Order.Cast(2, new Vector2(600f, 0f))));
             Assert.AreSame(e, li.Casting);
 
@@ -207,13 +213,14 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(enemy.Knockback);
             Assert.AreEqual(2, enemy.Knockback.SourceAbilityIndex);
 
-            float expectedDamage = li.Agility * e.DamageMultiplier * (1f - enemy.BaseMagicResistance);
+            float expectedDamage = startStr * e.DamageMultiplier * (1f - enemy.BaseMagicResistance);
             Assert.AreEqual(startHp - expectedDamage, enemy.Health, 1e-2f);
 
             // Step until knockback finishes in open space.
             for (int i = 0; i < TestTime.Ticks(1f) && enemy.Knockback != null; i++) sim.Step();
             Assert.IsNull(enemy.Knockback);
-            Assert.AreEqual(250f + e.KnockbackDistance, enemy.Position.X, 5f);
+            float expectedKb = e.KnockbackDistance * LiShuwenTalents.KnockbackDistanceMultiplier(li, enemy);
+            Assert.AreEqual(250f + expectedKb, enemy.Position.X, 5f);
             Assert.IsFalse(enemy.IsStunned, "Open-space knockback must not apply wall stun");
             Assert.AreEqual(startHp - expectedDamage, enemy.Health, 1e-2f);
         }
@@ -297,7 +304,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(stun);
             Assert.AreEqual(e.WallStunDuration, stun.Remaining, 1e-3f);
 
-            float expectedTotal = ExpectedShreddedDamage(li, enemy.BaseMagicResistance, e.DamageMultiplier, e.WallDamageMultiplier);
+            float expectedTotal = ExpectedShreddedStrDamage(li, enemy.BaseMagicResistance, e.DamageMultiplier, e.WallDamageMultiplier);
             Assert.AreEqual(startHp - expectedTotal, enemy.Health, 1e-2f);
         }
 
@@ -316,7 +323,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, Loadouts.Slots(Loadouts.LiShuwen)[5]);
             Assert.IsTrue(r.RequiresUnitTarget);
             Assert.AreEqual(0.5f, r.CastTime, 1e-4f);
-            Assert.AreEqual(2, r.CombatLevel);
+            Assert.AreEqual(0, r.CombatLevel);
+            Assert.AreEqual(0, r.EffectiveCombatLevel(li));
+            Assert.AreEqual(1, r.GlassesCombatLevel);
+            Assert.AreEqual(1, r.EffectiveGlassesCombatLevel(li));
 
             float startHp = enemy.Health;
             Assert.IsTrue(sim.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
@@ -400,13 +410,22 @@ namespace Fbt.Core.Tests
                         $"Interval before strike {i} should match KV");
             }
 
-            // Phase 1 pushes enemy -3*knockback along -X; Phase 2 pushes enemy back +3*knockback along +X.
-            Assert.AreEqual(startEnemyX - 3f * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 5f,
-                "Phase 1 should knock enemy back by 3 x strike knockback");
+            // Phase 1 pushes enemy along -X with passive-stack-scaled knockback (stacks 1, 2, 3);
+            // Phase 2 pushes enemy back along +X (stacks 4, 5, 6 -> slightly further than Phase 1).
+            var d = LiShuwenD.Of(li);
+            float p1Mult = (d.KnockbackBaseMultiplier + 1f * d.KnockbackDistancePerStack)
+                         + (d.KnockbackBaseMultiplier + 2f * d.KnockbackDistancePerStack)
+                         + (d.KnockbackBaseMultiplier + 3f * d.KnockbackDistancePerStack);
+            float p2Mult = (d.KnockbackBaseMultiplier + 4f * d.KnockbackDistancePerStack)
+                         + (d.KnockbackBaseMultiplier + 5f * d.KnockbackDistancePerStack)
+                         + (d.KnockbackBaseMultiplier + 6f * d.KnockbackDistancePerStack);
+            Assert.AreEqual(startEnemyX - p1Mult * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 6f,
+                "Phase 1 should knock enemy back by 3 x stack-scaled strike knockback");
 
             for (int i = 0; i < TestTime.Ticks(0.3f) && enemy.Knockback != null; i++) sim.Step();
             Assert.IsNull(enemy.Knockback);
-            Assert.AreEqual(startEnemyX, enemy.Position.X, 5f, "Phase 2 should knock enemy back to start by 3 x strike knockback");
+            Assert.AreEqual(startEnemyX + (p2Mult - p1Mult) * r.StrikeKnockbackDistance, enemy.Position.X, 6f,
+                "Phase 2 should knock enemy back along +X with higher stack-scaled knockback");
 
             float expectedTotal = ExpectedShreddedDamage(li, enemy.BaseMagicResistance,
                 r.StrikeDamageMultiplier, r.StrikeDamageMultiplier, r.StrikeDamageMultiplier,
@@ -657,14 +676,17 @@ namespace Fbt.Core.Tests
 
             float hpAtStart = li.Health;
             for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
-            Assert.AreEqual(hpAtStart + 50f, li.Health, 2f, "Meditation should restore ~50 HP per second");
+            Assert.Greater(d.Harmony, 9.5f, "1.0s of meditation must build ~10 Harmony");
+            Assert.Greater(li.Health, hpAtStart + 50f, "Meditation + Harmony heal efficiency must restore >50 HP/s");
+            Assert.Less(li.Health, hpAtStart + 56f);
 
-            // Snapshot round-trip preserves Meditation state.
+            // Snapshot round-trip preserves Meditation & Harmony state.
             var mirror = new Simulation();
             RoundTrip(sim, mirror);
             var mD = LiShuwenD.Of(mirror.GetUnit(li.Id));
             Assert.IsTrue(mD.IsMeditating);
             Assert.AreEqual(d.StillTime, mD.StillTime, 1e-4f);
+            Assert.AreEqual(d.Harmony, mD.Harmony, 1e-3f);
 
             // Issuing Move breaks Meditation immediately and stops healing.
             Assert.IsTrue(sim.Apply(li, Order.Move(new Vector2(200f, 0f))));
@@ -678,6 +700,18 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(li, Order.Stop()));
             for (int i = 0; i < TestTime.Ticks(0.6f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
+
+            // Stun cancels Meditation immediately and prevents healing/Harmony/re-entry while stunned.
+            li.Health = 1000f;
+            float harmBeforeStun = d.Harmony;
+            sim.ApplyModifier<StunModifier>(li, enemy, 1.0f);
+            Assert.IsFalse(d.IsMeditating, "Stun must immediately cancel Meditation");
+            for (int i = 0; i < TestTime.Ticks(0.95f); i++) sim.Step();
+            Assert.IsFalse(d.IsMeditating, "Meditation must never activate while stunned");
+            Assert.AreEqual(1000f, li.Health, 1e-3f, "Meditation must not heal while stunned");
+            Assert.AreEqual(harmBeforeStun, d.Harmony, 1e-3f, "Meditation must not build Harmony while stunned");
+            for (int i = 0; i < TestTime.Ticks(0.75f); i++) sim.Step();
+            Assert.IsTrue(d.IsMeditating, "Meditation resumes after stun ends and standstill delay elapses");
 
             // Passive break (Kiritsugu Origin Bullet) disables Meditation immediately.
             sim.ApplyModifier<KiritsuguBulletModifier>(li, enemy, 1.0f);
@@ -706,18 +740,18 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(q);
             Assert.IsNotNull(q2);
             Assert.AreSame(q2, q.Recast);
-            Assert.AreEqual(3.0f, q.RecastWindow, 1e-4f);
+            Assert.AreEqual(1.0f, q.RecastWindow, 1e-4f);
             Assert.AreEqual(300f, q2.BackdashDistance, 1e-3f);
 
             // Cast Q through enemy along +X.
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(800f, 0f))));
-            for (int i = 0; i < TestTime.Ticks(1.5f) && (li.Casting != null || li.Dash != null); i++) sim.Step();
+            for (int i = 0; i < TestTime.Ticks(q.CastTime + 0.6f) && (li.Casting != null || li.Dash != null); i++) sim.Step();
 
-            Assert.IsTrue(q.RecastOpen, "Q hit must open 3s recast window");
+            Assert.IsTrue(q.RecastOpen, "Q hit must open 1s recast window");
             Assert.AreEqual(enemy.Id, q.RecastTargetId);
             Assert.AreSame(q2, sim.ActiveForm(li, 0), "Q slot must swap to LiShuwenQRecast while window is open");
-            Assert.Greater(q2.ActiveWindowFraction(sim, li, out float rem), 0.8f);
-            Assert.Greater(rem, 2.5f);
+            Assert.Greater(q2.ActiveWindowFraction(sim, li, out float rem), 0.7f);
+            Assert.Greater(rem, 0.7f);
 
             // Snapshot round-trip preserves recast window & target.
             var mirror = new Simulation();
@@ -726,8 +760,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(mQ.RecastOpen);
             Assert.AreEqual(enemy.Id, mQ.RecastTargetId);
 
-            // Move enemy away, then cast Q2 -> K-BW-style 300u backdash keeping facing (+X), then teleport to enemy.
+            // Move enemy away facing North (+Y), then cast Q2 -> 300u backdash keeping facing (+X), then teleport past enemy along Q dash (+X) facing back (-X).
             enemy.Position = new Vector2(200f, 600f);
+            Simulation.Face(enemy, Vector2.UnitY, instant: true);
             float startX = li.Position.X;
             Assert.Greater(li.Facing.X, 0.99f);
 
@@ -757,8 +792,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(enemy.Id, q2.LastHitTargetId);
             Assert.Less(enemy.Health, hpBeforeQ2, "Q2 arrival strike must deal magical damage");
             Assert.IsTrue(enemy.IsStunned, "Q2 arrival strike must stun the target");
-            Assert.AreEqual(100f, Vector2.Distance(li.Position, enemy.Position), 15f, "Should teleport ~100u from marked enemy");
+            Assert.AreEqual(100f, Vector2.Distance(li.Position, enemy.Position), 15f, "Should teleport ~100u past marked enemy along Q dash");
+            Assert.Greater(li.Position.X, enemy.Position.X + 80f, "Q2 must land on far side of enemy (+X, opposite Q dash direction)");
             var toEnemy = Vector2.Normalize(enemy.Position - li.Position);
+            Assert.Less(li.Facing.X, -0.95f, "Must face opposite the Q dash direction (-X) upon teleport arrival");
             Assert.Greater(Vector2.Dot(li.Facing, toEnemy), 0.95f, "Must face the enemy upon teleport arrival");
             Assert.AreSame(q, sim.ActiveForm(li, 0));
 
@@ -773,7 +810,7 @@ namespace Fbt.Core.Tests
             var li2 = SpawnLiShuwen(sim2, 0, 0f, 0f);
             var en2 = sim2.Spawn(1, new Vector2(350f, 0f), 2000f, 300f, Loadouts.Proto);
             Assert.IsTrue(sim2.Apply(li2, Order.Cast(0, new Vector2(800f, 0f))));
-            for (int i = 0; i < TestTime.Ticks(1.5f) && (li2.Casting != null || li2.Dash != null); i++) sim2.Step();
+            for (int i = 0; i < TestTime.Ticks(q.CastTime + 0.6f) && (li2.Casting != null || li2.Dash != null); i++) sim2.Step();
             en2.Position = new Vector2(0f, 900f);
             Assert.IsTrue(sim2.Apply(li2, Order.Cast(0, Vector2.Zero)));
             sim2.Step();
@@ -787,16 +824,16 @@ namespace Fbt.Core.Tests
             var li3 = SpawnLiShuwen(sim3, 0, 0f, 0f);
             var en3 = sim3.Spawn(1, new Vector2(0f, 900f), 2000f, 300f, Loadouts.Proto);
             Assert.IsTrue(sim3.Apply(li3, Order.Cast(0, new Vector2(800f, 0f))));
-            for (int i = 0; i < TestTime.Ticks(1.5f); i++) sim3.Step();
+            for (int i = 0; i < TestTime.Ticks(q.CastTime + 0.6f); i++) sim3.Step();
             Assert.IsFalse(LiShuwenQ.Of(li3).RecastOpen, "Missing Q must not open recast");
 
             en3.Position = new Vector2(li3.Position.X + 300f, 0f);
-            for (int i = 0; i < TestTime.Ticks(6.0f); i++) sim3.Step();
+            for (int i = 0; i < TestTime.Ticks(q.Cooldown + 0.5f); i++) sim3.Step();
             Assert.IsTrue(sim3.Apply(li3, Order.Cast(0, en3.Position)));
-            for (int i = 0; i < TestTime.Ticks(1.5f) && (li3.Casting != null || li3.Dash != null); i++) sim3.Step();
+            for (int i = 0; i < TestTime.Ticks(q.CastTime + 0.6f) && (li3.Casting != null || li3.Dash != null); i++) sim3.Step();
             Assert.IsTrue(LiShuwenQ.Of(li3).RecastOpen);
-            for (int i = 0; i < TestTime.Ticks(3.1f); i++) sim3.Step();
-            Assert.IsFalse(LiShuwenQ.Of(li3).RecastOpen, "Q recast must expire after 3s");
+            for (int i = 0; i < TestTime.Ticks(1.1f); i++) sim3.Step();
+            Assert.IsFalse(LiShuwenQ.Of(li3).RecastOpen, "Q recast must expire after 1s");
         }
 
         static void RoundTrip(Simulation src, Simulation dst)

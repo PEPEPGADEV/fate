@@ -11,6 +11,8 @@ namespace Fbt.View
             public string ZenitsuEffectPath;
             public VfxPlayer.Effect ZenitsuEffect;
             public Transform Breath;
+            public VfxPlayer.Effect BreathFx;
+            public float BreathPulseTimer;
             public long SeenZenitsuFinisher = -1, SeenZenitsuBurst = -1;
             public long SeenEHit = -1, SeenEAir = -1, SeenEDrop = -1, SeenELand = -1;
             public VfxPlayer.Effect ZenitsuRise, ZenitsuFall;
@@ -81,14 +83,35 @@ namespace Fbt.View
                 ShownRouteCount = 0;
                 ZenitsuRise?.Destroy(); ZenitsuRise = null;
                 ZenitsuFall?.Destroy(); ZenitsuFall = null;
+                BreathFx?.Destroy(); BreathFx = null;
+                BreathPulseTimer = 0f;
                 ZenitsuEffect?.Destroy();
                 ZenitsuEffect = null;
                 ZenitsuEffectPath = null;
             }
 
+            public void OnAbilityCue(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
+            {
+                if (ev.AbilityIndex < 0 || ev.AbilityIndex >= unit.Abilities.Count) return;
+                if (!(unit.Abilities[ev.AbilityIndex] is ZenitsuD)) return;
+                const string root = "particles/main/heroes/zenitsu/";
+                if (ev.SecondaryId >= ZenitsuD.CueRetaliationLightningBase
+                    && ev.SecondaryId < ZenitsuD.CueRetaliationLightningBase + ZenitsuTalents.RetaliationLightningCount)
+                {
+                    if (!own && !owner.IsPointVisible(ev.Position)) return;
+                    var at = WorldScale.ToWorld(ev.Position);
+                    var fx = owner.SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null,
+                        ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
+                    fx?.SetControlPoint(2, at, Quaternion.identity);
+                    if (ev.SecondaryId == ZenitsuD.CueRetaliationLightningBase)
+                        owner.PlayLightningSound(at, unit.TimeScale, unit.Id);
+                }
+            }
+
             public bool SnapsTurn(Unit unit) =>
                 (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                    && unit.Abilities[dash.AbilityIndex] is ZenitsuW)
+                    && (unit.Abilities[dash.AbilityIndex] is ZenitsuW
+                        || (dash.IsRouted && unit.Abilities[dash.AbilityIndex] is ZenitsuChargedDash)))
                 || ZenitsuR.Of(unit)?.Sequencing == true
                 || ZenitsuT.Of(unit)?.Sequencing == true;
         }
@@ -233,7 +256,7 @@ namespace Fbt.View
             return true;
         }
 
-        bool ShowZenitsuF(Entry e, Unit unit, bool usePredicted, bool hidden, bool own, Unit viewer)
+        bool ShowZenitsuF(Entry e, Simulation drawnWorld, Unit unit, bool usePredicted, bool hidden, bool own, Unit viewer)
         {
             var f = ZenitsuF.Of(unit);
             if (own) RouteCamera = null;
@@ -241,7 +264,8 @@ namespace Fbt.View
             var zk = EnsureZenitsu(e);
             const string root = "particles/main/heroes/zenitsu/";
             bool planning = unit.IsAlive && unit.Casting == f;
-            int shown = planning && !hidden && (own || viewer != null && unit.Team != viewer.Team) ? f.Points.Count : 0;
+            bool lenStealth = drawnWorld != null && drawnWorld.HasLenStealth(unit);
+            int shown = planning && !hidden && (own || (viewer != null && unit.Team != viewer.Team && !lenStealth)) ? f.Points.Count : 0;
             if (shown != zk.ShownRouteCount)
             {
                 if (shown < zk.ShownRouteCount)
@@ -299,7 +323,7 @@ namespace Fbt.View
                     var strike = SpawnTimed(root + "zenitsu_f/zenitsu_strike.vpcf", unit, -1, null, 3f, origin, Quaternion.identity);
                     strike?.SetControlPoint(1, origin + Vector3.up * 14f, Quaternion.identity);
                     PlayPositionalSound("Zenitsu/zenitsu_F_vfx", origin, unit.TimeScale, unit.Id);
-                    if (own || viewer != null && System.Numerics.Vector2.Distance(viewer.Position, f.StrikeOrigin) <= 1200f)
+                    if (own || (viewer != null && !lenStealth && System.Numerics.Vector2.Distance(viewer.Position, f.StrikeOrigin) <= 1200f))
                         FollowCamera.Shake(12f, 1f);
                 }
             }
@@ -365,7 +389,11 @@ namespace Fbt.View
                     shock.SetControlPoint(3, ground, Quaternion.identity);
                 }
             }
-            bool pulsing = !hidden && unit.IsAlive && unit.Casting == t && t.LastPulseTick >= 0;
+            var zd = ZenitsuD.Of(unit);
+            bool pulsing = !hidden && unit.IsAlive
+                && ((unit.Casting == t && t.LastPulseTick >= 0)
+                    || (zd != null && zd.LastChargePulseTick >= 0
+                        && (unit.Casting is ZenitsuChargedDash || unit.Casting is ZenitsuF)));
             SyncLoopEffect(ref zk.TPulse, pulsing, "particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal.vpcf",
                 unit.Id, e.Transform.position, e.Transform.rotation);
             if (t.HitTargets.Count < zk.DanceHitCount) zk.DanceHitCount = t.HitTargets.Count;
@@ -492,6 +520,7 @@ namespace Fbt.View
         {
             if (unit.Loadout != Loadouts.Zenitsu && ZenitsuD.Of(unit) == null) return false;
             var zk = EnsureZenitsu(e);
+            SyncZenitsuBreath(e, zk, unit, hidden);
             bool charging = unit.IsAlive && !unit.IsStunned && (unit.Casting is ZenitsuChargedDash || unit.Casting is ZenitsuF || unit.Casting is ZenitsuCombo);
             var dance = ZenitsuT.Of(unit);
             bool preparing = unit.IsAlive && !unit.IsStunned && (ZenitsuR.Of(unit)?.Stage == ThunderLaunchStage.Windup || dance?.Preparing == true);
@@ -546,15 +575,15 @@ namespace Fbt.View
             float rate = unit.TimeScale * clockMultiplier;
             var clipState = e.Animation != null ? e.Animation[clip] : null;
             float poseScale = charging && unit.Casting is ZenitsuF f && clipState != null
-                ? clipState.length / f.ChargeCastDuration
-                : charging && unit.Casting is ZenitsuT t && clipState != null ? clipState.length / t.CastTime : 1f;
+                ? clipState.length / Mathf.Max(0.01f, f.ChargeCastDuration)
+                : charging && unit.Casting is ZenitsuT t && clipState != null ? clipState.length / Mathf.Max(0.01f, t.CastTimeFor(unit)) : 1f;
             if (charging && unit.Casting is ZenitsuCombo g && clipState != null) poseScale = clipState.length / g.CastTime;
             if (clipState != null)
             {
                 if (e.Clip != clip && PlayFromStart(e, clip, rate * poseScale, unit.TimeScale))
                 {
                     float elapsed = charging ? unit.Casting is ZenitsuF godspeed ? godspeed.ChargeCastDuration - unit.CastRemaining
-                        : unit.Casting.CastTime - unit.CastRemaining
+                        : unit.Casting.CastTimeFor(unit) - unit.CastRemaining
                         : preparing ? dance?.Preparing == true
                             ? (dance.Stage == ThunderDanceStage.CloseWindup ? ZenitsuT.CloseWindupDuration : ZenitsuT.DistantWindupDuration) - dance.StageRemaining
                             : ZenitsuR.WindupDuration - ZenitsuR.Of(unit).StageRemaining : dash.Elapsed;
@@ -568,6 +597,58 @@ namespace Fbt.View
                 zk.ZenitsuEffect.SetControlPoint(charging ? 0 : 2, at.position, at.rotation);
             }
             return true;
+        }
+
+        static void SyncZenitsuBreath(Entry e, ZenitsuLoadoutView zk, Unit unit, bool hidden)
+        {
+            const float BreathRestartInterval = 0.24f;
+            bool breathing = !hidden && unit.IsAlive && !unit.IsStunned && unit.Casting is ZenitsuD;
+            if (breathing && unit.Casting is ZenitsuD zd)
+            {
+                bool talented = ZenitsuTalents.HasThunderBreathing(unit);
+                if (zk.BreathFx == null || !zk.BreathFx.IsAlive)
+                {
+                    var bone = zk.Breath;
+                    var pos = bone != null ? bone.position : e.Transform.position;
+                    var rot = bone != null ? bone.rotation : e.Transform.rotation;
+                    var fx = VfxPlayer.Play(ZenitsuBreath, pos, rot);
+                    if (fx != null)
+                    {
+                        if (talented) fx.System?.SuppressInstantaneousEmitters();
+                        fx.BindClock(unit.Id);
+                        fx.Attachment = bone;
+                        fx.AttachmentIsBone = bone != null;
+                        if (bone != null) fx.SetBoneAttachmentControlPoint(0, pos, rot);
+                        zk.BreathFx = fx;
+                        zk.BreathPulseTimer = BreathRestartInterval;
+                    }
+                }
+                else if (!VfxPlayer.Paused && zd.CastTimeFor(unit) > zd.CastTime + 0.05f)
+                {
+                    zk.BreathPulseTimer -= Time.deltaTime * unit.TimeScale;
+                    if (zk.BreathPulseTimer <= 0f && unit.CastRemaining > 0.08f)
+                    {
+                        if (talented) zk.BreathFx.System?.RestartContinuousEmitters();
+                        else zk.BreathFx.System?.Restart();
+                        zk.BreathPulseTimer = BreathRestartInterval;
+                    }
+                }
+            }
+            else
+            {
+                if (zk.BreathFx != null)
+                {
+                    if (hidden) zk.BreathFx.Destroy();
+                    else if (zk.BreathFx.IsAlive) zk.BreathFx.Stop();
+                    zk.BreathFx = null;
+                    zk.BreathPulseTimer = 0f;
+                }
+                if (e.Clip == "spell7" && e.ActionRemaining > 0f && unit.Casting == null)
+                {
+                    e.ActionRemaining = 0f;
+                    e.PlayOutRate = -1f;
+                }
+            }
         }
     }
 }

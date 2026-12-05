@@ -62,6 +62,7 @@ namespace Fbt.Vfx
         }
 
         public Vector4 Tint { get; set; } = Vector4.One;
+        public float HueShift { get; set; }
         public Vector3 BoundsMin { get; private set; }
         public Vector3 BoundsMax { get; private set; }
         public bool HasBounds { get; private set; }
@@ -90,7 +91,7 @@ namespace Fbt.Vfx
             Age = 0f;
             InEndCap = IsFinished = sequenceDone = seqStepStarted = stoppedLoopingWithoutDeath = hasLastCamera = false;
             scale = unitScale = 1f;
-            Tint = Vector4.One;
+            Tint = Vector4.One; HueShift = 0f;
             controlPoint = ControlPoint.At(Vector3.Zero);
             RebuildInstanceMatrix();
 
@@ -662,13 +663,13 @@ namespace Fbt.Vfx
             Vector3 min = new Vector3(float.MaxValue), max = new Vector3(float.MinValue);
             bool any = false;
 
-            if (HasNonZeroExtent(Definition.MinimumExtent, Definition.MaximumExtent))
+            if (HasValidExtent(Definition.MinimumExtent, Definition.MaximumExtent))
                 ExpandTransformedBox(Definition.MinimumExtent, Definition.MaximumExtent, in instanceMatrix, ref min, ref max, ref any);
 
             if ((uint)ActiveSequenceIndex < (uint)Definition.Sequences.Count)
             {
                 var seq = Definition.Sequences[ActiveSequenceIndex];
-                if (HasNonZeroExtent(seq.MinimumExtent, seq.MaximumExtent))
+                if (HasValidExtent(seq.MinimumExtent, seq.MaximumExtent))
                     ExpandTransformedBox(seq.MinimumExtent, seq.MaximumExtent, in instanceMatrix, ref min, ref max, ref any);
             }
 
@@ -700,7 +701,7 @@ namespace Fbt.Vfx
                             else ExpandTransformedBox(g.VertexMin, g.VertexMax, in bm, ref min, ref max, ref any);
                         }
                     }
-                    else if (HasNonZeroExtent(g.MinimumExtent, g.MaximumExtent))
+                    else if (HasValidExtent(g.MinimumExtent, g.MaximumExtent))
                         ExpandTransformedBox(g.MinimumExtent, g.MaximumExtent, in instanceMatrix, ref min, ref max, ref any);
                 }
             }
@@ -724,7 +725,10 @@ namespace Fbt.Vfx
             return MathF.Sqrt(MathF.Max(sx, MathF.Max(sy, sz)));
         }
 
-        static bool HasNonZeroExtent(Vector3 min, Vector3 max) => min != Vector3.Zero || max != Vector3.Zero;
+        static bool HasValidExtent(Vector3 min, Vector3 max) =>
+            (min != Vector3.Zero || max != Vector3.Zero)
+            && ValidAxis(min.X, max.X) && ValidAxis(min.Y, max.Y) && ValidAxis(min.Z, max.Z);
+        static bool ValidAxis(float a, float b) => float.IsFinite(a) && float.IsFinite(b) && a <= b && MathF.Abs(a) < 1e7f && MathF.Abs(b) < 1e7f;
 
         static void ExpandTransformedBox(Vector3 bMin, Vector3 bMax, in Matrix4x4 m, ref Vector3 min, ref Vector3 max, ref bool any)
         {

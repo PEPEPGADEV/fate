@@ -116,6 +116,7 @@ namespace Fbt.Vfx
             ["C_OP_OscillateScalarSimple"] = (kv, v) => new OscillateScalarSimple(kv),
             ["C_OP_OscillateScalar"] = (kv, v) => new OscillateScalar(kv),
             ["C_OP_OscillateVector"] = (kv, v) => new OscillateVector(kv),
+            ["C_OP_RotateVector"] = (kv, v) => new RotateVector(kv),
             ["C_OP_LerpScalar"] = (kv, v) => new LerpScalar(kv),
             ["C_OP_LerpEndCapScalar"] = (kv, v) => new LerpEndCapScalar(kv),
             ["C_OP_ClampScalar"] = (kv, v) => new ClampScalar(kv),

@@ -53,8 +53,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Simulation.ApplyKnockback`, `Simulation.Dispel`, `Simulation.Heal`), kill/damage telemetry
   (`SimEventKind.HeroKilled`, `Unit.Kills`, `Unit.Deaths`, `Unit.RoundDamageDealt`,
   `Unit.TotalDamageDealt`, `Unit.LastDamagedTick`), and `Simulation.Dummy` (`TrainingDummyState`:
-  auto-face, configurable `DummyDefenseMode` block/parry, 2.0 s unstunned auto-heal, and combo
-  DPS tracking).
+  auto-face, configurable `DummyDefenseMode` block/parry, `TrainingLevelMode` enemy combat/defense LVL override/bonus,
+  2.0 s unstunned auto-heal, and combo DPS tracking).
 - **Masters & Match (`Assets/Fbt/Core/Masters`, `Assets/Fbt/Core/Match`)**: each hero pairs with
   a `UnitKind.Master` (`MasterCore`, `MasterState.Parked`, `MasterState.Active`, `MasterState.Downed`, `MasterState.LenLastStand`)
   sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
@@ -64,7 +64,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
   6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
-  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `VespaTalents`, `Unit.TalentMask`,
+  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `TalentCatalog.LiShuwenTree`, `TalentCatalog.IkkiTree`,
+  `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`, `Unit.TalentMask`,
   `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
   14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
   (`TalentNodeDef.ExclusiveGroup`) and three tier currencies. `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
@@ -109,22 +110,23 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, `UnitViews.FxHelpers.cs`, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
-  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGlasses.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGCombo.cs`, `UnitViews.LiShuwenGComboFx.cs`, `UnitViews.LiShuwenGlasses.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
   WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
   time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time for `UnitViews.Own`
   (smoothed mirror) and remote units (`RemoteInterpolation.World`). `HoverOutlineRenderFeature`
-  (`Assets/Fbt/View/HoverOutline.shader`) renders Pass 3 ("FogOfWarOverlay" depth-reconstructed
+  (`HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.SumiE.cs`, `Assets/Fbt/View/HoverOutline.shader`) renders Pass 3 ("FogOfWarOverlay" depth-reconstructed
   world shroud from `FogOfWarView`, paired with `#if defined(_SURFACE_TYPE_TRANSPARENT)` water
   shading in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`), Pass 2 ("UnitStatusOverlay": white
-  hit-flash, golden invulnerable/anti-stun aura, silence rim, stealth rim), silhouette hover
-  outlines, and Pass 4 ("HeroDepthPrepass") for runtime alpha-faded units using
-  `Assets/Fbt/View/Resources/HeroTranslucent.shader` (UniversalFragmentPBR); stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
+  hit-flash, golden invulnerable/anti-stun aura, silence rim), silhouette hover outlines, a
+  dedicated AfterRenderingTransparents translucent-hero pass (after skybox/water/rings and before
+  `VfxRenderFeature`) running the 2-pass `Assets/Fbt/View/Resources/HeroTranslucent.shader`
+  (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, and Passes 6–7 ("SumiEPass") silhouette mask + sumi-e ink calligraphy composite; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
   simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
-  60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs) handles `CastMode`
-  casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
+  60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`) handles `CastMode`
+  casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
   Hero/Master switching.
 - **Visual Definitions & Settings**: `AbilityVisual` (`AbilityVisuals.cs` and hero/master partials),
   `HeroVisual`, `ItemVisual`, and `HudModifiers` store view/HUD descriptors outside Core.
@@ -144,7 +146,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   victory rematch buttons), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
   HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`:
   `ChamferFrame`, `GradientBar`, `SealPipsView`), `BlackMarketPanel`, `TalentTreePanel`
-  (`TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`), and `UnitBars`, projects
+  (`TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`), and `UnitBars`, projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).
@@ -189,7 +191,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `MapNavGrid.CliffSightHeight` (`118`u), `MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`,
   `MapNavGrid.StampCircleMask`, zone ids (`arena`, `aotk`, `ubw`), exterior resolution
   (`MapNavGrid.ResolveMoveGoal`), `MapNavGrid.TraceSegment`, `MapNavGrid.TraceDashSegment`,
-  `MapNavGrid.SettleDashPosition`, and `NavPathfinder` smoothed A*.
+  `MapNavGrid.TraceDashSegmentWithNormal`, `MapNavGrid.SettleDashPosition`, and `NavPathfinder` smoothed A*.
 - **World & Lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground queries, zone
   switching, and camera occluder fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
   retains flat `y = 0` fallback when `MapWorld` is absent); `MapSky` drives `MapSky.PresetForRound`

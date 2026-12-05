@@ -102,6 +102,8 @@ namespace Fbt.Net
             var enemy = SpawnHero(home.Team == 0 ? 1 : 0, position, loadout, master);
             if (server.Rounds.Enabled) enemy.Gold = RoundState.RoundGold;
             Simulation.Face(enemy, home.Position - position, instant: true);
+            if (server.Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)
+                server.Dummy.SyncEnemyCombatLevels(server);
             return enemy;
         }
 
@@ -144,6 +146,7 @@ namespace Fbt.Net
             if (enabled && CountHeroes() < 2 && players[0].HomeUnit != null)
                 SpawnEnemyInFrontOf(players[0].HomeUnit, PickDefaultEnemyLoadout(), SelectedMaster);
             server.Dummy.Enabled = enabled;
+            server.Dummy.SyncEnemyCombatLevels(server);
             RefreshTestControl(players[0]);
             return true;
         }
@@ -180,6 +183,7 @@ namespace Fbt.Net
             player.Unit = unit;
             server.Dummy.ClearDummyDefense(unit);
             SyncDummyControlledUnit();
+            server.Dummy.SyncEnemyCombatLevels(server);
             RefreshTestControl(player);
         }
 

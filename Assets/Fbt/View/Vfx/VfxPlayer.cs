@@ -248,7 +248,7 @@ namespace Fbt.View
             public readonly List<MaterialPropertyBlock> ScreenBlocks = new List<MaterialPropertyBlock>();
             public readonly Dictionary<SpriteCard, StaticBatchEntry> StaticBlocks = new Dictionary<SpriteCard, StaticBatchEntry>();
             public readonly Dictionary<SpriteCard, DynamicBlockPool> DynamicBlocks = new Dictionary<SpriteCard, DynamicBlockPool>();
-            public readonly Dictionary<(Texture2D, byte), Wc3BlockEntry> Wc3Blocks = new Dictionary<(Texture2D, byte), Wc3BlockEntry>();
+            public readonly Dictionary<(Texture2D, byte, ushort), Wc3BlockEntry> Wc3Blocks = new Dictionary<(Texture2D, byte, ushort), Wc3BlockEntry>();
             public readonly Dictionary<string, ProjectedBlockEntry> ProjectedBlocks = new Dictionary<string, ProjectedBlockEntry>();
             public readonly List<DrawCall> Draws = new List<DrawCall>();
 
@@ -801,7 +801,8 @@ namespace Fbt.View
                 if (dt > 0f && finished) effect.Destroyed = true;
                 if (effect.Destroyed) { RecycleEffect(effect); effects.RemoveAt(e); continue; }
                 if (dt == 0f && !effect.HasBounds) UpdateBounds(effect);
-                if (effect.Mdx != null || effect.Hidden) continue;
+                if (effect.Hidden) continue;
+                if (effect.Mdx != null) { depth = true; continue; }
                 var def = effect.System.Definition;
                 if (def.TreeWantsSceneDepth || def.TreeWantsSceneColor) Wants(effect.System, ref depth, ref color);
                 if (def.HasModelRenderer || def.HasLightRenderer)
@@ -815,13 +816,12 @@ namespace Fbt.View
                     if (def.HasModelRenderer) DrawModels(effect, mainCam);
                     if (def.HasLightRenderer) DrawLights(effect, mainCam);
                 }
-                if (def.HasSoundRenderer)
-                    soundPlayer.Update(effect, Paused);
+                if (def.HasSoundRenderer) soundPlayer.Update(effect, Paused);
             }
             modelDrawer.EndFrame();
             soundPlayer.EndFrame(Paused);
             lightPlayer.EndFrame();
-            WantsSceneDepth = depth;
+            WantsSceneDepth = depth || HasActiveWc3Ribbons();
             WantsSceneColor = color;
         }
     }

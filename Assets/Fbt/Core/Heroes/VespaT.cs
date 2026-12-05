@@ -96,11 +96,14 @@ namespace Fbt.Core
             VespaTalents.HasInstinct(caster)
                 ? Simulation.BoostDefenseLevel(caster, VespaTalents.InstinctR1ShieldLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0))
                 : 0;
-        public override float EffectiveCooldown(Unit caster) => VespaTalents.HasGungnirMastery(caster) ? GungnirCooldown : Cooldown;
+        public override float EffectiveCooldown(Unit caster) => (VespaTalents.HasGungnirMastery(caster) ? GungnirCooldown : Cooldown) * (caster?.CooldownMultiplier ?? 1f);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => ProjectileRange;
         public override bool AimOnHudClick => true;
         public override bool AllowsOptionalUnitTarget(Unit caster) => VespaTalents.HasGungnirMastery(caster);
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
+            target.Unit == null || (sim != null && caster != null && VespaTalents.HasGungnirMastery(caster)
+                && target.Unit.Team != caster.Team && sim.CanHitEnemy(caster, target.Unit, isDirect: true));
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
         {

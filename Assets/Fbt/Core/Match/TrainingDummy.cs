@@ -10,6 +10,21 @@ namespace Fbt.Core
         Parry = 2,
     }
 
+    /// <summary>Training override or bonus applied to LVL 1..5 attacks and active skill defenses.</summary>
+    public enum TrainingLevelMode : byte
+    {
+        Auto = 0,
+        Fixed1 = 1,
+        Fixed2 = 2,
+        Fixed3 = 3,
+        Fixed4 = 4,
+        Fixed5 = 5,
+        Bonus1 = 6,
+        Bonus2 = 7,
+        Bonus3 = 8,
+        Bonus4 = 9,
+    }
+
     public sealed class TrainingDummyState
     {
         public const float ComboResetDelay = 2.0f;
@@ -23,6 +38,7 @@ namespace Fbt.Core
         public bool AutoFace { get; set; } = true;
         public bool AutoHeal { get; set; } = true;
         public bool InfiniteHp { get; set; } = true;
+        public TrainingLevelMode EnemyCombatLevel { get; set; }
 
         public int ComboHits { get; internal set; }
         public float ComboDamage { get; internal set; }
@@ -63,6 +79,28 @@ namespace Fbt.Core
         public void ClearDummyDefense(Unit unit) =>
             unit?.modifiers.RemoveAll(m => m is DefenseModifier dm && dm.SourceAbility == -1 && !dm.Persistent);
 
+        public static int ApplyLevelMode(Unit unit, int level)
+        {
+            if (unit == null || level < 1 || level > 5) return level;
+            var mode = unit.TrainingLevelMode;
+            if (mode == TrainingLevelMode.Auto) return level;
+            if (mode <= TrainingLevelMode.Fixed5) return (int)mode;
+            return Math.Clamp(level + ((int)mode - (int)TrainingLevelMode.Fixed5), 1, 5);
+        }
+
+        public void SyncEnemyCombatLevels(Simulation sim)
+        {
+            if (sim == null) return;
+            var playerHero = ResolvePlayerHero(sim);
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Kind != UnitKind.Hero) continue;
+                bool isEnemy = playerHero != null && u.Id != playerHero.Id && u.Team != playerHero.Team;
+                u.TrainingLevelMode = isEnemy ? EnemyCombatLevel : TrainingLevelMode.Auto;
+            }
+        }
+
         internal void RecordHit(Simulation sim, Unit attackerHero, Unit target, float dealt)
         {
             if (!Enabled || target == null || target.Kind != UnitKind.Hero || dealt <= 0f) return;
@@ -97,6 +135,7 @@ namespace Fbt.Core
 
         internal void Step(Simulation sim)
         {
+            SyncEnemyCombatLevels(sim);
             if (!Enabled) return;
             var playerHero = ResolvePlayerHero(sim);
             float dt = Simulation.TickDt * sim.GlobalTimeScale;
@@ -176,9 +215,14 @@ namespace Fbt.Core
 
         internal void Write(BinaryWriter w)
         {
-            w.Write(Enabled);
-            if (!Enabled) return;
+            byte header = 0;
+            if (Enabled) header |= 1 << 0;
+            if (EnemyCombatLevel != TrainingLevelMode.Auto) header |= 1 << 1;
+            w.Write(header);
+            if ((header & (1 << 1)) != 0) w.Write((byte)EnemyCombatLevel);
+            if (header == 0) return;
             w.Write(ControlledUnitId);
+            if (!Enabled) return;
             w.Write((byte)DefenseMode);
             w.Write((byte)Math.Clamp(DefenseLevel, 1, 5));
             w.Write(Math.Clamp(DefenseAngle, 30f, 360f));
@@ -197,7 +241,17 @@ namespace Fbt.Core
 
         internal void Read(BinaryReader r)
         {
-            if (!r.ReadBoolean())
+            byte header = r.ReadByte();
+            if ((header & ~0x03) != 0) throw new InvalidDataException("Bad training dummy header.");
+            TrainingLevelMode enemyLvl = TrainingLevelMode.Auto;
+            if ((header & (1 << 1)) != 0)
+            {
+                byte modeRaw = r.ReadByte();
+                if (modeRaw > (byte)TrainingLevelMode.Bonus4)
+                    throw new InvalidDataException("Bad training enemy combat level.");
+                enemyLvl = (TrainingLevelMode)modeRaw;
+            }
+            if (header == 0)
             {
                 Enabled = false;
                 ControlledUnitId = 0;
@@ -207,11 +261,28 @@ namespace Fbt.Core
                 AutoFace = true;
                 AutoHeal = true;
                 InfiniteHp = true;
+                EnemyCombatLevel = TrainingLevelMode.Auto;
+                ResetCombo();
+                return;
+            }
+            int ctrlId = r.ReadInt32();
+            if (ctrlId < -1 || ctrlId > 4096) throw new InvalidDataException("Bad training dummy state.");
+            if ((header & (1 << 0)) == 0)
+            {
+                Enabled = false;
+                ControlledUnitId = ctrlId;
+                DefenseMode = DummyDefenseMode.None;
+                DefenseLevel = 2;
+                DefenseAngle = 180f;
+                AutoFace = true;
+                AutoHeal = true;
+                InfiniteHp = true;
+                EnemyCombatLevel = enemyLvl;
                 ResetCombo();
                 return;
             }
             Enabled = true;
-            int ctrlId = r.ReadInt32();
+            EnemyCombatLevel = enemyLvl;
             byte modeByte = r.ReadByte();
             byte lvlByte = r.ReadByte();
             float angle = r.ReadSingle();

@@ -666,5 +666,63 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(ikki, dummy, 5000f);
             Assert.IsFalse(dummy.IsAlive);
         }
+
+        [Test]
+        public void TrainingDummy_EnemyCombatLevel_OverridesAndBoostsAttacksDefensesAndSnapshots()
+        {
+            var (player, _) = SpawnPair(0, Vector2.Zero, Loadouts.Zenitsu, Loadouts.Ilyasviel, maxHp: 2000f);
+            var (enemy, _) = SpawnPair(1, new Vector2(260f, 0f), Loadouts.Ikki, Loadouts.Rin, maxHp: 2000f);
+            Simulation.Face(enemy, player.Position - enemy.Position, instant: true);
+
+            sim.Dummy.Enabled = true;
+            sim.Dummy.ControlledUnitId = player.Id;
+            sim.Dummy.EnemyCombatLevel = TrainingLevelMode.Fixed4;
+            sim.Dummy.SyncEnemyCombatLevels(sim);
+
+            Assert.AreEqual(TrainingLevelMode.Auto, player.TrainingLevelMode);
+            Assert.AreEqual(TrainingLevelMode.Fixed4, enemy.TrainingLevelMode);
+            Assert.AreEqual(3, player.Abilities[0].EffectiveCombatLevel(player), "Player hero LVL stays untouched");
+            Assert.AreEqual(4, enemy.Abilities[1].EffectiveCombatLevel(enemy), "Enemy W LVL overridden to 4");
+            Assert.AreEqual(0, Simulation.BoostCombatLevel(enemy, 0), "LVL 0 non-clash abilities stay LVL 0");
+            Assert.AreEqual(6, Simulation.BoostCombatLevel(enemy, 6), "LVL 6 Origin Bullet stays LVL 6");
+
+            // Enemy W cast defense & dash execute at overridden LVL 4, piercing a LVL 3 player block.
+            sim.ApplyDefense(player, player, level: 3, duration: 2f, angle: 360f, ParryKind.None);
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(1, player.Position)));
+            var enemyDef = enemy.FindModifier<DefenseModifier>();
+            Assert.IsNotNull(enemyDef);
+            Assert.AreEqual(4, enemyDef.Level, "Enemy active skill defense uses overridden LVL 4");
+            Run(0.6);
+            Assert.Less(player.Health, player.MaxHealth, "Overridden LVL 4 enemy W pierces LVL 3 defense");
+            Assert.IsTrue(sim.Events.Any(e => e.Kind == SimEventKind.DefensePierced && e.UnitId == player.Id));
+
+            // Bonus mode (+2) raises base LVL 1 to LVL 3 and clamps at LVL 5.
+            sim.Dummy.EnemyCombatLevel = TrainingLevelMode.Bonus2;
+            sim.Dummy.SyncEnemyCombatLevels(sim);
+            Assert.AreEqual(3, enemy.Abilities[1].EffectiveCombatLevel(enemy));
+            Assert.AreEqual(5, Simulation.BoostCombatLevel(enemy, 4));
+            Assert.AreEqual(5, Simulation.BoostDefenseLevel(enemy, 4));
+
+            // Snapshot round-trips EnemyCombatLevel both with Dummy.Enabled=true and Dummy.Enabled=false.
+            var snapEnabled = Snapshot(sim);
+            var mirrorEnabled = new Simulation(isAuthority: false);
+            Restore(mirrorEnabled, snapEnabled);
+            CollectionAssert.AreEqual(snapEnabled, Snapshot(mirrorEnabled));
+            Assert.AreEqual(TrainingLevelMode.Bonus2, mirrorEnabled.Dummy.EnemyCombatLevel);
+            Assert.AreEqual(TrainingLevelMode.Bonus2, mirrorEnabled.GetUnit(enemy.Id).TrainingLevelMode);
+
+            sim.Dummy.Enabled = false;
+            sim.Dummy.EnemyCombatLevel = TrainingLevelMode.Fixed5;
+            sim.Step();
+            Assert.AreEqual(TrainingLevelMode.Fixed5, enemy.TrainingLevelMode, "EnemyCombatLevel stays synced even when Dummy.Enabled is false");
+
+            var snapDisabled = Snapshot(sim);
+            var mirrorDisabled = new Simulation(isAuthority: false);
+            Restore(mirrorDisabled, snapDisabled);
+            CollectionAssert.AreEqual(snapDisabled, Snapshot(mirrorDisabled));
+            Assert.IsFalse(mirrorDisabled.Dummy.Enabled);
+            Assert.AreEqual(TrainingLevelMode.Fixed5, mirrorDisabled.Dummy.EnemyCombatLevel);
+            Assert.AreEqual(TrainingLevelMode.Fixed5, mirrorDisabled.GetUnit(enemy.Id).TrainingLevelMode);
+        }
     }
 }

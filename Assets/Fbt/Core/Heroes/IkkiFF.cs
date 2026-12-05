@@ -57,7 +57,7 @@ namespace Fbt.Core
             return null;
         }
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
-            IkkiCommon.Boosted(caster) && (!sim.Rounds.Enabled || caster.HasItem(ItemId.IkkiRelic));
+            IkkiCommon.Boosted(caster) && IkkiTalents.HasShuraMastery(caster);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -124,7 +124,7 @@ namespace Fbt.Core
                 }
             }
             else Cancel(caster);
-            caster.modifiers.RemoveAll(m => m is CombatBoostModifier || m is IkkiComboTimeSlowModifier);
+            caster.modifiers.RemoveAll(m => (m is CombatBoostModifier b && !b.IsPermanent) || m is IkkiComboTimeSlowModifier);
             sim.SyncTimeScales();
         }
 

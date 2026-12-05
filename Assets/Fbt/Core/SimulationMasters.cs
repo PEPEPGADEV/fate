@@ -22,6 +22,17 @@ namespace Fbt.Core
             return hero != null && GetUnit(hero.MasterUnitId) is Unit m && m.Kind == UnitKind.Master ? m : null;
         }
 
+        public bool ToggleMasterPassive(Unit hero)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
+            var master = GetMaster(hero);
+            if (master == null || master.Loadout != Loadouts.Rin || !master.MasterUpgraded) return false;
+            var prov = MasterProvisionPassive.Of(master);
+            if (prov == null) return false;
+            prov.DisableZelretchComboRefresh = !prov.DisableZelretchComboRefresh;
+            return true;
+        }
+
         public Unit SpawnMaster(Unit hero, string masterLoadout)
         {
             if (hero == null || hero.Kind != UnitKind.Hero || !Loadouts.IsMaster(masterLoadout))
@@ -43,11 +54,14 @@ namespace Fbt.Core
             master.OwnerUnitId = hero.Id;
             master.TurnRate = tr;
             master.MasterState = MasterState.Parked;
+            int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
+            master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded);
             master.MasterMana = master.MasterMaxMana;
             hero.MasterUnitId = master.Id;
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
                 core.HoldingPosition = hold;
             SyncZelretchSword(master);
+            ShiroEvolution.Sync(this, master);
             return master;
         }
 
@@ -77,9 +91,12 @@ namespace Fbt.Core
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
                 core.HoldingPosition = hold;
             MasterCore.SnapUnit(this, master, hold);
+            int roundNum = Rounds.Enabled ? Math.Max(1, Rounds.RoundNumber) : 1;
+            master.MasterMaxMana = MasterCore.MaxManaForRound(masterLoadout, roundNum, master.MasterUpgraded);
             master.MasterMana = refill ? master.MasterMaxMana : Math.Min(master.MasterMana, master.MasterMaxMana);
             if (refill) master.Health = master.MaxHealth;
             SyncZelretchSword(master);
+            ShiroEvolution.Sync(this, master);
         }
 
         public void SetHeroLoadout(Unit hero, string heroLoadout, bool refill = true)
@@ -165,6 +182,9 @@ namespace Fbt.Core
         public bool HasLenOrderCancel(Unit unit) =>
             unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit)?.Loadout == Loadouts.Len;
 
+        /// <summary>True when a hero's paired Master is Len, suppressing enemy warning telegraphs, FoW self-reveals, and global skill sounds.</summary>
+        public bool HasLenStealth(Unit unit) => HasLenOrderCancel(unit);
+
         internal void InterruptHeroForSupportTeleport(Unit hero) =>
             CancelHeroActiveState(hero, cancelCastWithCooldown: true);
 
@@ -203,9 +223,40 @@ namespace Fbt.Core
                     for (int a = 0; a < u.abilities.Count; a++)
                         u.abilities[a].OnRoundReset(this, u);
                 }
+                else if (u.Kind == UnitKind.Hero)
+                {
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        u.abilities[a].OnRoundStarted(this, u);
+                }
             }
             SyncTimeScales();
         }
 
+        public bool CanReceiveItem(Unit hero, ItemId id, bool projected = false)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
+            if (ItemCatalog.IsRelic(id) && hero.HasItem(id)) return false;
+            byte addCharges = projected && id == ItemId.ZelretchSword ? (byte)1 : ItemCatalog.InitialCharges(id);
+            if (ItemCatalog.IsStackable(id))
+            {
+                for (int s = 0; s < hero.inventory.Length; s++)
+                    if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected
+                        && hero.inventory[s].Charges + addCharges <= 99)
+                        return true;
+            }
+            return hero.FindOpenSlot(includeStash: true) >= 0;
+        }
+
+        internal bool GrantProjectedItem(Unit hero, ItemId id)
+        {
+            if (!IsAuthority || !CanReceiveItem(hero, id, projected: true)) return false;
+            if (!TryAddItem(hero, id, preferMain: true, out _, projected: true)) return false;
+            if (ItemCatalog.IsRelic(id))
+            {
+                OnHeroRelicAcquired(hero, id);
+                EmitEvent(hero.Id, SimEventKind.RelicAcquired, (int)id);
+            }
+            return true;
+        }
     }
 }

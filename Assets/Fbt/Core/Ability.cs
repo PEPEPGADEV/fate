@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction }
 
     public readonly struct ResourceBarState
     {
@@ -37,17 +37,27 @@ namespace Fbt.Core
         public readonly Vector2 Point;
         public readonly Unit Unit;
         public readonly float Angle;
+        public readonly bool IsVector;
 
-        internal CastTarget(Vector2 point, Unit unit, float angle = 0f)
+        internal CastTarget(Vector2 point, Unit unit, float angle = 0f, bool isVector = false)
         {
             Point = point;
             Unit = unit;
             Angle = angle;
+            IsVector = isVector;
         }
 
         public static CastTarget None => default;
         public static CastTarget At(Vector2 point) => new CastTarget(point, null);
         public static CastTarget On(Unit unit) => new CastTarget(unit.Position, unit);
+    }
+
+    /// <summary>Role interface for abilities that support hold-to-vector obstacle-ricochet dashes.</summary>
+    public interface IVectorBounceAbility
+    {
+        bool CanVectorCast(Unit caster);
+        bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
+            out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd);
     }
 
     // Numbers come from data; each ability's behavior is a subclass overriding Execute.
@@ -60,6 +70,7 @@ namespace Fbt.Core
         public bool IsReady => CooldownRemaining <= 0f;
         // Passive slots show cooldowns but never accept cast orders unless HasActiveForm swaps them to an active ability.
         public virtual bool IsPassive => false;
+        public virtual bool IsPassiveFor(Unit caster) => IsPassive;
         internal virtual bool HasActiveForm => false;
         // Unit-target orders are validated before starting a cast; when UnitCastRange > 0, out-of-range orders chase into range.
         public virtual bool RequiresUnitTarget => false;
@@ -67,6 +78,7 @@ namespace Fbt.Core
         /// <summary>True when a unit-targeted ability can also be cast at a ground point (no unit target) for this caster.</summary>
         public virtual bool AllowsPointTarget(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
+        public virtual float UnitCastRangeFor(Unit caster) => UnitCastRange;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
         /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
@@ -80,11 +92,17 @@ namespace Fbt.Core
         public long MinRecastTicks(float timeScale, bool wtf = false) =>
             timeScale > 0f ? (long)((MinCastTime + (wtf ? 0f : Cooldown)) / timeScale / Simulation.TickDt) : long.MaxValue;
 
-        /// <summary>Cooldown for this caster now (a talent or synergy may shorten it).</summary>
-        public virtual float EffectiveCooldown(Unit caster) => Cooldown;
+        /// <summary>Cooldown for this caster now (a talent, synergy, or modifier may scale it).</summary>
+        public virtual float EffectiveCooldown(Unit caster) => caster != null ? Cooldown * caster.CooldownMultiplier : Cooldown;
 
         /// <summary>Cast time for this caster now (a buff may shorten it, as Ikki F does).</summary>
         public virtual float CastTimeFor(Unit caster) => CastTime;
+
+        /// <summary>Cast time for this caster and specific cast target (e.g. unit-targeted vs point-targeted forms).</summary>
+        public virtual float CastTimeFor(Unit caster, CastTarget target) => CastTimeFor(caster);
+
+        /// <summary>Clip playback speed multiplier so shortened casts keep the same animation hit timing.</summary>
+        public virtual float CastAnimationRateScale(Unit caster) => 1f;
 
         /// <summary>The shortest cast time <see cref="CastTimeFor"/> can return.</summary>
         protected virtual float MinCastTime => CastTime;
@@ -117,6 +135,12 @@ namespace Fbt.Core
 
         /// <summary>A projectile launched by this ability ended (Lua on_finish).</summary>
         protected internal virtual void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason) { }
+
+        /// <summary>A projectile launched by this ability lost a moving-attack clash (lower LVL than the opposing dash or projectile); return true to suppress the clash/pierce callout.</summary>
+        protected internal virtual bool OnProjectileLostClash(Simulation sim, Unit source, Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT) => false;
+
+        /// <summary>True when a lower-LVL projectile from this ability still collides with higher-LVL dashes that normally ignore lower clashes.</summary>
+        protected internal virtual bool EngagesIgnoringHigherClash(Unit source) => false;
 
         /// <summary>The cast started (Lua OnCustomCastStarted), on both the server and the client mirror.</summary>
         protected internal virtual void OnCastStart(Simulation sim, Unit caster) { }
@@ -178,6 +202,7 @@ namespace Fbt.Core
         internal virtual bool BypassesOrderBuffer => false;
         internal virtual bool AllowsOrderBuffering(Unit caster) => true;
         internal virtual bool CancelsOnMoveOrOtherCast => false;
+        internal virtual bool CancelsOnMoveOrOtherCastFor(Unit caster) => CancelsOnMoveOrOtherCast;
         internal virtual bool PreservesMoveOnCast => false;
         internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other) { }
         internal virtual bool CancelsDashOnOrder(Unit caster) => false;
@@ -207,6 +232,8 @@ namespace Fbt.Core
         internal virtual bool GrantsEnemyFogVisionActive(Unit caster) => false;
         internal virtual bool RevealsOwnerToEnemiesActive(Unit caster) => false;
         internal virtual bool RevealsTargetWithTrueSight(Unit owner, Unit target) => false;
+        /// <summary>True when <paramref name="owner"/> grants True Sight across its current vision profile (respecting line of sight).</summary>
+        internal virtual bool GrantsTrueSightInVision(Unit owner) => false;
         internal virtual void StepAlways(Simulation sim, Unit caster) { }
         internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt) { }
         internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) { }
@@ -215,6 +242,7 @@ namespace Fbt.Core
         internal virtual void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) { }
         internal virtual void CancelActive(Simulation sim, Unit caster) { }
         internal virtual void OnRoundReset(Simulation sim, Unit caster) => CancelActive(sim, caster);
+        internal virtual void OnRoundStarted(Simulation sim, Unit caster) { }
         internal virtual void ResetRoundUsage() { }
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
@@ -232,6 +260,8 @@ namespace Fbt.Core
         public virtual float RangeHint => 0f;
         public virtual float AreaHint => 0f;
         public virtual float RangeHintFor(Unit caster) => RangeHint;
+        /// <summary>Optional live ambient ground range ring shown for the local player while this passive/stance is ready (0 = hidden).</summary>
+        public virtual float AmbientRangeHintFor(Unit caster) => 0f;
         public virtual bool CenterRangeOnOwnerHero => false;
         public virtual bool IsCombo => false;
         public virtual bool CanBypassCooldown(Unit caster) => false;
@@ -242,6 +272,7 @@ namespace Fbt.Core
         public virtual bool AimOnHudClick => RequiresUnitTarget;
         public virtual bool AimOnHudClickFor(Unit caster) => AimOnHudClick;
         public virtual bool CastCountsUp => false;
+        public virtual bool CastCountsUpFor(Unit caster) => CastCountsUp;
         public virtual float CastFraction(Unit caster)
         {
             float t = CastTimeFor(caster);
@@ -263,6 +294,11 @@ namespace Fbt.Core
         public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
             Simulation.CanAct(caster) && IsReady && CanCast(sim, caster);
         public virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
+        {
+            state = default;
+            return false;
+        }
+        public virtual bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
         {
             state = default;
             return false;
@@ -297,5 +333,43 @@ namespace Fbt.Core
         bool TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point);
     }
 
+    /// <summary>Role interface for abilities that intercept an attack-unit order to shadow/stalk a target instead of attacking.</summary>
+    internal interface IAttackUnitShadowAbility
+    {
+        bool TryStartAttackUnitShadow(Simulation sim, Unit caster, Unit target);
+        void CancelShadow(Unit caster);
+    }
+
     internal interface IAttackClockCaptor { }
+
+    /// <summary>Role interface for passive abilities that grant dynamic stat, magic-resistance, healing, incoming-damage, or stealth effects.</summary>
+    public interface IPassiveStatsAbility
+    {
+        float AllStatsBonus(Unit owner) => 0f;
+        float MaxHealthBonus(Unit owner) => 0f;
+        float StrengthBonus(Unit owner) => 0f;
+        float AgilityBonus(Unit owner) => 0f;
+        float IntelligenceBonus(Unit owner) => 0f;
+        float MoveSpeedBonus(Unit owner) => 0f;
+        float MagicResistanceBonus(Unit owner) => 0f;
+        bool ForcesZeroMagicResistance(Unit owner) => false;
+        float HealingEfficiencyPercent(Unit owner) => 0f;
+        float IncomingDamageAmpPercent(Unit owner) => 0f;
+        bool GrantsPersistentInvisibility(Unit owner) => false;
+        bool GrantsCamouflage(Unit owner) => false;
+    }
+
+    /// <summary>Role interface for abilities that open an item-projection picker instead of casting blind.</summary>
+    public interface IItemProjectionAbility
+    {
+        ItemId ActiveItem { get; }
+        bool IsUnlocked(Unit caster);
+        int DiscountPercent(Unit caster);
+        int CostInSeals(ItemId item, Unit caster = null);
+        int GetProgress(ItemId item);
+        int PlannedSeals(Simulation sim, Unit caster, ItemId item);
+        float PlannedDuration(Simulation sim, Unit caster, ItemId item);
+        bool IsProjectableItem(Unit hero, ItemId item);
+        bool CanStartProjection(Simulation sim, Unit caster, ItemId item, out string rejectReason);
+    }
 }

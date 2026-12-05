@@ -69,9 +69,23 @@ namespace Fbt.Core
 
         public static ZenitsuT FromData() => new ZenitsuT();
         public static ZenitsuT Of(Unit caster) => caster?.FindAbility<ZenitsuT>();
+        public float CloseFinalDamageMultiplier => closeFinalDamage;
+
+        public override float EffectiveCooldown(Unit caster)
+        {
+            float baseCd = ZenitsuTalents.HasTempestWrath(caster)
+                ? Math.Max(0f, Cooldown - ZenitsuTalents.TempestRTCooldownReduction)
+                : Cooldown;
+            return baseCd * (caster?.CooldownMultiplier ?? 1f);
+        }
+
+        public float FinalDamageBonus(Unit caster) =>
+            ZenitsuTalents.HasTempestWrath(caster) ? ZenitsuTalents.TempestFinalDamageBonus : 0f;
+
         public override bool RequiresUnitTarget => true;
         public override float UnitCastRange => CastRange;
         public override float RangeHint => CastRange;
+        public override float RangeHintFor(Unit caster) => CastRange;
         public override float AreaHint => AftershockRadius;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
@@ -83,7 +97,9 @@ namespace Fbt.Core
         {
             LastPulseTick = -1;
             base.OnCastStart(sim, caster);
-            nextPulse = Math.Max(PulseStart, CastTime - caster.CastRemaining);
+            float max = CastTimeFor(caster);
+            float pulseStart = PulseStart * ZenitsuTalents.ChargeScale(caster);
+            nextPulse = Math.Max(pulseStart, max - caster.CastRemaining);
         }
 
         protected override void LaunchDash(Simulation sim, Unit caster, CastTarget target, float speed, float progress, DashParams dash)
@@ -99,7 +115,7 @@ namespace Fbt.Core
             {
                 LastOpeningTick = sim.Tick; OpeningPosition = caster.Position;
                 Simulation.Face(caster, Aim(caster.Position, center, caster.Facing, out _), instant: true);
-                if (!victim.IsDirectOnly) Damage(sim, caster, victim, InitialDamage);
+                if (!sim.IsDirectOnlyFrom(victim, caster.Team)) Damage(sim, caster, victim, InitialDamage);
                 if (Lost(sim, caster, victim) || !caster.IsAlive || caster.IsStunned) return;
                 int originalPasses = MinPasses + (int)MathF.Floor((MaxPasses - MinPasses) * progress + 1e-5f);
                 var points = new Vector2[originalPasses / 2 + 2];
@@ -140,7 +156,7 @@ namespace Fbt.Core
         void StartRoute(Simulation sim, Unit caster, Vector2[] points, float speed, DashParams p)
         {
             p.Duration = Simulation.RouteLength(caster.Position, points) / speed + Simulation.TickDt;
-            p.TerrainMode = DashTerrainMode.PassThroughAndSettle;
+            p.TerrainMode = close ? DashTerrainMode.PassThroughAndSettle : ZenitsuTalents.DashTerrainModeFor(caster);
             sim.StartDash(caster, this, points, speed, p);
         }
 
@@ -155,24 +171,26 @@ namespace Fbt.Core
             Stage = ThunderDanceStage.Final; StageRemaining = 0f; caster.LockRemaining = 0f;
             var dash = DashParams.Default(radius);
             dash.Level = level; dash.FrontOnly = true; dash.Duration = FinalRange / speed + Simulation.TickDt;
-            dash.TerrainMode = DashTerrainMode.PassThroughAndSettle;
+            dash.TerrainMode = close ? DashTerrainMode.PassThroughAndSettle : ZenitsuTalents.DashTerrainModeFor(caster);
             sim.StartDash(caster, this, caster.Position + direction * FinalRange, speed, dash);
         }
 
         void Damage(Simulation sim, Unit caster, Unit victim, float multiplier, bool isDirect = false)
         {
             float raw = caster.Agility * multiplier;
-            if (ChargeProgress >= 1f) sim.ApplyDamage(caster, victim, raw, isDirect: isDirect);
+            if (ZenitsuTalents.DealsPureLightning(caster, ChargeProgress)) sim.ApplyDamage(caster, victim, raw, isDirect: isDirect);
             else sim.ApplyMagicalDamage(caster, victim, raw, isDirect: isDirect);
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
+            bool magical = !ZenitsuTalents.DealsPureLightning(caster, ChargeProgress);
             if (Stage == ThunderDanceStage.Passes)
-                return sim.EstimateHitDamage(caster, target, caster.Agility * InitialDamage, magical: ChargeProgress < 1f);
+                return sim.EstimateHitDamage(caster, target, caster.Agility * InitialDamage, magical: magical);
             if (Stage != ThunderDanceStage.Final) return 0f;
-            float mult = close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress;
-            return sim.EstimateHitDamage(caster, target, caster.Agility * mult, magical: ChargeProgress < 1f);
+            float mult = (close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress)
+                + FinalDamageBonus(caster);
+            return sim.EstimateHitDamage(caster, target, caster.Agility * mult, magical: magical);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
@@ -187,8 +205,10 @@ namespace Fbt.Core
             if (Stage != ThunderDanceStage.Final) return;
             hits.Add(target.Id);
             bool direct = target.Id == TargetId;
-            float mult = close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress;
-            float dmg = caster.Agility * mult * (ChargeProgress >= 1f ? 1f : 1f - target.MagicResistance);
+            float mult = (close ? closeFinalDamage : minDistantDamage + (distantDamage - minDistantDamage) * ChargeProgress)
+                + FinalDamageBonus(caster);
+            bool pure = ZenitsuTalents.DealsPureLightning(caster, ChargeProgress);
+            float dmg = caster.Agility * mult * (pure ? 1f : 1f - target.MagicResistance);
             float hpBefore = target.Health;
             Damage(sim, caster, target, mult, isDirect: direct);
             if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
@@ -228,8 +248,9 @@ namespace Fbt.Core
         {
             if (caster.Casting == this && caster.IsAlive && !caster.IsStunned)
             {
-                float charge = CastTime - caster.CastRemaining + Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cast) * caster.ResourceGainMultiplier;
-                while (charge + 1e-4f >= nextPulse && nextPulse < CastTime - 1e-4f)
+                float max = CastTimeFor(caster);
+                float charge = max - caster.CastRemaining + Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cast) * CastRateMultiplier(caster);
+                while (charge + 1e-4f >= nextPulse && nextPulse < max - 1e-4f)
                 {
                     nextPulse += PulseInterval;
                     LastPulseTick = sim.Tick;

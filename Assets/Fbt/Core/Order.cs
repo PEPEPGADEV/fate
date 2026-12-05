@@ -27,8 +27,10 @@ namespace Fbt.Core
         public readonly bool ForMaster;
         // When set (user setting: cancel actions only via Stop), this order must not cancel an active cast or dash.
         public readonly bool NoCancel;
+        // When set on a Cast order, carries a two-leg vector-targeted angle (e.g. obstacle ricochet).
+        public readonly bool IsVector;
 
-        public Order(OrderKind kind, Vector2 point, int abilityIndex, int targetUnitId = -1, float angle = 0f, bool forMaster = false, bool noCancel = false)
+        public Order(OrderKind kind, Vector2 point, int abilityIndex, int targetUnitId = -1, float angle = 0f, bool forMaster = false, bool noCancel = false, bool isVector = false)
         {
             Kind = kind;
             Point = point;
@@ -37,6 +39,7 @@ namespace Fbt.Core
             Angle = angle;
             ForMaster = forMaster;
             NoCancel = noCancel && kind != OrderKind.None && kind != OrderKind.Stop;
+            IsVector = isVector && kind == OrderKind.Cast;
         }
 
         public static Order None => default;
@@ -46,15 +49,16 @@ namespace Fbt.Core
         public static Order Cast(int abilityIndex, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex);
         public static Order CastOn(int abilityIndex, int unitId, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex, unitId);
         public static Order CastLine(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle);
+        public static Order CastVector(int abilityIndex, Vector2 point, float angle) => new Order(OrderKind.Cast, point, abilityIndex, -1, angle, false, false, isVector: true);
         // Active inventory slot use (0..5) through the 60 Hz input stream.
         public static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1) =>
             new Order(OrderKind.UseItem, point, slot, targetUnitId);
         public static Order Stop() => new Order(OrderKind.Stop, default, -1);
         public static Order Aim(Vector2 point) => new Order(OrderKind.Aim, point, -1);
         public Order WithMaster(bool forMaster = true) =>
-            Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel);
+            Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel, IsVector);
         public Order WithNoCancel(bool noCancel = true) =>
-            Kind == OrderKind.None || Kind == OrderKind.Stop ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, ForMaster, noCancel);
+            Kind == OrderKind.None || Kind == OrderKind.Stop ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, ForMaster, noCancel, IsVector);
     }
 
     /// <summary>

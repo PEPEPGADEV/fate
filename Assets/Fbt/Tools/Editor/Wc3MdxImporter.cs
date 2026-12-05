@@ -34,6 +34,7 @@ namespace Fbt.Tools
             "war3mapimported/ldqs_tx.mdx",
             "war3mapimported/white-qiquan.mdx",
             "abilities/weapons/avengermissile/avengermissile.mdx",
+            "war3mapimported/bq-8.mdx",
         };
 
         // Standalone WC3 textures used by model-attached ribbons (e.g. htyh2222.mdx sword RIBB).

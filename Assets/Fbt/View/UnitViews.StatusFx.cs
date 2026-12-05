@@ -7,9 +7,11 @@ namespace Fbt.View
     public sealed partial class UnitViews
     {
         const float HitFlashDuration = 0.12f;
-        const float StealthAlpha = 0.45f;
-        static readonly Color StealthTint = new Color(0.74f, 0.86f, 1.0f, 1f);
+        const float StealthAlpha = 0.38f;
+        static readonly Color StealthTint = Color.white;
         static readonly int IdRingBaseColor = Shader.PropertyToID("_BaseColor");
+        static readonly int HeroStealthId = Shader.PropertyToID("_Stealth");
+        static readonly int HeroChameleonId = Shader.PropertyToID("_Chameleon");
 
         readonly List<HoverOutlineRenderFeature.StatusDrawEntry> statusDrawList =
             new List<HoverOutlineRenderFeature.StatusDrawEntry>(8);
@@ -144,12 +146,14 @@ namespace Fbt.View
 
         void BeginStatusFxFrame()
         {
+            BeginCinematicChromeFrame();
             statusDrawList.Clear();
             translucentDrawList.Clear();
         }
 
         void CommitStatusFxFrame()
         {
+            FilterCinematicStatusOutlines();
             HoverOutlineRenderFeature.SetStatusEntries(statusDrawList);
             HoverOutlineRenderFeature.SetTranslucentEntries(translucentDrawList);
         }
@@ -219,14 +223,14 @@ namespace Fbt.View
                 return;
 
             if (e.UsingTranslucentMaterials)
-                translucentDrawList.Add(new HoverOutlineRenderFeature.TranslucentDepthEntry { Renderers = e.Renderers, Skip = e.Ring });
+                translucentDrawList.Add(new HoverOutlineRenderFeature.TranslucentDepthEntry { Renderers = e.Renderers, Skip = e.Ring, Chameleon = e.RenderedChameleon });
 
             bool hasBase = false;
             Color baseFill = Color.clear;
             Color baseRim = Color.clear;
             float baseRimPower = 2.0f;
 
-            if (unit.IsComboProtected || unit.IsProtected || unit.IsAntiStunned)
+            if (unit.IsComboProtected || unit.IsProtected)
             {
                 hasBase = true;
                 baseFill = new Color(1f, 0.86f, 0.35f, 0.14f);
@@ -239,13 +243,6 @@ namespace Fbt.View
                 baseFill = new Color(0.92f, 0.36f, 0.68f, 0f);
                 baseRim = new Color(0.92f, 0.36f, 0.68f, 0.65f);
                 baseRimPower = 2.2f;
-            }
-            else if (unit.IsInvisible)
-            {
-                hasBase = true;
-                baseFill = new Color(0.22f, 0.52f, 0.85f, 0.18f);
-                baseRim = new Color(0.45f, 0.85f, 1f, 0.82f);
-                baseRimPower = 2.0f;
             }
 
             if (e.HitFlashRemaining > 0f)
@@ -291,12 +288,15 @@ namespace Fbt.View
         /// <see cref="HoverOutlineRenderFeature"/>) only while <paramref name="alpha"/> &lt; 1, and
         /// restoring the original opaque URP Lit materials and shadow casting at full opacity.
         /// </summary>
-        void ApplyUnitAlpha(Entry e, float alpha, Color tint)
+        void ApplyUnitAlpha(Entry e, float alpha, Color tint, bool stealth = false, bool chameleon = false)
         {
             alpha = Mathf.Clamp01(alpha);
-            if (Mathf.Approximately(alpha, e.RenderedAlpha) && tint == e.RenderedTint) return;
+            if (Mathf.Approximately(alpha, e.RenderedAlpha) && tint == e.RenderedTint
+                && stealth == e.RenderedStealth && chameleon == e.RenderedChameleon) return;
             e.RenderedAlpha = alpha;
             e.RenderedTint = tint;
+            e.RenderedStealth = stealth;
+            e.RenderedChameleon = chameleon;
 
             var renderers = e.Renderers;
             if (renderers == null || renderers.Length == 0) return;
@@ -326,7 +326,6 @@ namespace Fbt.View
                             for (int m = 0; m < orig.Length; m++)
                                 trans[m] = GetOrCreateHeroTranslucentMaterial(orig[m]);
                             r.sharedMaterials = trans;
-                            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                         }
                         e.UsingTranslucentMaterials = true;
                     }
@@ -336,9 +335,12 @@ namespace Fbt.View
                     {
                         var r = renderers[i];
                         if (r == null || r == e.Ring) continue;
+                        r.shadowCastingMode = chameleon && e.DefaultShadowModes != null && i < e.DefaultShadowModes.Length ? e.DefaultShadowModes[i] : UnityEngine.Rendering.ShadowCastingMode.Off;
                         block.Clear();
                         block.SetColor(AfterimageTintId, tint);
                         block.SetFloat(AfterimageAlphaId, alpha);
+                        block.SetFloat(HeroStealthId, stealth ? 1f : 0f);
+                        block.SetFloat(HeroChameleonId, chameleon ? 1f : 0f);
                         r.SetPropertyBlock(block);
                     }
                     return;
@@ -536,7 +538,7 @@ namespace Fbt.View
             Loadouts.Zenitsu => new ZenitsuLoadoutView(),
             Loadouts.Vespa => new VespaLoadoutView(),
             Loadouts.LiShuwen => new LiShuwenLoadoutView(),
-            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.HeraclesSummon => new MasterLoadoutView(),
+            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
 
@@ -632,6 +634,7 @@ namespace Fbt.View
                 {
                     if (at.name == "attach_gun") mv.Gun = at;
                     if (at.name == "attach_hand_hit") mv.HandHit = at;
+                    if (at.name == "attach_hand") mv.Hand = at;
                 }
             }
             if (ik != null) WrapIkkiHandAttachments(ik);

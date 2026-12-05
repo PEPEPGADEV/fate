@@ -266,7 +266,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
             Assert.IsFalse(Book.Open);
             Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining);
-            Assert.IsTrue(ikki.IsInvisible);
+            Assert.IsFalse(ikki.IsInvisible, "Book E has no invisibility without Yellow 4 talent");
             Assert.AreEqual(target.Id, ikki.Dash.TargetUnitId);
             Assert.AreEqual(new Vector2(488f, 0f), ikki.Dash.Destination);
 

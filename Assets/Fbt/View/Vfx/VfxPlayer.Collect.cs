@@ -139,8 +139,13 @@ namespace Fbt.View
                 {
                     var minU = ToUnity(effect.BoundsMin);
                     var maxU = ToUnity(effect.BoundsMax);
-                    var bounds = new Bounds((minU + maxU) * 0.5f, maxU - minU);
-                    if (!GeometryUtility.TestPlanesAABB(frustumPlanes, bounds)) continue;
+                    var ext = maxU - minU;
+                    if (float.IsFinite(minU.x) && float.IsFinite(minU.y) && float.IsFinite(minU.z)
+                        && float.IsFinite(maxU.x) && float.IsFinite(maxU.y) && float.IsFinite(maxU.z))
+                    {
+                        var bounds = new Bounds((minU + maxU) * 0.5f, new Vector3(Mathf.Abs(ext.x), Mathf.Abs(ext.y), Mathf.Abs(ext.z)));
+                        if (!GeometryUtility.TestPlanesAABB(frustumPlanes, bounds)) continue;
+                    }
                 }
                 var center = (effect.BoundsMin + effect.BoundsMax) * 0.5f;
                 var sortPosition = def.SortOverridePositionControlPoint >= 0

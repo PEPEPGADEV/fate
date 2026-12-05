@@ -1,5 +1,10 @@
 Shader "Fbt/HoverOutline"
 {
+    Properties
+    {
+        _FbtSumiEKanjiTex ("SumiE Kanji", 2D) = "black" {}
+    }
+
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" }
@@ -444,6 +449,344 @@ Shader "Fbt/HoverOutline"
 
                 // Sharp cut/detonation flash.
                 sceneCol += half3(1.0h, 0.94h, 0.58h) * (half)(flash * 0.34 * (1.0 - vig * 0.45));
+
+                return half4(sceneCol, 1.0h);
+            }
+            ENDHLSL
+        }
+
+        // Pass 6: Unoccluded binary silhouette mask of active duelists for Sumi-E freeze-frame.
+        Pass
+        {
+            Name "SumiEMask"
+            ZWrite Off
+            ZTest Always
+            Cull Off
+            ColorMask R
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex VertSumiEMask
+            #pragma fragment FragSumiEMask
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            struct AttributesSumiE
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct VaryingsSumiE
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            VaryingsSumiE VertSumiEMask(AttributesSumiE input)
+            {
+                VaryingsSumiE output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                return output;
+            }
+
+            half4 FragSumiEMask(VaryingsSumiE input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                return half4(1.0, 0.0, 0.0, 1.0);
+            }
+            ENDHLSL
+        }
+
+        // Pass 7: Crimson pierce grade + Sumi-E ink silhouette & staggered calligraphy freeze-frame.
+        Pass
+        {
+            Name "SumiEComposite"
+            ZWrite Off
+            ZTest Always
+            Cull Off
+
+            HLSLPROGRAM
+            #pragma target 3.5
+            #pragma vertex Vert
+            #pragma fragment FragSumiE
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
+
+            TEXTURE2D(_FbtSumiEMaskTex);
+            SAMPLER(sampler_FbtSumiEMaskTex);
+            TEXTURE2D(_FbtSumiEKanjiTex);
+            SAMPLER(sampler_FbtSumiEKanjiTex);
+
+            float4 _SumiEParams; // x = sumiEIntensity, y = crimsonTint, z = vignette, w = flash
+            float4 _SumiEStamps; // x = zesshou(R), y = mouko(G), z = kouhaizan(B), w = phase
+            float4 _SumiEExtra;  // x = aspect, y = 1/w, z = 1/h, w = embers
+            float4 _SumiEAnim;   // x = zesshouAge, y = moukoAge, z = kouhaizanAge, w = shatterBleed (0..1)
+            float4 _SumiEInk;    // x = inkExplosionAge (<0 off), y = silhouetteFade (0..1), z = backdropDarkness (0..1), w = unused
+
+            float Hash21Sumi(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            half3 ComputeSumiEEmbers(float2 uv, float aspect, float phase, float strength)
+            {
+                if (strength <= 0.005) return 0.0h;
+                half3 total = 0.0h;
+                float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
+                float c = 0.94, s = -0.34;
+                float2 rp = float2(p.x * c - p.y * s, p.x * s + p.y * c);
+                for (int layer = 0; layer < 2; layer++)
+                {
+                    float scale = layer == 0 ? 7.8 : 13.5;
+                    float speed = layer == 0 ? 0.82 : 1.32;
+                    float2 gp = rp * scale + float2(layer * 3.7, -phase * speed);
+                    float2 id = floor(gp);
+                    float2 f = frac(gp) - 0.5;
+                    float cellWin = smoothstep(0.5, 0.24, abs(f.x)) * smoothstep(0.5, 0.24, abs(f.y));
+                    float rnd = Hash21Sumi(id + layer * 19.3);
+                    if (rnd > 0.78 && cellWin > 0.001)
+                    {
+                        float2 jitter = float2(Hash21Sumi(id + 7.1) - 0.5, Hash21Sumi(id + 13.7) - 0.5) * 0.26;
+                        float2 d = f - jitter;
+                        float streak = exp(-(d.x * d.x * 520.0 + d.y * d.y * 28.0)) * cellWin;
+                        float core = exp(-(d.x * d.x * 1600.0 + d.y * d.y * 85.0)) * cellWin;
+                        half3 sparkCol = half3(2.8h, 0.48h, 0.04h) * (half)streak + half3(3.8h, 2.55h, 0.90h) * (half)(core * 0.95);
+                        total += sparkCol * (half)((rnd - 0.78) * 4.8);
+                    }
+                }
+                return total * (half)strength;
+            }
+
+            half3 ComputeKanjiBurstFlares(float2 uv, float aspect, float4 anim)
+            {
+                half3 flare = 0.0h;
+                // 1st (Zesshou @ 0.10s, step_317_shot_2): golden-white top-right spark bloom.
+                if (anim.x >= 0.0 && anim.x < 0.30)
+                {
+                    float e = pow(1.0 - anim.x / 0.30, 1.8);
+                    float2 d = (uv - float2(0.79, 0.56)) * float2(aspect, 1.0);
+                    float r = length(d);
+                    float glow = exp(-r * r * 14.0) * e;
+                    flare += half3(2.8h, 1.85h, 0.65h) * (half)(glow * 0.85);
+                }
+                // 2nd (Mouko @ 0.30s, step_152_shot_7): intense golden-white starburst explosion behind Mouko's lower-left!
+                if (anim.y >= 0.0 && anim.y < 0.28)
+                {
+                    float e = pow(1.0 - anim.y / 0.28, 1.6);
+                    float2 d = (uv - float2(0.37, 0.48)) * float2(aspect, 1.0);
+                    float r = length(d);
+                    float ang = atan2(d.y, d.x);
+                    float rays = pow(0.5 + 0.5 * sin(ang * 14.0 + 1.1), 4.0) * exp(-r * 3.8);
+                    float core = exp(-r * r * 36.0);
+                    float halo = exp(-r * r * 9.0);
+                    flare += (half3(4.2h, 3.6h, 2.2h) * (half)core + half3(2.8h, 1.45h, 0.20h) * (half)(halo * 0.8 + rays * 1.4)) * (half)e;
+                }
+                // 3rd (Kouhaizan @ 0.68s, step_131_shot_3): massive towering golden-white vertical fire flare between Kouhaizan & Mouko!
+                if (anim.z >= 0.0 && anim.z < 0.36)
+                {
+                    float e = pow(1.0 - anim.z / 0.36, 1.5);
+                    float2 d = (uv - float2(0.29, 0.52)) * float2(aspect * 2.2, 0.72);
+                    float r2 = dot(d, d);
+                    float core = exp(-r2 * 16.0);
+                    float wide = exp(-r2 * 3.2);
+                    flare += (half3(4.5h, 3.9h, 2.5h) * (half)core + half3(3.0h, 1.35h, 0.14h) * (half)(wide * 0.95)) * (half)e;
+                }
+                return flare;
+            }
+
+            float ComputeSumiEInkExplosion(float2 uv, float aspect, float inkAge, float bleed, float phase)
+            {
+                float ink = 0.0;
+                // Pre-shatter black radial spikes shooting outward from Zesshou (step_317_shot_4).
+                if (bleed > 0.01)
+                {
+                    float2 dz = (uv - float2(0.80, 0.52)) * float2(aspect, 1.0);
+                    float rz = length(dz);
+                    float az = atan2(dz.y, dz.x);
+                    float spike = pow(abs(sin(az * 13.0 + 0.4) * sin(az * 7.0 - 1.2)), 6.0);
+                    float ring = smoothstep(0.06, 0.18, rz) * smoothstep(0.46, 0.20, rz);
+                    ink = max(ink, spike * ring * bleed * 1.15);
+                }
+                // Post-white-flash radial black ink splatter droplets & soft ink smoke puffs (step_317_shot_6/7 -> step_143_shot_1).
+                if (inkAge >= 0.0 && inkAge < 0.52)
+                {
+                    float t = saturate(inkAge / 0.52);
+                    float env = smoothstep(0.0, 0.04, t) * pow(1.0 - t, 1.55);
+                    float2 p = (uv - float2(0.49, 0.48)) * float2(aspect, 1.0);
+                    float r = length(p);
+                    float ang = atan2(p.y, p.x);
+                    // Polar radial ink streaks blasting outward from the duelists.
+                    float expand = 0.10 + (1.0 - pow(1.0 - t, 2.2)) * 0.62;
+                    for (int l = 0; l < 2; l++)
+                    {
+                        float aScale = l == 0 ? 22.0 : 38.0;
+                        float rScale = l == 0 ? 11.0 : 17.0;
+                        float2 pg = float2(ang * aScale, (r - expand * (l == 0 ? 1.0 : 0.78)) * rScale);
+                        float2 id = floor(pg);
+                        float2 f = frac(pg) - 0.5;
+                        float rnd = Hash21Sumi(id + float2(l * 31.7, 17.3));
+                        if (rnd > 0.72)
+                        {
+                            float2 off = float2(Hash21Sumi(id + 5.1) - 0.5, Hash21Sumi(id + 9.7) - 0.5) * 0.45;
+                            float2 d = f - off;
+                            float rad = lerp(0.08, 0.24, (rnd - 0.72) / 0.28);
+                            float drop = smoothstep(rad, rad * 0.25, length(d * float2(2.4, 0.55)));
+                            float rMask = smoothstep(0.08, 0.20, r);
+                            ink = max(ink, drop * rMask * env * 1.15);
+                        }
+                    }
+                    // Soft swirling black ink smoke smudges where the kanji shattered (step_317_shot_6/7).
+                    float smokeFade = pow(1.0 - saturate(inkAge / 0.30), 1.6);
+                    if (smokeFade > 0.01)
+                    {
+                        float2 s1 = (uv - float2(0.75 + t * 0.08, 0.70 + t * 0.05)) * float2(aspect * 2.8, 3.4);
+                        float2 s2 = (uv - float2(0.32 - t * 0.06, 0.64 + t * 0.04)) * float2(aspect * 2.4, 2.8);
+                        float puff = exp(-dot(s1, s1) * 3.8) + exp(-dot(s2, s2) * 4.2) * 0.85;
+                        ink = max(ink, saturate(puff * smokeFade * 0.92));
+                    }
+                }
+                // Subtle lingering floating ink specks trailing behind the recoiling victim.
+                float2 area = (uv - float2(0.41, 0.54)) * float2(aspect * 1.65, 2.1);
+                float fEnv = exp(-dot(area, area) * 2.8);
+                if (fEnv > 0.08)
+                {
+                    float2 gp = float2((uv.x + phase * 0.04) * aspect, uv.y - phase * 0.02) * 24.0;
+                    float2 id = floor(gp);
+                    float2 f = frac(gp) - 0.5;
+                    float rnd = Hash21Sumi(id + 41.7);
+                    if (rnd > 0.93)
+                    {
+                        float2 d = f - (float2(Hash21Sumi(id + 3.1), Hash21Sumi(id + 9.4)) - 0.5) * 0.44;
+                        float rad = lerp(0.035, 0.095, (rnd - 0.93) / 0.07);
+                        ink = max(ink, smoothstep(rad, rad * 0.35, length(d * float2(0.7, 1.7))) * fEnv * 0.85);
+                    }
+                }
+                return saturate(ink);
+            }
+
+            float SampleKanjiChannel(float2 kUV, float2 colCenter, float age, float bleed, int channel)
+            {
+                float slam = age >= 0.0 ? (1.0 - pow(1.0 - saturate(age / 0.09), 3.0)) : 1.0;
+                float sc = lerp(1.26, 1.0, slam);
+                float2 cuv = (kUV - colCenter) / sc + colCenter;
+                if (cuv.x < 0.0 || cuv.x > 1.0 || cuv.y < 0.0 || cuv.y > 1.0) return 0.0;
+                half3 c0 = SAMPLE_TEXTURE2D_LOD(_FbtSumiEKanjiTex, sampler_FbtSumiEKanjiTex, cuv, 0).rgb;
+                float baseVal = channel == 0 ? c0.r : (channel == 1 ? c0.g : c0.b);
+                if (bleed <= 0.005) return baseVal;
+                // Expanding wet-ink blot bleed right before kanji shatter (step_317_shot_4).
+                float rad = 0.006 + bleed * 0.036;
+                float acc = baseVal * 0.28;
+                float2 dirs[4] = { float2(1.0, 0.0), float2(-1.0, 0.0), float2(0.0, 1.4), float2(0.0, -1.4) };
+                for (int k = 0; k < 4; k++)
+                {
+                    half3 s = SAMPLE_TEXTURE2D_LOD(_FbtSumiEKanjiTex, sampler_FbtSumiEKanjiTex, saturate(cuv + dirs[k] * rad), 0).rgb;
+                    float sv = channel == 0 ? s.r : (channel == 1 ? s.g : s.b);
+                    acc += sv * 0.18;
+                }
+                return saturate(max(baseVal, acc * (1.0 + bleed * 1.15)));
+            }
+
+            half4 FragSumiE(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = input.texcoord;
+                float sumiE = saturate(_SumiEParams.x);
+                float crimson = saturate(_SumiEParams.y);
+                float vigStrength = saturate(_SumiEParams.z);
+                float flash = saturate(_SumiEParams.w);
+                float aspect = max(0.5, _SumiEExtra.x);
+                float2 px = _SumiEExtra.yz;
+                float phase = _SumiEStamps.w;
+
+                half3 sceneCol = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0).rgb;
+
+                // Stage C: Dramatic darkened fiery crimson-amber arena; on high bgDark (Beat 3 / CrimsonPierce),
+                // crushes street/buildings into near-pitch-black burnt crimson while keeping masked fighters & HDR VFX crisp!
+                if (crimson > 0.001)
+                {
+                    float bgDark = saturate(_SumiEInk.z);
+                    float2 vp = (uv - float2(0.50, 0.46)) * float2(1.04, 1.18);
+                    float cVig = smoothstep(lerp(0.36, 0.14, bgDark), lerp(0.98, 0.72, bgDark), length(vp));
+                    half maxCh = max(sceneCol.r, max(sceneCol.g, sceneCol.b));
+                    float brightProtect = smoothstep(0.95, 2.3, (float)maxCh);
+                    float fMask = bgDark > 0.55 ? SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv, 0).r : 0.0;
+                    float fighterKeep = smoothstep(0.15, 0.65, fMask);
+
+                    half luma = dot(sceneCol, half3(0.299h, 0.587h, 0.114h));
+                    half darkScale = (half)lerp(0.92, 0.07, bgDark);
+                    half3 warmBg = half3(luma * darkScale + (half)lerp(0.045, 0.009, bgDark),
+                                         luma * darkScale * 0.24h + (half)lerp(0.010, 0.002, bgDark),
+                                         luma * darkScale * 0.10h + (half)lerp(0.004, 0.001, bgDark));
+                    half3 bgCol = lerp(sceneCol * half3(1.05h, 0.60h, 0.44h), warmBg, (half)lerp(0.48, 0.96, bgDark));
+                    bgCol *= (half)lerp(1.0, lerp(0.14, 0.04, bgDark), cVig * vigStrength);
+                    // Subtle warm fiery radial backlight right around the duelists & beam (step_129_shot_4).
+                    float centerGlow = exp(-dot((uv - float2(0.46, 0.48)) * float2(1.1, 1.6), (uv - float2(0.46, 0.48)) * float2(1.1, 1.6)) * 2.2) * bgDark;
+                    bgCol += half3(0.055h, 0.016h, 0.005h) * (half)centerGlow;
+                    half3 fighterCol = sceneCol * half3(1.22h, 0.95h, 0.84h) + half3(0.035h, 0.014h, 0.006h);
+                    half3 graded = lerp(bgCol, fighterCol, (half)(fighterKeep * 0.88));
+                    graded = lerp(graded, sceneCol * half3(1.10h, 0.98h, 0.94h), (half)(brightProtect * 0.95));
+                    sceneCol = lerp(sceneCol, graded, (half)crimson);
+                    if (sumiE <= 0.001 && _SumiEExtra.w > 0.005)
+                        sceneCol += ComputeSumiEEmbers(uv, aspect, phase, _SumiEExtra.w);
+                }
+
+                // Stage D: Authentic FGO Sumi-E calligraphy scene (staggered scale-slam + golden bursts -> ink bleed shatter -> radial ink splash -> gray->white fade).
+                if (sumiE > 0.001)
+                {
+                    float silFade = saturate(_SumiEInk.y);
+                    float2 vp = (uv - float2(0.50, 0.46)) * float2(1.14, 1.32);
+                    float vig = smoothstep(0.24, 0.96, length(vp));
+                    float grain = (Hash21Sumi(floor(uv * 320.0)) - 0.5) * 0.012;
+                    float vigMul = vig * vigStrength * (1.0 - silFade * 0.72);
+                    half3 paper = lerp(half3(0.82h, 0.82h, 0.83h), half3(0.022h, 0.022h, 0.026h), (half)vigMul);
+                    paper = max(half3(0.0h, 0.0h, 0.0h), paper + (half)grain);
+
+                    // Golden-white starburst & vertical fire flares on each kanji slam (behind silhouettes, matching step_152_shot_7 & step_131_shot_3).
+                    paper += ComputeKanjiBurstFlares(uv, aspect, _SumiEAnim);
+
+                    // Aspect-preserving 16:9 kanji calligraphy sampling with per-column scale-slam & pre-shatter wet-ink bleed!
+                    const float kanjiAspect = 16.0 / 9.0;
+                    float2 kUV = (uv - 0.5) * 0.96;
+                    if (aspect > kanjiAspect) kUV.x *= aspect / kanjiAspect;
+                    else kUV.y *= kanjiAspect / aspect;
+                    kUV += 0.5;
+
+                    float bleed = saturate(_SumiEAnim.w);
+                    if (kUV.x >= 0.0 && kUV.x <= 1.0 && kUV.y >= 0.0 && kUV.y <= 1.0)
+                    {
+                        float kR = _SumiEStamps.x > 0.005 ? SampleKanjiChannel(kUV, float2(0.81, 0.50), _SumiEAnim.x, bleed * 0.75, 0) * _SumiEStamps.x : 0.0;
+                        float kG = _SumiEStamps.y > 0.005 ? SampleKanjiChannel(kUV, float2(0.38, 0.44), _SumiEAnim.y, bleed, 1) * _SumiEStamps.y : 0.0;
+                        float kB = _SumiEStamps.z > 0.005 ? SampleKanjiChannel(kUV, float2(0.18, 0.50), _SumiEAnim.z, bleed, 2) * _SumiEStamps.z : 0.0;
+                        float ink = saturate(kR + kG + kB);
+                        float edgeSoft = lerp(0.42, 0.16, bleed);
+                        paper = lerp(paper, half3(0.0h, 0.0h, 0.0h), (half)smoothstep(0.06, edgeSoft, ink));
+                    }
+
+                    // Pre-shatter ink spikes & post-white-flash radial black ink splatter + smoke clouds!
+                    float inkBurst = ComputeSumiEInkExplosion(uv, aspect, _SumiEInk.x, bleed, phase);
+                    paper = lerp(paper, half3(0.0h, 0.0h, 0.0h), (half)(inkBurst * (1.0 - silFade)));
+
+                    // 5-tap sub-pixel smoothed fighter silhouettes (jet-black -> smooth gray -> pale ghost dissolve on exit!).
+                    float2 d = px * 0.75;
+                    float m = SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv, 0).r * 0.40;
+                    m += SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv + float2( d.x,  d.y), 0).r * 0.15;
+                    m += SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv + float2(-d.x,  d.y), 0).r * 0.15;
+                    m += SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv + float2( d.x, -d.y), 0).r * 0.15;
+                    m += SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv + float2(-d.x, -d.y), 0).r * 0.15;
+                    float fighterSil = smoothstep(0.16, 0.72, m);
+                    half3 silTarget = lerp(half3(0.0h, 0.0h, 0.0h), paper, (half)smoothstep(0.0, 1.0, silFade));
+                    half3 sumiCol = lerp(paper, silTarget, (half)fighterSil);
+
+                    sumiCol += ComputeSumiEEmbers(uv, aspect, phase, _SumiEExtra.w);
+                    sceneCol = lerp(sceneCol, sumiCol, (half)sumiE);
+                }
+
+                // Crisp anime white entry, kanji-shatter flash, & pure white exit dissolve.
+                sceneCol = lerp(sceneCol, half3(1.0h, 1.0h, 1.0h), (half)flash);
 
                 return half4(sceneCol, 1.0h);
             }

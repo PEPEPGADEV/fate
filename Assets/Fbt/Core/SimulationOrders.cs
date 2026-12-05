@@ -85,9 +85,9 @@ namespace Fbt.Core
                     if (order.TargetUnitId < -1 || (order.TargetUnitId >= 0 && GetUnit(order.TargetUnitId) == null)) return false;
                     var slotAbility = unit.abilities[order.AbilityIndex];
                     var activeAbility = ActiveForm(unit, order.AbilityIndex);
-                    if (activeAbility.IsPassive) return false;
+                    if (activeAbility.IsPassiveFor(unit)) return false;
                     return IssueCastInternal(unit, activeAbility,
-                        new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle),
+                        new CastTarget(order.Point, GetUnit(order.TargetUnitId), order.Angle, order.IsVector),
                         bufferOnBusy: !slotAbility.BypassesOrderBuffer && !activeAbility.BypassesOrderBuffer,
                         rawOrder: order,
                         allowCancel: allowCancel);
@@ -118,11 +118,12 @@ namespace Fbt.Core
             unit.MoveTarget = null;
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
+            CancelAbilityShadow(unit);
             if (!unit.MasterCastFacingLocked) unit.FacingGoal = unit.Facing;
             CancelDashOnOrder(unit);
-            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+            if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                 CancelCast(unit, startCooldown: false);
-            else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+            else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
                 CancelCast(unit, startCooldown: true);
             return true;
         }
@@ -144,8 +145,8 @@ namespace Fbt.Core
                 return true;
             if (unit.Casting != null && unit.Casting != incomingCast)
             {
-                if (unit.Casting.CancelsOnMoveOrOtherCast) return true;
-                if (HasLenOrderCancel(unit) && !unit.Casting.IsCombo && !unit.IsStunned
+                if (unit.Casting.CancelsOnMoveOrOtherCastFor(unit)) return true;
+                if (HasLenOrderCancel(unit) && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned
                     && (incomingCast == null || (incomingCast.IsReady && incomingCast.CanCast(this, unit))))
                     return true;
             }
@@ -220,12 +221,12 @@ namespace Fbt.Core
                 return false;
             if (allowCancel)
             {
-                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: false);
                 }
-                else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+                else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: true);
@@ -233,6 +234,7 @@ namespace Fbt.Core
                 CancelDashOnOrder(unit);
             }
             if (!CanAct(unit)) return false;
+            CancelAbilityShadow(unit);
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
             unit.ClearPendingItem();
@@ -323,7 +325,8 @@ namespace Fbt.Core
         bool IssueCastInternal(Unit unit, Ability ability, CastTarget target, bool bufferOnBusy, Order rawOrder, bool allowCancel = true)
         {
             if (Paused || Rounds.InBuyPhase) return false;
-            if (!unit.HasAbility(ability) || ability.IsPassive || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
+            if (!unit.HasAbility(ability) || ability.IsPassiveFor(unit) || !ability.CanTarget(this, unit, target) || unit.IsSilenced) return false;
+            if (target.Unit != null && target.Unit != unit && IsCamouflagedFrom(target.Unit, unit.Team)) return false;
             if (target.Unit != null && target.Unit.Team != unit.Team
                 && (target.Unit.IsComboProtected || target.Unit.IsProtected || !IsVisibleToTeam(target.Unit, unit.Team)))
                 return false;
@@ -331,7 +334,7 @@ namespace Fbt.Core
             {
                 if (unit.HasActionBlocker || !unit.IsAlive || unit.IsStunned || !ability.IsReady || !ability.CanCast(this, unit))
                     return false;
-                if (!Wtf) unit.MasterMana = Math.Max(0, unit.MasterMana - bypass.ManaCost(unit));
+                MasterCore.SpendMana(unit, bypass.ManaCost(unit), Wtf);
                 if (!bypass.IsCommonSeal) unit.modifiers.RemoveAll(m => m is InvisibleModifier);
                 int idx = unit.abilities.IndexOf(ability);
                 RecordCastStart(unit, idx);
@@ -347,12 +350,12 @@ namespace Fbt.Core
             if (allowCancel && canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
             {
                 CancelDashOnOrder(unit);
-                if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo)
+                if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit))
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: false);
                 }
-                else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCast)
+                else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: true);
@@ -369,7 +372,7 @@ namespace Fbt.Core
             }
             if (!ability.IsReady || !ability.CanCast(this, unit)) return false;
 
-            float castRange = ability.UnitCastRange;
+            float castRange = ability.UnitCastRangeFor(unit);
             if (ability.RequiresUnitTarget && target.Unit != null && castRange > 0f
                 && Vector2.DistanceSquared(unit.Position, SeenPosition(unit, target.Unit)) > castRange * castRange)
             {
@@ -383,8 +386,8 @@ namespace Fbt.Core
                 return false;
             }
 
-            if (ability is MasterAbilityBase masterAbility && !Wtf)
-                unit.MasterMana = Math.Max(0, unit.MasterMana - masterAbility.ManaCost(unit));
+            if (ability is MasterAbilityBase masterAbility)
+                MasterCore.SpendMana(unit, masterAbility.ManaCost(unit), Wtf);
 
             // Lua modifier_custom_invisible: starting any cast breaks invisibility.
             unit.modifiers.RemoveAll(m => m is InvisibleModifier);
@@ -404,7 +407,7 @@ namespace Fbt.Core
                 if (unit.abilities[i] != ability)
                     unit.abilities[i].OnOwnerOtherCastStart(this, unit, ability);
             unit.CastTarget = target;
-            float castTime = ability.CastTimeFor(unit);
+            float castTime = ability.CastTimeFor(unit, target);
             // Register before reactions so a counter can interrupt the new cast.
             unit.Casting = ability;
             unit.CastRemaining = castTime;
@@ -436,12 +439,12 @@ namespace Fbt.Core
             if (Paused || IsMasterWithDeadHero(unit)) return false;
             if (allowCancel)
             {
-                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.IsStunned)
+                if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: false);
                 }
-                else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCast)
+                else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
                 {
                     unit.ClearBufferedOrders();
                     CancelCast(unit, startCooldown: true);
@@ -497,9 +500,10 @@ namespace Fbt.Core
             var ability = unit.abilities[abilityIndex];
             var target = GetUnit(targetId);
             var castTarget = target != null ? CastTarget.On(target) : CastTarget.None;
-            if (target == null || !ability.RequiresUnitTarget || ability.IsPassive
+            if (target == null || !ability.RequiresUnitTarget || ability.IsPassiveFor(unit)
                 || !ability.IsReady || !ability.CanCast(this, unit)
                 || !ability.CanTarget(this, unit, castTarget)
+                || (target != unit && IsCamouflagedFrom(target, unit.Team))
                 || (target.Team != unit.Team && (target.IsComboProtected || target.IsProtected || !IsVisibleToTeam(target, unit.Team))))
             {
                 unit.ClearPendingCast();
@@ -516,7 +520,7 @@ namespace Fbt.Core
                     return false;
                 }
             }
-            float range = ability.UnitCastRange;
+            float range = ability.UnitCastRangeFor(unit);
             if (range <= 0f || Vector2.DistanceSquared(unit.Position, SeenPosition(unit, target)) <= range * range)
             {
                 unit.ClearPendingCast();
@@ -568,7 +572,7 @@ namespace Fbt.Core
         void TryResumePendingCast(Unit unit, Ability ability, CastTarget target)
         {
             if (unit == null || ability == null || !(target.Unit is Unit targetUnit)) return;
-            float range = ability.UnitCastRange;
+            float range = ability.UnitCastRangeFor(unit);
             if (!ability.RequiresUnitTarget || range <= 0f) return;
             if (Rounds.InBuyPhase || !CanAct(unit) || unit.IsSilenced) return;
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))
@@ -576,6 +580,7 @@ namespace Fbt.Core
             if (!ability.IsReady || !ability.CanCast(this, unit)) return;
             var castTarget = CastTarget.On(targetUnit);
             if (!ability.CanTarget(this, unit, castTarget)) return;
+            if (targetUnit != unit && IsCamouflagedFrom(targetUnit, unit.Team)) return;
             if (targetUnit.Team != unit.Team && (targetUnit.IsComboProtected || targetUnit.IsProtected || !IsVisibleToTeam(targetUnit, unit.Team)))
                 return;
             if (Vector2.DistanceSquared(unit.Position, SeenPosition(unit, targetUnit)) <= range * range) return;
@@ -739,6 +744,53 @@ namespace Fbt.Core
                 if (other == unit || other == ignored || !HasUnitCollision(other)) continue;
                 if (Vector2.DistanceSquared(other.Position, pos) < minDistSq) return true;
             }
+            return false;
+        }
+
+        readonly List<Vector2> scratchFollowPath = new List<Vector2>(16);
+
+        internal bool TryStartAbilityShadow(Unit unit, Unit target)
+        {
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IAttackUnitShadowAbility shadow && shadow.TryStartAttackUnitShadow(this, unit, target))
+                    return true;
+            return false;
+        }
+
+        internal void CancelAbilityShadow(Unit unit)
+        {
+            if (unit == null) return;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IAttackUnitShadowAbility shadow)
+                    shadow.CancelShadow(unit);
+        }
+
+        internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
+        {
+            moveDir = default;
+            float budget = speed * dt;
+            if (budget <= Epsilon) return false;
+            var target = goal;
+            if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, goal, out _))
+            {
+                scratchFollowPath.Clear();
+                if (pathfinder.FindPath(Nav, unit.Position, goal, scratchFollowPath, out var firstStep)) target = firstStep;
+            }
+            if (!TryDirection(unit.Position, target, out var dir, out double dist)) return false;
+            moveDir = dir;
+            if (updateFacing) Face(unit, dir, instant: false);
+            var desired = dist <= budget ? target : unit.Position + dir * budget;
+            if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe)) desired = safe;
+            unit.Position = ResolveWalkHullStep(unit, unit.Position, desired, out _, allowTangentSlide: true);
+            return true;
+        }
+
+        public bool TryGetSecondaryResourceBar(Unit unit, out ResourceBarState state)
+        {
+            state = default;
+            if (unit == null) return false;
+            for (int i = unit.abilities.Count - 1; i >= 0; i--)
+                if (unit.abilities[i].TryGetSecondaryResourceBar(unit, out state)) return true;
             return false;
         }
     }

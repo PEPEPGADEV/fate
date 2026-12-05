@@ -1,0 +1,152 @@
+using System;
+using System.IO;
+
+namespace Fbt.Core
+{
+    /// <summary>
+    /// Ikki Kurogane talent node indices and synchronization hooks for <see cref="TalentCatalog"/>.
+    /// </summary>
+    public static class IkkiTalents
+    {
+        // White talents (0..7)
+        /// <summary>+12 Agility (65 -> 77).</summary>
+        public const int HonedTechnique = 0;
+        /// <summary>+300 Max Health (2000 -> 2300).</summary>
+        public const int SwordsmanVigor = 1;
+        /// <summary>+40 Move Speed (including Shura: 650 -> 690 / 725 -> 765), +125 Shura blink range (500 -> 625), -2s blink CD (8 -> 6s).</summary>
+        public const int ShuraStride = 2;
+        /// <summary>+0.325x Agi to Q damage (1.625 -> 1.95), -0.5s Q CD (3.5 -> 3.0s), +30 Q hit radius (260 -> 290).</summary>
+        public const int KeenEdge = 3;
+        /// <summary>-3s W CD (18 -> 15s), +125 W dash distance (650 -> 775), +0.325x Agi to W damage (1.93375 -> 2.25875).</summary>
+        public const int PiercingLunge = 4;
+        /// <summary>-3s E CD (22 -> 19s), +0.5s E invisibility (1.0 -> 1.5s), +0.455x Agi to E2 damage (2.7625 -> 3.2175).</summary>
+        public const int ElusiveShadow = 5;
+        /// <summary>-2.5s CD on all Book R dashes (10 -> 7.5s) and +100 range (Q/W: 550 -> 650, E: 800 -> 900).</summary>
+        public const int MasterPages = 6;
+        /// <summary>+150 D radius (750 -> 900), +0.25s D slow duration (1.0 -> 1.25s), -8s T CD (50 -> 42s).</summary>
+        public const int FirstLevelEye = 7;
+
+        public const float HonedTechniqueAgilityBonus = 12f;
+        public const float SwordsmanVigorMaxHealthBonus = 300f;
+        public const float ShuraStrideMoveSpeedBonus = 40f;
+        public const float ShuraStrideBlinkRangeBonus = 125f;
+        public const float ShuraStrideBlinkCdReduction = 2f;
+        public const float KeenEdgeQDamageBonus = 0.325f;
+        public const float KeenEdgeQCooldownReduction = 0.5f;
+        public const float KeenEdgeQRadiusBonus = 30f;
+        public const float PiercingLungeWCooldownReduction = 3f;
+        public const float PiercingLungeWDashBonus = 125f;
+        public const float PiercingLungeWDamageBonus = 0.325f;
+        public const float ElusiveShadowECooldownReduction = 3f;
+        public const float ElusiveShadowEInvisBonus = 0.5f;
+        public const float ElusiveShadowE2DamageBonus = 0.455f;
+        public const float MasterPagesBookCdReduction = 2.5f;
+        public const float MasterPagesBookRangeBonus = 100f;
+        public const float FirstLevelEyeDRadiusBonus = 150f;
+        public const float FirstLevelEyeDSlowDurationBonus = 0.25f;
+        public const float FirstLevelEyeTCooldownReduction = 8f;
+
+        public const float CursedShuraMoveSpeedBonus = 75f;
+        public const float CursedShuraAllStatsBonus = 17.5f;
+        public const float CursedShuraCastReduction = 0.1f;
+        public const float CursedShuraHpDrainPct = 0.01f;
+        public const float CursedShuraMoveSpeedDrainPerStack = 5f;
+        public const float CursedShuraCastPenaltyStep = 0.05f;
+        public const int CursedShuraCastPenaltyIntervalStacks = 10;
+
+        // Yellow talents (8..11)
+        /// <summary>T charges a search radius up to 500 to teleport behind the nearest enemy at strike range; D becomes clickable (45s CD, 3s no-CD window, -0.5s/proc; passive CD 20s -> 15s).</summary>
+        public const int PhantomStrike = 8;
+        /// <summary>Q deals Pure damage (default Magical); parrying resets Q cooldown; adds deflect parry to W, T, and E2 (default block only).</summary>
+        public const int BladeParry = 9;
+        /// <summary>Unlocks F-F boost dash; Shura blink resets on W, E2, and T hits in addition to Q.</summary>
+        public const int ShuraMastery = 10;
+        /// <summary>Upgrades Book QWE: adds invisibility to Book E (removed by default) and Book Q, and sets Ikki's parries to max LVL 5.</summary>
+        public const int BookMastery = 11;
+
+        // Red talents (12..13, mutually exclusive)
+        /// <summary>Shura (F) becomes passive and is always active.</summary>
+        public const int EternalShura = 12;
+        /// <summary>Shura disables healing, adds +17.5 all stats and +75 move speed (725), reduces cast times by 0.1s, drains 1% current HP/s and -1 all stats &amp; -5 move speed/s (undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end.</summary>
+        public const int CursedShura = 13;
+
+        public static bool Has(Unit unit, int index) =>
+            unit != null && unit.Loadout == Loadouts.Ikki && unit.HasTalent(index);
+
+        public static bool HasHonedTechnique(Unit unit) => Has(unit, HonedTechnique);
+        public static bool HasSwordsmanVigor(Unit unit) => Has(unit, SwordsmanVigor);
+        public static bool HasShuraStride(Unit unit) => Has(unit, ShuraStride);
+        public static bool HasKeenEdge(Unit unit) => Has(unit, KeenEdge);
+        public static bool HasPiercingLunge(Unit unit) => Has(unit, PiercingLunge);
+        public static bool HasElusiveShadow(Unit unit) => Has(unit, ElusiveShadow);
+        public static bool HasMasterPages(Unit unit) => Has(unit, MasterPages);
+        public static bool HasFirstLevelEye(Unit unit) => Has(unit, FirstLevelEye);
+        public static bool HasPhantomStrike(Unit unit) => Has(unit, PhantomStrike);
+        public static bool HasBladeParry(Unit unit) => Has(unit, BladeParry);
+        public static bool HasShuraMastery(Unit unit) => Has(unit, ShuraMastery);
+        public static bool HasBookMastery(Unit unit) => Has(unit, BookMastery);
+        public static bool HasEternalShura(Unit unit) => Has(unit, EternalShura);
+        public static bool HasCursedShura(Unit unit) => Has(unit, CursedShura);
+        public static bool HasPermanentShura(Unit unit) => HasEternalShura(unit) || HasCursedShura(unit);
+
+        internal static float ScaleCooldown(Unit caster, float baseCooldown, float flatReduction) =>
+            Math.Max(0f, baseCooldown - flatReduction) * (caster?.CooldownMultiplier ?? 1f);
+
+        internal static void OnParry(Unit caster)
+        {
+            if (!HasBladeParry(caster) || caster == null || caster.abilities.Count == 0) return;
+            if (caster.abilities[0] is IkkiQ q) q.CooldownRemaining = 0f;
+        }
+
+        internal static void OnSkillHit(Unit caster, bool isQ)
+        {
+            if (caster == null) return;
+            if (isQ || HasShuraMastery(caster))
+                CombatBoostModifier.Of(caster)?.ResetBlink();
+        }
+
+        internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNodeIndex)
+        {
+            if (hero == null || hero.Loadout != Loadouts.Ikki) return;
+            IkkiD.Of(hero)?.SyncTalents(hero, unlockedNodeIndex);
+            IkkiF.Of(hero)?.SyncTalents(sim, hero, unlockedNodeIndex);
+        }
+    }
+
+    /// <summary>
+    /// Red 2 (<see cref="IkkiTalents.CursedShura"/>) stacking stat, speed &amp; cast-time drain debuff: -1 Strength, Agility,
+    /// Intelligence, -5 move speed per stack, and +0.05 s cast time per 10 stacks on non-combo skills with non-zero cast time;
+    /// applied once per second while Cursed Shura is active, undispellable (clears only on death/round end).
+    /// </summary>
+    public sealed class IkkiShuraDrainModifier : Modifier
+    {
+        public int Stacks { get; internal set; }
+
+        public float CastTimePenalty =>
+            (Stacks / IkkiTalents.CursedShuraCastPenaltyIntervalStacks) * IkkiTalents.CursedShuraCastPenaltyStep;
+
+        public override bool InfiniteDuration => true;
+        public override float StrengthBonus => -Stacks;
+        public override float AgilityBonus => -Stacks;
+        public override float IntelligenceBonus => -Stacks;
+        public override float MoveSpeedBonus => -Stacks * IkkiTalents.CursedShuraMoveSpeedDrainPerStack;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+
+        public static IkkiShuraDrainModifier Of(Unit unit)
+        {
+            if (unit != null)
+                foreach (var m in unit.modifiers)
+                    if (m is IkkiShuraDrainModifier d) return d;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w) => w.Write(Stacks);
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            if (Stacks < 0 || Stacks > 10000)
+                throw new InvalidDataException("Bad Ikki Shura drain modifier.");
+        }
+    }
+}

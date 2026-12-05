@@ -85,7 +85,7 @@ namespace Fbt.View
 
             public uint SeenEventId;
             public int SeenCastSeq, SeenExecuteSeq, SeenDashEndSeq;
-            public long SeenTeleportTick = -1;
+            public long SeenTeleportTick = -1, SeenTurnTeleportTick = -1;
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
             public long SeenDamagedTick = -1;
             public float HitFlashRemaining;
@@ -99,7 +99,7 @@ namespace Fbt.View
             public AudioSource StrashilkaWaitAudio;
             public float RenderedAlpha = 1f;
             public Color RenderedTint = Color.white;
-            public bool UsingTranslucentMaterials;
+            public bool UsingTranslucentMaterials, RenderedStealth, RenderedChameleon;
             public Material[][] DefaultMaterials;
             public UnityEngine.Rendering.ShadowCastingMode[] DefaultShadowModes;
 
@@ -137,6 +137,7 @@ namespace Fbt.View
         [SerializeField] GameObject berserkerCarModel;
         [SerializeField] GameObject lenModel;
         [SerializeField] GameObject lenCatModel;
+        [SerializeField] GameObject shiroModel;
         PlayerInput playerInput;
 
         readonly List<Entry> entries = new List<Entry>();
@@ -247,7 +248,7 @@ namespace Fbt.View
         public bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPosition)
         {
             var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
-            if (e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.HiddenByFog || e.HiddenInSky)
+            if (sumiEScreenActive || e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.HiddenByFog || e.HiddenInSky)
             {
                 groundPosition = headPosition = default;
                 return false;
@@ -308,6 +309,7 @@ namespace Fbt.View
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
                 Loadouts.HeraclesSummon => berserkerCarModel != null ? berserkerCarModel : unitModel,
                 Loadouts.Len => unit.MasterIsLenCat && lenCatModel != null ? lenCatModel : (lenModel != null ? lenModel : unitModel),
+                Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
                 Loadouts.HeroDecoy => ResolveHeroPrefab(world?.GetHero(unit)?.Loadout),
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
@@ -383,8 +385,7 @@ namespace Fbt.View
             HoverOutlineRenderFeature.ClearStatusEntries();
             HoverOutlineRenderFeature.ClearTranslucentEntries();
             HoverOutlineRenderFeature.ClearRendSpace();
-            ClearRendSpaceWorldFx();
-            ClearDecapitations();
+            ClearRendSpaceWorldFx(); ClearDecapitations(); HideShiroWorldVisuals(); ClearProjectilePoseTracks();
             FogOfWarView.Clear();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
@@ -402,8 +403,9 @@ namespace Fbt.View
             DisposeSharedShinAssets();
             DisposeSharedRendSpaceAssets();
             DisposeSharedHarpoonHandAssets();
-            DisposeSharedLiShuwenGlassesAssets();
+            DisposeSharedLiShuwenGlassesAssets(); DisposeSharedLiShuwenGComboAssets();
             DisposeSelectionRing();
+            DisposeShiroWorldVisuals();
         }
 
         void OnClientTicked()
@@ -440,7 +442,7 @@ namespace Fbt.View
                 GameAudioManager.SuppressMatchMusic = false;
                 ClearHoveredUnit();
                 HoverOutlineRenderFeature.ClearStatusEntries();
-                HoverOutlineRenderFeature.ClearTranslucentEntries();
+                HoverOutlineRenderFeature.ClearTranslucentEntries(); HoverOutlineRenderFeature.ClearSumiE();
                 FogOfWarView.Clear();
                 Bind(null);
                 ViewClock.GlobalTimeScale = 1f;
@@ -570,10 +572,7 @@ namespace Fbt.View
                         float maxBlend = VisualSmoothing.SnapDistance * WorldScale.MetersPerUnit;
                         e.PoseBlendOffset = jump.sqrMagnitude <= maxBlend * maxBlend ? jump : Vector3.zero;
                     }
-                    else
-                    {
-                        e.PoseBlendOffset = Vector3.zero;
-                    }
+                    else e.PoseBlendOffset = Vector3.zero;
                     e.WasUsingPredictedPose = usePredictedPose;
                 }
                 else if (!worldPaused && e.PoseBlendOffset != Vector3.zero)
@@ -592,8 +591,10 @@ namespace Fbt.View
                 if (!worldPaused && unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed))
                 {
                     EnsureLoadoutViewForUnit(e, unit);
+                    bool teleportedTurn = unit.LastTeleportTick > e.SeenTurnTeleportTick;
+                    e.SeenTurnTeleportTick = unit.LastTeleportTick;
                     var rotation = Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y));
-                    bool snapTurn = unit.Kind != UnitKind.Hero || e.LoadoutView?.SnapsTurn(unit) == true;
+                    bool snapTurn = teleportedTurn || unit.Kind != UnitKind.Hero || e.LoadoutView?.SnapsTurn(unit) == true;
                     var prevRot = e.Transform.rotation;
                     var nextRot = snapTurn ? rotation
                         : Quaternion.RotateTowards(prevRot, rotation, TurnDegreesPerSecond * frameDt * unit.TimeScale);
@@ -626,12 +627,13 @@ namespace Fbt.View
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
-                bool hidden = parkedMaster || despawnedCompanion || unit.IsHiddenByItem
-                    || !IsUnitVisibleInView(world, predicted, unit, ownUnit);
+                bool hidden = parkedMaster || despawnedCompanion || unit.IsHiddenByItem || !IsUnitVisibleInView(world, predicted, unit, ownUnit);
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
+                bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
+                bool camo = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team));
                 e.HiddenByFog = hidden;
                 e.HiddenInSky = ZenitsuCombo.Of(unit)?.Hidden == true;
-                e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || unit.Kind == UnitKind.Summon || downedMaster;
+                e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || camo || unit.Kind == UnitKind.Summon || downedMaster;
 
                 if (!worldPaused) RestoreAnimationChannelScale(e);
                 ShowCastEvents(e, drawnWorld, unit, rollbackEvents, localOwned, hidden);
@@ -655,20 +657,21 @@ namespace Fbt.View
                     }
                 }
                 if (unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
-                    && (e.Clip == "attack_1" || e.Clip == "attack_2"
-                        || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
+                    && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
-                ShowItemVisuals(e, drawnWorld, unit, hidden);
+                if (camo) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
+                ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camo);
                 bool strashilkaActing = ShowStrashilka(e, drawnWorld, unit, hidden);
                 ShowHeavySlash(e, i, unit, hidden, ownHeroUnit);
                 ShowBoostDash(e, unit, hidden, ownHeroUnit);
-                ShowIkkiCombo(e, unit, hidden, ownHeroUnit);
+                bool lenStealthEnemy = !sameTeam && drawnWorld.HasLenStealth(unit);
+                ShowIkkiCombo(e, unit, hidden, ownHeroUnit, localMusic: lenStealthEnemy);
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
                 bool zenitsuActing = ShowZenitsuChargeAndDash(e, unit, hidden);
                 zenitsuActing |= ShowZenitsuFinisher(e, unit, rollbackEvents, hidden);
                 zenitsuActing |= ShowZenitsuE(e, unit, rollbackEvents, hidden, ownHeroUnit);
-                zenitsuActing |= ShowZenitsuF(e, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
+                zenitsuActing |= ShowZenitsuF(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
                 ShowZenitsuR(e, unit, rollbackEvents, hidden);
                 ShowZenitsuT(e, unit, rollbackEvents, hidden);
                 zenitsuActing |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
@@ -730,15 +733,14 @@ namespace Fbt.View
                 }
                 SyncVespaHandHarpoon(e, unit);
                 SyncLiShuwenGlassesRenderers(e, unit);
-                bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster;
+                bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !camo;
                 bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
-                if ((e.ComboMusic != null && e.ComboMusic.isPlaying)
+                if ((e.ComboMusic != null && e.ComboMusic.isPlaying && e.ComboMusic.spatialBlend < 0.5f)
                     || (e.LoadoutView is ZenitsuLoadoutView zc && zc.ComboMusicStarted)
-                    || (e.LoadoutView is IkkiLoadoutView ic && ic.IkkiComboMusicStarted))
+                    || (e.LoadoutView is IkkiLoadoutView ic && ic.IkkiComboMusicStarted && (e.ComboMusic == null || e.ComboMusic.spatialBlend < 0.5f)))
                     ownComboMusicPlaying = true;
-                bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
                 if (e.Ring.enabled)
                 {
                     var ringColor = unit.Kind == UnitKind.Ward
@@ -760,7 +762,7 @@ namespace Fbt.View
                     }
                     ApplyRingColor(e, ringColor);
                 }
-                ShowPassive(e, unit, rollbackEvents, hidden);
+                ShowPassive(e, unit, rollbackEvents, hidden, hideRing: lenStealthEnemy);
                 ShowIkkiCombatBoost(e, i, unit, hidden);
                 ShowVespaAfterimages(e, i, unit, hidden);
                 ShowIkkiSwordRibbon(e, drawnWorld, unit, hidden);
@@ -775,8 +777,7 @@ namespace Fbt.View
             FogOfWarView.Update(world, ownUnit, this, net.CurrentLobbyPhase == LobbyPhase.InMatch);
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
-            DrawProjectiles(world, t, ownProjectiles, client.OwnUnitId, own: true);
-            DrawProjectiles(localHost ? world : remote.World, localHost ? t : remote.TicksPastWorld, remoteProjectiles, client.OwnUnitId, own: false);
+            DrawAllProjectiles(world, t, localHost ? world : remote.World, localHost ? t : remote.TicksPastWorld, client.OwnUnitId, worldPaused);
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {

@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
-    public sealed class ZenitsuE : ZenitsuChargedDash
+    public sealed class ZenitsuE : ZenitsuChargedDash, IVectorBounceAbility
     {
         public const float AirDuration = 1.35f, RiseDuration = 0.25f, FallDuration = 0.2f;
         public const float FallEffectLead = 0.075f, CasterHeightOffset = 200f;
@@ -31,6 +31,23 @@ namespace Fbt.Core
 
         public static ZenitsuE FromData() => new ZenitsuE();
         public static ZenitsuE Of(Unit unit) => unit?.FindAbility<ZenitsuE>();
+
+        public override float EffectiveCooldown(Unit caster)
+        {
+            float baseCd = ZenitsuTalents.HasFirstFormFlash(caster)
+                ? Math.Max(0f, Cooldown - ZenitsuTalents.FirstFormCooldownReduction)
+                : Cooldown;
+            return baseCd * (caster?.CooldownMultiplier ?? 1f);
+        }
+
+        public override float EffectiveDistance(Unit caster) =>
+            Distance + (ZenitsuTalents.HasFirstFormFlash(caster) ? ZenitsuTalents.FirstFormDashRangeBonus : 0f);
+
+        public bool CanVectorCast(Unit caster) => ZenitsuTalents.HasRicochetFlash(caster);
+
+        public bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
+            out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd) =>
+            TryComputeVectorBounce(sim, caster, aimPoint, bounceAngle, out firstHit, out hitNormal, out secondEnd);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => AirRemaining <= 0f;
         internal override bool AffectsUnitHeight => true;
@@ -72,7 +89,15 @@ namespace Fbt.Core
             OwnTarget = false;
             casterStartHeight = targetStartHeight = 0f;
             fullCharge = progress >= 1f;
-            sim.StartDash(caster, this, caster.Position + caster.Facing * Distance, speed, dash);
+            if (target.IsVector && TryComputeVectorBounce(sim, caster, target.Point, target.Angle, out var hit1, out _, out var end2))
+            {
+                var points = new[] { hit1, end2 };
+                float len = Simulation.RouteLength(caster.Position, points);
+                dash.Duration = progress <= 1e-4f ? 2f : Math.Max(dash.Duration, len / speed + Simulation.TickDt);
+                sim.StartDash(caster, this, points, speed, dash);
+                return;
+            }
+            sim.StartDash(caster, this, caster.Position + caster.Facing * EffectiveDistance(caster), speed, dash);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
@@ -161,7 +186,12 @@ namespace Fbt.Core
             bool hit = landed && OwnTarget && !Interrupted;
             OwnCaster = OwnTarget = false;
             if (landed) { caster.LockRemaining = 0f; LastLandTick = sim.Tick; }
-            if (hit) sim.ApplyDamage(caster, target, caster.Agility * LandingDamageMultiplier, isDirect: true);
+            if (hit)
+            {
+                float rawLanding = caster.Agility * LandingDamageMultiplier;
+                if (ZenitsuTalents.HasLightningForm(caster)) sim.ApplyDamage(caster, target, rawLanding, isDirect: true);
+                else sim.ApplyMagicalDamage(caster, target, rawLanding, isDirect: true);
+            }
             if (landed) sim.SettleUnit(caster);
         }
 

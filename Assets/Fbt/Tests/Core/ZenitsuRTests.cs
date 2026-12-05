@@ -47,13 +47,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, caster.Dash.Params.Level);
             Assert.IsFalse(caster.IsDirectOnly);
             Until(ThunderLaunchStage.None);
-            Assert.AreEqual(1883f, first.Health, 0.02f);
+            Assert.AreEqual(1907.375f, first.Health, 0.02f);
             Assert.AreEqual(first.Health, second.Health);
             Assert.AreEqual(new Vector2(1200f, 0f), caster.Position);
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             Assert.AreEqual(0f, R.AirRemaining);
             Run(0.6);
-            Assert.AreEqual(1721f, first.Health, 0.02f);
+            Assert.AreEqual(1779.125f, first.Health, 0.02f);
         }
 
         [Test]
@@ -68,25 +68,30 @@ namespace Fbt.Core.Tests
             sim.Apply(caster, Order.Cast(7, -East));
             Assert.AreEqual(3600f, caster.Dash.Speed, 0.01f);
             Assert.AreEqual(2, caster.Dash.Params.Level);
-            Assert.IsTrue(caster.IsDirectOnly);
+            Assert.IsFalse(caster.IsDirectOnly, "AoE immunity now requires Yellow 2 LightningForm");
             Until(ThunderLaunchStage.Pause);
             Assert.AreEqual(new Vector2(850f, 0f), caster.Position);
-            Assert.AreEqual(1865f, first.Health, 0.02f);
+            Assert.AreEqual(1893.125f, first.Health, 0.02f);
             Assert.AreEqual(2000f, second.Health);
             Assert.IsFalse(ZenitsuD.Of(caster).HasMark(first.Id));
             Assert.IsFalse(sim.Apply(caster, Order.Move(East)));
             Assert.IsFalse(sim.Apply(caster, Order.Cast(0, East)));
         }
 
-        [TestCase(3d, 135f)]
-        [TestCase(6d, 252f)]
+        [TestCase(3d, 106.875f)]
+        [TestCase(6d, 199.5f)]
         public void ChargedR_CircleIsHarmless_FinalHitsAllAndBurstsD(double charge, float damage)
         {
+            if (charge >= 6d)
+            {
+                sim.AddTalentCurrency(caster, TalentTier.Yellow, 1);
+                Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm));
+            }
             var first = Enemy(350f); var second = Enemy(600f);
             Start(charge);
             Until(ThunderLaunchStage.Circle);
             Assert.AreEqual(2f * R.CircleRadius * MathF.Sin(MathF.PI / ZenitsuR.CirclePoints) / ZenitsuR.CircleStep, caster.Dash.Speed, 0.01f);
-            Assert.IsTrue(caster.IsDirectOnly);
+            Assert.AreEqual(charge >= 6d, caster.IsDirectOnly);
             Assert.IsTrue(caster.Dash.Params.NoUnitHits);
             Until(ThunderLaunchStage.Windup);
             Assert.AreEqual(2000f - damage, first.Health, 0.02f);
@@ -104,7 +109,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(caster).HasMark(first.Id));
             Assert.IsTrue(ZenitsuD.Of(caster).HasMark(second.Id));
             Run(0.6);
-            Assert.AreEqual(2000f - damage * 2f - 162f, first.Health, 0.02f);
+            Assert.AreEqual(2000f - damage * 2f - 128.25f, first.Health, 0.02f);
             Assert.AreEqual(0f, caster.LockRemaining);
             Assert.IsFalse(R.OwnTarget || ZenitsuD.Of(caster).Finishing);
             Assert.AreEqual(3, R.HitTargets.Count);
@@ -159,7 +164,7 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(caster, primary, 1800f);
             Until(ThunderLaunchStage.None);
             Assert.IsFalse(primary.IsAlive);
-            Assert.AreEqual(1865f, collateral.Health, 0.02f);
+            Assert.AreEqual(1893.125f, collateral.Health, 0.02f);
             Assert.AreEqual(-150f, caster.Position.X, 0.02f);
         }
 
@@ -175,7 +180,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(caster.Dash);
             Assert.AreEqual(0f, caster.LockRemaining);
             Run(3);
-            Assert.AreEqual(1865f, target.Health, 0.02f);
+            Assert.AreEqual(1893.125f, target.Health, 0.02f);
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
             Assert.IsTrue(sim.Apply(caster, Order.Move(East)));
         }
@@ -253,7 +258,7 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(3) - 1; i > 0; i--) link.Tick(Order.None);
             link.Tick(Order.Cast(7, East));
             for (int i = Ticks(4); i > 0; i--) link.Tick(Order.None);
-            Assert.AreEqual(568f, link.ServerRemote.Health, 3f);
+            Assert.AreEqual(658f, link.ServerRemote.Health, 3f);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);

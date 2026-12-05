@@ -7,13 +7,19 @@ namespace Fbt.Core
     /// <summary>
     /// Ikki G combo (ikki_g.lua): requires active Combat Boost (F); refreshes F on cast start, anchors Ikki
     /// against stun/displacement while pushing nearby enemies away over the 5 s cast, then applies
-    /// <see cref="IkkiComboTimeSlowModifier"/> (20 s global time slow up to 99% by missing HP, 1.5% max HP/s
-    /// drain, Q cooldown reduction, and spends F when it ends).
+    /// <see cref="IkkiComboTimeSlowModifier"/> (20 s global time slow scaling 1:1 with missing HP, capped at
+    /// 50% base or 65% with <see cref="IkkiTalents.CursedShura"/>, 1.5% max HP/s drain, Q cooldown reduction,
+    /// and spends F when it ends).
     /// </summary>
     // shortcut: G is available whenever F is active until the relic/item unlock and round systems exist.
     public sealed class IkkiCombo : Ability
     {
         public const string Name = "ikki_combo";
+        public const float BaseSlowCap = 50f;
+        public const float CursedShuraSlowCap = 65f;
+
+        public static float SlowCapFor(Unit caster) =>
+            IkkiTalents.HasCursedShura(caster) ? CursedShuraSlowCap : BaseSlowCap;
 
         public float BuffDuration { get; set; }
         public float HealthLossPctPerSecond { get; set; }
@@ -52,6 +58,9 @@ namespace Fbt.Core
         }
 
         public override bool IsCombo => true;
+        public override float CastTimeFor(Unit caster) => IkkiCommon.ApplyCastReduction(caster, CastTime, includeDrainPenalty: false);
+        public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, CastTime, includeDrainPenalty: false);
+        protected override float MinCastTime => MathF.Max(0.02f, CastTime - IkkiTalents.CursedShuraCastReduction);
         public override float RangeHint => PushRadius;
         public override bool IsLocked(Simulation sim, Unit caster) =>
             sim != null && sim.Rounds.Enabled && (caster == null || !caster.HasItem(ItemId.IkkiRelic));
@@ -64,7 +73,7 @@ namespace Fbt.Core
             if (caster.Casting == this) sim.CancelCast(caster, startCooldown: false);
             if (caster.modifiers.RemoveAll(m => m is IkkiComboTimeSlowModifier) > 0)
             {
-                caster.modifiers.RemoveAll(m => m is CombatBoostModifier);
+                caster.modifiers.RemoveAll(m => m is CombatBoostModifier b && !b.IsPermanent);
                 sim.SyncTimeScales();
             }
         }
@@ -115,7 +124,7 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             // Cooldown started on cast start (custom_cooldown_on_start = true); preserve elapsed cast time.
-            CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, Cooldown - CastTime);
+            CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, Cooldown - CastTimeFor(caster));
             pushTimer = 0f;
             LastCastAborted = false;
             ActivateEvent++;
@@ -211,7 +220,7 @@ namespace Fbt.Core
             if (Remaining <= 1e-4f)
             {
                 SpendHealthThrough(sim, TotalDuration);
-                unit.modifiers.RemoveAll(x => x is CombatBoostModifier);
+                unit.modifiers.RemoveAll(x => x is CombatBoostModifier b && !b.IsPermanent);
                 syncTime = true;
                 return true;
             }
@@ -235,7 +244,8 @@ namespace Fbt.Core
             var combo = Combo;
             float missing = 1f - Math.Clamp(Parent.Health / Parent.MaxHealth, 0f, 1f);
             float denom = Math.Max(1e-4f, 1f - combo.MaxSlowHealthPct / 100f);
-            SlowPercent = Math.Clamp(combo.MaxSlowPct * missing / denom, 0f, combo.MaxSlowPct);
+            float cap = Math.Min(combo.MaxSlowPct, IkkiCombo.SlowCapFor(Parent));
+            SlowPercent = Math.Clamp(combo.MaxSlowPct * missing / denom, 0f, cap);
         }
 
         internal void StepHealthLoss(Simulation sim, float dt)

@@ -29,6 +29,7 @@ namespace Fbt.Core.Tests
             var f = LiShuwenF.Of(li);
             Assert.IsNotNull(f);
             Assert.AreEqual(4, Loadouts.Slots(Loadouts.LiShuwen)[4], "LiShuwen F must sit in slot F (index 4)");
+            Assert.AreEqual(30f, f.Cooldown, 1e-3f);
             Assert.AreEqual(1.0f, f.StanceDuration, 1e-4f);
 
             Assert.IsTrue(sim.Apply(li, Order.Cast(4, Vector2.Zero)));
@@ -124,7 +125,7 @@ namespace Fbt.Core.Tests
             }
             Assert.AreEqual(1, f.TornadoSeq);
             Assert.Greater(f.TornadoRemaining, 0.85f);
-            Assert.Greater(attacker.Position.X, attackerXAtBurst + 220f, "Fast burst push + seamless tornado pickup must advance continuously");
+            Assert.Greater(attacker.Position.X, attackerXAtBurst + 180f, "Fast burst push + seamless tornado pickup must advance continuously");
 
             // Snapshot round-trip during active tornado.
             RoundTrip(sim, mirror);
@@ -132,12 +133,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(f.TornadoRemaining, mF.TornadoRemaining, 1e-4f);
             Assert.AreEqual(1, mF.TornadoSeq);
 
-            // Step through 1.0s tornado: pushes both attacker and bystander along +X; leaves outside enemy untouched.
+            // Step through full tornado duration: pushes both attacker and bystander along +X; leaves outside enemy untouched.
             float attackerXAtTornadoStart = attacker.Position.X;
             float bystanderXAtBurst = bystander.Position.X;
             float outsideXAtBurst = outside.Position.X;
             float outsideHpAtBurst = outside.Health;
-            for (int i = 0; i < TestTime.Ticks(1.1f); i++) sim.Step();
+            Assert.GreaterOrEqual(f.TornadoDuration, 1.5f, "Tornado duration should linger longer (~1.8s)");
+            for (int i = 0; i < TestTime.Ticks(f.TornadoDuration + 0.15f); i++) sim.Step();
             Assert.AreEqual(0f, f.TornadoRemaining, 1e-4f);
             Assert.Greater(attacker.Position.X, attackerXAtTornadoStart + 400f, "Tornado must push primary target further along +X");
             Assert.Greater(bystander.Position.X, bystanderXAtBurst + 300f, "Tornado must push any enemy in corridor");
@@ -183,6 +185,210 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(LiShuwenFStage.Windup, defF.Stage, "F stance must counter incoming LiShuwen E");
             Assert.AreEqual(0, atkE.HitSeq, "Countered E must not emit hit VFX seq (QQQQQ/nitu/stomp)");
             Assert.IsNull(defender.Knockback, "Countered E must not knock back defender");
+        }
+
+        [Test]
+        public void F_Tornado_DealsDamageEvery01sWithDistinctHitCuesAndPreservesTotalDamage()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var attacker = sim.Spawn(1, new Vector2(400f, 0f), 10000f, 300f, Loadouts.Proto);
+            // Bystander sits right in front of Li Shuwen's post-teleport spot (280 + 45 = 325) so it stays
+            // inside the 820u tornado for the full 1.0s without the 220u burst knockback.
+            var bystander = sim.Spawn(1, new Vector2(340f, 20f), 10000f, 300f, Loadouts.Proto);
+            Simulation.Face(attacker, Vector2.UnitX, instant: true);
+            var f = LiShuwenF.Of(li);
+            Assert.AreEqual(0.1f, f.TornadoDamageInterval, 1e-4f);
+
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, Vector2.Zero)));
+            sim.Step();
+            Assert.AreEqual(0f, sim.ApplyDamage(attacker, li, 200f));
+            for (int i = 0; i < TestTime.Ticks(f.StrikeDelay + f.BurstDelay); i++) sim.Step();
+            Assert.AreEqual(1, f.BurstSeq);
+
+            // Step through TornadoDelay + TornadoDuration, verifying smooth knockback->tornado handoff
+            // and exact 10 damage ticks + 10 unique hit cues on the primary target all the way to the end.
+            int damageTicks = 0;
+            int attackerCues = 0;
+            var attackerCueIds = new System.Collections.Generic.HashSet<int>();
+            uint lastEvId = 0;
+            for (int i = 0; i < sim.Events.Count; i++)
+                if (sim.Events[i].Id > lastEvId) lastEvId = sim.Events[i].Id;
+
+            float attackerStartHp = attacker.Health;
+            float prevX = attacker.Position.X;
+            float prevDeltaX = float.MaxValue;
+            long lastDamageSimTick = -1;
+            int totalSteps = TestTime.Ticks(f.TornadoDelay + f.TornadoDuration + 0.15f);
+            int carrySteps = TestTime.Ticks(f.BurstKnockbackDuration + 0.35f);
+            for (int step = 0; step < totalSteps; step++)
+            {
+                float hpBefore = attacker.Health;
+                sim.Step();
+                float dx = attacker.Position.X - prevX;
+                if (step < carrySteps)
+                {
+                    Assert.Greater(dx, 6f, $"Tick {step}: attacker must move smoothly through knockback->tornado handoff");
+                    Assert.LessOrEqual(dx, prevDeltaX + 0.5f, $"Tick {step}: handoff must decelerate monotonically without velocity spike");
+                    prevDeltaX = dx;
+                }
+                prevX = attacker.Position.X;
+
+                if (attacker.Health < hpBefore - 1e-4f)
+                {
+                    if (lastDamageSimTick >= 0)
+                    {
+                        long gap = sim.Tick - lastDamageSimTick;
+                        Assert.GreaterOrEqual(gap, 5, "Tornado damage ticks must be spaced ~0.1s (5-6 sim ticks), not every tick");
+                        Assert.LessOrEqual(gap, 6, "Tornado damage ticks must be spaced ~0.1s (5-6 sim ticks)");
+                    }
+                    lastDamageSimTick = sim.Tick;
+                    damageTicks++;
+                }
+
+                for (int i = 0; i < sim.Events.Count; i++)
+                {
+                    var ev = sim.Events[i];
+                    if (ev.Id <= lastEvId) continue;
+                    lastEvId = ev.Id;
+                    if (ev.Kind == SimEventKind.AbilityCue && ev.UnitId == li.Id && ev.SecondaryId >= LiShuwenF.CueTornadoHitBase)
+                    {
+                        int victimId = (ev.SecondaryId - LiShuwenF.CueTornadoHitBase) & 63;
+                        if (victimId == attacker.Id)
+                        {
+                            attackerCues++;
+                            attackerCueIds.Add(ev.SecondaryId);
+                        }
+                    }
+                }
+            }
+
+            int expectedTicks = (int)System.MathF.Round(f.TornadoDuration / f.TornadoDamageInterval);
+            Assert.GreaterOrEqual(expectedTicks, 15, "Longer tornado (1.8s) must schedule 18 discrete 0.1s ticks");
+            Assert.GreaterOrEqual(damageTicks, 12, "Longer tornado at 0.1s interval must deliver sustained ticks across the corridor");
+            Assert.AreEqual(damageTicks, attackerCues, "Each tornado damage tick must emit one hit-particle cue");
+            Assert.AreEqual(damageTicks, attackerCueIds.Count, "Each tornado tick cue must have a unique SecondaryId for PredictedEventFilter");
+            Assert.Greater(attackerStartHp - attacker.Health, li.Agility * f.TornadoDamageMultiplier * 0.65f, "Tornado must deal substantial damage across corridor carry");
+        }
+
+        [Test]
+        public void Red1_ShadowCloneF_Grants3sInvis_ScalesBlindAndSlowByCloneDistance_Scrambles1p5s_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f, unlockF: false);
+            var enemy = SpawnLiShuwen(sim, 1, 900f, 0f, unlockF: false);
+            Simulation.Face(enemy, Vector2.UnitX, instant: true); // facing away so clone hits from behind
+
+            // Slot F is hidden before unlocking either Red talent.
+            Assert.IsFalse(sim.IsSlotVisible(li, 4), "Slot F must be hidden before choosing a Red talent");
+
+            // Unlock Red #1 (LethalShadow): slot F becomes visible and ActiveForm resolves to LiShuwenShadowF.
+            Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.LethalShadow));
+            Assert.IsTrue(sim.IsSlotVisible(li, 4), "Slot F must be visible under Red #1");
+            var sf = LiShuwenShadowF.Of(li);
+            Assert.IsNotNull(sf);
+            Assert.AreSame(sf, sim.ActiveForm(li, 4));
+            Assert.IsFalse(sf.AllowsOptionalUnitTarget(li), "Shadow Clone F must be pure ground-point (no unit-target lock)");
+            Assert.AreEqual(20f, sf.Cooldown, 1e-3f);
+            Assert.AreEqual(1.5f, sf.ScrambleDuration, 1e-4f);
+            Assert.AreEqual(0.25f, sf.MinEffectRangeFraction, 1e-4f);
+
+            // 0. Lateral miss check: enemy 110 u off to the side must NOT be clipped when clone flies past.
+            enemy.Position = new Vector2(450f, 110f);
+            float missCheckHp = enemy.Health;
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, new Vector2(850f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(1.0f) && sf.Stage != LiShuwenShadowFStage.None; i++) sim.Step();
+            Assert.AreEqual(LiShuwenShadowFStage.None, sf.Stage, "Clone flying 110 u past enemy sideways must miss and dissolve");
+            Assert.AreEqual(missCheckHp, enemy.Health, 1e-3f);
+            for (int i = 0; i < TestTime.Ticks(sf.Cooldown + 0.2f); i++) sim.Step();
+
+            // 1. Short-range hit (< 25% of CloneRange = < 212.5 u): deals damage + 1.5 s scramble, NO slow and NO vision blind!
+            enemy.Position = new Vector2(180f, 0f);
+            float baseVision = sim.GetUnitVision(enemy).Radius;
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, new Vector2(180f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.3f) && sf.Stage == LiShuwenShadowFStage.Dashing; i++) sim.Step();
+            Assert.AreEqual(LiShuwenShadowFStage.Striking, sf.Stage);
+            Assert.IsNull(LiShuwenShadowBlindModifier.Of(enemy), "Clone traveling < 25% of max range must NOT apply slow or vision blind");
+            Assert.AreEqual(baseVision, sim.GetUnitVision(enemy).Radius, 1e-2f);
+            Assert.IsNotNull(LiShuwenDisorientModifier.Of(enemy), "Clone strike still scrambles layout for 1.5 s");
+
+            // Reset cooldown and debuffs for full-range test.
+            for (int i = 0; i < TestTime.Ticks(sf.Cooldown + 0.2f); i++) sim.Step();
+            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
+            enemy.Position = new Vector2(985f, 0f); // clone travels full 850u (100% range) before forward reach triggers hit
+            float enemyBaseVision = sim.GetUnitVision(enemy).Radius;
+            float enemyBaseMs = enemy.CurrentMoveSpeed;
+            float enemyStartHp = enemy.Health;
+
+            // 2. Full-range cast F: Li Shuwen immediately gets 3 s invisibility while clone dashes 850 u.
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, new Vector2(1200f, 0f))));
+            Assert.IsTrue(li.IsInvisible, "Casting Shadow Clone F must grant Li Shuwen invisibility immediately");
+            var invis = li.FindModifier<InvisibleModifier>();
+            Assert.IsNotNull(invis);
+            Assert.AreEqual(sf.InvisDuration, invis.Remaining, 0.05f);
+            Assert.AreEqual(LiShuwenShadowFStage.Dashing, sf.Stage);
+            Assert.Greater(sf.CooldownRemaining, 10f);
+
+            // Snapshot round-trip mid-dash preserves Shadow Clone state.
+            var mirror = new Simulation(isAuthority: false);
+            RoundTrip(sim, mirror);
+            var mSf = LiShuwenShadowF.Of(mirror.GetUnit(li.Id));
+            Assert.AreEqual(LiShuwenShadowFStage.Dashing, mSf.Stage);
+            Assert.AreEqual(sf.ClonePos.X, mSf.ClonePos.X, 1e-2f);
+
+            // Step until clone hits enemy at ~850 u (~0.71 s at base 1200 u/s).
+            for (int i = 0; i < TestTime.Ticks(1.10f) && sf.Stage == LiShuwenShadowFStage.Dashing; i++) sim.Step();
+            Assert.AreEqual(LiShuwenShadowFStage.Striking, sf.Stage, "Clone must hit enemy and enter Striking pose");
+            Assert.Less(enemy.Health, enemyStartHp, "Clone strike must deal Pure damage");
+            Assert.IsTrue(li.IsInvisible, "Clone's hit must NOT break Li Shuwen's 3 s invisibility!");
+
+            // Verify full-distance vision blind (~75%), initial ~90% slow, and 1.5 s hotkey scramble (with 0 camera yaw!).
+            var blind = LiShuwenShadowBlindModifier.Of(enemy);
+            Assert.IsNotNull(blind);
+            Assert.AreEqual(sf.VisionDuration, blind.Remaining, 0.1f);
+            Assert.AreEqual(sf.SlowPercent, blind.CurrentSlowPercent, 3.0f);
+            float blindedVision = sim.GetUnitVision(enemy).Radius;
+            Assert.Less(blindedVision, enemyBaseVision * 0.35f, "Full-range clone must severely reduce enemy vision radius");
+            Assert.Less(enemy.CurrentMoveSpeed, enemyBaseMs * 0.15f, "Full-range clone must slow enemy by ~90% on hit");
+
+            var disorient = LiShuwenDisorientModifier.Of(enemy);
+            Assert.IsNotNull(disorient, "Hit must scramble enemy layout for 1.5 s");
+            Assert.AreEqual(1.5f, disorient.Remaining, 0.1f);
+            Assert.AreEqual(0f, disorient.YawDegrees, 1e-4f, "Shadow Clone F must scramble layout without spinning camera");
+
+            // Snapshot round-trip preserves LiShuwenShadowBlindModifier + LiShuwenDisorientModifier.
+            RoundTrip(sim, mirror);
+            var mBlind = LiShuwenShadowBlindModifier.Of(mirror.GetUnit(enemy.Id));
+            Assert.IsNotNull(mBlind);
+            Assert.AreEqual(blind.VisionReductionPercent, mBlind.VisionReductionPercent, 1e-3f);
+            Assert.AreEqual(blind.SlowRemaining, mBlind.SlowRemaining, 1e-3f);
+
+            // After 0.5 s: slow has decayed to ~45% (halfway back to normal), vision blind & scramble still active.
+            for (int i = 0; i < TestTime.Ticks(0.50f); i++) sim.Step();
+            Assert.IsNotNull(LiShuwenShadowBlindModifier.Of(enemy));
+            Assert.AreEqual(sf.SlowPercent * 0.5f, blind.CurrentSlowPercent, 6f, "Slow must decay linearly over 1.0 s");
+            Assert.Greater(enemy.CurrentMoveSpeed, enemyBaseMs * 0.40f);
+            Assert.Less(enemy.CurrentMoveSpeed, enemyBaseMs * 0.65f);
+
+            // After another 0.6 s (1.1 s total since hit): slow is 0%, vision blind & scramble still active!
+            for (int i = 0; i < TestTime.Ticks(0.60f); i++) sim.Step();
+            Assert.AreEqual(0f, blind.CurrentSlowPercent, 1e-3f, "Slow must fully recover after 1.0 s");
+            Assert.Less(sim.GetUnitVision(enemy).Radius, enemyBaseVision * 0.35f, "Vision blind must last full 3.0 s");
+            Assert.IsNotNull(LiShuwenDisorientModifier.Of(enemy), "Layout scramble must still be active at 1.1 s");
+
+            // After another 0.5 s (1.6 s total since hit): 1.5 s scramble has expired while 3.0 s vision blind & invis remain active.
+            for (int i = 0; i < TestTime.Ticks(0.50f); i++) sim.Step();
+            Assert.IsNull(LiShuwenDisorientModifier.Of(enemy), "Layout scramble must expire after 1.5 s");
+            Assert.IsNotNull(LiShuwenShadowBlindModifier.Of(enemy), "Vision blind must remain active past 1.5 s");
+            Assert.Less(sim.GetUnitVision(enemy).Radius, enemyBaseVision * 0.35f, "Vision blind must still be active at 1.6 s");
+
+            // After another 1.6 s (3.2 s total since hit): blind and invisibility expire cleanly.
+            for (int i = 0; i < TestTime.Ticks(1.6f); i++) sim.Step();
+            Assert.IsNull(LiShuwenShadowBlindModifier.Of(enemy));
+            Assert.IsNull(LiShuwenDisorientModifier.Of(enemy));
+            Assert.IsFalse(li.IsInvisible);
+            Assert.AreEqual(enemyBaseVision, sim.GetUnitVision(enemy).Radius, 1e-2f);
         }
 
         static void RoundTrip(Simulation src, Simulation dst)

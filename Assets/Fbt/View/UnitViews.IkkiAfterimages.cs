@@ -24,6 +24,7 @@ namespace Fbt.View
             public Color Glow;
             public float TimeScale = 1f;
             public int OwnerEntryIndex = -1;
+            public bool HideWithOwner = true;
             public bool Active;
         }
 
@@ -39,7 +40,8 @@ namespace Fbt.View
         internal void SpawnIkkiAfterimage(GameObject prefab, Vector3 position, Quaternion rotation, string clipName, float clipTime,
             int ownerEntryIndex = -1, float timeScale = 1f, float animRate = -1f, float freezeDuration = 0.10f,
             float startAlpha = 0.72f, float fadeDelay = 0f, float fadeDuration = 0.95f,
-            Color? tint = null, bool hideHarpoon = false, Color? glow = null)
+            Color? tint = null, bool hideHarpoon = false, Color? glow = null, System.Action<Transform> postSamplePose = null,
+            bool hideWithOwner = true)
         {
             if (prefab == null) return;
             if (ikkiAfterimageShader == null) ikkiAfterimageShader = Shader.Find("Fbt/ParticleModel");
@@ -78,6 +80,7 @@ namespace Fbt.View
 
             clone.Active = true;
             clone.OwnerEntryIndex = ownerEntryIndex;
+            clone.HideWithOwner = hideWithOwner;
             clone.Clip = clipName ?? "walk";
             clone.AnimTime = clipTime;
             clone.AnimRate = animRate >= 0f ? animRate : Random.Range(1.1f, 2.0f);
@@ -91,6 +94,7 @@ namespace Fbt.View
             clone.Root.transform.SetPositionAndRotation(position, rotation);
             clone.Root.SetActive(true);
             SampleAfterimagePose(clone);
+            postSamplePose?.Invoke(clone.Root.transform);
             if (clone.HarpoonRenderer != null)
                 clone.HarpoonRenderer.enabled = !hideHarpoon;
             ApplyAfterimageAlpha(clone);
@@ -106,10 +110,26 @@ namespace Fbt.View
                 var c = ikkiAfterimagePool[i];
                 if (!c.Active || c.Root == null) continue;
 
-                if ((uint)c.OwnerEntryIndex < (uint)entries.Count)
+                if (c.HideWithOwner)
                 {
-                    var ownerEntry = entries[c.OwnerEntryIndex];
-                    if (ownerEntry.HiddenByFog || ownerEntry.Transform == null || !ownerEntry.Transform.gameObject.activeSelf)
+                    if ((uint)c.OwnerEntryIndex < (uint)entries.Count)
+                    {
+                        var ownerEntry = entries[c.OwnerEntryIndex];
+                        if (ownerEntry.HiddenByFog || ownerEntry.Transform == null || !ownerEntry.Transform.gameObject.activeSelf)
+                        {
+                            c.Active = false;
+                            c.Root.SetActive(false);
+                            continue;
+                        }
+                    }
+                }
+                else
+                {
+                    bool ownerAlly = c.OwnerEntryIndex == boundUnitId
+                        || ((uint)c.OwnerEntryIndex < (uint)entries.Count && (uint)boundUnitId < (uint)entries.Count
+                            && entries[c.OwnerEntryIndex].CurrentUnit is Core.Unit ou && entries[boundUnitId].CurrentUnit is Core.Unit bu
+                            && ou.Team == bu.Team);
+                    if (!ownerAlly && !IsPointVisible(WorldScale.ToSim(c.Root.transform.position)))
                     {
                         c.Active = false;
                         c.Root.SetActive(false);

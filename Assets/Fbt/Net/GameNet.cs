@@ -44,6 +44,7 @@ namespace Fbt.Net
         SellItem = 7,
         DiscardItem = 8,
         UnlockTalent = 9,
+        ToggleMasterPassive = 10,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -318,6 +319,7 @@ namespace Fbt.Net
         public void RequestSwapItemSlots(int fromSlot, int toSlot) => SendMatchAction(MatchActionKind.SwapItemSlots, fromSlot, toSlot);
         public void RequestSellItem(int slot) => SendMatchAction(MatchActionKind.SellItem, slot, 0);
         public void RequestDiscardItem(int slot) => SendMatchAction(MatchActionKind.DiscardItem, slot, 0);
+        public void RequestToggleMasterPassive() => SendMatchAction(MatchActionKind.ToggleMasterPassive, 0, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
@@ -363,7 +365,7 @@ namespace Fbt.Net
                 var text = Resources.Load<TextAsset>(path) ?? throw new InvalidOperationException($"Hero data Resources/{path}.txt is missing.");
                 HeroData.Load(text.text);
             }
-            foreach (var file in new[] { "master_units", "common_abilities", "kiritsugu", "rin", "ilyasviel", "len" })
+            foreach (var file in new[] { "master_units", "common_abilities", "kiritsugu", "rin", "ilyasviel", "len", "shiro" })
             {
                 string path = $"npc/masters/{file}.kv";
                 var text = Resources.Load<TextAsset>(path) ?? throw new InvalidOperationException($"Master data Resources/{path}.txt is missing.");
@@ -373,7 +375,7 @@ namespace Fbt.Net
             {
                 "hero_relics", "holy_grail_anti_stun", "zelretch_sword", "pig_brick", "fate_pig",
                 "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
-                "dante_clock", "strashilka", "black_market_guard",
+                "dante_clock", "strashilka", "black_market_guard", "blink_dagger",
             })
             {
                 string path = $"npc/items/{file}.kv";
@@ -430,6 +432,7 @@ namespace Fbt.Net
                 MatchActionKind.SwapItemSlots => server.SwapItemSlots(actionUnit, msg.Arg0, msg.Arg1),
                 MatchActionKind.SellItem => server.SellItem(actionUnit, msg.Arg0),
                 MatchActionKind.DiscardItem => server.DiscardItem(actionUnit, msg.Arg0),
+                MatchActionKind.ToggleMasterPassive => server.ToggleMasterPassive(actionUnit),
                 _ => false,
             };
             if (changed)

@@ -9,7 +9,7 @@ namespace Fbt.View
         sealed class IkkiLoadoutView : IUnitLoadoutView
         {
             public VfxPlayer.Effect PassiveRing, PassiveProc;
-            public float PassiveProcRemaining;
+            public float PassiveProcRemaining, PassiveRingRadius;
             public long SeenPassiveProc = -1;
 
             public int SeenTStrikeCastId, SeenTStrike, SeenTSecond, TCastVortexCastId;
@@ -89,7 +89,7 @@ namespace Fbt.View
             return ik;
         }
 
-        void ShowIkkiCombo(Entry e, Unit unit, bool hidden, bool own)
+        void ShowIkkiCombo(Entry e, Unit unit, bool hidden, bool own, bool localMusic = false)
         {
             var g = IkkiCombo.Of(unit);
             if (g == null) return;
@@ -113,7 +113,7 @@ namespace Fbt.View
                 SyncLoopEffect(ref ik.IkkiComboRings, true, AbilityVisual.IkkiComboRingsEffect, unit.Id,
                     e.Transform.position, e.Transform.rotation);
                 if (e.Animation != null && e.Clip == "spell_channel" && e.Animation["spell_channel"] != null)
-                    e.Animation["spell_channel"].speed = unit.TimeScale;
+                    e.Animation["spell_channel"].speed = unit.TimeScale * g.CastAnimationRateScale(unit);
             }
             else if (ik.IkkiComboRings != null)
             {
@@ -131,7 +131,8 @@ namespace Fbt.View
             var slow = unit.IsAlive ? IkkiComboTimeSlowModifier.Of(unit) : null;
             bool music = GameSettings.Current.MusicEnabled && slow != null && !hidden;
             if (e.ComboMusic == null && music)
-                e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: false);
+                e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: localMusic);
+            if (e.ComboMusic != null) e.ComboMusic.spatialBlend = localMusic ? 1f : 0f;
             if (e.ComboMusic != null && ik.IkkiComboMusicStarted)
                 e.ComboMusic.volume = GameSettings.Current.MusicVolume;
 
@@ -359,12 +360,13 @@ namespace Fbt.View
             }
         }
 
-        void SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration, float scale = Wc3ChestEffectScale)
+        VfxPlayer.Effect SpawnWc3ChestEffect(string effectPath, Unit caster, int victimId, Entry victim, float duration, float scale = Wc3ChestEffectScale)
         {
             var chestPos = HitPos(victim);
             var fx = SpawnTimed(effectPath, caster, victimId, victim.HitLocation, duration,
                 chestPos, victim.Transform.rotation, positionOnly: true);
             if (fx != null) fx.Scale = scale;
+            return fx;
         }
 
         void ShowHeavySlash(Entry e, int entryIndex, Unit unit, bool hidden, bool own)
@@ -380,7 +382,7 @@ namespace Fbt.View
                 : stage >= HeavySlashStage.Swing ? "spell_channel_three" : null;
             if (clip != null && unit.IsAlive)
             {
-                float rate = (stage == HeavySlashStage.Preparing ? 0.75f : 1.5f) * unit.TimeScale;
+                float rate = (stage == HeavySlashStage.Preparing ? 0.75f * t.CastAnimationRateScale(unit) : 1.5f) * unit.TimeScale;
                 if (e.Clip != clip) PlayFromStart(e, clip, rate, unit.TimeScale);
                 if (e.Animation != null && e.Animation[clip] != null) e.Animation[clip].speed = rate;
                 e.ActionRemaining = float.PositiveInfinity;
@@ -405,13 +407,13 @@ namespace Fbt.View
                     var ring = SpawnTimed(AbilityVisual.IkkiTCastRingEffect, unit, -1, null, 0.50f,
                         pos + Vector3.up * (10f * wc3Meters), rot);
                     if (ring != null) ring.Scale = 2.50f;
-                    var vortex = SpawnTimed(AbilityVisual.IkkiTCastVortexEffect, unit, -1, null, 2.00f, pos, rot);
+                    var vortex = SpawnTimed(AbilityVisual.IkkiTCastVortexEffect, unit, -1, null, Mathf.Max(2.00f, t.CastTimeFor(unit) + 0.8f), pos, rot);
                     if (vortex != null) vortex.Scale = 1.45f;
                     ik.TCastVortex = vortex;
                     ik.TCastVortexCastId = t.CastId;
                     e.TGhostRemaining = 5;
                     ik.TGhostTimer = 0.16f;
-                    ik.TGhostRate = 0.75f;
+                    ik.TGhostRate = 0.75f * t.CastAnimationRateScale(unit);
                 }
             }
 
@@ -427,14 +429,15 @@ namespace Fbt.View
                 if (!hidden)
                 {
                     PlaySound(e, "ikki_T");
-                    var pos = e.Transform.position;
-                    var rot = e.Transform.rotation;
+                    var pos = WorldScale.ToWorld(unit.Position);
+                    var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+                    var fwd = facing.sqrMagnitude > 1e-6f ? facing.normalized : e.Transform.forward;
+                    fwd.y = 0f;
+                    fwd = fwd.sqrMagnitude > 1e-6f ? fwd.normalized : Vector3.forward;
+                    var rot = Quaternion.LookRotation(fwd);
                     var burst = SpawnTimed(AbilityVisual.IkkiTStrikeBurstEffect, unit, -1, null, 1.1f, pos, rot);
                     if (burst != null) burst.Scale = 1.45f;
 
-                    var fwd = e.Transform.forward;
-                    fwd.y = 0f;
-                    fwd = fwd.sqrMagnitude > 1e-6f ? fwd.normalized : Vector3.forward;
                     var slashPos = pos + fwd * (95f * wc3Meters);
                     slashPos.y = WorldScale.GroundY(slashPos.x, slashPos.z) + 140f * wc3Meters;
                     var slash = SpawnTimed(AbilityVisual.IkkiTStrikeSlashEffect, unit, -1, null, 1.0f,
@@ -504,7 +507,7 @@ namespace Fbt.View
             }
         }
 
-        void ShowPassive(Entry e, Unit unit, bool usePredicted, bool hidden)
+        void ShowPassive(Entry e, Unit unit, bool usePredicted, bool hidden, bool hideRing = false)
         {
             var passive = IkkiD.Of(unit);
             if (passive == null)
@@ -524,11 +527,13 @@ namespace Fbt.View
                 ik.SeenPassiveProc = passive.LastProcTick;
                 return;
             }
-            if (SyncLoopEffect(ref ik.PassiveRing, true, AbilityVisual.IkkiDRingEffect, unit.Id,
-                e.Transform.position, e.Transform.rotation))
+            float ringRadius = passive.EffectiveRadius(unit);
+            if (ik.PassiveRing != null && (hideRing || Mathf.Abs(ik.PassiveRingRadius - ringRadius) > 0.5f)) { ik.PassiveRing.Destroy(); ik.PassiveRing = null; }
+            if (!hideRing && SyncLoopEffect(ref ik.PassiveRing, true, AbilityVisual.IkkiDRingEffect, unit.Id, e.Transform.position, e.Transform.rotation))
             {
                 ik.PassiveRing.DisableDepthTest = true;
-                VfxPlayer.SetControlPointValue(ik.PassiveRing, 1, new Vector3(passive.Radius, 0f, 0f));
+                VfxPlayer.SetControlPointValue(ik.PassiveRing, 1, new Vector3(ringRadius, 0f, 0f));
+                ik.PassiveRingRadius = ringRadius;
             }
             if (passive.LastProcTick < ik.SeenPassiveProc) ik.SeenPassiveProc = passive.LastProcTick;
             if (passive.LastProcTick > ik.SeenPassiveProc)

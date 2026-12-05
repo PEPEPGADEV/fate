@@ -139,6 +139,8 @@ namespace Fbt.View
                     }
                 }
 
+                if (hasRangeCircle && rangeOuterRadius > 0f)
+                    ProjectClippedCircle(cam, rangeCircleOrigin, rangeOuterRadius, RangeCircleSegments, rangeOuterColor, 1.5f);
                 if (hasRangeCircle && rangeCircleRadius > 0f)
                     ProjectCircle(cam, rangeCircleOrigin, rangeCircleRadius, projectedCirclePoints);
                 if (hasCursorRing && cursorRingRadius > 0f)
@@ -318,6 +320,37 @@ namespace Fbt.View
                 targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
         }
 
+        void ProjectClippedEllipse(Camera cam, System.Numerics.Vector2 origin, System.Numerics.Vector2 forward,
+            float sideRadius, float forwardRadius, int segments, Color color, float width)
+        {
+            if (sideRadius <= 0f || forwardRadius <= 0f || segments < 8) return;
+            var dir = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitX;
+            var right = new System.Numerics.Vector2(-dir.Y, dir.X);
+            float step = Mathf.PI * 2f / segments;
+            int arcStart = -1;
+            int arcCount = 0;
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = i * step;
+                var simPt = origin + dir * (Mathf.Cos(a) * forwardRadius) + right * (Mathf.Sin(a) * sideRadius);
+                if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
+                {
+                    if (arcStart < 0) arcStart = projectedZonePoints.Count;
+                    projectedZonePoints.Add(pt);
+                    arcCount++;
+                }
+                else
+                {
+                    if (arcCount >= 2)
+                        projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                    arcStart = -1;
+                    arcCount = 0;
+                }
+            }
+            if (arcCount >= 2)
+                projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+        }
+
         void ProjectClippedSegment(Camera cam, System.Numerics.Vector2 from, System.Numerics.Vector2 to, int steps, Color color, float width)
         {
             steps = Mathf.Max(2, steps);
@@ -379,7 +412,16 @@ namespace Fbt.View
 
                 if (unit.Dash is DashState dash)
                 {
-                    ProjectClippedCircle(cam, unit.Position, Mathf.Max(24f, dash.Params.HitRadius), 32, dashRingColor, 2.2f);
+                    if (dash.Params.ForwardRadius >= 0f)
+                    {
+                        var dashDir = dash.Destination - unit.Position;
+                        if (dashDir.LengthSquared() <= 1e-6f) dashDir = unit.Facing;
+                        ProjectClippedEllipse(cam, unit.Position, dashDir, Mathf.Max(8f, dash.Params.HitRadius), Mathf.Max(8f, dash.Params.ForwardRadius), 32, dashRingColor, 2.2f);
+                    }
+                    else
+                    {
+                        ProjectClippedCircle(cam, unit.Position, Mathf.Max(24f, dash.Params.HitRadius), 32, dashRingColor, 2.2f);
+                    }
                     ProjectClippedSegment(cam, unit.Position, dash.Destination, 8, dashLineColor, 2.0f);
                 }
             }
@@ -391,14 +433,22 @@ namespace Fbt.View
                 return (src != null && src.Team == ownTeam) || sim.HasTeamSight(p.Position, ownTeam);
             }
 
+            void DrawProjectileHitbox(Projectile p)
+            {
+                if (p.Params.ForwardRadius >= 0f)
+                    ProjectClippedEllipse(cam, p.Position, p.Direction, Mathf.Max(8f, p.Params.Radius), Mathf.Max(8f, p.Params.ForwardRadius), 24, projRingColor, 2.0f);
+                else
+                    ProjectClippedCircle(cam, p.Position, Mathf.Max(16f, p.Params.Radius), 24, projRingColor, 2.0f);
+                ProjectClippedSegment(cam, p.Position, p.Position + p.Direction * 90f, 4, projVelColor, 2.0f);
+            }
+
             bool splitProjectiles = remote != null && remote != world && own != null;
             for (int i = 0; i < world.Projectiles.Count; i++)
             {
                 var p = world.Projectiles[i];
                 if (splitProjectiles && !IsOwnSource(world, p.SourceId, own)) continue;
                 if (!IsProjectileVisible(world, p)) continue;
-                ProjectClippedCircle(cam, p.Position, Mathf.Max(16f, p.Params.Radius), 24, projRingColor, 2.0f);
-                ProjectClippedSegment(cam, p.Position, p.Position + p.Direction * 90f, 4, projVelColor, 2.0f);
+                DrawProjectileHitbox(p);
             }
             if (splitProjectiles)
             {
@@ -407,8 +457,7 @@ namespace Fbt.View
                     var p = remote.Projectiles[i];
                     if (IsOwnSource(remote, p.SourceId, own)) continue;
                     if (!IsProjectileVisible(remote, p)) continue;
-                    ProjectClippedCircle(cam, p.Position, Mathf.Max(16f, p.Params.Radius), 24, projRingColor, 2.0f);
-                    ProjectClippedSegment(cam, p.Position, p.Position + p.Direction * 90f, 4, projVelColor, 2.0f);
+                    DrawProjectileHitbox(p);
                 }
             }
         }
@@ -437,7 +486,8 @@ namespace Fbt.View
                 if (predicted == null) continue;
                 bool isOwn = own != null && (predicted.Id == own.Id || world.GetHero(predicted)?.Id == own.Id);
                 var unit = isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
-                if (unit == null || !unit.IsTargetable || unit.IsProtected) continue;
+                if (unit == null || !unit.IsTargetable || unit.IsProtected
+                    || (unit.IsCamouflaged && (own == null || unit.Team == own.Team || world.IsCamouflagedFrom(unit, own.Team)))) continue;
                 if (!views.TryGetHudAnchor(unit.Id, out var groundPos, out _)) continue;
 
                 var forward = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);

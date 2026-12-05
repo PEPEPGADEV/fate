@@ -317,21 +317,18 @@ namespace Fbt.Core
                 if (teamA == teamB) continue;
                 if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
 
-                // Full-charge dashes only clash with attacks of their own LVL or higher.
-                if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]))
-                    || (!b.IsProjectile && lb > la && IgnoresLowerClash(units[b.Index]))) continue;
+                // Full-charge dashes only clash with attacks of their own LVL or higher (unless the lower projectile opts in, e.g. Stage 7 Shirou swords).
+                if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]) && !(b.IsProjectile && ProjectileEngagesIgnoringHigherClash(projectiles[b.Index])))
+                    || (!b.IsProjectile && lb > la && IgnoresLowerClash(units[b.Index]) && !(a.IsProjectile && ProjectileEngagesIgnoringHigherClash(projectiles[a.Index])))) continue;
 
                 // Deflecting dashes parry dashes and projectiles without losing a clash to a stronger attack.
                 if (!a.IsProjectile && !b.IsProjectile)
                 {
-                    var ua = units[a.Index];
-                    var ub = units[b.Index];
+                    var ua = units[a.Index]; var ub = units[b.Index];
                     if (la == lb && DeflectsClashes(ua) && DeflectsClashes(ub))
                     {
-                        CancelAtContact(ua, t, DashEnd.Parried);
-                        CancelAtContact(ub, t, DashEnd.Parried);
-                        EmitEvent(ua.Id, SimEventKind.DefenseParried);
-                        EmitEvent(ub.Id, SimEventKind.DefenseParried);
+                        CancelAtContact(ua, t, DashEnd.Parried); CancelAtContact(ub, t, DashEnd.Parried);
+                        EmitEvent(ua.Id, SimEventKind.DefenseParried); EmitEvent(ub.Id, SimEventKind.DefenseParried);
                         continue;
                     }
                     if (la >= lb ? (DashDeflectClash(ua, ub, t) || DashDeflectClash(ub, ua, t)) : (DashDeflectClash(ub, ua, t) || DashDeflectClash(ua, ub, t))) continue;
@@ -339,8 +336,10 @@ namespace Fbt.Core
                 else if (!a.IsProjectile && b.IsProjectile && DashDeflectProjectile(units[a.Index], projectiles[b.Index], t)) continue;
                 else if (a.IsProjectile && !b.IsProjectile && DashDeflectProjectile(units[b.Index], projectiles[a.Index], t)) continue;
 
-                if (la <= lb) CancelAttackAtContact(a, t, la == lb);
-                if (lb <= la) CancelAttackAtContact(b, t, la == lb);
+                bool silentA = la < lb && a.IsProjectile && NotifyProjectileLostClash(projectiles[a.Index], b.IsProjectile ? projectiles[b.Index] : null, b.IsProjectile ? null : units[b.Index], t);
+                bool silentB = lb < la && b.IsProjectile && NotifyProjectileLostClash(projectiles[b.Index], a.IsProjectile ? projectiles[a.Index] : null, a.IsProjectile ? null : units[a.Index], t);
+                if (la <= lb) CancelAttackAtContact(a, t, la == lb, silentA);
+                if (lb <= la) CancelAttackAtContact(b, t, la == lb, silentB);
             }
         }
 
@@ -405,7 +404,7 @@ namespace Fbt.Core
             return null;
         }
 
-        void CancelAttackAtContact(MovingAttack m, float t, bool equalLevel)
+        void CancelAttackAtContact(MovingAttack m, float t, bool equalLevel, bool silent = false)
         {
             var kind = equalLevel ? SimEventKind.AttackClash : SimEventKind.DefensePierced;
             if (m.IsProjectile)
@@ -413,9 +412,9 @@ namespace Fbt.Core
                 var p = projectiles[m.Index];
                 p.PendingEnd = ProjectileEnd.Collide;
                 p.Position = p.From + (p.Position - p.From) * t;
-                EmitEvent(p.SourceId, kind, position: p.Position);
+                if (!silent) EmitEvent(p.SourceId, kind, position: p.Position);
             }
-            else { CancelAtContact(units[m.Index], t); EmitEvent(units[m.Index].Id, kind); }
+            else { CancelAtContact(units[m.Index], t); if (!silent) EmitEvent(units[m.Index].Id, kind); }
         }
 
         bool DashDeflectProjectile(Unit defender, Projectile proj, float t)
@@ -429,7 +428,7 @@ namespace Fbt.Core
             proj.Position = projAt;
             if (ParryProjectile(proj, defender.Team, normal, defender))
             {
-                EmitEvent(defender.Id, SimEventKind.DefenseParried);
+                EmitEvent(defender.Id, SimEventKind.DefenseParried); if (own.AbilityIndex >= 0) defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, proj.Direction);
                 if (proj.Params.Level == own.Params.Level && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
                 return true;
             }
@@ -468,14 +467,14 @@ namespace Fbt.Core
             other.From = attackerAt;
             other.Segments?.Clear();
             if (ParryDash(attacker, other, normal, defender))
-                EmitEvent(defender.Id, SimEventKind.DefenseParried);
+                { EmitEvent(defender.Id, SimEventKind.DefenseParried); if (own.AbilityIndex >= 0) defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, heading); }
             else
                 CancelAtContact(attacker, t);
             if (other.Params.Level == own.Params.Level && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
             return true;
         }
 
-        static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
+        internal static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
         {
             var d = unit.Dash;
             segmentIndex = -1;
@@ -584,7 +583,8 @@ namespace Fbt.Core
             {
                 if (other == unit || !other.IsTargetable || other.IsProtected || other.Id == dash.IgnoreId) continue;
                 if (other.IsComboProtected) continue;
-                if (other.IsDirectOnly && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
+                if (IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team)
+                    && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
                     continue;
                 if (!dash.Parried && other.Team == unit.Team) continue;
                 // Targets where the dasher's player saw them (lag compensation).

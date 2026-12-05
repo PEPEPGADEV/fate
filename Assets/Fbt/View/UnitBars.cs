@@ -10,13 +10,13 @@ namespace Fbt.View
     /// ward-pip notches, hero/master nameplate + HP readout, decreasing stun bar, cast/resource micro-bar,
     /// defense/invulnerability/anti-stun/silence/mark pills) and pooled floating combat text, projected in <see cref="GameHud.LateUpdate"/>.
     /// </summary>
-    public sealed class UnitBars
+    public sealed partial class UnitBars
     {
         const int MaxPopups = 24;
         const float PopupDuration = 0.85f;
         const float DamageTrailDecay = 0.8f;
 
-        sealed class Bar
+        sealed partial class Bar
         {
             public VisualElement Root;
             public VisualElement BadgesRow;
@@ -129,8 +129,8 @@ namespace Fbt.View
             {
                 var bar = bars[i];
                 var predicted = i < count ? world.Units[i] : null;
-                var unit = ResolveDrawnUnit(world, remote, own, predicted, out _);
-                if (!ShouldShowUnit(unit))
+                var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
+                if (!ShouldShowUnit(unit, drawnSim, own?.Team ?? -1))
                 {
                     HideBar(bar);
                     continue;
@@ -164,7 +164,7 @@ namespace Fbt.View
                 bar.LastHp = unit.Health;
                 bar.HasLastHp = true;
 
-                if (!showBars || !anchored)
+                if (!showBars || !anchored || (views != null && views.IsOverheadBarHidden(unit.Id)))
                 {
                     bar.Root.style.display = DisplayStyle.None;
                     continue;
@@ -191,8 +191,9 @@ namespace Fbt.View
             while (bars.Count < count) bars.Add(CreateBar());
         }
 
-        internal static bool ShouldShowUnit(Unit unit) =>
-            unit != null && unit.IsAlive && (unit.IsTargetable || unit.Kind == UnitKind.Ward) && !unit.IsProtected;
+        internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1) =>
+            unit != null && unit.IsAlive && (unit.IsTargetable || unit.Kind == UnitKind.Ward) && !unit.IsProtected
+            && (!unit.IsCamouflaged || (world != null && viewerTeam >= 0 && unit.Team != viewerTeam && !world.IsCamouflagedFrom(unit, viewerTeam)));
 
         static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim) =>
             HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out drawnSim);
@@ -216,7 +217,7 @@ namespace Fbt.View
             EnsureBarCount(index + 1);
             var bar = bars[index];
             var unit = ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
-            if (!showBars || !ShouldShowUnit(unit))
+            if (!showBars || !ShouldShowUnit(unit, drawnSim, own?.Team ?? -1))
             {
                 HideBar(bar);
                 return;
@@ -302,11 +303,6 @@ namespace Fbt.View
                     defLevel = activeDef.Level > 0 ? activeDef.Level : 0;
                     statusStyle = parry ? 1 : 2;
                 }
-                else if (unit.IsAntiStunned)
-                {
-                    statusKind = 4;
-                    statusStyle = 1;
-                }
                 else if (unit.IsDirectOnly)
                 {
                     statusKind = 5;
@@ -330,7 +326,6 @@ namespace Fbt.View
                         1 => "НЕУЯЗВИМ",
                         2 => defLevel > 0 ? $"ПАРИР LVL {defLevel}" : "ПАРИР",
                         3 => defLevel > 0 ? $"ЩИТ LVL {defLevel}" : "ЩИТ",
-                        4 => "АНТИСТАН",
                         5 => "УКЛОН",
                         _ => "НЕМОТА",
                     };
@@ -401,7 +396,8 @@ namespace Fbt.View
                 bar.BleedPill.style.display = DisplayStyle.None;
             }
 
-            bar.BadgesRow.style.display = hasMark || statusKind != 0 || tremorStacks > 0 || bleedStacks > 0
+            bool hasCounter = UpdateCounterBadge(bar, unit);
+            bar.BadgesRow.style.display = hasMark || statusKind != 0 || tremorStacks > 0 || bleedStacks > 0 || hasCounter
                 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
@@ -528,7 +524,7 @@ namespace Fbt.View
             else if (localOwned && sim != null && sim.TryGetResourceBar(unit, out var res) && res.Max > 0f && res.Style != ResourceBarStyle.Seals)
             {
                 subFrac = Mathf.Clamp01(res.Value / res.Max);
-                subStyle = res.Style == ResourceBarStyle.Charge ? 2 : 3;
+                subStyle = res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony ? 2 : 3;
             }
 
             if (subFrac < 0f)
@@ -725,8 +721,7 @@ namespace Fbt.View
             tremorIcon.AddToClassList("world-tremor-icon");
             var tremorLabel = new Label { pickingMode = PickingMode.Ignore };
             tremorLabel.AddToClassList("world-tremor-count");
-            tremorPill.Add(tremorIcon);
-            tremorPill.Add(tremorLabel);
+            tremorPill.Add(tremorIcon); tremorPill.Add(tremorLabel);
             var bleedPill = new VisualElement { pickingMode = PickingMode.Ignore };
             bleedPill.AddToClassList("world-pill");
             bleedPill.AddToClassList("world-bleed");
@@ -735,12 +730,8 @@ namespace Fbt.View
             bleedIcon.AddToClassList("world-bleed-icon");
             var bleedLabel = new Label { pickingMode = PickingMode.Ignore };
             bleedLabel.AddToClassList("world-bleed-count");
-            bleedPill.Add(bleedIcon);
-            bleedPill.Add(bleedLabel);
-            badges.Add(mark);
-            badges.Add(status);
-            badges.Add(tremorPill);
-            badges.Add(bleedPill);
+            bleedPill.Add(bleedIcon); bleedPill.Add(bleedLabel);
+            badges.Add(mark); badges.Add(status); badges.Add(tremorPill); badges.Add(bleedPill);
             badges.style.display = DisplayStyle.None;
 
             var header = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -779,7 +770,7 @@ namespace Fbt.View
             root.Add(subTrack);
             container?.Add(root);
 
-            return new Bar
+            var created = new Bar
             {
                 Root = root,
                 BadgesRow = badges,
@@ -801,6 +792,8 @@ namespace Fbt.View
                 SubTrack = subTrack,
                 SubFill = subFill,
             };
+            InitCounterBadge(created);
+            return created;
         }
     }
 }

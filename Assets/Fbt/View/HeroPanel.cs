@@ -72,9 +72,9 @@ namespace Fbt.View
         readonly VisualElement hudRoot, deck, abilities, buffBar, portrait, portraitCol, statsCol, centerColumn, healthTrack, bottomRight;
         readonly ChamferFrame deckFrame, masterFrame;
         readonly VisualElement statusBar, statusFill;
-        readonly GradientBar healthBar, resourceBar, masterHpBar;
+        readonly GradientBar healthBar, resourceBar, secondaryResourceBar, masterHpBar;
         readonly SealPipsView masterSealPips;
-        readonly VisualElement resourceTrack;
+        readonly VisualElement resourceTrack, secondaryResourceTrack;
         readonly VisualElement comboCol, comboDivider, comboBanner, comboArt, comboCurtain;
         readonly AbilityProgress comboProgress;
         readonly VisualElement masterCard, masterCardArt, masterAbilitiesRow;
@@ -86,7 +86,7 @@ namespace Fbt.View
         Button stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
         Label goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         readonly VisualElement tooltip, tooltipMeta;
-        readonly Label heroName, stateLabel, portraitBadge, statusLabel, healthLabel, resourceLabel, castToast;
+        readonly Label heroName, stateLabel, portraitBadge, statusLabel, healthLabel, resourceLabel, secondaryResourceLabel, castToast;
         readonly Label masterCardKey, masterCardState, masterCardName, masterCardSeals, masterHpLabel;
         readonly Label statAgi, statStr, statInt, statSpd, statMr, statTurn;
         readonly Label comboKeycap, comboStatus;
@@ -147,6 +147,8 @@ namespace Fbt.View
         int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownStrBonus = -999, shownInt = -1, shownIntBonus = -999, shownSpd = -1, shownMr = -1, shownTurn = -1;
         int shownResTenths = -1, shownResMaxTenths = -1;
         ResourceBarStyle shownResStyle;
+        int shownSecResTenths = -1, shownSecResMaxTenths = -1;
+        ResourceBarStyle shownSecResStyle;
         string shownState, shownBadgeText;
         Texture2D shownCardPortrait;
         string shownCardState;
@@ -211,6 +213,7 @@ namespace Fbt.View
             resourceBar = new GradientBar();
             resourceBar.SetColor(HudTheme.ManaFill);
             resourceTrack?.Insert(0, resourceBar);
+            CreateSecondaryResourceTrack(out secondaryResourceTrack, out secondaryResourceBar, out secondaryResourceLabel);
 
             comboCol = root.Q("combo-col");
             comboDivider = root.Q("combo-divider");
@@ -720,66 +723,6 @@ namespace Fbt.View
                 shownTurn = turn;
                 statTurn.text = $"{unit.CurrentTurnRate:0.##}";
                 statTurn.EnableInClassList("debuffed", turn < baseTurn - 1);
-            }
-        }
-
-        void UpdateResourceBar(Simulation world, Unit unit)
-        {
-            bool hideEnemySeals = isInspecting && ownHero != null && unit != null && unit.Team != ownHero.Team
-                && !(net != null && net.CanPreview);
-            if (world == null || unit == null || !world.TryGetResourceBar(unit, out var res) || res.Max <= 0f
-                || (hideEnemySeals && res.Style == ResourceBarStyle.Seals))
-            {
-                resourceTrack.style.display = DisplayStyle.None;
-                shownResTenths = -1;
-                return;
-            }
-
-            resourceTrack.style.display = DisplayStyle.Flex;
-            bool styleChanged = res.Style != shownResStyle;
-            if (styleChanged)
-            {
-                shownResStyle = res.Style;
-                var fill = res.Style == ResourceBarStyle.Overcharge ? HudTheme.OverchargeFill
-                    : res.Style == ResourceBarStyle.Shin ? HudTheme.ShinFill
-                    : res.Style == ResourceBarStyle.ShinActive ? HudTheme.ShinActiveFill
-                    : res.Style == ResourceBarStyle.ComboFlight ? HudTheme.ComboFill
-                    : res.Style == ResourceBarStyle.Seals ? HudTheme.SealsFill
-                    : HudTheme.ManaFill;
-                var reserve = res.Style == ResourceBarStyle.Seals
-                    ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
-                    : res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive
-                        ? new Color(1f, 0.72f, 0.18f, 0.35f)
-                        : new Color(0.27f, 0.60f, 0.84f, 0.35f);
-                resourceBar.SetColor(fill, reserve);
-            }
-
-            float fillFrac = Mathf.Clamp01(res.Value / res.Max);
-            float reserveFrac = Mathf.Clamp01(res.Reserve / res.Max);
-            resourceBar.SetFill(fillFrac, 0f, reserveFrac);
-            resourceBar.SetResourceTicks(res.Max, res.StepTick, res.Threshold1, res.Threshold2, res.Threshold3);
-
-            int valTenths = Mathf.RoundToInt(res.Value * 10f);
-            int maxTenths = Mathf.RoundToInt(res.Max * 10f);
-            if (styleChanged || valTenths != shownResTenths || maxTenths != shownResMaxTenths)
-            {
-                shownResTenths = valTenths;
-                shownResMaxTenths = maxTenths;
-                if (res.Style == ResourceBarStyle.Seals)
-                {
-                    resourceLabel.text = $"ПЕЧАТИ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
-                }
-                else if (res.Style == ResourceBarStyle.Shin || res.Style == ResourceBarStyle.ShinActive)
-                {
-                    string shinPrefix = res.Style == ResourceBarStyle.ShinActive ? "SHIN (心)" : "SHIN";
-                    resourceLabel.text = $"{shinPrefix}   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
-                }
-                else
-                {
-                    string prefix = res.Style == ResourceBarStyle.ComboFlight ? "ПОЛЁТ"
-                        : res.Style == ResourceBarStyle.Overcharge ? "КОМБО-ЗАРЯД" : "ЗАРЯД";
-                    resourceLabel.text = $"{prefix}   {valTenths / 10f:0.0} / {maxTenths / 10f:0.#}";
-                }
             }
         }
     }
