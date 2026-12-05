@@ -6,6 +6,18 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
+        bool ShowAllZenitsu(Entry e, Simulation drawnWorld, Unit unit, bool rollbackEvents, bool hidden, bool ownHeroUnit, Unit ownUnit)
+        {
+            bool acting = ShowZenitsuChargeAndDash(e, unit, hidden);
+            acting |= ShowZenitsuFinisher(e, unit, rollbackEvents, hidden);
+            acting |= ShowZenitsuE(e, unit, rollbackEvents, hidden, ownHeroUnit);
+            acting |= ShowZenitsuF(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
+            ShowZenitsuR(e, unit, rollbackEvents, hidden);
+            ShowZenitsuT(e, unit, rollbackEvents, hidden);
+            acting |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
+            return acting;
+        }
+
         sealed class ZenitsuLoadoutView : IUnitLoadoutView
         {
             public string ZenitsuEffectPath;
@@ -27,6 +39,8 @@ namespace Fbt.View
             public VfxPlayer.Effect ComboPulse;
             public AudioSource ComboSfx;
             public bool ComboMusicStarted;
+            public bool IsComboMusicActive => ComboMusicStarted;
+            public void OnPauseChanged(UnitViews owner, Entry e, bool paused) => PauseSource(ComboSfx, paused);
             public ThunderComboStage ComboStage;
             public readonly HashSet<int> HeardComboVictims = new HashSet<int>();
             public readonly List<VfxPlayer.Effect> RouteEffects = new List<VfxPlayer.Effect>();

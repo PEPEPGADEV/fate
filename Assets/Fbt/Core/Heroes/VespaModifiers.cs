@@ -3,17 +3,32 @@ using System.IO;
 
 namespace Fbt.Core
 {
-    /// <summary>Vespa D passive debuff stacks; detonated by Tremor Burst into a stack-scaled stun.</summary>
+    /// <summary>Bitmask of active Tremor variants stacked via Amplitude Entanglement (Hemorrhage, Reverb, Scorch).</summary>
+    [Flags]
+    public enum TremorFlavor : byte
+    {
+        None = 0,
+        Hemorrhage = 1 << 0,
+        Reverb = 1 << 1,
+        Scorch = 1 << 2,
+    }
+
+    /// <summary>Shared Tremor debuff stacks; supports Amplitude Entanglement across Hemorrhage, Reverb, and Scorch.</summary>
     public sealed class TremorModifier : Modifier
     {
         public int Stacks { get; internal set; }
         public int MaxStacks { get; internal set; } = 10;
         public float TotalDuration { get; internal set; } = 9f;
         public float StunPerStack { get; internal set; } = 0.2f;
+        public TremorFlavor Flavors { get; internal set; }
+        public float ReverbAmpPerStack { get; internal set; }
+        public int HemorrhageSourceId { get; internal set; } = -1;
+        public int ReverbSourceId { get; internal set; } = -1;
+        public int ScorchSourceId { get; internal set; } = -1;
 
         public override float IncomingDamageAmpPercent =>
-            VespaTalents.HasWaspsting(Caster) && Stacks > 0
-                ? Math.Min(Stacks, MaxStacks) * (VespaD.Of(Caster)?.WaspstingDamageAmpPerStack ?? VespaTalents.WaspstingDamageAmpPerStack)
+            (Flavors.HasFlag(TremorFlavor.Reverb) || VespaTalents.HasWaspsting(Caster)) && Stacks > 0
+                ? Math.Min(Stacks, MaxStacks) * (ReverbAmpPerStack > 0f ? ReverbAmpPerStack : (VespaD.Of(Caster)?.WaspstingDamageAmpPerStack ?? VespaTalents.WaspstingDamageAmpPerStack))
                 : 0f;
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
@@ -30,6 +45,11 @@ namespace Fbt.Core
             w.Write(MaxStacks);
             w.Write(TotalDuration);
             w.Write(StunPerStack);
+            w.Write((byte)Flavors);
+            w.Write(ReverbAmpPerStack);
+            w.Write(HemorrhageSourceId);
+            w.Write(ReverbSourceId);
+            w.Write(ScorchSourceId);
         }
 
         internal override void Read(BinaryReader r)
@@ -38,10 +58,19 @@ namespace Fbt.Core
             MaxStacks = r.ReadInt32();
             TotalDuration = r.ReadSingle();
             StunPerStack = r.ReadSingle();
+            byte rawFlavors = r.ReadByte();
+            ReverbAmpPerStack = r.ReadSingle();
+            HemorrhageSourceId = r.ReadInt32();
+            ReverbSourceId = r.ReadInt32();
+            ScorchSourceId = r.ReadInt32();
             if (Stacks < 0 || Stacks > 100 || MaxStacks <= 0 || MaxStacks > 100
                 || !(TotalDuration > 0f && TotalDuration <= 120f)
-                || !(StunPerStack >= 0f && StunPerStack <= 5f))
+                || !(StunPerStack >= 0f && StunPerStack <= 5f)
+                || (rawFlavors & ~(byte)(TremorFlavor.Hemorrhage | TremorFlavor.Reverb | TremorFlavor.Scorch)) != 0
+                || !(ReverbAmpPerStack >= 0f && ReverbAmpPerStack <= 50f)
+                || HemorrhageSourceId < -1 || ReverbSourceId < -1 || ScorchSourceId < -1)
                 throw new InvalidDataException("Bad tremor modifier.");
+            Flavors = (TremorFlavor)rawFlavors;
         }
     }
 
@@ -162,8 +191,8 @@ namespace Fbt.Core
         public float AgilityBonusAmount { get; internal set; }
 
         public override bool InfiniteDuration => true;
-        public override float AgilityBonus => AgilityBonusAmount;
-        public override int CombatLevelBonus => Stacks;
+        public override float AgilityBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : AgilityBonusAmount;
+        public override int CombatLevelBonus => Parent != null && Parent.ArePassivesDisabled ? 0 : Stacks;
         public override int DefenseLevelBonus => 0;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
@@ -201,16 +230,17 @@ namespace Fbt.Core
         public float Barrier { get; internal set; }
         public float BarrierMax { get; internal set; }
 
+        public int EffectiveShieldLevelBonus => Parent != null && Parent.ArePassivesDisabled ? 0 : ShieldLevelBonus;
         public override bool InfiniteDuration => true;
-        public override float MoveSpeedBonus => MoveSpeedFlatBonus;
-        public override float IncomingDamageReductionPercent => DamageReductionPercent;
-        public override float BarrierAmount => Barrier;
-        public override float BarrierMaxAmount => BarrierMax;
+        public override float MoveSpeedBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : MoveSpeedFlatBonus;
+        public override float IncomingDamageReductionPercent => Parent != null && Parent.ArePassivesDisabled ? 0f : DamageReductionPercent;
+        public override float BarrierAmount => Parent != null && Parent.ArePassivesDisabled ? 0f : Barrier;
+        public override float BarrierMaxAmount => Parent != null && Parent.ArePassivesDisabled ? 0f : BarrierMax;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         internal override float AbsorbBarrier(float amount)
         {
-            if (!(amount > 0f) || !(Barrier > 0f)) return 0f;
+            if ((Parent != null && Parent.ArePassivesDisabled) || !(amount > 0f) || !(Barrier > 0f)) return 0f;
             float absorbed = Math.Min(Barrier, amount);
             Barrier = Math.Max(0f, Barrier - absorbed);
             if (Barrier <= 1e-4f) Barrier = 0f;

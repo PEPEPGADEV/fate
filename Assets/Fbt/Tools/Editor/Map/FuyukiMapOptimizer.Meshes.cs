@@ -166,6 +166,8 @@ namespace Fbt.Tools
                     mr.sharedMaterials = built.mats;
                 }
 
+                ApplyChunkOverridesToContainer(root.name, chunkRoot.transform, bindings);
+
                 if (chunkRoot.transform.childCount == 0)
                     UnityEngine.Object.DestroyImmediate(chunkRoot);
 
@@ -401,6 +403,7 @@ namespace Fbt.Tools
 
         static int OptimizeArenaTreesPrefab(
             string prefabPath,
+            FuyukiOrigBindings bindings,
             Material barkChunkMat,
             Dictionary<Material, Material> leafChunkMats,
             Action<Mesh> registerMesh)
@@ -430,6 +433,8 @@ namespace Fbt.Tools
                     mr.SetPropertyBlock(null);
                     mr.enabled = false;
                 }
+
+                ApplyChunkOverridesToContainer(root.name, chunkRoot.transform, bindings);
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
                 return created;
@@ -534,6 +539,8 @@ namespace Fbt.Tools
                     mf.sharedMesh = built.mesh;
                     mr.sharedMaterials = built.mats;
                 }
+
+                ApplyChunkOverridesToContainer(root.name, chunkRoot.transform, bindings);
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
                 return created;

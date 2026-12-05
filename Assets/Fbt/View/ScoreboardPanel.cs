@@ -37,7 +37,7 @@ namespace Fbt.View
         sealed class FogSnapshot
         {
             public readonly ItemId[] Items = new ItemId[ItemCatalog.MainSlotCount];
-            public readonly byte[] Charges = new byte[ItemCatalog.MainSlotCount];
+            public readonly ushort[] Charges = new ushort[ItemCatalog.MainSlotCount];
             public bool HasRelic;
             public byte GrailMask;
         }
@@ -45,12 +45,12 @@ namespace Fbt.View
         sealed class ScoreRowView
         {
             public VisualElement Root, HeroPortrait, MasterPortrait;
-            public Label DcTag, HeroName, MasterName, Kda, DmgRound, DmgTotal, Gold, RelicBadge;
+            public Label DcTag, HeroName, MasterName, Kda, DmgRound, DmgTotal, ZoneTime, Gold, RelicBadge;
             public readonly VisualElement[] ItemIcons = new VisualElement[ItemCatalog.MainSlotCount];
             public readonly Label[] ItemCharges = new Label[ItemCatalog.MainSlotCount];
             public readonly VisualElement[] BoonPips = new VisualElement[RoundState.GrailBoonCount];
             public string ShownHeroLoadout, ShownMasterLoadout;
-            public int ShownKills = -1, ShownDeaths = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownGold = int.MinValue;
+            public int ShownKills = -1, ShownDeaths = -1, ShownAssists = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownZoneTenths = -1, ShownGold = int.MinValue;
             public bool ShownGoldAlly;
         }
 
@@ -58,7 +58,7 @@ namespace Fbt.View
         readonly VisualElement bannerStack, buyCard, roundEndCard, fightCard;
         readonly ChamferFrame roundEndFrame;
         readonly Label buyTitle, roundEndTitle, fightTitle;
-        readonly VisualElement killFeedRoot, pauseBackdrop, dummyCard;
+        readonly VisualElement killFeedRoot, pauseBackdrop, dummyCard, menuRoot;
         readonly Label pauseSubtitle, pauseHint, dummyHits, dummyDamage, dummyLast, dummyDps;
         readonly VisualElement scoreboardBackdrop, team0RowsHost, team1RowsHost;
         readonly Label scoreboardTitle, team0ScoreLabel, team1ScoreLabel;
@@ -71,7 +71,7 @@ namespace Fbt.View
         readonly List<ScoreRowView> team0Rows = new List<ScoreRowView>(4);
         readonly List<ScoreRowView> team1Rows = new List<ScoreRowView>(4);
 
-        bool pinnedOpen, holdOpen, minimalHud, shownDrawerOpen;
+        bool pinnedOpen, holdOpen, minimalHud, suppressWorldChrome, shownDrawerOpen;
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
         int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
         bool trackedBuyPhase, trackedMatchEnded, wasFogRound1Buy;
@@ -83,6 +83,7 @@ namespace Fbt.View
 
         public bool IsOpen => pinnedOpen || holdOpen;
         public void SetMinimalHud(bool minimal) => minimalHud = minimal;
+        public void SetSuppressWorldChrome(bool suppress) => suppressWorldChrome = suppress;
 
         public void SetDrawerOpen(bool open)
         {
@@ -95,6 +96,7 @@ namespace Fbt.View
         {
             this.net = net;
             var host = root?.Q("hud-root") ?? root;
+            menuRoot = host?.Q("menu");
             var lobbyEl = host?.Q("lobby");
             void AttachLayer(VisualElement el)
             {
@@ -105,7 +107,7 @@ namespace Fbt.View
 
             bannerStack = new VisualElement { name = "match-banners", pickingMode = PickingMode.Ignore };
             bannerStack.style.position = Position.Absolute;
-            bannerStack.style.top = 108f; bannerStack.style.left = 0f; bannerStack.style.right = 0f;
+            bannerStack.style.top = 124f; bannerStack.style.left = 0f; bannerStack.style.right = 0f;
             bannerStack.style.alignItems = Align.Center; bannerStack.style.display = DisplayStyle.None;
             roundEndCard = CreateBannerCard(out roundEndFrame, HudTheme.Gold, HudTheme.GoldBright, 8f, 22f, 5f);
             roundEndTitle = AddLabel(roundEndCard, "", 15f, HudTheme.Text, bold: true, center: true, spacing: 1.2f);
@@ -124,7 +126,7 @@ namespace Fbt.View
 
             dummyCard = new VisualElement { name = "dummy-dps-card", pickingMode = PickingMode.Ignore };
             dummyCard.style.position = Position.Absolute;
-            dummyCard.style.left = 16f; dummyCard.style.top = 44f; dummyCard.style.width = 162f;
+            dummyCard.style.left = 18f; dummyCard.style.top = 50f; dummyCard.style.width = 166f;
             Pad(dummyCard, 8f, 11f); dummyCard.style.display = DisplayStyle.None;
             ChamferFrame.Attach(dummyCard, cut: 8f, border: HudTheme.GoldLine, accent: HudTheme.Gold, shadow: 4f, sheen: 0.06f);
             AddLabel(dummyCard, "МАНЕКЕН", 10f, HudTheme.Gold, bold: true, spacing: 1.2f).style.marginBottom = 4f;
@@ -149,9 +151,9 @@ namespace Fbt.View
             pauseCard.Add(resumeBtn); pauseBackdrop.Add(pauseCard);
             AttachLayer(pauseBackdrop);
 
-            scoreboardBackdrop = FullScreenBackdrop("scoreboard-overlay", new Color(0.03f, 0.04f, 0.07f, 0.52f));
+            scoreboardBackdrop = FullScreenBackdrop("scoreboard-overlay", new Color(0.03f, 0.04f, 0.07f, 0.58f));
             var window = new VisualElement { pickingMode = PickingMode.Ignore };
-            window.style.width = 820f; Pad(window, 15f, 18f);
+            window.style.width = 880f; Pad(window, 15f, 18f);
             ChamferFrame.Attach(window, cut: 12f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 10f, sheen: 0.07f);
             var headerRow = Row();
             headerRow.style.justifyContent = Justify.SpaceBetween; headerRow.style.marginBottom = 10f;
@@ -163,8 +165,20 @@ namespace Fbt.View
             var spacer = new VisualElement { pickingMode = PickingMode.Ignore }; spacer.style.height = 10f; window.Add(spacer);
             window.Add(BuildTeamSection("КОМАНДА КРАСНЫХ", HudTheme.Crimson, out team1ScoreLabel, out team1RowsHost));
             scoreboardBackdrop.Add(window);
-            AttachLayer(scoreboardBackdrop);
+            var settingsEl = host?.Q("settings-overlay");
+            int settingsIdx = host != null && settingsEl != null ? host.IndexOf(settingsEl) : -1;
+            if (host != null)
+            {
+                if (settingsIdx >= 0) host.Insert(settingsIdx, scoreboardBackdrop);
+                else host.Add(scoreboardBackdrop);
+            }
             AttachVictoryActions(root);
+        }
+
+        public void Toggle()
+        {
+            if (IsOpen) Close();
+            else { pinnedOpen = true; holdOpen = false; holdStartUnscaled = -1f; }
         }
 
         public bool Close()
@@ -216,12 +230,15 @@ namespace Fbt.View
             if (!lobbyBlocking)
             {
                 var settings = GameSettings.Current;
-                var pauseBind = settings.GetActionBind(ActionBinding.PauseMatch);
-                if (pauseBind.WasPressedThisFrame(kb, mouse))
+                if (!suppressWorldChrome)
                 {
-                    if (pauseBind.UsesWheel) consumedWheel = true;
-                    GameAudioManager.PlayUiClick();
-                    if (net != null) net.RequestTogglePause();
+                    var pauseBind = settings.GetActionBind(ActionBinding.PauseMatch);
+                    if (pauseBind.WasPressedThisFrame(kb, mouse))
+                    {
+                        if (pauseBind.UsesWheel) consumedWheel = true;
+                        GameAudioManager.PlayUiClick();
+                        if (net != null) net.RequestTogglePause();
+                    }
                 }
 
                 var scoreBind = settings.GetActionBind(ActionBinding.Scoreboard);
@@ -242,10 +259,11 @@ namespace Fbt.View
             else if (IsOpen) Close();
 
             float matchDt = world.Paused ? 0f : dt;
-            UpdateBanners(world, matchDt, lobbyBlocking);
-            UpdateKillFeed(world, remote, matchDt, lobbyBlocking || minimalHud);
-            UpdatePauseOverlay(world, lobbyBlocking);
-            UpdateDummyCard(world, lobbyBlocking || minimalHud);
+            bool hideWorldChrome = lobbyBlocking || suppressWorldChrome;
+            UpdateBanners(world, matchDt, hideWorldChrome);
+            UpdateKillFeed(world, remote, matchDt, hideWorldChrome || minimalHud);
+            UpdatePauseOverlay(world, hideWorldChrome);
+            UpdateDummyCard(world, hideWorldChrome || minimalHud);
             UpdateFogCacheAndScoreboard(world, remote, own);
         }
 
@@ -444,6 +462,9 @@ namespace Fbt.View
             bool show = d.Enabled && !lobbyBlocking;
             dummyCard.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show) return;
+            float targetLeft = menuRoot != null && menuRoot.ClassListContains("expanded") ? 342f : 16f;
+            if (dummyCard.style.left.value.value != targetLeft)
+                dummyCard.style.left = targetLeft;
             int dmg = Mathf.RoundToInt(d.ComboDamage), last = Mathf.RoundToInt(d.LastHitDamage), dps = Mathf.RoundToInt(d.ComboDps);
             if (d.ComboHits != shownDummyHits) { shownDummyHits = d.ComboHits; dummyHits.text = $"Серия: {d.ComboHits} уд."; }
             if (dmg != shownDummyDmg) { shownDummyDmg = dmg; dummyDamage.text = $"Урон: {dmg:N0}"; }
@@ -539,11 +560,12 @@ namespace Fbt.View
                 else { row.MasterPortrait.style.display = DisplayStyle.None; row.MasterName.text = "—"; }
             }
 
-            if (row.ShownKills != unit.Kills || row.ShownDeaths != unit.Deaths)
+            if (row.ShownKills != unit.Kills || row.ShownDeaths != unit.Deaths || row.ShownAssists != unit.Assists)
             {
                 row.ShownKills = unit.Kills;
                 row.ShownDeaths = unit.Deaths;
-                row.Kda.text = $"{unit.Kills} / {unit.Deaths}";
+                row.ShownAssists = unit.Assists;
+                row.Kda.text = $"{unit.Kills} / {unit.Deaths} / {unit.Assists}";
             }
             int dmgRound = Mathf.RoundToInt(unit.RoundDamageDealt);
             if (row.ShownDmgRound != dmgRound)
@@ -557,6 +579,12 @@ namespace Fbt.View
                 row.ShownDmgTotal = dmgTotal;
                 row.DmgTotal.text = $"{dmgTotal:N0}";
             }
+            int zoneTenths = Mathf.RoundToInt(unit.ZoneContestSeconds * 10f);
+            if (row.ShownZoneTenths != zoneTenths)
+            {
+                row.ShownZoneTenths = zoneTenths;
+                row.ZoneTime.text = MatchPodiumOverlay.FormatZoneDuration(unit.ZoneContestSeconds);
+            }
             int goldVal = isAlly ? unit.Gold : -1;
             if (row.ShownGold != goldVal || row.ShownGoldAlly != isAlly)
             {
@@ -569,7 +597,7 @@ namespace Fbt.View
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
             {
                 var id = snap.Items[s];
-                byte charges = snap.Charges[s];
+                ushort charges = snap.Charges[s];
                 var tex = ItemVisual.IconOf(id);
                 var slotEl = row.ItemIcons[s];
                 slotEl.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
@@ -601,11 +629,12 @@ namespace Fbt.View
             Pad(head, 0f, 6f);
             head.style.paddingBottom = 4f; head.style.marginBottom = 4f;
             head.style.borderBottomWidth = 1f; head.style.borderBottomColor = teamAccent;
-            AddColHeader(head, "Герой / Мастер", 214f, false);
-            AddColHeader(head, "У / С", 68f, true);
-            AddColHeader(head, "Урон (раунд)", 96f, true);
-            AddColHeader(head, "Урон (всего)", 96f, true);
-            AddColHeader(head, "Золото", 82f, true);
+            AddColHeader(head, "Герой / Мастер", 200f, false);
+            AddColHeader(head, "У / С / П", 78f, true);
+            AddColHeader(head, "Урон (раунд)", 86f, true);
+            AddColHeader(head, "Урон (всего)", 88f, true);
+            AddColHeader(head, "Зона", 68f, true);
+            AddColHeader(head, "Золото", 72f, true);
             AddColHeader(head, "Предметы и Грааль", 216f, false);
             section.Add(head);
             rowsHost = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -621,7 +650,7 @@ namespace Fbt.View
             v.Root = r;
 
             var identity = Row();
-            identity.style.width = 214f;
+            identity.style.width = 200f;
             v.HeroPortrait = MiniPortrait(null, 30f);
             v.DcTag = AddLabel(v.HeroPortrait, "", 9f, HudTheme.GoldBright, bold: true, center: true);
             v.DcTag.style.position = Position.Absolute; v.DcTag.StretchToParentSize();
@@ -633,10 +662,11 @@ namespace Fbt.View
             identity.Add(v.HeroPortrait); identity.Add(v.MasterPortrait); identity.Add(names);
             r.Add(identity);
 
-            v.Kda = AddCellLabel(r, 68f, HudTheme.Text, true);
-            v.DmgRound = AddCellLabel(r, 96f, HudTheme.Steel, false);
-            v.DmgTotal = AddCellLabel(r, 96f, HudTheme.Text, true);
-            v.Gold = AddCellLabel(r, 82f, HudTheme.Gold, true);
+            v.Kda = AddCellLabel(r, 78f, HudTheme.Text, true);
+            v.DmgRound = AddCellLabel(r, 86f, HudTheme.Steel, false);
+            v.DmgTotal = AddCellLabel(r, 88f, HudTheme.Text, true);
+            v.ZoneTime = AddCellLabel(r, 68f, HudTheme.ManaSoft, true);
+            v.Gold = AddCellLabel(r, 72f, HudTheme.Gold, true);
 
             var itemsGroup = Row(); itemsGroup.style.flexGrow = 1f;
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)

@@ -13,7 +13,7 @@ namespace Fbt.View
     /// </summary>
     internal sealed class KitInspectorView
     {
-        static readonly string[] LvlClasses = { "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
+        static readonly string[] LvlClasses = { "lvl-0", "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
 
         readonly VisualElement root;
         readonly VisualElement headerCard, portraitBox, headerTexts, statsRow, togglesRow, upgradeCallout;
@@ -157,9 +157,15 @@ namespace Fbt.View
             subtitleLabel.style.display = string.IsNullOrEmpty(subtitleLabel.text) ? DisplayStyle.None : DisplayStyle.Flex;
 
             var tex = vis.PortraitTexture;
+            portraitBox.Clear();
             portraitBox.style.backgroundImage = tex != null
                 ? new StyleBackground(tex)
                 : new StyleBackground(StyleKeyword.None);
+            if (tex == null)
+            {
+                portraitBox.Add(new ArcaneCrestElement(alphaScale: 0.75f));
+                portraitBox.Add(HudStyleEngine.CreateIcon(ShowingMaster ? "icon_seal" : "icon_swords", "empty-slot-emblem"));
+            }
             var accent = vis.AccentColor.a > 0.01f ? vis.AccentColor : HudTheme.GoldLine;
             HudChrome.BorderColor(portraitBox, accent);
 
@@ -365,6 +371,8 @@ namespace Fbt.View
             iconBox.AddToClassList(isChild ? "kit-child-icon" : "kit-skill-icon");
             if (node.Visual?.IconTexture is Texture2D iconTex)
                 iconBox.style.backgroundImage = new StyleBackground(iconTex);
+            else
+                iconBox.Add(HudStyleEngine.CreateIcon(node.IsCombo ? "icon_crown" : "icon_swords", "empty-slot-emblem"));
 
             string keyText = ResolveKeyText(node);
             if (!isChild && !string.IsNullOrEmpty(keyText))
@@ -396,12 +404,12 @@ namespace Fbt.View
                 badges.Add(keyPill);
             }
 
-            if (node.CombatLevel > 0)
+            if (node.CombatLevel > 0 || node.HasCombatLevel)
             {
                 var lvl = new Label(node.CombatLevel >= 6 ? "LVL ∞" : $"LVL {node.CombatLevel}");
                 lvl.AddToClassList("tooltip-lvl");
                 lvl.style.display = DisplayStyle.Flex;
-                lvl.AddToClassList(LvlClasses[Mathf.Clamp(node.CombatLevel, 1, 6) - 1]);
+                lvl.AddToClassList(LvlClasses[Mathf.Clamp(node.CombatLevel, 0, 6)]);
                 badges.Add(lvl);
             }
 

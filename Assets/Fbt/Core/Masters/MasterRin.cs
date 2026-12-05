@@ -209,7 +209,10 @@ namespace Fbt.Core
             HitEvent++;
 
             float mult = isStone ? StonesIntMultiplier : IntMultiplier;
-            sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * mult);
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.Master;
+            try { sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * mult); }
+            finally { sim.activeDamageSource = prevSource; }
             if (!target.IsAlive || !target.IsTargetable) return;
 
             float kbDist = isStone ? StonesKnockbackDistance : BarrageKnockbackDistance;

@@ -330,7 +330,7 @@ namespace Fbt.Core
             for (int i = 0; i < count; i++)
             {
                 float a = angle + (i + (NextRandom() * 0.2f - 0.1f)) * (MathF.PI * 2f / count);
-                float scale = 0.25f + NextRandom() * 0.75f;
+                float scale = MathF.Sqrt(NextRandom());
                 var at = useRoundZone
                     ? sim.Rounds.ZoneCenter + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (sim.Rounds.ZoneRadius * scale)
                     : hasNav

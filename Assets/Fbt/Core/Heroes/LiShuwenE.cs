@@ -352,7 +352,7 @@ namespace Fbt.Core
             bool isSandwich = target.Id == RealHitTargetId;
             float dmgMult = isSandwich ? EffectiveWallDamageMultiplier(caster) : DamageMultiplier;
             var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), CloneDir, ClonePos, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, target, caster.Strength * dmgMult, ClonePos));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, target, caster.Strength * dmgMult, ClonePos), attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             if (isSandwich)
@@ -369,7 +369,7 @@ namespace Fbt.Core
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * DamageMultiplier,
                 isDirect: true, attackOrigin: ClonePos, multiTickOnRed2: true);
-            if (sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance)
+            if (sim.WasHitCountered(caster, target, dealt))
                 return;
             CloneHitTargetId = target.Id;
             CloneHitPos = ClonePos;
@@ -396,7 +396,7 @@ namespace Fbt.Core
             }
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * DamageMultiplier,
                 multiTickOnRed2: true);
-            if (sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance)
+            if (sim.WasHitCountered(caster, target, dealt))
                 return;
             HitTargetId = target.Id;
             RealHitTargetId = target.Id;

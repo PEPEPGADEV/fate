@@ -8,16 +8,22 @@ namespace Fbt.View
     {
         public bool ClosePopovers()
         {
-            if (!shopOpen && !grailOpen) return false;
+            bool closedCtx = CloseItemContextMenu();
+            if (!shopOpen && !grailOpen && !closedCtx) return false;
             shopOpen = false;
             grailOpen = false;
-            selectedSwapSlot = -1;
             HideTooltip();
             return true;
         }
 
+        bool HasHoveredTooltip =>
+            hoveredSlot != null || hoveredMasterSlot != null || hoveredBuff != null
+            || hoveredItemSlot >= 0 || hoveredGrailBoon > 0 || hoveredRelicOffer
+            || hoveredShopItem != ItemId.None;
+
         public void HideTooltip()
         {
+            bool owned = HasHoveredTooltip;
             hoveredSlot = null;
             hoveredMasterSlot = null;
             hoveredBuff = null;
@@ -26,7 +32,7 @@ namespace Fbt.View
             hoveredRelicOffer = false;
             hoveredShopItem = ItemId.None;
             hoveredShopAnchor = null;
-            if (tooltip != null) tooltip.style.display = DisplayStyle.None;
+            if (owned && tooltip != null) tooltip.style.display = DisplayStyle.None;
         }
 
         public void NotifySlotRejected(int slotIndex, string reason)
@@ -104,7 +110,7 @@ namespace Fbt.View
             {
                 shownSealsCur = master.MasterMana;
                 shownSealsMax = master.MasterMaxMana;
-                masterCardSeals.text = $"печати {shownSealsCur} / {shownSealsMax}";
+                masterCardSeals.text = $"{shownSealsCur} / {shownSealsMax}";
             }
 
             float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
@@ -149,6 +155,7 @@ namespace Fbt.View
                     var key = new Label(FormatSlotKey(i)) { pickingMode = PickingMode.Ignore };
                     key.AddToClassList("keycap");
                     slotRoot.Add(progress);
+                    HudChrome.AttachSocketOverlay(slotRoot);
                     slotRoot.Add(cd);
                     slotRoot.Add(key);
 
@@ -393,7 +400,7 @@ namespace Fbt.View
             tooltipTitle.text = look?.Title ?? "Способность";
             bool passive = ability.IsPassiveFor(fogged ? null : targetUnit);
             tooltipKey.text = passive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText;
-            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit));
+            ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit), ability.HasCombatLevel);
 
             var dmg = fogged ? ability.DamageKind : ability.DamageKindFor(targetUnit);
             tooltipType.text = passive ? "Пассивная"
@@ -465,6 +472,7 @@ namespace Fbt.View
 
         void OpenItemTooltip(int slotIndex, VisualElement anchor)
         {
+            if (contextMenuSlot >= 0) return;
             var itemHero = economyHero ?? ownHero;
             if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
             if (DisplayedItemSlot(itemHero, slotIndex).IsEmpty) return;
@@ -517,15 +525,32 @@ namespace Fbt.View
             if (!IsReadOnlyInspect && economyHero != null && world != null)
             {
                 string hint = null;
-                if (world.GetSellRefund(economyHero, slotIndex) is int refund && refund > 0)
+                int refund = world.GetSellRefund(economyHero, slotIndex, wholeStack: false);
+                if (refund > 0)
                 {
-                    hint = item.RefundRemaining > 0f
-                        ? $"Shift+ПКМ: продать (+{refund:N0} зол., {Mathf.CeilToInt(item.RefundRemaining)} с)"
-                        : $"Shift+ПКМ: продать (+{refund:N0} зол.)";
+                    bool grace = IsSlotInSellGrace(item);
+                    int graceSec = grace ? Mathf.Max(1, Mathf.CeilToInt(item.RefundRemaining)) : 0;
+                    if (ItemCatalog.IsStackable(item.Id) && item.Charges > 1)
+                    {
+                        int stackRefund = world.GetSellRefund(economyHero, slotIndex, wholeStack: true);
+                        hint = grace
+                            ? $"ПКМ: продать (+{refund:N0} зол., 100% · {graceSec} с · стак +{stackRefund:N0} зол.)"
+                            : $"ПКМ: продать (+{refund:N0} зол./шт. · стак +{stackRefund:N0} зол.)";
+                    }
+                    else
+                    {
+                        hint = grace
+                            ? $"ПКМ: продать (+{refund:N0} зол., 100% · {graceSec} с)"
+                            : $"ПКМ: продать (+{refund:N0} зол.)";
+                    }
+                }
+                else if (!world.IsInBaseShop(economyHero) && ItemCatalog.IsDroppable(item.Id) && ItemCatalog.IsSellable(item.Id))
+                {
+                    hint = "ПКМ: меню (продажа только на базе)";
                 }
                 else if (ItemCatalog.IsDroppable(item.Id) && (!isStash || world.IsInBaseShop(economyHero)))
                 {
-                    hint = "Shift+ПКМ: выбросить предмет";
+                    hint = "ПКМ: выбросить предмет";
                 }
                 if (hint != null)
                     body = string.IsNullOrEmpty(body) ? hint : $"{body}\n{hint}";
@@ -599,7 +624,8 @@ namespace Fbt.View
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
             tooltipTitle.text = ItemVisual.TitleOf(itemId);
-            tooltipKey.text = $"{ItemCatalog.Cost(itemId):N0} з.";
+            int shownCost = ItemCatalog.IsBaseShopItem(itemId) ? world.GetBaseShopItemCost(hero, itemId) : ItemCatalog.Cost(itemId);
+            tooltipKey.text = $"{shownCost:N0} з.";
             ApplyLvlBadge(ItemCatalog.CombatLevelOf(itemId));
             tooltipMeta.style.display = DisplayStyle.Flex;
             tooltipType.text = ItemCatalog.IsBaseShopItem(itemId) ? "Лавка базы" : "Чёрный рынок";
@@ -621,7 +647,7 @@ namespace Fbt.View
             if (hero == null || world == null) return;
             var relicId = ItemCatalog.RelicForHero(hero.Loadout);
             tooltipTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
-            tooltipKey.text = $"{ItemCatalog.RelicCost:N0} з.";
+            tooltipKey.text = $"{world.GetHeroRelicCost(hero):N0} з.";
             ApplyLvlBadge(0);
             tooltipMeta.style.display = DisplayStyle.None;
             tooltipBody.text = relicId != ItemId.None
@@ -653,17 +679,17 @@ namespace Fbt.View
             tooltipBody.text = info.Description ?? "";
         }
 
-        void ApplyLvlBadge(int level)
+        void ApplyLvlBadge(int level, bool showZero = false)
         {
             for (int i = 0; i < LvlClasses.Length; i++)
                 tooltipLvl.EnableInClassList(LvlClasses[i], false);
 
-            if (level <= 0)
+            if (level < 0 || (level == 0 && !showZero))
             {
                 tooltipLvl.style.display = DisplayStyle.None;
                 return;
             }
-            int idx = Mathf.Clamp(level, 1, 6) - 1;
+            int idx = Mathf.Clamp(level, 0, 6);
             tooltipLvl.EnableInClassList(LvlClasses[idx], true);
             tooltipLvl.text = level >= 6 ? "LVL ∞" : $"LVL {level}";
             tooltipLvl.style.display = DisplayStyle.Flex;
@@ -681,6 +707,7 @@ namespace Fbt.View
             float left = Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f));
             float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 8f;
 
+            tooltip.style.top = StyleKeyword.Auto;
             tooltip.style.left = left;
             tooltip.style.bottom = Mathf.Max(140f, bottomFromRoot);
         }

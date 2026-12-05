@@ -237,35 +237,41 @@ namespace Fbt.Core
             bool upgraded = source.MasterUpgraded;
             sim.Dispel(target, strong: true, buffs: true, debuffs: false);
 
-            if (MarkedMasterId >= 0 && target.Id == MarkedMasterId)
+            var prevSource = sim.activeDamageSource;
+            sim.activeDamageSource = DamageSourceKind.Master;
+            try
             {
-                MarkedMasterId = -1;
-                sim.ApplyDamage(attackerHero, target, target.MaxHealth, bypassInvulnerability: upgraded, isDirect: true);
-                return;
-            }
+                if (MarkedMasterId >= 0 && target.Id == MarkedMasterId)
+                {
+                    MarkedMasterId = -1;
+                    sim.ApplyDamage(attackerHero, target, target.MaxHealth, bypassInvulnerability: upgraded, isDirect: true);
+                    return;
+                }
 
-            sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * IntMultiplier, bypassInvulnerability: upgraded, isDirect: true);
-            if (!target.IsAlive || !target.IsTargetable) return;
-
-            if (upgraded)
-            {
-                float pureDamage = target.MaxHealth * (UpgradedMaxHealthPct / 100f);
-                sim.ApplyDamage(attackerHero, target, pureDamage, bypassInvulnerability: true, isDirect: true);
+                sim.ApplyMagicalDamage(attackerHero, target, hero.Intelligence * IntMultiplier, bypassInvulnerability: upgraded, isDirect: true);
                 if (!target.IsAlive || !target.IsTargetable) return;
 
-                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, attackerHero, UpgradedRevokeDuration, isDirect: true);
-                if (bullet != null) bullet.TotalDuration = UpgradedRevokeDuration;
-                var revoke = sim.ApplyModifier<RevokeModifier>(target, attackerHero, UpgradedRevokeDuration, isDirect: true);
-                if (revoke != null) revoke.TotalDuration = UpgradedRevokeDuration;
+                if (upgraded)
+                {
+                    float pureDamage = target.MaxHealth * (UpgradedMaxHealthPct / 100f);
+                    sim.ApplyDamage(attackerHero, target, pureDamage, bypassInvulnerability: true, isDirect: true);
+                    if (!target.IsAlive || !target.IsTargetable) return;
+
+                    var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, attackerHero, UpgradedRevokeDuration, isDirect: true);
+                    if (bullet != null) bullet.TotalDuration = UpgradedRevokeDuration;
+                    var revoke = sim.ApplyModifier<RevokeModifier>(target, attackerHero, UpgradedRevokeDuration, isDirect: true);
+                    if (revoke != null) revoke.TotalDuration = UpgradedRevokeDuration;
+                }
+                else
+                {
+                    sim.ApplyModifier<StunModifier>(target, attackerHero, StunDuration, isDirect: true);
+                    var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, attackerHero, RevokeDuration, isDirect: true);
+                    if (bullet != null) bullet.TotalDuration = RevokeDuration;
+                    var revoke = sim.ApplyModifier<RevokeModifier>(target, attackerHero, RevokeDuration, isDirect: true);
+                    if (revoke != null) revoke.TotalDuration = RevokeDuration;
+                }
             }
-            else
-            {
-                sim.ApplyModifier<StunModifier>(target, attackerHero, StunDuration, isDirect: true);
-                var bullet = sim.ApplyModifier<KiritsuguBulletModifier>(target, attackerHero, RevokeDuration, isDirect: true);
-                if (bullet != null) bullet.TotalDuration = RevokeDuration;
-                var revoke = sim.ApplyModifier<RevokeModifier>(target, attackerHero, RevokeDuration, isDirect: true);
-                if (revoke != null) revoke.TotalDuration = RevokeDuration;
-            }
+            finally { sim.activeDamageSource = prevSource; }
         }
 
         protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)

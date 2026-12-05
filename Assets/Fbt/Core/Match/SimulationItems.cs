@@ -14,6 +14,7 @@ namespace Fbt.Core
         public const float MasterVisionRange = 1200f;
         public const float ObserverWardVisionRange = 1600f;
 
+
         float SharedCooldownRemaining(Unit hero, ItemId id)
         {
             string group = ItemCatalog.SharedCooldownGroup(id);
@@ -35,7 +36,7 @@ namespace Fbt.Core
             if (slot >= 0 && slot < hero.inventory.Length && hero.inventory[slot].Id == id)
             {
                 hero.inventory[slot].CooldownRemaining = cd;
-                hero.inventory[slot].RefundRemaining = 0f;
+                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0;
             }
 
             if (cd <= 0f) return;
@@ -58,8 +59,8 @@ namespace Fbt.Core
             }
             else
             {
-                hero.inventory[slot].Charges = (byte)charges;
-                hero.inventory[slot].RefundRemaining = 0f;
+                hero.inventory[slot].Charges = (ushort)charges;
+                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0;
                 StartItemCooldown(hero, slot, id, cd);
             }
         }
@@ -136,6 +137,7 @@ namespace Fbt.Core
                     ExecuteGuardCharm(unit, slot);
                     return true;
                 case ItemId.VanishStep:
+                    if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
                     ExecuteVanishStep(unit, slot, point, upgradedIlya);
                     return true;
@@ -148,6 +150,10 @@ namespace Fbt.Core
                 case ItemId.DanteClock:
                     BreakInvisForItem(unit);
                     ExecuteDanteClock(unit, slot);
+                    return true;
+                case ItemId.TeterivBeer:
+                    BreakInvisForItem(unit);
+                    ExecuteTeterivBeer(unit, slot);
                     return true;
                 default:
                     return false;
@@ -169,6 +175,7 @@ namespace Fbt.Core
                     ExecuteFatePig(unit, slot, point);
                     return true;
                 case ItemId.VanishStep:
+                    if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
                     ExecuteVanishStep(unit, slot, point, upgradedIlya);
                     return true;
@@ -236,6 +243,25 @@ namespace Fbt.Core
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.ZelretchSword);
         }
 
+        void ExecuteTeterivBeer(Unit hero, int slot)
+        {
+            float duration = ItemCatalog.TeterivBeerDuration;
+            float healPerSec = duration > 0f ? ItemCatalog.TeterivBeerHealTotal / duration : 0f;
+            if (IsAuthority && duration > 0f)
+            {
+                hero.modifiers.RemoveAll(m => m is TeterivBeerModifier);
+                hero.modifiers.Add(new TeterivBeerModifier
+                {
+                    Parent = hero,
+                    Caster = hero,
+                    Remaining = duration,
+                    TotalDuration = duration,
+                    HealPerSecond = healPerSec,
+                });
+            }
+            ConsumeItemCharge(hero, slot, ItemId.TeterivBeer, ItemCatalog.TeterivBeerCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.TeterivBeer);
+        }
         // ── Pig Brick / Point / Fate Pig (items/pig_brick.lua) ───────────────
 
         bool ExecutePigBrick(Unit hero, int slot, int targetUnitId)
@@ -293,9 +319,11 @@ namespace Fbt.Core
             var attacker = EffectiveProjectileAttacker(p, source);
             EmitEvent(target.Id, SimEventKind.ItemEffect, (int)ItemId.PigBrick, position: target.Position);
             bool direct = p.Params.DirectOnly;
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
             activeDamageAbilityCode = -(int)p.SourceItem - 2;
             try { ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
-            finally { activeDamageAbilityCode = int.MinValue; }
+            finally { activeDamageAbilityCode = int.MinValue; activeDamageSource = prevSource; }
             if (!target.IsAlive || !target.IsTargetable) return;
             ApplyModifier<StunModifier>(target, attacker, ItemCatalog.PigBrickStunDuration, isDirect: direct);
             ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
@@ -316,6 +344,8 @@ namespace Fbt.Core
             float maxDmg = ItemCatalog.FatePigMaxDamage * charge;
             float maxStun = ItemCatalog.FatePigMaxStun * charge;
             float r2 = radius * radius;
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
             activeDamageAbilityCode = -(int)ItemId.FatePig - 2;
             try
             {
@@ -337,6 +367,7 @@ namespace Fbt.Core
             finally
             {
                 activeDamageAbilityCode = int.MinValue;
+                activeDamageSource = prevSource;
             }
         }
 
@@ -397,7 +428,7 @@ namespace Fbt.Core
             vanish.Hidden = true;
             vanish.Remaining = vanish.HideDuration;
             if (!hero.IsAlive) return;
-            if (hero.Casting != null) CancelCast(hero, startCooldown: true);
+            if (hero.Casting != null && !hero.Casting.IsCombo) CancelCast(hero, startCooldown: true);
             if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
             hero.MoveTarget = null;
             hero.AttackWardId = -1;
@@ -614,9 +645,11 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             if (ItemCatalog.IsStackable(id))
             {
-                int existing = hero.FindItemSlot(id);
-                if (existing >= 0 && hero.inventory[existing].Charges + ItemCatalog.InitialCharges(id) <= 99)
-                    return true;
+                ushort maxStack = ItemCatalog.MaxStackCharges(id);
+                ushort add = ItemCatalog.InitialCharges(id);
+                for (int s = 0; s < hero.inventory.Length; s++)
+                    if (hero.inventory[s].Id == id && hero.inventory[s].Charges + add <= maxStack)
+                        return true;
             }
             return hero.FindOpenSlot(includeStash: true) >= 0;
         }

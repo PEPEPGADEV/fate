@@ -171,11 +171,11 @@ namespace Fbt.Core
             }
 
             var defense = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier), attacker: caster);
             if (defense == DefenseResult.Blocked || defense == DefenseResult.Parried) return;
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier,
                 multiTickOnRed2: true);
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, victim, dealt);
             if (countered) return;
             HitTargetId = victim.Id;
             HitPos = caster.Position;
@@ -269,12 +269,12 @@ namespace Fbt.Core
                 float kbDur = finisher ? FlurryFinisherKnockbackDuration : FlurryStrikeKnockbackDuration;
 
                 var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, ClonePos, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, rawDmg, ClonePos));
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, rawDmg, ClonePos), attacker: caster);
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
                     float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, rawDmg,
                         attackOrigin: ClonePos, breaksInvisibility: false);
-                    bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+                    bool countered = sim.WasHitCountered(caster, victim, dealt);
                     if (!countered)
                     {
                         HitTargetId = victim.Id;

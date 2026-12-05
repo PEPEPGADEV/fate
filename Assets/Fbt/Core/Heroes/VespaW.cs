@@ -13,7 +13,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_w";
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 0;
         public int MaxCharges { get; private set; } = 3;
         public float ChargeRestoreTime { get; private set; } = 4f;
         public float DashDistance { get; private set; } = 375f;
@@ -65,7 +65,7 @@ namespace Fbt.Core
             int maxCharges = Math.Max(1, (int)Kv1.Float(values, "max_charges", 3f));
             return new VespaW
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 MaxCharges = maxCharges,
@@ -91,9 +91,10 @@ namespace Fbt.Core
             MaxCharges + (VespaTalents.HasHigherSpeedMovement(caster) ? VespaTalents.HigherSpeedBonusCharges : 0);
 
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override bool HasCombatLevel => true;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostWeakCombatLevel(caster, CombatLevel);
         public int EffectiveDefenseLevel(Unit caster) =>
-            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.ShieldLevelBonus ?? 0));
+            Simulation.BoostDefenseLevel(caster, DefenseLevel + (ShinModifier.Of(caster)?.EffectiveShieldLevelBonus ?? 0));
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
@@ -230,6 +231,8 @@ namespace Fbt.Core
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
             StepCharges(sim, caster, cdDt);
+            if (caster.Dash != null)
+                sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), DefenseAngle);
             if (PendingStrikeTargetId < 0) return;
 
             if (!caster.IsAlive || caster.IsStunned)
@@ -308,7 +311,7 @@ namespace Fbt.Core
 
             float raw = caster.Agility * DamageMultiplier;
             var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, victimPos,
-                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true));
+                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true), attacker: caster, zeroLevelBlocked: true);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
@@ -361,7 +364,7 @@ namespace Fbt.Core
             var strikeDir = Simulation.SafeDirection(caster.Position, victimPos, caster.Facing, out _);
             float raw = caster.Agility * DamageMultiplier;
             var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, victimPos,
-                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true));
+                blockedDamage: sim.EstimateHitDamage(caster, victim, raw, magical: true), attacker: caster, zeroLevelBlocked: true);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = sim.ApplyMagicalDamage(caster, victim, raw);

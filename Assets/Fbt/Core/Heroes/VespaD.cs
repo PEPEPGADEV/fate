@@ -16,7 +16,7 @@ namespace Fbt.Core
     /// hits (-50) and damage taken (1:1) -> Dual Mang -> 8s out of combat drops 2nd Mang and
     /// immediately restores full 1000 Shin + Shin effect).
     /// </summary>
-    public sealed class VespaD : Ability, ISameTickStunGuardAbility
+    public sealed class VespaD : Ability, ISameTickStunGuardAbility, ITremorBurstListener
     {
         public const string Name = "vespa_d_passive";
 
@@ -131,7 +131,8 @@ namespace Fbt.Core
         }
 
         internal static bool ShouldBlockSameTickStun(Simulation sim, Unit target) =>
-            sim != null && VespaTalents.HasHwando(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
+            sim != null && target != null && !target.ArePassivesDisabled
+            && VespaTalents.HasHwando(target) && Of(target) is VespaD d && d.LastShinActivateTick == sim.Tick;
 
         bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
             stun != null && stun.CanDispel(strong: false, buffs: false, debuffs: true) && ShouldBlockSameTickStun(sim, target);
@@ -264,25 +265,43 @@ namespace Fbt.Core
             SyncShinAndMangModifiers(sim, caster);
         }
 
-        internal static void ApplyTremor(Simulation sim, Unit caster, Unit target, int stacks)
+        static bool CanHitTremorTarget(Simulation sim, Unit caster, Unit target, bool isDirect, bool allowFriendly)
+        {
+            if (!allowFriendly) return sim.CanHitEnemy(caster, target, isDirect);
+            return caster != null && target != null && target != caster
+                && !target.IsComboProtected && !target.IsProtected
+                && sim.CanAffect(caster, target, isDirect);
+        }
+
+        internal static void ApplyTremor(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
         {
             if (!sim.IsAuthority || stacks <= 0 || caster == null || caster.ArePassivesDisabled) return;
-            if (!sim.CanHitEnemy(caster, target, isDirect: true)) return;
+            if (sim.IsCounterBlocked(caster, target)) return;
+            if (!CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly)) return;
 
             var passive = Of(caster);
             float duration = passive != null ? passive.TremorDuration : 9f;
             int maxStacks = passive != null ? passive.MaxTremorStacks : 10;
             float stunPerStack = passive != null ? passive.StunPerStack : 0.2f;
 
+            bool hasBeesting = VespaTalents.HasBeesting(caster);
+            bool hasWaspsting = VespaTalents.HasWaspsting(caster);
+            var addedFlavors = (hasBeesting ? TremorFlavor.Hemorrhage : TremorFlavor.None)
+                | (hasWaspsting ? TremorFlavor.Reverb : TremorFlavor.None);
+            float reverbAmp = hasWaspsting ? (passive?.WaspstingDamageAmpPerStack ?? VespaTalents.WaspstingDamageAmpPerStack) : 0f;
+
             var existing = TremorModifier.Of(target);
             if (existing != null)
             {
                 existing.Caster = caster;
-                existing.Stacks = Math.Min(maxStacks, existing.Stacks + stacks);
-                existing.MaxStacks = maxStacks;
-                existing.StunPerStack = stunPerStack;
-                existing.TotalDuration = duration;
+                existing.MaxStacks = Math.Max(existing.MaxStacks, maxStacks);
+                existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
+                existing.StunPerStack = Math.Max(existing.StunPerStack, stunPerStack);
+                existing.TotalDuration = Math.Max(existing.TotalDuration, duration);
                 existing.Remaining = Math.Max(existing.Remaining, duration);
+                existing.Flavors |= addedFlavors;
+                if (hasBeesting) existing.HemorrhageSourceId = caster.Id;
+                if (hasWaspsting) { existing.ReverbSourceId = caster.Id; existing.ReverbAmpPerStack = Math.Max(existing.ReverbAmpPerStack, reverbAmp); }
             }
             else
             {
@@ -295,17 +314,23 @@ namespace Fbt.Core
                     MaxStacks = maxStacks,
                     TotalDuration = duration,
                     StunPerStack = stunPerStack,
+                    Flavors = addedFlavors,
+                    ReverbAmpPerStack = reverbAmp,
+                    HemorrhageSourceId = hasBeesting ? caster.Id : -1,
+                    ReverbSourceId = hasWaspsting ? caster.Id : -1,
                 });
             }
 
-            if (VespaTalents.HasBeesting(caster))
-                ApplyBleed(sim, caster, target, stacks);
+            if (hasBeesting)
+                ApplyBleed(sim, caster, target, stacks, allowFriendly);
         }
 
-        internal static void ApplyBleed(Simulation sim, Unit caster, Unit target, int stacks)
+        internal static void ApplyBleed(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false)
         {
-            if (!sim.IsAuthority || stacks <= 0 || caster == null || !sim.CanHitEnemy(caster, target, isDirect: true))
+            if (!sim.IsAuthority || stacks <= 0 || caster == null || caster.ArePassivesDisabled
+                || !CanHitTremorTarget(sim, caster, target, isDirect: true, allowFriendly))
                 return;
+            if (sim.IsCounterBlocked(caster, target)) return;
 
             var passive = Of(caster);
             float duration = passive != null ? passive.BleedDuration : DefaultBleedDuration;
@@ -339,37 +364,35 @@ namespace Fbt.Core
             });
         }
 
-        internal static float TriggerTremorBurst(Simulation sim, Unit caster, Unit target)
+        TremorFlavor ITremorBurstListener.ContributeTremorBurstFlavors(Unit owner) =>
+            owner == null || owner.ArePassivesDisabled
+                ? TremorFlavor.None
+                : (VespaTalents.HasBeesting(owner) ? TremorFlavor.Hemorrhage : TremorFlavor.None)
+                  | (VespaTalents.HasWaspsting(owner) ? TremorFlavor.Reverb : TremorFlavor.None);
+
+        void ITremorBurstListener.OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks,
+            ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch)
         {
-            if (!sim.IsAuthority || !sim.CanHitEnemy(caster, target, isDirect: false)) return 0f;
-            var tremor = TremorModifier.Of(target);
-            if (tremor == null || tremor.Stacks <= 0) return 0f;
-
-            int stacks = Math.Min(tremor.Stacks, tremor.MaxStacks);
-            float stun = stacks * tremor.StunPerStack;
-            target.modifiers.Remove(tremor);
-            if (stun > 0f)
-                sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: true);
-
-            var passive = Of(caster);
-            if (target.IsAlive && VespaTalents.HasBeesting(caster))
+            if (stacks <= 0 || owner == null || owner.ArePassivesDisabled || !target.IsAlive) return;
+            if ((remainingFlavors & TremorFlavor.Hemorrhage) != 0 && VespaTalents.HasBeesting(owner))
             {
-                float ratio = passive != null ? passive.BleedTremorBurstRatio : DefaultBleedTremorBurstRatio;
+                remainingFlavors &= ~TremorFlavor.Hemorrhage;
+                float ratio = BleedTremorBurstRatio;
                 int bonusBleed = (int)MathF.Floor(stacks * ratio + 1e-4f);
                 if (bonusBleed > 0)
-                    ApplyBleed(sim, caster, target, bonusBleed);
+                    ApplyBleed(sim, owner, target, bonusBleed, allowFriendly);
             }
-
-            if (target.IsAlive && VespaTalents.HasWaspsting(caster))
+            if ((remainingFlavors & TremorFlavor.Reverb) != 0 && VespaTalents.HasWaspsting(owner))
             {
-                float statPerStack = passive != null ? passive.WaspstingStatReductionPerStack : VespaTalents.WaspstingStatReductionPerStack;
-                float debuffDur = passive != null ? passive.WaspstingStatDebuffDuration : VespaTalents.WaspstingStatDebuffDuration;
+                remainingFlavors &= ~TremorFlavor.Reverb;
+                float statPerStack = WaspstingStatReductionPerStack;
+                float debuffDur = WaspstingStatDebuffDuration;
                 if (statPerStack > 0f && debuffDur > 0f)
                 {
                     target.modifiers.Add(new TremorReverbDebuffModifier
                     {
                         Parent = target,
-                        Caster = caster,
+                        Caster = owner,
                         Remaining = debuffDur,
                         Stacks = stacks,
                         StatReductionPerStack = statPerStack,
@@ -377,7 +400,16 @@ namespace Fbt.Core
                     });
                 }
             }
+        }
 
+        internal static float TriggerTremorBurst(Simulation sim, Unit caster, Unit target, bool allowFriendly = false)
+        {
+            if (!sim.IsAuthority || !CanHitTremorTarget(sim, caster, target, isDirect: false, allowFriendly)) return 0f;
+            var tremor = TremorModifier.Of(target);
+            if (tremor == null || tremor.Stacks <= 0) return 0f;
+
+            float stun = sim.DetonateTremorBurst(caster, target, allowFriendly, forceScorch: false, maxStunDuration: 0f, out _);
+            var passive = Of(caster);
             if (passive != null)
             {
                 passive.LastBurstTick = sim.Tick;
@@ -392,6 +424,7 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || damage <= 0f) return;
             OutOfCombatTime = 0f;
+            if (owner.ArePassivesDisabled) return;
             bool wasShinActive = ShinPhase == VespaShinPhase.ShinActive;
             if (wasShinActive && VespaTalents.HasHwando(owner) && HwandoShinLifestealPercent > 0f)
                 sim.Heal(owner, damage * (HwandoShinLifestealPercent / 100f));
@@ -410,7 +443,7 @@ namespace Fbt.Core
 
         internal void AddShinChargeFromBlockedDamage(Simulation sim, Unit owner, float damage)
         {
-            if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
+            if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f) || owner.ArePassivesDisabled) return;
             OutOfCombatTime = 0f;
             if (ShinPhase == VespaShinPhase.Charging)
             {
@@ -424,6 +457,7 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || damage <= 0f) return;
             OutOfCombatTime = 0f;
+            if (owner.ArePassivesDisabled) return;
             if (ShinPhase == VespaShinPhase.Charging)
             {
                 ShinCharge = Math.Min(ShinMax, ShinCharge + damage * owner.ResourceGainMultiplier);
@@ -442,8 +476,8 @@ namespace Fbt.Core
             if (!sim.IsAuthority || caster == null || !caster.IsAlive) return;
             if (ShinPhase == VespaShinPhase.DualMang)
             {
-                OutOfCombatTime += dt;
-                if (OutOfCombatTime >= DualMangOutOfCombatTime - 1e-4f)
+                OutOfCombatTime = Math.Min(DualMangOutOfCombatTime, OutOfCombatTime + dt);
+                if (!caster.ArePassivesDisabled && OutOfCombatTime >= DualMangOutOfCombatTime - 1e-4f)
                 {
                     MangStacks = 1;
                     EnterShinActive(sim, caster);
@@ -538,7 +572,7 @@ namespace Fbt.Core
         internal void TriggerOnSkillCast(Simulation sim, Unit target)
         {
             if (!sim.IsAuthority || target == null || !target.IsAlive || Stacks <= 0) return;
-            if (!sim.CanAffect(Caster, target, isDirect: true)) return;
+            if (target.IsProtected || target.IsComboProtected || !sim.CanAffect(Caster, target, isDirect: true)) return;
 
             int stacks = Stacks;
             float rawDamage = (Caster?.Agility ?? 0f) * AgiMultiplier * stacks;
@@ -551,9 +585,15 @@ namespace Fbt.Core
 
             if (rawDamage > 0f)
             {
+                var prevSource = sim.activeDamageSource;
                 sim.activeDamageAbilityCode = -(int)ItemId.VespaRelic - 2;
+                sim.activeDamageSource = DamageSourceKind.DamageOverTime;
                 try { sim.ApplyMagicalDamage(Caster, target, rawDamage, isDirect: true); }
-                finally { sim.activeDamageAbilityCode = int.MinValue; }
+                finally
+                {
+                    sim.activeDamageAbilityCode = int.MinValue;
+                    sim.activeDamageSource = prevSource;
+                }
             }
         }
 

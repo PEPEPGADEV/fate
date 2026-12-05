@@ -182,7 +182,7 @@ namespace Fbt.View
                                 r.GetSharedMaterials(d.MatScratch);
                                 int subCount = Mathf.Max(1, d.MatScratch.Count);
                                 for (int s = 0; s < subCount; s++)
-                                    ctx.cmd.DrawRenderer(r, d.Material, s, 6);
+                                    ctx.cmd.DrawRenderer(r, d.Material, s, 8);
                             }
                         });
                     }
@@ -234,7 +234,7 @@ namespace Fbt.View
                         ctx.cmd.SetGlobalVector(IdSumiEExtra, d.Extra);
                         ctx.cmd.SetGlobalVector(IdSumiEAnim, d.Anim);
                         ctx.cmd.SetGlobalVector(IdSumiEInk, d.Ink);
-                        Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, d.Material, 7);
+                        Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, d.Material, 9);
                     });
                 }
             }

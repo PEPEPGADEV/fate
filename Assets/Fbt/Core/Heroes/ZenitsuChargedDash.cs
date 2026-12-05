@@ -154,8 +154,14 @@ namespace Fbt.Core
             bool pure = ZenitsuTalents.DealsPureLightning(caster, progress);
             float damage = pure ? rawDamage : rawDamage * (1f - target.MagicResistance);
             float hpBefore = target.Health;
-            if (pure) sim.ApplyDamage(caster, target, rawDamage);
-            else sim.ApplyMagicalDamage(caster, target, rawDamage);
+            float dealt = pure
+                ? sim.ApplyDamage(caster, target, rawDamage)
+                : sim.ApplyMagicalDamage(caster, target, rawDamage);
+            if (sim.WasHitCountered(caster, target, dealt))
+            {
+                LastHitCanDisplace = false;
+                return;
+            }
             float finalDamage = damage * caster.OutgoingDamageMultiplier;
             bool survives = sim.SurvivedHit(caster, target, hpBefore, finalDamage);
             LastHitCanDisplace = sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage);

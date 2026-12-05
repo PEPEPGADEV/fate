@@ -225,12 +225,12 @@ namespace Fbt.Core
         {
             float rawDmg = caster.Agility * DamageMultiplier;
             var def = sim.ResolveDefense(enemy, EffectiveCombatLevel(caster), dir, ClonePos, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, rawDmg, ClonePos));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, rawDmg, ClonePos), attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, enemy, rawDmg,
                 isDirect: false, attackOrigin: ClonePos, breaksInvisibility: false);
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(enemy)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, enemy, dealt);
             if (countered) return;
 
             if (sim.IsAuthority && enemy.IsAlive)

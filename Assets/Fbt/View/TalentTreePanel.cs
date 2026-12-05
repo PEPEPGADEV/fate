@@ -11,10 +11,11 @@ namespace Fbt.View
     /// per-wing/capstone mutual exclusion, Painter2D connectors or custom hero emblem stages,
     /// live currency pills, tier counters, and inspector bar.
     /// </summary>
-    public sealed class TalentTreePanel
+    public sealed partial class TalentTreePanel
     {
         const float DefaultStageWidth = 778f;
         const float DefaultStageHeight = 450f;
+        const float DetailWheelStep = 36f;
 
         sealed class NodeView
         {
@@ -39,14 +40,16 @@ namespace Fbt.View
         Unit currentHero;
 
         float stageWidth, stageHeight, feedbackUntil;
-        int hoveredNodeIndex = -1, pinnedNodeIndex = -1, feedbackNodeIndex = -1;
+        int hoveredNodeIndex = -1, pinnedNodeIndex = -1, lastHoveredNodeIndex = -1, feedbackNodeIndex = -1;
+        int shownDetailNodeIndex = -2, handledWheelFrame = -1;
+        string shownDetailLoadout;
         int shownHeroId = -1, shownWhite = -1, shownYellow = -1, shownRed = -1;
         ushort shownMask;
         bool forceRefresh = true;
 
         public bool IsOpen { get; private set; }
         public bool IsPreviewMode { get; private set; }
-        int InspectedNodeIndex => hoveredNodeIndex >= 0 ? hoveredNodeIndex : pinnedNodeIndex;
+        int InspectedNodeIndex => hoveredNodeIndex >= 0 ? hoveredNodeIndex : (pinnedNodeIndex >= 0 ? pinnedNodeIndex : lastHoveredNodeIndex);
 
         public TalentTreePanel(VisualElement root, GameNet net)
         {
@@ -59,6 +62,7 @@ namespace Fbt.View
             {
                 if (e.button == 0 && e.target == overlay) { e.StopPropagation(); GameAudioManager.PlayUiClick(); Close(); }
             });
+            overlay.RegisterCallback<WheelEvent>(OnOverlayWheel, TrickleDown.TrickleDown);
 
             var window = El("talent-window", "talent-tree-window", ignorePick: false);
             window.AddToClassList("chamfer-host");
@@ -135,7 +139,7 @@ namespace Fbt.View
                     int viewIdx = FindViewIndex(defIdx);
                     if (viewIdx < 0)
                     {
-                        if (IsPreviewMode && pinnedNodeIndex >= 0) SetPinned(-1);
+                        ClearStickyInspection();
                         return;
                     }
                     e.StopPropagation();
@@ -143,7 +147,7 @@ namespace Fbt.View
                     OnNodeClicked(nodeViews[viewIdx]);
                     return;
                 }
-                if (IsPreviewMode && pinnedNodeIndex >= 0) SetPinned(-1);
+                ClearStickyInspection();
             });
             body.Add(stage);
             window.Add(body);
@@ -164,6 +168,8 @@ namespace Fbt.View
             {
                 name = "talent-detail-scroll",
                 horizontalScrollerVisibility = ScrollerVisibility.Hidden,
+                verticalScrollerVisibility = ScrollerVisibility.Auto,
+                mouseWheelScrollSize = DetailWheelStep,
             };
             detailScroll.AddToClassList("talent-detail-scroll");
             detailDesc = Lbl("", "talent-detail-desc", "talent-detail-desc");
@@ -199,6 +205,9 @@ namespace Fbt.View
             previewLoadout = null;
             SetHovered(-1);
             SetPinned(-1);
+            lastHoveredNodeIndex = -1;
+            shownDetailNodeIndex = -2;
+            shownDetailLoadout = null;
             ClearFeedback();
             forceRefresh = true;
             currenciesRow.style.display = DisplayStyle.Flex;
@@ -230,6 +239,9 @@ namespace Fbt.View
             previewLoadout = loadout;
             SetHovered(-1);
             SetPinned(-1);
+            lastHoveredNodeIndex = -1;
+            shownDetailNodeIndex = -2;
+            shownDetailLoadout = null;
             ClearFeedback();
             forceRefresh = true;
             currenciesRow.style.display = DisplayStyle.None;
@@ -255,6 +267,9 @@ namespace Fbt.View
             ClearFeedback();
             SetHovered(-1);
             SetPinned(-1);
+            lastHoveredNodeIndex = -1;
+            shownDetailNodeIndex = -2;
+            shownDetailLoadout = null;
             currenciesRow.style.display = DisplayStyle.Flex;
             previewBadge.style.display = DisplayStyle.None;
             overlay.style.display = DisplayStyle.None;
@@ -267,6 +282,7 @@ namespace Fbt.View
             if (IsPreviewMode)
             {
                 if (!lobbyHidden && IsOpen) Close();
+                else if (IsOpen) PollDetailWheel();
                 return;
             }
             if (lobbyHidden || world == null || ownHero == null)
@@ -275,6 +291,7 @@ namespace Fbt.View
                 return;
             }
             if (!IsOpen) return;
+            PollDetailWheel();
 
             float now = Time.unscaledTime;
             bool rejectCleared = false;
@@ -402,6 +419,9 @@ namespace Fbt.View
             nodeViews.Clear();
             hoveredNodeIndex = -1;
             pinnedNodeIndex = -1;
+            lastHoveredNodeIndex = -1;
+            shownDetailNodeIndex = -2;
+            shownDetailLoadout = null;
 
             for (int i = 0; i < activeTree.Count; i++)
             {
@@ -447,6 +467,8 @@ namespace Fbt.View
 
         void SetHovered(int viewIdx)
         {
+            if (viewIdx >= 0 && viewIdx < nodeViews.Count)
+                lastHoveredNodeIndex = viewIdx;
             if (hoveredNodeIndex == viewIdx) return;
             if (hoveredNodeIndex >= 0 && hoveredNodeIndex < nodeViews.Count)
                 nodeViews[hoveredNodeIndex].Root.EnableInClassList("hovered", false);
@@ -455,6 +477,14 @@ namespace Fbt.View
                 nodeViews[hoveredNodeIndex].Root.EnableInClassList("hovered", true);
             RefreshDetailBar();
             edgeCanvas.MarkDirtyRepaint();
+        }
+
+        void ClearStickyInspection()
+        {
+            if (pinnedNodeIndex < 0 && lastHoveredNodeIndex < 0) return;
+            lastHoveredNodeIndex = -1;
+            if (pinnedNodeIndex >= 0) SetPinned(-1);
+            else { RefreshDetailBar(); edgeCanvas.MarkDirtyRepaint(); }
         }
 
         void SetPinned(int viewIdx)
@@ -626,132 +656,6 @@ namespace Fbt.View
             p.LineTo(childPos);
             p.Stroke();
         }
-
-        void RefreshDetailBar()
-        {
-            bool showFeedback = !IsPreviewMode && !string.IsNullOrEmpty(feedbackMessage) && Time.unscaledTime < feedbackUntil;
-            int inspectedIdx = InspectedNodeIndex;
-            string loadout = IsPreviewMode ? previewLoadout : currentHero?.Loadout;
-            if (inspectedIdx < 0 || inspectedIdx >= nodeViews.Count)
-            {
-                detailTitle.text = "Выберите талант в древе";
-                detailTier.style.display = DisplayStyle.None;
-                detailReq.style.display = DisplayStyle.None;
-                detailDesc.text = TalentVisual.StageHint(loadout, IsPreviewMode);
-                detailStatus.EnableInClassList("status-unlocked", false);
-                detailStatus.EnableInClassList("status-available", false);
-                detailStatus.EnableInClassList("status-preview", false);
-                detailStatus.EnableInClassList("status-error", showFeedback);
-                detailStatus.style.display = showFeedback ? DisplayStyle.Flex : DisplayStyle.None;
-                if (showFeedback) detailStatus.text = feedbackMessage;
-                return;
-            }
-
-            var def = nodeViews[inspectedIdx].Def;
-            detailTitle.text = TalentVisual.TitleOf(def, loadout);
-            detailTier.style.display = DisplayStyle.Flex;
-            detailTier.text = TalentVisual.TierTag(def.Tier);
-            detailTier.EnableInClassList("tier-white", def.Tier == TalentTier.White);
-            detailTier.EnableInClassList("tier-yellow", def.Tier == TalentTier.Yellow);
-            detailTier.EnableInClassList("tier-red", def.Tier == TalentTier.Red);
-
-            if (IsPreviewMode)
-            {
-                detailStatus.style.display = DisplayStyle.Flex;
-                detailStatus.EnableInClassList("status-unlocked", false);
-                detailStatus.EnableInClassList("status-available", false);
-                detailStatus.EnableInClassList("status-error", false);
-                detailStatus.EnableInClassList("status-preview", true);
-                detailStatus.text = $"{def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
-
-                string siblings = FormatExclusiveSiblings(def, loadout);
-                if (!string.IsNullOrEmpty(siblings))
-                {
-                    detailReq.text = $"Взаимоисключающий с: {siblings} (можно выбрать 1)";
-                    detailReq.EnableInClassList("req-missing", false);
-                    detailReq.style.display = DisplayStyle.Flex;
-                }
-                else if (def.Parents != null && def.Parents.Length > 0)
-                {
-                    detailReq.text = $"Требуется: {FormatParentGlyphs(def.Parents, loadout)}";
-                    detailReq.EnableInClassList("req-missing", false);
-                    detailReq.style.display = DisplayStyle.Flex;
-                }
-                else
-                {
-                    detailReq.style.display = DisplayStyle.None;
-                }
-                detailDesc.text = TalentVisual.DescriptionOf(def, loadout);
-                detailScroll.scrollOffset = Vector2.zero;
-                return;
-            }
-
-            bool unlocked = currentHero != null && currentHero.HasTalent(def.Index);
-            int chosenIdx = -1;
-            bool excluded = currentHero != null && TalentCatalog.TryGetExcludedBy(loadout, currentHero.TalentMask, def.Index, out chosenIdx);
-            bool prereqs = currentHero != null && TalentCatalog.ArePrerequisitesMet(loadout, currentHero.TalentMask, def.Index);
-            bool canUnlock = currentHero != null && TalentCatalog.CanUnlock(currentHero, def.Index);
-            bool nodeFeedback = showFeedback && feedbackNodeIndex == def.Index;
-
-            detailStatus.style.display = DisplayStyle.Flex;
-            detailStatus.EnableInClassList("status-preview", false);
-            detailStatus.EnableInClassList("status-unlocked", !nodeFeedback && unlocked);
-            detailStatus.EnableInClassList("status-available", !nodeFeedback && canUnlock);
-            detailStatus.EnableInClassList("status-error", nodeFeedback || (!unlocked && !canUnlock));
-            detailStatus.text = nodeFeedback ? feedbackMessage
-                : unlocked ? "✓ ИЗУЧЕНО"
-                : excluded ? "✕ ВЫБРАН ДРУГОЙ"
-                : canUnlock ? $"ЛКМ · {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})"
-                : !prereqs ? "ЗАБЛОКИРОВАНО"
-                : $"НУЖНО: {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
-
-            var parents = def.Parents;
-            if (excluded)
-            {
-                detailReq.text = $"Недоступно: уже изучен альтернативный талант ({GlyphAt(chosenIdx, loadout)})";
-                detailReq.EnableInClassList("req-missing", true);
-                detailReq.style.display = DisplayStyle.Flex;
-            }
-            else if (parents != null && parents.Length > 0)
-            {
-                string reqNames = FormatParentGlyphs(parents, loadout);
-                detailReq.text = prereqs ? $"Требуется: {reqNames} · выполнено" : $"Требуется: {reqNames}";
-                detailReq.EnableInClassList("req-missing", !prereqs && !unlocked);
-                detailReq.style.display = DisplayStyle.Flex;
-            }
-            else
-            {
-                detailReq.style.display = DisplayStyle.None;
-            }
-            detailDesc.text = TalentVisual.DescriptionOf(def, loadout);
-            detailScroll.scrollOffset = Vector2.zero;
-        }
-
-        string FormatExclusiveSiblings(TalentNodeDef def, string loadout)
-        {
-            if (def.ExclusiveGroup == TalentCatalog.NoExclusiveGroup || activeTree == null) return null;
-            List<string> names = null;
-            for (int i = 0; i < activeTree.Count; i++)
-            {
-                var other = activeTree[i];
-                if (other.Index == def.Index || other.ExclusiveGroup != def.ExclusiveGroup) continue;
-                names ??= new List<string>(2);
-                names.Add(TalentVisual.TitleOf(other, loadout));
-            }
-            return names != null ? string.Join(", ", names) : null;
-        }
-
-        string FormatParentGlyphs(int[] parents, string loadout)
-        {
-            if (parents.Length == 1) return GlyphAt(parents[0], loadout);
-            if (parents.Length == 2) return $"{GlyphAt(parents[0], loadout)} или {GlyphAt(parents[1], loadout)}";
-            var parts = new string[parents.Length];
-            for (int i = 0; i < parents.Length; i++) parts[i] = GlyphAt(parents[i], loadout);
-            return string.Join(" или ", parts);
-        }
-
-        string GlyphAt(int index, string loadout) =>
-            (uint)index < (uint)activeTree.Count ? TalentVisual.GlyphOf(activeTree[index], loadout) : (index + 1).ToString();
 
         void ClearFeedback() { feedbackMessage = null; feedbackNodeIndex = -1; feedbackUntil = 0f; }
 

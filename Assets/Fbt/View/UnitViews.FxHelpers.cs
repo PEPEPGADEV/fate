@@ -45,6 +45,71 @@ namespace Fbt.View
         internal static bool NeedsHeroSnapTurn(Unit unit) =>
             CreateLoadoutViewForUnit(unit)?.SnapsTurn(unit) == true;
 
+        void ClearWorldAndOverlayFx()
+        {
+            HoverOutlineRenderFeature.ClearStatusEntries();
+            HoverOutlineRenderFeature.ClearTranslucentEntries();
+            ClearGroundDecals();
+            HoverOutlineRenderFeature.ClearRendSpace();
+            ClearRendSpaceWorldFx();
+            ClearLeiHengWorldFx();
+            ClearLeiHengTargetStatusFx();
+            ClearDecapitations();
+            ClearBisections();
+            ClearTeterivBeerFx();
+            HideShiroWorldVisuals();
+            ClearProjectilePoseTracks();
+        }
+
+        void LateUpdate()
+        {
+            StepVespaComboPoses();
+            StepLiShuwenTPoses();
+            StepDecapitations();
+            StepBisections();
+            StepVespaMangRings();
+            StepVespaShinAuras();
+            for (int i = 0; i < entries.Count; i++)
+                entries[i].LoadoutView?.OnLateUpdate(this, entries[i], i);
+        }
+
+        internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim) =>
+            ResolveIdleClip(world, unit, anim, null);
+
+        static string ResolveIdleClip(Simulation world, Unit unit, Animation anim, IUnitLoadoutView view)
+        {
+            string clip = (view ?? CreateLoadoutViewForUnit(unit))?.ResolveIdleClip(world, unit, anim);
+            if (!string.IsNullOrEmpty(clip)) return clip;
+            if (anim != null && anim["lancer2_idle"] != null && anim["lancer2_idle_true"] != null)
+                return IsVespaInCombat(world, unit) ? "lancer2_idle" : "lancer2_idle_true";
+            return "stand";
+        }
+
+        internal static string ResolveWalkClip(Unit unit, Animation anim, out float speedMult) =>
+            ResolveWalkClip(null, unit, anim, out speedMult, null);
+
+        internal static string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) =>
+            ResolveWalkClip(world, unit, anim, out speedMult, null);
+
+        static string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult, IUnitLoadoutView view)
+        {
+            var lv = view ?? CreateLoadoutViewForUnit(unit);
+            if (lv != null)
+            {
+                string clip = lv.ResolveWalkClip(world, unit, anim, out speedMult);
+                if (!string.IsNullOrEmpty(clip)) return clip;
+            }
+            if (anim != null && anim["lancer2_walk"] != null && anim["lancer2_walk1"] != null)
+            {
+                float moveSpeed = unit != null ? unit.CurrentMoveSpeed : 320f;
+                if (moveSpeed >= 500f) { speedMult = 1.5f; return "lancer2_walk1"; }
+                speedMult = Mathf.Clamp(moveSpeed / 320f, 0.75f, 1.5f);
+                return "lancer2_walk";
+            }
+            speedMult = 1f;
+            return "walk";
+        }
+
         static Vector3 HitPos(Entry e, float fallbackHeight = 0.9f) =>
             e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up * fallbackHeight;
 
@@ -106,6 +171,42 @@ namespace Fbt.View
 
         static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
             ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist);
+
+        static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch
+        {
+            Loadouts.Ikki => new IkkiLoadoutView(),
+            Loadouts.Zenitsu => new ZenitsuLoadoutView(),
+            Loadouts.Vespa => new VespaLoadoutView(),
+            Loadouts.LiShuwen => new LiShuwenLoadoutView(),
+            Loadouts.LeiHeng => new LeiHengLoadoutView(),
+            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
+            _ => null,
+        };
+
+        static IUnitLoadoutView CreateLoadoutViewForUnit(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.Loadout == Loadouts.Ikki || IkkiT.Of(unit) != null) return new IkkiLoadoutView();
+            if (unit.Loadout == Loadouts.Zenitsu || ZenitsuD.Of(unit) != null) return new ZenitsuLoadoutView();
+            if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) return new VespaLoadoutView();
+            if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) return new LiShuwenLoadoutView();
+            if (unit.Loadout == Loadouts.LeiHeng || LeiHengD.Of(unit) != null) return new LeiHengLoadoutView();
+            if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
+            return null;
+        }
+
+        static void EnsureLoadoutViewForUnit(Entry e, Unit unit) => e.LoadoutView ??= CreateLoadoutViewForUnit(unit);
+
+        internal GameObject GetPreviewPrefab(string loadout) => loadout switch
+        {
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng => ResolveHeroPrefab(loadout),
+            Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
+            Loadouts.Rin => rinModel != null ? rinModel : unitModel,
+            Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
+            Loadouts.Len => lenModel != null ? lenModel : unitModel,
+            Loadouts.Shiro => shiroModel != null ? shiroModel : unitModel,
+            _ => unitModel,
+        };
 
         const int MaxLightningVoices = 12;
         const float ComboLightningVisualDuration = 0.9f;

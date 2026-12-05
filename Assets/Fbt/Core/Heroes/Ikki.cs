@@ -423,7 +423,7 @@ namespace Fbt.Core
                 var travel = at - origin;
                 if (travel.LengthSquared() < 1e-6f) travel = Simulation.SafeForward(caster);
                 if (sim.ResolveDefense(u, level, travel, origin, false, out _, at,
-                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true)) == DefenseResult.Blocked) continue;
+                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true), attacker: caster) == DefenseResult.Blocked) continue;
                 if (sim.ApplyMagicalDamage(caster, u, damage) > 0f
                     || (!sim.IsAuthority && damage > 0f && caster.OutgoingDamageMultiplier > 0f))
                     IkkiTalents.OnSkillHit(caster, isQ: false);
@@ -682,6 +682,7 @@ namespace Fbt.Core
         internal bool TryBlink(Simulation sim, Vector2 point)
         {
             if (!BlinkReady || !Simulation.TryDirection(Parent.Position, point, out var direction, out double distance)) return false;
+            Parent.modifiers.RemoveAll(m => m is InvisibleModifier);
             Parent.Knockback = null;
             sim.DisplaceUnit(Parent);
             sim.RecordBlink(Parent, Parent.Position);

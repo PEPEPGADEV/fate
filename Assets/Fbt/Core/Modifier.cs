@@ -42,14 +42,22 @@ namespace Fbt.Core
         /// <summary>Additive percentage modifier on unit vision radius (e.g. -75 reduces vision to 25% of base).</summary>
         public virtual float VisionRadiusPercent => 0f;
         public virtual float OutgoingDamagePercent => 0f;
+        public virtual float OutgoingDamageFactor => 1f;
+        public virtual float OutgoingDamageFactorAgainst(Unit target) => 1f;
+        public virtual bool AffectsDamageOverTime => true;
         public virtual float IncomingDamageReductionPercent => 0f;
         public virtual float IncomingDamageAmpPercent => 0f;
+        public virtual float IncomingHealingReductionPercent => 0f;
+        public virtual float BaseShopDiscountPercent => 0f;
+        public virtual bool PreventsMasterReturn => false;
         public virtual float BarrierAmount => 0f;
         public virtual float BarrierMaxAmount => 0f;
         internal virtual float AbsorbBarrier(float amount) => 0f;
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
         public virtual int DefenseLevelBonus => CombatLevelBonus;
+        /// <summary>Combat/defense LVL bonus granted to this modifier's <see cref="Caster"/> whenever clashing against <see cref="Parent"/>.</summary>
+        public virtual int CasterVsParentLevelBonus => 0;
 
         /// <summary>Optional overhead counter pill shown above the unit's HP bar (e.g. orbiting sword pool).</summary>
         public virtual bool TryGetOverheadBadge(out string prefix, out int count, out int max)
@@ -61,8 +69,10 @@ namespace Fbt.Core
         }
 
         public virtual bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
+        public virtual bool RemovedOnMasterReturn => false;
         internal virtual void OnDispelled(Simulation sim, Unit target) { }
         internal virtual bool RemovedOnDisplace(Ability source) => false;
+        internal virtual bool RemovedOnDamage(Unit source, float dealtDamage) => false;
         /// <summary>Advances the modifier by <paramref name="dt"/>; returns true if the modifier should be removed from the parent.</summary>
         internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
@@ -126,6 +136,8 @@ namespace Fbt.Core
         public int SourceAbility { get; internal set; } = -1;
         /// <summary>Lua CustomDefense persistent slot (Guard Charm): coexists with skill defenses and does not break when pierced.</summary>
         public bool Persistent { get; internal set; }
+        /// <summary>When true, blocks/parries projectiles only and lets melee attacks pass through.</summary>
+        public bool ProjectilesOnly { get; internal set; }
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && !Persistent;
 
         internal override void OnDispelled(Simulation sim, Unit target)
@@ -141,6 +153,7 @@ namespace Fbt.Core
             w.Write((byte)Parry);
             w.Write(SourceAbility);
             w.Write(Persistent);
+            w.Write(ProjectilesOnly);
         }
 
         internal override void Read(BinaryReader r)
@@ -150,6 +163,7 @@ namespace Fbt.Core
             byte parry = r.ReadByte();
             SourceAbility = r.ReadInt32();
             Persistent = r.ReadBoolean();
+            ProjectilesOnly = r.ReadBoolean();
             if (Level < 0 || Level > 6 || !(Angle > 0f && Angle <= 360f) || parry > (byte)ParryKind.ReflectProjectiles
                 || SourceAbility < -1 || SourceAbility >= Parent.Abilities.Count)
                 throw new InvalidDataException("Bad defense modifier.");
@@ -584,6 +598,46 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Teteriv Beer consumable heal-over-time buff: restores HP smoothly over duration, cancelled on taking damage.</summary>
+    public sealed class TeterivBeerModifier : Modifier
+    {
+        public float HealPerSecond { get; internal set; } = 80f;
+        public float TotalDuration { get; internal set; } = 5f;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+        internal override bool RemovedOnDamage(Unit source, float dealtDamage) => dealtDamage > 0f;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            float rem = Math.Max(0f, Remaining);
+            bool finishing = rem - dt <= 1e-4f;
+            float step = finishing ? rem : dt;
+            if (sim.IsAuthority && step > 0f && HealPerSecond > 0f)
+                sim.Heal(unit, HealPerSecond * step);
+            Remaining = rem - dt;
+            return finishing;
+        }
+
+        public static TeterivBeerModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is TeterivBeerModifier b) return b;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(HealPerSecond);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            HealPerSecond = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (!(HealPerSecond >= 0f && HealPerSecond <= 10000f) || !(TotalDuration > 0f && TotalDuration <= 120f))
+                throw new InvalidDataException("Bad Teteriv beer modifier.");
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -622,6 +676,15 @@ namespace Fbt.Core
             Register<LiShuwenDisorientModifier>();
             Register<LiShuwenShredModifier>();
             Register<LiShuwenTStanceModifier>();
+            Register<LeiHengPassiveStatsModifier>();
+            Register<LeiHengBurnModifier>();
+            Register<LeiHengPreyModifier>();
+            Register<LeiHengSlowModifier>();
+            Register<LeiHengComboHoldModifier>();
+            Register<LeiHengInnerStrengthModifier>();
+            Register<LeiHengShinModifier>();
+            Register<LeiHengOverheatModifier>();
+            Register<TeterivBeerModifier>();
             Register<ShiroEvolutionModifier>();
             Register<ShiroSwordOrbitModifier>();
             Register<LiShuwenComboHoldModifier>();

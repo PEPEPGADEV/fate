@@ -317,8 +317,8 @@ namespace Fbt.View
             if (a is not Core.VespaTReturn tr || tr.Primary is not Core.VespaT t) return null;
             int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
             string text = VespaTalents.HasGungnirMastery(u)
-                ? $"Возвращает гарпун в руку в радиусе {t.ReturnMaxRange:0}, пробивая всех врагов на обратном пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с)."
-                : $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0}, накладывая +{tremor} Тремора, вызывая Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути.";
+                ? $"Возвращает гарпун в руку в радиусе {t.ReturnMaxRange:0} (LVL {tr.EffectiveCombatLevel(u)}), пробивая всех врагов на обратном пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с)."
+                : $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0} (LVL {tr.EffectiveCombatLevel(u)}), накладывая +{tremor} Тремора, вызывая Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути.";
             if (VespaTalents.HasRelic(u))
                 text += $" Relic: +{VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ урона за каждый взорванный стак Тремора.";
             return text;
@@ -410,9 +410,9 @@ namespace Fbt.View
             return cache;
         }
 
-        static Texture2D vespaTremorIcon, vespaTremorHemorrhageIcon, vespaTremorReverbIcon, vespaTremorEntangledIcon;
+        static Texture2D vespaTremorIcon, vespaTremorHemorrhageIcon, vespaTremorReverbIcon, vespaTremorEntangledIcon, leiHengTremorScorchIcon;
         static Texture2D vespaYellowHarpoonIcon, vespaLightningFastIcon, vespaMangIcon, vespaShinIcon, vespaBleedIcon;
-        static bool vespaTremorLoaded, vespaTremorHemorrhageLoaded, vespaTremorReverbLoaded, vespaTremorEntangledLoaded;
+        static bool vespaTremorLoaded, vespaTremorHemorrhageLoaded, vespaTremorReverbLoaded, vespaTremorEntangledLoaded, leiHengTremorScorchLoaded;
         static bool vespaYellowHarpoonLoaded, vespaLightningFastLoaded, vespaMangLoaded, vespaShinLoaded, vespaBleedLoaded;
 
         internal static Texture2D VespaTremorIcon =>
@@ -423,18 +423,24 @@ namespace Fbt.View
             LoadHudIcon(ref vespaTremorReverbIcon, ref vespaTremorReverbLoaded, "Hud/vespa_tremor_reverb");
         internal static Texture2D VespaTremorEntangledIcon =>
             LoadHudIcon(ref vespaTremorEntangledIcon, ref vespaTremorEntangledLoaded, "Hud/vespa_tremor_entangled");
+        internal static Texture2D LeiHengTremorScorchIcon =>
+            LoadHudIcon(ref leiHengTremorScorchIcon, ref leiHengTremorScorchLoaded, "Hud/lei_heng_tremor_scorch");
 
         internal static Texture2D VespaTremorIconFor(TremorModifier tremor)
         {
-            if (tremor?.Caster != null)
+            if (tremor != null)
             {
-                bool beesting = VespaTalents.HasBeesting(tremor.Caster);
-                bool waspsting = VespaTalents.HasWaspsting(tremor.Caster);
-                if (beesting && waspsting && VespaTremorEntangledIcon != null)
+                bool hemorrhage = tremor.Flavors.HasFlag(TremorFlavor.Hemorrhage) || VespaTalents.HasBeesting(tremor.Caster);
+                bool reverb = tremor.Flavors.HasFlag(TremorFlavor.Reverb) || VespaTalents.HasWaspsting(tremor.Caster);
+                bool scorch = tremor.Flavors.HasFlag(TremorFlavor.Scorch) || LeiHengTalents.HasTiantuiStarsBlade(tremor.Caster);
+                int activeFlavors = (hemorrhage ? 1 : 0) + (reverb ? 1 : 0) + (scorch ? 1 : 0);
+                if (activeFlavors >= 2 && VespaTremorEntangledIcon != null)
                     return VespaTremorEntangledIcon;
-                if (waspsting && VespaTremorReverbIcon != null)
+                if (scorch && LeiHengTremorScorchIcon != null)
+                    return LeiHengTremorScorchIcon;
+                if (reverb && VespaTremorReverbIcon != null)
                     return VespaTremorReverbIcon;
-                if (beesting && VespaTremorHemorrhageIcon != null)
+                if (hemorrhage && VespaTremorHemorrhageIcon != null)
                     return VespaTremorHemorrhageIcon;
             }
             return VespaTremorIcon;

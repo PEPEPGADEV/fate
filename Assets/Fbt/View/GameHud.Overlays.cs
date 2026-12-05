@@ -20,7 +20,7 @@ namespace Fbt.View
         Vector2 cachedOverlaySize;
         int cachedScreenW, cachedScreenH;
         MapWorld cachedMapWorld;
-        bool cachedHasCap;
+        bool cachedHasCap, cachedCapActive;
         System.Numerics.Vector2 cachedCapCenter;
         float cachedCapRadius;
         Color32 cachedCapColor;
@@ -145,6 +145,7 @@ namespace Fbt.View
                     ProjectCircle(cam, rangeCircleOrigin, rangeCircleRadius, projectedCirclePoints);
                 if (hasCursorRing && cursorRingRadius > 0f)
                     ProjectCircle(cam, cursorRingOrigin, cursorRingRadius, projectedCursorPoints);
+                ProjectExtraAimOverlays(cam);
                 if (hasHoverRing && hoverRingRadius > 0f)
                     ProjectCircle(cam, hoverRingOrigin, hoverRingRadius, projectedHoverPoints);
                 if (groundClicks.Count > 0)
@@ -177,16 +178,19 @@ namespace Fbt.View
 
             var capCenter = world.Rounds.ZoneCenter;
             float capRadius = world.Rounds.ZoneRadius;
+            bool capActive = world.Rounds.IsCaptureZoneActive;
             int ownTeam = own?.Team ?? 0;
             float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
             float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
-            Color zoneColor = world.Rounds.ZoneContested
-                ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
-                : ownProg > enemyProg + 0.01f
-                    ? new Color(0.42f, 0.80f, 1f, 0.62f)
-                    : enemyProg > ownProg + 0.01f
-                        ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
-                        : new Color(0.86f, 0.82f, 0.68f, 0.44f);
+            Color zoneColor = !capActive
+                ? new Color(0.76f, 0.80f, 0.86f, 0.42f)
+                : world.Rounds.ZoneContested
+                    ? new Color(0.98f, 0.84f, 0.28f, 0.72f)
+                    : ownProg > enemyProg + 0.01f
+                        ? new Color(0.42f, 0.80f, 1f, 0.62f)
+                        : enemyProg > ownProg + 0.01f
+                            ? new Color(0.98f, 0.42f, 0.38f, 0.62f)
+                            : new Color(0.86f, 0.82f, 0.68f, 0.44f);
             Color32 capColor32 = zoneColor;
 
             var worldToCam = cam.worldToCameraMatrix;
@@ -198,7 +202,7 @@ namespace Fbt.View
             if (!staticZonesValid
                 || cachedWorldToCam != worldToCam || cachedProj != proj
                 || cachedOverlaySize != overlaySize || cachedScreenW != sw || cachedScreenH != sh
-                || cachedMapWorld != mw || !cachedHasCap
+                || cachedMapWorld != mw || !cachedHasCap || cachedCapActive != capActive
                 || cachedCapCenter != capCenter || cachedCapRadius != capRadius
                 || cachedCapColor.r != capColor32.r || cachedCapColor.g != capColor32.g
                 || cachedCapColor.b != capColor32.b || cachedCapColor.a != capColor32.a)
@@ -211,13 +215,17 @@ namespace Fbt.View
                 cachedScreenH = sh;
                 cachedMapWorld = mw;
                 cachedHasCap = true;
+                cachedCapActive = capActive;
                 cachedCapCenter = capCenter;
                 cachedCapRadius = capRadius;
                 cachedCapColor = capColor32;
 
                 cachedStaticZoneArcs.Clear();
                 cachedStaticZonePoints.Clear();
-                ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                if (capActive)
+                    ProjectClippedCircleInto(cam, capCenter, capRadius, 64, zoneColor, 2.4f, cachedStaticZoneArcs, cachedStaticZonePoints);
+                else
+                    ProjectClippedDashedCircleInto(cam, capCenter, capRadius, 32, zoneColor, 1.9f, cachedStaticZoneArcs, cachedStaticZonePoints);
             }
 
             for (int i = 0; i < cachedStaticZonePoints.Count; i++)
@@ -327,8 +335,7 @@ namespace Fbt.View
             var dir = forward.LengthSquared() > 1e-6f ? System.Numerics.Vector2.Normalize(forward) : System.Numerics.Vector2.UnitX;
             var right = new System.Numerics.Vector2(-dir.Y, dir.X);
             float step = Mathf.PI * 2f / segments;
-            int arcStart = -1;
-            int arcCount = 0;
+            int arcStart = -1, arcCount = 0;
             for (int i = 0; i <= segments; i++)
             {
                 float a = i * step;
@@ -336,19 +343,43 @@ namespace Fbt.View
                 if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
                 {
                     if (arcStart < 0) arcStart = projectedZonePoints.Count;
-                    projectedZonePoints.Add(pt);
-                    arcCount++;
+                    projectedZonePoints.Add(pt); arcCount++;
                 }
                 else
                 {
-                    if (arcCount >= 2)
-                        projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
-                    arcStart = -1;
-                    arcCount = 0;
+                    if (arcCount >= 2) projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                    arcStart = -1; arcCount = 0;
                 }
             }
-            if (arcCount >= 2)
-                projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+            if (arcCount >= 2) projectedZoneArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+        }
+
+        void ProjectClippedDashedCircleInto(Camera cam, System.Numerics.Vector2 origin, float radius, int dashes, Color color, float width,
+            List<ProjectedArc> targetArcs, List<Vector2> targetPoints)
+        {
+            if (radius <= 0f || dashes < 4) return;
+            float pitch = Mathf.PI * 2f / dashes, dashSpan = pitch * 0.56f;
+            for (int d = 0; d < dashes; d++)
+            {
+                float a0 = d * pitch;
+                int arcStart = -1, arcCount = 0;
+                for (int s = 0; s <= 2; s++)
+                {
+                    float a = a0 + dashSpan * (s * 0.5f);
+                    var simPt = origin + new System.Numerics.Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+                    if (TryProjectPoint(cam, WorldScale.ToWorld(simPt), out var pt))
+                    {
+                        if (arcStart < 0) arcStart = targetPoints.Count;
+                        targetPoints.Add(pt); arcCount++;
+                    }
+                    else
+                    {
+                        if (arcCount >= 2) targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+                        arcStart = -1; arcCount = 0;
+                    }
+                }
+                if (arcCount >= 2) targetArcs.Add(new ProjectedArc { StartIndex = arcStart, PointCount = arcCount, Color = color, Width = width });
+            }
         }
 
         void ProjectClippedSegment(Camera cam, System.Numerics.Vector2 from, System.Numerics.Vector2 to, int steps, Color color, float width)
@@ -559,73 +590,17 @@ namespace Fbt.View
             painter.lineJoin = LineJoin.Round;
             painter.lineCap = LineCap.Round;
 
-            for (int i = 0; i < projectedZoneArcs.Count; i++)
-            {
-                var arc = projectedZoneArcs[i];
-                if (arc.PointCount < 2) continue;
-                painter.lineWidth = arc.Width;
-                painter.strokeColor = arc.Color;
-                painter.BeginPath();
-                painter.MoveTo(projectedZonePoints[arc.StartIndex]);
-                for (int p = 1; p < arc.PointCount; p++)
-                    painter.LineTo(projectedZonePoints[arc.StartIndex + p]);
-                painter.Stroke();
-            }
-
-            for (int i = 0; i < projectedChevrons.Count; i++)
-            {
-                var c = projectedChevrons[i];
-                painter.lineWidth = 2.2f;
-                painter.strokeColor = c.Color;
-                painter.BeginPath();
-                painter.MoveTo(c.Left);
-                painter.LineTo(c.Tip);
-                painter.LineTo(c.Right);
-                painter.Stroke();
-            }
-
-            for (int i = 0; i < projectedArcs.Count; i++)
-            {
-                var arc = projectedArcs[i];
-                if (arc.PointCount < 2) continue;
-                painter.lineWidth = arc.Width;
-                painter.strokeColor = arc.Color;
-                painter.BeginPath();
-                painter.MoveTo(projectedArcPoints[arc.StartIndex]);
-                for (int p = 1; p < arc.PointCount; p++)
-                    painter.LineTo(projectedArcPoints[arc.StartIndex + p]);
-                painter.Stroke();
-            }
+            DrawArcs(painter, projectedZoneArcs, projectedZonePoints);
+            DrawChevrons(painter, projectedChevrons, 2.2f);
+            DrawArcs(painter, projectedArcs, projectedArcPoints);
 
             DrawPolyline(painter, projectedHoverPoints, hoverRingColor, 2.2f);
             DrawPolyline(painter, projectedCirclePoints, rangeCircleColor, 1.8f);
             DrawPolyline(painter, projectedCursorPoints, cursorRingColor, 2.0f);
             DrawPolyline(painter, projectedRoutePoints, new Color(1f, 0.82f, 0.28f, 0.88f), 2.6f);
 
-            for (int i = 0; i < projectedClickRings.Count; i++)
-            {
-                var arc = projectedClickRings[i];
-                if (arc.PointCount < 2) continue;
-                painter.lineWidth = arc.Width;
-                painter.strokeColor = arc.Color;
-                painter.BeginPath();
-                painter.MoveTo(projectedClickRingPoints[arc.StartIndex]);
-                for (int p = 1; p < arc.PointCount; p++)
-                    painter.LineTo(projectedClickRingPoints[arc.StartIndex + p]);
-                painter.Stroke();
-            }
-
-            for (int i = 0; i < projectedClickArrows.Count; i++)
-            {
-                var c = projectedClickArrows[i];
-                painter.lineWidth = c.Width > 0f ? c.Width : 2.2f;
-                painter.strokeColor = c.Color;
-                painter.BeginPath();
-                painter.MoveTo(c.Left);
-                painter.LineTo(c.Tip);
-                painter.LineTo(c.Right);
-                painter.Stroke();
-            }
+            DrawArcs(painter, projectedClickRings, projectedClickRingPoints);
+            DrawChevrons(painter, projectedClickArrows, 2.2f);
 
             for (int i = 0; i < projectedClickDots.Count; i++)
             {
@@ -635,6 +610,36 @@ namespace Fbt.View
                 painter.Arc(d.Center, d.Radius, 0f, 360f);
                 painter.ClosePath();
                 painter.Fill();
+            }
+        }
+
+        static void DrawArcs(Painter2D painter, List<ProjectedArc> arcs, List<Vector2> pts)
+        {
+            for (int i = 0; i < arcs.Count; i++)
+            {
+                var arc = arcs[i];
+                if (arc.PointCount < 2) continue;
+                painter.lineWidth = arc.Width;
+                painter.strokeColor = arc.Color;
+                painter.BeginPath();
+                painter.MoveTo(pts[arc.StartIndex]);
+                for (int p = 1; p < arc.PointCount; p++) painter.LineTo(pts[arc.StartIndex + p]);
+                painter.Stroke();
+            }
+        }
+
+        static void DrawChevrons(Painter2D painter, List<ProjectedChevron> list, float fallbackWidth)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var c = list[i];
+                painter.lineWidth = c.Width > 0f ? c.Width : fallbackWidth;
+                painter.strokeColor = c.Color;
+                painter.BeginPath();
+                painter.MoveTo(c.Left);
+                painter.LineTo(c.Tip);
+                painter.LineTo(c.Right);
+                painter.Stroke();
             }
         }
 
@@ -685,20 +690,8 @@ namespace Fbt.View
                 if (validRing)
                 {
                     int count = GroundClickRingSegments + 1;
-                    projectedClickRings.Add(new ProjectedArc
-                    {
-                        StartIndex = startIdx,
-                        PointCount = count,
-                        Color = new Color(mainRgb.r, mainRgb.g, mainRgb.b, ringAlpha * 0.36f),
-                        Width = 4.6f,
-                    });
-                    projectedClickRings.Add(new ProjectedArc
-                    {
-                        StartIndex = startIdx,
-                        PointCount = count,
-                        Color = new Color(coreRgb.r, coreRgb.g, coreRgb.b, ringAlpha * 0.92f),
-                        Width = 1.9f,
-                    });
+                    projectedClickRings.Add(new ProjectedArc { StartIndex = startIdx, PointCount = count, Color = new Color(mainRgb.r, mainRgb.g, mainRgb.b, ringAlpha * 0.36f), Width = 4.6f });
+                    projectedClickRings.Add(new ProjectedArc { StartIndex = startIdx, PointCount = count, Color = new Color(coreRgb.r, coreRgb.g, coreRgb.b, ringAlpha * 0.92f), Width = 1.9f });
                 }
                 else
                 {
@@ -712,44 +705,22 @@ namespace Fbt.View
                 float arrowAlpha = arrowIn * arrowOut;
                 if (arrowAlpha > 0.01f)
                 {
-                    float rTip = Mathf.Lerp(0.54f, 0.06f, easeOut) * s;
-                    float hTip = Mathf.Lerp(0.30f, 0.03f, easeOut) * s;
-                    float wingRadial = rTip + 0.18f * s;
-                    float wingHeight = hTip + 0.14f * s;
-                    float wingSide = 0.12f * s;
-
+                    float rTip = Mathf.Lerp(0.54f, 0.06f, easeOut) * s, hTip = Mathf.Lerp(0.30f, 0.03f, easeOut) * s;
+                    float wingRadial = rTip + 0.18f * s, wingHeight = hTip + 0.14f * s, wingSide = 0.12f * s;
                     for (int dir = 0; dir < 4; dir++)
                     {
                         float dx = (dir == 0 || dir == 3) ? Diag : -Diag;
                         float dz = (dir == 0 || dir == 1) ? Diag : -Diag;
                         var radial = new Vector3(dx, 0f, dz);
                         var tangent = new Vector3(-dz, 0f, dx);
-
                         var tipW = groundCenter + radial * rTip + Vector3.up * hTip;
                         var wingBase = groundCenter + radial * wingRadial + Vector3.up * wingHeight;
-                        var leftW = wingBase - tangent * wingSide;
-                        var rightW = wingBase + tangent * wingSide;
-
                         if (TryProjectPoint(cam, tipW, out var tip)
-                            && TryProjectPoint(cam, leftW, out var left)
-                            && TryProjectPoint(cam, rightW, out var right))
+                            && TryProjectPoint(cam, wingBase - tangent * wingSide, out var left)
+                            && TryProjectPoint(cam, wingBase + tangent * wingSide, out var right))
                         {
-                            projectedClickArrows.Add(new ProjectedChevron
-                            {
-                                Left = left,
-                                Tip = tip,
-                                Right = right,
-                                Color = new Color(0.02f, 0.04f, 0.03f, arrowAlpha * 0.65f),
-                                Width = 4.4f,
-                            });
-                            projectedClickArrows.Add(new ProjectedChevron
-                            {
-                                Left = left,
-                                Tip = tip,
-                                Right = right,
-                                Color = new Color(mainRgb.r, mainRgb.g, mainRgb.b, arrowAlpha * 0.96f),
-                                Width = 2.2f,
-                            });
+                            projectedClickArrows.Add(new ProjectedChevron { Left = left, Tip = tip, Right = right, Color = new Color(0.02f, 0.04f, 0.03f, arrowAlpha * 0.65f), Width = 4.4f });
+                            projectedClickArrows.Add(new ProjectedChevron { Left = left, Tip = tip, Right = right, Color = new Color(mainRgb.r, mainRgb.g, mainRgb.b, arrowAlpha * 0.96f), Width = 2.2f });
                         }
                     }
                 }
@@ -758,15 +729,46 @@ namespace Fbt.View
                 if (p < 0.45f && TryProjectPoint(cam, groundCenter, out var centerLocal))
                 {
                     float dotT = 1f - p / 0.45f;
-                    projectedClickDots.Add(new ProjectedClickDot
-                    {
-                        Center = centerLocal,
-                        Radius = Mathf.Lerp(1.6f, 4.4f, dotT) * s,
-                        Color = new Color(coreRgb.r, coreRgb.g, coreRgb.b, dotT * 0.95f),
-                    });
+                    projectedClickDots.Add(new ProjectedClickDot { Center = centerLocal, Radius = Mathf.Lerp(1.6f, 4.4f, dotT) * s, Color = new Color(coreRgb.r, coreRgb.g, coreRgb.b, dotT * 0.95f) });
                 }
             }
         }
 
+        void UpdateRoundZoneBar(RoundState rounds, int ownTeam)
+        {
+            if (roundZoneBar == null) return;
+            bool showZone = rounds.HasCaptureZone;
+            roundZoneBar.style.display = showZone ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!showZone) return;
+
+            bool zoneActive = rounds.IsCaptureZoneActive;
+            int mode = zoneActive ? 2 : 1;
+            if (mode != shownZoneMode)
+            {
+                shownZoneMode = mode;
+                roundZoneBar.EnableInClassList("pending", !zoneActive);
+                if (zonePending != null) zonePending.style.display = zoneActive ? DisplayStyle.None : DisplayStyle.Flex;
+                var activeDisp = zoneActive ? DisplayStyle.Flex : DisplayStyle.None;
+                if (zoneAlly != null) zoneAlly.style.display = activeDisp;
+                if (zoneDivider != null) zoneDivider.style.display = activeDisp;
+                if (zoneEnemy != null) zoneEnemy.style.display = activeDisp;
+                if (!zoneActive && shownZoneContested) { shownZoneContested = false; roundZoneBar.EnableInClassList("contested", false); }
+            }
+            if (!zoneActive)
+            {
+                int actSec = Mathf.CeilToInt(Mathf.Max(0f, rounds.ZoneActivationRemaining));
+                if (actSec != shownZoneActSec) { shownZoneActSec = actSec; if (zonePending != null) zonePending.text = actSec > 0 ? $"ЗОНА ЧЕРЕЗ {actSec} с" : "ОЖИДАНИЕ ЗОНЫ"; }
+                return;
+            }
+            int pctAlly = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
+            int pctEnemy = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(1 - ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
+            if (pctAlly != shownZonePctAlly || pctEnemy != shownZonePctEnemy || ownTeam != shownZoneOwnTeam)
+            {
+                shownZonePctAlly = pctAlly; shownZonePctEnemy = pctEnemy; shownZoneOwnTeam = ownTeam;
+                if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Синие" : "Красные")}: {pctAlly}%";
+                if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Красные" : "Синие")}: {pctEnemy}%";
+            }
+            if (rounds.ZoneContested != shownZoneContested) { shownZoneContested = rounds.ZoneContested; roundZoneBar.EnableInClassList("contested", shownZoneContested); }
+        }
     }
 }

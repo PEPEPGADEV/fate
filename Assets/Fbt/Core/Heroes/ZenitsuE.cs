@@ -93,11 +93,13 @@ namespace Fbt.Core
             {
                 var points = new[] { hit1, end2 };
                 float len = Simulation.RouteLength(caster.Position, points);
-                dash.Duration = progress <= 1e-4f ? 2f : Math.Max(dash.Duration, len / speed + Simulation.TickDt);
+                dash.Duration = Math.Max(dash.Duration, len / Math.Max(1f, speed) + Simulation.TickDt);
                 sim.StartDash(caster, this, points, speed, dash);
                 return;
             }
-            sim.StartDash(caster, this, caster.Position + caster.Facing * EffectiveDistance(caster), speed, dash);
+            float distance = EffectiveDistance(caster);
+            dash.Duration = distance / Math.Max(1f, speed) + Simulation.TickDt;
+            sim.StartDash(caster, this, caster.Position + caster.Facing * distance, speed, dash);
         }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)

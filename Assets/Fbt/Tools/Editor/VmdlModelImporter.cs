@@ -40,6 +40,7 @@ namespace Fbt.Tools
             public string from;
             public string texture;
             public bool twoSided;
+            public bool alphaClip;
         }
 
         [System.Serializable]
@@ -121,6 +122,7 @@ namespace Fbt.Tools
                     string key = mat.from.Trim().ToLowerInvariant();
                     model.Materials[key] = mat.texture.Trim();
                     if (mat.twoSided) model.TwoSidedMaterials.Add(key);
+                    if (mat.alphaClip) model.AlphaClipMaterials.Add(key);
                 }
             }
 
@@ -670,6 +672,7 @@ namespace Fbt.Tools
             if (model == null) return;
             string matKey = description.materialName.ToLowerInvariant();
             bool twoSided = model.TwoSidedMaterials.Contains(matKey);
+            bool alphaClip = model.AlphaClipMaterials.Contains(matKey);
             string texPath = null;
 
             if (model.Materials.TryGetValue(matKey, out var target))
@@ -713,6 +716,14 @@ namespace Fbt.Tools
             if (shader == null) return;
             material.shader = shader;
             if (twoSided) material.SetFloat("_Cull", 0f);
+            if (alphaClip)
+            {
+                material.SetFloat("_AlphaClip", 1f);
+                material.SetFloat("_Cutoff", 0.5f);
+                material.SetFloat("_Cull", 0f);
+                material.EnableKeyword("_ALPHATEST_ON");
+                material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
             if (texPath == null) return;
 
             context.DependsOnArtifact(texPath);

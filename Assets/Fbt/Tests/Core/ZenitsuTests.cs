@@ -325,7 +325,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void NoCharge_UsesDefaultDashTimeBudgetAndDoesNotStun()
+        public void NoCharge_CoversFullDistanceWithoutOneSecondClip_AndDoesNotStun()
         {
             var enemy = sim.Spawn(1, new Vector2(250f, 0f), 2000f, 300f);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
@@ -333,9 +333,31 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(700f, zenitsu.Dash.Speed);
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Run(1.05);
-            Assert.AreEqual(700f, zenitsu.Position.X, 0.02f);
+            Assert.IsNotNull(zenitsu.Dash, "minimum-charge Q must not clip at 1.0 s");
+            Run(0.75);
+            Assert.IsNull(zenitsu.Dash);
+            Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
+            Assert.AreEqual(Q.Distance, zenitsu.Position.X, 0.02f);
             Assert.AreEqual(1914.5f, enemy.Health, 0.01f);
             Assert.IsFalse(enemy.IsStunned);
+        }
+
+        [Test]
+        public void NoChargeE_CoversFullDistanceWithoutOneSecondClip()
+        {
+            var enemy = sim.Spawn(1, new Vector2(1150f, 0f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
+            Assert.AreEqual(700f, zenitsu.Dash.Speed);
+            Assert.AreEqual(1, zenitsu.Dash.Params.Level);
+            Run(1.05);
+            Assert.IsNotNull(zenitsu.Dash, "minimum-charge E must not clip at 1.0 s");
+            Run(0.75);
+            Assert.IsNull(zenitsu.Dash);
+            Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
+            Assert.AreEqual(E.Distance, zenitsu.Position.X, 0.02f);
+            Assert.AreEqual(1914.5f, enemy.Health, 0.01f);
+            Assert.IsTrue(enemy.IsStunned);
         }
 
         [Test]
@@ -678,6 +700,65 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.Greater(link.ServerUnit.Position.X, 1200f);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
+        }
+
+        [Test]
+        public void RoundReset_ClearsStoredChargeUsedAndFinisher()
+        {
+            var s0 = new Vector2(-1000f, 0f);
+            var s1 = new Vector2(1000f, 0f);
+            var roundSim = new Simulation();
+            var zen = roundSim.Spawn(0, s0, 2000f, 350f, Loadouts.Zenitsu);
+            roundSim.Spawn(1, s1, 2000f, 350f, Loadouts.Ikki);
+            roundSim.StartMatch(s0, s1, Vector2.Zero);
+
+            var d = ZenitsuD.Of(zen);
+            Assert.IsTrue(roundSim.Apply(zen, Order.Cast(1, East)));
+            for (int i = Ticks(0.45); i > 0; i--) roundSim.Step();
+            Assert.AreEqual(3f, d.StoredCharge, 1e-4f);
+            Assert.IsTrue(d.Used);
+
+            roundSim.RestartRound();
+            Assert.AreEqual(0f, d.StoredCharge, 1e-4f, "RestartRound must clear Zenitsu D stored charge");
+            Assert.IsFalse(d.Used, "RestartRound must reset once-per-round Zenitsu D usage");
+            Assert.IsFalse(d.Finishing);
+
+            // Also verify normal EndRound -> StartRound transition resets stored charge.
+            Assert.IsTrue(roundSim.Apply(zen, Order.Cast(1, East)));
+            for (int i = Ticks(0.45); i > 0; i--) roundSim.Step();
+            Assert.AreEqual(3f, d.StoredCharge, 1e-4f);
+            roundSim.EndRound(0);
+            roundSim.StartRound();
+            Assert.AreEqual(0f, d.StoredCharge, 1e-4f, "New round must clear Zenitsu D stored charge");
+            Assert.IsFalse(d.Used);
+        }
+
+        [Test]
+        public void FullE_CounteredByCapoIIII_SuppressesStunDragLiftAndMark()
+        {
+            var lh = sim.Spawn(1, new Vector2(200f, 0f), 5000f, 300f, Loadouts.LeiHeng);
+            sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.CapoIIII));
+            var lhD = LeiHengD.Of(lh);
+            lhD.Ammo = 0;
+
+            int lhDSlot = lh.abilities.IndexOf(lhD);
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(lhDSlot, Vector2.Zero)));
+            sim.Step();
+            Assert.AreSame(lhD, lh.Casting);
+
+            var d = ZenitsuD.Of(zenitsu);
+            d.StoredCharge = 3f;
+            float hpBefore = lh.Health;
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(3, East)));
+            FinishEDash();
+
+            Assert.AreEqual(hpBefore, lh.Health, 1e-3f, "Capo IIII must intercept Full E dash damage");
+            Assert.IsFalse(lh.IsStunned, "Countered Zenitsu dash must not stun defender");
+            Assert.IsFalse(E.OwnTarget, "Countered Full E must not drag defender");
+            Assert.IsFalse(E.Airborne, "Countered Full E must not lift defender");
+            Assert.IsFalse(d.HasMark(lh.Id), "Countered Zenitsu dash must not apply D mark");
+            Assert.Less(lh.Position.X, 300f, "Defender must not be dragged to dash end");
         }
     }
 }

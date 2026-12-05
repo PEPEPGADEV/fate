@@ -303,6 +303,22 @@ namespace Fbt.View
                 AbilityVisual.LiShuwenGFireStreaksEffect,
             },
         };
+        static readonly HeroVisual LeiHeng = new HeroVisual
+        {
+            Name = "ЛЭЙ ХЭН",
+            ShortName = "ЛЭЙ ХЭН",
+            RoleSubtitle = "Капо IIII Большого Пальца · Патроны Тигра, скорость и Выжигание",
+            AccentColor = HudTheme.Crimson,
+            Portrait = "Hud/lei_heng_portrait",
+            TopBanner = "Hud/lei_heng_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+                AbilityVisual.VespaBloodBurstEffect,
+                AbilityVisual.LeiHengCigarExhaleEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -311,6 +327,7 @@ namespace Fbt.View
             Loadouts.Zenitsu => Zenitsu,
             Loadouts.Vespa => Vespa,
             Loadouts.LiShuwen => LiShuwen,
+            Loadouts.LeiHeng => LeiHeng,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

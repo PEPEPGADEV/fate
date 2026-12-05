@@ -298,12 +298,22 @@ namespace Fbt.Tools
             return fallback;
         }
 
+        static bool IsActiveUnder(Transform t, Transform root)
+        {
+            for (var cur = t; cur != null; cur = cur.parent)
+            {
+                if (!cur.gameObject.activeSelf) return false;
+                if (cur == root) return true;
+            }
+            return true;
+        }
+
         static void CollectArenaBase(Transform root, List<MeshEntry> walk, List<MeshEntry> water, List<MeshEntry> block, List<MeshFilter> sight)
         {
             if (root == null) return;
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
             {
-                if (!mf.gameObject.activeSelf || mf.sharedMesh == null) continue;
+                if (!IsActiveUnder(mf.transform, root) || mf.sharedMesh == null) continue;
                 if (IsSightBlockerMesh(mf)) sight.Add(mf);
                 var role = mf.GetComponent<MapSurfaceRole>();
                 if (role != null && role.Role != MapSurfaceKind.Auto)
@@ -332,7 +342,7 @@ namespace Fbt.Tools
             if (root == null) return;
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
             {
-                if (!mf.gameObject.activeSelf || mf.sharedMesh == null) continue;
+                if (!IsActiveUnder(mf.transform, root) || mf.sharedMesh == null) continue;
                 var role = mf.GetComponent<MapSurfaceRole>();
                 if (role != null && role.Role != MapSurfaceKind.Auto)
                 {
@@ -356,7 +366,7 @@ namespace Fbt.Tools
             if (root == null) return;
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
             {
-                if (!mf.gameObject.activeSelf || mf.sharedMesh == null) continue;
+                if (!IsActiveUnder(mf.transform, root) || mf.sharedMesh == null) continue;
                 var role = mf.GetComponent<MapSurfaceRole>();
                 if (role != null && role.Role != MapSurfaceKind.Auto)
                 {
@@ -396,7 +406,7 @@ namespace Fbt.Tools
             if (root == null) return;
             foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true))
             {
-                if (!mf.gameObject.activeSelf || mf.sharedMesh == null) continue;
+                if (!IsActiveUnder(mf.transform, root) || mf.sharedMesh == null) continue;
                 if (IsSightBlockerMesh(mf)) sight.Add(mf);
                 var role = mf.GetComponent<MapSurfaceRole>();
                 if (role != null && role.Role != MapSurfaceKind.Auto)

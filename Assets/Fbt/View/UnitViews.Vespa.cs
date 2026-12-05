@@ -60,6 +60,7 @@ namespace Fbt.View
             public Vector3 LastImpaledGroundPos;
             public bool HasLastImpaledPos;
             public int LastImpaledTargetId = -1, LastSlashSoundIdx = -1;
+            public int SeenHarpoonProjId = -1, SeenHarpoonProjSenderId = -1;
             public Transform KatanaBone, HarpoonBone, HandRBone, ScabbardBone;
             public bool WeaponBonesSearched;
             public MangRingRig MangRig;
@@ -98,10 +99,29 @@ namespace Fbt.View
                 SeenHarpoonState = VespaT.Of(unit)?.State ?? VespaHarpoonState.InHand;
                 HarpoonPose.Reset(hideRig: true);
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
+                SeenHarpoonProjId = -1; SeenHarpoonProjSenderId = -1;
                 HasLastSpeedLinePos = false;
                 AfterimageAccum = 0f;
                 AfterimageHasPos = false;
                 if (resetActive) StopActiveFx(destroy: true);
+            }
+
+            public string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
+            {
+                string desired = IsVespaInCombat(world, unit) ? "lancer2_idle" : "lancer2_idle_true";
+                return anim == null || anim[desired] != null ? desired : "stand";
+            }
+
+            public string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult)
+            {
+                float moveSpeed = unit != null ? unit.CurrentMoveSpeed : 320f;
+                if (moveSpeed >= 500f)
+                {
+                    speedMult = 1.5f;
+                    return "lancer2_walk1";
+                }
+                speedMult = Mathf.Clamp(moveSpeed / 320f, 0.75f, 1.5f);
+                return "lancer2_walk";
             }
 
             public bool SnapsTurn(Unit unit) =>
@@ -194,6 +214,7 @@ namespace Fbt.View
                 HarpoonRenderer = null;
                 HarpoonRendererSearched = false;
                 HasLastImpaledPos = false; LastImpaledTargetId = -1;
+                SeenHarpoonProjId = -1; SeenHarpoonProjSenderId = -1;
                 CleanupMangRig(this); CleanupShinRig(this); CleanupVespaVoice(this); CleanupVespaCombo(this); CleanupVespaHarpoonPose(this);
                 if (HwandoBladeRibbon != null) { HwandoBladeRibbon.Destroy(); HwandoBladeRibbon = null; }
                 if (HwandoBladeBase != null) { Destroy(HwandoBladeBase.gameObject); HwandoBladeBase = null; }
@@ -250,35 +271,6 @@ namespace Fbt.View
             long windowTicks = Mathf.RoundToInt(VespaCombatIdleDuration / Simulation.TickDt);
             long elapsed = world.Tick - lastCombatTick;
             return elapsed >= 0 && elapsed < windowTicks;
-        }
-
-        internal static string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
-        {
-            if (unit != null && (unit.Loadout == Loadouts.Vespa
-                || (anim != null && anim["lancer2_idle"] != null && anim["lancer2_idle_true"] != null)))
-            {
-                string desired = IsVespaInCombat(world, unit) ? "lancer2_idle" : "lancer2_idle_true";
-                if (anim == null || anim[desired] != null) return desired;
-            }
-            return "stand";
-        }
-
-        internal static string ResolveWalkClip(Unit unit, Animation anim, out float speedMult)
-        {
-            if (unit != null && (unit.Loadout == Loadouts.Vespa
-                || (anim != null && anim["lancer2_walk"] != null && anim["lancer2_walk1"] != null)))
-            {
-                float moveSpeed = unit.CurrentMoveSpeed;
-                if (moveSpeed >= 500f)
-                {
-                    speedMult = 1.5f;
-                    return "lancer2_walk1";
-                }
-                speedMult = Mathf.Clamp(moveSpeed / 320f, 0.75f, 1.5f);
-                return "lancer2_walk";
-            }
-            speedMult = 1f;
-            return "walk";
         }
 
         static void StartDashClip(Entry e, Unit unit, AbilityVisual visual)
@@ -648,6 +640,9 @@ namespace Fbt.View
 
             // 7. G Rend Space combo staging, global audio, slashes, 3D rift shards, screen shear & decapitation.
             bool comboActing = ShowVespaCombo(e, entryIndex, vv, drawnWorld, unit, usePredicted, ownShake, hidden, viewer, casterVisible, casterGround, casterRot);
+
+            // 8. Ground indicators (electric-gold palette: R harpoon tether + planted timer, F 175u ring, Q2 return arrow).
+            PushVespaGroundIndicators(e, drawnWorld, unit, hidden, viewer);
             return comboActing || guardActing || hwandoEActing || harpoonPoseActing;
         }
     }

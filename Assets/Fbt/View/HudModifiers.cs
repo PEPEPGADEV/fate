@@ -145,6 +145,37 @@ namespace Fbt.View
             return MarkTitles[abilityTitle] = "Метка: " + abilityTitle;
         }
 
+        internal static void GetOverheadStacks(Unit unit,
+            out int tremorStacks, out Texture2D tremorIcon,
+            out int bleedStacks, out Texture2D bleedIcon,
+            out int burnStacks, out Texture2D burnIcon)
+        {
+            tremorStacks = 0; tremorIcon = null;
+            bleedStacks = 0; bleedIcon = null;
+            burnStacks = 0; burnIcon = null;
+            if (unit == null) return;
+
+            var mods = unit.Modifiers;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                switch (mods[i])
+                {
+                    case TremorModifier tremor when tremor.Stacks > 0:
+                        tremorStacks = tremor.Stacks;
+                        tremorIcon = AbilityVisual.VespaTremorIconFor(tremor);
+                        break;
+                    case VespaBleedModifier bleed when bleed.Stacks > 0:
+                        bleedStacks = bleed.Stacks;
+                        bleedIcon = AbilityVisual.VespaBleedIcon;
+                        break;
+                    case LeiHengBurnModifier burn when burn.Stacks > 0:
+                        burnStacks = burn.Stacks;
+                        burnIcon = AbilityVisual.LeiHengBurnIcon;
+                        break;
+                }
+            }
+        }
+
         public static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true)
         {
             results.Clear();
@@ -429,9 +460,22 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case TeterivBeerModifier beer:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.TeterivBeer);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "teteriv-beer", Kind = HudBuffKind.Buff, Icon = icon, Glyph = icon == null ? "ПИВО" : null,
+                            Badge = $"+{Mathf.RoundToInt(beer.HealPerSecond)}/с", Remaining = beer.Remaining,
+                            Fraction = beer.TotalDuration > 0f ? Mathf.Clamp01(beer.Remaining / beer.TotalDuration) : -1f,
+                            Title = ItemVisual.TitleOf(ItemId.TeterivBeer),
+                            Description = includeTooltipText ? $"Восстанавливает {beer.HealPerSecond:0} ХП/с. Эффект сбивается при получении урона." : null,
+                        });
+                        break;
+                    }
                     case TremorModifier tremor when tremor.Stacks > 0:
                     {
-                        results.Add(MakeVespaTremorDebuff(tremor, includeTooltipText));
+                        results.Add(MakeVespaTremorDebuff(world, tremor, includeTooltipText));
                         break;
                     }
                     case VespaBleedModifier bleed when bleed.Stacks > 0:
@@ -497,60 +541,15 @@ namespace Fbt.View
                         AddVespaFPhaseBuff(unit, results, includeTooltipText);
                         break;
                     }
-                    case ShinModifier shin:
+                    default:
                     {
-                        var d = VespaD.Of(unit);
-                        float frac = d != null && d.ShinMax > 0f ? Mathf.Clamp01(d.ShinCharge / d.ShinMax) : -1f;
-                        int barrierVal = Mathf.CeilToInt(shin.Barrier);
-                        bool hwando = VespaTalents.HasHwando(unit);
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "vespa-shin",
-                            Kind = HudBuffKind.Parry,
-                            Icon = AbilityVisual.VespaShinIcon,
-                            Glyph = AbilityVisual.VespaShinIcon == null ? "SHIN" : null,
-                            Badge = barrierVal > 0 ? $"ЩИТ {barrierVal}" : "SHIN",
-                            Remaining = 0f,
-                            Fraction = frac,
-                            Title = "Shin (心)",
-                            Description = includeTooltipText
-                                ? $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
-                                  + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
-                                  + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
-                                  + ", активен 1 стак Манг."
-                                  + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
-                                  + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг."
-                                : null,
-                        });
-                        break;
-                    }
-                    case MangModifier mang when mang.Stacks > 0:
-                    {
-                        int agiBonus = Mathf.RoundToInt(mang.AgilityBonus);
-                        var d = VespaD.Of(unit);
-                        bool decaying = mang.Stacks >= 2 && d != null && d.ShinPhase == VespaShinPhase.DualMang;
-                        float rem = decaying ? d.DualMangDecayRemaining : 0f;
-                        float frac = decaying && d.DualMangOutOfCombatTime > 0f ? Mathf.Clamp01(rem / d.DualMangOutOfCombatTime) : -1f;
-                        results.Add(new HudBuffInfo
-                        {
-                            Key = "vespa-mang",
-                            Kind = HudBuffKind.Parry,
-                            Icon = AbilityVisual.VespaMangIcon,
-                            Glyph = AbilityVisual.VespaMangIcon == null ? "МАНГ" : null,
-                            Badge = FormatTimes(mang.Stacks),
-                            Remaining = rem,
-                            Fraction = frac,
-                            Title = "Манг (望)",
-                            Description = includeTooltipText
-                                ? $"Кольца света на активном оружии: {mang.Stacks} стак(а). Даёт +{mang.Stacks} LVL к атакам способностей Веспы (не к щитам)"
-                                  + (agiBonus > 0 ? $" и +{agiBonus} к ловкости." : ".")
-                                  + (decaying ? $" Без боя через {rem:0.0} с 2-й стак сменится полным Shin ({d.ShinMax:0})." : "")
-                                : null,
-                        });
+                        if (!TryCollectLiShuwenModifier(mod, results, includeTooltipText))
+                            CollectHeroSpecificModifier(unit, mod, results, includeTooltipText);
                         break;
                     }
                 }
             }
+            CollectLeiHengAmmoBuff(unit, results, includeTooltipText);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
             {

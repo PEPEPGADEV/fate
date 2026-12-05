@@ -21,6 +21,19 @@ namespace Fbt.Tools
             public ShadowCastingMode OrigShadow;
         }
 
+        [Serializable]
+        public struct ChunkOverride
+        {
+            public string LayerName;
+            public string ChunkName;
+            public Vector3 LocalPosition;
+            public Quaternion LocalRotation;
+            public Vector3 LocalScale;
+            public bool Active;
+            public bool Removed;
+        }
+
         public List<Entry> Entries = new List<Entry>();
+        public List<ChunkOverride> ChunkOverrides = new List<ChunkOverride>();
     }
 }

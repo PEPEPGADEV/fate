@@ -17,7 +17,7 @@ namespace Fbt.View
     {
         sealed class Slot
         {
-            public VisualElement Root, Image, AltPip;
+            public VisualElement Root, Image, AltPip, Fallback;
             public AbilityProgress Progress;
             public Label Cooldown, Keycap, Counter, ChargeTimer, QueueBadge;
             public int SlotIndex;
@@ -58,12 +58,12 @@ namespace Fbt.View
             public Label Keycap, Cooldown, Charges;
             public int SlotIndex;
             public ItemId ShownId;
-            public byte ShownCharges;
+            public ushort ShownCharges;
             public int ShownCdKey = -1;
             public string ShownCd;
         }
 
-        static readonly string[] LvlClasses = { "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
+        static readonly string[] LvlClasses = { "lvl-0", "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
 
         readonly PlayerInput playerInput;
         readonly GameNet net;
@@ -83,6 +83,7 @@ namespace Fbt.View
         readonly Label[] grailBoonStates = new Label[RoundState.GrailBoonCount];
         readonly ItemSlotView[] itemSlotViews = new ItemSlotView[ItemCatalog.TotalSlotCount];
         readonly VisualElement[] baseShopCards = new VisualElement[ItemCatalog.BaseShopItems.Length];
+        readonly Label[] baseShopCostLabels = new Label[ItemCatalog.BaseShopItems.Length];
         Button stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
         Label goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         readonly VisualElement tooltip, tooltipMeta;
@@ -108,13 +109,12 @@ namespace Fbt.View
         bool hoveredRelicOffer;
         ItemId hoveredShopItem;
         VisualElement hoveredShopAnchor;
-        int selectedSwapSlot = -1;
         int dragItemSlot = -1;
         int dropTargetSlot = -1;
         bool draggingItem;
         Vector2 dragStartPanel;
         bool shopOpen, grailOpen;
-        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1;
+        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1, shownShopDiscountPct = -1;
         int shownStatusKind = -1, shownStatusTenths = -1;
         string shownCardLoadout, shownComboStatus;
         int shownSealsCur = -1, shownSealsMax = -1, shownMasterHpVal = int.MinValue, shownMasterRegenVal = -1;
@@ -176,7 +176,8 @@ namespace Fbt.View
             bottomRight = root.Q(className: "bottom-right");
             portraitBadge = root.Q<Label>("portrait-badge");
 
-            deckFrame = ChamferFrame.Attach(deck, cut: 10f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
+            deckFrame = ChamferFrame.Attach(deck, cut: 11f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 6f, sheen: 0.07f);
+            ChamferFrame.Attach(portrait, cut: 8f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 0f, sheen: 0f, fillInterior: false);
 
             heroName = root.Q<Label>("hero-name");
             stateLabel = root.Q<Label>("hero-state");
@@ -289,6 +290,7 @@ namespace Fbt.View
             }
 
             InitEconomyAndPopovers(root);
+            DecorateHeroChrome(root);
             RefreshKeyLabels();
         }
 
@@ -341,6 +343,7 @@ namespace Fbt.View
                 seenInspectHasRelic = false;
                 Array.Clear(seenInspectInventory, 0, seenInspectInventory.Length);
                 HideTooltip();
+                CloseItemContextMenu();
                 damageTrailFraction = -1f;
                 peakLockDuration = 0f;
                 shownHp = shownMaxHp = shownBarrier = -1;
@@ -453,9 +456,10 @@ namespace Fbt.View
 
             if (suppressTooltip || unit == null || world == null)
             {
-                if (tooltip.style.display == DisplayStyle.Flex) HideTooltip();
+                if (HasHoveredTooltip) HideTooltip();
+                if (suppressTooltip) CloseItemContextMenu();
             }
-            else if (tooltip.style.display == DisplayStyle.Flex && now >= nextTooltipRefresh)
+            else if (HasHoveredTooltip && tooltip.style.display == DisplayStyle.Flex && now >= nextTooltipRefresh)
             {
                 nextTooltipRefresh = now + 0.1f;
                 if (hoveredSlot != null)

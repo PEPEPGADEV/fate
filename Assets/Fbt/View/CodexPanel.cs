@@ -22,14 +22,14 @@ namespace Fbt.View
 
     /// <summary>
     /// Full-panel encyclopedia ("Справочник") hosted in the Main Menu right pane:
-    /// Servants (skills, recasts, stances, combos, relic previews), Masters (seals, upgrades),
-    /// and Items split into Base Shop, Kiritsugu's Black Market, and Relics / Holy Grail.
+    /// unified Servant &amp; Master character selector bar so both Hero skills and Master skills
+    /// can be read side-by-side on the same screen, plus Items (Base Shop, Black Market, Relics/Grail).
     /// </summary>
     internal sealed partial class CodexPanel
     {
         readonly VisualElement root;
         readonly Button tabHeroesBtn, tabMastersBtn, tabItemsBtn;
-        readonly VisualElement heroesView, mastersView, itemsView;
+        readonly VisualElement rosterBar, heroesView, mastersView, itemsView;
         readonly KitInspectorView heroInspector, masterInspector;
         readonly List<(string Loadout, Button Card)> heroCards = new List<(string, Button)>();
         readonly List<(string Loadout, Button Card)> masterCards = new List<(string, Button)>();
@@ -52,6 +52,8 @@ namespace Fbt.View
             root = new VisualElement { name = "lobby-codex-panel", style = { display = DisplayStyle.None } };
             root.AddToClassList("lobby-play-panel");
             root.AddToClassList("codex-panel");
+            root.AddToClassList("chamfer-host");
+            ChamferFrame.Attach(root, cut: 14f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 10f, sheen: 0.06f);
 
             var header = new VisualElement();
             header.AddToClassList("codex-header");
@@ -59,7 +61,7 @@ namespace Fbt.View
             var titleCol = new VisualElement();
             var heading = new Label("СПРАВОЧНИК") { style = { marginBottom = 2 } };
             heading.AddToClassList("lobby-heading");
-            var sub = new Label("Умения и таланты Слуг, рекасты и комбо, навыки Мастеров, лавка и Чёрный рынок") { style = { fontSize = 12, color = HudTheme.Muted } };
+            var sub = new Label("Умения и таланты Слуг, навыки и командные печати Мастеров, лавка и Чёрный рынок") { style = { fontSize = 12, color = HudTheme.Muted } };
             titleCol.Add(heading);
             titleCol.Add(sub);
 
@@ -81,37 +83,69 @@ namespace Fbt.View
             selectedHero = playable.Count > 0 ? playable[0] : "";
             selectedMaster = masters.Count > 0 ? masters[0] : "";
 
-            // 1. Heroes view
-            heroesView = new VisualElement { name = "codex-heroes-view" };
-            heroesView.AddToClassList("codex-tab-body");
+            // Unified Dual Roster Strip (Слуги + Мастера visible together on the same screen!)
+            rosterBar = new VisualElement { name = "codex-dual-roster" };
+            rosterBar.AddToClassList("codex-dual-roster");
+
+            var heroGroup = new VisualElement();
+            heroGroup.AddToClassList("codex-roster-group");
+            var heroGroupCap = new Label("СЛУГИ");
+            heroGroupCap.AddToClassList("codex-roster-caption");
             var heroStrip = new VisualElement();
             heroStrip.AddToClassList("codex-selector-strip");
             for (int i = 0; i < playable.Count; i++)
             {
                 string loadout = playable[i];
-                var card = CreateSelectorCard(loadout, null, () => SelectHero(loadout));
+                var card = CreateSelectorCard(loadout, null, isMaster: false, () =>
+                {
+                    SelectTab(CodexTab.Heroes);
+                    SelectHero(loadout);
+                });
                 heroCards.Add((loadout, card));
                 heroStrip.Add(card);
             }
-            heroInspector = new KitInspectorView(compact: false, onOpenTalents: onOpenTalents);
-            heroesView.Add(heroStrip);
-            heroesView.Add(heroInspector.Root);
+            heroGroup.Add(heroGroupCap);
+            heroGroup.Add(heroStrip);
 
-            // 2. Masters view
-            mastersView = new VisualElement { name = "codex-masters-view", style = { display = DisplayStyle.None } };
-            mastersView.AddToClassList("codex-tab-body");
+            var groupSep = new VisualElement { pickingMode = PickingMode.Ignore };
+            groupSep.AddToClassList("codex-roster-sep");
+
+            var masterGroup = new VisualElement();
+            masterGroup.AddToClassList("codex-roster-group");
+            var masterGroupCap = new Label("МАСТЕРА И ПЕЧАТИ");
+            masterGroupCap.AddToClassList("codex-roster-caption");
             var masterStrip = new VisualElement();
             masterStrip.AddToClassList("codex-selector-strip");
             for (int i = 0; i < masters.Count; i++)
             {
                 string loadout = masters[i];
                 string sealHint = $"{MasterCore.DefaultMaxMana(loadout)} печ.";
-                var card = CreateSelectorCard(loadout, sealHint, () => SelectMaster(loadout));
+                var card = CreateSelectorCard(loadout, sealHint, isMaster: true, () =>
+                {
+                    SelectTab(CodexTab.Masters);
+                    SelectMaster(loadout);
+                });
                 masterCards.Add((loadout, card));
                 masterStrip.Add(card);
             }
+            masterGroup.Add(masterGroupCap);
+            masterGroup.Add(masterStrip);
+
+            rosterBar.Add(heroGroup);
+            rosterBar.Add(groupSep);
+            rosterBar.Add(masterGroup);
+            root.Add(rosterBar);
+
+            // 1. Heroes view
+            heroesView = new VisualElement { name = "codex-heroes-view" };
+            heroesView.AddToClassList("codex-tab-body");
+            heroInspector = new KitInspectorView(compact: false, onOpenTalents: onOpenTalents);
+            heroesView.Add(heroInspector.Root);
+
+            // 2. Masters view
+            mastersView = new VisualElement { name = "codex-masters-view", style = { display = DisplayStyle.None } };
+            mastersView.AddToClassList("codex-tab-body");
             masterInspector = new KitInspectorView(compact: false);
-            mastersView.Add(masterStrip);
             mastersView.Add(masterInspector.Root);
 
             // 3. Items view
@@ -132,16 +166,19 @@ namespace Fbt.View
             return btn;
         }
 
-        static Button CreateSelectorCard(string loadout, string badgeText, Action onClick)
+        static Button CreateSelectorCard(string loadout, string badgeText, bool isMaster, Action onClick)
         {
             var vis = HeroVisual.For(loadout);
             var btn = new Button(() => { GameAudioManager.PlayUiClick(); onClick?.Invoke(); }) { text = "" };
             btn.AddToClassList("codex-select-card");
+            if (isMaster) btn.AddToClassList("master-card-chip");
 
             var art = new VisualElement { pickingMode = PickingMode.Ignore };
             art.AddToClassList("codex-select-art");
             if (vis.PortraitTexture != null)
                 art.style.backgroundImage = new StyleBackground(vis.PortraitTexture);
+            else
+                art.Add(HudStyleEngine.CreateIcon(isMaster ? "icon_seal" : "icon_swords", "empty-topbar-emblem"));
 
             var texts = new VisualElement { pickingMode = PickingMode.Ignore, style = { flexGrow = 1, flexShrink = 1, minWidth = 0 } };
             var nameLbl = new Label(vis.ShortName ?? vis.Name) { pickingMode = PickingMode.Ignore };
@@ -158,6 +195,7 @@ namespace Fbt.View
 
             btn.Add(art);
             btn.Add(texts);
+            btn.tooltip = vis.Name;
             return btn;
         }
 
@@ -184,8 +222,7 @@ namespace Fbt.View
             if (string.IsNullOrEmpty(loadout)) return;
             selectedHero = loadout;
             heroesDirty = true;
-            for (int i = 0; i < heroCards.Count; i++)
-                heroCards[i].Card.EnableInClassList("active", heroCards[i].Loadout == loadout);
+            SyncRosterCardHighlights();
             if (IsShown && activeTab == CodexTab.Heroes)
                 RenderActiveTabIfDirty();
         }
@@ -195,8 +232,7 @@ namespace Fbt.View
             if (string.IsNullOrEmpty(loadout)) return;
             selectedMaster = loadout;
             mastersDirty = true;
-            for (int i = 0; i < masterCards.Count; i++)
-                masterCards[i].Card.EnableInClassList("active", masterCards[i].Loadout == loadout);
+            SyncRosterCardHighlights();
             if (IsShown && activeTab == CodexTab.Masters)
                 RenderActiveTabIfDirty();
         }
@@ -209,27 +245,40 @@ namespace Fbt.View
             RenderActiveTabIfDirty();
         }
 
+        void SyncRosterCardHighlights()
+        {
+            bool onHero = activeTab == CodexTab.Heroes;
+            bool onMaster = activeTab == CodexTab.Masters;
+            for (int i = 0; i < heroCards.Count; i++)
+                heroCards[i].Card.EnableInClassList("active", onHero && heroCards[i].Loadout == selectedHero);
+            for (int i = 0; i < masterCards.Count; i++)
+                masterCards[i].Card.EnableInClassList("active", onMaster && masterCards[i].Loadout == selectedMaster);
+        }
+
         void SyncTabButtons()
         {
             tabHeroesBtn.EnableInClassList("active", activeTab == CodexTab.Heroes);
             tabMastersBtn.EnableInClassList("active", activeTab == CodexTab.Masters);
             tabItemsBtn.EnableInClassList("active", activeTab == CodexTab.Items);
 
+            if (rosterBar != null)
+                rosterBar.style.display = activeTab != CodexTab.Items ? DisplayStyle.Flex : DisplayStyle.None;
+
             heroesView.style.display = activeTab == CodexTab.Heroes ? DisplayStyle.Flex : DisplayStyle.None;
             mastersView.style.display = activeTab == CodexTab.Masters ? DisplayStyle.Flex : DisplayStyle.None;
             itemsView.style.display = activeTab == CodexTab.Items ? DisplayStyle.Flex : DisplayStyle.None;
+            SyncRosterCardHighlights();
         }
 
         void RenderActiveTabIfDirty()
         {
+            SyncRosterCardHighlights();
             switch (activeTab)
             {
                 case CodexTab.Heroes:
                     if (heroesDirty)
                     {
                         heroesDirty = false;
-                        for (int i = 0; i < heroCards.Count; i++)
-                            heroCards[i].Card.EnableInClassList("active", heroCards[i].Loadout == selectedHero);
                         heroInspector.ShowHero(selectedHero);
                     }
                     break;
@@ -237,8 +286,6 @@ namespace Fbt.View
                     if (mastersDirty)
                     {
                         mastersDirty = false;
-                        for (int i = 0; i < masterCards.Count; i++)
-                            masterCards[i].Card.EnableInClassList("active", masterCards[i].Loadout == selectedMaster);
                         masterInspector.ShowMaster(selectedMaster);
                     }
                     break;

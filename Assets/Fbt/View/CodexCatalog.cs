@@ -55,6 +55,7 @@ namespace Fbt.View
         public bool RequiresMasterUpgrade;
         public bool IsOncePerRound;
         public int CombatLevel;
+        public bool HasCombatLevel;
         public DamageKind DamageKind;
         public float CastTime;
         public bool CastCountsUp;
@@ -266,6 +267,7 @@ namespace Fbt.View
                 IsCombo = ab.IsCombo,
                 IsPassive = ab.IsPassive,
                 CombatLevel = ab.EffectiveCombatLevel(unit),
+                HasCombatLevel = ab.HasCombatLevel,
                 DamageKind = ab.DamageKind,
                 CastTime = ab.CastTimeFor(unit),
                 CastCountsUp = ab.CastCountsUp,
@@ -476,6 +478,54 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Требует реликвию", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag("Tremor Burst + казнь", CodexTagKind.Combo));
                     break;
+                case LeiHengD lhd:
+                    node.Tags.Add(new CodexTag($"{lhd.EffectiveMaxAmmo(unit)} Tigermark Round · +{lhd.DashSpeedBonusPct:0}% скорость рывков", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("1 патрон → Burn · каждый удар умений → +1 Тремор", CodexTagKind.Synergy));
+                    break;
+                case LeiHengQ lhq:
+                    node.Tags.Add(new CodexTag($"Зарядка {lhq.MinChargeTime:0.#}–{lhq.CastTime:0.#} с · отмена любым скиллом", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Вблизи ≤ {lhq.CloseRange:0} u: серия из {lhq.CloseHitCount} ударов", CodexTagKind.Neutral));
+                    if (lhq.Recast != null)
+                    {
+                        var recast = CreateNode(lhq.Recast, unit, -1, "Q → Q", $"РЕКАСТ · 1 разрез ({lhq.RecastWindow:0.#} с)", CodexLinkKind.Recast);
+                        recast.Tags.Add(new CodexTag("Останавливает рывок в текущей точке", CodexTagKind.Synergy));
+                        node.Children.Add(recast);
+                    }
+                    break;
+                case LeiHengW lhw:
+                    node.Tags.Add(new CodexTag($"Зарядка {lhw.MinChargeTime:0.#}–{lhw.CastTime:0.#} с · отмена любым скиллом", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Вблизи ≤ {lhw.CloseRange:0} u: серия из {lhw.CloseHitCount} ударов", CodexTagKind.Neutral));
+                    if (lhw.Recast != null)
+                    {
+                        var recast = CreateNode(lhw.Recast, unit, -1, "W → W", $"РЕКАСТ · 2 разреза ({lhw.RecastWindow:0.#} с)", CodexLinkKind.Recast);
+                        recast.Tags.Add(new CodexTag("Останавливает рывок в текущей точке", CodexTagKind.Synergy));
+                        node.Children.Add(recast);
+                    }
+                    break;
+                case LeiHengE lhe:
+                    node.Tags.Add(new CodexTag("3 шага-разреза · доводка в стойке", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"3-й удар LVL {lhe.EffectiveHit3Level(unit)} + Tremor Burst", CodexTagKind.Combo));
+                    break;
+                case LeiHengR lhr:
+                    node.Tags.Add(new CodexTag("Прыжок через здания · тратит все патроны", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Tremor Burst ({lhr.SlamRadius:0} u) + волна ({lhr.BlastOuterRadius:0} u)", CodexTagKind.Combo));
+                    break;
+                case LeiHengF lhf:
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("1× за раунд", CodexTagKind.OncePerRound));
+                    node.Tags.Add(new CodexTag($"Inner Strength: до {lhf.InnerStrengthMaxStacks}, сброс {lhf.InnerStrengthOutOfCombatTime:0.#} с вне боя", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"Prey ({lhf.PreyDuration:0.#} с): +1 LVL при столкновении скиллов", CodexTagKind.Synergy));
+                    break;
+                case LeiHengT lht:
+                    node.Tags.Add(new CodexTag("Талант: Winged Tiger", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Тратит 1 патрон · до {lht.MaxUsesBeforeReload}× до перезарядки · КД {lht.EffectiveCooldown(unit):0.#} с · отмена рывка Q/W", CodexTagKind.Synergy));
+                    break;
+                case LeiHengCombo lhg:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"{lhg.PassCount + 1}-монетный шквал · 1 кольцо Манг (望) · Tremor - Scorch", CodexTagKind.Combo));
+                    break;
             }
         }
 
@@ -595,10 +645,11 @@ namespace Fbt.View
                 },
                 new CodexItemGroup
                 {
-                    Title = "Обзор и контроль карты",
+                    Title = "Расходники и обзор",
                     Subtitle = "Складываются в одну ячейку",
                     Items =
                     {
+                        CreateItemEntry(ItemId.TeterivBeer),
                         CreateItemEntry(ItemId.WardObserver),
                         CreateItemEntry(ItemId.WardSentry),
                     },

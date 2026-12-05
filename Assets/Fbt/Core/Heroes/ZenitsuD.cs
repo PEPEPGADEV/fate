@@ -413,6 +413,8 @@ namespace Fbt.Core
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
+            StoredCharge = 0f;
+            Used = false;
             CancelFinisher(caster);
             activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = retaliationCooldown = 0f;
             LastRetaliationTick = -1;

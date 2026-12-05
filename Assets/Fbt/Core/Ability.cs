@@ -142,6 +142,9 @@ namespace Fbt.Core
         /// <summary>True when a lower-LVL projectile from this ability still collides with higher-LVL dashes that normally ignore lower clashes.</summary>
         protected internal virtual bool EngagesIgnoringHigherClash(Unit source) => false;
 
+        /// <summary>Selects cast mode/state before cast time and cast-start reactions are evaluated.</summary>
+        protected internal virtual void PrepareCast(Simulation sim, Unit caster, CastTarget target) { }
+
         /// <summary>The cast started (Lua OnCustomCastStarted), on both the server and the client mirror.</summary>
         protected internal virtual void OnCastStart(Simulation sim, Unit caster) { }
 
@@ -184,6 +187,9 @@ namespace Fbt.Core
         /// <summary>A defense this ability gave its caster blocked or reflected an attack/projectile with the given estimated damage.</summary>
         protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried) { }
 
+        /// <summary>An attack or dash from this ability was blocked or parried by <paramref name="defender"/>'s defense.</summary>
+        protected internal virtual void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) { }
+
         /// <summary>Estimated damage a dash hit from this ability would deal to <paramref name="target"/> (used when blocked/parried by a shield).</summary>
         protected internal virtual float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) => 0f;
 
@@ -206,11 +212,13 @@ namespace Fbt.Core
         internal virtual bool PreservesMoveOnCast => false;
         internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other) { }
         internal virtual bool CancelsDashOnOrder(Unit caster) => false;
+        internal virtual bool CancelsDashOnCast(Unit caster) => CancelsDashOnOrder(caster);
         internal virtual bool NotifiesReactionOnComplete => false;
         internal virtual bool SuppressStartReaction(Unit caster, float castTime) => false;
         internal virtual bool AllowsDashWhileComboAnchored => false;
         internal virtual bool IgnoresStunDuringCast(Unit caster) => false;
         internal virtual bool IgnoresStunDuringDash(Unit caster, DashState dash) => false;
+        internal virtual bool IgnoresStunDuringActive(Unit caster) => false;
         internal virtual bool IgnoresLowerLevelClash(Unit caster, DashState dash) => false;
         internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash) => false;
         internal virtual bool IsDirectDashHitFor(DashState dash, int targetId) => false;
@@ -247,21 +255,30 @@ namespace Fbt.Core
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
+        internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => false;
+        internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
+            BlocksSameTickCounterHit(sim, owner);
         internal virtual void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage) { }
         internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit) => 0f;
         internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source) { }
         internal virtual void ForceEndCombo(Simulation sim, Unit caster) { }
 
         public virtual int BaseCombatLevel => 0;
+        public virtual bool HasCombatLevel => BaseCombatLevel > 0;
         public virtual int EffectiveCombatLevel(Unit caster) => BaseCombatLevel;
         public virtual DamageKind DamageKind => DamageKind.None;
         public virtual DamageKind DamageKindFor(Unit caster) => DamageKind;
         public virtual float RangeHint => 0f;
         public virtual float AreaHint => 0f;
+        public virtual float AreaHintFor(Unit caster) => AreaHint;
+        public virtual float OuterAreaHintFor(Unit caster) => 0f;
+        public virtual float ConeAngleHintFor(Unit caster) => 0f;
+        public virtual Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point) => point;
         public virtual float RangeHintFor(Unit caster) => RangeHint;
         /// <summary>Optional live ambient ground range ring shown for the local player while this passive/stance is ready (0 = hidden).</summary>
         public virtual float AmbientRangeHintFor(Unit caster) => 0f;
+        public virtual float InnerRangeHintFor(Unit caster) => 0f;
         public virtual bool CenterRangeOnOwnerHero => false;
         public virtual bool IsCombo => false;
         public virtual bool CanBypassCooldown(Unit caster) => false;
@@ -292,7 +309,7 @@ namespace Fbt.Core
         internal virtual bool IsHiddenSlot(Unit caster) => false;
         public virtual bool HidesHud(Unit caster) => false;
         public virtual bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            Simulation.CanAct(caster) && IsReady && CanCast(sim, caster);
+            Simulation.CanActForCast(caster) && IsReady && CanCast(sim, caster);
         public virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
         {
             state = default;
@@ -371,5 +388,16 @@ namespace Fbt.Core
         float PlannedDuration(Simulation sim, Unit caster, ItemId item);
         bool IsProjectableItem(Unit hero, ItemId item);
         bool CanStartProjection(Simulation sim, Unit caster, ItemId item, out string rejectReason);
+    }
+
+    internal interface ITremorBurstListener
+    {
+        TremorFlavor ContributeTremorBurstFlavors(Unit owner);
+        void OnTremorBurst(Simulation sim, Unit owner, Unit burster, Unit target, int stacks, ref TremorFlavor remainingFlavors, bool allowFriendly, bool forceScorch);
+    }
+
+    internal interface IProjectileReflector
+    {
+        bool TryReflectIncomingProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 contact, Vector2 targetPos);
     }
 }

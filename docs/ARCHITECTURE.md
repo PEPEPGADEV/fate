@@ -51,8 +51,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   equal-LVL `SimEventKind.AttackClash`, or higher-LVL `SimEventKind.DefensePierced`), unified
   `Simulation.CanAffect` targeting filters (`Simulation.ApplyDamage`, `Simulation.ApplyModifier`,
   `Simulation.ApplyKnockback`, `Simulation.Dispel`, `Simulation.Heal`), kill/damage telemetry
-  (`SimEventKind.HeroKilled`, `Unit.Kills`, `Unit.Deaths`, `Unit.RoundDamageDealt`,
-  `Unit.TotalDamageDealt`, `Unit.LastDamagedTick`), and `Simulation.Dummy` (`TrainingDummyState`:
+  (`SimEventKind.HeroKilled`, `Unit.Kills`, `Unit.Deaths`, `Unit.Assists`, `Unit.RoundDamageDealt`,
+  `Unit.TotalDamageDealt`, `Unit.ZoneContestSeconds`, `Unit.LastDamagedTick`, `MatchAwards`), and `Simulation.Dummy` (`TrainingDummyState`:
   auto-face, configurable `DummyDefenseMode` block/parry, `TrainingLevelMode` enemy combat/defense LVL override/bonus,
   2.0 s unstunned auto-heal, and combo DPS tracking).
 - **Masters & Match (`Assets/Fbt/Core/Masters`, `Assets/Fbt/Core/Match`)**: each hero pairs with
@@ -60,16 +60,20 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
   `12` wins, `RoundState.DefaultBuyTime` 5 s pre-round buy phase with base-radius movement clamp,
   `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
-  center capture zone, base shop, Grail shards, relic locks via `Ability.IsLocked`),
+  dynamic `5 × 3` score-shifted capture zones with `RoundState.DefaultZoneActivationDelay` (25 s)
+  and `RoundState.ZoneCaptureTime` (20 s), base shop, Grail shards, relic locks via `Ability.IsLocked`),
   `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
   6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
   `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `TalentCatalog.LiShuwenTree`, `TalentCatalog.IkkiTree`,
-  `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`, `Unit.TalentMask`,
+  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
+  `ZenitsuTalents`, `LeiHengTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
   `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
   14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
-  (`TalentNodeDef.ExclusiveGroup`) and three tier currencies. `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
-  and `Simulation.HasTeamTargetReveal` provide generic shield-absorption, damage-amp, and true-sight reveal hooks.
+  (`TalentNodeDef.ExclusiveGroup`) and three tier currencies (+1 White per lost round up to `8`;
+  +1 Yellow once on first Holy Grail shard via `Simulation.AddHolyGrailShards`, total `2` Yellow with personal relic). `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
+  `Unit.OutgoingDamageMultiplier`, `Unit.PreventsMasterReturn`, `ITremorBurstListener`,
+  and `Simulation.HasTeamTargetReveal` provide generic shield-absorption, damage-amp, Master-escape lock, Tremor entanglement, and true-sight reveal hooks.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
@@ -97,7 +101,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `GameNet.RequestReturnToDraft` (`SnapshotBroadcast.MatchEpoch` snapshot reset), direct 60 Hz local-host
   sync (`ClientPrediction.SyncLocalHost`, `ClientPrediction.IsLocalHost`, `ClientPrediction.RemoteWorld`), and local training
   (`GameNet.SpawnTestEnemy`, `GameNet.SelectTestHero`, `GameNet.RestoreTestHeroes`,
-  `GameNet.SetTestDummyEnabled`, `GameNet.ShowHitboxes`). `ClientOrderQueue` buffers discrete clicks/casts
+  `GameNet.SetTestDummyEnabled`, `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`). `ClientOrderQueue` buffers discrete clicks/casts
   alongside continuous RMB movement.
 - **Broadcasts**: `ClientHelloBroadcast`, `LobbyCommandBroadcast`, and `LobbyStateBroadcast` (reliable
   room/draft/pause/rematch/dummy sync, masking unconfirmed enemy picks during draft),
@@ -110,20 +114,21 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, `UnitViews.FxHelpers.cs`, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
-  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGCombo.cs`, `UnitViews.LiShuwenGComboFx.cs`, `UnitViews.LiShuwenGlasses.cs`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGCombo.cs`, `UnitViews.LiShuwenGComboFx.cs`, `UnitViews.LiShuwenGlasses.cs`, `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`, `UnitViews.LeiHengThrusters.cs`, `UnitViews.LeiHengSwordTrail.cs`, `UnitViews.LeiHengCigar.cs`, `UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`, `UnitViews.LeiHengAudio.cs`, `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`, `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
   WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
   time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time for `UnitViews.Own`
   (smoothed mirror) and remote units (`RemoteInterpolation.World`). `HoverOutlineRenderFeature`
-  (`HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.SumiE.cs`, `Assets/Fbt/View/HoverOutline.shader`) renders Pass 3 ("FogOfWarOverlay" depth-reconstructed
+  (`HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.SumiE.cs`, `Assets/Fbt/View/HoverOutline.shader`) renders Passes 6–7 (stencil-masked depth-projected ground
+  decals that conform over curbs/stairs while keeping opaque units on top), Pass 3 ("FogOfWarOverlay" depth-reconstructed
   world shroud from `FogOfWarView`, paired with `#if defined(_SURFACE_TYPE_TRANSPARENT)` water
   shading in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`), Pass 2 ("UnitStatusOverlay": white
   hit-flash, golden invulnerable/anti-stun aura, silence rim), silhouette hover outlines, a
   dedicated AfterRenderingTransparents translucent-hero pass (after skybox/water/rings and before
   `VfxRenderFeature`) running the 2-pass `Assets/Fbt/View/Resources/HeroTranslucent.shader`
-  (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, and Passes 6–7 ("SumiEPass") silhouette mask + sumi-e ink calligraphy composite; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
+  (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, and Passes 8–9 ("SumiEPass") silhouette mask + sumi-e ink calligraphy composite; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
   simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
   60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`) handles `CastMode`
   casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
@@ -132,21 +137,27 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `HeroVisual`, `ItemVisual`, and `HudModifiers` store view/HUD descriptors outside Core.
   `GameSettings` (InputBind.cs, GameSettings.cs, GameSettings.Storage.cs, GameSettings.Bindings.cs,
   GameSettings.Runtime.cs) persists `InputBind` hotkeys (including `ActionBinding.Scoreboard` and
-  `ActionBinding.PauseMatch`), camera, audio, UI scale, and URP runtime graphics with Play-exit
+  `ActionBinding.PauseMatch`), `HudVisualStyle` (`GameSettings.UiStyle`), camera, audio, UI scale, and URP runtime graphics with Play-exit
   restore; `SettingsMenu` (SettingsMenu.cs, SettingsMenu.Tabs.cs) hosts the 8-tab modal and
   `MusicPanelView`. Audio/music playback in `Assets/Fbt/View/Audio` (`GameAudioManager`,
   `MusicLibrary`, `NativeFilePicker`) manages master/BGM/SFX mixes and user playlist import.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts
   `DuelTopBar` (buy/pause clock and DC badges), `HudMinimap` (bottom-left Fuyuki zone switcher,
-  live `FogOfWarView` shroud + fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`:
-  pre-match room, draft with live `KitInspectorView` skill reader, F10 smart dummy & hitbox toggles), `CodexPanel` (`CodexPanel.cs`, `CodexPanel.Items.cs`,
+  live `FogOfWarView` shroud + fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`,
+  `LobbyStagePreview.cs`: open-stage 3D Servant & Master riverside diorama with LMB drag-to-rotate, Contract Showcase,
+  live 3-style switcher, pre-match room & draft with live `KitInspectorView` skill reader, F10 smart dummy & hitbox toggles),
+  `CodexPanel` (`CodexPanel.cs`, `CodexPanel.Items.cs`,
   `CodexCatalog`: Main Menu encyclopedia for Servant/Master skill & recast trees, Base Shop, Black Market, and Relics/Grail),
   `ScoreboardPanel` (buy/fight/round-end
-  banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal, dummy DPS card, and
-  victory rematch buttons), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
-  HeroPanel.Economy.cs, HeroPanel.MasterAndTooltips.cs), procedural chrome (`HudChrome.cs`:
-  `ChamferFrame`, `GradientBar`, `SealPipsView`), `BlackMarketPanel`, `TalentTreePanel`
-  (`TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`), and `UnitBars`, projects
+  banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal with K/D/A & zone time, dummy DPS card),
+  3D end-of-match championship podium (`MatchPodiumStage`, `MatchPodiumMeshes`, `MatchPodiumOverlay`: Fuyuki bridge
+  tiered pedestals for Cock diff / Hands diff / aura diff, LMB camera orbit, scoreboard & rematch dock), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
+  HeroPanel.Economy.cs, `HeroPanel.ItemMenu.cs`, HeroPanel.MasterAndTooltips.cs), style-polymorphic procedural chrome & themes
+  (`HudStyleEngine.cs`: `HudStyleEngine`, `DuelHeaderChrome`, `OrnamentDivider`, `ArcaneCrestElement`; `HudSurfaceTextures.cs`:
+  `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
+  SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
+  `BlackMarketPanel`, `TalentTreePanel`
+  (`TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`), and `UnitBars`, projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).

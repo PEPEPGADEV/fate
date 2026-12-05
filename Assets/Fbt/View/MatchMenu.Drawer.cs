@@ -37,7 +37,7 @@ namespace Fbt.View
         readonly VisualElement[] drawerPanes = new VisualElement[3];
         ScrollView drawerScroll;
         Label diagnostics, speedLabel, activeTargetLabel, talentSummaryLabel, matchTargetLabel;
-        Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit;
+        Toggle wtf, masterUpgraded, sealsEmpowered, noTimeLimit, previewPodium;
         DropdownField testHero, testMaster;
         readonly List<Button> heroButtons = new List<Button>();
         readonly List<HeroButtonCache> heroButtonCaches = new List<HeroButtonCache>();
@@ -53,7 +53,7 @@ namespace Fbt.View
         int activeTab, dummyModeIndex, dummySectorIndex;
         int dummyLevelValue = 2;
 
-        int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1;
+        int shownHostStarted = -1, shownCanPreview = -1, shownWtf = -1, shownNoTimeLimit = -1, shownPreviewPodium = -1;
         int shownSpeedHundredths = int.MinValue;
 
         int shownSelectedHeroId = int.MinValue;
@@ -159,6 +159,13 @@ namespace Fbt.View
 
             noTimeLimit = root.Q<Toggle>("no-time-limit");
             noTimeLimit?.RegisterValueChangedCallback(e => { GameAudioManager.PlayUiClick(); if (net != null) net.TestNoTimeLimit = e.newValue; });
+            previewPodium = root.Q<Toggle>("preview-podium");
+            previewPodium?.RegisterValueChangedCallback(e =>
+            {
+                GameAudioManager.PlayUiClick();
+                if (net != null) net.PreviewPodium = e.newValue;
+                if (e.newValue) Show(false);
+            });
             BindClick(root, "round-end-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.EndRound(-1); return true; }));
             BindClick(root, "round-restart-btn", () => net?.RunSoloTest((sim, _) => { if (!sim.Rounds.Enabled) return false; sim.RestartRound(); return true; }));
             BindClick(root, "win-blue-btn", () => net?.RunSoloTest((sim, _) => sim.Rounds.Enabled && sim.AddRoundWin(0)));
@@ -261,7 +268,7 @@ namespace Fbt.View
             }
             else if (tab == 2)
             {
-                shownNoTimeLimit = shownMatchTargetIsEnemy = -1;
+                shownNoTimeLimit = shownPreviewPodium = shownMatchTargetIsEnemy = -1;
                 shownMatchTargetText = null;
             }
         }
@@ -473,6 +480,7 @@ namespace Fbt.View
         void UpdateMatchDrawerSection()
         {
             SyncToggle(noTimeLimit, net.TestNoTimeLimit, ref shownNoTimeLimit);
+            SyncToggle(previewPodium, net.PreviewPodium, ref shownPreviewPodium);
             if (net.Client == null || matchTargetLabel == null) return;
             var world = net.Client.World;
             int ownId = net.Client.OwnUnitId;

@@ -26,6 +26,8 @@ namespace Fbt.View
                 e.DanteClockFx = null;
             }
 
+            UpdateTeterivBeerFx(e, unit, hidden, wasWorldPaused);
+
             var vanish = !hidden && unit.IsAlive ? VanishStepModifier.Of(unit) : null;
             float vanishAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
             bool camouflaged = !hidden && unit.IsAlive && unit.IsCamouflaged;

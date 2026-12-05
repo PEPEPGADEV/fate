@@ -273,11 +273,11 @@ namespace Fbt.Core
                 Simulation.Face(caster, strikeDir, instant: true);
                 float strikeDmg = caster.Agility * EffectiveStrikeDamageMultiplier(caster);
                 var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, strikeDmg));
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, strikeDmg), attacker: caster);
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
                     float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, strikeDmg);
-                    bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+                    bool countered = sim.WasHitCountered(caster, victim, dealt);
                     if (!countered)
                     {
                         HitSeq++;

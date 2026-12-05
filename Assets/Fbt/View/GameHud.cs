@@ -62,8 +62,8 @@ namespace Fbt.View
         PanelSettings runtimePanelSettings;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, matchVictory, bottomDock;
-        Label clock, roundLabel, phaseLabel, goalLabel, zoneAlly, zoneEnemy, roundCountdown, victoryTitle, victoryScore;
+        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, bottomDock;
+        Label clock, roundLabel, phaseLabel, goalLabel, zonePending, zoneAlly, zoneDivider, zoneEnemy, roundCountdown;
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
         HudMinimap minimap;
@@ -74,15 +74,16 @@ namespace Fbt.View
         ShiroProjectionPanel shiroProjection;
         TalentTreePanel talentTree;
         ScoreboardPanel scoreboard;
+        MatchPodiumOverlay podiumOverlay;
         UnitBars bars;
         MapSky mapSky;
 
         long shownSeconds = -1;
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
-        int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1;
-        bool shownNoTimeLimit, shownZoneContested, victoryShown, shownMatchMode, shownMinimalHud;
-        float shownDockLeft = float.NaN;
+        int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
+        bool shownNoTimeLimit, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud;
+        float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
         float fpsTimer;
         int fpsFrames;
 
@@ -160,17 +161,17 @@ namespace Fbt.View
             duelHeader = root.Q("duel-header");
             sessionBar = root.Q(className: "session");
             shownMinimalHud = false;
+            shownSpeedHundredths = -1;
             clock = root.Q<Label>("clock");
             roundLabel = root.Q<Label>("round-label");
             phaseLabel = root.Q<Label>("phase-label");
             goalLabel = root.Q<Label>("goal-label");
             roundZoneBar = root.Q("round-zone-bar");
+            zonePending = root.Q<Label>("zone-pending");
             zoneAlly = root.Q<Label>("zone-ally");
+            zoneDivider = root.Q<Label>("zone-divider");
             zoneEnemy = root.Q<Label>("zone-enemy");
             roundCountdown = root.Q<Label>("round-countdown");
-            matchVictory = root.Q("match-victory");
-            victoryTitle = root.Q<Label>("victory-title");
-            victoryScore = root.Q<Label>("victory-score");
             connection = root.Q<Label>("connection");
             speedBadge = root.Q<Label>("speed-badge");
             perfStats = root.Q<Label>("perf-stats");
@@ -180,7 +181,8 @@ namespace Fbt.View
             controlsSwitch = root.Q<Label>("controls-switch");
             bottomDock = root.Q("bottom-dock");
 
-            ChamferFrame.Attach(root.Q("duel-frame"), cut: 12f, border: HudTheme.FrameEdge, accent: HudTheme.Gold, shadow: 5f, sheen: 0.07f);
+            DuelHeaderChrome.Attach(root.Q("duel-frame"));
+            ChamferFrame.Attach(root.Q("settings-window"), cut: 13f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 12f, sheen: 0.06f);
 
             var settings = GameSettings.Current;
             settings.ApplyAudio(Application.isFocused);
@@ -201,24 +203,16 @@ namespace Fbt.View
             menu = new MatchMenu(root, net, views, () =>
             {
                 hero?.HideTooltip();
+                menu?.HideShowcaseTooltip();
                 settingsMenu.Show(true);
             }, playerInput, openTalentPreview: loadout =>
             {
                 hero?.HideTooltip();
+                menu?.HideShowcaseTooltip();
                 talentTree?.OpenPreview(loadout);
             }, toggleTalentTree: ToggleTalentTreePanel, isTalentTreeOpen: IsTalentTreeOpen);
-            if (bmThemeSource == null)
-            {
-                bmThemeSource = gameObject.AddComponent<AudioSource>();
-                bmThemeSource.spatialBlend = 0f;
-                bmThemeSource.playOnAwake = false;
-            }
-            if (bmSfxSource == null)
-            {
-                bmSfxSource = gameObject.AddComponent<AudioSource>();
-                bmSfxSource.spatialBlend = 0f;
-                bmSfxSource.playOnAwake = false;
-            }
+            if (bmThemeSource == null) { bmThemeSource = gameObject.AddComponent<AudioSource>(); bmThemeSource.spatialBlend = 0f; bmThemeSource.playOnAwake = false; }
+            if (bmSfxSource == null) { bmSfxSource = gameObject.AddComponent<AudioSource>(); bmSfxSource.spatialBlend = 0f; bmSfxSource.playOnAwake = false; }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             shiroProjection = new ShiroProjectionPanel(root, net, (abilityIndex, item) => playerInput?.QueueMasterProjectionCast(abilityIndex, item));
             hero = new HeroPanel(
@@ -234,20 +228,19 @@ namespace Fbt.View
                 toggleTalentTree: ToggleTalentTreePanel,
                 isTalentTreeOpen: IsTalentTreeOpen);
             scoreboard = new ScoreboardPanel(root, net);
-            bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
-
-            var victoryLobby = root.Q<Button>("victory-lobby");
-            if (victoryLobby != null)
-            {
-                victoryLobby.clicked += () =>
+            podiumOverlay = new MatchPodiumOverlay(
+                root,
+                net,
+                toggleScoreboard: () => scoreboard?.Toggle(),
+                returnToLobby: () =>
                 {
-                    GameAudioManager.PlayUiClick();
                     net.Network.ClientManager.StopConnection();
                     if (net.Network.ServerManager.Started) net.Network.ServerManager.StopConnection(true);
                     net.PreviewSpeed = 1f;
+                    net.PreviewPodium = false;
                     menu.Show(false);
-                };
-            }
+                });
+            bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
 
             var topSettings = root.Q<Button>("settings-button");
             if (topSettings != null)
@@ -270,6 +263,8 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            podiumOverlay?.Dispose(Camera.main);
+            menu?.DisposeStage(Camera.main);
             if (activeHud == this) activeHud = null;
             flashDuration = 0f;
             GameSettings.Current.Changed -= OnSettingsChanged;
@@ -344,7 +339,7 @@ namespace Fbt.View
             cursorRingColor = color;
         }
 
-        internal void ClearCursorRing() => hasCursorRing = false;
+        internal void ClearCursorRing() { hasCursorRing = false; hasOuterCursorRing = false; }
 
         internal void ShowHoverRing(System.Numerics.Vector2 origin, float radius, Color color)
         {
@@ -381,6 +376,7 @@ namespace Fbt.View
         void OnSettingsChanged()
         {
             var settings = GameSettings.Current;
+            HudStyleEngine.ApplyStyle(root?.Q("hud-root") ?? root, settings.UiStyle);
             ApplyUiScale(settings);
             hero?.RefreshKeyLabels();
             menu?.RefreshKeyLabels();
@@ -433,9 +429,16 @@ namespace Fbt.View
             var chrome = minimal ? DisplayStyle.None : DisplayStyle.Flex;
             if (duelHeader != null) duelHeader.style.display = chrome;
             if (sessionBar != null) sessionBar.style.display = chrome;
-            if (speedBadge != null) speedBadge.style.display = chrome;
+            SyncSpeedBadge();
             if (perfStats != null)
                 perfStats.style.display = (!minimal && GameSettings.Current.ShowPerformanceStats) ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        void SyncSpeedBadge()
+        {
+            if (speedBadge == null) return;
+            bool show = !shownMinimalHud && shownSpeedHundredths > 0 && shownSpeedHundredths != 100;
+            speedBadge.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         void ApplyUiScale(GameSettings settings)
@@ -496,31 +499,22 @@ namespace Fbt.View
             var settings = GameSettings.Current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame)
             {
-                if (blackMarket?.IsOpen == true)
-                {
-                    blackMarket.Close();
-                }
-                else if (shiroProjection?.IsOpen == true)
-                {
-                    shiroProjection.Close();
-                }
-                else if (talentTree?.IsOpen == true)
-                {
-                    talentTree.Close();
-                }
-                else if (scoreboard?.Close() == true)
-                {
-                }
+                if (blackMarket?.IsOpen == true) blackMarket.Close();
+                else if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+                else if (talentTree?.IsOpen == true) talentTree.Close();
+                else if (scoreboard?.Close() == true) { }
+                else if (victoryShown && !realMatchEnded && net != null && net.PreviewPodium) net.PreviewPodium = false;
                 else if (!settingsMenu.HandleEscape()
                     && !(hero?.ClosePopovers() == true)
                     && !(playerInput != null && playerInput.TryCancelArmedOrder())
                     && !(playerInput != null && playerInput.TryClearInspect()))
                 {
                     hero?.HideTooltip();
+                    menu?.HideShowcaseTooltip();
                     settingsMenu.Show(true);
                 }
             }
-            else if (!settingsMenu.IsOpen && !EditingMenuText && !victoryShown && blackMarket?.IsOpen != true)
+            else if (!settingsMenu.IsOpen && !EditingMenuText && !realMatchEnded && blackMarket?.IsOpen != true)
             {
                 var matchMenuBind = settings.GetActionBind(ActionBinding.MatchMenu);
                 if (matchMenuBind.WasPressedThisFrame(kb, mouse))
@@ -535,12 +529,22 @@ namespace Fbt.View
             var world = net.Client?.World;
             var remote = net.Client?.RemoteWorld;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
+            realMatchEnded = world != null && world.Rounds.Enabled && world.Rounds.MatchEnded;
             bool minimalHud = world != null && own != null && world.HidesHud(own);
             if (minimalHud && blackMarket?.IsOpen == true) blackMarket.Close();
             if (minimalHud && shiroProjection?.IsOpen == true) shiroProjection.Close();
             if (minimalHud && talentTree?.IsOpen == true) talentTree.Close();
-            ApplyMinimalHud(minimalHud);
-            menu.Update(hideToggle: minimalHud);
+            menu.Update(hideToggle: minimalHud || realMatchEnded);
+            bool lobbyOpen = menu?.LobbyShown == true;
+            victoryShown = !lobbyOpen && world != null && (realMatchEnded || (net.CanPreview && net.PreviewPodium));
+            if (victoryShown)
+            {
+                if (blackMarket?.IsOpen == true) blackMarket.Close();
+                if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+                if (talentTree?.IsOpen == true) talentTree.Close();
+                if (realMatchEnded && menu.IsOpen) menu.Show(false);
+            }
+            ApplyMinimalHud(minimalHud || victoryShown);
             if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
             int connState = nm.IsHostStarted ? 3 : nm.ClientManager.Started ? 2 : nm.ServerManager.Started ? 1 : 0;
@@ -559,7 +563,9 @@ namespace Fbt.View
             if (speedHundredths != shownSpeedHundredths)
             {
                 shownSpeedHundredths = speedHundredths;
-                speedBadge.text = speedHundredths == 100 ? "" : $"ПРОСМОТР  {net.PreviewSpeed:0.##}x";
+                if (speedBadge != null)
+                    speedBadge.text = speedHundredths == 100 ? "" : $"ПРОСМОТР  {net.PreviewSpeed:0.##}x";
+                SyncSpeedBadge();
             }
 
             if (settings.ShowPerformanceStats && perfStats != null)
@@ -593,23 +599,30 @@ namespace Fbt.View
             }
             bool inspecting = inspected != null;
             bool canCommandInspected = inspecting && playerInput != null && playerInput.CanCommandInspected;
+            var commandHero = canCommandInspected
+                ? ((inspected.Kind == UnitKind.Hero ? inspected : inspectedSim?.GetHero(inspected)) ?? own)
+                : own;
+            var commandSim = canCommandInspected ? inspectedSim : world;
+            var hudClassTarget = hudRootEl ?? root;
+            hudClassTarget?.EnableInClassList("lobby-open", lobbyOpen);
+            hudClassTarget?.EnableInClassList("podium-open", victoryShown);
+            hudClassTarget?.EnableInClassList("podium-ended", victoryShown && realMatchEnded);
             UpdateRoundHud(world, own);
+            podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
             topBar?.Update(world, remote, own);
             minimap?.Update(world, remote, own, visible: !LobbyBlocking && !minimalHud);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
                 suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
-            blackMarket?.Update(world, own);
-            var projHero = canCommandInspected && inspected != null
-                ? (inspected.Kind == UnitKind.Hero ? inspected : world?.GetHero(inspected) ?? own)
-                : own;
-            shiroProjection?.Update(world, projHero, world?.GetMaster(projHero));
-            talentTree?.Update(world, projHero, lobbyHidden: menu?.LobbyShown == true);
+            blackMarket?.Update(commandSim, commandHero);
+            shiroProjection?.Update(commandSim, commandHero, commandSim?.GetMaster(commandHero));
+            talentTree?.Update(commandSim, commandHero, lobbyHidden: lobbyOpen);
             if (scoreboard != null)
             {
                 scoreboard.SetMinimalHud(minimalHud);
+                scoreboard.SetSuppressWorldChrome(victoryShown);
                 scoreboard.SetDrawerOpen(menu?.IsOpen == true);
-                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, menu?.LobbyShown == true || victoryShown, out bool sbWheel);
+                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, lobbyOpen, out bool sbWheel);
                 if (sbWheel) ConsumedWheelThisFrame = true;
             }
             AdjustBottomDockLayout();
@@ -622,13 +635,12 @@ namespace Fbt.View
             {
                 hudRootEl = root.Q("hud-root") ?? root;
                 bottomDock.style.translate = new Translate(0f, 0f);
-                shownDockLeft = float.NaN;
+                shownDockLeft = shownDockWidth = shownDockHudWidth = shownDockMinLeft = float.NaN;
             }
-            var hudRect = hudRootEl.contentRect;
+            float hudW = hudRootEl.contentRect.width;
             float dockW = bottomDock.resolvedStyle.width;
-            if (hudRect.width <= 0f || dockW <= 0f || float.IsNaN(dockW)) return;
+            if (hudW <= 0f || dockW <= 0f || float.IsNaN(dockW)) return;
 
-            float centeredX = (hudRect.width - dockW) * 0.5f;
             float minLeft = 16f;
             var mapEl = minimap?.Root;
             if (mapEl != null && mapEl.style.display != DisplayStyle.None)
@@ -638,8 +650,20 @@ namespace Fbt.View
                     minLeft = Mathf.Max(minLeft, 16f + mapW + 12f);
             }
 
-            float maxLeft = Mathf.Max(16f, hudRect.width - dockW - 16f);
+            // Yoga pixel-snaps left and right edges independently at fractional PanelSettings scales,
+            // so changing style.left can shift resolvedStyle.width by ±1 physical pixel and cause a 60 Hz 1px loop.
+            if (!float.IsNaN(shownDockLeft)
+                && Mathf.Abs(hudW - shownDockHudWidth) < 0.5f
+                && Mathf.Abs(minLeft - shownDockMinLeft) < 0.5f
+                && Mathf.Abs(dockW - shownDockWidth) <= 2.0f)
+                return;
+
+            float centeredX = (hudW - dockW) * 0.5f;
+            float maxLeft = Mathf.Max(16f, hudW - dockW - 16f);
             float targetX = Mathf.Round(centeredX < minLeft ? Mathf.Min(minLeft, maxLeft) : centeredX);
+            shownDockHudWidth = hudW;
+            shownDockMinLeft = minLeft;
+            shownDockWidth = dockW;
             if (targetX != shownDockLeft)
             {
                 shownDockLeft = targetX;
@@ -665,8 +689,8 @@ namespace Fbt.View
                 }
                 if (roundZoneBar != null) roundZoneBar.style.display = DisplayStyle.None;
                 if (roundCountdown != null) roundCountdown.style.display = DisplayStyle.None;
-                if (matchVictory != null) matchVictory.style.display = DisplayStyle.None;
-                victoryShown = false;
+                shownZoneMode = -1;
+                shownZoneActSec = -1;
                 lastSkyRound = 0;
                 return;
             }
@@ -712,29 +736,7 @@ namespace Fbt.View
                 clock.text = !rounds.InBuyPhase && rounds.NoTimeLimit ? "∞" : $"{remSec / 60}:{remSec % 60:00}";
             }
 
-            if (roundZoneBar != null)
-            {
-                bool showZone = rounds.HasCaptureZone;
-                roundZoneBar.style.display = showZone ? DisplayStyle.Flex : DisplayStyle.None;
-                if (showZone)
-                {
-                    int pctAlly = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
-                    int pctEnemy = Mathf.Clamp(Mathf.FloorToInt(rounds.ZoneProgressOf(1 - ownTeam) / RoundState.ZoneCaptureTime * 100f), 0, 100);
-                    if (pctAlly != shownZonePctAlly || pctEnemy != shownZonePctEnemy || ownTeam != shownZoneOwnTeam)
-                    {
-                        shownZonePctAlly = pctAlly;
-                        shownZonePctEnemy = pctEnemy;
-                        shownZoneOwnTeam = ownTeam;
-                        if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Синие" : "Красные")}: {pctAlly}%";
-                        if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Красные" : "Синие")}: {pctEnemy}%";
-                    }
-                    if (rounds.ZoneContested != shownZoneContested)
-                    {
-                        shownZoneContested = rounds.ZoneContested;
-                        roundZoneBar.EnableInClassList("contested", shownZoneContested);
-                    }
-                }
-            }
+            UpdateRoundZoneBar(rounds, ownTeam);
 
             if (roundCountdown != null)
             {
@@ -755,29 +757,18 @@ namespace Fbt.View
                     shownDefeatSec = -1;
                 }
             }
-
-            victoryShown = rounds.MatchEnded;
-            if (matchVictory != null)
-            {
-                matchVictory.style.display = victoryShown ? DisplayStyle.Flex : DisplayStyle.None;
-                if (victoryShown)
-                {
-                    if (victoryTitle != null)
-                        victoryTitle.text = rounds.MatchWinner == ownTeam ? "ПОБЕДА" : "ПОРАЖЕНИЕ";
-                    if (victoryScore != null)
-                        victoryScore.text = $"{rounds.ScoreOf(ownTeam)} : {rounds.ScoreOf(1 - ownTeam)}";
-                }
-            }
         }
 
         void LateUpdate()
         {
             if (root?.panel == null || bars == null) return;
+            menu?.UpdateStage(Camera.main);
+            podiumOverlay?.UpdateStage(Camera.main, views, victoryShown);
             var world = net.Client?.World;
             var remote = net.Client?.RemoteWorld;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
-            bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true);
+            bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true || victoryShown);
             ProjectWorldOverlays(world, remote, own);
             UpdateScreenFlash();
         }

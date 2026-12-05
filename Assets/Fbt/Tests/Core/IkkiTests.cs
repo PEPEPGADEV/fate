@@ -692,6 +692,82 @@ namespace Fbt.Core.Tests
                 "Lethal damage mid-cast must emit CastCancel for the interrupted ability.");
         }
 
+        [Test]
+        public void AttackMove_UnderBoost_BlinkBreaksInvisibility()
+        {
+            var ikki = BoostedIkki();
+            sim.ApplyModifier<InvisibleModifier>(ikki, ikki, 5f);
+            Assert.IsTrue(ikki.IsInvisible);
+
+            Assert.IsTrue(sim.Apply(ikki, Order.AttackMove(new Vector2(300f, 0f))));
+            Assert.AreEqual(new Vector2(300f, 0f), ikki.Position);
+            Assert.IsFalse(ikki.IsInvisible, "Combat Boost blink must break invisibility");
+        }
+
+        [Test]
+        public void G_MirrorMatch_PreservesBaseTimeScaleInsteadOfPinningSlowedScale()
+        {
+            var ikkiA = Ikki(0, -1000f);
+            var ikkiB = Ikki(1, 1000f);
+            var bystander = Dummy(1, 0f, 1000f);
+
+            Assert.IsTrue(sim.Apply(ikkiA, Order.Cast(F, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikkiB, Order.Cast(F, Vector2.Zero)));
+            Run(IkkiF.StanceTime + 0.05);
+
+            // Drop Ikki A to 20% HP so its base G hits the 50% slow cap (0.5x global time).
+            sim.ApplyDamage(ikkiB, ikkiA, ikkiA.Health - 400f);
+            Assert.IsTrue(sim.Apply(ikkiA, Order.Cast(12, Vector2.Zero)));
+            Run(0.1);
+            Assert.IsTrue(sim.Apply(ikkiB, Order.Cast(12, Vector2.Zero)));
+
+            // Ikki A's G completes while Ikki B is still finishing its cast under the global slow.
+            Run(4.95);
+            Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikkiA));
+            Assert.IsNotNull(ikkiB.Casting);
+            Assert.Less(ikkiB.TimeScale, 0.55f, "Ikki B must be slowed by Ikki A's G before its own G completes");
+
+            Run(1.0);
+            var slowB = IkkiComboTimeSlowModifier.Of(ikkiB);
+            Assert.IsNotNull(slowB);
+            Assert.AreEqual(1f, slowB.PinnedScale, 1e-4f, "Mirror G must pin BaseTimeScale, not the slowed effective TimeScale");
+            Assert.AreEqual(1f, ikkiB.TimeScale, 1e-4f);
+            Assert.AreEqual(1f, ikkiA.TimeScale, 1e-4f);
+            Assert.Less(bystander.TimeScale, 0.55f);
+        }
+
+        [Test]
+        public void T_Hit1CounteredByCapoIIII_SuppressesStunAndSecondHit()
+        {
+            var ikki = Ikki(0, 0f);
+            var lh = sim.Spawn(1, new Vector2(200f, 0f), 5000f, 300f, Loadouts.LeiHeng);
+            sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.CapoIIII));
+            var lhD = LeiHengD.Of(lh);
+            lhD.Ammo = 0;
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
+            Run(1.72); // Inside HeavySlashStage.Swing (past reaction window, ~0.14 s before Strike)
+            var t = IkkiT.Of(ikki);
+            Assert.AreEqual(HeavySlashStage.Swing, t.Stage);
+
+            int lhDSlot = lh.abilities.IndexOf(lhD);
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(lhDSlot, Vector2.Zero)));
+            Assert.AreSame(lhD, lh.Casting);
+
+            float hpBefore = lh.Health;
+            Run(0.2);
+            Assert.AreEqual(1, t.StrikeEvent);
+            Assert.AreEqual(hpBefore, lh.Health, 1e-3f, "Capo IIII must intercept T Hit 1 damage");
+            Assert.IsFalse(lh.IsStunned, "Countered T Hit 1 must not stun the defender");
+            Assert.IsFalse(t.HasTargetMark(ikki, lh.Id, out _), "Countered T Hit 1 must not schedule Hit 2");
+            CollectionAssert.DoesNotContain(t.FirstHitIds, lh.Id);
+
+            Run(1.1);
+            Assert.AreEqual(hpBefore, lh.Health, 1e-3f, "Countered T Hit 1 must not trigger Hit 2 damage");
+            Assert.AreEqual(0, t.SecondHitEvent);
+        }
+
         static long Spread(System.Collections.Generic.HashSet<long> ticks)
         {
             long min = long.MaxValue, max = long.MinValue;

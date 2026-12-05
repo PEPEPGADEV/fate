@@ -230,9 +230,10 @@ namespace Fbt.Core
             float raw = caster.Agility * DamageMultiplier;
             foreach (var target in IkkiCommon.StrikeTargets(sim, caster, HitRadius, HitAngle, false))
             {
+                float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+                if (sim.WasHitCountered(caster, target, dealt)) continue;
                 firstHitIds.Add(target.Id);
-                if (sim.ApplyMagicalDamage(caster, target, raw) > 0f
-                    || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f))
+                if (dealt > 0f || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f))
                     IkkiTalents.OnSkillHit(caster, isQ: false);
                 if (!target.IsAlive || target.IsProtected || target.IsComboProtected) continue;
                 sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
@@ -256,9 +257,10 @@ namespace Fbt.Core
                     int id = hit.Targets[t];
                     var target = sim.GetUnit(id);
                     if (target == null || !target.IsTargetable || target.IsProtected || sim.IsDirectOnlyFrom(target, caster.Team) || target.IsComboProtected) continue;
+                    float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+                    if (sim.WasHitCountered(caster, target, dealt)) continue;
                     secondHitIds.Add(id);
-                    if (sim.ApplyMagicalDamage(caster, target, raw) > 0f
-                        || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f))
+                    if (dealt > 0f || (!sim.IsAuthority && raw > 0f && caster.OutgoingDamageMultiplier > 0f))
                         IkkiTalents.OnSkillHit(caster, isQ: false);
                     sim.ApplyModifier<StunModifier>(target, caster, SecondStunDuration);
                 }

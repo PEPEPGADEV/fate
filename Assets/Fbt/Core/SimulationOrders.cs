@@ -25,6 +25,14 @@ namespace Fbt.Core
                 EndDash(unit, DashEnd.Interrupted);
         }
 
+        internal static bool CanCancelDashOnCast(Unit unit) =>
+            unit?.Dash is DashState d && d.AbilityIndex >= 0 && d.AbilityIndex < unit.abilities.Count
+                && unit.abilities[d.AbilityIndex].CancelsDashOnCast(unit);
+
+        internal static bool CanActForCast(Unit unit) =>
+            CanAct(unit) || (unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.LockRemaining <= 0f
+                && !unit.HasActionBlocker && CanCancelDashOnCast(unit));
+
         bool IsMasterWithDeadHero(Unit unit) =>
             unit.Kind == UnitKind.Master && GetHero(unit) is Unit h && !h.IsAlive;
 
@@ -98,7 +106,7 @@ namespace Fbt.Core
 
         bool IssueCastAim(Unit unit, Vector2 point)
         {
-            if (Paused || unit == null || !unit.IsAlive || unit.IsStunned
+            if (Paused || unit == null || !unit.IsAlive || IsEffectivelyStunned(unit)
                 || unit.Casting == null || !unit.Casting.CanSteerCast)
                 return false;
             return unit.Casting.OnCastAim(this, unit, point);
@@ -347,18 +355,26 @@ namespace Fbt.Core
             if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
             if (unit.HasModifierActionBlocker) return false;
             bool canCast = ability.IsReady && ability.CanCast(this, unit);
-            if (allowCancel && canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
+            if (canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
             {
-                CancelDashOnOrder(unit);
-                if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit))
+                if (allowCancel)
                 {
-                    unit.ClearBufferedOrders();
-                    CancelCast(unit, startCooldown: false);
+                    CancelDashOnOrder(unit);
+                    if (HasLenOrderCancel(unit) && unit.Casting != null && unit.Casting != ability && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit))
+                    {
+                        unit.ClearBufferedOrders();
+                        CancelCast(unit, startCooldown: false);
+                    }
+                    else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
+                    {
+                        unit.ClearBufferedOrders();
+                        CancelCast(unit, startCooldown: true);
+                    }
                 }
-                else if (unit.Casting != null && unit.Casting != ability && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
+                if (CanCancelDashOnCast(unit))
                 {
                     unit.ClearBufferedOrders();
-                    CancelCast(unit, startCooldown: true);
+                    EndDash(unit, DashEnd.Interrupted);
                 }
             }
             if (!CanAct(unit))
@@ -407,6 +423,7 @@ namespace Fbt.Core
                 if (unit.abilities[i] != ability)
                     unit.abilities[i].OnOwnerOtherCastStart(this, unit, ability);
             unit.CastTarget = target;
+            ability.PrepareCast(this, unit, target);
             float castTime = ability.CastTimeFor(unit, target);
             // Register before reactions so a counter can interrupt the new cast.
             unit.Casting = ability;
@@ -702,7 +719,6 @@ namespace Fbt.Core
             bool hasBest = false, bestClear = false;
             float bestProgress = float.NegativeInfinity;
             Vector2 bestCand = from;
-
             for (int i = 0; i < 2; i++)
             {
                 float s = i == 0 ? pref : -pref;
@@ -711,25 +727,16 @@ namespace Fbt.Core
                 var cand = blocker.Position + Vector2.Normalize(dir) * minDist;
                 if (hasNav && !Nav.TraceSegment(from, cand, out var safe)) cand = safe;
                 if (Vector2.DistanceSquared(from, cand) <= 1e-6f) continue;
-                if (Vector2.DistanceSquared(cand, blocker.Position) < blockerMinSq || HasHullOverlapExcept(unit, blocker, cand))
-                    continue;
+                if (Vector2.DistanceSquared(cand, blocker.Position) < blockerMinSq || HasHullOverlapExcept(unit, blocker, cand)) continue;
 
                 var flank = blocker.Position + perp * (s * minDist);
-                bool sideClear = !HasHullOverlapExcept(unit, blocker, flank)
-                    && (!hasNav || (Nav.IsWalkablePoint(flank.X, flank.Y) && Nav.TraceSegment(cand, flank, out _)));
+                bool sideClear = !HasHullOverlapExcept(unit, blocker, flank) && (!hasNav || (Nav.IsWalkablePoint(flank.X, flank.Y) && Nav.TraceSegment(cand, flank, out _)));
                 float progress = Vector2.Dot(cand - from, stepDir);
                 if (!sideClear && progress <= 1e-4f) continue;
 
                 // i == 0 is pref, so require strictly better progress on i == 1 to break ties by pref.
-                bool better = !hasBest || (sideClear && !bestClear)
-                    || (sideClear == bestClear && progress > bestProgress + 1e-4f);
-                if (better)
-                {
-                    hasBest = true;
-                    bestClear = sideClear;
-                    bestProgress = progress;
-                    bestCand = cand;
-                }
+                if (!hasBest || (sideClear && !bestClear) || (sideClear == bestClear && progress > bestProgress + 1e-4f))
+                { hasBest = true; bestClear = sideClear; bestProgress = progress; bestCand = cand; }
             }
             slid = bestCand;
             return hasBest;
@@ -752,8 +759,7 @@ namespace Fbt.Core
         internal bool TryStartAbilityShadow(Unit unit, Unit target)
         {
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i] is IAttackUnitShadowAbility shadow && shadow.TryStartAttackUnitShadow(this, unit, target))
-                    return true;
+                if (unit.abilities[i] is IAttackUnitShadowAbility shadow && shadow.TryStartAttackUnitShadow(this, unit, target)) return true;
             return false;
         }
 
@@ -761,8 +767,7 @@ namespace Fbt.Core
         {
             if (unit == null) return;
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i] is IAttackUnitShadowAbility shadow)
-                    shadow.CancelShadow(unit);
+                if (unit.abilities[i] is IAttackUnitShadowAbility shadow) shadow.CancelShadow(unit);
         }
 
         internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
@@ -771,11 +776,7 @@ namespace Fbt.Core
             float budget = speed * dt;
             if (budget <= Epsilon) return false;
             var target = goal;
-            if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, goal, out _))
-            {
-                scratchFollowPath.Clear();
-                if (pathfinder.FindPath(Nav, unit.Position, goal, scratchFollowPath, out var firstStep)) target = firstStep;
-            }
+            if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, goal, out _)) { scratchFollowPath.Clear(); if (pathfinder.FindPath(Nav, unit.Position, goal, scratchFollowPath, out var firstStep)) target = firstStep; }
             if (!TryDirection(unit.Position, target, out var dir, out double dist)) return false;
             moveDir = dir;
             if (updateFacing) Face(unit, dir, instant: false);
@@ -789,8 +790,7 @@ namespace Fbt.Core
         {
             state = default;
             if (unit == null) return false;
-            for (int i = unit.abilities.Count - 1; i >= 0; i--)
-                if (unit.abilities[i].TryGetSecondaryResourceBar(unit, out state)) return true;
+            for (int i = unit.abilities.Count - 1; i >= 0; i--) if (unit.abilities[i].TryGetSecondaryResourceBar(unit, out state)) return true;
             return false;
         }
     }

@@ -33,6 +33,7 @@ globs: "**/Assets/Fbt/Tools/Editor/Map/**, **/Assets/Fbt/Core/Map/**, **/Assets/
 - Call `FuyukiMapOptimizer.RevertAll()` before running/writing a builder that inspects/edits live prefab `MeshFilter`/`MeshRenderer`s
   in `Assets/Art/Maps/Fuyuki/Prefabs/Layers` (and on git rebase conflicts, take `main`'s prefabs/`Assets/Scenes/Fuyuki.unity`, revert,
   re-run builders), then re-run `FuyukiMapOptimizer.OptimizeAll()` + `FuyukiNavBaker.BakeFromActiveScene()`.
+- Never call `PrefabUtility.RevertPrefabInstance` on `MapWorld` in `Assets/Scenes/Fuyuki.unity` (`FuyukiMapOptimizer` preserves scene overrides and captures/reapplies `*_OptChunks` edits via `FuyukiOrigBindings.ChunkOverrides`).
 - Custom map shaders (`Assets/Fbt/View/Map/Shaders`): pass pixel SV_POSITION into FbtLitPBR in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`,
   keep identical CBUFFER UnityPerMaterial across passes for SRP Batcher, support `_FBT_DITHER_FADE` on tall `o_*` occluders (`MapWorld`),
   and let `MapSky` / `FuyukiDistrictUtils.UpdateNightLights` toggle `MapNightLight` point lights reaching

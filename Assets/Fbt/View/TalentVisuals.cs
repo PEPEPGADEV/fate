@@ -27,6 +27,7 @@ namespace Fbt.View
             if (loadout == Loadouts.LiShuwen && TryGetLiShuwenTitle(node, out var liCustom)) return liCustom;
             if (loadout == Loadouts.Ikki && TryGetIkkiTitle(node, out var ikkiCustom)) return ikkiCustom;
             if (loadout == Loadouts.Zenitsu && TryGetZenitsuTitle(node, out var zenCustom)) return zenCustom;
+            if (loadout == Loadouts.LeiHeng && TryGetLeiHengTitle(node, out var lhCustom)) return lhCustom;
             int local = LocalIndex(node);
             string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
             return $"{TierName(node.Tier)} талант {num}";
@@ -53,6 +54,7 @@ namespace Fbt.View
             if (loadout == Loadouts.LiShuwen && TryGetLiShuwenDescription(node, out var liCustom)) return liCustom;
             if (loadout == Loadouts.Ikki && TryGetIkkiDescription(node, out var ikkiCustom)) return ikkiCustom;
             if (loadout == Loadouts.Zenitsu && TryGetZenitsuDescription(node, out var zenCustom)) return zenCustom;
+            if (loadout == Loadouts.LeiHeng && TryGetLeiHengDescription(node, out var lhCustom)) return lhCustom;
             return node.Tier switch
             {
                 TalentTier.Yellow => "Ощутимое усиление и изменение механики одного из умений героя (можно выбрать только 1 в крыле).\nЗаготовка: игровой эффект будет добавлен позже.",
@@ -64,19 +66,19 @@ namespace Fbt.View
         public static string StageHint(string loadout = null, bool preview = false)
         {
             string action = preview ? "Наведите или нажмите ЛКМ на талант для просмотра." : "ЛКМ — изучить.";
-            return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen || loadout == Loadouts.Ikki || loadout == Loadouts.Zenitsu
-                ? $"Белые (8) — малые бонусы · Жёлтые (4, можно оба с одного крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}"
-                : $"Белые (8) — малые бонусы · Жёлтые (по 1 с каждого крыла) — механики · Красные (1 из 2) — ключевые изменения. {action}";
+            return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen || loadout == Loadouts.Ikki || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng
+                ? $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; можно оба с одного крыла) · Красные (1 из 2, Реликвия). {action}"
+                : $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; по 1 с крыла) · Красные (1 из 2, Реликвия). {action}";
         }
 
         public static Color TierColor(TalentTier tier) =>
             tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;
 
         public static bool UsesCompactNodes(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng;
 
         public static bool UsesEmblemHitTest(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng;
 
         public static int HitTestCustomStage(string loadout, Rect rect, Vector2 localPos)
         {
@@ -84,6 +86,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Ikki) return HitTestIkkiEmblem(rect, localPos);
             if (loadout == Loadouts.LiShuwen) return HitTestLiShuwenEmblem(rect, localPos);
             if (loadout == Loadouts.Zenitsu) return HitTestZenitsuEmblem(rect, localPos);
+            if (loadout == Loadouts.LeiHeng) return HitTestLeiHengSword(rect, localPos);
             return -1;
         }
 
@@ -93,6 +96,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Ikki) return EmblemNodeSize(IkkiSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.LiShuwen) return EmblemNodeSize(LiShuwenSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Zenitsu) return EmblemNodeSize(ZenitsuSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.LeiHeng) return LeiHengNodeSize(tier, stageWidth, stageHeight);
             return tier == TalentTier.Yellow ? DefaultYellowNodeSize
                 : tier == TalentTier.Red ? DefaultRedNodeSize
                 : DefaultWhiteNodeSize;
@@ -104,6 +108,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Ikki) return IkkiSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.LiShuwen) return LiShuwenSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Zenitsu) return ZenitsuSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.LeiHeng) return LeiHengMapPoint(node.LayoutX, node.LayoutY, stageWidth, stageHeight);
             return new Vector2(node.LayoutX * stageWidth, node.LayoutY * stageHeight);
         }
 
@@ -130,6 +135,11 @@ namespace Fbt.View
             if (loadout == Loadouts.Zenitsu)
             {
                 DrawZenitsuEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
+            if (loadout == Loadouts.LeiHeng)
+            {
+                DrawLeiHengSwordStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
                 return true;
             }
             return false;
@@ -173,7 +183,6 @@ namespace Fbt.View
                     (localPos.x - OriginX) / Mathf.Max(1f, ScaleX) + 0.5f,
                     (localPos.y - OriginY) / Mathf.Max(1f, ScaleY) + CenterY);
         }
-
         readonly struct EmblemPartState
         {
             public readonly bool Unlocked;
@@ -282,57 +291,63 @@ namespace Fbt.View
                 var node = tree[i];
                 var s = new EmblemPartState(loadout, mask, availMask, node.Index, hoveredIdx, rejectedIdx);
                 var center = space.Map(node.LayoutX, node.LayoutY);
-
-                float baseR = node.Tier == TalentTier.Yellow ? 8.2f : node.Tier == TalentTier.Red ? 7.6f : 7.0f;
-                float mult = s.Hovered ? 1.24f : s.Unlocked ? 1.08f : 1.0f;
-                float r = baseR * scaleNorm * mult;
-                float innerR = r * 0.45f;
-
-                Color tierCol = TierColor(node.Tier);
-                Color outerFill, rimCol, coreCol;
-                if (s.Rejected)
-                {
-                    outerFill = new Color(0.62f, 0.10f, 0.14f, 0.96f);
-                    rimCol = new Color(1.00f, 0.42f, 0.44f, 1.00f);
-                    coreCol = new Color(1.00f, 0.72f, 0.72f, 1.00f);
-                }
-                else if (s.Excluded)
-                {
-                    outerFill = new Color(0.08f, 0.06f, 0.08f, 0.62f);
-                    rimCol = new Color(0.42f, 0.24f, 0.26f, 0.56f);
-                    coreCol = new Color(0.32f, 0.18f, 0.20f, 0.52f);
-                }
-                else if (s.Unlocked)
-                {
-                    outerFill = new Color(tierCol.r, tierCol.g, tierCol.b, 0.96f);
-                    rimCol = HudTheme.Lighten(tierCol, 0.42f);
-                    rimCol.a = 1.00f;
-                    coreCol = new Color(1.00f, 1.00f, 1.00f, 0.98f);
-                }
-                else if (s.Available)
-                {
-                    outerFill = new Color(0.05f, 0.06f, 0.10f, 0.92f);
-                    rimCol = HudTheme.Lighten(tierCol, 0.14f);
-                    rimCol.a = 1.00f;
-                    coreCol = HudTheme.Lighten(tierCol, 0.30f);
-                    coreCol.a = 1.00f;
-                }
-                else
-                {
-                    outerFill = new Color(0.05f, 0.06f, 0.10f, 0.90f);
-                    rimCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.92f);
-                    coreCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.95f);
-                }
-
-                if (s.Hovered && !s.Rejected)
-                    rimCol = new Color(1.00f, 0.98f, 0.88f, 1.00f);
-
-                FillDiamond(p, center, r + backingExtra * scaleNorm, new Color(0.02f, 0.03f, 0.06f, s.Excluded ? 0.35f : backingAlpha));
-                FillDiamond(p, center, r, outerFill);
-                StrokeDiamond(p, center, r, rimCol, (s.Hovered ? 2.1f : 1.7f) * scaleNorm);
-                FillDiamond(p, center, innerR, coreCol);
+                DrawEmblemGemMarker(p, center, node.Tier, scaleNorm, s, backingExtra, backingAlpha);
             }
             p.lineJoin = LineJoin.Round;
+        }
+
+        static void DrawEmblemGemMarker(
+            Painter2D p, Vector2 center, TalentTier tier, float scaleNorm, EmblemPartState s,
+            float backingExtra = 1.8f, float backingAlpha = 0.72f)
+        {
+            float baseR = tier == TalentTier.Yellow ? 8.2f : tier == TalentTier.Red ? 7.8f : 7.0f;
+            float mult = s.Hovered ? 1.24f : s.Unlocked ? 1.08f : 1.0f;
+            float r = baseR * scaleNorm * mult;
+            float innerR = r * 0.45f;
+
+            Color tierCol = TierColor(tier);
+            Color outerFill, rimCol, coreCol;
+            if (s.Rejected)
+            {
+                outerFill = new Color(0.62f, 0.10f, 0.14f, 0.96f);
+                rimCol = new Color(1.00f, 0.42f, 0.44f, 1.00f);
+                coreCol = new Color(1.00f, 0.72f, 0.72f, 1.00f);
+            }
+            else if (s.Excluded)
+            {
+                outerFill = new Color(0.08f, 0.06f, 0.08f, 0.62f);
+                rimCol = new Color(0.42f, 0.24f, 0.26f, 0.56f);
+                coreCol = new Color(0.32f, 0.18f, 0.20f, 0.52f);
+            }
+            else if (s.Unlocked)
+            {
+                outerFill = new Color(tierCol.r, tierCol.g, tierCol.b, 0.96f);
+                rimCol = HudTheme.Lighten(tierCol, 0.42f);
+                rimCol.a = 1.00f;
+                coreCol = new Color(1.00f, 1.00f, 1.00f, 0.98f);
+            }
+            else if (s.Available)
+            {
+                outerFill = new Color(0.05f, 0.06f, 0.10f, 0.92f);
+                rimCol = HudTheme.Lighten(tierCol, 0.14f);
+                rimCol.a = 1.00f;
+                coreCol = HudTheme.Lighten(tierCol, 0.30f);
+                coreCol.a = 1.00f;
+            }
+            else
+            {
+                outerFill = new Color(0.05f, 0.06f, 0.10f, 0.90f);
+                rimCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.92f);
+                coreCol = new Color(tierCol.r, tierCol.g, tierCol.b, 0.95f);
+            }
+
+            if (s.Hovered && !s.Rejected)
+                rimCol = new Color(1.00f, 0.98f, 0.88f, 1.00f);
+
+            FillDiamond(p, center, r + backingExtra * scaleNorm, new Color(0.02f, 0.03f, 0.06f, s.Excluded ? 0.35f : backingAlpha));
+            FillDiamond(p, center, r, outerFill);
+            StrokeDiamond(p, center, r, rimCol, (s.Hovered ? 2.1f : 1.7f) * scaleNorm);
+            FillDiamond(p, center, innerR, coreCol);
         }
 
         static void FillDiamond(Painter2D p, Vector2 c, float r, Color color)
@@ -359,7 +374,6 @@ namespace Fbt.View
             p.ClosePath();
             p.Stroke();
         }
-
         static void DrawEmblemPolygonGlow(Painter2D p, in EmblemSpace space, Vector2[] pts, bool mirrorX, float boost, Color tint)
         {
             float scaleNorm = space.ScaleNorm;

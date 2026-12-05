@@ -281,9 +281,9 @@ namespace Fbt.Core
                 return;
             }
 
-            // Let an opposing counter stance (e.g. LiShuwenF) intercept the dash cleanly via TryInterceptDamage
-            // before applying combo hold, while keeping non-countered locks at zero chip damage (single-strike NP).
-            if (LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance)
+            // Let an opposing counter stance (e.g. LiShuwenF or LeiHengD Capo IIII) intercept the dash cleanly via
+            // TryInterceptDamage before applying combo hold, while keeping non-countered locks at zero chip damage (single-strike NP).
+            if (HasActiveCounterStance(sim, caster, target))
             {
                 if (sim.IsAuthority)
                     LiShuwenTalents.DealSkillDamage(sim, caster, target, 1f, out _,
@@ -524,7 +524,7 @@ namespace Fbt.Core
 
             if (!sim.IsAuthority)
             {
-                countered = LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance;
+                countered = sim.WasHitCountered(caster, target, 0f);
                 if (countered) return 0f;
                 LiShuwenTalents.DealSkillDamage(sim, caster, target, rawAmount,
                     isDirect: true, attackOrigin: caster.Position, allowBackstab: false);
@@ -555,7 +555,7 @@ namespace Fbt.Core
             if (adjustedRaw <= 0f)
             {
                 // Still let an active counter stance intercept a 1-HP non-lethal opening hit cleanly.
-                if (LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance)
+                if (HasActiveCounterStance(sim, caster, target))
                 {
                     LiShuwenTalents.DealSkillDamage(sim, caster, target, 1f,
                         isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false, allowBackstab: false);
@@ -566,8 +566,16 @@ namespace Fbt.Core
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, adjustedRaw,
                 isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false, allowBackstab: false);
-            countered = dealt <= 0f;
+            countered = sim.WasHitCountered(caster, target, dealt);
             return dealt;
+        }
+
+        static bool HasActiveCounterStance(Simulation sim, Unit caster, Unit target)
+        {
+            if (target == null) return false;
+            for (int i = 0; i < target.abilities.Count; i++)
+                if (target.abilities[i].WillInterceptDamage(sim, target, caster)) return true;
+            return false;
         }
 
         static bool IsVictimValidForCombo(Unit victim) =>

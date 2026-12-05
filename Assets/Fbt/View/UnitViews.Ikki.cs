@@ -32,6 +32,7 @@ namespace Fbt.View
             public VfxPlayer.Effect IkkiComboRings, IkkiComboOverlay;
             public int SeenIkkiComboCast, SeenIkkiComboActivate;
             public bool IkkiComboCasting, IkkiComboMusicStarted;
+            public bool IsComboMusicActive => IkkiComboMusicStarted;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {
@@ -759,12 +760,7 @@ namespace Fbt.View
 
         static void SyncIkkiSwordRibbonInLateUpdate(Entry e, IkkiLoadoutView ik, VfxPlayer.BladeRibbon ribbon)
         {
-            if (!ik.RibbonUnitAlive)
-            {
-                ribbon.TimeScale = ik.RibbonGlobalClock;
-                ribbon.Emitting = false;
-                return;
-            }
+            if (!ik.RibbonUnitAlive) { ribbon.TimeScale = ik.RibbonGlobalClock; ribbon.Emitting = false; return; }
 
             AnimationState state = e.Animation != null && !string.IsNullOrEmpty(e.Clip) ? e.Animation[e.Clip] : null;
             float normTime = 0f;

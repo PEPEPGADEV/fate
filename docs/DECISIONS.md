@@ -364,7 +364,7 @@ entry. Read before re-opening a settled question.
     time-freeze while space splits, and then lands the lethal `10.5 × AGI` + `VespaD.TriggerTremorBurst` Rend
     Space detonation (`22.0 × AGI` total) on snapback (`VespaComboStage.RendSpaceHold`).
   - **Rend Space presentation, side-view camera & 3D decapitation**: drives `FollowCamera` into a low
-    side-profile cinematic angle (`UnitViews.VespaSideCamera` / `UnitViews.ComputeVespaSideCameraFrame`, picking
+    side-profile cinematic angle (`UnitViews.ActiveSideCamera` / `UnitViews.ComputeVespaSideCameraFrame`, picking
     the clearest nav side without flipping mid-combo, zooming close for `VespaComboStage.FinisherWindup` and
     widening for `VespaComboStage.RendSpaceFreeze`/`VespaComboStage.RendSpaceHold`) strictly for Vespa and the
     hit victim while all other players keep the normal top-down view; adds zero-idle-cost `RendSpacePass` (AfterRenderingTransparents,
@@ -881,6 +881,50 @@ entry. Read before re-opening a settled question.
     orbit interceptor speed (`2800` → `3800` u/s) with `0.07 s` stagger and velocity lead-aiming so
     all 4 swords catch fast dashes head-on. (Rejected: keeping wide wake cones, floating `40 cm`
     surface gaps, or weak `-20%` slow that failed to halt fast dashes.)
+- 2026-12-03 — Architectural UI redesign & 3 distinct procedural visual systems
+  (`HudVisualStyle`, `GameSettings.UiStyle`, `LobbyStagePreview.cs`, `HudStyleEngine.cs`,
+  `HudSurfaceTextures.cs`, `HudChrome.cs`, `HudBars.cs`, `GameHud.uxml`, `GameHud.uss`):
+  - **Open-stage 3D Main Menu & sculptural non-rectangular Combat HUD**: replaced the enclosed
+    rectangular Main Menu form box and 4-box HUD layout with (a) an open-stage Main Menu over Fuyuki
+    featuring a borderless left editorial blade, live 3D Servant & Master preview models on the
+    riverside promenade with LMB drag-to-rotate (`LobbyStagePreview`, `UnitViews.GetPreviewPrefab`),
+    a floating Servant Contract Showcase with `Q W E D F R T G` kit preview, and a compact bottom
+    roster + launch pod (hiding the IP input in Host mode); and (b) a sculptural Combat HUD with
+    opposing sapphire/crimson Versus Wings + a protruding central Round Shield (`DuelHeaderChrome`),
+    breakout Hero Portrait crest (`fillInterior: false` on `ChamferFrame`) & G Noble Phantasm
+    medallion rising above `#deck`, compact 92px tactical stat pod, rim-straddling keycaps, real
+    `cmd_seal_1` stigmata, and zero decorative clip-art icons on buttons.
+  - **UI Toolkit 4-layer pipeline**: static SIL OFL TextCore SDF fonts (`Assets/Fbt/View/Resources/Hud/Fonts`:
+    Philosopher, Russo One, Unbounded, Fira Sans, Noto Sans Symbols 2 fallback, `boldStyleWeight = 0`
+    on pre-bold weights), style-polymorphic `MeshGenerationContext` / `Painter2D` polygon geometry
+    (`ChamferFrame`, `GradientBar`, `SealPipsView`, `DuelHeaderChrome`, `OrnamentDivider`,
+    `ArcaneCrestElement`) repainted live via `HudStyleEngine.RegisterPainted`, and procedural mip-less
+    surface textures (`HudSurfaceTextures`). (Rejected skin-only font/corner swap or clip-art button
+    icons: still looked like programmer boxes; rejected uGUI/WebView rewrite: loses USS flexbox/tokens
+    and adds GC/input overhead.)
+  - **Lobby/Draft-first Main Menu, full-screen 3D Draft stage & unified Hero + Master skill readers**:
+    real matches launch via `СОЗДАТЬ ЛОББИ` (`#lobby-create-room`, primary CTA opening the open-stage 3D
+    Pre-Match Team Room & Two-Stage Draft in `MatchMenu.Lobby.cs` + `MatchMenu.Draft.cs`), while Main Menu
+    character selection lives in a compact `ВИТРИНА И ПОЛИГОН` strip paired with a secondary `ПОЛИГОН`
+    (`#lobby-start`) sandbox button. Entering Pre-Match or Draft hides `#lobby-sidebar`, keeps
+    `LobbyStagePreview` live on the Fuyuki promenade (updating the 3D Servant & Master models as cards are
+    picked/inspected and framing them between opposing Blue/Red team wings, a central countdown shield,
+    a floating right dossier, and a unified bottom Servant+Master bar; rejected opaque full-screen box
+    hiding the 3D stage). Master skills, seals, and special items are surfaced alongside Hero skills in
+    all 3 inspection contexts: (1) Main Menu Dual Contract Showcase (`#lobby-showcase` with `#ability-tooltip`
+    hover popups), (2) `CodexPanel` unified `СЛУГИ + МАСТЕРА` top selector bar, and (3) Draft floating dossier
+    (dual quick-hover strip + `СЛУГА | МАСТЕР` `KitInspectorView` + clickable Master/Servant cards in both
+    `LobbyPhase.DraftHero` and `LobbyPhase.DraftMaster`).
+  - **Three distinct UI architectures + 3 Blade colorways** (Main Menu sidebar pills + `SettingsMenu` Interface tab):
+    `HudVisualStyle.Grimoire` («Святой Грааль» — concave gothic scalloped corners, double gilded
+    filigree & diamond finials, pointed ceremonial lance HP bar, faceted diamond seals, Philosopher
+    display), `Клинок Фуюки` (`HudStyleEngine.IsBlade`: slanted katana-cut polygons + hard solid
+    offset drop-shadow, cascading staircase nav blades, `18°` parallelogram lifebar, razor-shard
+    seals, Russo One display across 3 live colorways: `HudVisualStyle.Nocturne` «Лёд» cyan/crimson,
+    `HudVisualStyle.NocturneCrimson` «Алое затмение» volcanic obsidian/crimson/molten gold, and
+    `HudVisualStyle.NocturneSakura` «Ночная сакура» night amethyst/sakura/violet), and
+    `HudVisualStyle.Chaldea` («Атлас Халдеи» — frameless smoked-glass planes with `+` corner
+    registration reticles, luminous top telemetry strips, `01..04` numbered Swiss navigation, Unbounded display).
 
 ## Map & navigation
 
@@ -1459,3 +1503,349 @@ entry. Read before re-opening a settled question.
 - 2026-12-05 — Li Shuwen Shadow F `1.5` s scramble & Ilyasviel Blessing resource-gain copy/tests (`li_shuwen_abilities.kv.txt`, `LiShuwenShadowF.cs`, `TalentVisuals.LiShuwen.cs`, `AbilityVisuals.LiShuwen.cs`, `AbilityVisuals.Masters.cs`, `HudModifiers.cs`, `CodexCatalog.cs`, `LiShuwenFTests.cs`, `LiShuwenWhiteTalentTests.cs`):
   - Cut `LiShuwenShadowF.ScrambleDuration` (`scramble_duration`) from `3.0` s to `1.5` s while keeping `3.0` s vision blind and invisibility intact.
   - Verified `LiShuwenD` Harmony (Meditation/Shadow-Walk) and Destruction (skill damage dealt) gains already multiply by `Unit.ResourceGainMultiplier` (`IlyasvielBlessingModifier` `+25%` / `+35%`, without scaling Harmony/Destruction loss), updated `AbilityVisuals.Masters.cs` / `HudModifiers.cs` / `CodexCatalog` / `AbilityVisuals.LiShuwen.cs` tooltips to list resource gain (charge, Shin, Harmony, Destruction) and live boosted rates, and added `LiShuwenWhiteTalentTests` coverage.
+- 2026-12-03 — Parried `VespaCombo` harpoon reflection/deflection & friendly-fire **Rend Space** (`VespaCombo`,
+  `VespaD`, `UnitViews.VespaHarpoon.cs`, `VespaComboTests`):
+  - Dropped the `Ability.OnProjectileParried` destroy override on `VespaCombo` so LVL ≥ 3 parries (`ParryKind.Deflect`,
+    `ParryKind.Reflect`, `ParryKind.ReflectProjectiles`) reflect or deflect the harpoon via `Simulation.ParryProjectile`
+    while Vespa stays in `VespaComboStage.HarpoonFlight` (breaking flying ribbon strips cleanly at the parry point in
+    `UnitViews.VespaHarpoon.cs`).
+  - If the reflected harpoon hits Vespa herself, it deals the throw hit (`2.5 × AGI` magical damage + `2` Tremor credited
+    to `Simulation.EffectiveProjectileAttacker`) and ends the combo; if it hits any other targetable unit (including
+    Vespa's allied Hero or active Master, or an enemy after a ping-pong parry), Vespa locks `VespaComboHoldModifier` and
+    executes the full **Rend Space** combo on them (applying Tremor, Bleed, and Tremor Burst on friendly targets via
+    `VespaD` while respecting `ProtectionModifier` and never farming Shin charge or `VespaF` cooldown off teammates).
+- 2026-12-03 — Lei Heng playable hero prototype (`Loadouts.LeiHeng`, `LeiHengD`, `LeiHengQ`, `LeiHengW`, `LeiHengE`,
+  `LeiHengR`, `LeiHengF`, `LeiHengCombo`, `LeiHengModifiers.cs`, `LeiHengTalents`,
+  `Assets/Art/Heroes/lei_heng/lei_heng.fbtmodel.json`, `UnitViews.LeiHeng.cs`, `LeiHengTests`):
+  - **Inner Strength, Shin, and single-Mang Combo**: adapted Limbus Canto VIII boss Lei Heng into `fbt_unity` with
+    **Inner Strength** (`0..100` on `LeiHengD` using `ResourceBarStyle.Shin` / `ResourceBarStyle.ShinActive`) igniting
+    `ShinModifier` at `100` (and upgrading `LeiHengD` reloads to **Savage Tigermark Rounds**), while restricting
+    `MangModifier` (`1` ring on the blade) strictly to `LeiHengCombo` rather than copying Vespa's dual-Mang stance loop.
+  - **Committed Reload & Unbreakable Coins**: `LeiHengD` uses a full committed `1.1` s reload cast (aborting without
+    partial refill if stunned/cancelled, while `0`-ammo skills remain castable as unpowered steel slashes). Added
+    hero-agnostic `Ability.OnAttackBlockedByDefense` in `SimulationCombat.cs` / `SimulationDash.cs` so powered hits
+    against `LeiHengPreyModifier` (or under the prototype Overdrive / Unbreakable Tiantui buff) still
+    stop/deflect honestly on equal/higher-LVL `DefenseModifier` while dealing `35%` (`50%` with capstone) explosive
+    chip damage + `LeiHengBurnModifier` without stun and strictly respecting `ProtectionModifier`.
+  - **Single-take `.fbtmodel.json` & cutout `alphaClip`**: added optional `alphaClip` (`VmdlModel.AlphaClipMaterials`)
+    in `VmdlModelImporter` so `biaoq` eyebrow/eyelash cards render cleanly under URP Lit AlphaTest alongside two-sided
+    coat/suit shaders (`Assets/Fbt/View/Resources/HeroLitTwoSided.shader`). `shortcut:` prototype reuses shared/WC3
+    slash & burst VFX hooks (`UnitViews.LeiHeng.cs`) pending bespoke propellant particle authoring.
+  - **Pure anatomical FK + full-body weight rebuild, dual walk/run & heavy G-combo cadence**: replaced world-space arm IK
+    across all 15 clips (`Assets/Art/Heroes/lei_heng/lei_heng.fbx`) with pure anatomical Forward Kinematics driving full
+    body mass (120–168° hip/torso whip, clavicle/shoulder arcs, active left-arm counter-torque, mid-flight Q1/Rush
+    cleaves, Hijikata-Q2-style suspended guillotine leap & deep crater slam synced live to `LeiHengR` leap progress in
+    `UnitViews.LeiHeng.cs`, confident swagger `stand`/`wield_idle` with properly scaled visible 11.2 cm cigar, separate
+    zero-waddle boss `walk` vs boosted-MS predator `run` switched in `UnitViews.Vespa.cs`, and dedicated revolver yoke
+    hinge bone swinging 115° open during `LeiHengD` reload). Reworked `LeiHengCombo` from hyper-fast Vespa-style zip-passes
+    to 5 heavy weighted close-combat cleaves (`0.32` s + `0.26` s deliberate pause, `195` u step-through) + `0.72` s
+    re-ignition crouch + `0.56` s high guillotine execution (`180`-frame `skill_3`). (Rejected: analytical world-space arm IK,
+    buried 6.9 cm cigar, waddling run-as-walk, and rapid Vespa-tempo combo dashes.)
+  - **Limbus sprite/GIF choreography, break-action reload, E sync & 1-to-1 Skill 5 G-combo (2026-12-04)**:
+    upgraded `Assets/Art/Heroes/lei_heng/lei_heng.fbx` (`Assets/Art/Heroes/lei_heng/lei_heng.fbtmodel.json`) to match
+    official Limbus Company sprites/GIFs and `Skill 5` video: rigid V-scissor finger-clamped cigar smoking in stand (zero
+    mid-air jump and centered between index/middle fingers), real human mocap-driven organic walk lower body with damped
+    lateral sway, steep reverse-carry combat sprint with arm-over-coat clearance (`36.6 mm` min mesh gap), 1-handed vertical
+    planted-blade pillar guard, twitch-free grounded kneeling death (eliminated 180° left-leg IK flip & late curve kink),
+    Limbus swagger hurt recoil, true **top-break action** revolver sword hinge breaking the cylinder + entire blade `-108°`
+    open during `LeiHengD` reload and snapping shut in one sharp whip-slash (no extra overhead raise), Limbus slash basic
+    attack (`attack_1`), and 1-to-1 Limbus Tanglecleaver (`LeiHengR`: skyward vertical crouch → flying knee-tuck lunge with
+    shoulder-cocked blade → 180° earth-splitting crater slam with `0.50` s suspended crater hang and `0.30` s `Unit.LockRemaining`
+    impact weight). Live-synced `LeiHengE` (`Hit1Interval = 0.24` s, `Hit3Coil = 0.34` s) in `UnitViews.LeiHeng.cs` across
+    cast, `LeiHengEStage.AfterHit1`, `LeiHengEStage.Hit3Coil`, and Hit 3 playout so all 3 slashes finish completely. Rebuilt
+    `LeiHengCombo` + `240`-frame `skill_3` 1-to-1 from the official Limbus Skill 5 video along the clean `LeiHengCombo.RushDirection` axis
+    (Coin 1 overhead Mang raise + grounded chop → Coin 2 Left→Right pass-through `420` u → Coin 3 calm over-shoulder poise +
+    colossal crescent → Coin 4 2H vertical crouch + Right→Left jet pass-through `420` u → Coin 5 stepping slash + horizontal
+    blade-point + crescent blast → `1.05` s `LeiHengComboStage.ReIgnite` vertical crouch zoom → Coin 6 `520` u off-screen sky-launch + meteor
+    guillotine dive landing `95` u directly in front of `LeiHengCombo.VictimAnchor` → `1.20` s heavy crater hang + Capo rise),
+    paired with Vespa-style cinematic side camera (`UnitViews.QueueSideComboCamera`). (Rejected: mouth-lerp cigar flight,
+    cigar resting on knuckles, extra overhead raise after reload snap-shut, side-swing-only cylinder when the sword is
+    break-action, generic zig-zag combo passes, and `210` u overshoot landing behind the victim.)
+  - **Bespoke Limbus Company VFX & Audio system (2026-12-04)**: replaced all placeholder Vespa MDX/SFX cues on
+    `Loadouts.LeiHeng` with 39 official Limbus sprites/textures (`Assets/Fbt/View/Resources/Vfx/LeiHeng`), 28 Limbus
+    SFX + 9 Korean voice clips (`Assets/Fbt/View/Resources/Audio/LeiHeng/Sfx`, `Assets/Fbt/View/Resources/Audio/LeiHeng/Voice`),
+    and two unit-clock-driven URP HLSL shaders (`Assets/Fbt/View/Vfx/LeiHengSlash.shader` / `LeiHengSlashRef.mat` and
+    `Assets/Fbt/View/Vfx/LeiHengVfx.shader` / `LeiHengVfxRef.mat` for build preservation), split cleanly across
+    `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`, `UnitViews.LeiHengFx.cs`,
+    `UnitViews.LeiHengComboFx.cs`, and `UnitViews.LeiHengAudio.cs`.
+    - Renders dual-layer dark-soot + HDR crescent slashes (white-gold razor -> flame orange -> crimson-magenta with
+      subtle oracle-bone calligraphy), directional propellant bursts with perpendicular crimson sonic rings & pooled
+      URP flash lights, luminance-keyed magenta-crimson magma ground craters with 3D skyward flame-petal crowns,
+      ballistic ground-bouncing Tigermark shell casings, and `LateUpdate` bone rigs (cigar ember/smoke, gunblade
+      ammo-tiered enchantment & `VfxPlayer.BladeRibbon`, eye-light trails, curved W Guard arc, plus enemy
+      `LeiHengBurnModifier` scaling up to White Heat and `LeiHengPreyModifier` marks).
+    - Emits `SimEventKind.DashHit` in `LeiHengQ.OnDashHit` and `LeiHengCombo.OnDashHit` (no snapshot format changes) and
+      adds a generic `UnitViews.IUnitLoadoutView.OnSimEvent` hook for rollback-safe `DashEnd`/`SimEventKind.CastCancel`/block/parry/relic
+      cues; drives a 6-step `Ability.CastFraction`-locked mechanical reload (`eomcapo_r_1..6`), bullet-time-pitched 3D voice +
+      unmuffled 2D combo voice (`8SV-031`, `8SV-BR-C-003`) paused cleanly via `UnitViews.IUnitLoadoutView.OnPauseChanged`. (Rejected:
+      placeholder Vespa WC3 MDX, opaque-alpha crack blending, and Unity `Mathf.SmoothStep` in place of HLSL range smoothstep.)
+  - **Lei Heng 6-nozzle sword thrusters, slash alignment, R impact fissure & W2 strike polish (2026-12-04)**:
+    - Replaced generic blade box-fire with a 6-nozzle supersonic jet rig (`UnitViews.LeiHengThrusters.cs`, Mode 4 in
+      `Assets/Fbt/View/Vfx/LeiHengVfx.shader`) pinned via vertex normals to the exact 6 golden pipe bores on the Gunblade
+      mesh along the Weapon_R local `+X` axis (`+4°` spine yaw), blasting vivid orange jets on Tigermark rounds and warm
+      rose-pink jets on Savage rounds plus world-space stretched exhaust sparks. Gated both thruster jets and revolver
+      chamber glow strictly to attacks, dash windups, active dashes, and `LeiHengCombo` (explicitly off while idle/moving,
+      holding `LeiHengW` guard, reloading `LeiHengD`, or casting `LeiHengF`, with smooth flame quench on exit).
+    - Fixed NaN tail vertex (`Mathf.Sin(PI)` < 0) and `rIn > rOut` mesh pinch in `UnitViews.LeiHengVfxEngine.cs`, zero-bodyMask
+      edge leak in `Assets/Fbt/View/Vfx/LeiHengSlash.shader`, and aligned every slash arc (`LeiHengQ`, `LeiHengQRecast`,
+      LeiHengWEvade, `LeiHengE`, `LeiHengR`, basic attacks, and `LeiHengCombo`) to exact FBX Weapon_R trajectories
+      (including negative `rollDeg` for true top-to-bottom overhead cleaves on `LeiHengR`/`LeiHengE` Hit 3/`LeiHengCombo`).
+    - Offset `LeiHengR` ground fissure, flame crown, sparks, and glyphs `+1.72` m forward along facing to the buried blade
+      impact spot of `tanglecleaver` f27 instead of under Lei Heng's feet, and latched a dedicated waist-height spinning
+      counter-slash (`skill_3` f61..f72 at `1.55×`) on LeiHengWEvade `DashEnd` in `UnitViews.LeiHeng.cs`. (Rejected:
+      generic blade fire blobs, reusing `evade` recovery during the W2 counter-slash, and positive-roll upward cleaves.)
+  - **Lei Heng G combo (`LeiHengCombo`) choreography, low-start pose, freeze holds & 3D vertical bisection (2026-12-04)**:
+    - Re-authored `skill_3` in `Assets/Art/Heroes/lei_heng/lei_heng.fbx` with an ultra-low sprinter-block crouch
+      (`hips z = -0.74 m`, vertical two-handed Podao with all 6 golden thruster pipes pointing straight backward) for Cast
+      Windup, Coin 4 crouch, and `LeiHengComboStage.ReIgnite`, plus crisp frozen strike follow-through holds after every
+      strike (`Coins 1–5` and `LeiHengComboStage.FinisherHold`) instead of returning to idle between hits.
+    - Loaded full Savage Tigermark Rounds immediately in `LeiHengCombo.OnCastStart` (`LeiHengD.LoadFullCylinder`) and
+      boosted the 6-nozzle blade thruster plumes (`UnitViews.LeiHengThrusters.cs`, `6.0 m` dash clear threshold) so
+      blazing Tigermark exhaust stays active across the entire G sequence.
+    - Upgraded `LeiHengCombo` passes to snappy smoothstep pass-through dashes (`±540` u, staying below
+      `VisualSmoothing.SnapDistance`) on Coins 2–5, with a deep predatory crouch-coil on Coin 3, an explosive double-crescent
+      cannon-blast pass-through on Coin 5 blasting Lei Heng `820` u away (choosing the clearer ray near map edges with
+      zero Re-Ignite teleport), and a forward-pitched torpedo leap on Coin 6 `LeiHengComboStage.AerialBlitz` (`0.56` s,
+      `235` u arc height across `625` u forward span, `~38°` takeoff) landing `195` u in front of
+      `LeiHengCombo.VictimAnchor` rather than on top of the victim.
+    - On Coin 6 impact (entering `LeiHengComboStage.FinisherHold` before resolving finisher damage so the combo's target
+      knockback block releases cleanly): surviving victims take a heavy knockback (`520` u, `0.42` s, `145` u height via
+      `Simulation.ApplyKnockback`), while lethal finishers trigger 3D vertical half-body bisection
+      (`UnitViews.Bisection.cs` + `MeshBisector.cs`) that centers the cut on torso vertices, emits a reversed dark-crimson
+      interior lining plus seared cross-section caps (preventing single-sided models like Ikki from turning transparent),
+      keeps both falling halves strictly above `WorldScale.GroundY` via 26-direction extremal support points, and restores
+      cleanly on respawn/revive/round reset like `UnitViews.Decapitation.cs`. (Rejected: reusing Vespa decapitation on
+      Lei Heng G, straight-up vertical Coin 6 hover, landing at `95` u inside the victim's body, upright standing pauses,
+      or constant ground lift that sinks rotated half-bodies beneath the road.)
+- 2026-12-03 — End-of-match 3D championship podium ceremony & match award telemetry (`Unit.Assists`,
+  `Unit.ZoneContestSeconds`, `Simulation.AssistWindowSeconds`, `MatchAwards`, `MatchPodiumMeshes`,
+  `MatchPodiumStage`, `MatchPodiumOverlay`, `GameNet.PreviewPodium`):
+  - Replaced the flat `match-victory` card with an open-stage 3D Olympic/Fate podium built procedurally on
+    Fuyuki Great Bridge (flat `y = 0` fallback when `MapWorld.Current` is absent) with 3 tiered pedestals
+    and world-anchored nomination plaques: **Cock diff** (Center, Gold — best KDA `(K + A) / max(1, D)` with
+    deathless / kills / assists / damage / winning-team tie-breakers), **Hands diff** (Left, Crimson — highest
+    `Unit.TotalDamageDealt`), and **aura diff** (Right, Cyan — longest `Unit.ZoneContestSeconds`).
+  - `Unit.ZoneContestSeconds` counts all active, unhidden, non-combo-protected time a living round hero spends
+    inside `RoundState.ZoneCenter` during fight time (both capturing and contesting) rather than only dual-team
+    `RoundState.ZoneContested` ticks, so 1v1 duels never produce a permanent guaranteed tie while multi-hero team
+    fights still reward point holders. `Unit.Assists` credits enemy heroes who dealt damage within
+    `Simulation.AssistWindowSeconds` (`15` s) prior to a kill, cleared between rounds and on `Simulation.Rematch`.
+  - Both new counters serialize in `SimulationState.Units.cs` alongside `Unit.Kills`/`Unit.Deaths`/`Unit.TotalDamageDealt`,
+    appear in `ScoreboardPanel` (`У / С / П` and `Зона` columns, toggleable directly from the podium dock), and
+    `GameNet.PreviewPodium` exposes a `Сцена пьедестала` toggle inside the left F10 test-lobby drawer (`МАТЧ` tab)
+    with demo stats fallback only when previewing a fresh zero-stat sandbox. (Rejected: static 2D victory card,
+    strict dual-team-only zone timer that always ties in 1v1, or hardcoded scene prefabs tied to one map.)
+- 2026-12-04 — Lei Heng G dynamic AoE capture, sweeping Coin 5 (`skill_2`), authentic R `tanglecleaver` finisher & 3D-aligned slashes
+  (`LeiHengCombo.cs`, `LeiHengCombo.State.cs`, `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengComboFx.cs`,
+  `AbilityVisuals.LeiHeng.cs`, `Assets/Data/Resources/npc/heroes/lei_heng/lei_heng_abilities.kv.txt`, `LeiHengTests.cs`):
+  - Replaced the bespoke `skill_3` `204..238` finisher frames in `UnitViews.LeiHeng.cs` with the authentic `LeiHengR`
+    `tanglecleaver` clip across `LeiHengComboStage.AerialBlitz` (`0.34` s sharp diagonal launch `f 11..20` up
+    to `340` u / `80%` span at `p = 0.62`, then violent `2.35`-power steep downward plunge `f 20..27` in `0.13` s with
+    dense `0.016` s plunge afterimages) and `LeiHengComboStage.FinisherHold` (`f 27..42` deep crater hang → `f 42..55`
+    pull-out rise), while unifying `LeiHengComboStage.ReIgnite` (`1.20` s charge with 3-pulse build-up and close low side
+    zoom) onto the same `skill_3` `f 0..17` ultra-low sprinter crouch used by Q/W/R/G windups, passing the active clip name
+    into `UnitViews.SpawnAfterimage` so afterimages match every stage.
+  - Replaced the 4-phase lunge-point Coin 5 (`PassIndex == 4`) with a single sweeping pass-through dash (`0.28` s deep
+    back-swing windup `skill_2` `f 26..34` → `0.64` s pass using `skill_2` Hit 2 `f 34..41` `192°` cleave + `f 41..44`
+    follow-through straight across `LeiHengCombo.VictimAnchor` to `820` u standoff).
+  - Calibrated all 6 G-combo slash arcs in `UnitViews.LeiHengComboFx.cs` directly against `lei_heng.fbx` Weapon_R 3D
+    trajectories (`2.35..2.85` m passes with deterministic per-coin `LeiHengCombo.RushDirection` facing and blade-centered origins so
+    slashes never lag ahead of the blade or flip on boundary frames, and a clean vertical `2.75`/`2.95` m `tanglecleaver`
+    guillotine on Coin 6 with the mismatched `360°` horizontal disc and crossed Coin 5 secondary slash removed).
+  - Upgraded `LeiHengCombo` (keeping single-target Rush initiation) to dynamic AoE capture (initially circular `400` u around `LeiHengCombo.VictimAnchor`, later converted to a `150` u half-width pass corridor in 2026-12-05): any enemy Hero/Master caught is pulled into `LeiHengComboHoldModifier` + `LeiHengPreyModifier`, shares the 1-HP
+    pass floor, Burn/Tremor suspension, side combo camera (`LeiHengCombo.HasComboHoldFrom`), and takes the Coin 6 finisher
+    within `LeiHengCombo.FinisherAoeRadius` (`440` u) — knocking back every survivor and emitting `SimEventKind.AbilityCue`
+    per slain Hero/Master so `UnitViews.TriggerVerticalBisection` bisects every AoE kill without snapshot format changes.
+    Split `LeiHengCombo.State.cs` to stay well under the `800`-line source cap. (Rejected: authoring synthetic `skill_3`
+    `204..238` jump frames instead of playing `tanglecleaver`, slow `0.56` s floaty symmetric parabola, oversized `4.3..6.4` m
+    slashes and `360°` horizontal finisher disc, stalled horizontal-point Coin 5, single-target-only combo hits, or adding
+    new serialized victim-array snapshot fields.)
+- 2026-12-04 — Lei Heng locomotion (`walk`, `walk_calm`, steady-blade `run`), top-draped coat sleeves & unified charge crouch
+  (`Assets/Art/Heroes/lei_heng/lei_heng.fbx`, `Assets/Art/Heroes/lei_heng/lei_heng.fbtmodel.json`,
+  `UnitViews.LeiHeng.cs`, `AbilityVisuals.LeiHeng.cs`, `UnitViews.Vespa.cs`, `UnitViews.StatusFx.cs`):
+  - Rebuilt both `36`-frame seamless looping walks (`walk` `412..447` armed and `walk_calm` `1305..1340` holstered,
+    selected via `UnitViews.ResolveWalkClip` / `UnitViews.IsLeiHengInCombat`) with clean biomechanical stride,
+    contralateral torso/arm counter-rotation, natural open-handed right-arm swing clear of the holstered Podao in
+    `walk_calm`, and zero hip-wiggle or frozen upper-body stiffness.
+  - Pitched `run` (`459..476`) `+22°` further forward across Hips/Spine/Chest (`~48–51°` total forward torso lean
+    with head counter-tilted forward, ground-locked feet, smoothly counter-pitched horizontal red coat) and locked
+    the right arm/wrist/Podao (Weapon_R) into a single steady swept-back pose (`0.000°` pitch/yaw wobble across the
+    sprint cycle, clear of leg/coat/ground).
+  - Re-draped the hanging red coat sleeve islands onto the outer-back surface of the coat mesh and ran a global
+    sleeve-over-cape pass across all `0..1340` frames so sleeves stay visually on top of the coat in every animation.
+  - Unified all heavy charge windups (`LeiHengQ`, `LeiHengW`, `LeiHengR`, `LeiHengCombo` start, and
+    `LeiHengComboStage.ReIgnite`) onto the same `skill_3` `f 0..17` ultra-low sprinter crouch while keeping
+    `tanglecleaver` for the `LeiHengR` / `LeiHengComboStage.AerialBlitz` leap and slam recovery. (Rejected: keeping
+    shaky wrist/sword oscillation during `run`, stiff-torso hip-wiggling walks with clipping right arm, coat sleeves
+    sinking underneath the cape, or mismatched `tanglecleaver` `f 0..11` charge poses on R and `LeiHengComboStage.ReIgnite`.)
+- 2026-12-04 — Lei Heng kit rework (`Q W E D F R`), wiki HUD icons & shared clash/dash-cancel hooks (`LeiHengQ`,
+  `LeiHengQRecast`, `LeiHengW`, `LeiHengWRecast`, `LeiHengSlashDashBase`, `LeiHengD`, `LeiHengF`, `LeiHengR`,
+  `LeiHengInnerStrengthModifier`, `LeiHengPreyModifier`, `Modifier.CasterVsParentLevelBonus`, `Ability.CancelsDashOnCast`):
+  - **Hero-agnostic `+1` LVL matchup hook (`Modifier.CasterVsParentLevelBonus`)**: wired `Simulation.BoostLevelAgainst`
+    into `SimulationDash.cs` (`Simulation.ResolveAttackClashes`, `Simulation.DashDeflectClash`,
+    `Simulation.DashDeflectProjectile`, `Simulation.ResolveDashHits`), `SimulationCombat.cs`
+    (`Simulation.ResolveDefenseInternal`), and `SimulationProjectile.cs` (`Simulation.ResolveProjectileHits`) so
+    `LeiHengPreyModifier` raises Lei Heng's combat & defense levels by `+1` (capped at 5) against his single active
+    Prey without any hero checks in shared Core.
+  - **Cast-cancel dashes (`Ability.CancelsDashOnCast`)**: separated cast-only dash cancellation from `Ability.CancelsDashOnOrder`
+    and added `Simulation.CanActForCast` so pressing any ready skill (including `LeiHengQRecast` / `LeiHengWRecast`, even
+    under `Order.NoCancel`) immediately stops a `LeiHengSlashDashBase` dash at the current position and casts that skill,
+    while right-click Move orders never accidentally cancel the dash.
+  - **Unified `LeiHengSlashDashBase` & `SimEventKind.AbilityCue` slashes**: shared Q/W charged piercing dash (`0.5..1.0` s,
+    `skill_3` `f 0..17` crouch, speed-scaled damage, `+30%` dash speed with Tigermark Round) and close-range alt-cast melee
+    flurry (`2` hits Q, `3` hits W) in one base class, driving melee/recast slash animations & VFX via `SimEventKind.AbilityCue`
+    rather than adding new `Last*Tick` fields. Removed old Lei Heng talents (`TalentCatalog.DefaultTree` fallback pending new
+    talent list) while keeping `LeiHengCombo` untouched for the parallel session. (Rejected: hero-type checks in
+    `SimulationDash.cs`, duplicating Q/W dash & close-flurry code, or letting RMB Move cancel Q/W dashes.)
+- 2026-12-04 — Lei Heng damage/Burn tuning, uniform `+1` Tremor per skill hit & `10` s out-of-combat Inner Strength reset
+  (`lei_heng_abilities.kv.txt`, `SimulationCombat.cs`, `SimulationItems.cs`, `Strashilka.cs`, `LeiHengF.cs`,
+  `LeiHengQ.cs`, `LeiHengW.cs`, `LeiHengE.cs`, `LeiHengR.cs`, `LeiHengCombo.cs`, `HudModifiers.LeiHeng.cs`, `LeiHengTests.cs`):
+  - **Damage & Burn nerf**: halved `LeiHengBurnModifier` DPS (`12` → `6` DPS/stack, Scorch `18` → `12`) and lowered
+    multipliers ~25–30% across `LeiHengQ`/`LeiHengQRecast`, `LeiHengW`/`LeiHengWRecast`, `LeiHengE`, `LeiHengR`, and
+    `LeiHengCombo` so a single full rotation (~1130–1295 post-MR) or G combo (~1140 from 0 stacks, matching Vespa G)
+    cannot 100-to-0 a 2000 HP hero with Burn finishing them off.
+  - **Uniform `+1` Tremor per hit**: every Lei Heng skill hit (Q/W dash, close flurry, recasts, E hits 1–3, R inner slam
+    & outer shockwave, G passes & finisher) applies `+1` `TremorModifier`; `LeiHengE` Hit 3 and `LeiHengR` inner slam
+    keep their existing `LeiHengD.TriggerTremorBurst` detonation (changed R `tremor_stacks` from `3` to `1`).
+  - **Inner Strength `10` s out-of-combat reset + `DamageSourceKind`**: added internal `DamageSourceKind` tagging on
+    `Simulation` (`DamageSourceKind.Ability`, `DamageSourceKind.Item`, `DamageSourceKind.Master`,
+    `DamageSourceKind.BasicAttack`, `DamageSourceKind.DamageOverTime`, replacing `ThreadStatic` Burn flag) so
+    `LeiHengF` earned stacks gain and refresh only on own-skill hits/blocks or enemy damage taken, and reset to `0`
+    after `10` s out of combat (leaving the live missing-HP floor intact); items (`ItemId.PigBrick`, `ItemId.FatePig`
+    including self-damage, `ItemId.Strashilka`, `ItemId.GuardCharm`, etc.), Burn DoT, Master spells, and basic attacks
+    never extend or stack it.
+    (Rejected: resetting missing-HP floor out of combat, letting whiffed Q casts in empty air refresh combat, or using
+    per-hero checks in `SimulationCombat.cs`.)
+- 2026-12-04 — `LeiHengCombo` active Master capture & 3D bisection overhaul (`LeiHengCombo.cs`, `LeiHengCombo.State.cs`,
+  `UnitViews.LeiHeng.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`,
+  `Assets/Fbt/View/Resources/BisectionCut.shader`, `LeiHengTests.cs`):
+  - **Active Master primary capture & finisher lethality**: updated `LeiHengCombo.OnDashHit` to capture active
+    `UnitKind.Master` targets (matching `VespaCombo` and `LeiHengCombo`'s own AoE capture), guarded combo liveness
+    with `MasterState.Active` / `MasterState.LenLastStand`, matched `VespaCombo`'s `Health - 2f` / `MasterState.LenLastStand`
+    non-lethal pass floor, and checked `MasterState.Downed` on authority finisher & View bisection fallback so downed
+    Masters emit `SimEventKind.AbilityCue` and bisect cleanly instead of escaping the Rush and parking back to holding.
+  - **3D vertical bisection overhaul**: replaced flat HDR neon-salmon caps and universal vertex-normal inner linings
+    (which turned two-sided coats/hair/legs red and sliced weapons/legs off-center) with an anatomical spine-aligned
+    plane through Head & Pelvis bones (tilt clamped to `12°`), whole-prop assignment for weapons/accessories, dark
+    face-normal cavity backing limited strictly to cut single-sided meshes, pooled directed-edge cross-section caps
+    with sorted seam/hem bridging (`<= 0.30` m) and floating-sliver pruning (`MeshBisector.Caps.cs`), subdivided rim
+    distance fields driving URP PBR `Assets/Fbt/View/Resources/BisectionCut.shader` (molten orange-gold rim cooling
+    over `2.1` s to dark mottled crimson/char), and staggered compact asymmetric collapse with cleave sparks & thud FX.
+    (Rejected: universal red inner lining on `HeroLitTwoSided.shader` / inverted-normal tris, unshaded flat emissive caps, or
+    sawing held weapons in half.)
+- 2026-12-04 — Lei Heng 6-talent tree (`TalentCatalog.LeiHengTree`, `LeiHengTalents`, `LeiHengT`, `LeiHengShinModifier`,
+  `LeiHengOverheatModifier`, `TalentVisuals.LeiHeng.cs`) & hero-agnostic Core extension hooks:
+  - **Tree structure**: 8 White nodes, 4 unrestricted Yellow nodes (`ExclusiveGroup = NoExclusiveGroup`), and 2 mutually
+    exclusive Red capstones (`LeiHengTalents.LeiHengRed` vs `LeiHengTalents.TiantuiStar`), plus base `LeiHengF` changed
+    to once-per-round and dispellable so Yellow 4 (`LeiHengTalents.UnrelentingHunt`) cleanly restores repeatable `15` s CD
+    casting alongside fog reveal, undispellable Prey, and `3` s Master escape lock.
+  - **Amplitude Entanglement across all Tremor types (`TremorFlavor`, `ITremorBurstListener`, `Simulation.DetonateTremorBurst`)**:
+    replaced per-hero Tremor burst paths with a `[Flags]` `TremorFlavor` (`TremorFlavor.Hemorrhage`, `TremorFlavor.Reverb`,
+    `TremorFlavor.Scorch`) on `TremorModifier`
+    and unified `Simulation.DetonateTremorBurst` dispatching to all allied `ITremorBurstListener` abilities without cross-hero
+    references in `Assets/Fbt/Core/Heroes/` or double-proccing when both Vespa and Lei Heng detonate an entangled stack.
+  - **Generic Core contracts for talent mechanics**: added `Modifier.OutgoingDamageFactor` (multiplicative `-20%` Red 1 scale
+    separate from additive `Modifier.OutgoingDamagePercent`), `Ability.IgnoresStunDuringActive` (keeping Shin Q/W/E strikes
+    unstoppable while Q/W charge windups stay interruptible), `DefenseModifier.ProjectilesOnly` + projectile damage tagging
+    in `SimulationCombat.cs`/`SimulationProjectile.cs` (so Yellow 1 Capo IIII blocks LVL 2 projectiles during Reload and
+    counters only melee skills with a stunning Double Slash), and `Modifier.PreventsMasterReturn` (`Unit.PreventsMasterReturn`,
+    guarding active Master return timers, `MasterState.LenLastStand`, `LenCatDash`, and `LenSwap` without blocking round resets).
+  - **Red 2 LVL bounds & last-bullet level capture**: captured `Ability.EffectiveCombatLevel` before consuming rounds in Q/W/E/R so
+    last-bullet strikes and `LeiHengR` retain the loaded `+1` LVL bonus, and kept `Simulation.BoostCombatLevel` /
+    `Simulation.BoostDefenseLevel` clamped to `[1, 5]` because `Level == 0` bypasses defenses in `SimulationCombat.cs`
+    (so empty-ammo `-1` drops LVL 2/3 skills to 1/2 while LVL 1 stays at 1). Tracked Overheat's `15` s out-of-combat clear
+    directly on `LeiHengOverheatModifier` so spending ammo on `LeiHengT` resets Overheat decay without artificially refreshing
+    `LeiHengF` combat timers. (Rejected: hero checks in `SimulationCombat.cs`/`MasterCore.cs`, letting `-1` LVL create
+    defense-bypassing LVL 0 attacks, or coupling `LeiHengD` directly to `VespaD`.)
+- 2026-12-04 — Lei Heng 8 custom White talents (`LeiHengTalents.ReloadMastery` .. `LeiHengTalents.PowderChoke`) & ready G icon:
+  - Added hero-agnostic Core contracts (`Modifier.OutgoingDamageFactorAgainst` / `Unit.OutgoingDamageMultiplierFor`,
+    `Modifier.IncomingHealingReductionPercent` / `Unit.IncomingHealingMultiplier`, `Modifier.BaseShopDiscountPercent` /
+    `Unit.BaseShopDiscountPercent`, `Simulation.GetBaseShopItemCost`, `Simulation.GetHeroRelicCost`, `IProjectileReflector`,
+    `Simulation.ReflectProjectilesInArc`) so `SimulationCombat.cs`, `SimulationProjectile.cs`, `SimulationMatch.cs`, and
+    `HeroPanel` stay completely free of hero checks.
+  - **The Thumb anti-exploit refund**: `Simulation.GetSellRefund` uses `Simulation.GetBaseShopItemCost` so buying and selling
+    discounted Base Shop items during the 10 s grace period refunds the discounted cost (`80%`) rather than base cost (`100%`).
+  - **Blade Deflection without false `SimEventKind.DefensePierced`**: melee strikes sweep `Simulation.ReflectProjectilesInArc` (`maxLevel = 1`)
+    and open a `0.12` s `IProjectileReflector` window on `LeiHengD` instead of spawning a temporary LVL 1 `DefenseModifier`,
+    preventing spurious shield-shatter cues when LVL 2+ projectiles hit during a swing and leaving Q/W/T/R dashes non-deflecting.
+  - **Ready G combo icon**: `AbilityVisual.ForSlot` switches unlocked, off-cooldown `LeiHengCombo` slots to `lei_heng_g_ready.png`
+    while locked/cooling/Codex views keep `lei_heng_g.png`. (Rejected: putting `DefenseModifier` on melee swings, refunding
+    undiscounted gold on grace sell, or hardcoding hero checks in `HeroPanel.Economy.cs`.)
+- 2026-12-04 — Lei Heng supersonic dash jet-line trails (`UnitViews.LeiHengSwordTrail.cs`, `UnitViews.LeiHengThrusters.cs`,
+  `UnitViews.LeiHengFx.cs`, `Assets/Fbt/View/Vfx/LeiHengVfx.shader` Mode 5):
+  - Built a unit-clock, fog-gated, multi-strip camera-billboarded procedural jet-line mesh anchored to Lei Heng's clean
+    dash centerline (unit world position + 0.96 m height) and rendered in 2 batched twin-pass draw calls (dark
+    soot/saturated alpha backing + controlled HDR central Mach-wave core and twin parallel nozzle exhaust filaments,
+    Mode 5 in `Assets/Fbt/View/Vfx/LeiHengVfx.shader` matching Mode 4 Gunblade plumes) across all Lei Heng dashes
+    (`LeiHengQ`, `LeiHengW`, `LeiHengT`, `LeiHengR` parabolic leap, `LeiHengCombo` Rush / FlurryPass Coins 2–5 /
+    AerialBlitz), paired with lingering dash wake embers on the thruster exhaust particle system (max 160 particles).
+  - Kept straight dash segments strictly linear (smooth Hermite subdivision only on curved vertical leap arcs) with
+    world-space arc-distance tiling and per-vertex ammo palette encoding (`LeiHengAmmoKind.Tigermark` rocket-orange,
+    `LeiHengAmmoKind.Savage` rose-pink/magenta, `LeiHengAmmoKind.None` steel wake) so rapid chained dashes (`LeiHengT`
+    zig-zags, `LeiHengCombo` passes, cast-cancelled Q/W chains) draw razor-straight independent lingering lines that
+    burn out tail-to-head, while keeping `VfxPlayer.BladeRibbon` (raised 6 m jump threshold) for non-dash melee sweeps.
+    (Rejected: Unity `TrailRenderer` which ignores `Unit.TimeScale`/pause and clears prior strips on breaks; anchoring
+    dash trails to the animated Weapon_R bone or adding sideways noise-warp, which turned straight dashes into crooked
+    wavy S-curves.)
+- 2026-12-04 — Lei Heng E/W combat level shift (`lei_heng_abilities.kv.txt`, `LeiHengE.cs`, `LeiHengW.cs`,
+  `AbilityVisuals.LeiHeng.cs`, `CodexCatalog.cs`, `LeiHengTests.cs`): lowered `LeiHengW` and `LeiHengWRecast` by `-1`
+  (`LeiHengW.CombatLevel` / `LeiHengWRecast.CombatLevel` `2` → `1`) and raised all hits of `LeiHengE` by `+1`
+  (`LeiHengE.CombatLevel` Hits 1–2 `1` → `2`, `LeiHengE.Hit3CombatLevel` `2` → `3`), wiring `LeiHengE.EffectiveHit3Level`
+  into both the tooltip and Codex tag so Red 2 (`LeiHengTalents.TiantuiStar`) modifiers display dynamically.
+  (Rejected: flattening all 3 hits of `LeiHengE` to LVL 2 and losing Hit 3's +1 coiled-finisher advantage.)
+- 2026-12-04 — `LeiHengT` (Winged Tiger) jet-dash animation fix (`UnitViews.LeiHeng.cs`, `AbilityVisuals.LeiHeng.cs`):
+  - Replaced `LeiHengT`'s `evade` clip (standing side-lean dodge whose `0.18` s `Animation.CrossFade` via `AbilityVisual.DashClip` swallowed the entire `0.14–0.17` s instant dash because `UnitViews.SampleLeiHengClipAt` skipped `Animation.Play` when `Animation.IsPlaying` was already true) with direct frame-locked `skill_3` `f21..28` forward propellant rush (`0.06` s end hold, no `AbilityVisual.DashClip` crossfade/playout), and updated `UnitViews.SampleLeiHengClipAt` to snap full weight whenever `weight < 0.999` and zero `UnitViews.Entry.ActionBaseRate`. (Rejected: keeping `evade` which starts/ends in `wield_idle` and looks like a stationary dodge instead of a rocket-propelled dash.)
+- 2026-12-04 — Lei Heng sword-shaped interactive talent stage (`Talents.cs`, `TalentCatalog.LeiHengTree`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentPresentationTests.cs`):
+  - Replaced Lei Heng's default grid layout with a crisp vector `Painter2D` Tiantui Star's Blade canvas angled bottom-left to top-right (`24.5°`, aligning White hilt → Yellow mid-blade → Red tip with the left tier rail) and direct sword-local `(s, t)` hit-testing (`TalentVisual.HitTestCustomStage`, `TalentVisual.DrawCustomStage`). Mapped all 14 nodes cleanly onto the weapon's structural parts: `8` White nodes on the wrapped handle (`LeiHengTalents.TheThumb`), fluted revolver drum (`LeiHengTalents.BiggerWeapons`), and `6` Damascus crimson blade bays (`LeiHengTalents.ReloadMastery`, `LeiHengTalents.BeastlyInstinct`, `LeiHengTalents.LetsDance`, `LeiHengTalents.StaggeringStrength`, `LeiHengTalents.BladeDeflection`, `LeiHengTalents.PowderChoke`); `4` Yellow nodes on perforated exhaust tubes 1–4 (`LeiHengTalents.CapoIIII`, `LeiHengTalents.TiantuiStarsBlade`, `LeiHengTalents.WingedTiger`, `LeiHengTalents.UnrelentingHunt`); and `2` mutually exclusive Red capstones on tip exhaust tubes 5–6 (`LeiHengTalents.LeiHengRed`, `LeiHengTalents.TiantuiStar`), with incandescent ignited vent holes, dual-rail post-factum conduits, awakened crimson/gold-glint treatment for learned White parts (keeping the weapon's authentic crimson Damascus look instead of painting it flat white), and shared `TalentVisual.EmblemPartState` / `TalentVisual.DrawEmblemGemMarker` helpers extracted out of `TalentVisuals.Vespa.cs`. (Rejected: stretching a low-res 420×420 PNG across the 778×450 stage, filling learned White blade/handle parts solid white, or duplicating Vespa's marker/state helpers.)
+- 2026-12-04 — Lei Heng G combo OST & combo-cast protection (`Assets/Fbt/View/Resources/Audio/LeiHeng/lei_heng_G_ost.mp3`, `UnitViews.LeiHengAudio.cs`, `UnitViews.cs`, `UnitViews.Ikki.cs`, `UnitViews.Zenitsu.cs`, `UnitViews.StatusFx.cs`, `SimulationItems.cs`, `LeiHengTests.cs`):
+  - Imported Limbus Company Canto VIII Boss 2 Battle Theme trimmed from `3:12` (`t=192` s) to end (`22.16` s, 192 kbps stereo MP3, `+1.6` dB / `~20%` RMS boost via soft limiter to `-9.4` dB without clipping) and prewarmed on Lei Heng spawn & combo cast start.
+  - Starts immediately on combo cast start (`Unit.Casting == gc`, restarting cleanly on a new cast in WTF/Zelretch) and keeps playing past the end of the combo until the clip naturally finishes (fading out over `0.45` s only on round change, match end, or death mid-cast), playing unmuffled 2D via `UnitViews.Entry.ComboMusic` at `GameSettings.MusicVolume` and suppressing match BGM across pauses via polymorphic `UnitViews.IUnitLoadoutView.IsComboMusicActive` (removing concrete Ikki/Zenitsu casts from `UnitViews.cs`).
+  - Blocked `ItemId.VanishStep` during `Unit.IsComboAnchored` / `Ability.IsCombo` casts in `SimulationItems.cs` so combo casts stay uninterruptible across Len passive order-cancel (`Simulation.HasLenOrderCancel`), `LenSwap`, seals, stuns, and `ItemId.VanishStep`. (Rejected: stopping the 22 s climax track right after `LeiHengComboStage.FinisherHold`, multiplying `AudioSource.volume` above `1.0` where Unity clamps it, or letting `ItemId.VanishStep` cancel anchored combo casts.)
+- 2026-12-04 — Lei Heng Q/W/E melee sword strike knockback chaining (`lei_heng_abilities.kv.txt`, `LeiHengQ.cs`, `LeiHengW.cs`, `LeiHengE.cs`, `LeiHengD.cs`, `LeiHengTests.cs`):
+  - Added short forward `Simulation.ApplyKnockback` pushes along the slash direction on every non-final sword strike so enemies are driven back alongside Lei Heng's advancing `LeiHengSlashDashBase.StepForwardMelee` instead of standing static while he steps up (`LeiHengQ`/`LeiHengW` close flurries & `LeiHengD` Capo IIII counter: `100` u / `0.12` s non-final, `160` u / `0.16` s final; `LeiHengWRecast`: `110` u / `0.12` s Hit 1, `190` u / `0.18` s Hit 2; `LeiHengE`: `120` u / `0.13` s Hit 1, `130` u / `0.14` s Hit 2, `130` u / `0.38` s + `140` u height Hit 3), gated via `Simulation.CanDisplaceAfterHit` and tuned strictly below the next hit's forward step and inter-hit interval so follow-up slashes still chain reliably even near max `LeiHengSlashDashBase.CloseRange`. Removed the duplicate step-forward helper from `LeiHengE.cs`. (Rejected: radial knockback that pushes off-center enemies sideways out of follow-up arcs, or pushes exceeding the next step distance.)
+- 2026-12-04 — Lei Heng Limbus Prey jaws mark VFX (`UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengVfxEngine.cs`, `FX_T_Shape_Cp8_NH_Buff1.png`, `FX_T_Shape_Cp8_NH_Buff2.png`):
+  - Replaced the placeholder spinning ground ring and orbiting calligraphy glyph on `LeiHengPreyModifier` targets with the official Limbus Company Canto VIII Prey mark sprites extracted from FX_Mon_Cp8_NH_DBuff1 (EffectList_a1c8p2) and FX_Mon_Cp8_NH_DBuff2 (battle-effect-bossraid): crisp white-pink faceted fangs (`FX_T_Shape_Cp8_NH_Buff1.png`) drawn over dual alpha+additive crimson glow halos (`FX_T_Shape_Cp8_NH_Buff2.png`, matching Limbus's URP bloom halo without enabling global scene bloom) and subtle dark-crimson fire wisps behind the torso (`Fx_T_Shape_Fire_01_2x2_0.png`), with a `0.22` s snap-on clamp (`1.42× -> 1.0×`), continuous `1.15` s unit-clock breathing pulse (`1.0 -> 0.935 -> 1.0`), and distance-clamped camera-forward pull to prevent torso/floor Z-clipping across MOBA and side-combo cameras. (Rejected: Boss Raid BloodFall1 dripping floor splatters, which clutter the silhouette and visually overlap with Vespa Bleed, or keeping the placeholder ground ring + `Fx_T_Shape_BlacHand_Mao_Text.png` glyph.)
+- 2026-12-04 — Lei Heng full Core/View/HUD audit & refactoring (`LeiHengD.cs`, `LeiHengQ.cs`, `LeiHengW.cs`, `LeiHengE.cs`, `LeiHengR.cs`, `LeiHengF.cs`, `LeiHengT.cs`, `LeiHengCombo.cs`, `LeiHengCombo.State.cs`, `LeiHengModifiers.cs`, `SimulationCombat.cs`, `SimulationDash.cs`, `SimulationOrders.cs`, `SimulationProjectile.cs`, `MasterCore.cs`, `MasterLen.cs`, `MasterIlyasviel.cs`, `UnitViews.FxHelpers.cs`, `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengAudio.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `AbilityVisuals.LeiHeng.cs`, `HudModifiers.LeiHeng.cs`, `HudModifiers.Vespa.cs`, `TalentVisuals.LeiHeng.cs`, `LeiHengTests.cs`):
+  - **Confirmed design rules**: `LeiHengTalents.CapoIIII` melee counter intercepts any melee attack LVL while counter-only `LeiHengD` (after `LeiHengTalents.LeiHengRed`'s 1×/round refill) does not trigger `LeiHengTalents.ReloadMastery`; `LeiHengTalents.TiantuiStar` (`+1`/`-1` LVL) modifies attack levels only (`Modifier.DefenseLevelBonus => 0`, keeping Capo IIII LVL 2 and Guard Charm LVL 1), shortens cooldowns on `Q/W/E/R/F` only (excluding D and G), and defers `LeiHengOverheatModifier` from `LeiHengCombo` bullets until after Coin 6 finishes; `LeiHengCombo` Prey grants `+1` LVL only (`0%` damage amp, single mark per Lei Heng) and Scorch is standardized to `20` raw damage per `LeiHengBurnModifier` stack everywhere; Break (`Unit.ArePassivesDisabled`) keeps its scope on Inner/Extreme Strength only (still resetting Overheat OOC timer in combat).
+  - **Core & cross-hero fixes**: clamped `MasterCoreAbility.LastStandRemaining >= 0` (preventing snapshot corruption when Yellow 4 Prey traps Len in `MasterState.LenLastStand`), added `Modifier.RemovedOnMasterReturn` to clear undispellable Prey on `MasterCore.ReturnToHolding`, passed `attacker:` at all 15 non-LeiHeng melee `Simulation.ResolveDefense` sites, prevented double-clamping `[1, 5]` via `DashParams.LevelClampDelta` and `Simulation.BoostCombatLevel`, stopped `Simulation.ReflectProjectilesInArc` / `IProjectileReflector` from reflecting stationary `Speed == 0` Len traps and fixed `Simulation.ParryProjectile` reflection & lag-comp contact points, switched `VespaBleedModifier` to `DamageSourceKind.DamageOverTime` and Scorch to `DamageSourceKind.Proc`, added polymorphic `Simulation.WasHitCountered` / `Simulation.IsCounterBlocked` so countered melee hits block post-hit debuffs & Tremor Burst across all heroes, fixed `LeiHengCombo` non-lethal clamp for `LeiHengTalents.BeastlyInstinct` via `Unit.OutgoingDamageMultiplierFor`, added `Ability.PrepareCast` for CloseFlurry Shin protection and `Simulation.IsEffectivelyStunned` cast aiming, blocked orders/items during `LeiHengCombo` cast windup, stored `LeiHengR.LeapAttackLevel` for mirror parity, and migrated all 6 Lei Heng `Last*Tick` polling markers to `SimEventKind.AbilityCue` (fixing multi-target Tremor Burst drops).
+  - **View, Bisection, Shaders & Asset cleanup**: expanded `UnitViews.IUnitLoadoutView` (`UnitViews.IUnitLoadoutView.OnPauseChanged`, `UnitViews.IUnitLoadoutView.OnLateUpdate`, `UnitViews.IUnitLoadoutView.ResolveIdleClip`, `UnitViews.IUnitLoadoutView.ResolveWalkClip`), moved shared `LateUpdate` and clip resolvers into `UnitViews.FxHelpers.cs`, renamed `UnitViews.ActiveSideCamera`, fixed stale `LeiHengCombo.LastFinisherVictimId` camera/audio hijack, tautological fog check & 1-frame pooled VFX flash in `UnitViews.LeiHengVfxEngine.cs`, reconnect/disconnect world-FX cleanup, deferred `LateUpdate` bisection baking / translucent material restore / negative-scale winding / baked mesh reads in `UnitViews.Bisection.cs` & `MeshBisector.cs`, Mode 2 polar derivative mipmap seam & additive alpha premultiply in `LeiHengVfx.shader` / `LeiHengSlash.shader`, SRP Batcher CBUFFERs in `BisectionCut.shader`, aligned all Russian tooltips/HUD/Codex texts, and pruned 21 unused Lei Heng audio/VFX files from `Resources/` plus 7 unused Vespa precaches from `HeroVisuals.cs`. (Rejected: keeping polled `Last*Tick` fields alongside `SimEventKind.AbilityCue`, leaving Red 2 shifting defense levels, or keeping dead prototype modifiers.)
+- 2026-12-04 — Cross-hero balance pass (Ikki, Zenitsu, Vespa, Lei Heng) & weak Combat LVL 0 plumbing (`Ability.cs`, `Dash.cs`, `SimulationState.Units.cs`, `SimulationCombat.cs`, `SimulationDash.cs`, `SimulationProjectile.cs`, `LeiHengTalents.cs`, `LeiHengD.cs`, `LeiHengQ.cs`, `LeiHengR.cs`, `Vespa.cs`, `VespaW.cs`, `VespaET.cs`, `VespaT.cs`, `VespaTDash.cs`, `VespaF.cs`, `VespaGuard.cs`, `VespaHwandoD.cs`, `VespaD.cs`, `VespaModifiers.cs`, `VespaCombo.cs`, `Ikki.cs`, `IkkiT.cs`, `IkkiCombo.cs`, `ZenitsuChargedDash.cs`, `ZenitsuD.cs`, `ZenitsuQ.cs`, `ZenitsuE.cs`, `ZenitsuCombo.cs`):
+  - **Weak Combat LVL 0 without breaking LVL 0 utility immunity**: lowered Vespa's base kit so without Mang he runs as a LVL 0 underdog (`Q/Q2/W/E` = `0`, `E2/R/R2/D-dash/F/Hwando E/Guard` = `1`, `G/Hwando D` = `2`). Because utility LVL 0 attacks ignore defenses (`Simulation.ResolveDefense`), added opt-in `DashParams.ClashesAtZeroLevel` (serialized), `zeroLevelBlocked` on `Simulation.ResolveDefense`, `Simulation.BoostWeakCombatLevel` (clamping `[0, 5]`), and `Ability.HasCombatLevel` for `LVL 0` UI badges across `HeroPanel`, `CodexCatalog`, `KitInspectorView`, and `MatchMenu` (`GameHud.uss` `.lvl-0`). Weak LVL 0 skills lose clashes to LVL 1+, clash equally with LVL 0, are blocked/parried by LVL 1+ shields, and scale `0 → 1 → 2` with Mang. (Rejected: setting `CombatLevel = 0` without `DashParams.ClashesAtZeroLevel`/`zeroLevelBlocked`, which would make Vespa bypass all shields and skip clashes.)
+  - **Vespa `VespaCombo` solo damage & full passive Break**: cut `VespaCombo` multipliers (`2.5/2.25/10.5` → `2.0/1.5/8.0` = `16× AGI`, ~`840–1092` net solo damage post-25% MR instead of one-shotting 2000 HP), and wired `Unit.ArePassivesDisabled` across `MangModifier`, `ShinModifier` (`ShinModifier.EffectiveShieldLevelBonus` + live `Simulation.SyncAbilityDefense` on active shields), and `VespaD` (pausing Hwando lifesteal, stun-guard, Shin charging, DualMang OOC, Bleed, and passive Tremor Burst flavors while broken, preserving stored barrier for clean restore).
+  - **Lei Heng Red 1 nerf, Red 2 1-bullet R + deferred Overheat, normalized Q/W speed scaling**: cut Red 1 survivability (`LeiHengTalents.ExtremeStrengthMaxStacks` `25 → 20`, `LeiHengTalents.ExtremeStrengthMrPerStack` `1% → 0.5%`, `LeiHengTalents.ShinDamageReductionPct` `20% → 10%`, `LeiHengTalents.ShinSkillLifestealPct` `20% → 12%`, `LeiHengTalents.OutOfCombatRegenPctPerSec` `1% → 0.5%`, lowering max Magic EHP from `5500` to `3761`); made Red 2 `LeiHengR` spend `1` Savage bullet (`savage_bonus_multiplier` `0.55 → 1.50`, `savage_burn_stacks` `4 → 6`) and deferred `LeiHengOverheatModifier` via serialized `LeiHengR.DeferredOverheatRounds` until after landing slam on all `LeiHengR` casts; normalized `LeiHengSlashDashBase` dash speed-to-damage to `+10%` damage per `+10%` bonus dash speed (1:1, capped at `+100%` via `LeiHengSlashDashBase.DashSpeedDamageFactor` with serialized `LeiHengSlashDashBase.ActiveDashChargeT`/`LeiHengSlashDashBase.ActiveDashSpeedMult`) while lowering base Q/W dash multipliers (`1.20–2.25×` → `0.90–1.80×`, `1.25–2.35×` → `0.95–1.90×`). (Rejected: keeping the unclamped linear `(actualSpeed - 1900) / 1500` Q/W formula that yielded `4.72×` multipliers.)
+  - **Cross-hero combat bugfixes**: excluded `DamageSourceKind.DamageOverTime` from popping Reaction Charms; passed `directTargetId` through `LeiHengSlashDashBase.StepForwardMelee` and `LeiHengSlashDashBase.ExecuteArcSlash` + `LeiHengD.ApplyBurn`/`LeiHengD.AddTremor` so Capo IIII counters `Unit.IsDirectOnly` dashes cleanly without walking past them; guarded `ZenitsuChargedDash.OnDashHit` and `IkkiT` with `Simulation.WasHitCountered` before stun/marks/Hit 2; fixed Red 1 + Capo IIII full-ammo reload wasting `LeiHengD.ReloadUsedThisRound`, `LeiHengD.OnAttackBlockedByDefense`, `IkkiCombo` mirror `Unit.BaseTimeScale`, `IkkiF` blink stripping `InvisibleModifier`, `ZenitsuD.OnRoundReset` clearing `ZenitsuD.StoredCharge`, `ZenitsuQ`/`ZenitsuE` explicit dash duration, `ZenitsuCombo` uniform disk lightning (sqrt radial sampling), and parried Vespa Q/Q2/E2/F dashes reducing `VespaF` CD.
+- 2026-12-04 — Base Shop consumable `ItemId.TeterivBeer` («Пиво "Тетерiв"») & unlimited stackable charges (`Items.cs`, `Modifier.cs`, `SimulationCombat.cs`, `SimulationItems.cs`, `SimulationMatch.cs`, `SimulationState.Units.cs`, `GameNet.cs`, `ItemVisuals.cs`, `HudModifiers.cs`, `CodexCatalog.cs`, `HeroPanel.cs`, `HeroPanel.Economy.cs`, `ScoreboardPanel.cs`, `Assets/Data/Resources/npc/items/teteriv_beer.kv.txt`, `Assets/Fbt/View/Resources/Hud/item_teteriv_beer.png`):
+  - Added immediate self-heal consumable `ItemId.TeterivBeer` to `ItemCatalog.BaseShopItems` (`500` gold, `20` s CD, `1` charge consumed per use, Base Shop only — excluded from `BlackMarketState` so low-cost consumables do not dilute auction slots), restoring `400` HP over `5` s (`80` HP/s via `TeterivBeerModifier`, clamping the final tick's `dt` to exact remaining duration so total heal hits `400` HP cleanly under `Simulation.TickDt` and `Unit.TimeScale`), dispellable as a buff and immediately cancelled by `Modifier.RemovedOnDamage` when `Simulation.ApplyDamage` deals `> 0` damage.
+  - Widened `ItemSlot.Charges` and `ItemCatalog.MaxStackCharges` from `byte` (cap `99`) to `ushort` (`ushort.MaxValue` = `65535` for stackable items) and switched stack placement/checks to scan all inventory/stash slots so stackable consumables hold arbitrary counts in one slot cleanly across snapshots and HUD/Scoreboard. (Rejected: keeping the 99-charge `byte` cap or hardcoding `TeterivBeerModifier` removal in `SimulationCombat.cs` instead of a generic `Modifier.RemovedOnDamage` hook.)
+  - Added bespoke Unity VFX & audio (`UnitViews.TeterivBeer.cs`, `HoverOutlineRenderFeature.cs`, `HoverOutline.shader`, `Assets/Fbt/View/Resources/Vfx/teteriv_ground_seal.png`, `Assets/Art/Audio/Resources/Audio/Items/teteriv_beer.mp3`): mixed cork-pop + glug + fizz + heal-chime SFX on `SimEventKind.ItemUse`, paired with a `Unit.TimeScale`/pause/FoW-aware world-space `Fbt/ShinParticle` particle rig (tight upward-rising translucent beer bubbles, emerald-gold `+` heal crosses, activation foam burst, early damage-cancel splash burst; no hero silhouette glow) and stencil-masked depth-reconstructed ground decals (`HoverOutline.shader` Pass 6 "GroundDecalHeroStencil" marking nearby opaque unit silhouettes on stencil bit `64` + Pass 7 "GroundDecalProject" projecting the camera-aligned «ТЕТЕРІВ» medallion and rotating golden fizz ring with min-difference depth derivatives for crisp curb/stair conformity while heroes stand cleanly on top). (Rejected: flat horizontal quads or `MapNavGrid` height-draped meshes, which still clip into raised sidewalk curbs ignored by nav baking.)
+- 2026-12-04 — Lei Heng R dash-speed damage scaling & ammo tooltip deduplication (`LeiHengR.cs`, `lei_heng_abilities.kv.txt`, `AbilityVisuals.LeiHeng.cs`, `HudModifiers.LeiHeng.cs`, `TalentVisuals.LeiHeng.cs`, `LeiHengTests.cs`):
+  - Applied `LeiHengSlashDashBase.DashSpeedDamageFactor` (`+10%` damage per `+10%` bonus dash speed, cap `+100%`) to `LeiHengR` inner slam and outer shockwave via serialized `LeiHengR.LeapSpeedMult` (`LeiHengR.SlamDamageMultiplier`), and normalized R's base multipliers (`2.30× / +0.35× / +1.50×` → `1.75× / +0.27× / +1.00×`) so 6-Tigermark R stays at `~4.38×` while Savage (`+50%` → `4.13×`) and Red 1 Extreme Strength (`+1%`/stack) scale R damage just like Q/W. Removed redundant ammo dash-speed clauses from Q/W/R skill descriptions, keeping the speed bonus stated once on D (`LeiHengD`) and the ammo HUD buff ("рывки и прыжок R"). (Rejected: keeping raw `2.30× + 0.35×/round` unnormalized under `LeiHengSlashDashBase.DashSpeedDamageFactor`, which would spike 6-Tigermark R to `5.72×`.)
+- 2026-12-04 — Lei Heng Inner/Extreme Strength switched from `%` outgoing damage to flat Strength (`LeiHengModifiers.cs`, `LeiHengF.cs`, `lei_heng_abilities.kv.txt`, `AbilityVisuals.LeiHeng.cs`, `HudModifiers.LeiHeng.cs`, `LeiHengTests.cs`):
+  - Replaced `LeiHengInnerStrengthModifier` outgoing damage `%` (`+5%`/stack) with `Modifier.StrengthBonus` (`+7` Strength per stack, `inner_strength_str_per_stack = 7`), still suppressed by `Unit.ArePassivesDisabled`. At base stats (`68` STR / `64` AGI, `LeiHengD.AttackPower` = `66`), `+5%` equals `+6.6` STR/stack; rounding to integer `+7` avoids HUD rounding jitter, matches skill+Burn damage within a few percent (since flat Burn/Scorch/items no longer scale with stacks and Red 2 Overheat now multiplies AP instead of adding linearly), holds up under Grail `+25` stats (`+58%` AP at 15 stacks / `+77%` at 20), and creates live tooltip & Heracles (`MasterIlyasviel.cs`) Strength synergy. (Rejected: `+6` STR/stack, which drops ~10% below baseline once Burn/Grail/Overheat are counted, or fractional `6.5`/`6.6` STR causing alternating HUD integers.)
+- 2026-12-04 — Burn DoT exempt from Red 1 / Overheat outgoing penalties & slight Burn DPS bump (`Modifier.cs`, `Unit.cs`, `SimulationCombat.cs`, `LeiHengModifiers.cs`, `LeiHengD.cs`, `lei_heng_abilities.kv.txt`, `AbilityVisuals.LeiHeng.cs`, `TalentVisuals.LeiHeng.cs`, `HudModifiers.LeiHeng.cs`, `LeiHengTests.cs`):
+  - Added polymorphic `Modifier.AffectsDamageOverTime` (default `true`; overridden `false` on `LeiHengPassiveStatsModifier` and `LeiHengOverheatModifier`) checked via `Unit.OutgoingDamageMultiplierFor` when `Simulation.ApplyDamage` runs under `DamageSourceKind.DamageOverTime`, so Burn DoT keeps full damage even under Red 1 `-20%` or high Red 2 Overheat stacks while positive DoT buffs (`IlyasvielBlessingModifier`) still apply. Raised `LeiHengD.BurnDpsPerStack` (`burn_dps_per_stack`) slightly from `6` to `7` raw magical DPS/stack (`5.25` post-25% MR). (Rejected: dividing Burn damage by `Unit.OutgoingDamageMultiplier` inside `LeiHengBurnModifier`, which breaks cleanly at `>= 34` Overheat stacks where the multiplier clamps to `0`.)
+- 2026-12-04 — Red 1 dedicated `LeiHengR` base multiplier buff (`LeiHengTalents.cs`, `LeiHengR.cs`, `AbilityVisuals.LeiHeng.cs`, `TalentVisuals.LeiHeng.cs`, `LeiHengTests.cs`):
+  - Added `LeiHengTalents.Red1TanglecleaverBaseBonus` (`+0.75×`, raising `LeiHengR.EffectiveBaseDamageMultiplier` from `1.75×` to `2.50×` under `LeiHengTalents.LeiHengRed`) because Red 1's 1×/round reload forces empty-drum R casts late in rounds where the normalized `1.75×` base + `-20%` Red 1 penalty dropped empty R below Q+Q2. Brings 20-stack empty Red 1 R to `245` net (from `171`), keeps 0-stack 6-Tigermark Red 1 R near base (`212` vs `217`), and rewards 20-stack full-cylinder commitment (`504` net slam). (Rejected: globally raising `LeiHengR.DamageMultiplier` for non-Red 1 / Red 2 builds.)
+- 2026-12-05 — Preserve manual scene layout & chunk edits in `FuyukiMapOptimizer` (`FuyukiMapOptimizer.cs`, `FuyukiMapOptimizer.Meshes.cs`, `FuyukiOrigBindings.cs`, `FuyukiSouthRiverBuilder.cs`, `FuyukiNavBaker.cs`):
+  - Removed the destructive `PrefabUtility.RevertPrefabInstance` + forced `EditorSceneManager.SaveScene` call from `FuyukiMapOptimizer`'s active-scene refresh helper, which previously wiped all manual `Assets/Scenes/Fuyuki.unity` PrefabInstance overrides (moved/rotated/deleted buildings and props) on every `FuyukiMapOptimizer.RevertAll` / `FuyukiMapOptimizer.OptimizeAll` run (as happened during the `dd50831` fountain rebake). The scene refresh now only wires `MapSky` sun when missing and refreshes `MapSky.CollectReferences`.
+  - Added `FuyukiOrigBindings.ChunkOverride` / `FuyukiOrigBindings.ChunkOverrides` so manual transform/active/removal edits on ephemeral `*_OptChunks` children (e.g. `jp_cars_c-1_0__opt` lowered to `y = -0.68`) are captured from the active Fuyuki scene before `*_OptChunks` teardown and automatically reapplied onto rebuilt chunks across `FuyukiMapOptimizer.RevertAll` → `FuyukiMapOptimizer.OptimizeAll` cycles; synced `o_jp_zakkyo_31`/`o_jp_zakkyo_32` coordinates in `FuyukiSouthRiverBuilder.cs`, switched `FuyukiNavBaker` active checks to respect disabled parent hierarchy, applied the user's current layout edits into `CityDress.prefab` & `ArenaBase.prefab`, and rebaked `Assets/Data/Resources/Maps/fuyuki.nav.bytes`. (Rejected: keeping `PrefabUtility.RevertPrefabInstance` and requiring every manual scene edit to be manually applied before optimization.)
+- 2026-12-05 — Match talent currency progression from lost rounds and Holy Grail (`Unit.cs`, `Talents.cs`, `SimulationMatch.cs`, `SimulationState.Units.cs`, `TalentVisuals.cs`, `TalentTests.cs`):
+  - Awarded `+1` `TalentTier.White` currency to every losing-team round hero in `Simulation.EndRound` (skipped on draws and winners), capped per hero at `TalentCatalog.MaxLostRoundWhiteTalents` (`8`, tracked via serialized `Unit.LostRoundWhiteTalentsGranted`) so spending whites mid-match cannot raise total loss grants above `8`.
+  - Routed `Simulation.OnHolyGrailRound` through `Simulation.AddHolyGrailShards` and granted `+1` `TalentTier.Yellow` currency on a hero's first Holy Grail shard acquisition only (guarded by serialized `Unit.GrailYellowTalentGranted`, bit `4` of `talentFlags`), so Kiritsugu's `2` round-6 shards, `Simulation.RestartRound`, and any extra Grail grants (such as zone rewards) never award a second Grail yellow — capping match yellow currency at `2` (`1` from Grail + `1` from personal relic) while keeping F10 sandbox `Simulation.AddTalentCurrency` unrestricted. Both flags reset in `Unit.ClearTalents` on `Simulation.Rematch` / `Simulation.ResetFirstRoundForMatchStart`. (Rejected: checking only unspent `Unit.WhiteTalentCurrency < 8`, or capping `TalentCatalog.CanUnlock` at 2 yellows and breaking F10 sandbox testing.)
+- 2026-12-05 — Dynamic 15-position (`5 × 3`) capture zone layout & delayed activation (`RoundState.cs`, `SimulationMatch.cs`, `SimulationItems.cs`, `MapMetadata.cs`, `Assets/Art/Maps/Fuyuki/FuyukiMetadata.asset`, `MapWorld.cs`, `GameNet.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `HudMinimap.cs`, `FogOfWarView.cs`, `CaptureZoneTests.cs`):
+  - Replaced the single fixed midpoint capture zone with a `5 × 3` (`RoundState.ZoneSlotCount = 15`) layout: each round selects one of `3` vertical lanes (Bot / Mid / Top) uniformly at random (`RoundState.ZoneRow`) from the score-difference column (`RoundState.ColumnForScoreDiff`: col `2` equidistant center when tied, shifted 1 step to col `1`/`3` when losing by `1..3` rounds, and 2 steps to col `0`/`4` when losing by `> 3` rounds), with deterministic fallback grid generation when a map provides no `MapMetadata.CaptureZonePositions` and explicit single-center override preserved via `MapMetadata.OverrideCaptureZone` / `captureZoneCenter`.
+  - Kept `RoundState.DefaultZoneRadius` at `1200` u, raised `RoundState.ZoneCaptureTime` from `15` s to `20` s, and added a post-buy-phase `RoundState.DefaultZoneActivationDelay` of `25` s (`RoundState.ZoneActivationRemaining`, `RoundState.IsCaptureZoneActive`) so `25 + 20 = 45` s elapse before the earliest uncontested capture can complete. Hand-tuned Fuyuki's 15 `MapMetadata.CaptureZonePositions` onto open district landmarks covering `~51%` of walkable `MapNavGrid.ZoneArena` while keeping every spawn outside all zones, center col `2` symmetric (`≤ 1.3` s delta), and every zone reachable on foot by the slowest hero (Ikki `300` u/s) before capture finishes with `≥ 3` s margin (verified end-to-end against `Assets/Data/Resources/Maps/fuyuki.nav.bytes` in `CaptureZoneTests`).
+  - Previewed the upcoming zone from round start as a muted dashed ring in `GameHud.Overlays.cs` and `HudMinimap` with a `"ЗОНА ЧЕРЕЗ X с"` countdown in `GameHud`, while gating capture progress, `Unit.ZoneContestSeconds`, and unobstructed capture-zone fog sight (`Simulation.HasTeamSight`, `FogOfWarView`) strictly on `RoundState.IsCaptureZoneActive`. (Rejected: `6 × 3` 18-zone layout with split tied columns; increasing `RoundState.DefaultZoneRadius`; placing outer columns behind spawns where `300` u/s heroes need `46–48` s; or hiding the zone position until activation.)
+- 2026-12-05 — Lei Heng combo AoE tightening, high-contrast ground indicators, Vespa electric-gold indicators & frontal aim-cone fix (`lei_heng_abilities.kv.txt`, `Ability.cs`, `LeiHengCombo.cs`, `LeiHengQ.cs`, `LeiHengW.cs`, `LeiHengR.cs`, `VespaET.cs`, `VespaT.cs`, `HoverOutlineRenderFeature.cs`, `HoverOutline.shader`, `UnitViews.GroundDecals.cs`, `UnitViews.TeterivBeer.cs`, `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`, `UnitViews.Vespa.cs`, `UnitViews.VespaFx.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `GameHud.AimOverlays.cs`, `PlayerInput.Overlays.cs`, `LeiHengTests.cs`, `VespaTests.cs`):
+  - Replaced `LeiHengCombo`'s circular Coins 1–5 capture (`400` u) with a capsule corridor along each actual pass dash (`LeiHengCombo.TryGetActivePassLine`, `LeiHengCombo.ComboLineHalfWidth` = `150` u, total width `300` u via `Simulation.DistanceToSegment`) so enemies standing off to the side are spared while enemies along the dash path are grabbed during `LeiHengComboStage.FlurryPass` and take a guaranteed Coin 6 finisher hit alongside enemies inside the tightened `280` u `LeiHengCombo.FinisherAoeRadius` crater (`440 → 280` u); tightened Coin 5/6 ground eruptions (`2.95 → 2.50` m and `3.80 / 5.20 → 2.95 / 3.10` m), and centered `LeiHengR` slam eruption directly on `slamPos` (fixing its `1.72` m forward offset mismatch).
+  - Extracted the shared stencil-masked depth-projected ground decal pipeline (`HoverOutlineRenderFeature` Pass 6–7) out of `UnitViews.TeterivBeer.cs` into `UnitViews.GroundDecals.cs`, added rectangular corridor projection (`HoverOutlineRenderFeature.GroundDecalEntry.Length`), disabled mipmap blur (`mipChain: false`) so borders stay razor-sharp even under `LeiHengCombo`'s low side camera, and rebuilt textures with dark contrast framing, bold flat-topped rims, saturated alpha fills (avoiding Linear-space near-black collapse), and directional chevron corridors.
+  - Kept a unified visual grammar with distinct per-hero palettes so overlapping duels never confuse: **Lei Heng** uses ember-orange (Tigermark) / blazing crimson-magenta + hot gold (Savage / G-Combo / Capo IIII) for R landing & countdown wave, G-Combo `240`/`280` u danger zone, ally-only Q/W live `LeiHengSlashCastMode.ChargeDash` growing corridor (`750 → 1150` u, flashing past `0.5` s `LeiHengSlashDashBase.MinChargeTime`), and both-teams `LeiHengTalents.CapoIIII` counter-stance ring during Reload; **Vespa** uses electric lemon-gold / white-gold for the anchored harpoon tether corridor (`VespaT.TryGetAnchorPosition`, shifting to warning amber-red near `1600..2000` u and dashed crimson past `2000` u `VespaT.ReturnMaxRange`) + shrinking planted harpoon timer ring, both-teams `VespaF` `175` u armed trigger ring at `>= 3` stacks, and ally-only `VespaQRecast` wall-clamped return-dash arrow.
+  - Added generic `Ability.AreaHintFor`, `Ability.InnerRangeHintFor`, `Ability.ConeAngleHintFor`, `Ability.OuterAreaHintFor`, and `Ability.ClampAreaCenter` plus `GameHud.AimOverlays.cs`, fixing frontal-sector skills (`VespaE`, `LeiHengQRecast`, `LeiHengWRecast`) that previously drew bogus cursor-centered circles instead of caster-anchored frontal cones, adding `LeiHengSlashDashBase.CloseRange` (`280` u) dashed inner-range rings on Q/W hover/aim, and clamping R's aim ring to `[180..1400]` u with its dashed `420` u outer blast ring. (Rejected: flat ground quads that clip into curbs/ramps, mipmapped 1.8-texel rings that blur out on low cameras, leaking `LeiHengR` windup or Q/W charge/Q2 return paths to enemies, or adding low-value clutter indicators on `LeiHengE` coil / `VespaHwandoD` / `VespaCombo`.)
+  - Added a Tremor-independent `0.30` s vertical knockup & stun (`LeiHengR.SlamStunDuration` / `LeiHengR.SlamKnockupDuration` = `0.30` s, `LeiHengR.SlamKnockupHeight` = `155` u) on `LeiHengR` inner slam and a Tremor-independent `0.30` s stun (`LeiHengCombo.FinisherStunDuration`) + higher vertical launch (`LeiHengCombo.FinisherKnockbackHeight` `145 → 200` u) on `LeiHengCombo` Coin 6 Finisher, skipping `MapNavGrid.TraceSegment` on zero-distance vertical knockups in `Simulation.cs` so wall-adjacent knockups never cancel early.
+- 2026-12-05 — Half-price base selling, stack-safe grace accounting, and Dota-style RMB item context menu (`Items.cs`, `Simulation.cs`, `SimulationItems.cs`, `SimulationMatch.cs`, `SimulationState.Units.cs`, `GameNet.cs`, `HeroPanel.cs`, `HeroPanel.Economy.cs`, `HeroPanel.ItemMenu.cs`, `HeroPanel.MasterAndTooltips.cs`, `GameHud.uxml`, `GameHud.uss`, `CombatSystemsTests.cs`, `LeiHengTests.cs`):
+  - Enabled `ItemSellable = 1` across all 10 Base Shop items and 4 inventory Black Market exclusives (`ItemId.FatePig`, `ItemId.DanteClock`, `ItemId.BlinkDagger`, `ItemId.Strashilka`), keeping soulbound relics, `ItemId.ZelretchSword`, and projected items non-sellable. Retained `RoundState.SellGraceDuration` (`10` s `100%` refund on unused Base Shop buys) while paying `50%` of effective cost (`Simulation.GetBaseShopItemCost` for Base Shop items so `LeiHengTalents.TheThumb` never exploits gold) after grace or use, strictly inside `Simulation.IsInBaseShop`.
+  - Tracked per-slot `ItemSlot.RefundCharges` (serialized inside the existing `refundMask` block only while `ItemSlot.RefundRemaining > 0`) so stackable items (`ItemId.WardObserver`, `ItemId.WardSentry`, `ItemId.TeterivBeer`) refund `100%` only for newly bought grace charges and `50%` for older/Black-Market charges identically whether sold 1-by-1 (`wholeStack: false`) or all at once (`wholeStack: true`, via `MatchActionBroadcast.Arg1` in `GameNet.RequestSellItem`), with zero mixed-stack exploit. Scaled non-stackable multi-charge consumables (`ItemId.PigBrick`, `ItemId.PigBrickPoint`) proportionally to remaining charges (`cost * Charges / (2 * InitialCharges)`) so partial-stack merges preserve exact sell value.
+  - Replaced the unstyled RMB two-click swap in `HeroPanel` (keeping LMB drag-and-drop swap/merge and Shift+RMB / drag-to-shop quick-sell) with an anchored Dota 2-style RMB context menu (`HeroPanel.ItemMenu.cs`: `"Продать"` / `"Продать 1 шт."` + `"Продать весь стак"` for stacks, live grace timer & base-only lock feedback, and `"Выбросить"`), protecting against accidental sells while walking near base with RMB. (Rejected: instant 1-click RMB sell without confirmation, flat `50%` refund on `1/6`-charge `ItemId.PigBrick`, or applying `100%` grace across an entire stack when mixing old/Black-Market items with a fresh buy.)
+- 2026-12-05 — Raised Vespa & Lei Heng combo cooldowns (`vespa_abilities.kv.txt`, `VespaCombo.cs`, `lei_heng_abilities.kv.txt`, `LeiHengCombo.cs`, `VespaComboTests.cs`, `LeiHengTests.cs`, `docs/ABILITIES.md`): increased `VespaCombo` cooldown from `120` s to `240` s and `LeiHengCombo` cooldown from `110` s to `350` s (both KV data and `VespaCombo.FromData` / `LeiHengCombo.FromData` fallbacks).
+- 2026-12-05 — Merged `origin/main` (Lei Heng, 3-style HUD, 3D podium, dynamic capture zones, base item selling) with Master Shirou, Ikki/Zenitsu/Li Shuwen talent trees, Li Shuwen rework & balance pass (`Items.cs`, `blink_dagger.kv.txt`, `HoverOutline.shader`, `HoverOutlineRenderFeature.SumiE.cs`):
+  - Extended `ItemCatalog.GrantsTalentCurrencyOnAcquire` to all 5 hero relics (`ItemCatalog.IsRelic`), enabled `ItemSellable = 1` on `ItemId.BlinkDagger` (keeping `ItemSlot.Projected` items unsellable), kept `RoundState.GrailBoonCount = 3` (no anti-stun shard), numbered `HoverOutline.shader` Sumi-E passes as `8–9` after GroundDecals `6–7`, and combined `Unit.HealingMultiplier` × `Unit.IncomingHealingMultiplier` in `Simulation.Heal`.

@@ -127,7 +127,7 @@ namespace Fbt.Core.Tests
             sim.ApplyDamage(enemy, v, 1000f);
             Assert.AreEqual(VespaShinPhase.ShinActive, d.ShinPhase);
             Assert.AreEqual(1, w.EffectiveDefenseLevel(v));
-            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v));
+            Assert.AreEqual(1, e2.EffectiveDefenseLevel(v));
             float hpBefore = v.Health;
             sim.ApplyDamage(v, enemy, 500f);
             Assert.AreEqual(hpBefore, v.Health, 1e-3f, "No Shin lifesteal without Hwando");
@@ -135,7 +135,7 @@ namespace Fbt.Core.Tests
             // With Hwando: Shin boosts shields (+1 LVL) and heals 20% of damage dealt while Shin is active!
             Unlock(v, VespaTalents.Hwando);
             Assert.AreEqual(2, w.EffectiveDefenseLevel(v));
-            Assert.AreEqual(3, e2.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, e2.EffectiveDefenseLevel(v));
             sim.ApplyDamage(v, enemy, 500f);
             Assert.AreEqual(hpBefore + 100f, v.Health, 1e-2f, "Hwando Shin heals 20% of dealt damage");
 
@@ -217,7 +217,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Hwando_E_DoesNotResetOnSkills_HitsBothMeleeSlashAndLvl2Wave_AppliesTremor_AndOpensE2Immediately()
+        public void Hwando_E_DoesNotResetOnSkills_HitsBothMeleeSlashAndLvl1Wave_AppliesTremor_AndOpensE2Immediately()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var meleeOnlyTarget = SpawnDummy(1, -60f, 345f); // inside 360u / 220-deg melee arc (dist 350u, 100 deg), outside wave corridor (dist > 344u)
@@ -227,7 +227,7 @@ namespace Fbt.Core.Tests
             var e2 = (VespaEStinger)v.Abilities[4];
             Unlock(v, VespaTalents.Hwando);
 
-            Assert.AreEqual(2, e.EffectiveCombatLevel(v));
+            Assert.AreEqual(1, e.EffectiveCombatLevel(v));
             Assert.AreEqual(0.45f, e.CastTimeFor(v), 1e-4f);
             Assert.AreEqual(10f, e.EffectiveCooldown(v), 1e-4f);
             Assert.AreEqual(6.0f, e.HwandoDamageMultiplier, 1e-4f);
@@ -249,7 +249,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(e.HarpoonMaxStacks, e.HarpoonStacks, "Hwando E immediately opens E2 recast");
             Assert.AreSame(e2, sim.ActiveForm(v, 3));
             Assert.AreEqual(1, sim.Projectiles.Count, "Hwando E launches slash wave projectile");
-            Assert.AreEqual(2, sim.Projectiles[0].Params.Level);
+            Assert.AreEqual(1, sim.Projectiles[0].Params.Level);
             Assert.AreEqual(320f, sim.Projectiles[0].Params.Radius, 1e-4f);
             Assert.AreEqual(farTarget.MaxHealth, farTarget.Health, 1e-2f, "Far enemy is outside melee cleave arc");
             Assert.IsFalse(v.IsStunned, "Caster must NOT be stunned by own Hwando E melee cleave");
@@ -498,7 +498,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Hwando_D_ActiveSpin_25sCd_PushesAndStuns05s_ReflectsLvl3Projectiles_AndRoundTrips()
+        public void Hwando_D_ActiveSpin_25sCd_PushesAndStuns05s_ReflectsLvl2Projectiles_AndRoundTrips()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var nearLeft = SpawnDummy(1, -220f, 0f);
@@ -508,7 +508,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(hd);
             Assert.AreEqual(0.15f, hd.CastTime, 1e-4f);
             Assert.AreEqual(25f, hd.Cooldown, 1e-4f);
-            Assert.AreEqual(3, hd.DefenseLevel);
+            Assert.AreEqual(2, hd.DefenseLevel);
             Assert.AreEqual(0.5f, hd.StunDuration, 1e-4f);
 
             // Without Hwando: slot D (index 5) stays passive and cannot be cast.
@@ -519,7 +519,7 @@ namespace Fbt.Core.Tests
             Unlock(v, VespaTalents.Hwando);
             Assert.AreSame(hd, sim.ActiveForm(v, 5));
             Assert.IsFalse(hd.IsPassive);
-            Assert.AreEqual(3, hd.EffectiveDefenseLevel(v));
+            Assert.AreEqual(2, hd.EffectiveDefenseLevel(v));
 
             // Cast D -> 0.15s short castpoint, then executes spin!
             Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)));
@@ -533,10 +533,10 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(hd.SpinActive);
             Assert.AreEqual(25f, hd.CooldownRemaining, 0.1f, "Hwando D has 25s cooldown");
 
-            // Active 360-deg LVL 3 projectile-reflecting defense is applied.
+            // Active 360-deg LVL 2 projectile-reflecting defense is applied.
             var def = v.Modifiers.OfType<DefenseModifier>().FirstOrDefault(m => !m.Persistent);
             Assert.IsNotNull(def);
-            Assert.AreEqual(3, def.Level);
+            Assert.AreEqual(2, def.Level);
             Assert.AreEqual(360f, def.Angle, 1e-4f);
             Assert.AreEqual(ParryKind.ReflectProjectiles, def.Parry);
 
@@ -550,21 +550,21 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(farEnemy.IsStunned, "Out-of-radius enemy must not be stunned");
             Assert.IsNull(farEnemy.Knockback);
 
-            // Launch a LVL 3 projectile passing within 380u during the spin -> reflected back!
+            // Launch a LVL 2 projectile passing within 380u during the spin -> reflected back!
             var shooter = SpawnVespa(1, 500f, 150f);
+            var p2 = sim.LaunchProjectile(shooter, null, new Vector2(-1f, 0f), 1800f, 1500f, 1.5f,
+                ProjectileParams.Linear(radius: 40f, level: 2), origin: new Vector2(300f, 150f));
+            // Launch a LVL 3 projectile passing within 380u -> NOT reflected by LVL 2 defense!
             var p3 = sim.LaunchProjectile(shooter, null, new Vector2(-1f, 0f), 1800f, 1500f, 1.5f,
-                ProjectileParams.Linear(radius: 40f, level: 3), origin: new Vector2(300f, 150f));
-            // Launch a LVL 4 projectile passing within 380u -> NOT reflected by LVL 3 defense!
-            var p4 = sim.LaunchProjectile(shooter, null, new Vector2(-1f, 0f), 1800f, 1500f, 1.5f,
-                ProjectileParams.Linear(radius: 40f, level: 4), origin: new Vector2(300f, -150f));
+                ProjectileParams.Linear(radius: 40f, level: 3), origin: new Vector2(300f, -150f));
 
             // Also buffer a D order on another action / round-trip snapshot mid-spin!
             sim.Step();
-            Assert.IsTrue(p3.Parried, "LVL 3 enemy projectile within spin radius must be reflected");
-            Assert.AreEqual(v.Team, p3.Team);
-            Assert.Greater(p3.Direction.X, 0.9f, "Reflected projectile must fly back along opposite direction");
-            Assert.IsFalse(p4.Parried, "LVL 4 projectile must NOT be reflected by base LVL 3 defense");
-            Assert.AreEqual(shooter.Team, p4.Team);
+            Assert.IsTrue(p2.Parried, "LVL 2 enemy projectile within spin radius must be reflected");
+            Assert.AreEqual(v.Team, p2.Team);
+            Assert.Greater(p2.Direction.X, 0.9f, "Reflected projectile must fly back along opposite direction");
+            Assert.IsFalse(p3.Parried, "LVL 3 projectile must NOT be reflected by base LVL 2 defense");
+            Assert.AreEqual(shooter.Team, p3.Team);
 
             var snap = Snapshot(sim);
             var mirror = new Simulation(isAuthority: false);
@@ -588,17 +588,17 @@ namespace Fbt.Core.Tests
             Restore(bufMirror, bufSnap);
             CollectionAssert.AreEqual(bufSnap, Snapshot(bufMirror));
 
-            // With Hwando Shin active: D defense upgrades LVL 3 -> LVL 4 and reflects LVL 4 projectiles!
+            // With Hwando Shin active: D defense upgrades LVL 2 -> LVL 3 and reflects LVL 3 projectiles!
             sim.RestoreTrainingUnits();
             sim.ApplyDamage(v, farEnemy, 1100f);
             Assert.AreEqual(VespaShinPhase.ShinActive, VespaD.Of(v).ShinPhase);
-            Assert.AreEqual(4, hd.EffectiveDefenseLevel(v));
+            Assert.AreEqual(3, hd.EffectiveDefenseLevel(v));
             Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)));
             RunCeil(0.16);
-            var p4Shin = sim.LaunchProjectile(shooter, null, new Vector2(-1f, 0f), 1800f, 1500f, 1.5f,
-                ProjectileParams.Linear(radius: 40f, level: 4), origin: new Vector2(260f, 0f));
+            var p3Shin = sim.LaunchProjectile(shooter, null, new Vector2(-1f, 0f), 1800f, 1500f, 1.5f,
+                ProjectileParams.Linear(radius: 40f, level: 3), origin: new Vector2(260f, 0f));
             sim.Step();
-            Assert.IsTrue(p4Shin.Parried, "Shin-upgraded Hwando D (LVL 4) must reflect LVL 4 projectiles");
+            Assert.IsTrue(p3Shin.Parried, "Shin-upgraded Hwando D (LVL 3) must reflect LVL 3 projectiles");
         }
     }
 }

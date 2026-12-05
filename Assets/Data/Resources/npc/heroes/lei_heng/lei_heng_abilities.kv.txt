@@ -1,0 +1,257 @@
+"DOTAAbilities"
+{
+	"lei_heng_d"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"					"1.1"
+			"custom_cooldown"					"20.0"
+			"max_ammo"							"6"
+			"dash_speed_bonus_pct"				"30"
+			"savage_dash_speed_bonus_pct"		"50"
+			"burn_dps_per_stack"				"7.0"
+			"burn_max_stacks"					"20"
+			"burn_duration"						"5.0"
+			"tremor_duration"					"8.0"
+			"tremor_max_stacks"					"10"
+			"tremor_stun_per_stack"				"0.15"
+			"scorch_damage_per_burn"			"20.0"
+		}
+	}
+
+	"lei_heng_q"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"1.0"
+			"min_charge_time"				"0.5"
+			"custom_cooldown"				"7.0"
+			"close_range"					"280"
+			"close_cast_time"				"0.20"
+			"close_hit_interval"			"0.22"
+			"close_step_distance"			"125"
+			"close_slash_radius"			"275"
+			"close_slash_angle"				"200"
+			"close_damage_multiplier"		"1.25"
+			"close_blast_bonus_multiplier"	"0.30"
+			"close_hit_knockback_distance"	"100"
+			"close_hit_knockback_duration"	"0.12"
+			"close_final_knockback_distance" "160"
+			"close_final_knockback_duration" "0.16"
+			"min_dash_distance"				"750"
+			"max_dash_distance"				"1150"
+			"min_dash_speed"				"1900"
+			"max_dash_speed"				"3400"
+			"hit_radius"					"130"
+			"collision_radius"				"100"
+			"min_damage_multiplier"			"0.90"
+			"max_damage_multiplier"			"1.80"
+			"recast_window"					"2.5"
+			"burn_stacks"					"2"
+			"savage_burn_stacks"			"4"
+			"tremor_stacks"					"1"
+		}
+	}
+
+	"lei_heng_q_recast"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.14"
+			"custom_cooldown"			"0.0"
+			"step_distance"				"145"
+			"slash_radius"				"275"
+			"slash_angle"				"200"
+			"damage_multiplier"			"1.40"
+			"tigermark_bonus_multiplier" "0.35"
+			"savage_bonus_multiplier"	"0.65"
+			"knockback_distance"		"180"
+			"knockback_duration"		"0.18"
+			"burn_stacks"				"2"
+			"savage_burn_stacks"		"4"
+			"tremor_stacks"				"1"
+		}
+	}
+
+	"lei_heng_w"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"				"1.0"
+			"min_charge_time"				"0.5"
+			"custom_cooldown"				"10.0"
+			"close_range"					"280"
+			"close_cast_time"				"0.20"
+			"close_hit_interval"			"0.22"
+			"close_step_distance"			"125"
+			"close_slash_radius"			"275"
+			"close_slash_angle"				"200"
+			"close_damage_multiplier"		"1.15"
+			"close_blast_bonus_multiplier"	"0.30"
+			"close_hit_knockback_distance"	"100"
+			"close_hit_knockback_duration"	"0.12"
+			"close_final_knockback_distance" "160"
+			"close_final_knockback_duration" "0.16"
+			"min_dash_distance"				"750"
+			"max_dash_distance"				"1150"
+			"min_dash_speed"				"1900"
+			"max_dash_speed"				"3400"
+			"hit_radius"					"130"
+			"collision_radius"				"100"
+			"min_damage_multiplier"			"0.95"
+			"max_damage_multiplier"			"1.90"
+			"recast_window"					"2.5"
+			"burn_stacks"					"2"
+			"savage_burn_stacks"			"4"
+			"tremor_stacks"					"1"
+		}
+	}
+
+	"lei_heng_w_recast"
+	{
+		"CombatLevel"				"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.14"
+			"custom_cooldown"			"0.0"
+			"step_distance"				"145"
+			"slash_radius"				"275"
+			"slash_angle"				"200"
+			"hit_interval"				"0.22"
+			"damage_multiplier"			"1.10"
+			"tigermark_bonus_multiplier" "0.30"
+			"savage_bonus_multiplier"	"0.55"
+			"hit1_knockback_distance"	"110"
+			"hit1_knockback_duration"	"0.12"
+			"knockback_distance"		"190"
+			"knockback_duration"		"0.18"
+			"burn_stacks"				"2"
+			"savage_burn_stacks"		"4"
+			"tremor_stacks"				"1"
+		}
+	}
+
+	"lei_heng_e"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.42"
+			"custom_cooldown"			"12.5"
+			"hit3_combat_level"			"3"
+			"hit1_step"					"180"
+			"hit2_step"					"180"
+			"hit3_step"					"260"
+			"slash_radius"				"270"
+			"slash_angle"				"190"
+			"hit1_interval"				"0.24"
+			"hit3_coil"					"0.34"
+			"hit1_multiplier"			"0.95"
+			"hit2_multiplier"			"1.05"
+			"hit3_multiplier"			"1.70"
+			"blast_bonus_per_hit"		"0.35"
+			"savage_bonus_per_hit"		"0.60"
+			"hit1_knockback_distance"	"120"
+			"hit1_knockback_duration"	"0.13"
+			"hit2_knockback_distance"	"130"
+			"hit2_knockback_duration"	"0.14"
+			"hit3_knockback_distance"	"130"
+			"hit3_knockup_duration"		"0.38"
+			"hit3_knockup_height"		"140"
+			"burn_per_blast"			"2"
+			"savage_burn_per_blast"		"4"
+			"tremor_per_hit"			"1"
+		}
+	}
+
+	"lei_heng_r"
+	{
+		"CombatLevel"				"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"1.0"
+			"custom_cooldown"			"18.0"
+			"leap_range"				"1400"
+			"min_leap_range"			"180"
+			"leap_speed"				"2150"
+			"leap_arc_height"			"300"
+			"slam_radius"				"290"
+			"blast_outer_radius"		"420"
+			"damage_multiplier"			"1.75"
+			"tigermark_bonus_multiplier" "0.27"
+			"savage_bonus_multiplier"	"1.00"
+			"slow_percent"				"35"
+			"slow_duration"				"2.0"
+			"slam_stun_duration"		"0.30"
+			"slam_knockup_duration"		"0.30"
+			"slam_knockup_height"		"155"
+			"burn_stacks"				"2"
+			"savage_burn_stacks"		"6"
+			"tremor_stacks"				"1"
+		}
+	}
+
+	"lei_heng_f"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"					"0.0"
+			"custom_cooldown"					"10.0"
+			"cast_range"						"1600"
+			"prey_duration"						"10.0"
+			"inner_strength_max_stacks"			"15"
+			"inner_strength_str_per_stack"		"7"
+			"inner_strength_ms_per_stack"		"20"
+			"inner_strength_out_of_combat_time"	"10.0"
+		}
+	}
+
+	"lei_heng_combo"
+	{
+		"CombatLevel"				"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.72"
+			"custom_cooldown"			"350.0"
+			"rush_distance"				"1400"
+			"rush_speed"				"4200"
+			"hit_radius"				"125"
+			"collision_radius"			"110"
+			"pass_count"				"5"
+			"pass_duration"				"0.56"
+			"pass_pause"				"0.36"
+			"pass_overshoot"			"540"
+			"combo_line_half_width"		"150"
+			"finisher_aoe_radius"		"280"
+			"pass_damage_multiplier"	"1.10"
+			"reignite_duration"			"1.20"
+			"blitz_duration"			"0.34"
+			"blitz_overshoot"			"195"
+			"finisher_damage_multiplier" "4.60"
+			"finisher_hold_duration"	"1.15"
+			"finisher_knockback_distance" "520"
+			"finisher_knockback_duration" "0.42"
+			"finisher_knockback_height"	"200"
+			"finisher_stun_duration"	"0.30"
+			"pass_burn_stacks"			"2"
+			"pass_tremor_stacks"		"1"
+			"finisher_burn_stacks"		"4"
+			"finisher_tremor_stacks"	"1"
+		}
+	}
+
+	"lei_heng_t"
+	{
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"0.0"
+			"dash_distance"				"520"
+			"dash_speed"				"2400"
+			"max_uses_before_reload"	"3"
+		}
+	}
+}

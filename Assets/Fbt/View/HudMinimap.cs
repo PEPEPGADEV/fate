@@ -78,6 +78,7 @@ namespace Fbt.View
         Num.Vector2 camSimPos;
         Vector2 camHalfExtents = new Vector2(1500f, 900f);
         bool hasCaptureZone;
+        bool captureZoneActive;
         Num.Vector2 captureZoneCenter;
         float captureZoneRadius;
         Color captureZoneColor;
@@ -238,15 +239,18 @@ namespace Fbt.View
             hasCaptureZone = world.Rounds.Enabled && world.Rounds.HasCaptureZone;
             if (hasCaptureZone)
             {
+                captureZoneActive = world.Rounds.IsCaptureZoneActive;
                 captureZoneCenter = world.Rounds.ZoneCenter;
                 captureZoneRadius = world.Rounds.ZoneRadius;
                 float pAlly = world.Rounds.ZoneProgressOf(ownTeam);
                 float pEnemy = world.Rounds.ZoneProgressOf(1 - ownTeam);
-                captureZoneColor = world.Rounds.ZoneContested
-                    ? HudTheme.Gold
-                    : pAlly > pEnemy + 0.05f ? HudTheme.Mana
-                    : pEnemy > pAlly + 0.05f ? HudTheme.Enemy
-                    : new Color(0.88f, 0.80f, 0.56f, 0.85f);
+                captureZoneColor = !captureZoneActive
+                    ? new Color(0.78f, 0.82f, 0.88f, 0.65f)
+                    : world.Rounds.ZoneContested
+                        ? HudTheme.Gold
+                        : pAlly > pEnemy + 0.05f ? HudTheme.Mana
+                        : pEnemy > pAlly + 0.05f ? HudTheme.Enemy
+                        : new Color(0.88f, 0.80f, 0.56f, 0.85f);
             }
 
             ulong overlayHash = ComputeOverlayHash();
@@ -275,7 +279,7 @@ namespace Fbt.View
             hash = MixQ(MixQ(hash, camSimPos.X), camSimPos.Y);
             hash = MixQ(MixQ(hash, camHalfExtents.x), camHalfExtents.y);
 
-            hash = Mix(hash, hasCaptureZone ? 1 : 0);
+            hash = Mix(hash, hasCaptureZone ? (captureZoneActive ? 2 : 1) : 0);
             if (hasCaptureZone)
             {
                 Color32 c32 = captureZoneColor;
@@ -589,7 +593,7 @@ namespace Fbt.View
             if (rect.width <= 4f || rect.height <= 4f || bounds.width <= 0.001f) return;
             var p = ctx.painter2D;
 
-            // 1. Capture zone ring.
+            // 1. Capture zone ring (dashed muted preview before activation, solid bright when active).
             if (hasCaptureZone)
             {
                 var c = ToView(captureZoneCenter, bounds, rect.size);
@@ -597,11 +601,27 @@ namespace Fbt.View
                 {
                     float rx = Mathf.Max(4f, (captureZoneRadius / bounds.width) * rect.width);
                     p.strokeColor = captureZoneColor;
-                    p.lineWidth = 1.5f;
-                    p.BeginPath();
-                    p.Arc(c, rx, Angle.Degrees(0f), Angle.Degrees(360f));
-                    p.ClosePath();
-                    p.Stroke();
+                    if (captureZoneActive)
+                    {
+                        p.lineWidth = 1.5f;
+                        p.BeginPath();
+                        p.Arc(c, rx, Angle.Degrees(0f), Angle.Degrees(360f));
+                        p.ClosePath();
+                        p.Stroke();
+                    }
+                    else
+                    {
+                        p.lineWidth = 1.2f;
+                        const int dashes = 16;
+                        float stepDeg = 360f / dashes;
+                        for (int d = 0; d < dashes; d++)
+                        {
+                            float a0 = d * stepDeg;
+                            p.BeginPath();
+                            p.Arc(c, rx, Angle.Degrees(a0), Angle.Degrees(a0 + stepDeg * 0.55f));
+                            p.Stroke();
+                        }
+                    }
                 }
             }
 

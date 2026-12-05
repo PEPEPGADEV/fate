@@ -70,14 +70,19 @@ namespace Fbt.Core
         public int YellowTalentCurrency { get; internal set; }
         public int RedTalentCurrency { get; internal set; }
         public TrainingLevelMode TrainingLevelMode { get; internal set; }
+        public byte LostRoundWhiteTalentsGranted { get; internal set; }
+        public bool GrailYellowTalentGranted { get; internal set; }
         public int TotalTalentCurrency => WhiteTalentCurrency + YellowTalentCurrency + RedTalentCurrency;
         public ushort Kills { get; internal set; }
         public ushort Deaths { get; internal set; }
+        public ushort Assists { get; internal set; }
         public float RoundDamageDealt { get; internal set; }
         public float TotalDamageDealt { get; internal set; }
+        public float ZoneContestSeconds { get; internal set; }
         public long LastDamagedTick { get; internal set; } = -1;
         internal int LastDamageSourceHeroId = -1;
         internal int LastDamageAbilityCode = -1;
+        internal readonly Dictionary<int, long> recentDamageTicks = new Dictionary<int, long>();
         public bool RoundRevivePending { get; set; }
         public int AttackWardId { get; internal set; } = -1;
         public float WardAttackCooldown { get; internal set; }
@@ -140,6 +145,8 @@ namespace Fbt.Core
             WhiteTalentCurrency = 0;
             YellowTalentCurrency = 0;
             RedTalentCurrency = 0;
+            LostRoundWhiteTalentsGranted = 0;
+            GrailYellowTalentGranted = false;
         }
 
         public bool HasItem(ItemId id) => FindItemSlot(id) >= 0;
@@ -604,13 +611,51 @@ namespace Fbt.Core
         public bool AreMasterAbilitiesRevoked =>
             IsComboProtected || IsComboAnchored || (RevokeModifier.Of(this) is RevokeModifier r && r.BlocksMasterAbilities);
 
-        public float OutgoingDamageMultiplier
+        public float OutgoingDamageMultiplier => OutgoingDamageMultiplierFor(null);
+
+        public float OutgoingDamageMultiplierFor(Unit target) =>
+            OutgoingDamageMultiplierFor(target, isDamageOverTime: false);
+
+        internal float OutgoingDamageMultiplierFor(Unit target, bool isDamageOverTime)
+        {
+            float pct = 0f, factor = 1f;
+            foreach (var m in modifiers)
+            {
+                if (isDamageOverTime && !m.AffectsDamageOverTime) continue;
+                pct += m.OutgoingDamagePercent;
+                factor *= m.OutgoingDamageFactor;
+                if (target != null) factor *= m.OutgoingDamageFactorAgainst(target);
+            }
+            return Math.Max(0f, (1f + pct / 100f) * factor);
+        }
+
+        public float IncomingHealingMultiplier
         {
             get
             {
                 float pct = 0f;
-                foreach (var m in modifiers) pct += m.OutgoingDamagePercent;
-                return Math.Max(0f, 1f + pct / 100f);
+                foreach (var m in modifiers) pct += m.IncomingHealingReductionPercent;
+                return Math.Clamp(1f - pct / 100f, 0f, 1f);
+            }
+        }
+
+        public float BaseShopDiscountPercent
+        {
+            get
+            {
+                float pct = 0f;
+                foreach (var m in modifiers) pct += m.BaseShopDiscountPercent;
+                return Math.Clamp(pct, 0f, 90f);
+            }
+        }
+
+        public bool PreventsMasterReturn
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].PreventsMasterReturn) return true;
+                return false;
             }
         }
 
@@ -739,12 +784,7 @@ namespace Fbt.Core
             }
         }
 
-        internal void ClearAbilities()
-        {
-            abilities.Clear();
-            hasHeightAbility = false;
-            ClearPendingCast();
-        }
+        internal void ClearAbilities() { abilities.Clear(); hasHeightAbility = false; ClearPendingCast(); }
 
         public T AddAbility<T>(T ability) where T : Ability
         {

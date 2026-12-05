@@ -416,6 +416,13 @@ namespace Fbt.View
 
         void BuildInterfaceTab()
         {
+            AddChoiceRow(
+                "Стиль интерфейса",
+                "Визуальное оформление рамок, шрифтов, шкал здоровья и меню: от фэнтези Святого Грааля до тактического стекла.",
+                HudStyleEngine.ChoiceLabels,
+                Mathf.Clamp((int)settings.UiStyle, 0, HudStyleEngine.ChoiceLabels.Count - 1),
+                idx => settings.UiStyle = (HudVisualStyle)idx);
+
             AddSliderRow("Масштаб интерфейса", null,
                 GameSettings.MinUiScale, GameSettings.MaxUiScale, 5,
                 settings.UiScalePercent,

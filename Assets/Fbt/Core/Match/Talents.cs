@@ -37,6 +37,7 @@ namespace Fbt.Core
     public static class TalentCatalog
     {
         public const int WhiteCount = 8;
+        internal const int MaxLostRoundWhiteTalents = WhiteCount;
         public const int YellowCount = 4;
         public const int RedCount = 2;
         public const int TotalCount = WhiteCount + YellowCount + RedCount;
@@ -189,11 +190,37 @@ namespace Fbt.Core
             new TalentNodeDef(ZenitsuTalents.EndlessThunder, "zenitsu_endless_thunder", TalentTier.Red, 1, Array.Empty<int>(), 0.639f, 0.766f, RedGroup),
         };
 
+        /// <summary>
+        /// Lei Heng's sword-shaped talent tree (normalized coordinates on Tiantui Star's Blade, 778x450 ref box):
+        /// 8 White nodes on the wrapped handle, revolver drum, and 6 Damascus blade bays between tubes;
+        /// 4 Yellow nodes on exhaust tubes 1–4 (unrestricted combination); 2 Red capstones on tip exhaust tubes 5–6 (pick 1).
+        /// </summary>
+        public static readonly TalentNodeDef[] LeiHengTree =
+        {
+            new TalentNodeDef(LeiHengTalents.ReloadMastery, "lei_heng_reload_mastery", TalentTier.White, 1, Array.Empty<int>(), 0.4708f, 0.5790f),
+            new TalentNodeDef(LeiHengTalents.BeastlyInstinct, "lei_heng_beastly_instinct", TalentTier.White, 1, Array.Empty<int>(), 0.5412f, 0.5199f),
+            new TalentNodeDef(LeiHengTalents.LetsDance, "lei_heng_lets_dance", TalentTier.White, 1, Array.Empty<int>(), 0.6085f, 0.4605f),
+            new TalentNodeDef(LeiHengTalents.TheThumb, "lei_heng_the_thumb", TalentTier.White, 1, Array.Empty<int>(), 0.2110f, 0.7933f),
+            new TalentNodeDef(LeiHengTalents.BiggerWeapons, "lei_heng_bigger_weapons", TalentTier.White, 1, Array.Empty<int>(), 0.3878f, 0.6539f),
+            new TalentNodeDef(LeiHengTalents.StaggeringStrength, "lei_heng_staggering_strength", TalentTier.White, 1, Array.Empty<int>(), 0.6750f, 0.3983f),
+            new TalentNodeDef(LeiHengTalents.BladeDeflection, "lei_heng_blade_deflection", TalentTier.White, 1, Array.Empty<int>(), 0.7401f, 0.3303f),
+            new TalentNodeDef(LeiHengTalents.PowderChoke, "lei_heng_powder_choke", TalentTier.White, 1, Array.Empty<int>(), 0.8017f, 0.2496f),
+
+            new TalentNodeDef(LeiHengTalents.CapoIIII, "lei_heng_capo_iiii", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4911f, 0.4874f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.TiantuiStarsBlade, "lei_heng_tiantui_stars_blade", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5577f, 0.4251f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.WingedTiger, "lei_heng_winged_tiger", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6229f, 0.3577f, NoExclusiveGroup),
+            new TalentNodeDef(LeiHengTalents.UnrelentingHunt, "lei_heng_unrelenting_hunt", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6865f, 0.2843f, NoExclusiveGroup),
+
+            new TalentNodeDef(LeiHengTalents.LeiHengRed, "lei_heng_red_lei_heng", TalentTier.Red, 1, Array.Empty<int>(), 0.7478f, 0.2026f, RedGroup),
+            new TalentNodeDef(LeiHengTalents.TiantuiStar, "lei_heng_tiantui_star", TalentTier.Red, 1, Array.Empty<int>(), 0.8066f, 0.1109f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
             : loadout == Loadouts.Ikki ? IkkiTree
             : loadout == Loadouts.Zenitsu ? ZenitsuTree
+            : loadout == Loadouts.LeiHeng ? LeiHengTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -305,6 +332,7 @@ namespace Fbt.Core
             LiShuwenTalents.OnTalentsChanged(this, hero, nodeIndex);
             IkkiTalents.OnTalentsChanged(this, hero, nodeIndex);
             ZenitsuTalents.OnTalentsChanged(this, hero, nodeIndex);
+            LeiHengTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -331,6 +359,7 @@ namespace Fbt.Core
             LiShuwenTalents.OnTalentsChanged(this, hero, -1);
             IkkiTalents.OnTalentsChanged(this, hero, -1);
             ZenitsuTalents.OnTalentsChanged(this, hero, -1);
+            LeiHengTalents.OnTalentsChanged(this, hero, -1);
             return true;
         }
 
@@ -342,6 +371,26 @@ namespace Fbt.Core
                 hero.Health = Math.Min(newMax, hero.Health + (newMax - oldMax));
             else if (newMax < oldMax - 1e-4f)
                 hero.Health = Math.Min(hero.Health, newMax);
+        }
+
+        void GrantLostRoundWhiteTalents(int losingTeam)
+        {
+            if (!IsAuthority || (losingTeam != 0 && losingTeam != 1)) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var hero = units[i];
+                if (!IsRoundHero(hero) || hero.Team != losingTeam) continue;
+                if (hero.LostRoundWhiteTalentsGranted >= TalentCatalog.MaxLostRoundWhiteTalents) continue;
+                hero.LostRoundWhiteTalentsGranted++;
+                AddTalentCurrency(hero, TalentTier.White, 1);
+            }
+        }
+
+        void GrantGrailYellowTalent(Unit hero)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || hero.GrailYellowTalentGranted) return;
+            hero.GrailYellowTalentGranted = true;
+            AddTalentCurrency(hero, TalentTier.Yellow, 1);
         }
     }
 }

@@ -142,7 +142,7 @@ namespace Fbt.Core
                 }
                 landedHit = sim.IsAuthority
                     ? totalDealt > 0f
-                    : rawAmount > 0f && sim.CanAffect(caster, target, isDirect) && LiShuwenF.Of(target)?.Stage != LiShuwenFStage.Stance;
+                    : rawAmount > 0f && sim.CanAffect(caster, target, isDirect) && !sim.WasHitCountered(caster, target, 0f);
                 return totalDealt;
             }
 
@@ -153,7 +153,7 @@ namespace Fbt.Core
                 LiShuwenD.Of(caster)?.OnSkillDamageDealt(sim, caster, target, dealt);
             landedHit = sim.IsAuthority
                 ? dealt > 0f
-                : rawAmount > 0f && sim.CanAffect(caster, target, isDirect) && LiShuwenF.Of(target)?.Stage != LiShuwenFStage.Stance;
+                : rawAmount > 0f && sim.CanAffect(caster, target, isDirect) && !sim.WasHitCountered(caster, target, 0f);
             return dealt;
         }
 

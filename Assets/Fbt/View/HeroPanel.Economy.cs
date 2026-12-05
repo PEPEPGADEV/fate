@@ -11,6 +11,7 @@ namespace Fbt.View
             economyCard = root.Q("economy-card");
             ChamferFrame.Attach(economyCard, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);
             itemDragGhost = root.Q("item-drag-ghost");
+            InitItemContextMenu(root);
 
             goldLabel = root.Q<Label>("gold-label");
             shopZoneLabel = root.Q<Label>("shop-zone-label");
@@ -32,6 +33,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     shopOpen = !shopOpen;
                     if (shopOpen) grailOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                 };
             }
@@ -43,6 +45,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     grailOpen = !grailOpen;
                     if (grailOpen) shopOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                 };
             }
@@ -54,6 +57,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     shopOpen = false;
                     grailOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                     this.toggleTalentTree?.Invoke();
                 };
@@ -67,6 +71,7 @@ namespace Fbt.View
                     GameAudioManager.PlayUiClick();
                     shopOpen = false;
                     grailOpen = false;
+                    CloseItemContextMenu();
                     HideTooltip();
                     this.toggleBlackMarket?.Invoke();
                 };
@@ -150,6 +155,7 @@ namespace Fbt.View
                     card.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShopItem == itemId) HideTooltip(); });
                     baseShopGrid.Add(card);
                     baseShopCards[i] = card;
+                    baseShopCostLabels[i] = cost;
                 }
             }
             relicOffer = root.Q("relic-offer");
@@ -196,6 +202,7 @@ namespace Fbt.View
             }
 
             slotRoot.Add(progress);
+            HudChrome.AttachSocketOverlay(slotRoot);
             slotRoot.Add(cd);
             if (keycap != null) slotRoot.Add(keycap);
             slotRoot.Add(charges);
@@ -216,13 +223,7 @@ namespace Fbt.View
                 if (e.button == 0)
                 {
                     e.StopPropagation();
-                    if (selectedSwapSlot >= 0)
-                    {
-                        int from = selectedSwapSlot;
-                        selectedSwapSlot = -1;
-                        if (from != slotIndex && net != null) net.RequestSwapItemSlots(from, slotIndex);
-                        return;
-                    }
+                    CloseItemContextMenu();
                     if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
                         dragItemSlot = slotIndex;
@@ -242,7 +243,7 @@ namespace Fbt.View
                     CancelItemDrag(slotRoot, e.pointerId);
                     if (e.shiftKey && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
-                        selectedSwapSlot = -1;
+                        CloseItemContextMenu();
                         if (world != null && world.GetSellRefund(economyHero, slotIndex) > 0)
                         {
                             GameAudioManager.PlayUiClick();
@@ -256,17 +257,7 @@ namespace Fbt.View
                         }
                         return;
                     }
-                    if (selectedSwapSlot < 0)
-                    {
-                        if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
-                            selectedSwapSlot = slotIndex;
-                    }
-                    else
-                    {
-                        int from = selectedSwapSlot;
-                        selectedSwapSlot = -1;
-                        if (from != slotIndex && net != null) net.RequestSwapItemSlots(from, slotIndex);
-                    }
+                    ToggleItemContextMenu(slotIndex, slotRoot);
                 }
             });
 
@@ -403,7 +394,7 @@ namespace Fbt.View
                 if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
                 shopOpen = false;
                 grailOpen = false;
-                selectedSwapSlot = -1;
+                CloseItemContextMenu();
                 ClearItemDragVisuals();
                 return;
             }
@@ -415,7 +406,7 @@ namespace Fbt.View
             {
                 shopOpen = false;
                 grailOpen = false;
-                selectedSwapSlot = -1;
+                CloseItemContextMenu();
                 ClearItemDragVisuals();
                 if (goldLabel != null) goldLabel.style.display = DisplayStyle.None;
                 if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.None;
@@ -508,8 +499,10 @@ namespace Fbt.View
                 view.Root.EnableInClassList("active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
                 view.Root.EnableInClassList("cooling", cdRem > 0f);
                 view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount && playerInput != null && playerInput.ArmedItemSlot == i);
-                view.Root.EnableInClassList("swap-selected", !readOnly && selectedSwapSlot == i);
+                view.Root.EnableInClassList("menu-open", !readOnly && contextMenuSlot == i);
             }
+
+            UpdateItemContextMenu(world, hero, readOnly);
 
             if (readOnly) return;
 
@@ -536,7 +529,7 @@ namespace Fbt.View
 
             var relicId = ItemCatalog.RelicForHero(hero.Loadout);
             bool hasRelic = relicId != ItemId.None && hero.HasItem(relicId);
-            int relicCost = ItemCatalog.RelicCost;
+            int relicCost = world.GetHeroRelicCost(hero);
             bool canBuyRelic = relicId != ItemId.None && !hasRelic && inBase && hero.Gold >= relicCost
                 && hero.FindOpenSlot(includeStash: true) >= 0;
 
@@ -606,17 +599,23 @@ namespace Fbt.View
                         baseShopHeader.EnableInClassList("in-base", inBase);
                     }
                     bool hasSlot = hero.FindOpenSlot(includeStash: true) >= 0;
+                    int discountPct = Mathf.RoundToInt(hero.BaseShopDiscountPercent);
+                    bool discountChanged = discountPct != shownShopDiscountPct;
+                    if (discountChanged) shownShopDiscountPct = discountPct;
                     for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
                     {
                         var card = baseShopCards[i];
                         if (card == null) continue;
                         var itemId = ItemCatalog.BaseShopItems[i];
-                        bool canStack = ItemCatalog.IsStackable(itemId) && hero.FindItemSlot(itemId) >= 0;
-                        bool canBuy = inBase && hero.Gold >= ItemCatalog.Cost(itemId) && (hasSlot || canStack);
+                        int itemCost = world.GetBaseShopItemCost(hero, itemId);
+                        if (discountChanged && baseShopCostLabels[i] != null)
+                            baseShopCostLabels[i].text = $"{itemCost:N0}";
+                        bool canStack = CanStackIntoInventory(hero, itemId);
+                        bool canBuy = inBase && hero.Gold >= itemCost && (hasSlot || canStack);
                         card.EnableInClassList("can-buy", canBuy);
                         card.EnableInClassList("disabled", !canBuy);
                     }
-                    if (hero.Loadout != shownRelicLoadout)
+                    if (hero.Loadout != shownRelicLoadout || discountChanged)
                     {
                         shownRelicLoadout = hero.Loadout;
                         var tex = relicId != ItemId.None ? ItemVisual.IconOf(relicId) : ItemVisual.RelicTokenIcon;
@@ -645,6 +644,17 @@ namespace Fbt.View
                     }
                 }
             }
+        }
+
+        static bool CanStackIntoInventory(Unit hero, ItemId id)
+        {
+            if (!ItemCatalog.IsStackable(id)) return false;
+            ushort maxStack = ItemCatalog.MaxStackCharges(id);
+            ushort add = ItemCatalog.InitialCharges(id);
+            var inv = hero.Inventory;
+            for (int s = 0; s < inv.Length; s++)
+                if (inv[s].Id == id && inv[s].Charges + add <= maxStack) return true;
+            return false;
         }
     }
 }

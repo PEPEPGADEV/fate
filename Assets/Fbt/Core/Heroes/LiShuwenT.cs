@@ -327,12 +327,12 @@ namespace Fbt.Core
                     var seen = sim.SeenPosition(caster, locked);
                     var hitDir = Simulation.SafeDirection(caster.Position, seen, dir, out _);
                     var def = sim.ResolveDefense(locked, defenseAttackLevel, hitDir, caster.Position, canParry: false, out _, seen,
-                        blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, locked, tickRaw, caster.Position));
+                        blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, locked, tickRaw, caster.Position), attacker: caster);
                     if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                     {
                         float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, locked, tickRaw,
                             isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false);
-                        bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(locked)?.Stage == LiShuwenFStage.Stance;
+                        bool countered = sim.WasHitCountered(caster, locked, dealt);
                         if (!countered)
                         {
                             EmitCue(sim, caster, (short)(CueLockedVictimHitBase + tickIndex * 64 + (locked.Id & 63)), locked.Position);
@@ -367,12 +367,12 @@ namespace Fbt.Core
 
                 var seen = sim.SeenPosition(caster, enemy);
                 var def = sim.ResolveDefense(enemy, defenseAttackLevel, dir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, tickRaw, caster.Position));
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, tickRaw, caster.Position), attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, enemy, tickRaw,
                     isDirect: isDirect, attackOrigin: caster.Position, multiTickOnRed2: false);
-                bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(enemy)?.Stage == LiShuwenFStage.Stance;
+                bool countered = sim.WasHitCountered(caster, enemy, dealt);
                 if (countered) continue;
 
                 EmitCue(sim, caster, (short)(CueVictimHitBase + tickIndex * 64 + (enemy.Id & 63)), enemy.Position);

@@ -448,14 +448,20 @@ namespace Fbt.View
             return false;
         }
 
-        (Num.Vector2 team0Spawn, Num.Vector2 team1Spawn, Num.Vector2? zoneCenter)? ResolveMatchGeometry()
+        (Num.Vector2 team0Spawn, Num.Vector2 team1Spawn, Num.Vector2? zoneCenter, Num.Vector2[] zoneGrid)? ResolveMatchGeometry()
         {
             if (!TryGetTeamSpawnCenter(0, out var s0) || !TryGetTeamSpawnCenter(1, out var s1))
                 return null;
-            Num.Vector2? zone = metadata != null && metadata.OverrideCaptureZone
-                ? new Num.Vector2(metadata.CaptureZoneCenter.x, metadata.CaptureZoneCenter.y)
-                : (s0 + s1) * 0.5f;
-            return (s0, s1, zone);
+            if (metadata != null && metadata.OverrideCaptureZone)
+                return (s0, s1, new Num.Vector2(metadata.CaptureZoneCenter.x, metadata.CaptureZoneCenter.y), null);
+            Num.Vector2[] grid = null;
+            if (metadata != null && metadata.CaptureZonePositions != null && metadata.CaptureZonePositions.Length == RoundState.ZoneSlotCount)
+            {
+                grid = new Num.Vector2[RoundState.ZoneSlotCount];
+                for (int i = 0; i < grid.Length; i++)
+                    grid[i] = new Num.Vector2(metadata.CaptureZonePositions[i].x, metadata.CaptureZonePositions[i].y);
+            }
+            return (s0, s1, null, grid);
         }
 
         void CollectLayers()
@@ -703,6 +709,34 @@ namespace Fbt.View
                 Gizmos.color = new Color(1f, 0.35f, 0.25f);
                 foreach (var s in metadata.RightSpawns)
                     Gizmos.DrawSphere(new Vector3(s.x, s.z, s.y) * WorldScale.MetersPerUnit, 0.5f);
+            }
+            if (metadata.CaptureZonePositions != null && metadata.CaptureZonePositions.Length == RoundState.ZoneSlotCount)
+            {
+                float u = WorldScale.MetersPerUnit;
+                float r = RoundState.DefaultZoneRadius * u;
+                for (int i = 0; i < metadata.CaptureZonePositions.Length; i++)
+                {
+                    int col = i / RoundState.ZoneRowCount;
+                    Gizmos.color = col < 2 ? new Color(0.35f, 0.72f, 1f, 0.85f)
+                        : col == 2 ? new Color(1f, 0.86f, 0.32f, 0.9f)
+                        : new Color(1f, 0.45f, 0.35f, 0.85f);
+                    var p = metadata.CaptureZonePositions[i];
+                    var c = new Vector3(p.x * u, 4f, p.y * u);
+                    DrawSimCircle(c, r, 32);
+                }
+            }
+        }
+
+        static void DrawSimCircle(Vector3 center, float radius, int segs)
+        {
+            float step = Mathf.PI * 2f / segs;
+            var prev = center + new Vector3(radius, 0f, 0f);
+            for (int i = 1; i <= segs; i++)
+            {
+                float a = i * step;
+                var next = center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+                Gizmos.DrawLine(prev, next);
+                prev = next;
             }
         }
 

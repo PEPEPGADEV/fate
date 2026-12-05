@@ -50,7 +50,7 @@ namespace Fbt.Core
         public const float HwandoWSlashStun = 0.18f;
         public const float HwandoWFollowMaxDistance = 500f;
         public const float HwandoWFollowSpeed = 1600f;
-        public const int HwandoECombatLevel = 2;
+        public const int HwandoECombatLevel = 1;
         public const float HwandoECastTime = 0.45f;
         public const float HwandoECooldown = 10f;
         public const float HwandoEDamageMultiplier = 6.0f;

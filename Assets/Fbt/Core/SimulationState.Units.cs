@@ -40,7 +40,8 @@ namespace Fbt.Core
                         if (u.inventory[s].RefundRemaining > 0f) refundMask |= (ushort)(1 << s);
                     }
                 }
-                bool hasStats = u.Kills != 0 || u.Deaths != 0 || u.RoundDamageDealt != 0f || u.TotalDamageDealt != 0f;
+                bool hasStats = u.Kills != 0 || u.Deaths != 0 || u.Assists != 0
+                    || u.RoundDamageDealt != 0f || u.TotalDamageDealt != 0f || u.ZoneContestSeconds != 0f;
                 byte ecoFlags = 0;
                 if (u.Gold != 0) ecoFlags |= 1 << 0;
                 if (u.GrailShards != 0) ecoFlags |= 1 << 1;
@@ -70,7 +71,7 @@ namespace Fbt.Core
                 {
                     w.Write(refundMask);
                     for (int s = 0; s < u.inventory.Length; s++)
-                        if ((refundMask & (1 << s)) != 0) w.Write(u.inventory[s].RefundRemaining);
+                        if ((refundMask & (1 << s)) != 0) { w.Write(u.inventory[s].RefundRemaining); w.Write(u.inventory[s].RefundCharges); }
                 }
                 if ((ecoFlags & (1 << 5)) != 0)
                 {
@@ -83,8 +84,10 @@ namespace Fbt.Core
                 {
                     w.Write(u.Kills);
                     w.Write(u.Deaths);
+                    w.Write(u.Assists);
                     w.Write(u.RoundDamageDealt);
                     w.Write(u.TotalDamageDealt);
+                    w.Write(u.ZoneContestSeconds);
                 }
                 w.Write((sbyte)u.PendingItemSlot);
                 if (u.PendingItemSlot >= 0)
@@ -98,13 +101,16 @@ namespace Fbt.Core
                 if (u.WhiteTalentCurrency != 0) talentFlags |= 1 << 1;
                 if (u.YellowTalentCurrency != 0) talentFlags |= 1 << 2;
                 if (u.RedTalentCurrency != 0) talentFlags |= 1 << 3;
-                if (u.TrainingLevelMode != TrainingLevelMode.Auto) talentFlags |= 1 << 4;
+                if (u.GrailYellowTalentGranted) talentFlags |= 1 << 4;
+                if (u.LostRoundWhiteTalentsGranted != 0) talentFlags |= 1 << 5;
+                if (u.TrainingLevelMode != TrainingLevelMode.Auto) talentFlags |= 1 << 6;
                 w.Write(talentFlags);
                 if ((talentFlags & (1 << 0)) != 0) w.Write(u.TalentMask);
                 if ((talentFlags & (1 << 1)) != 0) w.Write((ushort)Math.Clamp(u.WhiteTalentCurrency, 0, TalentCatalog.MaxCurrency));
                 if ((talentFlags & (1 << 2)) != 0) w.Write((ushort)Math.Clamp(u.YellowTalentCurrency, 0, TalentCatalog.MaxCurrency));
                 if ((talentFlags & (1 << 3)) != 0) w.Write((ushort)Math.Clamp(u.RedTalentCurrency, 0, TalentCatalog.MaxCurrency));
-                if ((talentFlags & (1 << 4)) != 0) w.Write((byte)u.TrainingLevelMode);
+                if ((talentFlags & (1 << 5)) != 0) w.Write(u.LostRoundWhiteTalentsGranted);
+                if ((talentFlags & (1 << 6)) != 0) w.Write((byte)u.TrainingLevelMode);
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -218,6 +224,8 @@ namespace Fbt.Core
                 w.Write(p.FrontOnly);
                 w.Write(p.CollisionRadius);
                 w.Write(p.Level);
+                w.Write(p.LevelClampDelta);
+                w.Write(p.ClashesAtZeroLevel);
                 w.Write(p.StopOnHit);
                 w.Write(p.NoUnitHits);
                 w.Write(p.KeepFacing);
@@ -304,7 +312,7 @@ namespace Fbt.Core
                     byte rawId = r.ReadByte();
                     bool projected = (rawId & 0x80) != 0;
                     byte idByte = (byte)(rawId & 0x7F);
-                    byte charges = r.ReadByte();
+                    ushort charges = r.ReadUInt16();
                     float cd = ReadFiniteNonNegative(r, "item cooldown");
                     if (idByte == 0 || idByte > (byte)ItemCatalog.MaxItemId)
                         throw new InvalidDataException("Bad item id.");
@@ -316,7 +324,13 @@ namespace Fbt.Core
                     if ((refundMask & ~itemMask) != 0) throw new InvalidDataException("Bad item refund mask.");
                     for (int s = 0; s < u.inventory.Length; s++)
                         if ((refundMask & (1 << s)) != 0)
+                        {
                             u.inventory[s].RefundRemaining = ReadFiniteNonNegative(r, "item refund");
+                            ushort refundCharges = r.ReadUInt16();
+                            if (ItemCatalog.IsStackable(u.inventory[s].Id) && refundCharges > u.inventory[s].Charges)
+                                throw new InvalidDataException("Bad item refund charges.");
+                            u.inventory[s].RefundCharges = refundCharges;
+                        }
                 }
                 if ((ecoFlags & (1 << 5)) != 0)
                 {
@@ -342,15 +356,19 @@ namespace Fbt.Core
                 {
                     u.Kills = r.ReadUInt16();
                     u.Deaths = r.ReadUInt16();
+                    u.Assists = r.ReadUInt16();
                     u.RoundDamageDealt = ReadFiniteNonNegative(r, "round damage");
                     u.TotalDamageDealt = ReadFiniteNonNegative(r, "total damage");
+                    u.ZoneContestSeconds = ReadFiniteNonNegative(r, "zone contest seconds");
                 }
                 else
                 {
                     u.Kills = 0;
                     u.Deaths = 0;
+                    u.Assists = 0;
                     u.RoundDamageDealt = 0f;
                     u.TotalDamageDealt = 0f;
+                    u.ZoneContestSeconds = 0f;
                 }
                 sbyte pendingSlot = r.ReadSByte();
                 if (pendingSlot == -1)
@@ -374,21 +392,26 @@ namespace Fbt.Core
                     u.PendingItemTargetId = pTarget;
                 }
                 byte talentFlags = r.ReadByte();
-                if ((talentFlags & ~0x1F) != 0) throw new InvalidDataException("Bad talent flags.");
+                if ((talentFlags & ~0x7F) != 0) throw new InvalidDataException("Bad talent flags.");
                 ushort talentMask = (talentFlags & (1 << 0)) != 0 ? r.ReadUInt16() : (ushort)0;
                 if ((talentMask & ~TalentCatalog.ValidMask) != 0) throw new InvalidDataException("Bad talent mask.");
                 ushort whiteCur = (talentFlags & (1 << 1)) != 0 ? r.ReadUInt16() : (ushort)0;
                 ushort yellowCur = (talentFlags & (1 << 2)) != 0 ? r.ReadUInt16() : (ushort)0;
                 ushort redCur = (talentFlags & (1 << 3)) != 0 ? r.ReadUInt16() : (ushort)0;
-                byte trainLvl = (talentFlags & (1 << 4)) != 0 ? r.ReadByte() : (byte)0;
+                byte lostRoundWhite = (talentFlags & (1 << 5)) != 0 ? r.ReadByte() : (byte)0;
+                byte trainLvl = (talentFlags & (1 << 6)) != 0 ? r.ReadByte() : (byte)0;
                 if (whiteCur > TalentCatalog.MaxCurrency || yellowCur > TalentCatalog.MaxCurrency || redCur > TalentCatalog.MaxCurrency)
                     throw new InvalidDataException("Bad talent currency.");
+                if (lostRoundWhite > TalentCatalog.MaxLostRoundWhiteTalents)
+                    throw new InvalidDataException("Bad lost-round white talent count.");
                 if (trainLvl > (byte)TrainingLevelMode.Bonus4)
                     throw new InvalidDataException("Bad training level mode.");
                 u.TalentMask = talentMask;
                 u.WhiteTalentCurrency = whiteCur;
                 u.YellowTalentCurrency = yellowCur;
                 u.RedTalentCurrency = redCur;
+                u.GrailYellowTalentGranted = (talentFlags & (1 << 4)) != 0;
+                u.LostRoundWhiteTalentsGranted = lostRoundWhite;
                 u.TrainingLevelMode = (TrainingLevelMode)trainLvl;
             }
             else if (u.Kind == UnitKind.Master)
@@ -570,6 +593,7 @@ namespace Fbt.Core
                         Duration = r.ReadSingle(), HitRadius = ReadFiniteNonNegative(r, "hit radius"),
                         ForwardRadius = r.ReadSingle(), FrontOnly = r.ReadBoolean(),
                         CollisionRadius = ReadFiniteNonNegative(r, "collision radius"), Level = r.ReadInt32(),
+                        LevelClampDelta = r.ReadSByte(), ClashesAtZeroLevel = r.ReadBoolean(),
                         StopOnHit = r.ReadBoolean(), NoUnitHits = r.ReadBoolean(), KeepFacing = r.ReadBoolean(),
                     };
                     p.HitPerPathSegment = r.ReadBoolean();
@@ -578,6 +602,7 @@ namespace Fbt.Core
                     byte terrainByte = r.ReadByte();
                     if (!(speed > 0f) || float.IsInfinity(speed) || float.IsNaN(p.Duration) || !(p.Duration >= 0f)
                         || !float.IsFinite(p.ForwardRadius) || p.Level < 0 || p.Level > 6
+                        || p.LevelClampDelta < -5 || p.LevelClampDelta > 5
                         || !(p.AccelerationDuration >= 0f) || float.IsInfinity(p.AccelerationDuration)
                         || !(p.AccelerationStart >= 0f && p.AccelerationStart <= 1f)
                         || terrainByte > (byte)DashTerrainMode.PassThroughAndSettle)
@@ -674,31 +699,11 @@ namespace Fbt.Core
             return true;
         }
 
-        static void Write(BinaryWriter w, Vector2 v)
-        {
-            w.Write(v.X);
-            w.Write(v.Y);
-        }
-
+        static void Write(BinaryWriter w, Vector2 v) { w.Write(v.X); w.Write(v.Y); }
         static Vector2 ReadVector(BinaryReader r) => new Vector2(r.ReadSingle(), r.ReadSingle());
-
-        static Vector2 ReadFiniteVector(BinaryReader r, string name)
-        {
-            var v = ReadVector(r);
-            return IsFinite(v) ? v : throw new InvalidDataException($"Bad {name}.");
-        }
-
-        static float ReadFiniteNonNegative(BinaryReader r, string name)
-        {
-            float v = r.ReadSingle();
-            return v >= 0f && !float.IsInfinity(v) ? v : throw new InvalidDataException($"Bad {name}.");
-        }
-
-        long ReadEventTick(BinaryReader r)
-        {
-            long tick = r.ReadInt64();
-            return tick >= -1 && tick <= Tick ? tick : throw new InvalidDataException("Bad event tick.");
-        }
+        static Vector2 ReadFiniteVector(BinaryReader r, string name) { var v = ReadVector(r); return IsFinite(v) ? v : throw new InvalidDataException($"Bad {name}."); }
+        static float ReadFiniteNonNegative(BinaryReader r, string name) { float v = r.ReadSingle(); return v >= 0f && !float.IsInfinity(v) ? v : throw new InvalidDataException($"Bad {name}."); }
+        long ReadEventTick(BinaryReader r) { long tick = r.ReadInt64(); return tick >= -1 && tick <= Tick ? tick : throw new InvalidDataException("Bad event tick."); }
 
         static Vector2 ReadDirection(BinaryReader r)
         {
@@ -708,34 +713,12 @@ namespace Fbt.Core
             return MathF.Abs(lenSq - 1f) <= 1e-5f ? v : v / MathF.Sqrt(lenSq);
         }
 
-        static int ReadAbilityIndex(BinaryReader r, Unit u)
-        {
-            int index = r.ReadInt32();
-            return index == -1 ? -1 : CheckIndex(index, u.abilities.Count);
-        }
-
-        static int ReadAbilityIndexByte(BinaryReader r, Unit u)
-        {
-            int index = r.ReadSByte();
-            return index == -1 ? -1 : CheckIndex(index, u.abilities.Count);
-        }
-
-        static int CheckIndex(int index, int count) =>
-            index >= 0 && index < count ? index : throw new InvalidDataException($"Bad index {index}.");
-
+        static int ReadAbilityIndex(BinaryReader r, Unit u) { int index = r.ReadInt32(); return index == -1 ? -1 : CheckIndex(index, u.abilities.Count); }
+        static int ReadAbilityIndexByte(BinaryReader r, Unit u) { int index = r.ReadSByte(); return index == -1 ? -1 : CheckIndex(index, u.abilities.Count); }
+        static int CheckIndex(int index, int count) => index >= 0 && index < count ? index : throw new InvalidDataException($"Bad index {index}.");
         // expected < 0: any count up to a sane limit.
-        static int CheckCount(int count, int expected)
-        {
-            if (count < 0 || count > 4096 || (expected >= 0 && count != expected))
-                throw new InvalidDataException($"Bad count {count}.");
-            return count;
-        }
-
-        internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids)
-        {
-            w.Write(ids.Count);
-            for (int i = 0; i < ids.Count; i++) w.Write(ids[i]);
-        }
+        static int CheckCount(int count, int expected) => count >= 0 && count <= 4096 && (expected < 0 || count == expected) ? count : throw new InvalidDataException($"Bad count {count}.");
+        internal static void WriteTargetIds(BinaryWriter w, IReadOnlyList<int> ids) { w.Write(ids.Count); for (int i = 0; i < ids.Count; i++) w.Write(ids[i]); }
 
         internal static void ReadTargetIds(BinaryReader r, Simulation sim, List<int> ids,
             int forbidId = -1, bool unique = false, bool strictLessThanUnitCount = false, string errMsg = "Bad target id.")

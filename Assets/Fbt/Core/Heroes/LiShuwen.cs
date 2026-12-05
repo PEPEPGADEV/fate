@@ -267,7 +267,7 @@ namespace Fbt.Core
             float mult = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * p;
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * mult,
                 multiTickOnRed2: true);
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(target)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, target, dealt);
             if (countered) return;
 
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex: 0, position: target.Position,
@@ -522,12 +522,12 @@ namespace Fbt.Core
             if (!sim.CanHitEnemy(caster, victim, isDirect: true)) return;
             var seen = sim.SeenPosition(caster, victim);
             var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), faceDir, caster.Position, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier));
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier), attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier,
                 multiTickOnRed2: true);
-            bool countered = sim.IsAuthority ? dealt <= 0f : LiShuwenF.Of(victim)?.Stage == LiShuwenFStage.Stance;
+            bool countered = sim.WasHitCountered(caster, victim, dealt);
             if (countered) return;
 
             LastHitTargetId = victim.Id;

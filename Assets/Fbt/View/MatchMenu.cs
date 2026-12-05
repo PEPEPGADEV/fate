@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using Fbt.Core;
 using Fbt.Net;
 using UnityEngine;
@@ -9,28 +10,47 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// Start screen (fate-standalone MainMenu style: left navigation sidebar + right map/mode/Servant/Master
-    /// picker, pre-match lobby &amp; draft room) and the in-match F10 drawer with training controls and connection info.
+    /// Open-stage 3D Diorama Start Screen (left architectural editorial blade + live 3D Servant &amp; Master
+    /// preview on Fuyuki + Dual Servant &amp; Master Contract Showcase with rich tooltips + Lobby-first launch pod
+    /// &amp; compact Sandbox preview strip), pre-match draft room, and the in-match F10 sandbox drawer.
     /// </summary>
     public sealed partial class MatchMenu
     {
+        static readonly string[] ShowcaseLvlClasses = { "lvl-0", "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
+
         readonly GameNet net;
         readonly UnitViews views;
         readonly PlayerInput playerInput;
         readonly Action<string> openTalentPreview;
         readonly Action toggleTalentTree;
         readonly Func<bool> isTalentTreeOpen;
-        readonly VisualElement lobby, lobbyPlayPanel, menu, tooltip;
+        readonly Action openSettingsAction;
+        readonly VisualElement hudRoot, lobby, lobbySidebar, lobbyPlayPanel, menu, tooltip, tooltipMeta;
+        readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
         readonly VisualElement menuPanel;
         readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
-        Button lobbyNavPlay, lobbyNavCodex;
+        Button lobbyNavPlay, lobbyNavCodex, lobbySettingsBtn, lobbyQuitBtn;
         CodexPanel codexPanel;
         bool codexOpen;
         bool wasShowingRoom;
-        readonly Label drawerKey, lobbySummary, lobbyStatus;
+        readonly Label drawerKey, lobbySummary, lobbyStatus, addressLabel;
         readonly TextField address;
         readonly List<(string Loadout, Button Card)> lobbyHeroCards = new List<(string, Button)>();
         readonly List<(string Loadout, Button Card)> lobbyMasterCards = new List<(string, Button)>();
+        Button archGrimoireBtn, archBladeBtn, archChaldeaBtn;
+        VisualElement bladePalettesRow;
+        readonly List<(HudVisualStyle Style, Button Pill)> bladePalettePills = new List<(HudVisualStyle, Button)>();
+        HudVisualStyle lastBladeStyle = HudVisualStyle.NocturneCrimson;
+        Label lobbyStyleTagline;
+
+        Label showcaseHeroName, showcaseHeroRole, showcaseMasterLine, showcaseMasterSealsLbl;
+        VisualElement showcaseSkillsRow, showcaseMasterSkillsRow;
+        SealPipsView showcaseMasterPips;
+        VisualElement hoveredShowcaseTile;
+
+        readonly LobbyStagePreview stagePreview = new LobbyStagePreview();
+        bool stageDragging;
+        float lastStageDragX;
 
         string selectedLobbyHero;
         string selectedLobbyMaster;
@@ -58,15 +78,30 @@ namespace Fbt.View
             this.openTalentPreview = openTalentPreview;
             this.toggleTalentTree = toggleTalentTree;
             this.isTalentTreeOpen = isTalentTreeOpen;
+            openSettingsAction = openSettings;
+            hudRoot = root.Q("hud-root") ?? root;
             lobby = root.Q("lobby");
+            lobbySidebar = root.Q("lobby-sidebar");
             lobbyPlayPanel = root.Q("lobby-play-panel");
             menu = root.Q("menu");
             menuPanel = root.Q("menu-panel");
             menuButton = root.Q<Button>("menu-button");
             drawerKey = root.Q<Label>(className: "drawer-key");
             menuButton.clicked += () => { GameAudioManager.PlayUiClick(); Show(!IsOpen); };
+
             tooltip = root.Q("ability-tooltip");
+            tooltip?.RegisterCallback<GeometryChangedEvent>(_ => { if (hoveredShowcaseTile != null) PositionShowcaseTooltip(); });
+            tooltipMeta = root.Q("tooltip-meta");
+            tooltipTitle = root.Q<Label>("tooltip-title");
+            tooltipLvl = root.Q<Label>("tooltip-lvl");
+            tooltipKey = root.Q<Label>("tooltip-key");
+            tooltipType = root.Q<Label>("tooltip-type");
+            tooltipCast = root.Q<Label>("tooltip-cast");
+            tooltipCd = root.Q<Label>("tooltip-cd");
+            tooltipBody = root.Q<Label>("tooltip-body");
+
             address = root.Q<TextField>("address");
+            addressLabel = root.Q<Label>("lobby-address-label");
             lobbySummary = root.Q<Label>("lobby-summary");
             lobbyStatus = root.Q<Label>("lobby-status");
             lobbyModeHost = root.Q<Button>("lobby-mode-host");
@@ -101,6 +136,15 @@ namespace Fbt.View
 
         void InitStartScreen(VisualElement root, IReadOnlyList<string> playable, IReadOnlyList<string> masters, Action openSettings)
         {
+            if (lobby != null)
+                lobby.style.backgroundImage = new StyleBackground(HudSurfaceTextures.LobbyBackdropScrim);
+
+            ChamferFrame.Attach(root.Q("lobby-showcase"), cut: 11f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 8f, sheen: 0.05f);
+            ChamferFrame.Attach(root.Q("lobby-launch-pod"), cut: 11f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 8f, sheen: 0.05f);
+
+            var brandWrap = root.Q("lobby-brand-wrap");
+            brandWrap?.Add(new OrnamentDivider());
+
             var sceneName = SceneManager.GetActiveScene().name;
             bool isFuyuki = string.Equals(sceneName, "Fuyuki", StringComparison.OrdinalIgnoreCase);
             activeMapLabel = isFuyuki ? "Фуюки" : string.IsNullOrEmpty(sceneName) ? "Арена" : sceneName;
@@ -109,17 +153,42 @@ namespace Fbt.View
             var mapDesc = root.Q<Label>("lobby-map-desc");
             var mapPreview = root.Q("lobby-map-preview");
             if (mapTitle != null) mapTitle.text = activeMapLabel;
-            if (mapDesc != null) mapDesc.text = isFuyuki ? "арена, Unlimited Blade Works, Army of the King" : "плоская тренировочная арена";
+            if (mapDesc != null) mapDesc.text = isFuyuki ? "Арена · UBW · AOTK" : "Тренировка";
             if (mapPreview != null && Resources.Load<Texture2D>("Hud/minimap_arena") is Texture2D tex)
                 mapPreview.style.backgroundImage = new StyleBackground(tex);
 
+            showcaseHeroName = root.Q<Label>("showcase-hero-name");
+            showcaseHeroRole = root.Q<Label>("showcase-hero-role");
+            showcaseMasterLine = root.Q<Label>("showcase-master-line");
+            showcaseMasterSealsLbl = root.Q<Label>("showcase-master-seals-lbl");
+            showcaseSkillsRow = root.Q("showcase-skills-row");
+            showcaseMasterSkillsRow = root.Q("showcase-master-skills-row");
+
+            var pipsHost = root.Q("showcase-master-pips");
+            if (pipsHost != null)
+            {
+                showcaseMasterPips = new SealPipsView();
+                showcaseMasterPips.StretchToParentSize();
+                pipsHost.Add(showcaseMasterPips);
+            }
+
+            BindClick(root, "showcase-open-codex", () => OpenCodexForHero(selectedLobbyHero));
+            BindClick(root, "showcase-open-master-codex", () => OpenCodexForMaster(selectedLobbyMaster));
+
+            BindStageDragHit(root.Q("lobby-stage-hit"));
+
             lobbyNavPlay = root.Q<Button>("lobby-nav-play");
             lobbyNavCodex = root.Q<Button>("lobby-nav-codex");
+            lobbySettingsBtn = root.Q<Button>("lobby-settings");
+            lobbyQuitBtn = root.Q<Button>("lobby-quit");
+
+            InitLobbyStyleSwitcher(root);
+
             if (lobbyPlayPanel?.parent != null)
                 codexPanel = new CodexPanel(lobbyPlayPanel.parent, openTalentPreview);
             if (lobbyNavPlay != null) lobbyNavPlay.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(false); };
             if (lobbyNavCodex != null) lobbyNavCodex.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(true); };
-            BindClick(root, "lobby-settings", () => openSettings?.Invoke());
+            BindClick(root, "lobby-settings", () => { HideShowcaseTooltip(); openSettings?.Invoke(); });
             BindClick(root, "lobby-quit", () =>
             {
 #if UNITY_EDITOR
@@ -166,13 +235,132 @@ namespace Fbt.View
             ChooseLobbyMaster(selectedLobbyMaster);
         }
 
+        void OpenCodexForHero(string loadout)
+        {
+            HideShowcaseTooltip();
+            codexOpen = true;
+            if (codexPanel != null)
+            {
+                codexPanel.SelectTab(CodexTab.Heroes);
+                if (!string.IsNullOrEmpty(loadout)) codexPanel.SelectHero(loadout);
+            }
+            lobbyNavPlay?.EnableInClassList("nav-active", false);
+            lobbyNavCodex?.EnableInClassList("nav-active", true);
+        }
+
+        void OpenCodexForMaster(string loadout)
+        {
+            HideShowcaseTooltip();
+            codexOpen = true;
+            if (codexPanel != null)
+            {
+                codexPanel.SelectTab(CodexTab.Masters);
+                if (!string.IsNullOrEmpty(loadout)) codexPanel.SelectMaster(loadout);
+            }
+            lobbyNavPlay?.EnableInClassList("nav-active", false);
+            lobbyNavCodex?.EnableInClassList("nav-active", true);
+        }
+
         void SetCodexOpen(bool open)
         {
+            HideShowcaseTooltip();
             codexOpen = open;
-            if (open && codexPanel != null && codexPanel.ActiveTab == CodexTab.Heroes && !string.IsNullOrEmpty(selectedLobbyHero))
-                codexPanel.SelectHero(selectedLobbyHero);
+            if (open && codexPanel != null)
+            {
+                if (!string.IsNullOrEmpty(selectedLobbyHero)) codexPanel.SelectHero(selectedLobbyHero);
+                if (!string.IsNullOrEmpty(selectedLobbyMaster)) codexPanel.SelectMaster(selectedLobbyMaster);
+            }
             lobbyNavPlay?.EnableInClassList("nav-active", !open);
             lobbyNavCodex?.EnableInClassList("nav-active", open);
+        }
+
+        void InitLobbyStyleSwitcher(VisualElement root)
+        {
+            lobbyStyleTagline = root.Q<Label>("lobby-style-tagline");
+            var pillsHost = root.Q("lobby-style-pills");
+            bladePalettesRow = root.Q("lobby-blade-palettes");
+            if (pillsHost == null) return;
+            pillsHost.Clear();
+            bladePalettePills.Clear();
+
+            if (HudStyleEngine.IsBlade(GameSettings.Current.UiStyle))
+                lastBladeStyle = GameSettings.Current.UiStyle;
+
+            archGrimoireBtn = CreateArchPill("ГРААЛЬ", "Святой Грааль — Готический реликварий", () => ApplyStyleChoice(HudVisualStyle.Grimoire));
+            archBladeBtn = CreateArchPill("КЛИНОК", "Клинок Фуюки — Скошенный аниме-файтинг (3 палитры)", () => ApplyStyleChoice(lastBladeStyle));
+            archChaldeaBtn = CreateArchPill("АТЛАС", "Атлас Халдеи — Безрамочное стекло и телеметрия", () => ApplyStyleChoice(HudVisualStyle.Chaldea), isLast: true);
+
+            pillsHost.Add(archGrimoireBtn);
+            pillsHost.Add(archBladeBtn);
+            pillsHost.Add(archChaldeaBtn);
+
+            if (bladePalettesRow != null)
+            {
+                bladePalettesRow.Clear();
+                AddBladePalettePill(HudVisualStyle.Nocturne, "ЛЁД", "blade-pill-ice", "Холодный циан и киноварь");
+                AddBladePalettePill(HudVisualStyle.NocturneCrimson, "ЗАТМЕНИЕ", "blade-pill-crimson", "Вулканический обсидиан, алый и золото");
+                AddBladePalettePill(HudVisualStyle.NocturneSakura, "САКУРА", "blade-pill-sakura", "Ночной аметист и лепесток сакуры", isLast: true);
+            }
+            SyncLobbyStylePills();
+        }
+
+        static Button CreateArchPill(string text, string tip, Action onClick, bool isLast = false)
+        {
+            var pill = new Button(() => { GameAudioManager.PlayUiClick(); onClick?.Invoke(); }) { text = text, tooltip = tip };
+            pill.AddToClassList("lobby-style-pill");
+            if (isLast) pill.AddToClassList("lobby-style-pill-last");
+            return pill;
+        }
+
+        void AddBladePalettePill(HudVisualStyle style, string label, string variantClass, string tip, bool isLast = false)
+        {
+            var pill = new Button(() =>
+            {
+                GameAudioManager.PlayUiClick();
+                lastBladeStyle = style;
+                ApplyStyleChoice(style);
+            })
+            {
+                text = label,
+                tooltip = tip,
+            };
+            pill.AddToClassList("lobby-blade-pill");
+            pill.AddToClassList(variantClass);
+            if (isLast) pill.AddToClassList("lobby-style-pill-last");
+            bladePalettesRow.Add(pill);
+            bladePalettePills.Add((style, pill));
+        }
+
+        static void ApplyStyleChoice(HudVisualStyle st)
+        {
+            GameSettings.Current.UiStyle = st;
+            GameSettings.Current.Save();
+        }
+
+        void SyncLobbyStylePills()
+        {
+            var cur = GameSettings.Current.UiStyle;
+            bool isBlade = HudStyleEngine.IsBlade(cur);
+            if (isBlade) lastBladeStyle = cur;
+
+            archGrimoireBtn?.EnableInClassList("active", cur == HudVisualStyle.Grimoire);
+            archBladeBtn?.EnableInClassList("active", isBlade);
+            archChaldeaBtn?.EnableInClassList("active", cur == HudVisualStyle.Chaldea);
+
+            if (bladePalettesRow != null)
+            {
+                bladePalettesRow.style.display = isBlade ? DisplayStyle.Flex : DisplayStyle.None;
+                for (int i = 0; i < bladePalettePills.Count; i++)
+                    bladePalettePills[i].Pill.EnableInClassList("active", bladePalettePills[i].Style == cur);
+            }
+
+            if (lobbyStyleTagline != null)
+                lobbyStyleTagline.text = HudStyleEngine.SpecFor(cur).Tagline;
+
+            if (lobbyNavPlay != null) lobbyNavPlay.text = HudStyleEngine.FormatNavBlade(cur, 1, "Играть");
+            if (lobbyNavCodex != null) lobbyNavCodex.text = HudStyleEngine.FormatNavBlade(cur, 2, "Справочник");
+            if (lobbySettingsBtn != null) lobbySettingsBtn.text = HudStyleEngine.FormatNavBlade(cur, 3, "Настройки");
+            if (lobbyQuitBtn != null) lobbyQuitBtn.text = HudStyleEngine.FormatNavBlade(cur, 4, "Выход");
         }
 
         static Button CreatePickCard(string loadout, bool isMaster, Action onPick)
@@ -184,13 +372,31 @@ namespace Fbt.View
 
             var art = new VisualElement { pickingMode = PickingMode.Ignore };
             art.AddToClassList("lobby-pick-art");
-            if (vis.PortraitTexture != null) art.style.backgroundImage = new StyleBackground(vis.PortraitTexture);
+            if (vis.PortraitTexture != null)
+            {
+                art.style.backgroundImage = new StyleBackground(vis.PortraitTexture);
+            }
+            else
+            {
+                art.Add(new ArcaneCrestElement(alphaScale: 0.78f));
+                art.Add(HudStyleEngine.CreateIcon(isMaster ? "icon_seal" : "icon_swords", "empty-art-emblem"));
+            }
 
-            var nameLbl = new Label(vis.Name) { pickingMode = PickingMode.Ignore };
+            var scrim = new VisualElement { pickingMode = PickingMode.Ignore };
+            scrim.AddToClassList("lobby-pick-scrim");
+            scrim.style.backgroundImage = new StyleBackground(HudSurfaceTextures.PortraitScrim);
+
+            var topBar = new VisualElement { pickingMode = PickingMode.Ignore };
+            topBar.AddToClassList("lobby-pick-topbar");
+
+            var nameLbl = new Label((vis.ShortName ?? vis.Name).ToUpperInvariant()) { pickingMode = PickingMode.Ignore };
             nameLbl.AddToClassList("lobby-pick-name");
 
             card.Add(art);
+            card.Add(scrim);
+            card.Add(topBar);
             card.Add(nameLbl);
+            card.tooltip = vis.Name;
             card.clicked += () => { GameAudioManager.PlayUiClick(); onPick?.Invoke(); };
             return card;
         }
@@ -201,8 +407,18 @@ namespace Fbt.View
             lobbyModeHost?.EnableInClassList("active", isHost);
             lobbyModeJoin?.EnableInClassList("active", !isHost);
             address?.SetEnabled(!isHost);
+            if (address != null) address.style.display = isHost ? DisplayStyle.None : DisplayStyle.Flex;
+            if (addressLabel != null) addressLabel.style.display = isHost ? DisplayStyle.None : DisplayStyle.Flex;
             if (lobbyCreateRoomBtn != null) lobbyCreateRoomBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
-            if (lobbyStart != null) lobbyStart.text = isHost ? "Быстрый бой" : "Подключиться";
+            if (lobbyStart != null)
+            {
+                lobbyStart.text = isHost ? "ПОЛИГОН" : "ПОДКЛЮЧИТЬСЯ";
+                lobbyStart.tooltip = isHost
+                    ? "Быстрый тестовый бой без драфта с парой со сцены"
+                    : "Подключиться к лобби или матчу хоста по IP";
+                lobbyStart.EnableInClassList("lobby-sandbox-btn", isHost);
+                lobbyStart.EnableInClassList("lobby-start-btn", !isHost);
+            }
             RefreshLobbySummary();
         }
 
@@ -211,6 +427,7 @@ namespace Fbt.View
             selectedLobbyHero = loadout;
             for (int i = 0; i < lobbyHeroCards.Count; i++)
                 lobbyHeroCards[i].Card.EnableInClassList("active", lobbyHeroCards[i].Loadout == loadout);
+            RefreshHeroShowcase();
             RefreshLobbySummary();
         }
 
@@ -219,21 +436,250 @@ namespace Fbt.View
             selectedLobbyMaster = loadout;
             for (int i = 0; i < lobbyMasterCards.Count; i++)
                 lobbyMasterCards[i].Card.EnableInClassList("active", lobbyMasterCards[i].Loadout == loadout);
+            RefreshHeroShowcase();
             RefreshLobbySummary();
+        }
+
+        void RefreshHeroShowcase()
+        {
+            HideShowcaseTooltip();
+            if (!string.IsNullOrEmpty(selectedLobbyHero))
+            {
+                var hVis = HeroVisual.For(selectedLobbyHero);
+                if (showcaseHeroName != null)
+                    showcaseHeroName.text = (hVis.Name ?? selectedLobbyHero).ToUpperInvariant();
+                if (showcaseHeroRole != null)
+                    showcaseHeroRole.text = !string.IsNullOrEmpty(hVis.RoleSubtitle) ? hVis.RoleSubtitle : "Боевой Слуга Войны Святого Грааля";
+
+                if (showcaseSkillsRow != null)
+                {
+                    showcaseSkillsRow.Clear();
+                    var hKit = CodexCatalog.BuildHeroKit(selectedLobbyHero, withRelic: false);
+                    if (hKit != null)
+                    {
+                        AppendShowcaseNodes(showcaseSkillsRow, hKit.PrimaryAbilities);
+                        AppendShowcaseNodes(showcaseSkillsRow, hKit.SecondaryAbilities);
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(selectedLobbyMaster))
+            {
+                var mVis = HeroVisual.For(selectedLobbyMaster);
+                int seals = MasterCore.DefaultMaxMana(selectedLobbyMaster);
+                if (showcaseMasterLine != null)
+                    showcaseMasterLine.text = $"МАСТЕР · {(mVis.Name ?? selectedLobbyMaster).ToUpperInvariant()}";
+                if (showcaseMasterSealsLbl != null)
+                    showcaseMasterSealsLbl.text = $"{seals} печ.";
+                showcaseMasterPips?.SetSeals(seals, seals);
+
+                if (showcaseMasterSkillsRow != null)
+                {
+                    showcaseMasterSkillsRow.Clear();
+                    var mKit = CodexCatalog.BuildMasterKit(selectedLobbyMaster, withUpgrade: false, withEmpowered: false);
+                    if (mKit != null)
+                    {
+                        AppendShowcaseNodes(showcaseMasterSkillsRow, mKit.PrimaryAbilities);
+                        if (mKit.SpecialMasterItem != ItemId.None)
+                            AppendShowcaseItemTile(showcaseMasterSkillsRow, mKit.SpecialMasterItem, mKit.SpecialMasterItemDescription);
+                        AppendShowcaseNodes(showcaseMasterSkillsRow, mKit.SecondaryAbilities);
+                    }
+                }
+            }
+        }
+
+        void AppendShowcaseNodes(VisualElement row, IReadOnlyList<CodexAbilityNode> nodes)
+        {
+            if (nodes == null || row == null) return;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                var n = nodes[i];
+                var tile = new VisualElement();
+                tile.AddToClassList("showcase-skill-tile");
+                if (n.IsCombo) tile.AddToClassList("is-combo");
+                if (n.IsPassive) tile.AddToClassList("is-passive");
+                if (n.Visual?.IconTexture is Texture2D tex)
+                    tile.style.backgroundImage = new StyleBackground(tex);
+                else
+                    tile.Add(HudStyleEngine.CreateIcon(n.IsCombo ? "icon_crown" : "icon_swords", "empty-topbar-emblem"));
+
+                HudChrome.AttachSocketOverlay(tile);
+                string keyStr = n.IsCombo
+                    ? GameSettings.Current.GetSlotBind(7).FormatShort()
+                    : !string.IsNullOrEmpty(n.KeyOverride)
+                        ? n.KeyOverride
+                        : n.SlotIndex >= 0 ? GameSettings.Current.GetSlotBind(n.SlotIndex).FormatShort() : "";
+                if (!string.IsNullOrEmpty(keyStr) && !n.IsPassive)
+                {
+                    var cap = new Label(keyStr) { pickingMode = PickingMode.Ignore };
+                    cap.AddToClassList("showcase-skill-key");
+                    tile.Add(cap);
+                }
+
+                string keyBadge = n.IsPassive ? "ПАССИВ" : !string.IsNullOrEmpty(keyStr) ? keyStr : "НАВЫК";
+                tile.RegisterCallback<PointerEnterEvent>(_ => ShowShowcaseNodeTooltip(tile, n, keyBadge));
+                tile.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShowcaseTile == tile) HideShowcaseTooltip(); });
+                row.Add(tile);
+            }
+        }
+
+        void AppendShowcaseItemTile(VisualElement row, ItemId id, string description)
+        {
+            var tile = new VisualElement();
+            tile.AddToClassList("showcase-skill-tile");
+            tile.AddToClassList("is-combo");
+            if (ItemVisual.IconOf(id) is Texture2D tex)
+                tile.style.backgroundImage = new StyleBackground(tex);
+            HudChrome.AttachSocketOverlay(tile);
+            var cap = new Label("ДАР") { pickingMode = PickingMode.Ignore };
+            cap.AddToClassList("showcase-skill-key");
+            tile.Add(cap);
+
+            string title = ItemVisual.TitleOf(id);
+            tile.RegisterCallback<PointerEnterEvent>(_ =>
+                ShowShowcaseCustomTooltip(tile, title, "ДАР МАСТЕРА", 0, "Особый предмет", "", "", description ?? ""));
+            tile.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredShowcaseTile == tile) HideShowcaseTooltip(); });
+            row.Add(tile);
+        }
+
+        void ShowShowcaseNodeTooltip(VisualElement anchor, CodexAbilityNode n, string keyBadge)
+        {
+            string dmgPill = n.IsPassive ? "Пассивная"
+                : n.DamageKind == DamageKind.Pure ? "Чистый урон"
+                : n.DamageKind == DamageKind.Magical ? "Магический урон"
+                : n.DamageKind == DamageKind.Adaptive ? "Маг. → Чистый"
+                : "Тактическая";
+
+            string castMeta = n.SealCost > 0
+                ? (n.CastTime > 0f ? $"Печати: {n.SealCost} · Каст: {n.CastTime:0.##} с" : $"Печати: {n.SealCost}")
+                : n.CastTime > 0f
+                    ? (n.CastCountsUp ? $"Заряд: до {n.CastTime:0.##} с" : $"Каст: {n.CastTime:0.##} с")
+                    : "";
+
+            string cdText = n.RequiresRelic ? "Нужна реликвия"
+                : n.IsOncePerRound ? "Раз за раунд"
+                : n.Cooldown > 0f ? $"КД: {n.Cooldown:0.#} с" : "";
+
+            var sb = new StringBuilder(n.Description ?? "");
+            for (int c = 0; c < n.Children.Count; c++)
+            {
+                var ch = n.Children[c];
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append("↳ ").Append(ch.Title).Append(": ").Append(ch.Description);
+            }
+
+            ShowShowcaseCustomTooltip(anchor, n.Title ?? "Умение", keyBadge, n.CombatLevel, dmgPill, castMeta, cdText, sb.ToString(), n.DamageKind, n.HasCombatLevel);
+        }
+
+        void ShowShowcaseCustomTooltip(
+            VisualElement anchor,
+            string title,
+            string keyBadge,
+            int level,
+            string typeLabel,
+            string castMeta,
+            string cdMeta,
+            string body,
+            DamageKind dmg = DamageKind.None,
+            bool showZeroLevel = false)
+        {
+            if (tooltip == null || hudRoot == null) return;
+            hoveredShowcaseTile = anchor;
+            if (tooltipTitle != null) tooltipTitle.text = title;
+            if (tooltipKey != null) tooltipKey.text = keyBadge;
+
+            if (tooltipLvl != null)
+            {
+                for (int i = 0; i < ShowcaseLvlClasses.Length; i++)
+                    tooltipLvl.EnableInClassList(ShowcaseLvlClasses[i], false);
+                if (level > 0 || (level == 0 && showZeroLevel))
+                {
+                    int idx = Mathf.Clamp(level, 0, 6);
+                    tooltipLvl.EnableInClassList(ShowcaseLvlClasses[idx], true);
+                    tooltipLvl.text = level >= 6 ? "LVL ∞" : $"LVL {level}";
+                    tooltipLvl.style.display = DisplayStyle.Flex;
+                }
+                else
+                {
+                    tooltipLvl.style.display = DisplayStyle.None;
+                }
+            }
+
+            if (tooltipType != null)
+            {
+                tooltipType.text = typeLabel;
+                tooltipType.EnableInClassList("dmg-magical", dmg == DamageKind.Magical);
+                tooltipType.EnableInClassList("dmg-pure", dmg == DamageKind.Pure);
+                tooltipType.EnableInClassList("dmg-adaptive", dmg == DamageKind.Adaptive);
+            }
+            if (tooltipCast != null)
+            {
+                tooltipCast.text = castMeta;
+                tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (tooltipCd != null)
+            {
+                tooltipCd.text = cdMeta;
+                tooltipCd.style.display = !string.IsNullOrEmpty(cdMeta) ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (tooltipMeta != null) tooltipMeta.style.display = DisplayStyle.Flex;
+            if (tooltipBody != null) tooltipBody.text = body;
+
+            tooltip.style.display = DisplayStyle.Flex;
+            PositionShowcaseTooltip();
+        }
+
+        void PositionShowcaseTooltip()
+        {
+            if (hoveredShowcaseTile == null || tooltip == null || hudRoot == null) return;
+            var rb = hudRoot.worldBound;
+            var ab = hoveredShowcaseTile.worldBound;
+            if (rb.width <= 0f || ab.width <= 0f) return;
+
+            var card = hoveredShowcaseTile;
+            for (var p = hoveredShowcaseTile.parent; p != null && p != hudRoot; p = p.parent)
+                if (p.ClassListContains("lobby-showcase") || p.ClassListContains("draft-dossier-card")) { card = p; break; }
+            var cb = card.worldBound.width > 0f ? card.worldBound : ab;
+
+            float w = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 368f;
+            float h = tooltip.resolvedStyle.height > 10f ? tooltip.resolvedStyle.height : 220f;
+            float leftOfCard = (cb.xMin - rb.xMin) - w - 14f;
+            float left = leftOfCard >= 14f
+                ? leftOfCard
+                : Mathf.Clamp(ab.center.x - rb.xMin - w * 0.5f, 14f, Mathf.Max(14f, rb.width - w - 14f));
+            float top = Mathf.Clamp(ab.yMin - rb.yMin - 6f, 14f, Mathf.Max(14f, rb.height - h - 14f));
+            tooltip.style.bottom = StyleKeyword.Auto;
+            tooltip.style.left = left;
+            tooltip.style.top = top;
+        }
+
+        internal void HideShowcaseTooltip()
+        {
+            if (hoveredShowcaseTile == null) return;
+            hoveredShowcaseTile = null;
+            if (tooltip != null) tooltip.style.display = DisplayStyle.None;
         }
 
         void RefreshLobbySummary()
         {
             if (lobbySummary == null) return;
-            string heroName = !string.IsNullOrEmpty(selectedLobbyHero) ? HeroVisual.For(selectedLobbyHero).Name : "—";
-            string masterName = !string.IsNullOrEmpty(selectedLobbyMaster) ? HeroVisual.For(selectedLobbyMaster).ShortName : "—";
-            string where = hostMode ? "хост на этом ПК" : (address != null ? address.value.Trim() : "localhost");
-            lobbySummary.text = $"{heroName}  ·  {masterName}  ·  {activeMapLabel}  ·  {where}";
+            if (hostMode)
+            {
+                string heroName = !string.IsNullOrEmpty(selectedLobbyHero) ? HeroVisual.For(selectedLobbyHero).ShortName : "—";
+                string masterName = !string.IsNullOrEmpty(selectedLobbyMaster) ? HeroVisual.For(selectedLobbyMaster).ShortName : "—";
+                lobbySummary.text = $"Лобби — команды и драфт  ·  Полигон: {heroName} + {masterName}";
+            }
+            else
+            {
+                string where = address != null ? address.value.Trim() : "localhost";
+                lobbySummary.text = $"Вход в комнату драфта или активный матч: {where}";
+            }
         }
 
         void OnStartClicked()
         {
             GameAudioManager.PlayUiClick();
+            HideShowcaseTooltip();
             if (lobbyStatus != null) lobbyStatus.text = "";
             if (net == null) return;
             SyncPlayerNameToNet();
@@ -274,6 +720,8 @@ namespace Fbt.View
             var key = GameSettings.Current.GetActionBind(ActionBinding.MatchMenu).FormatDisplay();
             if (drawerKey != null) drawerKey.text = key;
             menuButton.tooltip = IsOpen ? $"Свернуть меню ({key})" : $"Открыть меню ({key})";
+            SyncLobbyStylePills();
+            RefreshHeroShowcase();
             codexPanel?.RefreshKeyLabels();
             draftInspector?.Refresh();
         }
@@ -286,9 +734,12 @@ namespace Fbt.View
             menu.EnableInClassList("expanded", show);
             menuButton.text = show ? "‹" : "›";
             RefreshKeyLabels();
-            if (tooltip != null) tooltip.style.display = DisplayStyle.None;
+            if (LobbyShown) HideShowcaseTooltip();
+            else if (tooltip != null) tooltip.style.display = DisplayStyle.None;
             if (show) InvalidateDrawerCaches();
         }
+
+        internal void DisposeStage(Camera cam) => stagePreview.Dispose(cam);
 
         public void Update(bool hideToggle = false)
         {
@@ -313,11 +764,16 @@ namespace Fbt.View
             if (LobbyShown)
             {
                 if (IsOpen) Show(false);
+                if (showcaseSkillsRow != null && showcaseSkillsRow.childCount == 0 && !string.IsNullOrEmpty(selectedLobbyHero))
+                    RefreshHeroShowcase();
                 UpdateLobbyOverlay(connectedOrStarting);
                 return;
             }
 
+            HideShowcaseTooltip();
             wasShowingRoom = false;
+            lobby?.EnableInClassList("room-fullscreen", false);
+            if (lobbySidebar != null) lobbySidebar.style.display = DisplayStyle.Flex;
             if (codexOpen) SetCodexOpen(false);
             if (!IsOpen) return;
 

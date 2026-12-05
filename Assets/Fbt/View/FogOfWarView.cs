@@ -370,7 +370,7 @@ namespace Fbt.View
         static void GatherVisionInputs(Simulation world, int ownTeam, UnitViews views, out VisionHeader header)
         {
             bool roundsEnabled = world.Rounds.Enabled;
-            bool hasZone = roundsEnabled && world.Rounds.HasCaptureZone;
+            bool hasZone = world.Rounds.IsCaptureZoneActive;
             bool hasSpawn = roundsEnabled && (ownTeam == 0 || ownTeam == 1);
             var spawnPos = hasSpawn ? world.Rounds.SpawnOf(ownTeam) : default;
 
@@ -474,7 +474,7 @@ namespace Fbt.View
             bool hasCurRect = false;
             int curC0 = 0, curR0 = 0, curC1 = -1, curR1 = -1;
 
-            if (world.Rounds.Enabled && world.Rounds.HasCaptureZone)
+            if (world.Rounds.IsCaptureZoneActive)
             {
                 nav.StampCircleMask(world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, targetMask, FeatherUnits);
                 ExpandStampBounds(nav, world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);

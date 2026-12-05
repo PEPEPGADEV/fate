@@ -46,6 +46,7 @@ namespace Fbt.View
             ItemId.ZenitsuRelic => LoadIcon("Hud/item_zenitsu_relic"),
             ItemId.VespaRelic => LoadIcon("Hud/item_vespa_relic"),
             ItemId.LiShuwenRelic => LoadIcon("Hud/item_li_shuwen_relic"),
+            ItemId.LeiHengRelic => LoadIcon("Hud/item_lei_heng_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -61,6 +62,7 @@ namespace Fbt.View
             ItemId.BlackMarketGuard => LoadIcon("Hud/item_black_market_guard"),
             ItemId.BlinkDagger => LoadIcon("Hud/item_blink_dagger"),
             ItemId.Strashilka => LoadIcon("Hud/item_ward_sentry"),
+            ItemId.TeterivBeer => LoadIcon("Hud/item_teteriv_beer"),
             _ => null,
         };
 
@@ -70,6 +72,7 @@ namespace Fbt.View
             ItemId.ZenitsuRelic => "Реликвия Зеницу",
             ItemId.VespaRelic => "Distortion detective",
             ItemId.LiShuwenRelic => "Реликвия Ли Шувэня",
+            ItemId.LeiHengRelic => "Tributary Cigars",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -85,6 +88,7 @@ namespace Fbt.View
             ItemId.BlackMarketGuard => "Страж реакции (Чёрный рынок)",
             ItemId.BlinkDagger => "Блинк Даггер",
             ItemId.Strashilka => "Страшилка",
+            ItemId.TeterivBeer => "Пиво \"Тетерiв\"",
             _ => "Предмет",
         };
 
@@ -93,13 +97,15 @@ namespace Fbt.View
             switch (id)
             {
                 case ItemId.IkkiRelic:
-                    return "Открывает комбо Итто Шура (G). Не передаётся.";
+                    return "Открывает комбо Итто Шура (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.ZenitsuRelic:
-                    return "Открывает комбо Восхождение грома (G). Не передаётся.";
+                    return "Открывает комбо Восхождение грома (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.VespaRelic:
                     return "Открывает комбо Rend Space (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.LiShuwenRelic:
-                    return "Открывает комбо Без второго удара (G). Не передаётся.";
+                    return "Открывает комбо Без второго удара (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                case ItemId.LeiHengRelic:
+                    return "Открывает комбо Безупречный Шквал Истребителя Тигров (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);
@@ -144,6 +150,8 @@ namespace Fbt.View
                     return $"Чёрный рынок (1 зар., КД {ItemCatalog.BlinkDaggerCooldown:0} с): мгновенно телепортирует к точке на расстояние до {ItemCatalog.BlinkDaggerRange:0} и даёт невидимость на {ItemCatalog.BlinkDaggerInvisDuration:0.#} с. Ломается и исчезает после использования или получения урона.";
                 case ItemId.Strashilka:
                     return $"Чёрный рынок (1 зар., дальность {ItemCatalog.CastRange(id):0}): ставит сундук-мину (радиус {ItemCatalog.StrashilkaRadius:0} u). Враги внутри получают {ItemCatalog.StrashilkaStunDuration:0.#} с стана и блок печатей, а сзади прибегает Охотник с серией ударов и броском.";
+                case ItemId.TeterivBeer:
+                    return $"Расходник (складывается в стопку, КД {ItemCatalog.TeterivBeerCooldown:0} с): восстанавливает {ItemCatalog.TeterivBeerHealTotal:0} ХП за {ItemCatalog.TeterivBeerDuration:0.#} с. Эффект сбивается при получении урона.";
                 default:
                     return "";
             }

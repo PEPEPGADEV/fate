@@ -34,9 +34,11 @@ namespace Fbt.View
         public ZoneEntry[] Zones = Array.Empty<ZoneEntry>();
         public Vector3[] LeftSpawns = Array.Empty<Vector3>();
         public Vector3[] RightSpawns = Array.Empty<Vector3>();
-        [Tooltip("Optional custom capture zone center in Source units; default is midpoint between team spawns.")]
+        [Tooltip("Optional custom single capture zone center in Source units (disables dynamic 5x3 zone layout when enabled).")]
         public bool OverrideCaptureZone;
         public Vector2 CaptureZoneCenter;
+        [Tooltip("15 capture zone centers (5 score-tier columns x 3 lanes: Bot, Mid, Top per column; col 0 closest to Left/Team 0, col 4 closest to Right/Team 1).")]
+        public Vector2[] CaptureZonePositions = Array.Empty<Vector2>();
 
         public NavHeaderData NavHeader = new NavHeaderData
         {

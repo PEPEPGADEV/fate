@@ -78,6 +78,8 @@ namespace Fbt.Core
         public readonly Dictionary<string, string> Materials = new Dictionary<string, string>();
         /// <summary>Lowercase FBX material names marked two-sided in a Unity .fbtmodel.json manifest.</summary>
         public readonly HashSet<string> TwoSidedMaterials = new HashSet<string>();
+        /// <summary>Lowercase FBX material names marked alpha-clipped (cutout) in a Unity .fbtmodel.json manifest.</summary>
+        public readonly HashSet<string> AlphaClipMaterials = new HashSet<string>();
 
         /// <summary>ModelDoc names Blender multi-mesh nodes "&lt;node&gt;_mesh0003" while Unity imports "&lt;node&gt;".</summary>
         public static string StripMeshSuffix(string name)

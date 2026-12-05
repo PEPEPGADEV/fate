@@ -21,6 +21,9 @@ namespace Fbt.Core
         public const string LiShuwen = "li_shuwen";
         public const string LiShuwenHero = "npc_dota_hero_li_shuwen_template";
 
+        public const string LeiHeng = "lei_heng";
+        public const string LeiHengHero = "npc_dota_hero_lei_heng_template";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -33,7 +36,7 @@ namespace Fbt.Core
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsMaster(string loadout) =>
@@ -51,6 +54,7 @@ namespace Fbt.Core
             Zenitsu => ZenitsuHero,
             Vespa => VespaHero,
             LiShuwen => LiShuwenHero,
+            LeiHeng => LeiHengHero,
             _ => null,
         };
 
@@ -64,6 +68,8 @@ namespace Fbt.Core
         static readonly int[] VespaSlots = { 0, 2, 3, 5, 8, 6, 10, 9 };
         // Q(0), W(1), E(2), D(5), F(4), R(3), T(7), G(8); hidden Q recast at 6.
         static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, 7, 8 };
+        // Q(0), W(2), E(5), D(4), F(7), R(6), T(9), G(8); hidden recasts at 1 (Q2) and 3 (W2).
+        static readonly int[] LeiHengSlots = { 0, 2, 5, 4, 7, 6, 9, 8 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -77,6 +83,7 @@ namespace Fbt.Core
             Zenitsu => ZenitsuSlots,
             Vespa => VespaSlots,
             LiShuwen => LiShuwenSlots,
+            LeiHeng => LeiHengSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
@@ -187,6 +194,22 @@ namespace Fbt.Core
                     unit.AddAbility(LiShuwenCombo.FromData());
                     lf.ShadowClone = unit.AddAbility(LiShuwenShadowF.FromData());
                     lf.ShadowClone.CastFrom = lf;
+                    return;
+                case LeiHeng:
+                    var lhq = unit.AddAbility(LeiHengQ.FromData());
+                    lhq.Recast = unit.AddAbility(LeiHengQRecast.FromData());
+                    lhq.Recast.Primary = lhq;
+                    lhq.Recast.CastFrom = lhq;
+                    var lhw = unit.AddAbility(LeiHengW.FromData());
+                    lhw.Recast = unit.AddAbility(LeiHengWRecast.FromData());
+                    lhw.Recast.Primary = lhw;
+                    lhw.Recast.CastFrom = lhw;
+                    unit.AddAbility(LeiHengD.FromData());
+                    unit.AddAbility(LeiHengE.FromData());
+                    unit.AddAbility(LeiHengR.FromData());
+                    unit.AddAbility(LeiHengF.FromData());
+                    unit.AddAbility(LeiHengCombo.FromData());
+                    unit.AddAbility(LeiHengT.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

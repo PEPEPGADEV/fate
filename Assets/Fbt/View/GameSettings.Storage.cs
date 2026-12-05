@@ -120,6 +120,7 @@ namespace Fbt.View
             showControlsHint = getInt(KeyControlsHint, 1) != 0;
             showPerformanceStats = getInt(KeyPerfStats, 0) != 0;
             uiScalePercent = SnapStep(Mathf.Clamp(getInt(KeyUiScale, 100), MinUiScale, MaxUiScale), 5);
+            uiStyle = ClampUiStyle((HudVisualStyle)getInt(KeyUiStyle, (int)HudVisualStyle.Grimoire));
 
             masterVolumePercent = Mathf.Clamp(getInt(KeyMasterVolume, 100), 0, 100);
             sfxVolumePercent = Mathf.Clamp(getInt(KeySfxVolume, 100), 0, 100);
@@ -278,6 +279,7 @@ namespace Fbt.View
                     break;
                 case "interface":
                     uiScalePercent = 100; setInt(KeyUiScale, 100);
+                    uiStyle = HudVisualStyle.Grimoire; setInt(KeyUiStyle, (int)HudVisualStyle.Grimoire);
                     showControlsHint = true; setInt(KeyControlsHint, 1);
                     showPerformanceStats = false; setInt(KeyPerfStats, 0);
                     break;
@@ -310,6 +312,16 @@ namespace Fbt.View
             CastMode.Quick => CastMode.Quick,
             CastMode.QuickRelease => CastMode.QuickRelease,
             _ => CastMode.Inherit,
+        };
+
+        static HudVisualStyle ClampUiStyle(HudVisualStyle style) => style switch
+        {
+            HudVisualStyle.Grimoire => HudVisualStyle.Grimoire,
+            HudVisualStyle.Nocturne => HudVisualStyle.Nocturne,
+            HudVisualStyle.Chaldea => HudVisualStyle.Chaldea,
+            HudVisualStyle.NocturneCrimson => HudVisualStyle.NocturneCrimson,
+            HudVisualStyle.NocturneSakura => HudVisualStyle.NocturneSakura,
+            _ => HudVisualStyle.Grimoire,
         };
 
         static int SnapFpsLimit(int value)

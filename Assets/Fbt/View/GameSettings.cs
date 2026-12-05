@@ -11,6 +11,15 @@ using UnityEditor;
 
 namespace Fbt.View
 {
+    public enum HudVisualStyle : byte
+    {
+        Grimoire = 0,
+        Nocturne = 1,
+        Chaldea = 2,
+        NocturneCrimson = 3,
+        NocturneSakura = 4,
+    }
+
     /// <summary>
     /// Local player settings (controls, rich keybinds, camera, selection, graphics, audio, music, interface),
     /// persisted via PlayerPrefs. Single source of truth shared across input, camera, audio, HUD and SettingsMenu.
@@ -123,6 +132,7 @@ namespace Fbt.View
         const string KeyControlsHint = "Fbt.Hud.ControlsHint";
         const string KeyPerfStats = "Fbt.Hud.PerfStats";
         const string KeyUiScale = "Fbt.Hud.UiScalePercent";
+        const string KeyUiStyle = "Fbt.Hud.UiStyle";
 
         const string KeySfxVolume = "Fbt.Audio.SfxVolumePercent";
         const string KeyMusicVolume = "Fbt.Audio.MusicVolumePercent";
@@ -344,6 +354,20 @@ namespace Fbt.View
         }
 
         public float UiScale => uiScalePercent / 100f;
+
+        HudVisualStyle uiStyle;
+        public HudVisualStyle UiStyle
+        {
+            get => uiStyle;
+            set
+            {
+                var clamped = ClampUiStyle(value);
+                if (uiStyle == clamped) return;
+                uiStyle = clamped;
+                setInt(KeyUiStyle, (int)clamped);
+                Changed?.Invoke();
+            }
+        }
 
         int masterVolumePercent;
         public int MasterVolumePercent

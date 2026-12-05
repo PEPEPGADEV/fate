@@ -22,7 +22,7 @@ namespace Fbt.Core
     /// <summary>
     /// Vespa G combo (vespa_combo — Rend Space): requires Distortion detective relic in rounds.
     /// After a brief anchored windup (globally audible, reveals Vespa to all enemies on the map),
-    /// hurls the harpoon up to 3000 units at extreme speed (LVL 3). On hit, the harpoon overshoots
+    /// hurls the harpoon up to 3000 units at extreme speed (LVL 2). On hit, the harpoon overshoots
     /// behind the victim while Vespa sprints behind them at blinding speed to catch it, then carves
     /// back and forth through the immobilized victim before finishing with a decapitating Rend Space slash.
     /// </summary>
@@ -30,7 +30,7 @@ namespace Fbt.Core
     {
         public const string Name = "vespa_combo";
 
-        public int CombatLevel { get; set; } = 3;
+        public int CombatLevel { get; set; } = 2;
         public float ProjectileRange { get; private set; } = 3000f;
         public float ProjectileSpeed { get; private set; } = 7500f;
         public float ProjectileRadius { get; private set; } = 105f;
@@ -46,9 +46,9 @@ namespace Fbt.Core
         public float FinisherOvershoot { get; private set; } = 580f;
         public float RendFreezeDuration { get; private set; } = 0.55f;
         public float RendHoldDuration { get; private set; } = 0.50f;
-        public float ThrowDamageMultiplier { get; private set; } = 2.5f;
-        public float SlashDamageMultiplier { get; private set; } = 2.25f;
-        public float FinisherDamageMultiplier { get; private set; } = 10.5f;
+        public float ThrowDamageMultiplier { get; private set; } = 2.0f;
+        public float SlashDamageMultiplier { get; private set; } = 1.5f;
+        public float FinisherDamageMultiplier { get; private set; } = 8.0f;
         public int ThrowTremorStacks { get; private set; } = 2;
         public int SlashTremorStacks { get; private set; } = 2;
         public int FinisherTremorStacks { get; private set; } = 3;
@@ -100,9 +100,9 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaCombo
             {
-                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 3f)),
+                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.65f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 120f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 240f),
                 ProjectileRange = Kv1.Float(values, "projectile_range", 3000f),
                 ProjectileSpeed = Kv1.Float(values, "projectile_speed", 7500f),
                 ProjectileRadius = Kv1.Float(values, "projectile_radius", 105f),
@@ -118,9 +118,9 @@ namespace Fbt.Core
                 FinisherOvershoot = Kv1.Float(values, "finisher_overshoot", 580f),
                 RendFreezeDuration = Kv1.Float(values, "rend_freeze_duration", 0.55f),
                 RendHoldDuration = Kv1.Float(values, "rend_hold_duration", 0.50f),
-                ThrowDamageMultiplier = Kv1.Float(values, "throw_damage_multiplier", 2.5f),
-                SlashDamageMultiplier = Kv1.Float(values, "slash_damage_multiplier", 2.25f),
-                FinisherDamageMultiplier = Kv1.Float(values, "finisher_damage_multiplier", 10.5f),
+                ThrowDamageMultiplier = Kv1.Float(values, "throw_damage_multiplier", 2.0f),
+                SlashDamageMultiplier = Kv1.Float(values, "slash_damage_multiplier", 1.5f),
+                FinisherDamageMultiplier = Kv1.Float(values, "finisher_damage_multiplier", 8.0f),
                 ThrowTremorStacks = Math.Max(0, (int)Kv1.Float(values, "throw_tremor_stacks", 2f)),
                 SlashTremorStacks = Math.Max(0, (int)Kv1.Float(values, "slash_tremor_stacks", 2f)),
                 FinisherTremorStacks = Math.Max(0, (int)Kv1.Float(values, "finisher_tremor_stacks", 3f)),
@@ -212,23 +212,30 @@ namespace Fbt.Core
             EnterStage(VespaComboStage.HarpoonFlight, flightDuration);
         }
 
-        protected internal override bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier)
+        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
-            if (projectile.Id != ActiveProjectileId) return false;
-            return true;
+            if (Stage != VespaComboStage.HarpoonFlight || projectile == null || projectile.Id != ActiveProjectileId) return 0f;
+            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+            return sim.EstimateHitDamage(attacker, target, source.Agility * ThrowDamageMultiplier, magical: true);
         }
-
-        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target) =>
-            Stage == VespaComboStage.HarpoonFlight && projectile != null && projectile.Id == ActiveProjectileId && !projectile.Parried
-                ? sim.EstimateHitDamage(source, target, source.Agility * ThrowDamageMultiplier, magical: true)
-                : 0f;
 
         protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             if (Stage != VespaComboStage.HarpoonFlight || projectile.Id != ActiveProjectileId) return;
 
-            if (projectile.Parried || !IsVictimAliveForCombo(target))
+            if (target == source)
             {
+                var attacker = sim.EffectiveProjectileAttacker(projectile, source);
+                sim.ApplyMagicalDamage(attacker, target, source.Agility * ThrowDamageMultiplier, isDirect: true);
+                VespaD.ApplyTremor(sim, attacker, target, ThrowTremorStacks);
+                ActiveProjectileId = -1;
+                End(sim, source);
+                return;
+            }
+
+            if (!IsVictimAliveForCombo(target))
+            {
+                ActiveProjectileId = -1;
                 End(sim, source);
                 return;
             }
@@ -252,7 +259,7 @@ namespace Fbt.Core
             EnterStage(VespaComboStage.Pursuit, pursuitDur);
 
             ApplyComboDamage(sim, source, target, source.Agility * ThrowDamageMultiplier, lethal: false);
-            VespaD.ApplyTremor(sim, source, target, ThrowTremorStacks);
+            VespaD.ApplyTremor(sim, source, target, ThrowTremorStacks, allowFriendly: true);
 
             if (!target.IsAlive || (sim.IsAuthority && !IsVictimAliveForCombo(target)))
             {
@@ -336,7 +343,7 @@ namespace Fbt.Core
                 case VespaComboStage.SlashDash:
                     caster.Position = StageEndPos;
                     ApplyComboDamage(sim, caster, victim, caster.Agility * SlashDamageMultiplier, lethal: false);
-                    VespaD.ApplyTremor(sim, caster, victim, SlashTremorStacks);
+                    VespaD.ApplyTremor(sim, caster, victim, SlashTremorStacks, allowFriendly: true);
                     LastSlashTick = sim.Tick;
                     SlashIndex++;
                     Simulation.Face(caster, Simulation.SafeDirection(caster.Position, VictimAnchor, -Simulation.SafeForward(caster), out _), instant: true);
@@ -414,17 +421,20 @@ namespace Fbt.Core
             {
                 float raw = caster.Agility * FinisherDamageMultiplier;
                 float preHp = victim.Health;
-                float expectedFinal = raw * (1f - victim.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - victim.IncomingDamageReduction) * victim.IncomingDamageMultiplier;
+                bool blockedByProtection = victim.IsProtected || victim.IsComboProtected;
+                float expectedFinal = blockedByProtection
+                    ? 0f
+                    : raw * (1f - victim.MagicResistance) * caster.OutgoingDamageMultiplier * (1f - victim.IncomingDamageReduction) * victim.IncomingDamageMultiplier;
                 ApplyComboDamage(sim, caster, victim, raw, lethal: true);
                 ClearComboHold(sim, caster, victim);
                 if (IsVictimAliveForCombo(victim))
                 {
-                    VespaD.ApplyTremor(sim, caster, victim, FinisherTremorStacks);
-                    VespaD.TriggerTremorBurst(sim, caster, victim);
+                    VespaD.ApplyTremor(sim, caster, victim, FinisherTremorStacks, allowFriendly: true);
+                    VespaD.TriggerTremorBurst(sim, caster, victim, allowFriendly: true);
                 }
                 lethal = sim.IsAuthority
                     ? (!victim.IsAlive || (victim.Kind == UnitKind.Master && victim.MasterState == MasterState.Downed))
-                    : !sim.SurvivedHit(caster, victim, preHp, expectedFinal);
+                    : (!blockedByProtection && !sim.SurvivedHit(caster, victim, preHp, expectedFinal));
             }
             else
             {
@@ -441,9 +451,10 @@ namespace Fbt.Core
         void ApplyComboDamage(Simulation sim, Unit caster, Unit target, float rawAmount, bool lethal)
         {
             if (target == null || !target.IsAlive || !(rawAmount > 0f)) return;
+            if (target.IsProtected || target.IsComboProtected) return;
             if (!sim.IsAuthority)
             {
-                if (!comboHitDealt && VespaF.HitDealtSkillDamage(sim, caster, target, 0f, rawAmount))
+                if (!comboHitDealt && target.Team != caster.Team && VespaF.HitDealtSkillDamage(sim, caster, target, 0f, rawAmount))
                 {
                     comboHitDealt = true;
                     VespaF.OnSkillDamageDealt(caster);
@@ -472,7 +483,7 @@ namespace Fbt.Core
                 if (rawAmount > 0f)
                 {
                     float dealt = sim.ApplyMagicalDamage(caster, target, rawAmount, isDirect: true);
-                    if (!comboHitDealt && dealt > 0f)
+                    if (!comboHitDealt && target.Team != caster.Team && dealt > 0f)
                     {
                         comboHitDealt = true;
                         VespaF.OnSkillDamageDealt(caster);

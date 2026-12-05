@@ -213,7 +213,10 @@ namespace Fbt.Core
             hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
-            ApplyDamage(hero, target, hero.Agility, isDirect: true);
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.BasicAttack;
+            try { ApplyDamage(hero, target, hero.Agility, isDirect: true); }
+            finally { activeDamageSource = prevSource; }
             if (!target.IsAlive)
                 hero.AttackWardId = -1;
         }
@@ -435,7 +438,7 @@ namespace Fbt.Core
         public bool HasTeamSight(Vector2 point, int viewerTeam)
         {
             if (Nav == null || !Nav.IsLoaded) return true;
-            if (Rounds.Enabled && Rounds.HasCaptureZone
+            if (Rounds.IsCaptureZoneActive
                 && Vector2.DistanceSquared(point, Rounds.ZoneCenter) <= Rounds.ZoneRadius * Rounds.ZoneRadius)
                 return true;
             if (Rounds.Enabled && (viewerTeam == 0 || viewerTeam == 1)

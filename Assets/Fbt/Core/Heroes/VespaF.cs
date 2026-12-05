@@ -9,7 +9,7 @@ namespace Fbt.Core
     /// Grants a 3s non-dispellable speed surge locked at 1500 move speed (immune to slows).
     /// Every 400 units traveled grants +1 Lightning Fast stack (max 5). Coming within 175 units of
     /// an enemy with at least 3 stacks (after movement or after finishing a skill/dash) consumes all
-    /// stacks (ending the speed buff) and performs one ultra-fast LVL 2 piercing slash dash through
+    /// stacks (ending the speed buff) and performs one ultra-fast LVL 1 piercing slash dash through
     /// the target per stack (with a brief 0.1s stand-and-turn pause between consecutive dashes),
     /// dealing 1.5x AGI + 1 Tremor to every enemy along each narrow line.
     /// </summary>
@@ -19,7 +19,7 @@ namespace Fbt.Core
         const float PassOvershoot = 360f;
         const float OrbitalOffsetRatio = 0.28f;
 
-        public int CombatLevel { get; set; } = 2;
+        public int CombatLevel { get; set; } = 1;
         public float BuffDuration { get; private set; } = 3f;
         public float FixedMoveSpeed { get; private set; } = 1500f;
         public float DistancePerStack { get; private set; } = 400f;
@@ -98,7 +98,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new VespaF
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 1f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
                 BuffDuration = Kv1.Float(values, "buff_duration", 3f),
@@ -394,7 +394,7 @@ namespace Fbt.Core
                 flurryTargetPos = target.Position;
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
-            if (!flurryHitDealt && HitDealtSkillDamage(sim, caster, target, dealt, raw))
+            if (!flurryHitDealt && (caster.Dash == null || !caster.Dash.Parried) && HitDealtSkillDamage(sim, caster, target, dealt, raw))
             {
                 flurryHitDealt = true;
                 OnSkillDamageDealt(caster);
@@ -424,7 +424,7 @@ namespace Fbt.Core
                             var dir = Simulation.SafeDirection(caster.Position, seen, Simulation.SafeForward(caster), out _);
                             float rawFin = caster.Agility * FinisherDamageMultiplier;
                             var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), dir, caster.Position, canParry: false, out _, seen,
-                                blockedDamage: sim.EstimateHitDamage(caster, target, rawFin, magical: true));
+                                blockedDamage: sim.EstimateHitDamage(caster, target, rawFin, magical: true), attacker: caster);
                             if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                             {
                                 float dealtFin = sim.ApplyMagicalDamage(caster, target, rawFin);

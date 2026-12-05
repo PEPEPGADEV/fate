@@ -155,8 +155,15 @@ namespace Fbt.Core
 
             core.ClearTimers();
             StopMasterActions(sim, master);
-            if (sim.IsAuthority) sim.Dispel(master, strong: true, buffs: true, debuffs: true);
-            else master.modifiers.RemoveAll(m => m is InvisibleModifier);
+            if (sim.IsAuthority)
+            {
+                sim.Dispel(master, strong: true, buffs: true, debuffs: true);
+                master.modifiers.RemoveAll(m => m.RemovedOnMasterReturn);
+            }
+            else
+            {
+                master.modifiers.RemoveAll(m => m is InvisibleModifier || m.RemovedOnMasterReturn);
+            }
             master.MasterState = MasterState.Parked;
             master.BaseTimeScale = 1f;
             sim.SyncTimeScales();
@@ -452,8 +459,8 @@ namespace Fbt.Core
             if (master.Loadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
             if (master.MasterState == MasterState.LenLastStand)
             {
-                LastStandRemaining -= masterDt;
-                if (LastStandRemaining <= 1e-4f)
+                LastStandRemaining = Math.Max(0f, LastStandRemaining - masterDt);
+                if (LastStandRemaining <= 1e-4f && !master.PreventsMasterReturn)
                     MasterCore.ReturnToHolding(sim, master);
                 return;
             }
@@ -461,7 +468,7 @@ namespace Fbt.Core
             if (master.MasterState == MasterState.Active && HasReturnTimer)
             {
                 ReturnRemaining = Math.Max(0f, ReturnRemaining - masterDt);
-                if (ReturnRemaining <= 1e-4f && master.Casting == null && !master.IsStunned)
+                if (ReturnRemaining <= 1e-4f && master.Casting == null && !master.IsStunned && !master.PreventsMasterReturn)
                     MasterCore.ReturnToHolding(sim, master);
             }
         }
