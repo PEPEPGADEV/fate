@@ -27,7 +27,7 @@ globs: "**/Assets/Fbt/Core/**"
     reference concrete hero classes (`Ikki*`, `Zenitsu*`, `Vespa*`, `LiShuwen*`) or cross-couple heroes (`DocsFreshnessTests` enforced).
     Put reusable combat contracts on `Ability`/`Modifier` (named by mechanic, never per-skill) and use narrow role interfaces (`I*`) for rare 1–2-skill mechanics instead of bloating `Ability.cs` with one-off virtual flags.
   - For one-shot View cues, emit `SimEvent` (`Simulation.EmitEvent`) instead of adding serialized `*Seq` or `Last*Tick` counters.
-  - Split large classes via `partial` or dedicated types; keep `.cs` files ≤ 800 lines (target ≤ 700).
+  - Split large classes via `partial` or dedicated types; aim for ~700–800 lines per `.cs` file (hard cap 1200 in `DocsFreshnessTests`; avoid line-cramming or artificial splits).
 - Step order: time scales, dash/projectile tick resets, passive & item cooldowns, `Ability.StepAlways`,
   dead-unit `Ability.StepWhileDead` + `Modifier.SurvivesDeath`; live units in spawn order (StepUnit:
   modifiers, cooldowns, lock, knockback, stun, turn, dash/cast/move/attack); projectiles, watched attacks,

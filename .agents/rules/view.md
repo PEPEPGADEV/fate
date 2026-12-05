@@ -21,7 +21,7 @@ globs: "**/Assets/Fbt/View/**"
   - Keep hero names/types out of shared HUD/View (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput`): drive
     slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, numbers/flags from `Ability`, and bespoke camera/rig hooks through `IUnitLoadoutView` or narrow role interfaces (`I*`).
   - Put new hero views into dedicated `IUnitLoadoutView` classes; never dump hero or shared helpers into
-    another hero's or skill's `UnitViews.*.cs` partial file to bypass the ≤ 800-line cap (`DocsFreshnessTests`).
+    another hero's or skill's `UnitViews.*.cs` partial file to bypass the 1200-line cap (`DocsFreshnessTests`; soft target ~700–800 lines).
 - HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root.
 - Models import via `VmdlModelImporter` (`.fbtmodel.json` + `.png`, or `.vmdl`/`.vmat`/`.png` beside FBX; portrait cameras stripped).
   Read FBX take metadata in OnPreprocessAnimation and verify clips move skinned bones; prefer exact vmdl parent name before space fallback.

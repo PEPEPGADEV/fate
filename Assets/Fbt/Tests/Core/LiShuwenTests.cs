@@ -49,7 +49,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(q.RecastOpen, "Early-released Q hit must still open Q2 recast");
             Assert.Greater(q.CooldownRemaining, 0f);
 
-            // 2. Full 2.0s charge on miss travels full MaxDashDistance (1350u) at LVL 2.
+            // 2. Full 2.0s charge on miss travels full MaxDashDistance (1650u) at LVL 2.
             var missSim = new Simulation();
             var mLi = SpawnLiShuwen(missSim, 0, 0f, 0f);
             var mQ = LiShuwenQ.Of(mLi);

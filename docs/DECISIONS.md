@@ -40,6 +40,14 @@ entry. Read before re-opening a settled question.
   truncated all rules below line 9 once `STATUS.md` grew, and inline changelogs primed
   agents to copy ad-hoc `*Seq`/partial workarounds; rejected: agent auto-memory, vector
   RAG, or raw chat history.)
+- 2026-12-06 — Raised `DocsFreshnessTests.DefaultMaxSourceLines` from `800` (with
+  per-file legacy ratchet overrides) to `1200`, keeping `~700–800` lines as a soft
+  guideline in `AGENTS.md` and `.agents/rules`. Why: a hard 800-line ceiling caused
+  25+ production files to cluster at 780–800 lines, inducing single-line code-golfing
+  and artificial partial splits for minor edits; `1200` remains a safety brake
+  against runaway 2000+ line God-files while preserving clean formatting and cohesion.
+  (Rejected: hard `800`-line test cap with legacy ratchet; removing the cap
+  entirely — uncapped test files already grew past 2400 lines.)
 - 2026-12-02 — Split EditMode tests into `Fbt.Core.Tests` (pure Core/Vfx/Nav/KV
   simulation) and `Fbt.View.Tests` (View/Tools/HUD/FBX/`DocsFreshnessTests`)
   using direct assembly references instead of `AppDomain` string reflection, and
@@ -1849,3 +1857,6 @@ entry. Read before re-opening a settled question.
 - 2026-12-05 — Raised Vespa & Lei Heng combo cooldowns (`vespa_abilities.kv.txt`, `VespaCombo.cs`, `lei_heng_abilities.kv.txt`, `LeiHengCombo.cs`, `VespaComboTests.cs`, `LeiHengTests.cs`, `docs/ABILITIES.md`): increased `VespaCombo` cooldown from `120` s to `240` s and `LeiHengCombo` cooldown from `110` s to `350` s (both KV data and `VespaCombo.FromData` / `LeiHengCombo.FromData` fallbacks).
 - 2026-12-05 — Merged `origin/main` (Lei Heng, 3-style HUD, 3D podium, dynamic capture zones, base item selling) with Master Shirou, Ikki/Zenitsu/Li Shuwen talent trees, Li Shuwen rework & balance pass (`Items.cs`, `blink_dagger.kv.txt`, `HoverOutline.shader`, `HoverOutlineRenderFeature.SumiE.cs`):
   - Extended `ItemCatalog.GrantsTalentCurrencyOnAcquire` to all 5 hero relics (`ItemCatalog.IsRelic`), enabled `ItemSellable = 1` on `ItemId.BlinkDagger` (keeping `ItemSlot.Projected` items unsellable), kept `RoundState.GrailBoonCount = 3` (no anti-stun shard), numbered `HoverOutline.shader` Sumi-E passes as `8–9` after GroundDecals `6–7`, and combined `Unit.HealingMultiplier` × `Unit.IncomingHealingMultiplier` in `Simulation.Heal`.
+- 2026-12-06 — Li Shuwen Q `1650` max range & Ikki Cursed Shura `-0.5` stats/s + `-0.2%/s` dash speed drain (`li_shuwen_abilities.kv.txt`, `LiShuwen.cs`, `Modifier.cs`, `Unit.cs`, `Simulation.cs`, `IkkiTalents.cs`, `UnitViews.Events.cs`, `UnitViews.Vespa.cs`, `UnitViews.Ikki.cs`, `HudModifiers.Ikki.cs`, `AbilityVisuals.Ikki.cs`, `TalentVisuals.Ikki.cs`, `IkkiTalentTests.cs`):
+  - Raised `LiShuwenQ.MaxDashDistance` (`max_dash_distance`) from `1250` to `1650`.
+  - Lowered `IkkiShuraDrainModifier` stat drain from `-1` to `-0.5` STR/AGI/INT per stack (`IkkiTalents.CursedShuraStatsDrainPerStack = 0.5f`) and added generic `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier` (clamped at `>= 0.05`, applied to `Simulation.MoveDash` `dt` and View dash animation/ribbon clocks) so `IkkiShuraDrainModifier` slows all of Ikki's dashes by `0.2%` per second (`IkkiTalents.CursedShuraDashSlowPctPerStack = 0.2f`) while preserving exact dash distances.

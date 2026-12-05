@@ -50,7 +50,9 @@ namespace Fbt.Core
         public const float CursedShuraAllStatsBonus = 17.5f;
         public const float CursedShuraCastReduction = 0.1f;
         public const float CursedShuraHpDrainPct = 0.01f;
+        public const float CursedShuraStatsDrainPerStack = 0.5f;
         public const float CursedShuraMoveSpeedDrainPerStack = 5f;
+        public const float CursedShuraDashSlowPctPerStack = 0.2f;
         public const float CursedShuraCastPenaltyStep = 0.05f;
         public const int CursedShuraCastPenaltyIntervalStacks = 10;
 
@@ -67,7 +69,7 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>Shura (F) becomes passive and is always active.</summary>
         public const int EternalShura = 12;
-        /// <summary>Shura disables healing, adds +17.5 all stats and +75 move speed (725), reduces cast times by 0.1s, drains 1% current HP/s and -1 all stats &amp; -5 move speed/s (undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end.</summary>
+        /// <summary>Shura disables healing, adds +17.5 all stats and +75 move speed (725), reduces cast times by 0.1s, drains 1% current HP/s and -0.5 all stats, -5 move speed &amp; -0.2% dash speed/s (undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end.</summary>
         public const int CursedShura = 13;
 
         public static bool Has(Unit unit, int index) =>
@@ -114,22 +116,25 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Red 2 (<see cref="IkkiTalents.CursedShura"/>) stacking stat, speed &amp; cast-time drain debuff: -1 Strength, Agility,
-    /// Intelligence, -5 move speed per stack, and +0.05 s cast time per 10 stacks on non-combo skills with non-zero cast time;
-    /// applied once per second while Cursed Shura is active, undispellable (clears only on death/round end).
+    /// Red 2 (<see cref="IkkiTalents.CursedShura"/>) stacking stat, speed, dash-speed &amp; cast-time drain debuff: -0.5 Strength,
+    /// Agility, Intelligence, -5 move speed, -0.2% dash speed per stack, and +0.05 s cast time per 10 stacks on non-combo skills
+    /// with non-zero cast time; applied once per second while Cursed Shura is active, undispellable (clears only on death/round end).
     /// </summary>
     public sealed class IkkiShuraDrainModifier : Modifier
     {
         public int Stacks { get; internal set; }
 
+        public float StatDrain => Stacks * IkkiTalents.CursedShuraStatsDrainPerStack;
+        public float DashSlowPercent => Stacks * IkkiTalents.CursedShuraDashSlowPctPerStack;
         public float CastTimePenalty =>
             (Stacks / IkkiTalents.CursedShuraCastPenaltyIntervalStacks) * IkkiTalents.CursedShuraCastPenaltyStep;
 
         public override bool InfiniteDuration => true;
-        public override float StrengthBonus => -Stacks;
-        public override float AgilityBonus => -Stacks;
-        public override float IntelligenceBonus => -Stacks;
+        public override float StrengthBonus => -StatDrain;
+        public override float AgilityBonus => -StatDrain;
+        public override float IntelligenceBonus => -StatDrain;
         public override float MoveSpeedBonus => -Stacks * IkkiTalents.CursedShuraMoveSpeedDrainPerStack;
+        public override float DashSpeedPercent => -DashSlowPercent;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static IkkiShuraDrainModifier Of(Unit unit)

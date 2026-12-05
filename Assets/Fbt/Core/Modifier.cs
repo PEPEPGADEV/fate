@@ -37,6 +37,8 @@ namespace Fbt.Core
         // T slows movement and turning independently of action clocks.
         public virtual float MoveSpeedPercent => 0f;
         public virtual float TurnRatePercent => 0f;
+        /// <summary>Additive percentage modifier on dash speed (e.g. -20 slows all dashes by 20%).</summary>
+        public virtual float DashSpeedPercent => 0f;
         /// <summary>Multiplicative factor on the parent unit's effective <see cref="Unit.TimeScale"/> (1 = normal, 0.25 = 75% time slow).</summary>
         public virtual float UnitTimeScaleFactor => 1f;
         /// <summary>Additive percentage modifier on unit vision radius (e.g. -75 reduces vision to 25% of base).</summary>

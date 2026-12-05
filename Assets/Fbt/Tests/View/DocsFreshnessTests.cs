@@ -50,23 +50,8 @@ namespace Fbt.View.Tests
         const int MaxLayerRuleLines = 60;
         const int MaxStatusLines = 55;
         const int MaxStatusBytes = 6500;
-        const int DefaultMaxSourceLines = 800;
-
-        // Ratchet for pre-existing >800-line non-test files: may shrink, never grow.
-        // Extract a dedicated class or cohesive helper — never dump code into another hero's partial file.
-        static readonly Dictionary<string, int> LegacySourceLineCaps = new Dictionary<string, int>(StringComparer.Ordinal)
-        {
-            ["Assets/Fbt/Core/Simulation.cs"] = 825,
-            ["Assets/Fbt/Core/SimulationDash.cs"] = 813,
-            ["Assets/Fbt/Tools/Editor/Map/FuyukiMatouBuilder.cs"] = 811,
-            ["Assets/Fbt/View/HudModifiers.cs"] = 827,
-            ["Assets/Fbt/View/PlayerInput.cs"] = 851,
-            ["Assets/Fbt/View/UnitBars.cs"] = 806,
-            ["Assets/Fbt/View/UnitViews.cs"] = 820,
-            ["Assets/Fbt/View/UnitViews.Events.cs"] = 820,
-            ["Assets/Fbt/View/UnitViews.Masters.cs"] = 817,
-            ["Assets/Fbt/View/Vfx/VfxPlayer.cs"] = 828,
-        };
+        // Safety cap against runaway God-files; soft target in rules is ~700-800 lines (single read_file window).
+        const int DefaultMaxSourceLines = 1200;
 
         // Shared Fbt.Core files (outside Loadouts*/Talents*/Items*/ModifierTypes) must have ZERO hero references.
         // Use virtual hooks on Ability/Modifier or narrow I* role interfaces instead.
@@ -332,9 +317,8 @@ namespace Fbt.View.Tests
                 if (rel.StartsWith(testsPrefix, StringComparison.Ordinal)) continue;
 
                 int lines = File.ReadAllLines(file).Length;
-                int cap = LegacySourceLineCaps.TryGetValue(rel, out int legacyCap) ? legacyCap : DefaultMaxSourceLines;
-                if (lines > cap)
-                    violations.Add($"{rel}: {lines} lines (cap {cap})");
+                if (lines > DefaultMaxSourceLines)
+                    violations.Add($"{rel}: {lines} lines (cap {DefaultMaxSourceLines})");
             }
 
             Assert.IsEmpty(violations,

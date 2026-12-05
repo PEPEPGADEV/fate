@@ -321,7 +321,7 @@ namespace Fbt.Core
 
             if (unit.Dash != null)
             {
-                MoveDash(unit, unit.Dash, TickDt * unit.TimeScaleFor(TimeChannel.Dash) * unit.Dash.Clock.Advance(this));
+                MoveDash(unit, unit.Dash, TickDt * unit.TimeScaleFor(TimeChannel.Dash) * unit.DashSpeedMultiplier * unit.Dash.Clock.Advance(this));
                 return;
             }
 

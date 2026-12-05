@@ -353,6 +353,17 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>Multiplicative factor on this unit's dash speed from modifiers (clamped to >= 0.05).</summary>
+        public float DashSpeedMultiplier
+        {
+            get
+            {
+                float percent = 0f;
+                for (int i = 0; i < modifiers.Count; i++) percent += modifiers[i].DashSpeedPercent;
+                return Math.Max(0.05f, 1f + percent / 100f);
+            }
+        }
+
         /// <summary>Unmodified per-unit clock scale before global time slows.</summary>
         public float BaseTimeScale
         {

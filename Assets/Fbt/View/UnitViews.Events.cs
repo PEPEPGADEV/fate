@@ -639,7 +639,7 @@ namespace Fbt.View
             var visual = Visual(unit, d.AbilityIndex);
             if (visual?.DashClip == null || e.Clip != visual.DashClip) return;
             e.Animation[visual.DashClip].speed = visual.DashFreezeAt >= 0f && d.Elapsed >= visual.DashFreezeAt
-                ? 0f : visual.DashRate * unit.TimeScale * d.Clock.Scale;
+                ? 0f : visual.DashRate * unit.TimeScale * unit.DashSpeedMultiplier * d.Clock.Scale;
         }
 
         static void ClearActionClip(Entry e)

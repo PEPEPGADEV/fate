@@ -553,7 +553,7 @@ namespace Fbt.View
                 IkkiTalents.CursedShura =>
                     $"• F (Шура): автоматически и неотменяемо кастуется в начале каждого раунда и длится до его конца. Даёт +{IkkiTalents.CursedShuraAllStatsBonus:0.#} ко всем характеристикам (+{30f + IkkiTalents.CursedShuraAllStatsBonus:0.#} ЛОВ суммарно), +{IkkiTalents.CursedShuraMoveSpeedBonus:0} скорости бега (725) и −{IkkiTalents.CursedShuraCastReduction:0.#} с времени каста всех способностей.\n" +
                     $"• G (Итто Шура): поднимает лимит замедления времени с {IkkiCombo.BaseSlowCap:0}% до {IkkiCombo.CursedShuraSlowCap:0}%.\n" +
-                    $"• Проклятие: запрещает лечение, отнимает {IkkiTalents.CursedShuraHpDrainPct * 100f:0}% тек. ХП/с (не убивает) и каждую секунду накладывает неразвеиваемый дебафф: −1 ко всем статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости бега и +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с к времени каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (не затрагивает комбо G и мгновенные скиллы).",
+                    $"• Проклятие: запрещает лечение, отнимает {IkkiTalents.CursedShuraHpDrainPct * 100f:0}% тек. ХП/с (не убивает) и каждую секунду накладывает неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.#} ко всем статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости бега, −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.#}% скорости всех рывков и +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с к времени каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (не затрагивает комбо G и мгновенные скиллы).",
                 _ => null,
             };
             return desc != null;

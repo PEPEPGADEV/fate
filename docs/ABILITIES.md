@@ -224,7 +224,8 @@ their original playback rate.
   adds +17.5 to all stats from Shura (+47.5 AGI total), reduces all cast times by 0.1 s
   (scaling cast animation speed via `Ability.CastAnimationRateScale`), raises speed by
   +75 (725), disables healing, drains 1% current HP/s (non-lethal), and stacks an
-  undispellable `IkkiShuraDrainModifier` (-1 STR/AGI/INT and -5 move speed per second,
+  undispellable `IkkiShuraDrainModifier` (-0.5 STR/AGI/INT, -5 move speed, and -0.2% dash
+  speed per second via `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier`,
   applied inside `IkkiF.EffectiveMoveSpeed` as well as `Modifier.MoveSpeedBonus`, plus
   `+0.05` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s on non-combo abilities with
   non-zero base cast time, keeping cast animation timing synchronized via

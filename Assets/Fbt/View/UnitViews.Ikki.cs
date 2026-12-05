@@ -236,7 +236,7 @@ namespace Fbt.View
                     if (startBurst != null) startBurst.Scale = 1.35f;
                 }
             }
-            float dashScale = unit.Dash?.Clock.Scale ?? 1f;
+            float dashScale = (unit.Dash?.Clock.Scale ?? 1f) * (unit.Dash != null ? unit.DashSpeedMultiplier : 1f);
             if (stage != BoostDashStage.None && unit.IsAlive)
             {
                 float rate = (stage == BoostDashStage.Windup ? IkkiFF.WindupAnimationRate
@@ -639,7 +639,7 @@ namespace Fbt.View
                 return;
             }
 
-            float dashScale = unit.Dash?.Clock.Scale ?? 1f;
+            float dashScale = (unit.Dash?.Clock.Scale ?? 1f) * (unit.Dash != null ? unit.DashSpeedMultiplier : 1f);
             EnsureIkkiHandEffect(ref ik.IkkiBoostLeftHand, ik.LeftHand, e.Transform, unit.Id, dashScale);
             EnsureIkkiHandEffect(ref ik.IkkiBoostRightHand, ik.RightHand, e.Transform, unit.Id, dashScale);
 
@@ -753,7 +753,7 @@ namespace Fbt.View
 
             ik.RibbonUnitAlive = unit.IsAlive;
             ik.RibbonGlobalClock = drawnWorld.GlobalTimeScale;
-            ik.RibbonBaseClock = unit.TimeScale * (unit.Dash?.Clock.Scale ?? 1f);
+            ik.RibbonBaseClock = unit.TimeScale * (unit.Dash != null ? unit.Dash.Clock.Scale * unit.DashSpeedMultiplier : 1f);
             ik.RibbonFFStage = IkkiFF.Of(unit)?.Stage ?? BoostDashStage.None;
             SyncIkkiSwordRibbonInLateUpdate(e, ik, ik.IkkiSwordRibbon);
         }

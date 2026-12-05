@@ -21,7 +21,7 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 2;
         public float MinDashDistance { get; private set; } = 250f;
-        public float MaxDashDistance { get; private set; } = 1250f;
+        public float MaxDashDistance { get; private set; } = 1650f;
         public float MinDashSpeed { get; private set; } = 2400f;
         public float MaxDashSpeed { get; private set; } = 4600f;
         public float HitRadius { get; private set; } = 130f;
@@ -100,7 +100,7 @@ namespace Fbt.Core
                 CastTime = Kv1.Float(values, "custom_cast_time", 2.0f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 18.0f),
                 MinDashDistance = Kv1.Float(values, "min_dash_distance", 250f),
-                MaxDashDistance = Kv1.Float(values, "max_dash_distance", 1250f),
+                MaxDashDistance = Kv1.Float(values, "max_dash_distance", 1650f),
                 MinDashSpeed = Kv1.Float(values, "min_dash_speed", 2400f),
                 MaxDashSpeed = Kv1.Float(values, "max_dash_speed", 4600f),
                 HitRadius = Kv1.Float(values, "hit_radius", 130f),

@@ -429,6 +429,7 @@ virtual bool BlocksActions { get; }
 virtual int CasterVsParentLevelBonus { get; }
 virtual int CombatLevelBonus { get; }
 virtual float CooldownPercent { get; }
+virtual float DashSpeedPercent { get; }
 virtual int DefenseLevelBonus { get; }
 virtual bool DisablesHealing { get; }
 virtual bool DisablesPassives { get; }
@@ -817,6 +818,7 @@ int CombatLevelBonus { get; }
 float CooldownMultiplier { get; }
 float CurrentMoveSpeed { get; }
 float CurrentTurnRate { get; }
+float DashSpeedMultiplier { get; }
 int DefenseLevelBonus { get; }
 bool GrantsEnemyFogVision { get; }
 bool HasBlackMarketGuard { get; }

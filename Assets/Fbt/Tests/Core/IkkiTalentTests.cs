@@ -172,7 +172,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(IkkiF.Of(ikki), ikki.Casting);
 
             // After 1.4 s cast completes (1.5 - 0.1 s cast reduction): permanent Cursed Shura active with +17.5 all stats,
-            // 725 MS, -0.1 s cast times (with matching anim rate scale), no healing, -1% cur HP/s, -1 all stats/s debuff.
+            // 725 MS, -0.1 s cast times (with matching anim rate scale), no healing, -1% cur HP/s, -0.5 all stats & -0.2% dash speed/s debuff.
             Run(IkkiF.StanceTime - IkkiTalents.CursedShuraCastReduction + 0.05);
             var boost = CombatBoostModifier.Of(ikki);
             Assert.IsNotNull(boost);
@@ -206,10 +206,11 @@ namespace Fbt.Core.Tests
             var drain = IkkiShuraDrainModifier.Of(ikki);
             Assert.IsNotNull(drain);
             Assert.AreEqual(3, drain.Stacks);
-            Assert.AreEqual(strBefore - 3f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(agiBefore - 3f, ikki.Agility, 1e-3f);
-            Assert.AreEqual(intBefore - 3f, ikki.Intelligence, 1e-3f);
+            Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
+            Assert.AreEqual(agiBefore - 1.5f, ikki.Agility, 1e-3f);
+            Assert.AreEqual(intBefore - 1.5f, ikki.Intelligence, 1e-3f);
             Assert.AreEqual(725f - 15f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
 
             // Healing is blocked while Cursed Shura is active.
             float hpMid = ikki.Health;
@@ -228,8 +229,9 @@ namespace Fbt.Core.Tests
             sim.Dispel(ikki, strong: true, buffs: false, debuffs: true);
             Assert.IsNotNull(IkkiShuraDrainModifier.Of(ikki));
             Assert.AreEqual(3, IkkiShuraDrainModifier.Of(ikki).Stacks);
-            Assert.AreEqual(strBefore - 3f, ikki.Strength, 1e-3f);
+            Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
             Assert.AreEqual(725f - 15f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
 
             // Lasts past normal 30 s Shura duration until round end.
@@ -315,6 +317,65 @@ namespace Fbt.Core.Tests
             // Casting Q at 40 stacks starts with the penalized 0.34 s cast time.
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
             Assert.AreEqual(0.34f, ikki.CastRemaining, 1e-4f);
+        }
+
+        [Test]
+        public void Red2_CursedShuraDrain_SlowsAllDashesBy02PctPerSecond_PreservingDistance()
+        {
+            enemy.Position = new Vector2(5000f, 0f);
+            Unlock(ikki, IkkiTalents.CursedShura);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(IkkiF.StanceTime - IkkiTalents.CursedShuraCastReduction + 0.05);
+            Assert.AreEqual(1f, ikki.DashSpeedMultiplier, 1e-5f);
+
+            // Baseline Book R->Q dash (550u at 1250 u/s -> ~0.44 s = ~27 ticks).
+            var book = IkkiR.Of(ikki);
+            int rSlot = ikki.abilities.IndexOf(book);
+            int rqSlot = ikki.abilities.IndexOf(book.Dashes[0]);
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(rSlot, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(rqSlot, Vector2.Zero)));
+            Assert.IsNotNull(ikki.Dash);
+            int baseRqTicks = 0;
+            while (ikki.Dash != null && baseRqTicks < 200) { sim.Step(); baseRqTicks++; }
+            Assert.AreEqual(550f, ikki.Position.X, 15f);
+
+            // Wait for drain debuff, then jump to 100 stacks (-20% dash speed -> 0.80x multiplier).
+            Run(1.05);
+            var drain = IkkiShuraDrainModifier.Of(ikki);
+            Assert.IsNotNull(drain);
+            drain.Stacks = 100;
+            Assert.AreEqual(0.80f, ikki.DashSpeedMultiplier, 1e-4f);
+
+            // Slowed Book R->Q dash covers the same 550u but takes ~25% more ticks.
+            book.Dashes[0].CooldownRemaining = 0f;
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            if (!book.Open) Assert.IsTrue(sim.Apply(ikki, Order.Cast(rSlot, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(rqSlot, Vector2.Zero)));
+            Assert.IsNotNull(ikki.Dash);
+            int slowedRqTicks = 0;
+            while (ikki.Dash != null && slowedRqTicks < 200) { sim.Step(); slowedRqTicks++; }
+            Assert.AreEqual(550f, ikki.Position.X, 15f);
+            Assert.Greater(slowedRqTicks, baseRqTicks + 4, "100 drain stacks (-20% dash speed) must noticeably slow Book R->Q dash");
+
+            // Slowed Ikki W dash (650u at 2551.5 u/s -> base ~0.255s, at 0.80x -> ~0.319s ~19 ticks).
+            book.Open = false;
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            var w = (IkkiW)ikki.Abilities[1];
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            Run(w.CastTimeFor(ikki) + 0.02);
+            Assert.IsNotNull(ikki.Dash);
+            int slowedWTicks = 0;
+            while (ikki.Dash != null && slowedWTicks < 200) { sim.Step(); slowedWTicks++; }
+            Assert.AreEqual(650f, ikki.Position.X, 20f);
+            Assert.That(slowedWTicks, Is.InRange(17, 23));
+
+            // Extreme stacks clamp DashSpeedMultiplier at 0.05 instead of stalling dashes forever.
+            drain.Stacks = 600;
+            Assert.AreEqual(0.05f, ikki.DashSpeedMultiplier, 1e-5f);
         }
 
         [Test]

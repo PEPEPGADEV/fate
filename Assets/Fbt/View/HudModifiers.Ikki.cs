@@ -29,7 +29,7 @@ namespace Fbt.View
                 Description = !includeTooltipText ? null
                     : cursed
                         ? $"+{boost.StrengthBonus:0.#} силы/интеллекта, +{boost.AgilityBonus:0.#} ловкости, скорость {boost.MoveSpeedAbsolute:0}, " +
-                          $"LVL +{boost.LevelBonus}, каст −{IkkiTalents.CursedShuraCastReduction:0.#} с. Исцеление отключено, −1% тек. HP/с, неразвеиваемый дебафф: −1 к статам и −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости/с, +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (кроме G и мгновенных). Действует до конца раунда."
+                          $"LVL +{boost.LevelBonus}, каст −{IkkiTalents.CursedShuraCastReduction:0.#} с. Исцеление отключено, −1% тек. HP/с, неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.#} к статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости и −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.#}% скорости рывков/с, +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (кроме G и мгновенных). Действует до конца раунда."
                         : boost.IsEternal
                             ? $"Постоянная Шура (podpivas mode): +{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}. Q, W, T и R→Q направляются на клик."
                             : $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}.",
@@ -69,12 +69,12 @@ namespace Fbt.View
                 Key = "ikki-shura-drain",
                 Kind = HudBuffKind.Debuff,
                 Glyph = "ИСТОЩ",
-                Badge = $"-{drain.Stacks}",
+                Badge = $"-{drain.StatDrain:0.#}",
                 Remaining = 0f,
                 Fraction = -1f,
                 Title = "Истощение Шуры",
                 Description = includeTooltipText
-                    ? $"−{drain.Stacks} к Силе, Ловкости и Интеллекту, −{msLoss} к скорости передвижения и +{castPenalty:0.##} с к времени каста не-комбо способностей с ненулевым кастом (+{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с). Накапливается по 1 в секунду под Итто Расэцу; не снимается развеиванием."
+                    ? $"−{drain.StatDrain:0.#} к Силе, Ловкости и Интеллекту, −{msLoss} к скорости передвижения, −{drain.DashSlowPercent:0.#}% к скорости всех рывков и +{castPenalty:0.##} с к времени каста не-комбо способностей с ненулевым кастом (+{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с). Накапливается каждую секунду под Итто Расэцу; не снимается развеиванием."
                     : null,
             });
         }

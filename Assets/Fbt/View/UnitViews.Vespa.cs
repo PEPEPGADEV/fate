@@ -275,7 +275,7 @@ namespace Fbt.View
 
         static void StartDashClip(Entry e, Unit unit, AbilityVisual visual)
         {
-            float speed = visual.DashRate * unit.TimeScale * unit.Dash.Clock.Scale;
+            float speed = visual.DashRate * unit.TimeScale * unit.DashSpeedMultiplier * unit.Dash.Clock.Scale;
             if (visual.DashContinuesClip && e.Animation != null && e.Clip == visual.DashClip
                 && e.Animation[visual.DashClip] is AnimationState state && e.Animation.IsPlaying(visual.DashClip))
             {
