@@ -133,11 +133,18 @@ function Compress-ToGzip([string]$SourcePath, [string]$DestPath) {
     try {
         $outStream = [System.IO.File]::Create($DestPath)
         try {
-            $gz = New-Object System.IO.Compression.GZipStream($outStream, [System.IO.Compression.CompressionLevel]::Optimal)
-            try {
-                $inStream.CopyTo($gz)
-            } finally {
-                $gz.Dispose()
+            if ($inStream.Length -eq 0) {
+                # .NET Framework GZipStream writes 0 bytes for an empty input, which GitHub Releases rejects with HTTP 400 Bad Content-Length.
+                # Emit a valid 20-byte RFC 1952 empty gzip stream so the launcher decompresses it cleanly to 0 bytes.
+                [byte[]]$emptyGzip = 0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0b, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+                $outStream.Write($emptyGzip, 0, $emptyGzip.Length)
+            } else {
+                $gz = New-Object System.IO.Compression.GZipStream($outStream, [System.IO.Compression.CompressionLevel]::Optimal)
+                try {
+                    $inStream.CopyTo($gz)
+                } finally {
+                    $gz.Dispose()
+                }
             }
         } finally {
             $outStream.Dispose()
