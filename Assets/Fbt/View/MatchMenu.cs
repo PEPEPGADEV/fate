@@ -16,6 +16,13 @@ namespace Fbt.View
     /// </summary>
     public sealed partial class MatchMenu
     {
+        enum LobbySection : byte
+        {
+            Play = 0,
+            Codex = 1,
+            Patches = 2,
+        }
+
         static readonly string[] ShowcaseLvlClasses = { "lvl-0", "lvl-1", "lvl-2", "lvl-3", "lvl-4", "lvl-5", "lvl-6" };
 
         readonly GameNet net;
@@ -29,9 +36,10 @@ namespace Fbt.View
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
         readonly VisualElement menuPanel;
         readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
-        Button lobbyNavPlay, lobbyNavCodex, lobbySettingsBtn, lobbyQuitBtn;
+        Button lobbyNavPlay, lobbyNavCodex, lobbyNavPatches, lobbySettingsBtn, lobbyQuitBtn;
         CodexPanel codexPanel;
-        bool codexOpen;
+        PatchNotesPanel patchNotesPanel;
+        LobbySection activeSection = LobbySection.Play;
         bool wasShowingRoom;
         readonly Label drawerKey, lobbySummary, lobbyStatus, addressLabel;
         readonly TextField address;
@@ -47,6 +55,10 @@ namespace Fbt.View
         VisualElement showcaseSkillsRow, showcaseMasterSkillsRow;
         SealPipsView showcaseMasterPips;
         VisualElement hoveredShowcaseTile;
+        float lastShowcaseTooltipLeft = float.NaN;
+        float lastShowcaseTooltipTop = float.NaN;
+        Rect showcaseAnchorBounds;
+        Rect showcaseCardBounds;
 
         readonly LobbyStagePreview stagePreview = new LobbyStagePreview();
         bool stageDragging;
@@ -60,10 +72,13 @@ namespace Fbt.View
         bool hostMode = true;
         int shownLobbyDisplay = -1;
         int shownMenuDisplay = -1;
+        int appliedBindingsSig = int.MinValue;
+        string cachedMenuKeyLabel = "";
+        bool lobbyBindingsDirty = true;
 
         public bool IsOpen { get; private set; }
         public bool LobbyShown { get; private set; } = true;
-        internal bool StageCameraActive => LobbyShown && !codexOpen;
+        internal bool StageCameraActive => LobbyShown && activeSection == LobbySection.Play;
 
         internal VisualElement FocusedPanelElement =>
             IsOpen && menuPanel.panel?.focusController.focusedElement is VisualElement focused && menuPanel.Contains(focused)
@@ -182,15 +197,20 @@ namespace Fbt.View
 
             lobbyNavPlay = root.Q<Button>("lobby-nav-play");
             lobbyNavCodex = root.Q<Button>("lobby-nav-codex");
+            lobbyNavPatches = root.Q<Button>("lobby-nav-patches");
             lobbySettingsBtn = root.Q<Button>("lobby-settings");
             lobbyQuitBtn = root.Q<Button>("lobby-quit");
 
             InitLobbyStyleSwitcher(root);
 
             if (lobbyPlayPanel?.parent != null)
+            {
                 codexPanel = new CodexPanel(lobbyPlayPanel.parent, openTalentPreview);
-            if (lobbyNavPlay != null) lobbyNavPlay.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(false); };
-            if (lobbyNavCodex != null) lobbyNavCodex.clicked += () => { GameAudioManager.PlayUiClick(); SetCodexOpen(true); };
+                patchNotesPanel = new PatchNotesPanel(lobbyPlayPanel.parent);
+            }
+            if (lobbyNavPlay != null) lobbyNavPlay.clicked += () => { GameAudioManager.PlayUiClick(); SetLobbySection(LobbySection.Play); };
+            if (lobbyNavCodex != null) lobbyNavCodex.clicked += () => { GameAudioManager.PlayUiClick(); SetLobbySection(LobbySection.Codex); };
+            if (lobbyNavPatches != null) lobbyNavPatches.clicked += () => { GameAudioManager.PlayUiClick(); SetLobbySection(LobbySection.Patches); };
             BindClick(root, "lobby-settings", () => { HideShowcaseTooltip(); openSettings?.Invoke(); });
             BindClick(root, "lobby-quit", () =>
             {
@@ -233,51 +253,44 @@ namespace Fbt.View
 
             if (lobbyStart != null) lobbyStart.clicked += OnStartClicked;
             SetStartMode(true);
-            SetCodexOpen(false);
+            SetLobbySection(LobbySection.Play);
             ChooseLobbyHero(selectedLobbyHero);
             ChooseLobbyMaster(selectedLobbyMaster);
         }
 
         void OpenCodexForHero(string loadout)
         {
-            HideShowcaseTooltip();
-            ReleaseStageDragCapture();
-            codexOpen = true;
+            SetLobbySection(LobbySection.Codex);
             if (codexPanel != null)
             {
                 codexPanel.SelectTab(CodexTab.Heroes);
                 if (!string.IsNullOrEmpty(loadout)) codexPanel.SelectHero(loadout);
             }
-            lobbyNavPlay?.EnableInClassList("nav-active", false);
-            lobbyNavCodex?.EnableInClassList("nav-active", true);
         }
 
         void OpenCodexForMaster(string loadout)
         {
-            HideShowcaseTooltip();
-            ReleaseStageDragCapture();
-            codexOpen = true;
+            SetLobbySection(LobbySection.Codex);
             if (codexPanel != null)
             {
                 codexPanel.SelectTab(CodexTab.Masters);
                 if (!string.IsNullOrEmpty(loadout)) codexPanel.SelectMaster(loadout);
             }
-            lobbyNavPlay?.EnableInClassList("nav-active", false);
-            lobbyNavCodex?.EnableInClassList("nav-active", true);
         }
 
-        void SetCodexOpen(bool open)
+        void SetLobbySection(LobbySection section)
         {
             HideShowcaseTooltip();
-            if (open) ReleaseStageDragCapture();
-            codexOpen = open;
-            if (open && codexPanel != null)
+            if (section != LobbySection.Play) ReleaseStageDragCapture();
+            activeSection = section;
+            if (section == LobbySection.Codex && codexPanel != null)
             {
                 if (!string.IsNullOrEmpty(selectedLobbyHero)) codexPanel.SelectHero(selectedLobbyHero);
                 if (!string.IsNullOrEmpty(selectedLobbyMaster)) codexPanel.SelectMaster(selectedLobbyMaster);
             }
-            lobbyNavPlay?.EnableInClassList("nav-active", !open);
-            lobbyNavCodex?.EnableInClassList("nav-active", open);
+            lobbyNavPlay?.EnableInClassList("nav-active", section == LobbySection.Play);
+            lobbyNavCodex?.EnableInClassList("nav-active", section == LobbySection.Codex);
+            lobbyNavPatches?.EnableInClassList("nav-active", section == LobbySection.Patches);
         }
 
         void InitLobbyStyleSwitcher(VisualElement root)
@@ -365,8 +378,9 @@ namespace Fbt.View
 
             if (lobbyNavPlay != null) lobbyNavPlay.text = HudStyleEngine.FormatNavBlade(cur, 1, "Играть");
             if (lobbyNavCodex != null) lobbyNavCodex.text = HudStyleEngine.FormatNavBlade(cur, 2, "Справочник");
-            if (lobbySettingsBtn != null) lobbySettingsBtn.text = HudStyleEngine.FormatNavBlade(cur, 3, "Настройки");
-            if (lobbyQuitBtn != null) lobbyQuitBtn.text = HudStyleEngine.FormatNavBlade(cur, 4, "Выход");
+            if (lobbyNavPatches != null) lobbyNavPatches.text = HudStyleEngine.FormatNavBlade(cur, 3, "Патчи");
+            if (lobbySettingsBtn != null) lobbySettingsBtn.text = HudStyleEngine.FormatNavBlade(cur, 4, "Настройки");
+            if (lobbyQuitBtn != null) lobbyQuitBtn.text = HudStyleEngine.FormatNavBlade(cur, 5, "Выход");
         }
 
         static Button CreatePickCard(string loadout, bool isMaster, Action onPick)
@@ -593,6 +607,13 @@ namespace Fbt.View
         {
             if (tooltip == null || hudRoot == null) return;
             hoveredShowcaseTile = anchor;
+            lastShowcaseTooltipLeft = float.NaN;
+            lastShowcaseTooltipTop = float.NaN;
+            showcaseAnchorBounds = GetUnscaledShowcaseBound(anchor);
+            var card = anchor;
+            for (var p = anchor?.parent; p != null && p != hudRoot; p = p.parent)
+                if (p.ClassListContains("lobby-showcase") || p.ClassListContains("draft-dossier-card")) { card = p; break; }
+            showcaseCardBounds = card != null && card.worldBound.width > 0f ? card.worldBound : showcaseAnchorBounds;
             if (tooltipTitle != null) tooltipTitle.text = title;
             if (tooltipKey != null) tooltipKey.text = keyBadge;
 
@@ -637,34 +658,56 @@ namespace Fbt.View
             PositionShowcaseTooltip();
         }
 
+        static Rect GetUnscaledShowcaseBound(VisualElement el)
+        {
+            if (el == null) return default;
+            if (el.parent != null && el.layout.width > 0f)
+                return el.parent.LocalToWorld(el.layout);
+            return el.worldBound;
+        }
+
         void PositionShowcaseTooltip()
         {
             if (hoveredShowcaseTile == null || tooltip == null || hudRoot == null) return;
             var rb = hudRoot.worldBound;
-            var ab = hoveredShowcaseTile.worldBound;
+            var ab = showcaseAnchorBounds.width > 0f ? showcaseAnchorBounds : GetUnscaledShowcaseBound(hoveredShowcaseTile);
             if (rb.width <= 0f || ab.width <= 0f) return;
 
-            var card = hoveredShowcaseTile;
-            for (var p = hoveredShowcaseTile.parent; p != null && p != hudRoot; p = p.parent)
-                if (p.ClassListContains("lobby-showcase") || p.ClassListContains("draft-dossier-card")) { card = p; break; }
-            var cb = card.worldBound.width > 0f ? card.worldBound : ab;
+            var cb = showcaseCardBounds.width > 0f ? showcaseCardBounds : ab;
 
             float w = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 368f;
             float h = tooltip.resolvedStyle.height > 10f ? tooltip.resolvedStyle.height : 220f;
             float leftOfCard = (cb.xMin - rb.xMin) - w - 14f;
-            float left = leftOfCard >= 14f
+            float left = Mathf.Round(leftOfCard >= 14f
                 ? leftOfCard
-                : Mathf.Clamp(ab.center.x - rb.xMin - w * 0.5f, 14f, Mathf.Max(14f, rb.width - w - 14f));
-            float top = Mathf.Clamp(ab.yMin - rb.yMin - 6f, 14f, Mathf.Max(14f, rb.height - h - 14f));
+                : Mathf.Clamp(ab.center.x - rb.xMin - w * 0.5f, 14f, Mathf.Max(14f, rb.width - w - 14f)));
+            float top = Mathf.Round(Mathf.Clamp(ab.yMin - rb.yMin - 6f, 14f, Mathf.Max(14f, rb.height - h - 14f)));
+
+            bool writeLeft = float.IsNaN(lastShowcaseTooltipLeft) || Mathf.Abs(left - lastShowcaseTooltipLeft) > 1.5f;
+            bool writeTop = float.IsNaN(lastShowcaseTooltipTop) || Mathf.Abs(top - lastShowcaseTooltipTop) > 1.5f;
+            if (!writeLeft && !writeTop) return;
+
             tooltip.style.bottom = StyleKeyword.Auto;
-            tooltip.style.left = left;
-            tooltip.style.top = top;
+            if (writeLeft)
+            {
+                lastShowcaseTooltipLeft = left;
+                tooltip.style.left = left;
+            }
+            if (writeTop)
+            {
+                lastShowcaseTooltipTop = top;
+                tooltip.style.top = top;
+            }
         }
 
         internal void HideShowcaseTooltip()
         {
             if (hoveredShowcaseTile == null) return;
             hoveredShowcaseTile = null;
+            lastShowcaseTooltipLeft = float.NaN;
+            lastShowcaseTooltipTop = float.NaN;
+            showcaseAnchorBounds = default;
+            showcaseCardBounds = default;
             if (tooltip != null) tooltip.style.display = DisplayStyle.None;
         }
 
@@ -722,15 +765,39 @@ namespace Fbt.View
             return field;
         }
 
-        public void RefreshKeyLabels()
+        static int ComputeBindingsAndStyleSignature()
         {
-            var key = GameSettings.Current.GetActionBind(ActionBinding.MatchMenu).FormatDisplay();
-            if (drawerKey != null) drawerKey.text = key;
-            menuButton.tooltip = IsOpen ? $"Свернуть меню ({key})" : $"Открыть меню ({key})";
+            var settings = GameSettings.Current;
+            unchecked
+            {
+                int h = (int)settings.UiStyle * 397;
+                h = (h * 31) ^ settings.GetActionBind(ActionBinding.MatchMenu).GetHashCode();
+                for (int i = 0; i < GameSettings.SlotCount; i++)
+                    h = (h * 31) ^ settings.GetSlotBind(i).GetHashCode();
+                return h;
+            }
+        }
+
+        void ApplyLobbyBindingsAndShowcase()
+        {
+            lobbyBindingsDirty = false;
             SyncLobbyStylePills();
             RefreshHeroShowcase();
             codexPanel?.RefreshKeyLabels();
             draftInspector?.Refresh();
+        }
+
+        public void RefreshKeyLabels()
+        {
+            int sig = ComputeBindingsAndStyleSignature();
+            bool changed = sig != appliedBindingsSig;
+            appliedBindingsSig = sig;
+            cachedMenuKeyLabel = GameSettings.Current.GetActionBind(ActionBinding.MatchMenu).FormatDisplay();
+            if (drawerKey != null) drawerKey.text = cachedMenuKeyLabel;
+            menuButton.tooltip = IsOpen ? $"Свернуть меню ({cachedMenuKeyLabel})" : $"Открыть меню ({cachedMenuKeyLabel})";
+            if (!changed && !lobbyBindingsDirty) return;
+            if (LobbyShown) ApplyLobbyBindingsAndShowcase();
+            else lobbyBindingsDirty = true;
         }
 
         public void Show(bool show)
@@ -740,7 +807,10 @@ namespace Fbt.View
             IsOpen = show;
             menu.EnableInClassList("expanded", show);
             menuButton.text = show ? "‹" : "›";
-            RefreshKeyLabels();
+            if (ComputeBindingsAndStyleSignature() != appliedBindingsSig)
+                RefreshKeyLabels();
+            else
+                menuButton.tooltip = show ? $"Свернуть меню ({cachedMenuKeyLabel})" : $"Открыть меню ({cachedMenuKeyLabel})";
             if (LobbyShown) HideShowcaseTooltip();
             else if (tooltip != null) tooltip.style.display = DisplayStyle.None;
             if (show) InvalidateDrawerCaches();
@@ -776,7 +846,9 @@ namespace Fbt.View
             if (LobbyShown)
             {
                 if (IsOpen) Show(false);
-                if (showcaseSkillsRow != null && showcaseSkillsRow.childCount == 0 && !string.IsNullOrEmpty(selectedLobbyHero))
+                if (lobbyBindingsDirty)
+                    ApplyLobbyBindingsAndShowcase();
+                else if (showcaseSkillsRow != null && showcaseSkillsRow.childCount == 0 && !string.IsNullOrEmpty(selectedLobbyHero))
                     RefreshHeroShowcase();
                 UpdateLobbyOverlay(connectedOrStarting);
                 return;
@@ -787,7 +859,9 @@ namespace Fbt.View
             wasShowingRoom = false;
             lobby?.EnableInClassList("room-fullscreen", false);
             if (lobbySidebar != null) lobbySidebar.style.display = DisplayStyle.Flex;
-            if (codexOpen) SetCodexOpen(false);
+            if (activeSection != LobbySection.Play) SetLobbySection(LobbySection.Play);
+            codexPanel?.Show(false);
+            patchNotesPanel?.Show(false);
             if (!IsOpen) return;
 
             UpdateDrawer(nm.ServerManager.Started);

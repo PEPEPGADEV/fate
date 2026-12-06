@@ -98,6 +98,8 @@ namespace Fbt.View
         {
             readonly List<Renderer> maskScratch = new List<Renderer>(32);
             readonly List<Material> matScratch = new List<Material>(8);
+            Texture lastKanjiTex;
+            Material lastKanjiMat;
 
             sealed class MaskData
             {
@@ -115,8 +117,6 @@ namespace Fbt.View
             {
                 public TextureHandle Source;
                 public TextureHandle Mask;
-                public bool HasMask;
-                public Texture KanjiTex;
                 public Material Material;
                 public Vector4 Params;
                 public Vector4 Stamps;
@@ -192,43 +192,70 @@ namespace Fbt.View
                     maskTex = renderGraph.defaultResources.blackTexture;
                 }
 
-                var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtSumiECopy", false, FilterMode.Bilinear);
-                using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt Sumi-E Copy", out var data))
+                TextureHandle compositeSrc = default;
+                TextureHandle compositeDst = default;
+                bool swappedColor = false;
+                if (!resources.isActiveTargetBackBuffer
+                    && cameraData.resolveFinalTarget
+                    && cameraData.renderType == CameraRenderType.Base
+                    && resources.cameraColor.IsValid())
                 {
-                    data.Source = resources.activeColorTexture;
-                    builder.UseTexture(data.Source, AccessFlags.Read);
-                    builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
-                    builder.AllowPassCulling(false);
-                    builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
+                    var srcDesc = renderGraph.GetTextureDesc(resources.cameraColor);
+                    if (srcDesc.msaaSamples == MSAASamples.None && !srcDesc.bindTextureMS)
                     {
-                        Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
-                    });
+                        srcDesc.name = "_FbtSumiEOut";
+                        srcDesc.clearBuffer = false;
+                        srcDesc.filterMode = FilterMode.Bilinear;
+                        compositeSrc = resources.cameraColor;
+                        compositeDst = renderGraph.CreateTexture(srcDesc);
+                        swappedColor = true;
+                    }
+                }
+
+                if (!swappedColor)
+                {
+                    var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtSumiECopy", false, FilterMode.Bilinear);
+                    using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt Sumi-E Copy", out var data))
+                    {
+                        data.Source = resources.activeColorTexture;
+                        builder.UseTexture(data.Source, AccessFlags.Read);
+                        builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
+                        builder.AllowPassCulling(false);
+                        builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
+                        {
+                            Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
+                        });
+                    }
+                    compositeSrc = copyTex;
+                    compositeDst = resources.activeColorTexture;
                 }
 
                 var kanjiTex = sumiEKanjiTexture != null ? sumiEKanjiTexture : Texture2D.blackTexture;
-                Material.SetTexture(IdSumiEKanjiTex, kanjiTex);
-                Shader.SetGlobalTexture(IdSumiEKanjiTex, kanjiTex);
+                if (lastKanjiTex != kanjiTex || lastKanjiMat != Material)
+                {
+                    Material.SetTexture(IdSumiEKanjiTex, kanjiTex);
+                    lastKanjiTex = kanjiTex;
+                    lastKanjiMat = Material;
+                }
 
                 using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt Sumi-E Composite", out var data))
                 {
-                    data.Source = copyTex;
+                    data.Source = compositeSrc;
                     data.Mask = maskTex;
-                    data.HasMask = needMask;
-                    data.KanjiTex = sumiEKanjiTexture != null ? sumiEKanjiTexture : Texture2D.blackTexture;
                     data.Material = Material;
                     data.Params = new Vector4(sumiEIntensity, sumiECrimsonTint, sumiEVignette, sumiEFlash);
                     data.Stamps = new Vector4(sumiEStampZesshou, sumiEStampMouko, sumiEStampKouhaizan, sumiEPhase);
                     data.Extra = new Vector4(aspect, 1f / w, 1f / h, sumiEEmbers);
                     data.Anim = sumiEAnim;
                     data.Ink = sumiEInk;
-                    builder.UseTexture(copyTex, AccessFlags.Read);
+                    builder.UseTexture(compositeSrc, AccessFlags.Read);
                     builder.UseTexture(maskTex, AccessFlags.Read);
-                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.Write);
+                    builder.SetRenderAttachment(compositeDst, 0, AccessFlags.Write);
                     builder.AllowGlobalStateModification(true);
                     builder.AllowPassCulling(false);
                     builder.SetRenderFunc((CompositeData d, RasterGraphContext ctx) =>
                     {
-                        ctx.cmd.SetGlobalTexture("_FbtSumiEMaskTex", d.Mask);
+                        ctx.cmd.SetGlobalTexture(IdSumiEMaskTex, d.Mask);
                         ctx.cmd.SetGlobalVector(IdSumiEParams, d.Params);
                         ctx.cmd.SetGlobalVector(IdSumiEStamps, d.Stamps);
                         ctx.cmd.SetGlobalVector(IdSumiEExtra, d.Extra);
@@ -237,6 +264,9 @@ namespace Fbt.View
                         Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, d.Material, 9);
                     });
                 }
+
+                if (swappedColor)
+                    resources.cameraColor = compositeDst;
             }
         }
     }

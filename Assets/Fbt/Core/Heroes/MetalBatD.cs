@@ -997,7 +997,13 @@ namespace Fbt.Core
         internal void SyncSpiritAura(Simulation sim, Unit caster)
         {
             if (sim == null || !sim.IsAuthority || caster == null) return;
-            if (!caster.IsAlive) { caster.modifiers.RemoveAll(m => m is MetalBatSpiritAuraModifier); return; }
+            if (!caster.IsAlive)
+            {
+                for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+                    if (caster.modifiers[i] is MetalBatSpiritAuraModifier)
+                        caster.modifiers.RemoveAt(i);
+                return;
+            }
 
             float baseRatio = Math.Clamp(Spirit / Math.Max(1f, MaxBaseSpirit), 0f, 1.5f);
             float dmgPct = MaxSpiritDamagePct * Math.Min(1.333f, baseRatio);

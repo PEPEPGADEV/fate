@@ -21,15 +21,29 @@ namespace Fbt.Core
         const byte VectorFlag = 0x20;
         const byte KindMask = 0x1F;
 
+        /// <summary>Exact encoded byte length of <paramref name="frames"/> (capped at <see cref="MaxFrames"/>).</summary>
+        public static int EncodedLength(IReadOnlyList<InputFrame> frames) =>
+            1 + Math.Min(frames.Count, MaxFrames) * FrameBytes;
+
         /// <param name="frames">Oldest first; the last <see cref="MaxFrames"/> are written.</param>
         public static byte[] Write(IReadOnlyList<InputFrame> frames)
         {
+            var buffer = new byte[EncodedLength(frames)];
+            WriteTo(frames, buffer);
+            return buffer;
+        }
+
+        /// <summary>Writes the last <see cref="MaxFrames"/> frames into a caller-supplied buffer of at least <see cref="EncodedLength"/> bytes.</summary>
+        public static void WriteTo(IReadOnlyList<InputFrame> frames, byte[] destination)
+        {
             int start = Math.Max(0, frames.Count - MaxFrames);
             int count = frames.Count - start;
-            var buffer = new byte[1 + count * FrameBytes];
-            buffer[0] = (byte)count;
+            int expectedLen = 1 + count * FrameBytes;
+            if (destination == null || destination.Length < expectedLen)
+                throw new ArgumentException($"Destination buffer must be at least {expectedLen} bytes.", nameof(destination));
+            destination[0] = (byte)count;
             int at = 1;
-            var span = buffer.AsSpan();
+            var span = destination.AsSpan();
             for (int i = start; i < frames.Count; i++)
             {
                 var f = frames[i];
@@ -49,7 +63,6 @@ namespace Fbt.Core
                 BinaryPrimitives.WriteInt32LittleEndian(span.Slice(at, 4), BitConverter.SingleToInt32Bits(f.Order.Angle)); at += 4;
                 BinaryPrimitives.WriteInt64LittleEndian(span.Slice(at, 8), BitConverter.DoubleToInt64Bits(f.ViewTick)); at += 8;
             }
-            return buffer;
         }
 
         /// <summary>Client data: false for a malformed packet. Order values are validated later by Simulation.Apply.</summary>
@@ -118,7 +131,14 @@ namespace Fbt.Core
             return chunks;
         }
 
-        public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into)
+        public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into) =>
+            Split(stateBuffer, stateLength, maxChunk, into, chunkPool: null);
+
+        /// <summary>
+        /// Splits snapshot bytes into chunks. When <paramref name="chunkPool"/> is provided, exact-length chunk
+        /// buffers are reused across calls; callers must consume/serialize all chunks before the next call.
+        /// </summary>
+        public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into, List<byte[]> chunkPool)
         {
             if (stateBuffer == null) throw new ArgumentNullException(nameof(stateBuffer));
             if (into == null) throw new ArgumentNullException(nameof(into));
@@ -135,7 +155,25 @@ namespace Fbt.Core
             {
                 int offset = i * payload;
                 int length = Math.Min(payload, stateLength - offset);
-                var chunk = new byte[HeaderBytes + length];
+                int chunkSize = HeaderBytes + length;
+                byte[] chunk;
+                if (chunkPool != null && i < chunkPool.Count && chunkPool[i] != null && chunkPool[i].Length == chunkSize)
+                {
+                    chunk = chunkPool[i];
+                }
+                else
+                {
+                    chunk = new byte[chunkSize];
+                    if (chunkPool != null)
+                    {
+                        if (i < chunkPool.Count) chunkPool[i] = chunk;
+                        else
+                        {
+                            while (chunkPool.Count < i) chunkPool.Add(null);
+                            chunkPool.Add(chunk);
+                        }
+                    }
+                }
                 BinaryPrimitives.WriteInt64LittleEndian(chunk, tick);
                 chunk[8] = (byte)i;
                 chunk[9] = (byte)count;
@@ -157,12 +195,18 @@ namespace Fbt.Core
 
         sealed class Partial
         {
+            public long Tick;
             public byte[][] Parts;
+            public int Count;
             public int Received;
             public uint Sequence;
         }
 
-        readonly SortedDictionary<long, Partial> partials = new SortedDictionary<long, Partial>();
+        // Fixed-capacity sorted active slots + free pool (at most MaxPartial entries, zero per-snapshot node/array churn).
+        readonly Partial[] active = new Partial[MaxPartial];
+        readonly Partial[] freePool = new Partial[MaxPartial];
+        int activeCount;
+        int freeCount;
         long completed = -1;
         uint completedSeq;
 
@@ -171,7 +215,7 @@ namespace Fbt.Core
         /// <summary>Allows reassembling a same-tick snapshot when out-of-band control metadata (e.g. OwnUnit) changed.</summary>
         public void AllowRetransmit(long tick)
         {
-            if (tick >= 0 && completed == tick && !partials.ContainsKey(tick))
+            if (tick >= 0 && completed == tick && FindPartialIndex(tick) < 0)
                 completed = tick - 1;
         }
 
@@ -192,52 +236,125 @@ namespace Fbt.Core
                 accepted = true;
                 completed = tick;
                 completedSeq = snapshotSeq;
-                while (partials.Count > 0 && FirstKey() <= tick) partials.Remove(FirstKey());
+                PruneThrough(tick);
                 int singleLen = chunk.Length - SnapshotChunks.HeaderBytes;
                 var singleState = new byte[singleLen];
                 Buffer.BlockCopy(chunk, SnapshotChunks.HeaderBytes, singleState, 0, singleLen);
                 return singleState;
             }
-            if (!partials.TryGetValue(tick, out var partial))
+            int slot = FindPartialIndex(tick);
+            Partial partial;
+            if (slot < 0)
             {
-                partials.Add(tick, partial = new Partial { Parts = new byte[count][], Sequence = snapshotSeq });
-                while (partials.Count > MaxPartial) partials.Remove(FirstKey());
-                if (!partials.ContainsKey(tick)) return null;
+                if (activeCount == MaxPartial)
+                {
+                    if (tick < active[0].Tick) return null;
+                    ReleasePartial(active[0]);
+                    for (int i = 1; i < activeCount; i++) active[i - 1] = active[i];
+                    active[--activeCount] = null;
+                }
+                partial = RentPartial(tick, count, snapshotSeq);
+                int insertAt = activeCount;
+                while (insertAt > 0 && active[insertAt - 1].Tick > tick)
+                {
+                    active[insertAt] = active[insertAt - 1];
+                    insertAt--;
+                }
+                active[insertAt] = partial;
+                activeCount++;
             }
-            else if (snapshotSeq != 0 && partial.Sequence != snapshotSeq)
+            else
             {
-                // Newer broadcast on the same tick replaces stale partial chunks so different world states never splice.
-                if (partial.Sequence != 0 && (int)(snapshotSeq - partial.Sequence) < 0) return null;
-                partial.Parts = new byte[count][];
-                partial.Received = 0;
-                partial.Sequence = snapshotSeq;
+                partial = active[slot];
+                if (snapshotSeq != 0 && partial.Sequence != snapshotSeq)
+                {
+                    // Newer broadcast on the same tick replaces stale partial chunks so different world states never splice.
+                    if (partial.Sequence != 0 && (int)(snapshotSeq - partial.Sequence) < 0) return null;
+                    if (partial.Parts != null && partial.Count > 0) Array.Clear(partial.Parts, 0, partial.Count);
+                    if (partial.Parts == null || partial.Parts.Length < count) partial.Parts = new byte[count][];
+                    partial.Count = count;
+                    partial.Received = 0;
+                    partial.Sequence = snapshotSeq;
+                }
             }
             var parts = partial.Parts;
-            if (parts.Length != count || parts[index] != null) return null;
+            if (partial.Count != count || parts[index] != null) return null;
             accepted = true;
             parts[index] = chunk;
             if (++partial.Received < count) return null;
 
+            int length = 0;
+            for (int i = 0; i < count; i++) length += parts[i].Length - SnapshotChunks.HeaderBytes;
+            var state = new byte[length];
+            int at = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var p = parts[i];
+                int payloadLen = p.Length - SnapshotChunks.HeaderBytes;
+                Buffer.BlockCopy(p, SnapshotChunks.HeaderBytes, state, at, payloadLen);
+                at += payloadLen;
+            }
+
             completed = tick;
             completedSeq = snapshotSeq;
             // Older unfinished snapshots can no longer be used.
-            while (partials.Count > 0 && FirstKey() <= tick) partials.Remove(FirstKey());
-            int length = 0;
-            foreach (var p in parts) length += p.Length - SnapshotChunks.HeaderBytes;
-            var state = new byte[length];
-            int at = 0;
-            foreach (var p in parts)
-            {
-                Buffer.BlockCopy(p, SnapshotChunks.HeaderBytes, state, at, p.Length - SnapshotChunks.HeaderBytes);
-                at += p.Length - SnapshotChunks.HeaderBytes;
-            }
+            PruneThrough(tick);
             return state;
         }
 
-        long FirstKey()
+        int FindPartialIndex(long tick)
         {
-            foreach (var k in partials.Keys) return k;
-            return long.MaxValue;
+            for (int i = 0; i < activeCount; i++)
+                if (active[i].Tick == tick) return i;
+            return -1;
+        }
+
+        Partial RentPartial(long tick, int count, uint sequence)
+        {
+            Partial p;
+            if (freeCount > 0)
+            {
+                p = freePool[--freeCount];
+                freePool[freeCount] = null;
+            }
+            else
+            {
+                p = new Partial();
+            }
+            if (p.Parts == null || p.Parts.Length < count)
+                p.Parts = new byte[count][];
+            p.Tick = tick;
+            p.Count = count;
+            p.Received = 0;
+            p.Sequence = sequence;
+            return p;
+        }
+
+        void ReleasePartial(Partial p)
+        {
+            if (p.Parts != null && p.Count > 0)
+                Array.Clear(p.Parts, 0, p.Count);
+            p.Tick = -1;
+            p.Count = 0;
+            p.Received = 0;
+            p.Sequence = 0;
+            if (freeCount < MaxPartial)
+                freePool[freeCount++] = p;
+        }
+
+        void PruneThrough(long tick)
+        {
+            int removeCount = 0;
+            while (removeCount < activeCount && active[removeCount].Tick <= tick)
+            {
+                ReleasePartial(active[removeCount]);
+                removeCount++;
+            }
+            if (removeCount == 0) return;
+            int remaining = activeCount - removeCount;
+            for (int i = 0; i < remaining; i++) active[i] = active[i + removeCount];
+            for (int i = remaining; i < activeCount; i++) active[i] = null;
+            activeCount = remaining;
         }
     }
 }

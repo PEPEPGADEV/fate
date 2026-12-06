@@ -54,22 +54,82 @@ namespace Fbt.Core.Tests
             SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
             sim.StartMatch(s0, s1, Vector2.Zero);
 
-            Assert.AreEqual(2500, ikki.Gold);
+            Assert.AreEqual(3125, ikki.Gold, "Kiritsugu grants +25% round gold (2500 -> 3125)");
             Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver));
-            Assert.AreEqual(1500, ikki.Gold);
+            Assert.AreEqual(625, ikki.Gold, "Observer Ward costs 2500");
             Assert.AreEqual(1, ikki.Inventory[0].Charges);
 
             // Second observer stacks into slot 0.
+            ikki.Gold = 5000;
             Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver));
-            Assert.AreEqual(500, ikki.Gold);
+            Assert.AreEqual(2500, ikki.Gold);
             Assert.AreEqual(2, ikki.Inventory[0].Charges);
             Assert.IsTrue(ikki.Inventory[1].IsEmpty);
 
-            // Cannot buy base-shop items away from base.
+            // Away from base: regular shop items fail, while Wards, Dust, and Teteriv Beer can be bought anywhere.
             ikki.Gold = 10000;
             sim.IssueMove(ikki, Vector2.Zero);
             Run(4.0);
+            Assert.IsFalse(sim.IsInBaseShop(ikki));
             Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.GuardCharm));
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver));
+            Assert.AreEqual(3, ikki.Inventory[0].Charges);
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardSentry));
+            Assert.IsTrue(ikki.HasItem(ItemId.WardSentry));
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.DustOfAppearance));
+            Assert.IsTrue(ikki.HasItem(ItemId.DustOfAppearance));
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.TeterivBeer));
+            Assert.IsTrue(ikki.HasItem(ItemId.TeterivBeer));
+            Assert.AreEqual(10000 - 2500 - 1500 - 1000 - 500, ikki.Gold);
+        }
+
+        [Test]
+        public void BaseShop_MasterSealPurchaseAndCooldownRefresh_EnforceZoneGoldLimitsAndSkipManaRestore()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, rin) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Rin);
+            SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Assert.AreEqual(RoundState.MasterSealShopCost, sim.GetMasterSealShopCost(ikki));
+            Assert.AreEqual(RoundState.MasterRefreshSealsCost, sim.GetMasterRefreshSealsCost(ikki));
+
+            // Full seals -> cannot buy +1 seal; no MasterAbilityBase on CD -> cannot refresh even though ManaRestore is ticking.
+            ikki.Gold = 20000;
+            var manaRestore = ManaRestoreAbility.Of(rin);
+            Assert.Greater(manaRestore.CooldownRemaining, 1f);
+            Assert.IsFalse(sim.BuyMasterSeal(ikki), "Cannot buy seal when already at max");
+            Assert.IsFalse(sim.RefreshMasterSeals(ikki), "Cannot refresh when only passive ManaRestoreAbility is ticking");
+
+            // Cast Seal E (index 2) and Rin F (index 4) so seals drop and master abilities enter cooldown.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero).WithMaster()));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, new Vector2(-1000f, 0f)).WithMaster()));
+            Run(0.35);
+            int manaAfterCast = rin.MasterMana;
+            Assert.Less(manaAfterCast, rin.MasterMaxMana);
+            Assert.Greater(rin.Abilities[2].CooldownRemaining, 1f);
+            Assert.Greater(rin.Abilities[4].CooldownRemaining, 1f);
+
+            // Buy +1 Command Seal (3000g).
+            Assert.IsTrue(sim.BuyMasterSeal(ikki));
+            Assert.AreEqual(manaAfterCast + 1, rin.MasterMana);
+            Assert.AreEqual(20000 - RoundState.MasterSealShopCost, ikki.Gold);
+
+            // Refresh all Master seal/ability CDs (5000g), leaving ManaRestoreAbility untouched.
+            float restoreBefore = manaRestore.CooldownRemaining;
+            Assert.IsTrue(sim.RefreshMasterSeals(ikki));
+            Assert.AreEqual(0f, rin.Abilities[2].CooldownRemaining, 1e-4f);
+            Assert.AreEqual(0f, rin.Abilities[4].CooldownRemaining, 1e-4f);
+            Assert.AreEqual(restoreBefore, manaRestore.CooldownRemaining, 1e-4f, "Refresh must never reset passive ManaRestoreAbility");
+            Assert.AreEqual(20000 - RoundState.MasterSealShopCost - RoundState.MasterRefreshSealsCost, ikki.Gold);
+
+            // Outside base shop, both purchases fail even with gold and missing seals/CDs.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero).WithMaster()));
+            ikki.Position = Vector2.Zero;
+            Assert.IsFalse(sim.IsInBaseShop(ikki));
+            Assert.IsFalse(sim.BuyMasterSeal(ikki));
+            Assert.IsFalse(sim.RefreshMasterSeals(ikki));
         }
 
         [Test]
@@ -129,7 +189,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void VanishStep_FadesThenHidesAndTeleports_AndIsInstantWithUpgradedIlyasviel()
+        public void VanishStep_FadesThenHidesAndTeleports_EvenWithUpgradedIlyasviel()
         {
             var (ikki, ilya) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Ilyasviel);
             var (enemy, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
@@ -150,16 +210,20 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsHiddenByItem);
             Assert.IsTrue(ikki.IsTargetable);
 
-            // Upgraded Ilyasviel: 0s hide delay -> immediate hide + teleport.
+            // Upgraded Ilyasviel no longer makes Vanish Step instant: still waits 0.5s fade delay.
             ilya.MasterUpgraded = true;
             Run(30.5);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
+            Assert.IsFalse(ikki.IsHiddenByItem, "VanishStep must not be instant with Upgraded Ilyasviel");
+            Run(0.3);
+            Assert.IsFalse(ikki.IsHiddenByItem);
+            Run(0.3);
             Assert.IsTrue(ikki.IsHiddenByItem);
             Assert.AreEqual(1000f, ikki.Position.X, 1f);
         }
 
         [Test]
-        public void ReactionCharms_DispelAndTrigger_ShareCooldown_AndBlackMarketGuardBlocksStun()
+        public void ReactionCharms_DispelAndTrigger_ShareCooldown_AndBlackMarketGuardUpgradesCharms()
         {
             var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
             var (enemy, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
@@ -178,28 +242,31 @@ namespace Fbt.Core.Tests
             Run(0.1);
             Assert.IsFalse(enemy.IsStunned);
 
-            // Damage > 75 + stun triggers dispel + 350u enemy stun on next frame.
+            // Damage > 75 + stun triggers dispel + 350u enemy stun on next frame (without Black Market Guard, no heal/MR buff).
             sim.ApplyDamage(enemy, ikki, 100f);
             sim.ApplyModifier<StunModifier>(ikki, enemy, 2f);
             Assert.IsTrue(ikki.IsStunned);
             Run(0.06);
             Assert.IsFalse(ikki.IsStunned, "Reaction charm basic dispel clears stun");
             Assert.IsTrue(enemy.IsStunned, "Tohsaka Tokiomi stuns enemies within 350u");
+            Assert.IsNull(TohsakaGuardBuffModifier.Of(ikki));
 
-            // Bat with Black Market Guard blocks incoming stun on the hit frame so a cast survives, then teleports behind attacker.
+            // With Black Market Guard: Bat no longer blocks pre-trigger stun, instead micro-stuns attacker (0.35s) + marks 5s vision + 1s recast.
             Run(21.0);
             Assert.IsTrue(sim.GiveBlackMarketLot(ikki, ItemId.BlackMarketGuard));
             Assert.IsTrue(ikki.HasBlackMarketGuard);
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, enemy.Position))); // start casting Q
-            Assert.IsNotNull(ikki.Casting);
-            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(1))); // immediate Bat during cast
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(1)));
             sim.ApplyDamage(enemy, ikki, 120f);
             sim.ApplyModifier<StunModifier>(ikki, enemy, 2f);
-            Assert.IsFalse(ikki.IsStunned, "Black Market Guard rejects the hit's stun before it interrupts cast");
+            Assert.IsTrue(ikki.IsStunned, "Reworked Black Market Guard no longer grants pre-trigger stun immunity");
             Run(0.06);
+            Assert.IsFalse(ikki.IsStunned, "Reaction charm still dispels stun on trigger");
             Assert.AreEqual(enemy.Position.X + 100f, ikki.Position.X, 1f, "Bat teleports 100u behind attacker");
+            Assert.IsTrue(enemy.IsStunned, "Upgraded Bat applies 0.35s micro-stun to attacker");
+            Assert.IsNotNull(BatMarkModifier.Of(enemy), "Upgraded Bat marks attacker with 5s vision");
+            Assert.IsNotNull(BatRecastModifier.Of(ikki), "Upgraded Bat grants recast window");
 
-            // Kawarimi blinks 250..550u away.
+            // Kawarimi with Black Market Guard blinks 250..550u and grants 3.5s uncancelable stealth + 30% MS & vision.
             Run(21.0);
             var startPos = ikki.Position;
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(2)));
@@ -208,6 +275,8 @@ namespace Fbt.Core.Tests
             float blinked = Vector2.Distance(startPos, ikki.Position);
             Assert.GreaterOrEqual(blinked, 249f);
             Assert.LessOrEqual(blinked, 551f);
+            Assert.IsNotNull(KawarimiStealthModifier.Of(ikki));
+            Assert.IsTrue(ikki.IsInvisible);
         }
 
         [Test]
@@ -224,8 +293,13 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(100f, 0f))));
             Assert.IsTrue(sim.IsVisibleToTeam(enemy, 0), "Allied Sentry reveals invisible enemy within 1050u");
+            Unit senWard = null;
+            for (int i = 0; i < sim.Units.Count; i++)
+                if (sim.Units[i].Kind == UnitKind.Ward && sim.Units[i].Team == 0) senWard = sim.Units[i];
+            Assert.IsNotNull(senWard);
+            Assert.AreEqual(2f, senWard.Health, "Sentry Ward has 2 HP (2 hits)");
 
-            // Enemy plants Observer Ward (2 HP) near Ikki; turning precedes planting.
+            // Enemy plants Observer Ward (3 HP) near Ikki; turning precedes planting.
             int obsSlot = enemy.FindItemSlot(ItemId.WardObserver);
             Assert.IsTrue(sim.Apply(enemy, Order.UseItem(obsSlot, new Vector2(150f, 0f))));
             Assert.IsTrue(enemy.HasPendingItem, "Planting ward behind hero waits for turn");
@@ -235,13 +309,30 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < sim.Units.Count; i++)
                 if (sim.Units[i].Kind == UnitKind.Ward && sim.Units[i].Team == 1) obsWard = sim.Units[i];
             Assert.IsNotNull(obsWard);
-            Assert.AreEqual(2f, obsWard.Health);
+            Assert.AreEqual(3f, obsWard.Health, "Observer Ward has 3 HP (3 hits)");
             Assert.IsFalse(obsWard.IsTargetable, "Spell searches skip wards");
 
+            // Attacking a ward plays the standard attack swing windup (HeroAttackPoint = 0.35s) before landing damage.
             Assert.IsTrue(sim.Apply(ikki, Order.AttackUnit(obsWard.Id, obsWard.Position)));
-            Assert.AreEqual(1f, obsWard.Health);
-            Run(0.7);
-            Assert.IsFalse(obsWard.IsAlive, "Second melee strike destroys Observer Ward");
+            Assert.AreEqual(Simulation.HeroAttackPoint, ikki.AttackSwingRemaining, 0.01f);
+            Assert.AreEqual(sim.Tick, ikki.LastAttackTick);
+            Assert.AreEqual(3f, obsWard.Health, "Damage lands after HeroAttackPoint swing windup");
+            Run(0.4);
+            Assert.AreEqual(2f, obsWard.Health, "First swing lands after 0.35s windup");
+            Run(1.5);
+            Assert.AreEqual(1f, obsWard.Health, "Second swing lands after 1.5s hero attack interval");
+            Run(1.5);
+            Assert.IsFalse(obsWard.IsAlive, "Third melee swing destroys Observer Ward");
+            Assert.AreEqual(-1, ikki.AttackWardId);
+
+            // Enemy destroys allied Sentry Ward in 2 melee swings.
+            enemy.Position = senWard.Position + new Vector2(100f, 0f);
+            Assert.IsTrue(sim.Apply(enemy, Order.AttackUnit(senWard.Id, senWard.Position)));
+            Assert.AreEqual(2f, senWard.Health);
+            Run(0.4);
+            Assert.AreEqual(1f, senWard.Health);
+            Run(1.5);
+            Assert.IsFalse(senWard.IsAlive, "Second melee swing destroys Sentry Ward");
         }
 
         [Test]
@@ -322,6 +413,7 @@ namespace Fbt.Core.Tests
             // Parrying Fate Pig reflects it cleanly without exploding.
             var (parryEnemy, _) = SpawnPair(1, new Vector2(300f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
             sim.TryAddItem(ikki, ItemId.FatePig);
+            ikki.inventory[0].CooldownRemaining = 0f;
             sim.ApplyDefense(parryEnemy, parryEnemy, 3, 3f, 360f, ParryKind.Reflect);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(600f, 0f))));
             Run(0.6);
@@ -537,7 +629,7 @@ namespace Fbt.Core.Tests
             float hp0 = zen.Health;
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
             Run(0.4);
-            Assert.AreEqual(hp0 - ikki.Agility * 1.625f * (1f - zen.MagicResistance), zen.Health, 0.05f, "Ikki Q deals magical damage by default");
+            Assert.AreEqual(hp0 - ikki.Agility * 1.86875f * (1f - zen.MagicResistance), zen.Health, 0.05f, "Ikki Q deals magical damage by default");
             Run(1.5); // Let Q's 1.25s stun expire before Zenitsu activates Tohsaka.
 
             // ReactionCharm threshold (300) checks pre-resistance damage: 350 raw magical -> 262.5 actual still triggers Tohsaka!

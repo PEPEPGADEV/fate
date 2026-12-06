@@ -49,6 +49,7 @@ namespace Fbt.Vfx
 
         public RenderSound(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             SoundName = kv.Str("m_pszSoundName", "") ?? "";
             VolumeScale = kv.Float("m_flVolumeScale", 1f);
             VolumeField = kv.Field("m_nVolumeField", Field.Alpha);
@@ -71,6 +72,7 @@ namespace Fbt.Vfx
             into.Clear();
             var st = s.State<SystemState>(this);
             Array.Clear(st.Used, 0, MaxSounds);
+            int usedCount = 0;
 
             if (SoundName.Length > 0 && !s.Disabled && Strength(s) > 0f && s.Particles.Count > 0)
             {
@@ -90,7 +92,7 @@ namespace Fbt.Vfx
                     int pid = (int)ids[i];
                     int slot = ClaimSlot(st, pid);
                     if (slot < 0) continue;
-                    st.Used[slot] = true;
+                    if (!st.Used[slot]) { st.Used[slot] = true; usedCount++; }
                     float vol = VolumeScale * (hasVol ? (volArr != null ? volArr[i] : cVol) : 1f);
                     float pitch = PitchScale * (hasPitch ? (pitchArr != null ? pitchArr[i] : cPitch) : 1f);
                     into.Add(new SoundInstance
@@ -102,12 +104,16 @@ namespace Fbt.Vfx
                         Pitch = pitch > 0f ? pitch : 1f,
                         SuppressStop = SuppressStopSoundEvent,
                     });
+                    if (usedCount == MaxSounds) break;
                 }
             }
 
-            for (int i = 0; i < MaxSounds; i++)
-                if (st.Allocated[i] && !st.Used[i])
-                    st.Allocated[i] = false;
+            if (usedCount < MaxSounds)
+            {
+                for (int i = 0; i < MaxSounds; i++)
+                    if (st.Allocated[i] && !st.Used[i])
+                        st.Allocated[i] = false;
+            }
         }
 
         static int ClaimSlot(SystemState st, int particleId)

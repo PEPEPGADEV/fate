@@ -26,7 +26,8 @@ namespace Fbt.View
             public readonly ParticleSystem System;
             /// <summary>The WC3 MDX model instance when playing an imported .mdx effect (null for Source 2 .vpcf effects).</summary>
             public readonly MdxInstance Mdx;
-            internal bool Destroyed, Hidden;
+            internal bool Destroyed, Hidden, Stopped;
+            internal float EndCapElapsed;
             internal Num.Vector3 BoundsMin, BoundsMax;
             internal Num.Vector3 LastPosition;
             internal bool HasBounds;
@@ -46,6 +47,11 @@ namespace Fbt.View
             internal bool AttachmentPositionOnly;
             internal float AttachmentHeightOffset;
             internal float AttachmentCameraOffset;
+            internal bool HasCachedAttachmentPose;
+            internal Vector3 CachedAttachmentPos;
+            internal Quaternion CachedAttachmentRot;
+            internal bool CachedAttachmentIsBone;
+            internal bool CachedAttachmentPositionOnly;
 
             internal void BindClock(int unitId, float multiplier = 1f)
             {
@@ -86,7 +92,7 @@ namespace Fbt.View
             {
                 if (Destroyed) return;
                 var cp = ToControlPoint(position, rotation);
-                if (index == 0) LastPosition = cp.Position;
+                if (index == 0) { LastPosition = cp.Position; HasCachedAttachmentPose = false; }
                 if (Mdx != null)
                 {
                     if (index == 0) Mdx.SetTransform(in cp);
@@ -103,7 +109,7 @@ namespace Fbt.View
             {
                 if (Destroyed) return;
                 var cp = ToBoneAttachmentControlPoint(position, rotation);
-                if (index == 0) LastPosition = cp.Position;
+                if (index == 0) { LastPosition = cp.Position; HasCachedAttachmentPose = false; }
                 if (Mdx != null)
                 {
                     if (index == 0) Mdx.SetTransform(in cp);
@@ -131,6 +137,7 @@ namespace Fbt.View
             public void Stop()
             {
                 if (Destroyed) return;
+                Stopped = true;
                 if (Mdx != null) Mdx.EndCap();
                 else System.EndCap();
             }
@@ -152,6 +159,7 @@ namespace Fbt.View
             public Texture2D SheetCache;
             public float SheetCacheHeight;
             public GraphicsBuffer QuadIndexBuffer;
+            internal bool HasDepthWrite;
         }
 
         /// <summary>One draw of one renderer, issued by the render feature in this order.</summary>
@@ -182,8 +190,16 @@ namespace Fbt.View
         {
             public int EffectIndex;
             public ParticleSystem System;
+            public MdxInstance Mdx;
+            public int MdxSlot;
             public float Alpha;
             public bool Heavy;
+        }
+
+        sealed class MdxFillSlot
+        {
+            public byte Worker;
+            public readonly List<Wc3DrawCommand> Draws = new List<Wc3DrawCommand>(16);
         }
 
         /// <summary>Per-worker reusable fill workspace (at most MaxWorkerSlots instances instead of one per node).</summary>
@@ -193,12 +209,16 @@ namespace Fbt.View
             public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
             public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
+            public readonly FastList<Wc3Vertex> Wc3Vertices = new FastList<Wc3Vertex>();
+            public int DrawRopeRecords;
 
             public void Clear()
             {
                 Cards.Clear();
                 Trails.Clear();
                 Ropes.Clear();
+                Wc3Vertices.Clear();
+                DrawRopeRecords = 0;
             }
         }
 
@@ -216,6 +236,9 @@ namespace Fbt.View
             public ParticleSystem SampleSystem;
             public int Variant;
             public int TotalVertices;
+            public StaticBatchEntry ResolvedEntry;
+            public int MaterialSortKey;
+            public int TextureSortKey;
             public readonly List<BatchSlice> Slices = new List<BatchSlice>();
         }
 
@@ -227,6 +250,8 @@ namespace Fbt.View
             public GraphicsBuffer BoundBuffer;
             public Texture2D BoundSheet;
             public byte Variant;
+            public bool Opaque;
+            public float ScreenWidth, ScreenHeight;
         }
 
         sealed class DynamicBlockPool
@@ -236,28 +261,28 @@ namespace Fbt.View
             public readonly List<StaticBatchEntry> Entries = new List<StaticBatchEntry>();
         }
 
-        /// <summary>Per-camera shared streaming buffers (4 buffers total instead of one per renderer).</summary>
+        /// <summary>Per-camera shared streaming buffers (direct LockBufferForWrite upload from worker fills).</summary>
         sealed class CameraBatch
         {
             public GraphicsBuffer CardBuffer, TrailBuffer, RopeBuffer, Wc3Buffer, DecalBuffer;
             public Texture2D BoundSheet;
-            public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
-            public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
-            public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
-            public readonly FastList<Wc3Vertex> Wc3Vertices = new FastList<Wc3Vertex>();
             public readonly FastList<ProjectedDecalRecord> Decals = new FastList<ProjectedDecalRecord>();
-            public readonly List<MaterialPropertyBlock> ScreenBlocks = new List<MaterialPropertyBlock>();
             public readonly Dictionary<SpriteCard, StaticBatchEntry> StaticBlocks = new Dictionary<SpriteCard, StaticBatchEntry>();
             public readonly Dictionary<SpriteCard, DynamicBlockPool> DynamicBlocks = new Dictionary<SpriteCard, DynamicBlockPool>();
+            public readonly Dictionary<SpriteCard, StaticBatchEntry> ScreenStaticBlocks = new Dictionary<SpriteCard, StaticBatchEntry>();
+            public readonly Dictionary<SpriteCard, DynamicBlockPool> ScreenDynamicBlocks = new Dictionary<SpriteCard, DynamicBlockPool>();
             public readonly Dictionary<(Texture2D, byte, ushort), Wc3BlockEntry> Wc3Blocks = new Dictionary<(Texture2D, byte, ushort), Wc3BlockEntry>();
             public readonly Dictionary<string, ProjectedBlockEntry> ProjectedBlocks = new Dictionary<string, ProjectedBlockEntry>();
             public readonly List<DrawCall> Draws = new List<DrawCall>();
-
-            public MaterialPropertyBlock ScreenBlock(int index)
-            {
-                while (ScreenBlocks.Count <= index) ScreenBlocks.Add(new MaterialPropertyBlock());
-                return ScreenBlocks[index];
-            }
+            public readonly Plane[] FrustumPlanes = new Plane[6];
+            public RenderView CachedCameraView;
+            public Vector3 CachedCamPos;
+            public Quaternion CachedCamRot;
+            public int CachedPixelWidth, CachedPixelHeight;
+            public int FrustumFrame = -1, FrustumVersion = -1;
+            public int WantsSceneColorFrame = -1, WantsSceneColorVersion = -1;
+            public bool WantsSceneColorResult;
+            public bool HasDepthWrite;
 
             public void Release()
             {
@@ -269,6 +294,8 @@ namespace Fbt.View
                 BoundSheet = null;
                 StaticBlocks.Clear();
                 DynamicBlocks.Clear();
+                ScreenStaticBlocks.Clear();
+                ScreenDynamicBlocks.Clear();
                 Wc3Blocks.Clear();
                 ProjectedBlocks.Clear();
             }
@@ -379,11 +406,13 @@ namespace Fbt.View
         readonly List<FillNode> fillNodes = new List<FillNode>();
         readonly List<WorkerFill> workerFills = new List<WorkerFill>();
         readonly List<List<FilledDraw>> nodeDraws = new List<List<FilledDraw>>();
+        readonly List<MdxFillSlot> mdxFillSlots = new List<MdxFillSlot>();
         float currentStepDt;
         RenderView currentView, currentScreenView;
         MapWorld cachedGroundMap;
         Func<float, float, float> cachedGroundHeight;
         const int MaxPooledPerDef = 48;
+        const float MaxEndCapDuration = 15f;
 
         readonly Dictionary<ParticleSystemDefinition, Stack<ParticleSystem>> systemPool = new Dictionary<ParticleSystemDefinition, Stack<ParticleSystem>>();
         readonly HashSet<ParticleSystemDefinition> precachedDefs = new HashSet<ParticleSystemDefinition>();
@@ -392,7 +421,6 @@ namespace Fbt.View
         readonly List<BatchGroup> activeBatches = new List<BatchGroup>();
         readonly List<BatchGroup> batchGroupPool = new List<BatchGroup>();
         readonly List<(int effectIndex, FilledDraw draw)> unbatchedDraws = new List<(int, FilledDraw)>();
-        readonly Plane[] frustumPlanes = new Plane[6];
         readonly SpritecardUniforms sharedUniforms = new SpritecardUniforms();
         readonly Vector4[] scratchVec4 = new Vector4[TextureLayer.MaxLayers];
         readonly float[] scratchFloat = new float[TextureLayer.MaxLayers];
@@ -401,6 +429,7 @@ namespace Fbt.View
         int sheetVersion = -1;
         int seed = 1;
         int snapshotFrame;
+        int stepVersion;
 
         /// <summary>Preview controls: effect time runs at this rate; paused effects stand still but draw.</summary>
         public static float TimeScale = 1f;
@@ -509,22 +538,21 @@ namespace Fbt.View
             if (!batches.TryGetValue(cam, out var batch)) batches[cam] = batch = new CameraBatch();
             int cardCap = heavyBurst ? 16384 : 2048;
             int ropeCap = heavyBurst ? 131072 : 8192;
-            batch.Cards.EnsureCapacity(cardCap);
-            batch.Trails.EnsureCapacity(1024);
-            batch.Ropes.EnsureCapacity(ropeCap);
             if (batch.CardBuffer == null || batch.CardBuffer.count < cardCap)
             {
                 batch.CardBuffer?.Release();
-                batch.CardBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cardCap, CardStride);
+                batch.CardBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, cardCap, CardStride);
             }
-            if (batch.TrailBuffer == null) batch.TrailBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1024, TrailStride);
+            if (batch.TrailBuffer == null)
+                batch.TrailBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, 1024, TrailStride);
             if (batch.RopeBuffer == null || batch.RopeBuffer.count < ropeCap)
             {
                 batch.RopeBuffer?.Release();
-                batch.RopeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, ropeCap, RopeStride);
+                batch.RopeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, ropeCap, RopeStride);
             }
             EnsureQuadIndexBuffer(Mathf.Max(cardCap, ropeCap / 2));
             PrewarmWc3Batch(batch);
+            PrewarmProjectedBatch(batch);
         }
 
         void PrecacheOne(string path, int count)
@@ -553,8 +581,9 @@ namespace Fbt.View
             }
         }
 
-        void PrewarmDefinition(ParticleSystemDefinition def)
+        void PrewarmDefinition(ParticleSystemDefinition def, bool prewarmSamplers = false)
         {
+            prewarmSamplers |= def.NeedsMainThreadStep;
             var renderers = def.Renderers;
             for (int i = 0; i < renderers.Count; i++)
             {
@@ -577,10 +606,21 @@ namespace Fbt.View
                 else if (renderers[i] is RenderModels rm)
                 {
                     modelDrawer?.Prewarm(rm);
+                    if (prewarmSamplers)
+                    {
+                        var models = rm.ResolvedModels;
+                        for (int m = 0; m < models.Count; m++)
+                            if (models[m] is UnityParticleModel upm) upm.PrewarmSampler();
+                    }
                 }
                 else if (renderers[i] is RenderSound rs)
                 {
                     soundPlayer?.Prewarm(rs);
+                    soundPlayer?.PrewarmVoices(6);
+                }
+                else if (renderers[i] is RenderDeferredLight)
+                {
+                    lightPlayer?.Prewarm(8);
                 }
                 else if (renderers[i] is RenderProjected rp)
                 {
@@ -590,7 +630,7 @@ namespace Fbt.View
             for (int i = 0; i < def.Children.Count; i++)
             {
                 var c = def.Children[i];
-                if (!c.Disabled && c.Definition != null) PrewarmDefinition(c.Definition);
+                if (!c.Disabled && c.Definition != null) PrewarmDefinition(c.Definition, prewarmSamplers);
             }
         }
 
@@ -632,12 +672,17 @@ namespace Fbt.View
             effect.LastPosition = cp.Position;
             effect.System.SetControlPoint(0, cp);
             instance.effects.Add(effect);
+            instance.stepVersion++;
             return effect;
         }
 
         void RecycleEffect(Effect effect)
         {
             effect.Hidden = false;
+            effect.Stopped = false;
+            effect.EndCapElapsed = 0f;
+            effect.Attachment = null;
+            effect.HasCachedAttachmentPose = false;
             if (effect.Mdx != null)
             {
                 RecycleWc3(effect.Mdx);
@@ -655,6 +700,7 @@ namespace Fbt.View
         public static void SetControlPointValue(Effect effect, int index, Vector3 sourceValue)
         {
             if (effect == null || effect.Destroyed || effect.System == null) return;
+            if (index == 0) effect.HasCachedAttachmentPose = false;
             effect.System.SetControlPoint(index, ControlPoint.At(new Num.Vector3(sourceValue.x, sourceValue.y, sourceValue.z)));
         }
 
@@ -704,6 +750,10 @@ namespace Fbt.View
             snapshottedModels.Clear();
             snapshotFrame++;
 
+            Camera mainCam = null;
+            bool fetchedMainCam = false;
+            Vector3 mainCamPos = default;
+
             for (int e = effects.Count - 1; e >= 0; e--)
             {
                 var effect = effects[e];
@@ -721,29 +771,57 @@ namespace Fbt.View
                             worldPos.y += effect.AttachmentHeightOffset;
                         if (effect.AttachmentCameraOffset != 0f)
                         {
-                            var cam = Camera.main;
-                            if (cam != null) worldPos += (cam.transform.position - worldPos).normalized * effect.AttachmentCameraOffset;
+                            if (!fetchedMainCam)
+                            {
+                                mainCam = Camera.main;
+                                fetchedMainCam = true;
+                                if (mainCam != null) mainCamPos = mainCam.transform.position;
+                            }
+                            if (mainCam != null) worldPos += (mainCamPos - worldPos).normalized * effect.AttachmentCameraOffset;
                         }
-                        var pos = ToSource(worldPos);
-                        effect.LastPosition = pos;
-                        if (effect.Mdx != null)
+                        if (!effect.HasCachedAttachmentPose || !effect.CachedAttachmentPositionOnly
+                            || effect.CachedAttachmentPos.x != worldPos.x || effect.CachedAttachmentPos.y != worldPos.y || effect.CachedAttachmentPos.z != worldPos.z)
                         {
-                            if (deferMdx) effect.Mdx.SetPositionDeferred(pos);
-                            else effect.Mdx.SetPosition(pos);
+                            effect.CachedAttachmentPos = worldPos;
+                            effect.CachedAttachmentPositionOnly = true;
+                            effect.HasCachedAttachmentPose = true;
+                            var pos = ToSource(worldPos);
+                            effect.LastPosition = pos;
+                            if (effect.Mdx != null)
+                            {
+                                if (deferMdx) effect.Mdx.SetPositionDeferred(pos);
+                                else effect.Mdx.SetPosition(pos);
+                            }
+                            else effect.System.SetControlPointPosition(0, pos);
                         }
-                        else effect.System.SetControlPointPosition(0, pos);
                     }
-                    else if (effect.Mdx != null)
+                    else
                     {
-                        var cp = effect.AttachmentIsBone
-                            ? ToBoneAttachmentControlPoint(effect.Attachment.position, effect.Attachment.rotation)
-                            : ToControlPoint(effect.Attachment.position, effect.Attachment.rotation);
-                        effect.LastPosition = cp.Position;
-                        if (deferMdx) effect.Mdx.SetTransformDeferred(in cp);
-                        else effect.Mdx.SetTransform(in cp);
+                        effect.Attachment.GetPositionAndRotation(out var worldPos, out var worldRot);
+                        if (!effect.HasCachedAttachmentPose || effect.CachedAttachmentPositionOnly
+                            || effect.CachedAttachmentIsBone != effect.AttachmentIsBone
+                            || effect.CachedAttachmentPos.x != worldPos.x || effect.CachedAttachmentPos.y != worldPos.y || effect.CachedAttachmentPos.z != worldPos.z
+                            || effect.CachedAttachmentRot.x != worldRot.x || effect.CachedAttachmentRot.y != worldRot.y
+                            || effect.CachedAttachmentRot.z != worldRot.z || effect.CachedAttachmentRot.w != worldRot.w)
+                        {
+                            if (effect.Mdx != null)
+                            {
+                                var cp = effect.AttachmentIsBone
+                                    ? ToBoneAttachmentControlPoint(worldPos, worldRot)
+                                    : ToControlPoint(worldPos, worldRot);
+                                effect.LastPosition = cp.Position;
+                                if (deferMdx) effect.Mdx.SetTransformDeferred(in cp);
+                                else effect.Mdx.SetTransform(in cp);
+                            }
+                            else if (effect.AttachmentIsBone) effect.SetBoneAttachmentControlPoint(0, worldPos, worldRot);
+                            else effect.SetControlPoint(0, worldPos, worldRot);
+                            effect.CachedAttachmentPos = worldPos;
+                            effect.CachedAttachmentRot = worldRot;
+                            effect.CachedAttachmentIsBone = effect.AttachmentIsBone;
+                            effect.CachedAttachmentPositionOnly = false;
+                            effect.HasCachedAttachmentPose = true;
+                        }
                     }
-                    else if (effect.AttachmentIsBone) effect.SetBoneAttachmentControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
-                    else effect.SetControlPoint(0, effect.Attachment.position, effect.Attachment.rotation);
                 }
                 if (dt > 0f)
                 {
@@ -763,20 +841,7 @@ namespace Fbt.View
             if (dt > 0f)
             {
                 StepWc3Ribbons(dt);
-                currentStepDt = dt;
-                int parallelParticles = 0, parallelNodes = 0;
-                for (int i = 0; i < parallelStep.Count && parallelParticles < 96 && parallelNodes < 16; i++)
-                {
-                    var pe = parallelStep[i];
-                    if (pe.Mdx != null) { parallelParticles += pe.Mdx.LiveParticleCount + pe.Mdx.Definition.GeosetCount * 8; parallelNodes++; continue; }
-                    var sys = pe.System;
-                    parallelNodes += sys.Definition.TreeNodeCount;
-                    parallelParticles += sys.Particles.Count;
-                    for (int c = 0; c < sys.Children.Count; c++) parallelParticles += sys.Children[c].Particles.Count;
-                }
-                if ((parallelStep.Count >= 2 && (parallelParticles >= 96 || parallelNodes >= 16)) || parallelStep.Count >= 4)
-                    RunParallel(ParallelJob.Step, parallelStep.Count, 1);
-                else for (int i = 0; i < parallelStep.Count; i++) StepParallelAt(i);
+                RunParallelSteps(dt);
 
                 for (int i = 0; i < snapshottedModels.Count; i++) snapshottedModels[i].EndFrame();
                 for (int i = 0; i < mainThreadStep.Count; i++)
@@ -791,9 +856,10 @@ namespace Fbt.View
                 SweepDestroyedWc3Ribbons();
             }
 
+            stepVersion++;
             bool depth = false, color = false;
-            Camera mainCam = null;
-            bool fetchedCam = false;
+            Plane[] mainPlanes = null;
+            bool preparedMainCam = false;
             if (modelDrawer == null || soundPlayer == null || lightPlayer == null) EnsureInitialized();
             modelDrawer.BeginFrame();
             soundPlayer.BeginFrame();
@@ -801,24 +867,37 @@ namespace Fbt.View
             for (int e = effects.Count - 1; e >= 0; e--)
             {
                 var effect = effects[e];
+                if (dt > 0f && effect.Stopped)
+                {
+                    effect.EndCapElapsed += dt;
+                    if (effect.EndCapElapsed >= MaxEndCapDuration) effect.Destroyed = true;
+                }
                 bool finished = effect.Mdx != null ? effect.Mdx.IsFinished : effect.System.IsFinished;
                 if (dt > 0f && finished) effect.Destroyed = true;
                 if (effect.Destroyed) { RecycleEffect(effect); effects.RemoveAt(e); continue; }
                 if (dt == 0f && !effect.HasBounds) UpdateBounds(effect);
                 if (effect.Hidden) continue;
-                if (effect.Mdx != null) { depth = true; continue; }
+                if (effect.Mdx != null)
+                {
+                    if (effect.Mdx.Definition.HasSoftFadeMaterial) depth = true;
+                    continue;
+                }
                 var def = effect.System.Definition;
                 if (def.TreeWantsSceneDepth || def.TreeWantsSceneColor) Wants(effect.System, ref depth, ref color);
                 if (def.HasModelRenderer || def.HasLightRenderer)
                 {
-                    if (!fetchedCam)
+                    if (!preparedMainCam)
                     {
-                        mainCam = Camera.main;
-                        fetchedCam = true;
-                        if (mainCam != null) GeometryUtility.CalculateFrustumPlanes(mainCam, frustumPlanes);
+                        if (!fetchedMainCam) { mainCam = Camera.main; fetchedMainCam = true; }
+                        preparedMainCam = true;
+                        if (mainCam != null)
+                        {
+                            mainPlanes = GetCameraFrameState(mainCam, out var mainView);
+                            modelContext.Camera = mainView;
+                        }
                     }
-                    if (def.HasModelRenderer) DrawModels(effect, mainCam);
-                    if (def.HasLightRenderer) DrawLights(effect, mainCam);
+                    if (def.HasModelRenderer) DrawModels(effect, mainPlanes);
+                    if (def.HasLightRenderer) DrawLights(effect, mainPlanes);
                 }
                 if (def.HasSoundRenderer && !effect.MuteSounds) soundPlayer.Update(effect, Paused);
             }

@@ -63,12 +63,9 @@ namespace Fbt.View
 
         static void CleanupMetalBatComboFx(MetalBatLoadoutView lv) => lv?.ComboFx?.Reset();
 
-        static bool IsMetalBatComboCameraParticipant(Unit caster, MetalBatCombo gc, Unit viewer)
-        {
-            if (caster == null || gc == null || viewer == null || !caster.IsAlive) return false;
-            if (viewer.Id == caster.Id) return caster.Casting == gc || gc.Active;
-            return gc.Active && gc.IsVictimCameraActive(viewer.Id);
-        }
+        static bool IsMetalBatComboVictimCamera(Unit caster, MetalBatCombo gc, Unit viewer) =>
+            caster != null && gc != null && viewer != null && caster.IsAlive
+            && viewer.Id != caster.Id && gc.Active && gc.IsVictimCameraActive(viewer.Id);
 
         // Exact 3-knot mapping from simulation SlamElapsed (modulo 3 * SlamInterval) onto spell_channel (0.800 s loop)
         // so all 3 alternating ground smashes (left 0.128 s, right 0.384 s, center 0.640 s) align frame-accurately!
@@ -119,9 +116,9 @@ namespace Fbt.View
             var viewer = boundClient != null && boundClient.OwnUnitId >= 0
                 ? boundClient.World?.GetUnit(boundClient.OwnUnitId)
                 : null;
-            bool localParticipant = own || (viewer != null && IsMetalBatComboCameraParticipant(u, gc, viewer));
+            bool isVictimCam = viewer != null && IsMetalBatComboVictimCamera(u, gc, viewer);
 
-            // 1. Per-victim direct hit cue: ensures EVERY hit player gets brutal shake + camera punch + impact frame!
+            // 1. Per-victim direct hit cue: ensures EVERY hit enemy gets brutal shake + camera punch + impact frame!
             if (MetalBatCombo.TryDecodeVictimHitCue(ev.SecondaryId, out int victimId, out int vSlamIdx, out bool vFinal))
             {
                 if (viewer != null && viewer.Id == victimId && !own)
@@ -162,7 +159,8 @@ namespace Fbt.View
             if (ev.SecondaryId == MetalBatCombo.CueRampageStart)
             {
                 st.CamPunch = 0.85f;
-                if (localParticipant) FollowCamera.Shake(11.0f, 0.22f);
+                if (own) FollowCamera.Shake(8.0f, 0.18f);
+                else if (isVictimCam) FollowCamera.Shake(11.0f, 0.22f);
                 if (!hidden && e.Transform != null)
                 {
                     var rot = MetalBatFacingRot(e, u);
@@ -180,31 +178,29 @@ namespace Fbt.View
 
             int beatSlot = isFinal ? 2 : ((Mathf.Max(1, slamIdx) - 1) % 3);
             bool isThirdBeat = isFinal || (slamIdx > 0 && slamIdx % 3 == 0);
-            bool isImpactBeat = isFinal || slamIdx == 1 || (slamIdx > 0 && slamIdx % 6 == 0);
             st.LastBeatSlot = beatSlot;
             st.CamPunch = isFinal ? 1.55f : (isThirdBeat ? 1.15f : 0.82f);
 
-            // Caster (and already-caught participants) camera shake + manga impact frames!
+            // Caster keeps normal MOBA camera for comfortable slow-walking, with punchy shake + opening/finale impact frames!
             if (own)
             {
                 if (isFinal)
                 {
-                    FollowCamera.Shake(22.0f, 0.45f);
+                    FollowCamera.Shake(16.0f, 0.38f);
                     TriggerMetalBatComboImpactFrame(st, isFinale: true, twoBeat: true);
                 }
-                else if (isImpactBeat)
+                else if (slamIdx == 1)
                 {
-                    FollowCamera.Shake(hitEnemy ? 16.0f : 14.5f, 0.22f);
-                    TriggerMetalBatComboImpactFrame(st, isFinale: false, twoBeat: slamIdx == 1);
+                    FollowCamera.Shake(hitEnemy ? 12.0f : 10.0f, 0.18f);
+                    TriggerMetalBatComboImpactFrame(st, isFinale: false, twoBeat: true);
                 }
                 else if (isThirdBeat)
                 {
-                    FollowCamera.Shake(hitEnemy ? 15.0f : 13.5f, 0.20f);
-                    TriggerMetalBatComboFlash(st, 0.065f, 0.34f);
+                    FollowCamera.Shake(hitEnemy ? 10.5f : 8.5f, 0.16f);
                 }
                 else
                 {
-                    FollowCamera.Shake(hitEnemy ? 11.8f : 9.8f, 0.16f);
+                    FollowCamera.Shake(hitEnemy ? 7.8f : 6.2f, 0.13f);
                 }
             }
 
@@ -294,7 +290,7 @@ namespace Fbt.View
                     st.FlashPulseRemaining = Mathf.Max(0f, st.FlashPulseRemaining - Time.unscaledDeltaTime);
             }
 
-            bool isParticipant = IsMetalBatComboCameraParticipant(unit, gc, viewer);
+            bool isVictimCam = IsMetalBatComboVictimCamera(unit, gc, viewer);
             var podiumWorld = boundClient?.World ?? drawnWorld;
             bool suppressComboCam = net != null && (net.CurrentLobbyPhase != Fbt.Net.LobbyPhase.InMatch
                 || (podiumWorld != null && podiumWorld.Rounds.Enabled && podiumWorld.Rounds.MatchEnded)
@@ -308,14 +304,14 @@ namespace Fbt.View
                 emitAfterimage = cf >= 0.45f;
                 darkAfterimage = true;
 
-                // Escalating ground rumble & imploding AoE warning rings during the 1.0 s windup!
+                // Escalating ground rumble & imploding AoE warning rings during the 1.0 s windup (caster keeps normal MOBA camera!).
                 if (!wasWorldPaused && localOwned)
                 {
                     st.WindupRumbleAccum += dt;
                     if (st.WindupRumbleAccum >= 0.08f)
                     {
                         st.WindupRumbleAccum = 0f;
-                        FollowCamera.Shake(Mathf.Lerp(2.2f, 6.2f, cf * cf), 0.10f);
+                        FollowCamera.Shake(Mathf.Lerp(1.8f, 4.8f, cf * cf), 0.10f);
                     }
                 }
                 if (aliveVisible)
@@ -346,11 +342,7 @@ namespace Fbt.View
                     });
                 }
 
-                if (isParticipant && !suppressComboCam)
-                {
-                    QueueMetalBatComboCamera(e, st, unit, gc, drawnWorld, viewer, isWindup: true);
-                    QueueMetalBatRageScreenFx(e, st, gc, isWindup: true, windupFrac: cf);
-                }
+                st.HasCamYaw = false;
                 return true;
             }
 
@@ -390,14 +382,17 @@ namespace Fbt.View
                 SampleMetalBatClipAt(e, "attack_slam", holdTime);
             }
 
-            if (isParticipant && !suppressComboCam)
+            // Dramatic cinematic side camera + rage screen grade belong strictly to hit victims so Metal Bat walks comfortably!
+            if (isVictimCam && !suppressComboCam)
             {
-                QueueMetalBatComboCamera(e, st, unit, gc, drawnWorld, viewer, isWindup: false);
-                QueueMetalBatRageScreenFx(e, st, gc, isWindup: false, windupFrac: 1f);
+                QueueMetalBatComboCamera(e, st, unit, gc, drawnWorld, viewer);
+                QueueMetalBatRageScreenFx(e, st, gc, victimFullGrade: true);
             }
             else
             {
                 st.HasCamYaw = false;
+                if (localOwned && !suppressComboCam && st.ImpactAge >= 0f)
+                    QueueMetalBatRageScreenFx(e, st, gc, victimFullGrade: false);
             }
             return true;
         }
@@ -408,8 +403,7 @@ namespace Fbt.View
             Unit caster,
             MetalBatCombo gc,
             Simulation drawnWorld,
-            Unit viewer,
-            bool isWindup)
+            Unit viewer)
         {
             if (casterEntry?.Transform == null || st == null) return;
             var casterPos = casterEntry.Transform.position;
@@ -419,11 +413,11 @@ namespace Fbt.View
             if (fwd.sqrMagnitude > 1e-4f) fwd.Normalize();
             else fwd = Vector3.forward;
 
-            // Lock initial azimuth once per cast (or victim entry) from a heroic front-3/4 angle biased toward the open street side.
+            // Lock initial azimuth once on victim entry from a heroic front-3/4 angle biased toward the open street side.
             if (!st.HasCamYaw)
             {
                 st.HasCamYaw = true;
-                st.CamStartElapsed = isWindup ? 0f : gc.SlamElapsed;
+                st.CamStartElapsed = gc.SlamElapsed;
                 float baseFwdYaw = Mathf.Atan2(fwd.x, fwd.z);
                 var cam = Camera.main;
                 Vector3 toCam = cam != null ? (cam.transform.position - casterPos) : -Vector3.forward;
@@ -452,33 +446,10 @@ namespace Fbt.View
                 }
             }
 
-            // Blend anchor between Metal Bat and nearest caught victim (prioritizing local victim if viewer was hit!).
+            // Blend anchor between Metal Bat and the caught local victim so both stay dead-center in the frame.
             Vector3 anchor = casterPos;
-            if (!isWindup && gc.HitVictims.Count > 0)
-            {
-                Vector3 bestVictimPos = casterPos;
-                bool foundVictim = false;
-                if (viewer != null && viewer.Id != caster.Id && gc.IsVictimCameraActive(viewer.Id)
-                    && (uint)viewer.Id < (uint)entries.Count && entries[viewer.Id]?.Transform != null)
-                {
-                    bestVictimPos = entries[viewer.Id].Transform.position;
-                    foundVictim = true;
-                }
-                else
-                {
-                    float bestSq = float.MaxValue;
-                    for (int i = 0; i < gc.HitVictims.Count; i++)
-                    {
-                        int vid = gc.HitVictims[i].UnitId;
-                        if ((uint)vid >= (uint)entries.Count || entries[vid]?.Transform == null) continue;
-                        var vp = entries[vid].Transform.position;
-                        float sq = (vp - casterPos).sqrMagnitude;
-                        if (sq < bestSq) { bestSq = sq; bestVictimPos = vp; foundVictim = true; }
-                    }
-                }
-                if (foundVictim)
-                    anchor = Vector3.Lerp(casterPos, bestVictimPos, viewer != null && viewer.Id != caster.Id ? 0.32f : 0.24f);
-            }
+            if (viewer != null && (uint)viewer.Id < (uint)entries.Count && entries[viewer.Id]?.Transform != null)
+                anchor = Vector3.Lerp(casterPos, entries[viewer.Id].Transform.position, 0.34f);
 
             float yawRad;
             float dist;
@@ -487,16 +458,7 @@ namespace Fbt.View
             float smoothRate;
             float orbitElapsed = Mathf.Max(0f, gc.SlamElapsed - st.CamStartElapsed);
 
-            if (isWindup)
-            {
-                float cf = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(gc.CastFraction(caster)));
-                yawRad = st.CamYawRad + Mathf.Lerp(-0.08f, 0.10f, cf);
-                dist = Mathf.Lerp(9.2f, 6.2f, cf);
-                height = Mathf.Lerp(4.6f, 2.35f, cf);
-                lookHeight = Mathf.Lerp(1.05f, 1.24f, cf);
-                smoothRate = 7.5f;
-            }
-            else if (gc.Stage == MetalBatComboStage.FinisherHold)
+            if (gc.Stage == MetalBatComboStage.FinisherHold)
             {
                 float fp = gc.StageProgress;
                 yawRad = st.CamYawRad + orbitElapsed * 0.24f + fp * 0.14f;
@@ -536,12 +498,12 @@ namespace Fbt.View
                 Position = camPos,
                 LookTarget = lookTarget,
                 SmoothRate = smoothRate,
-                SnapOnEnter = !isWindup,
+                SnapOnEnter = true,
                 SnapImmediate = false,
             });
         }
 
-        void QueueMetalBatRageScreenFx(Entry casterEntry, MetalBatComboFxState st, MetalBatCombo gc, bool isWindup, float windupFrac)
+        void QueueMetalBatRageScreenFx(Entry casterEntry, MetalBatComboFxState st, MetalBatCombo gc, bool victimFullGrade)
         {
             if (st == null || gc == null) return;
 
@@ -550,7 +512,7 @@ namespace Fbt.View
             float inkExpAge = -1f;
             float flash = 0f;
 
-            // Crisp One-Punch Man 2-beat / 3-beat Manga Impact Frames on opening smash, 6th/12th/18th beats, and 24th Finale!
+            // Crisp One-Punch Man 2-beat / 3-beat Manga Impact Frames on key slams and the 24th Finale!
             if (st.ImpactAge >= 0f && st.ImpactDuration > 1e-4f)
             {
                 float t = st.ImpactAge / st.ImpactDuration;
@@ -603,19 +565,19 @@ namespace Fbt.View
                 }
             }
 
-            if (st.FlashPulseRemaining > 0f && st.FlashPulseDuration > 1e-4f)
+            if (victimFullGrade && st.FlashPulseRemaining > 0f && st.FlashPulseDuration > 1e-4f)
             {
                 float fp = Mathf.Clamp01(st.FlashPulseRemaining / st.FlashPulseDuration);
                 flash = Mathf.Max(flash, fp * st.FlashPulsePeak);
             }
 
-            float ramp = isWindup ? windupFrac * 0.65f : Mathf.Lerp(0.45f, 1.0f, gc.StageProgress);
-            float crimsonTint = isWindup
-                ? Mathf.Lerp(0.10f, 0.32f, windupFrac)
-                : (gc.Stage == MetalBatComboStage.FinisherHold ? 0.56f : Mathf.Lerp(0.18f, 0.42f, gc.StageProgress) + st.CamPunch * 0.14f);
-            float vignette = isWindup ? Mathf.Lerp(0.40f, 0.68f, windupFrac) : Mathf.Lerp(0.56f, 0.80f, ramp);
-            float bgDark = isWindup ? Mathf.Lerp(0.04f, 0.16f, windupFrac) : Mathf.Lerp(0.08f, 0.26f, ramp) + st.CamPunch * 0.08f;
-            float embers = isWindup ? Mathf.Lerp(0.18f, 0.55f, windupFrac) : Mathf.Lerp(0.45f, 0.95f, ramp);
+            float ramp = Mathf.Lerp(0.45f, 1.0f, gc.StageProgress);
+            float crimsonTint = victimFullGrade
+                ? (gc.Stage == MetalBatComboStage.FinisherHold ? 0.56f : Mathf.Lerp(0.18f, 0.42f, gc.StageProgress) + st.CamPunch * 0.14f)
+                : 0f;
+            float vignette = victimFullGrade ? Mathf.Lerp(0.56f, 0.80f, ramp) : 0f;
+            float bgDark = victimFullGrade ? Mathf.Lerp(0.08f, 0.26f, ramp) + st.CamPunch * 0.08f : 0f;
+            float embers = victimFullGrade ? Mathf.Lerp(0.45f, 0.95f, ramp) : 0f;
 
             QueueMangaImpactScreenFx(
                 casterEntry,
@@ -628,7 +590,7 @@ namespace Fbt.View
                 bgDark,
                 embers,
                 inkExpAge,
-                isWindup ? windupFrac : gc.SlamElapsed);
+                gc.SlamElapsed);
         }
     }
 }

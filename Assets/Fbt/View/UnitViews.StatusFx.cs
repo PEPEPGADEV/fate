@@ -313,8 +313,13 @@ namespace Fbt.View
                 {
                     if (!e.UsingTranslucentMaterials)
                     {
-                        if (e.DefaultMaterials == null || e.DefaultMaterials.Length != renderers.Length)
+                        bool rebuildCache = e.DefaultMaterials == null || e.DefaultMaterials.Length != renderers.Length
+                            || e.TranslucentMaterials == null || e.TranslucentMaterials.Length != renderers.Length;
+                        if (rebuildCache)
+                        {
                             e.DefaultMaterials = new Material[renderers.Length][];
+                            e.TranslucentMaterials = new Material[renderers.Length][];
+                        }
                         if (e.DefaultShadowModes == null || e.DefaultShadowModes.Length != renderers.Length)
                             e.DefaultShadowModes = new UnityEngine.Rendering.ShadowCastingMode[renderers.Length];
 
@@ -322,12 +327,24 @@ namespace Fbt.View
                         {
                             var r = renderers[i];
                             if (r == null || r == e.Ring) continue;
-                            var orig = r.sharedMaterials;
-                            e.DefaultMaterials[i] = orig;
-                            e.DefaultShadowModes[i] = r.shadowCastingMode;
-                            var trans = new Material[orig.Length];
-                            for (int m = 0; m < orig.Length; m++)
-                                trans[m] = GetOrCreateHeroTranslucentMaterial(orig[m]);
+                            var trans = e.TranslucentMaterials[i];
+                            if (trans == null || e.DefaultMaterials[i] == null)
+                            {
+                                var orig = r.sharedMaterials;
+                                e.DefaultMaterials[i] = orig;
+                                e.DefaultShadowModes[i] = r.shadowCastingMode;
+                                trans = new Material[orig.Length];
+                                for (int m = 0; m < orig.Length; m++)
+                                    trans[m] = GetOrCreateHeroTranslucentMaterial(orig[m]);
+                                e.TranslucentMaterials[i] = trans;
+                            }
+                            else
+                            {
+                                for (int m = 0; m < trans.Length; m++)
+                                    if (trans[m] == null && e.DefaultMaterials[i][m] != null)
+                                        trans[m] = GetOrCreateHeroTranslucentMaterial(e.DefaultMaterials[i][m]);
+                                e.DefaultShadowModes[i] = r.shadowCastingMode;
+                            }
                             r.sharedMaterials = trans;
                         }
                         e.UsingTranslucentMaterials = true;
@@ -591,29 +608,52 @@ namespace Fbt.View
             }
             entry.HeadHeight = Mathf.Clamp(maxTop - baseY + 0.35f, 1.9f, 3.1f);
             if (entry.ModelPrefab != null) _ = VfxLibrary.ModelOf(entry.ModelPrefab).Geometry;
-            if (precachedLoadouts.Add("__items")) VfxPlayer.Precache(ItemVisual.Effects);
+            if (precachedLoadouts.Add("__items"))
+            {
+                VfxPlayer.Precache(ItemVisual.Effects);
+                EnsureSharedGroundDecalAssets();
+                EnsureTeterivBeerAssets();
+            }
             if (precachedLoadouts.Add(loadout ?? ""))
             {
                 VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
-                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat)
+                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa || loadout == Loadouts.LeiHeng || loadout == Loadouts.LiShuwen || loadout == Loadouts.MetalBat)
                     VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
                 if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
-                if (loadout == Loadouts.LeiHeng) PrewarmLeiHengAudio();
+                if (loadout == Loadouts.LeiHeng)
+                {
+                    PrewarmLeiHengAudio();
+                    EnsureSharedLeiHengVfxAssets();
+                }
+                if (loadout == Loadouts.Vespa)
+                {
+                    EnsureShinAssets();
+                    EnsureRendSpaceAssets();
+                }
+                if (loadout == Loadouts.LiShuwen)
+                {
+                    EnsureSharedLiShuwenGlassesAssets(entry.ModelPrefab);
+                    EnsureLiShuwenGComboFxAssets();
+                }
                 if (loadout == Loadouts.MetalBat)
                 {
                     PrewarmMetalBatAudio();
                     EnsureMetalBatDemonAuraAssets();
                 }
+                if (loadout == Loadouts.Shiro) EnsureShiroWeaponAssets();
             }
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;
             var audioGo = new GameObject("Audio");
+            audioGo.SetActive(false);
             audioGo.transform.SetParent(go.transform, false);
             entry.Audio = AddAudioSource(audioGo, spatial: true);
+            entry.VoiceAudio = AddAudioSource(audioGo, spatial: true);
             var lowPass = audioGo.AddComponent<AudioLowPassFilter>();
             lowPass.cutoffFrequency = 22000f;
             lowPass.lowpassResonanceQ = 1.15f;
             lowPass.enabled = false;
             entry.AudioLowPass = lowPass;
+            audioGo.SetActive(true);
 
             var ik = loadoutView as IkkiLoadoutView;
             var zk = loadoutView as ZenitsuLoadoutView;
@@ -640,6 +680,7 @@ namespace Fbt.View
                 }
             }
             if (ik != null) WrapIkkiHandAttachments(ik);
+            if (mv != null) mv.HandSearched = true;
             if (entry.HitLocation == null) entry.HitLocation = chestFallback;
             if (loadout == Loadouts.Ikki && entry.HitLocation != null)
             {

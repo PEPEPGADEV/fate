@@ -128,7 +128,7 @@ namespace Fbt.Core
                 }
             }
             else Cancel(caster);
-            caster.modifiers.RemoveAll(m => (m is CombatBoostModifier b && !b.IsPermanent) || m is IkkiComboTimeSlowModifier);
+            caster.modifiers.RemoveAll(m => m is CombatBoostModifier b && !b.IsPermanent);
             sim.SyncTimeScales();
         }
 

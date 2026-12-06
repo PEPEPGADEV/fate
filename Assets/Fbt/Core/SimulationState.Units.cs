@@ -101,6 +101,9 @@ namespace Fbt.Core
                     Write(w, u.PendingItemPoint);
                     w.Write(u.PendingItemTargetId);
                 }
+                byte itemCdCount = 0;
+                for (int id = 1; id < u.itemCooldowns.Length; id++)
+                    if (u.itemCooldowns[id] > 0f) itemCdCount++;
                 byte talentFlags = 0;
                 if (u.TalentMask != 0) talentFlags |= 1 << 0;
                 if (u.WhiteTalentCurrency != 0) talentFlags |= 1 << 1;
@@ -109,6 +112,7 @@ namespace Fbt.Core
                 if (u.GrailYellowTalentGranted) talentFlags |= 1 << 4;
                 if (u.LostRoundWhiteTalentsGranted != 0) talentFlags |= 1 << 5;
                 if (u.TrainingLevelMode != TrainingLevelMode.Auto) talentFlags |= 1 << 6;
+                if (itemCdCount > 0) talentFlags |= 1 << 7;
                 w.Write(talentFlags);
                 if ((talentFlags & (1 << 0)) != 0) w.Write(u.TalentMask);
                 if ((talentFlags & (1 << 1)) != 0) w.Write((ushort)Math.Clamp(u.WhiteTalentCurrency, 0, TalentCatalog.MaxCurrency));
@@ -116,6 +120,16 @@ namespace Fbt.Core
                 if ((talentFlags & (1 << 3)) != 0) w.Write((ushort)Math.Clamp(u.RedTalentCurrency, 0, TalentCatalog.MaxCurrency));
                 if ((talentFlags & (1 << 5)) != 0) w.Write(u.LostRoundWhiteTalentsGranted);
                 if ((talentFlags & (1 << 6)) != 0) w.Write((byte)u.TrainingLevelMode);
+                if (itemCdCount > 0)
+                {
+                    w.Write(itemCdCount);
+                    for (int id = 1; id < u.itemCooldowns.Length; id++)
+                    {
+                        if (u.itemCooldowns[id] <= 0f) continue;
+                        w.Write((byte)id);
+                        w.Write(u.itemCooldowns[id]);
+                    }
+                }
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -405,7 +419,6 @@ namespace Fbt.Core
                     u.PendingItemTargetId = pTarget;
                 }
                 byte talentFlags = r.ReadByte();
-                if ((talentFlags & ~0x7F) != 0) throw new InvalidDataException("Bad talent flags.");
                 ushort talentMask = (talentFlags & (1 << 0)) != 0 ? r.ReadUInt16() : (ushort)0;
                 if ((talentMask & ~TalentCatalog.ValidMask) != 0) throw new InvalidDataException("Bad talent mask.");
                 ushort whiteCur = (talentFlags & (1 << 1)) != 0 ? r.ReadUInt16() : (ushort)0;
@@ -426,6 +439,21 @@ namespace Fbt.Core
                 u.GrailYellowTalentGranted = (talentFlags & (1 << 4)) != 0;
                 u.LostRoundWhiteTalentsGranted = lostRoundWhite;
                 u.TrainingLevelMode = (TrainingLevelMode)trainLvl;
+                u.ClearItemCooldowns();
+                if ((talentFlags & (1 << 7)) != 0)
+                {
+                    byte itemCdCount = r.ReadByte();
+                    if (itemCdCount > (byte)ItemCatalog.MaxItemId)
+                        throw new InvalidDataException("Bad item cooldown count.");
+                    for (int k = 0; k < itemCdCount; k++)
+                    {
+                        byte cdId = r.ReadByte();
+                        float cdRem = ReadFiniteNonNegative(r, "persistent item cooldown");
+                        if (cdId == 0 || cdId > (byte)ItemCatalog.MaxItemId || cdRem <= 0f)
+                            throw new InvalidDataException("Bad persistent item cooldown.");
+                        u.itemCooldowns[cdId] = cdRem;
+                    }
+                }
             }
             else if (u.Kind == UnitKind.Master)
             {

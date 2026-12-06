@@ -245,7 +245,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void G_FFRemovesTimeSlowAndCombatBoost()
+        public void G_FFDoesNotInterruptTimeSlow_StillConsumesNonPermanentCombatBoost()
         {
             sim.AddTalentCurrency(ikki, TalentTier.Yellow, 1);
             Assert.IsTrue(sim.UnlockTalent(ikki, IkkiTalents.ShuraMastery));
@@ -254,13 +254,14 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(CastG());
             Run(Combo.CastTime + 0.05);
             Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki));
+            Assert.Less(sim.GlobalTimeScale, 1f);
 
             // Cast F-F (slot 4 swaps to IkkiFF while boosted); allow time in case enemy Ikki D slows the strike.
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, new Vector2(800f, 0f))));
             Run(IkkiFF.WindupDuration + 1.5);
-            Assert.IsNull(IkkiComboTimeSlowModifier.Of(ikki));
-            Assert.IsNull(CombatBoostModifier.Of(ikki));
-            Assert.That(sim.GlobalTimeScale, Is.EqualTo(1f).Within(1e-4f));
+            Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki), "F-F must not interrupt Ikki G combo");
+            Assert.IsNull(CombatBoostModifier.Of(ikki), "F-F still consumes non-permanent Combat Boost");
+            Assert.Less(sim.GlobalTimeScale, 1f);
         }
 
         [Test]

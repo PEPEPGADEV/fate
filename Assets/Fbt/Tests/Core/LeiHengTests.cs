@@ -285,7 +285,8 @@ namespace Fbt.Core.Tests
             lh.Health = lh.MaxHealth * 0.20f;
             sim.Step();
             Assert.AreEqual(15, LeiHengInnerStrengthModifier.Of(lh).Stacks);
-            Assert.AreEqual(baseMs + 300f, lh.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(300f, LeiHengInnerStrengthModifier.Of(lh).MoveSpeedBonus, 1e-3f);
+            Assert.AreEqual(Unit.DefaultMoveSpeedCap, lh.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(baseStr + 105f, lh.Strength, 1e-3f);
             Assert.AreEqual(1f, lh.OutgoingDamageMultiplier, 1e-4f);
 

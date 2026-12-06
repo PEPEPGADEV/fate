@@ -23,6 +23,7 @@ namespace Fbt.Core
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
         internal readonly ItemSlot[] inventory = new ItemSlot[ItemCatalog.TotalSlotCount];
+        internal readonly float[] itemCooldowns = new float[(int)ItemCatalog.MaxItemId + 1];
         internal readonly float[] channelScales = { 1f, 1f, 1f, 1f, 1f };
         internal readonly List<Order> bufferedOrders = new List<Order>(MaxBufferedOrders);
         internal bool hasHeightAbility;
@@ -111,6 +112,7 @@ namespace Fbt.Core
             PendingCastTargetId = -1;
         }
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
+        internal void ClearItemCooldowns() => Array.Clear(itemCooldowns, 0, itemCooldowns.Length);
         public bool IsHiddenByItem => VanishStepModifier.Of(this)?.Hidden == true;
         public bool HasBlackMarketGuard => BlackMarketGuardModifier.Of(this) != null;
 
@@ -323,14 +325,17 @@ namespace Fbt.Core
         }
         public float BaseStrength { get; set; }
         public float BaseIntelligence { get; set; }
+        /// <summary>Default move speed cap for standard heroes (overridden by absolute speed modifiers or <see cref="Modifier.MoveSpeedCap"/>).</summary>
+        public const float DefaultMoveSpeedCap = 550f;
         /// <summary>Base distance per simulated second.</summary>
         public float MoveSpeed { get; set; }
-        /// <summary>Speed the unit walks at: the highest modifier absolute speed, else <see cref="MoveSpeed"/>.</summary>
+        /// <summary>Speed the unit walks at: the highest modifier absolute speed, else <see cref="MoveSpeed"/> clamped to the active speed cap.</summary>
         public float CurrentMoveSpeed
         {
             get
             {
                 float absolute = -1f, flat = 0f, percent = 0f;
+                float cap = Math.Max(DefaultMoveSpeedCap, MoveSpeed);
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i] is IPassiveStatsAbility ps) flat += ps.MoveSpeedBonus(this);
                 foreach (var m in modifiers)
@@ -338,8 +343,10 @@ namespace Fbt.Core
                     absolute = Math.Max(absolute, m.MoveSpeedAbsolute);
                     flat += m.MoveSpeedBonus;
                     percent += m.MoveSpeedPercent;
+                    if (m.MoveSpeedCap > cap) cap = m.MoveSpeedCap;
                 }
-                return absolute >= 0f ? absolute : Math.Max(0f, (MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f));
+                if (absolute >= 0f) return absolute;
+                return Math.Clamp((MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f), 0f, cap);
             }
         }
         // Percent turn slows never change cast or dash speeds.
@@ -569,7 +576,7 @@ namespace Fbt.Core
             get
             {
                 foreach (var m in modifiers)
-                    if (m is InvisibleModifier) return true;
+                    if (m is InvisibleModifier || m.GrantsUncancelableInvisibility) return true;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsPersistentInvisibility(this)) return true;
                 return false;
@@ -680,16 +687,21 @@ namespace Fbt.Core
             }
         }
 
-        public float IncomingDamageMultiplier
+        public float IncomingDamageMultiplier => IncomingDamageMultiplierFor(null, null);
+
+        public float IncomingDamageMultiplierFor(Unit source, Unit sourceHero = null)
         {
-            get
+            float pct = 0f;
+            float factor = 1f;
+            for (int i = 0; i < modifiers.Count; i++)
             {
-                float pct = 0f;
-                foreach (var m in modifiers) pct += m.IncomingDamageAmpPercent;
-                for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps) pct += ps.IncomingDamageAmpPercent(this);
-                return Math.Max(0f, 1f + pct / 100f);
+                var m = modifiers[i];
+                pct += m.IncomingDamageAmpPercent;
+                if (source != null) factor *= m.IncomingDamageFactorFrom(source, sourceHero);
             }
+            for (int i = 0; i < abilities.Count; i++)
+                if (abilities[i] is IPassiveStatsAbility ps) pct += ps.IncomingDamageAmpPercent(this);
+            return Math.Max(0f, (1f + pct / 100f) * factor);
         }
 
         public float Barrier

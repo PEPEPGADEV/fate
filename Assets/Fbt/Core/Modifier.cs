@@ -7,6 +7,7 @@ namespace Fbt.Core
 {
     public abstract class Modifier
     {
+        internal int CachedTypeId = -1;
         public Unit Parent { get; internal set; }
         public Unit Caster { get; internal set; }
         /// <summary>Simulated seconds left, on the parent's clock.</summary>
@@ -18,6 +19,7 @@ namespace Fbt.Core
         public virtual bool DisablesHealing => false;
         public virtual bool BlocksActions => false;
         public virtual bool Anchors => false;
+        public virtual bool GrantsUncancelableInvisibility => false;
         public virtual bool SurvivesDeath => false;
         public virtual bool InfiniteDuration => false;
         public virtual float VerticalOffset => 0f;
@@ -34,6 +36,8 @@ namespace Fbt.Core
         /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
         public virtual float MoveSpeedAbsolute => -1f;
         public virtual float MoveSpeedBonus => 0f;
+        /// <summary>Raises the unit's move speed cap above <see cref="Unit.DefaultMoveSpeedCap"/> when positive (e.g. 1000 for Master Len).</summary>
+        public virtual float MoveSpeedCap => 0f;
         // T slows movement and turning independently of action clocks.
         public virtual float MoveSpeedPercent => 0f;
         public virtual float TurnRatePercent => 0f;
@@ -49,6 +53,12 @@ namespace Fbt.Core
         public virtual bool AffectsDamageOverTime => true;
         public virtual float IncomingDamageReductionPercent => 0f;
         public virtual float IncomingDamageAmpPercent => 0f;
+        /// <summary>Source-aware incoming damage multiplier (e.g. Contract x2 from partner's allies).</summary>
+        public virtual float IncomingDamageFactorFrom(Unit source, Unit sourceHero) => 1f;
+        /// <summary>Grants fog-of-war visibility of <see cref="Parent"/> to <paramref name="viewerTeam"/> without granting True Sight.</summary>
+        public virtual bool RevealsParentThroughFogToTeam(int viewerTeam) => false;
+        /// <summary>Grants True Sight over <see cref="Parent"/> to <paramref name="viewerTeam"/> (e.g. Dust of Appearance).</summary>
+        public virtual bool RevealsParentWithTrueSightToTeam(int viewerTeam) => false;
         public virtual float IncomingHealingReductionPercent => 0f;
         public virtual float BaseShopDiscountPercent => 0f;
         public virtual bool PreventsMasterReturn => false;
@@ -596,7 +606,12 @@ namespace Fbt.Core
         {
             Remaining -= dt;
             if (Remaining > 1e-4f) return false;
-            if (sim.IsAuthority) unit.Health = 0f;
+            if (sim.IsAuthority && unit.IsAlive)
+            {
+                unit.Health = 0f;
+                ItemId wardItem = unit.Loadout == Loadouts.WardSentry ? ItemId.WardSentry : ItemId.WardObserver;
+                sim.EmitEvent(unit.Id, SimEventKind.ItemEffect, (int)wardItem, position: unit.Position, secondaryId: 1);
+            }
             return true;
         }
 
@@ -665,6 +680,7 @@ namespace Fbt.Core
     public sealed class RoundStartHasteModifier : Modifier
     {
         public override float MoveSpeedBonus => RoundState.RoundStartMoveSpeedBonus;
+        public override float MoveSpeedCap => 1000f;
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
@@ -734,6 +750,14 @@ namespace Fbt.Core
             Register<LiShuwenShadowBlindModifier>();
             Register<LiShuwenTSlowModifier>();
             Register<RoundStartHasteModifier>();
+            Register<LiShuwenRVisionModifier>();
+            Register<LenPassiveModifier>();
+            Register<ContractModifier>();
+            Register<TohsakaGuardBuffModifier>();
+            Register<KawarimiStealthModifier>();
+            Register<BatMarkModifier>();
+            Register<BatRecastModifier>();
+            Register<DustRevealModifier>();
             Register<MetalBatSpiritAuraModifier>();
             Register<MetalBatUndyingModifier>();
             Register<MetalBatComboHoldModifier>();
@@ -745,14 +769,25 @@ namespace Fbt.Core
 
         static void Register<T>() where T : Modifier, new()
         {
-            ids.Add(typeof(T), factories.Count);
-            factories.Add(() => new T());
+            int id = factories.Count;
+            ids.Add(typeof(T), id);
+            factories.Add(() =>
+            {
+                var m = new T();
+                m.CachedTypeId = id;
+                return m;
+            });
         }
 
-        internal static int IdOf(Modifier m) =>
-            ids.TryGetValue(m.GetType(), out int id)
-                ? id
-                : throw new InvalidOperationException($"{m.GetType().Name} is not registered in ModifierTypes.");
+        internal static int IdOf(Modifier m)
+        {
+            int cached = m.CachedTypeId;
+            if (cached >= 0) return cached;
+            if (!ids.TryGetValue(m.GetType(), out int id))
+                throw new InvalidOperationException($"{m.GetType().Name} is not registered in ModifierTypes.");
+            m.CachedTypeId = id;
+            return id;
+        }
 
         internal static Modifier Create(int id) =>
             id >= 0 && id < factories.Count ? factories[id]() : throw new InvalidDataException($"Bad modifier type {id}.");

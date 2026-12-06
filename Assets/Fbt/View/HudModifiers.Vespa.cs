@@ -62,6 +62,16 @@ namespace Fbt.View
             });
         }
 
+        static int lastShinBarrierVal = -1;
+        static string lastShinBarrierBadge;
+
+        static string FormatShinBarrier(int val)
+        {
+            if (val == lastShinBarrierVal) return lastShinBarrierBadge;
+            lastShinBarrierVal = val;
+            return lastShinBarrierBadge = $"ЩИТ {val}";
+        }
+
         static bool TryCollectVespaModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText)
         {
             switch (m)
@@ -72,30 +82,39 @@ namespace Fbt.View
                     bool broken = unit.ArePassivesDisabled;
                     float vFrac = d != null && d.ShinMax > 0f ? Mathf.Clamp01(d.ShinCharge / d.ShinMax) : -1f;
                     int barrierVal = Mathf.CeilToInt(shin.Barrier);
-                    bool hwando = VespaTalents.HasHwando(unit);
-                    string stats = $"защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
-                        + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
-                        + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
-                        + (barrierVal > 0 ? $", барьер {barrierVal}/{Mathf.CeilToInt(shin.BarrierMax)}" : "");
+                    string desc = null;
+                    if (includeTooltipText)
+                    {
+                        bool hwando = VespaTalents.HasHwando(unit);
+                        if (broken)
+                        {
+                            string stats = $"защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
+                                + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
+                                + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
+                                + (barrierVal > 0 ? $", барьер {barrierVal}/{Mathf.CeilToInt(shin.BarrierMax)}" : "");
+                            desc = $"Отключено эффектом Break: бонусы не действуют ({stats}).";
+                        }
+                        else
+                        {
+                            desc = $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
+                                + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
+                                + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
+                                + ", активен 1 стак Манг."
+                                + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
+                                + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг.";
+                        }
+                    }
                     results.Add(new HudBuffInfo
                     {
                         Key = "vespa-shin",
                         Kind = HudBuffKind.Parry,
                         Icon = AbilityVisual.VespaShinIcon,
                         Glyph = AbilityVisual.VespaShinIcon == null ? "SHIN" : null,
-                        Badge = barrierVal > 0 && !broken ? $"ЩИТ {barrierVal}" : "SHIN",
+                        Badge = barrierVal > 0 && !broken ? FormatShinBarrier(barrierVal) : "SHIN",
                         Remaining = 0f,
                         Fraction = vFrac,
                         Title = "Shin (心)",
-                        Description = !includeTooltipText ? null
-                            : broken
-                                ? $"Отключено эффектом Break: бонусы не действуют ({stats})."
-                                : $"Защита +{shin.DamageReductionPercent:0}%, скорость бега +{shin.MoveSpeedFlatBonus:0}"
-                                  + (shin.ShieldLevelBonus > 0 ? $", щиты +{shin.ShieldLevelBonus} LVL" : "")
-                                  + (hwando ? $", лечение {(d != null ? d.HwandoShinLifestealPercent : VespaTalents.HwandoShinLifestealPercent):0}% от урона" : "")
-                                  + ", активен 1 стак Манг."
-                                  + (barrierVal > 0 ? $" Активный барьер: {barrierVal} / {Mathf.CeilToInt(shin.BarrierMax)}." : "")
-                                  + $" Расходуется при попаданиях (-{(d != null ? d.ShinHitDrain : 50f):0}) и получении урона (1:1); при истощении переходит во 2-й Манг.",
+                        Description = desc,
                     });
                     return true;
                 }
@@ -230,11 +249,11 @@ namespace Fbt.View
             var icon = AbilityVisual.VespaTremorReverbIcon;
             return new HudBuffInfo
             {
-                Key = $"vespa-reverb-debuff-{instanceIndex}",
+                Key = FormatReverbDebuffKey(instanceIndex),
                 Kind = HudBuffKind.Debuff,
                 Icon = icon,
                 Glyph = icon == null ? "РЕВ" : null,
-                Badge = $"-{drop}",
+                Badge = FormatMinus(drop),
                 Remaining = reverb.Remaining,
                 Fraction = reverb.TotalDuration > 0f ? Mathf.Clamp01(reverb.Remaining / reverb.TotalDuration) : -1f,
                 Title = "Tremor - Reverb (ослабление)",

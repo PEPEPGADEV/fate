@@ -7,9 +7,9 @@ namespace Fbt.Core
     /// <summary>
     /// Li Shuwen Q (li_shuwen_q — No Second Strike moved from G onto Q): steerable Bajiquan kata charge up to 2.0 s
     /// (press Q again during charge to launch early; narrows surrounding vision while extending an unobstructed forward
-    /// cone). Launches a piercing fist thrust that scales distance, speed, damage, knockback, and CombatLevel
-    /// (LVL 1 -> LVL 2 at full charge), stops on contact to blast the struck enemy back (wall-slamming into impassable
-    /// terrain for bonus damage and stun like W/E), and opens the 3 s Q2 recast (<see cref="LiShuwenQRecast"/>).
+    /// cone). Launches a piercing fist thrust (LVL 2) that scales distance, speed, damage, and knockback,
+    /// stops on contact to blast the struck enemy back (wall-slamming into impassable terrain for bonus damage
+    /// and stun like W/E), and opens the 1 s Q2 recast (<see cref="LiShuwenQRecast"/>).
     /// With <see cref="LiShuwenTalents.GhostLunge"/>, Q dashes through buildings, stuns on hit, and makes Q2 undispellable
     /// while revealing the marked target. With <see cref="LiShuwenTalents.GrandmasterFlow"/>, Q grants AoE immunity
     /// (<see cref="Unit.IsDirectOnly"/>) during charge and dash.
@@ -98,7 +98,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(values, "custom_cast_time", 2.0f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 18.0f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 15.3f),
                 MinDashDistance = Kv1.Float(values, "min_dash_distance", 250f),
                 MaxDashDistance = Kv1.Float(values, "max_dash_distance", 1650f),
                 MinDashSpeed = Kv1.Float(values, "min_dash_speed", 2400f),
@@ -126,15 +126,8 @@ namespace Fbt.Core
 
         protected override float MinCastTime => 0f;
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster)
-        {
-            if (caster?.Casting == this)
-            {
-                int raw = Progress(caster) >= 1f - 1e-4f ? CombatLevel : 1;
-                return LiShuwenTalents.EffectiveSkillLevel(caster, raw);
-            }
-            return LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
-        }
+        public override int EffectiveCombatLevel(Unit caster) =>
+            LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);
         public override float EffectiveCooldown(Unit caster) =>
@@ -226,7 +219,8 @@ namespace Fbt.Core
             float p = Math.Clamp(CastFraction(owner), 0f, 1f);
             float around = baseRadius + (VisionAroundMin - baseRadius) * p;
             float forward = baseRadius + (VisionForwardMax - baseRadius) * p;
-            profile = VisionProfile.Directional(around, forward, Simulation.SafeForward(owner), VisionConeInnerCos, VisionConeOuterCos, unobstructed: true);
+            profile = VisionProfile.Directional(around, forward, Simulation.SafeForward(owner), VisionConeInnerCos, VisionConeOuterCos,
+                unobstructed: true, hideEnemyCone: LiShuwenTalents.HasLethalShadow(owner));
             return true;
         }
 
@@ -237,14 +231,13 @@ namespace Fbt.Core
             Simulation.Face(caster, dir, instant: true);
             float dist = MinDashDistance + (MaxDashDistance - MinDashDistance) * p;
             float speed = MinDashSpeed + (MaxDashSpeed - MinDashSpeed) * p;
-            int rawLvl = p >= 1f - 1e-4f ? CombatLevel : 1;
             var dp = new DashParams
             {
                 Duration = speed > 0f ? dist / speed + 0.1f : 0.4f,
                 HitRadius = HitRadius,
                 ForwardRadius = -1f,
                 CollisionRadius = CollisionRadius,
-                Level = LiShuwenTalents.EffectiveSkillLevel(caster, rawLvl),
+                Level = LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel),
                 StopOnHit = true,
                 TerrainMode = LiShuwenTalents.HasGhostLunge(caster)
                     ? DashTerrainMode.PassThroughAndSettle
@@ -266,7 +259,7 @@ namespace Fbt.Core
             float p = ChargeFromDash(caster.Dash);
             float mult = MinDamageMultiplier + (MaxDamageMultiplier - MinDamageMultiplier) * p;
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * mult,
-                multiTickOnRed2: true);
+                multiTickOnRed2: true, sourceAbility: this);
             bool countered = sim.WasHitCountered(caster, target, dealt);
             if (countered) return;
 
@@ -307,7 +300,7 @@ namespace Fbt.Core
             float wallDmg = EffectiveWallDamageMultiplier(caster);
             if (wallDmg > 0f)
                 LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDmg,
-                    isDirect: false);
+                    isDirect: false, sourceAbility: this);
         }
 
         internal void ConsumeRecast()
@@ -527,7 +520,7 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier,
-                multiTickOnRed2: true);
+                multiTickOnRed2: true, sourceAbility: this);
             bool countered = sim.WasHitCountered(caster, victim, dealt);
             if (countered) return;
 

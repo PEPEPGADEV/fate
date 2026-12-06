@@ -21,9 +21,9 @@ namespace Fbt.View
             var subBar = new VisualElement();
             subBar.AddToClassList("codex-items-subtabs");
 
-            itemsShopBtn = CreateSubTabButton("codex-items-tab-shop", "Лавка базы", () => SelectItemsSubTab(CodexItemsSubTab.BaseShop));
-            itemsMarketBtn = CreateSubTabButton("codex-items-tab-market", "Чёрный рынок", () => SelectItemsSubTab(CodexItemsSubTab.BlackMarket));
-            itemsRelicsBtn = CreateSubTabButton("codex-items-tab-relics", "Реликвии и Грааль", () => SelectItemsSubTab(CodexItemsSubTab.RelicsAndGrail));
+            itemsShopBtn = CreateSubTabButton("codex-items-tab-shop", "Лавка базы", PatchNotesPanel.HasRecentBaseShopPatch, () => SelectItemsSubTab(CodexItemsSubTab.BaseShop));
+            itemsMarketBtn = CreateSubTabButton("codex-items-tab-market", "Чёрный рынок", PatchNotesPanel.HasRecentBlackMarketPatch, () => SelectItemsSubTab(CodexItemsSubTab.BlackMarket));
+            itemsRelicsBtn = CreateSubTabButton("codex-items-tab-relics", "Реликвии и Грааль", PatchNotesPanel.HasRecentRelicOrGrailPatch, () => SelectItemsSubTab(CodexItemsSubTab.RelicsAndGrail));
 
             subBar.Add(itemsShopBtn);
             subBar.Add(itemsMarketBtn);
@@ -46,10 +46,15 @@ namespace Fbt.View
             return view;
         }
 
-        static Button CreateSubTabButton(string name, string text, System.Action onClick)
+        static Button CreateSubTabButton(string name, string text, bool hasNewBadge, System.Action onClick)
         {
-            var btn = new Button(() => { GameAudioManager.PlayUiClick(); onClick?.Invoke(); }) { name = name, text = text };
+            var btn = new Button(() => { GameAudioManager.PlayUiClick(); onClick?.Invoke(); }) { name = name, text = "" };
             btn.AddToClassList("codex-subtab-btn");
+            var lbl = new Label(text) { pickingMode = PickingMode.Ignore };
+            lbl.AddToClassList("codex-tab-label");
+            btn.Add(lbl);
+            if (hasNewBadge)
+                btn.Add(CreateNewBadge());
             return btn;
         }
 
@@ -165,11 +170,13 @@ namespace Fbt.View
 
         static VisualElement BuildItemCard(CodexItemEntry item, bool blackMarketStyle)
         {
+            bool hasNewPatch = PatchNotesPanel.HasRecentPatchForItem(item.Id);
             var card = new VisualElement();
             card.AddToClassList("codex-item-card");
             if (blackMarketStyle && item.Tier.HasValue)
                 card.AddToClassList(TierClass(item.Tier.Value));
             if (item.IsRelic) card.AddToClassList("is-relic");
+            if (hasNewPatch) card.AddToClassList("has-new-patch");
 
             var head = new VisualElement();
             head.AddToClassList("codex-item-head");
@@ -179,9 +186,12 @@ namespace Fbt.View
             if (item.Icon != null) icon.style.backgroundImage = new StyleBackground(item.Icon);
 
             var titleWrap = new VisualElement { style = { flexGrow = 1, flexShrink = 1, minWidth = 0 } };
+            var titleRow = new VisualElement { style = { flexDirection = FlexDirection.Row, alignItems = Align.Center, flexWrap = Wrap.Wrap } };
             var title = new Label(item.Title);
             title.AddToClassList("kit-card-title");
-            titleWrap.Add(title);
+            titleRow.Add(title);
+            if (hasNewPatch) titleRow.Add(CreateNewBadge());
+            titleWrap.Add(titleRow);
 
             var metaLine = new VisualElement { style = { flexDirection = FlexDirection.Row, flexWrap = Wrap.Wrap, alignItems = Align.Center, marginTop = 2 } };
             if (item.CombatLevel > 0)

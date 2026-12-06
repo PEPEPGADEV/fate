@@ -341,7 +341,8 @@ namespace Fbt.Vfx
             float lifeSpan, float uBase, float cellW, float v0, float v1,
             Vector3 rgb, float baseAlpha, bool useCurvedArcs,
             bool hasUvAnim, in Matrix4x4 uvMat,
-            ref Wc3Vertex[] vertices, ref int vertexCount)
+            ref Wc3Vertex[] vertices, ref int vertexCount,
+            bool indexedQuads = false)
         {
             int segCount = segments.Count;
             if (segCount == 0 || lifeSpan <= 1e-6f) return 0;
@@ -360,7 +361,7 @@ namespace Fbt.Vfx
             }
             if (maxQuads == 0) return 0;
 
-            int needed = vertexCount + maxQuads * 6;
+            int needed = vertexCount + maxQuads * (indexedQuads ? 4 : 6);
             if (vertices == null || vertices.Length < needed)
             {
                 int cap = vertices == null || vertices.Length == 0 ? 256 : vertices.Length * 2;
@@ -384,7 +385,7 @@ namespace Fbt.Vfx
                 if (steps == 1)
                 {
                     EmitQuad(ref vertices, ref dst, a.Top, a.Bottom, b.Top, b.Bottom,
-                        uA, uB, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
+                        uA, uB, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat, indexedQuads);
                     continue;
                 }
 
@@ -398,7 +399,7 @@ namespace Fbt.Vfx
                 Vector3 nextT = hasNext ? segments[i + 2].Top : (useLiveNext ? liveTop : b.Top);
                 Vector3 nextB = hasNext ? segments[i + 2].Bottom : (useLiveNext ? liveBottom : b.Bottom);
                 EmitCurvedSpan(ref vertices, ref dst, prevT, a.Top, b.Top, nextT, prevB, a.Bottom, b.Bottom, nextB,
-                    uA, uB, steps, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
+                    uA, uB, steps, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat, indexedQuads);
             }
 
             if (hasTransientHead)
@@ -409,7 +410,7 @@ namespace Fbt.Vfx
                 if (steps == 1)
                 {
                     EmitQuad(ref vertices, ref dst, a.Top, a.Bottom, liveTop, liveBottom,
-                        uA, 0f, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
+                        uA, 0f, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat, indexedQuads);
                 }
                 else
                 {
@@ -417,7 +418,7 @@ namespace Fbt.Vfx
                     Vector3 prevT = hasPrev ? segments[segCount - 2].Top : a.Top;
                     Vector3 prevB = hasPrev ? segments[segCount - 2].Bottom : a.Bottom;
                     EmitCurvedSpan(ref vertices, ref dst, prevT, a.Top, liveTop, liveTop, prevB, a.Bottom, liveBottom, liveBottom,
-                        uA, 0f, steps, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
+                        uA, 0f, steps, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat, indexedQuads);
                 }
             }
 
@@ -439,7 +440,7 @@ namespace Fbt.Vfx
             Vector3 p0T, Vector3 p1T, Vector3 p2T, Vector3 p3T,
             Vector3 p0B, Vector3 p1B, Vector3 p2B, Vector3 p3B,
             float uA, float uB, int steps, float uBase, float cellW, float v0, float v1,
-            Vector3 rgb, float baseAlpha, bool hasUvAnim, in Matrix4x4 uvMat)
+            Vector3 rgb, float baseAlpha, bool hasUvAnim, in Matrix4x4 uvMat, bool indexedQuads)
         {
             Vector3 m1T = ClampedTangent(p0T, p1T, p2T);
             Vector3 m2T = ClampedTangent(p1T, p2T, p3T);
@@ -455,7 +456,7 @@ namespace Fbt.Vfx
                 Vector3 curB = s == steps ? p2B : PMath.Hermite(p1B, m1B, m2B, p2B, t);
                 float curU = uA + (uB - uA) * t;
                 EmitQuad(ref vertices, ref dst, prevT, prevB, curT, curB,
-                    prevU, curU, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat);
+                    prevU, curU, uBase, cellW, v0, v1, rgb, baseAlpha, hasUvAnim, in uvMat, indexedQuads);
                 prevT = curT; prevB = curB; prevU = curU;
             }
         }
@@ -479,7 +480,7 @@ namespace Fbt.Vfx
             ref Wc3Vertex[] vertices, ref int dst,
             Vector3 s0Top, Vector3 s0Bot, Vector3 s1Top, Vector3 s1Bot,
             float normUOld, float normUNew, float uBase, float cellW, float v0, float v1,
-            Vector3 rgb, float baseAlpha, bool hasUvAnim, in Matrix4x4 uvMat)
+            Vector3 rgb, float baseAlpha, bool hasUvAnim, in Matrix4x4 uvMat, bool indexedQuads)
         {
             Vector3 nrm = PMath.SafeNormalize(Vector3.Cross(s1Top - s0Top, s0Top - s0Bot), Vector3.UnitZ);
             var color = new Vector4(rgb, baseAlpha);
@@ -502,6 +503,12 @@ namespace Fbt.Vfx
             var vBL = new Wc3Vertex { Position = s0Bot, Normal = nrm, Uv = uvBL, Color = color };
             var vTR = new Wc3Vertex { Position = s1Top, Normal = nrm, Uv = uvTR, Color = color };
             var vBR = new Wc3Vertex { Position = s1Bot, Normal = nrm, Uv = uvBR, Color = color };
+            if (indexedQuads)
+            {
+                // Indexed quad order [TL, TR, BL, BR] pairs with quadIndexBuffer (0,1,2, 2,1,3).
+                vertices[dst++] = vTL; vertices[dst++] = vTR; vertices[dst++] = vBL; vertices[dst++] = vBR;
+                return;
+            }
             // Reversed winding (0, 2, 1) and (2, 3, 1) for Unity reflection (x, z, y).
             vertices[dst++] = vTL; vertices[dst++] = vTR; vertices[dst++] = vBL;
             vertices[dst++] = vTR; vertices[dst++] = vBR; vertices[dst++] = vBL;

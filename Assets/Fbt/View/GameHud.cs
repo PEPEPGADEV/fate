@@ -72,6 +72,7 @@ namespace Fbt.View
         HeroPanel hero;
         BlackMarketPanel blackMarket;
         ShiroProjectionPanel shiroProjection;
+        ContractTargetPanel contractPicker;
         TalentTreePanel talentTree;
         ScoreboardPanel scoreboard;
         MatchPodiumOverlay podiumOverlay;
@@ -188,14 +189,21 @@ namespace Fbt.View
             settings.ApplyAudio(Application.isFocused);
             settings.ApplyVideo(Camera.main, applyResolution: !Application.isEditor);
 
-            settingsMenu = new SettingsMenu(root, settings, Camera.main);
+            settingsMenu = new SettingsMenu(root, settings, Camera.main,
+                isInMatch: () => net != null && net.Client != null && menu?.LobbyShown != true,
+                leaveMatch: () =>
+                {
+                    settingsMenu?.Show(false);
+                    menu?.Show(false);
+                    net?.Disconnect();
+                });
             topBar = new DuelTopBar(root, net, playerInput);
             minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
             talentTree = new TalentTreePanel(root, net);
             void ToggleTalentTreePanel()
             {
                 if (talentTree == null) return;
-                if (!talentTree.IsOpen) { blackMarket?.Close(); shiroProjection?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
+                if (!talentTree.IsOpen) { blackMarket?.Close(); shiroProjection?.Close(); contractPicker?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
                 talentTree.Toggle();
             }
             bool IsTalentTreeOpen() => talentTree?.IsOpen == true;
@@ -215,6 +223,7 @@ namespace Fbt.View
             if (bmSfxSource == null) { bmSfxSource = gameObject.AddComponent<AudioSource>(); bmSfxSource.spatialBlend = 0f; bmSfxSource.playOnAwake = false; }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             shiroProjection = new ShiroProjectionPanel(root, net, (abilityIndex, item) => playerInput?.QueueMasterProjectionCast(abilityIndex, item));
+            contractPicker = new ContractTargetPanel(root, (slot, targetUnitId) => playerInput?.QueueContractTarget(slot, targetUnitId));
             hero = new HeroPanel(
                 root,
                 playerInput,
@@ -222,7 +231,7 @@ namespace Fbt.View
                 toggleBlackMarket: () =>
                 {
                     if (blackMarket == null) return;
-                    if (!blackMarket.IsOpen) { talentTree?.Close(); shiroProjection?.Close(); }
+                    if (!blackMarket.IsOpen) { talentTree?.Close(); shiroProjection?.Close(); contractPicker?.Close(); }
                     blackMarket.Toggle();
                 },
                 toggleTalentTree: ToggleTalentTreePanel,
@@ -305,8 +314,15 @@ namespace Fbt.View
         internal void ToggleItemProjection(Unit heroUnit, Unit masterUnit, int abilityIndex)
         {
             if (shiroProjection == null) return;
-            if (!shiroProjection.IsOpen) { blackMarket?.Close(); talentTree?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
+            if (!shiroProjection.IsOpen) { blackMarket?.Close(); contractPicker?.Close(); talentTree?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
             shiroProjection.Toggle(heroUnit, masterUnit, abilityIndex);
+        }
+
+        internal void ToggleContractPicker(Unit heroUnit, int slot)
+        {
+            if (contractPicker == null) return;
+            if (!contractPicker.IsOpen) { blackMarket?.Close(); shiroProjection?.Close(); talentTree?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
+            contractPicker.Toggle(heroUnit, slot);
         }
 
         internal void ShowDashRoute(System.Numerics.Vector2 origin, System.ReadOnlySpan<System.Numerics.Vector2> route)
@@ -478,7 +494,7 @@ namespace Fbt.View
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
@@ -486,10 +502,10 @@ namespace Fbt.View
             return picked != null && picked != root;
         }
 
-        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
+        internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
         internal bool IsStageCameraActive => (menu != null && menu.StageCameraActive) || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
-        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
+        internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
 
         void Update()
         {
@@ -501,6 +517,7 @@ namespace Fbt.View
             {
                 if (blackMarket?.IsOpen == true) blackMarket.Close();
                 else if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+                else if (contractPicker?.IsOpen == true) contractPicker.Close();
                 else if (talentTree?.IsOpen == true) talentTree.Close();
                 else if (scoreboard?.Close() == true) { }
                 else if (victoryShown && !realMatchEnded && net != null && net.PreviewPodium) net.PreviewPodium = false;
@@ -514,7 +531,8 @@ namespace Fbt.View
                     settingsMenu.Show(true);
                 }
             }
-            else if (!settingsMenu.IsOpen && !EditingMenuText && !realMatchEnded && blackMarket?.IsOpen != true)
+            else if (!settingsMenu.IsOpen && !EditingMenuText && !realMatchEnded && blackMarket?.IsOpen != true
+                && net != null && net.CanPreview)
             {
                 var matchMenuBind = settings.GetActionBind(ActionBinding.MatchMenu);
                 if (matchMenuBind.WasPressedThisFrame(kb, mouse))
@@ -534,19 +552,24 @@ namespace Fbt.View
             bool minimalHud = world != null && own != null && world.HidesHud(own);
             if (minimalHud && blackMarket?.IsOpen == true) blackMarket.Close();
             if (minimalHud && shiroProjection?.IsOpen == true) shiroProjection.Close();
+            if (minimalHud && contractPicker?.IsOpen == true) contractPicker.Close();
             if (minimalHud && talentTree?.IsOpen == true) talentTree.Close();
-            menu.Update(hideToggle: minimalHud || realMatchEnded);
+            bool allowSandboxDrawer = net.CanPreview;
+            if (!allowSandboxDrawer && menu.IsOpen) menu.Show(false);
+            menu.Update(hideToggle: minimalHud || realMatchEnded || !allowSandboxDrawer);
             bool lobbyOpen = menu?.LobbyShown == true;
             if (lobbyOpen)
             {
                 if (blackMarket?.IsOpen == true) blackMarket.Close();
                 if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+                if (contractPicker?.IsOpen == true) contractPicker.Close();
             }
             victoryShown = !lobbyOpen && world != null && (realMatchEnded || (net.CanPreview && net.PreviewPodium));
             if (victoryShown)
             {
                 if (blackMarket?.IsOpen == true) blackMarket.Close();
                 if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+                if (contractPicker?.IsOpen == true) contractPicker.Close();
                 if (talentTree?.IsOpen == true) talentTree.Close();
                 if (realMatchEnded && menu.IsOpen) menu.Show(false);
             }
@@ -615,13 +638,15 @@ namespace Fbt.View
             hudClassTarget?.EnableInClassList("podium-ended", victoryShown && realMatchEnded);
             UpdateRoundHud(world, own);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
-            topBar?.Update(world, remote, own);
+            if (!LobbyBlocking && !minimalHud)
+                topBar?.Update(world, remote, own);
             minimap?.Update(world, remote, own, visible: !LobbyBlocking && !minimalHud);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
                 suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible,
                 canCommandInspected: canCommandInspected);
             blackMarket?.Update(commandSim, commandHero);
             shiroProjection?.Update(commandSim, commandHero, commandSim?.GetMaster(commandHero));
+            contractPicker?.Update(commandSim, commandHero);
             talentTree?.Update(commandSim, commandHero, lobbyHidden: lobbyOpen);
             if (scoreboard != null)
             {

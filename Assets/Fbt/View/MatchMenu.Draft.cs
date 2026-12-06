@@ -17,6 +17,9 @@ namespace Fbt.View
             public Label Question;
             public Label Name;
             public Label Pick;
+            public Texture2D ShownPortrait;
+            public bool HasPortraitStyle;
+            public Texture2D ShownMasterPip;
         }
 
         sealed class DraftCardView
@@ -44,6 +47,7 @@ namespace Fbt.View
         readonly List<DraftRosterRowView>[] draftRosterRows = { new(), new() };
         readonly List<DraftCardView> draftHeroCards = new List<DraftCardView>();
         readonly List<DraftCardView> draftMasterCards = new List<DraftCardView>();
+        readonly int[] draftTeamCounts = new int[2];
 
         string selectedDraftHero = "";
         string selectedDraftMaster = "";
@@ -56,6 +60,27 @@ namespace Fbt.View
         string shownDraftQuickMaster = "";
         string lastSyncedOwnHero = "";
         string lastSyncedOwnMaster = "";
+        bool draftStateDirty = true;
+        ulong lastDraftStateSig;
+        int lastDraftSlotCount = -1;
+        int shownDraftTimerSec = -1;
+        LobbyPhase shownDraftStagePhase = (LobbyPhase)255;
+        string shownDraftStageHero;
+        string shownDraftStageMaster;
+        Texture2D shownDraftPairHeroTex;
+        bool hasDraftPairHeroTex;
+        Texture2D shownDraftPairMasterTex;
+        bool hasDraftPairMasterTex;
+
+        void ResetDraftCacheState()
+        {
+            draftStateDirty = true;
+            lastDraftSlotCount = -1;
+            shownDraftTimerSec = -1;
+            shownDraftStagePhase = (LobbyPhase)255;
+            shownDraftStageHero = null;
+            shownDraftStageMaster = null;
+        }
 
         void BuildDraftSubView(IReadOnlyList<string> playable, IReadOnlyList<string> masters)
         {
@@ -429,25 +454,31 @@ namespace Fbt.View
                 : (hasOwn && !string.IsNullOrEmpty(ownSlot.MasterLoadout)) ? ownSlot.MasterLoadout
                 : (draftMasterCards.Count > 0 ? draftMasterCards[0].Loadout : "");
 
-            // Update 3D stage nameplate
-            var hVis = !string.IsNullOrEmpty(heroLoadout) ? HeroVisual.For(heroLoadout) : null;
-            var mVis = !string.IsNullOrEmpty(masterLoadout) ? HeroVisual.For(masterLoadout) : null;
-            if (draftStageKicker != null)
+            // Update 3D stage nameplate only when phase or inspected pair changes
+            if (phase != shownDraftStagePhase || heroLoadout != shownDraftStageHero || masterLoadout != shownDraftStageMaster)
             {
-                draftStageKicker.text = phase == LobbyPhase.DraftHero
-                    ? "НА СЦЕНЕ · ЭТАП 1 · СЛУГА"
-                    : "НА СЦЕНЕ · ЭТАП 2 · КОНТРАКТ";
-            }
-            if (draftStageHeroTitle != null)
-                draftStageHeroTitle.text = (hVis?.Name ?? "СЛУГА").ToUpperInvariant();
-            if (draftStageHeroRole != null)
-                draftStageHeroRole.text = hVis?.RoleSubtitle ?? "";
-            if (draftStageMasterLine != null)
-            {
-                int seals = !string.IsNullOrEmpty(masterLoadout) ? MasterCore.DefaultMaxMana(masterLoadout) : 0;
-                draftStageMasterLine.text = mVis != null
-                    ? $"◆  МАСТЕР: {mVis.Name.ToUpperInvariant()}  ·  {seals} КОМАНДНЫХ ПЕЧАТЕЙ"
-                    : "";
+                shownDraftStagePhase = phase;
+                shownDraftStageHero = heroLoadout;
+                shownDraftStageMaster = masterLoadout;
+                var hVis = !string.IsNullOrEmpty(heroLoadout) ? HeroVisual.For(heroLoadout) : null;
+                var mVis = !string.IsNullOrEmpty(masterLoadout) ? HeroVisual.For(masterLoadout) : null;
+                if (draftStageKicker != null)
+                {
+                    draftStageKicker.text = phase == LobbyPhase.DraftHero
+                        ? "НА СЦЕНЕ · ЭТАП 1 · СЛУГА"
+                        : "НА СЦЕНЕ · ЭТАП 2 · КОНТРАКТ";
+                }
+                if (draftStageHeroTitle != null)
+                    draftStageHeroTitle.text = (hVis?.Name ?? "СЛУГА").ToUpperInvariant();
+                if (draftStageHeroRole != null)
+                    draftStageHeroRole.text = hVis?.RoleSubtitle ?? "";
+                if (draftStageMasterLine != null)
+                {
+                    int seals = !string.IsNullOrEmpty(masterLoadout) ? MasterCore.DefaultMaxMana(masterLoadout) : 0;
+                    draftStageMasterLine.text = mVis != null
+                        ? $"◆  МАСТЕР: {mVis.Name.ToUpperInvariant()}  ·  {seals} КОМАНДНЫХ ПЕЧАТЕЙ"
+                        : "";
+                }
             }
 
             // Refresh compact dual quick-hover skill strip when loadouts change
@@ -497,44 +528,95 @@ namespace Fbt.View
             return true;
         }
 
+        ulong ComputeDraftStateSignature(LobbyPhase phase, bool isHost, bool hasOwn, LobbySlotInfo ownSlot, IReadOnlyList<LobbySlotInfo> slots)
+        {
+            ulong h = 14695981039346656037UL;
+            h = MixHashInt(h, (int)phase);
+            h = MixHashInt(h, isHost ? 1 : 0);
+            h = MixHashInt(h, hasOwn ? 1 : 0);
+            h = MixHashInt(h, draftInspectingMasterTab ? 1 : 0);
+            h = MixHashStr(h, activeMapLabel);
+            h = MixHashStr(h, selectedDraftHero);
+            h = MixHashStr(h, selectedDraftMaster);
+            h = MixHashStr(h, inspectedDraftHero);
+            h = MixHashStr(h, inspectedDraftMaster);
+            if (hasOwn)
+            {
+                h = MixHashInt(h, ownSlot.SlotIndex);
+                h = MixHashInt(h, ownSlot.Team);
+                h = MixHashInt(h, (ownSlot.HeroLocked ? 1 : 0) | (ownSlot.MasterLocked ? 2 : 0));
+                h = MixHashStr(h, ownSlot.HeroLoadout);
+                h = MixHashStr(h, ownSlot.MasterLoadout);
+            }
+            h = MixHashInt(h, slots.Count);
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var s = slots[i];
+                h = MixHashInt(h, s.SlotIndex);
+                h = MixHashInt(h, s.Team);
+                h = MixHashInt(h, (s.Connected ? 1 : 0) | (s.HeroLocked ? 2 : 0) | (s.MasterLocked ? 4 : 0));
+                h = MixHashStr(h, s.PlayerName);
+                h = MixHashStr(h, s.HeroLoadout);
+                h = MixHashStr(h, s.MasterLoadout);
+            }
+            return h;
+        }
+
         void UpdateDraftRoom(LobbyPhase phase, bool isHost, bool hasOwn, LobbySlotInfo ownSlot)
         {
             var slots = net.LobbySlots;
             bool isHeroPhase = phase == LobbyPhase.DraftHero;
             int sec = Mathf.Max(0, Mathf.CeilToInt(net.DraftRemaining));
 
-            if (draftPhaseEyebrow != null)
-                draftPhaseEyebrow.text = isHeroPhase ? "ЭТАП 1 ИЗ 2 · ДРАФТ СЛУГ" : "ЭТАП 2 ИЗ 2 · ДРАФТ МАСТЕРОВ";
-            if (draftTimerLabel != null)
+            if (draftTimerLabel != null && sec != shownDraftTimerSec)
             {
-                draftTimerLabel.text = $"{sec}";
+                shownDraftTimerSec = sec;
+                draftTimerLabel.text = sec.ToString();
                 draftTimerLabel.EnableInClassList("urgent", sec <= 10);
             }
+
+            ulong sig = ComputeDraftStateSignature(phase, isHost, hasOwn, ownSlot, slots);
+            if (!draftStateDirty && sig == lastDraftStateSig && slots.Count == lastDraftSlotCount)
+                return;
+
+            if (draftPhaseEyebrow != null)
+                draftPhaseEyebrow.text = isHeroPhase ? "ЭТАП 1 ИЗ 2 · ДРАФТ СЛУГ" : "ЭТАП 2 ИЗ 2 · ДРАФТ МАСТЕРОВ";
             if (draftRuleLabel != null)
                 draftRuleLabel.text = isHeroPhase ? $"{activeMapLabel} · Уникальный выбор" : $"{activeMapLabel} · Печати и контракт";
 
-            int[] counts = { 0, 0 };
+            draftTeamCounts[0] = 0;
+            draftTeamCounts[1] = 0;
             for (int i = 0; i < slots.Count; i++)
             {
                 var s = slots[i];
                 if (s.Team > 1) continue;
-                var row = EnsureDraftRosterRow(s.Team, counts[s.Team]++);
+                var row = EnsureDraftRosterRow(s.Team, draftTeamCounts[s.Team]++);
                 row.Root.style.display = DisplayStyle.Flex;
                 row.Root.EnableInClassList("own-slot", hasOwn && s.SlotIndex == ownSlot.SlotIndex);
                 row.Name.text = (hasOwn && s.SlotIndex == ownSlot.SlotIndex ? $"{s.PlayerName} (Вы)" : s.PlayerName) + (s.Connected ? "" : " [ОТКЛ.]");
 
                 bool hasHero = !string.IsNullOrEmpty(s.HeroLoadout);
                 var heroVis = hasHero ? HeroVisual.For(s.HeroLoadout) : null;
-                row.Portrait.style.backgroundImage = hasHero && heroVis?.PortraitTexture != null
-                    ? new StyleBackground(heroVis.PortraitTexture) : new StyleBackground(StyleKeyword.None);
-                row.Question.style.display = (hasHero && heroVis?.PortraitTexture != null) ? DisplayStyle.None : DisplayStyle.Flex;
+                var portraitTex = hasHero ? heroVis?.PortraitTexture : null;
+                if (!row.HasPortraitStyle || row.ShownPortrait != portraitTex)
+                {
+                    row.HasPortraitStyle = true;
+                    row.ShownPortrait = portraitTex;
+                    row.Portrait.style.backgroundImage = portraitTex != null
+                        ? new StyleBackground(portraitTex) : new StyleBackground(StyleKeyword.None);
+                }
+                row.Question.style.display = portraitTex != null ? DisplayStyle.None : DisplayStyle.Flex;
                 row.Question.text = hasHero ? (!string.IsNullOrEmpty(heroVis?.ShortName) ? heroVis.ShortName.Substring(0, 1) : "★") : "?";
 
                 bool hasMaster = !isHeroPhase && !string.IsNullOrEmpty(s.MasterLoadout);
                 var mVis = hasMaster ? HeroVisual.For(s.MasterLoadout) : null;
-                row.MasterPip.style.display = (hasMaster && mVis?.PortraitTexture != null) ? DisplayStyle.Flex : DisplayStyle.None;
-                if (hasMaster && mVis?.PortraitTexture != null)
-                    row.MasterPip.style.backgroundImage = new StyleBackground(mVis.PortraitTexture);
+                var masterTex = hasMaster ? mVis?.PortraitTexture : null;
+                row.MasterPip.style.display = masterTex != null ? DisplayStyle.Flex : DisplayStyle.None;
+                if (masterTex != null && row.ShownMasterPip != masterTex)
+                {
+                    row.ShownMasterPip = masterTex;
+                    row.MasterPip.style.backgroundImage = new StyleBackground(masterTex);
+                }
 
                 if (isHeroPhase)
                 {
@@ -552,10 +634,10 @@ namespace Fbt.View
 
             for (int t = 0; t < 2; t++)
             {
-                for (int r = counts[t]; r < draftRosterRows[t].Count; r++)
+                for (int r = draftTeamCounts[t]; r < draftRosterRows[t].Count; r++)
                     draftRosterRows[t][r].Root.style.display = DisplayStyle.None;
                 if (draftTeamEmptyHints[t] != null)
-                    draftTeamEmptyHints[t].style.display = counts[t] == 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                    draftTeamEmptyHints[t].style.display = draftTeamCounts[t] == 0 ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
             // Bottom Dual Roster Pick Bar: enlarge active phase group, keep opposite group compact & clickable!
@@ -653,13 +735,25 @@ namespace Fbt.View
             var cMasterVis = !string.IsNullOrEmpty(contractMaster) ? HeroVisual.For(contractMaster) : null;
             if (draftPairHeroArt != null)
             {
-                draftPairHeroArt.style.backgroundImage = cHeroVis?.PortraitTexture != null
-                    ? new StyleBackground(cHeroVis.PortraitTexture) : new StyleBackground(StyleKeyword.None);
+                var heroTex = cHeroVis?.PortraitTexture;
+                if (!hasDraftPairHeroTex || shownDraftPairHeroTex != heroTex)
+                {
+                    hasDraftPairHeroTex = true;
+                    shownDraftPairHeroTex = heroTex;
+                    draftPairHeroArt.style.backgroundImage = heroTex != null
+                        ? new StyleBackground(heroTex) : new StyleBackground(StyleKeyword.None);
+                }
             }
             if (draftPairMasterArt != null)
             {
-                draftPairMasterArt.style.backgroundImage = cMasterVis?.PortraitTexture != null
-                    ? new StyleBackground(cMasterVis.PortraitTexture) : new StyleBackground(StyleKeyword.None);
+                var masterTex = cMasterVis?.PortraitTexture;
+                if (!hasDraftPairMasterTex || shownDraftPairMasterTex != masterTex)
+                {
+                    hasDraftPairMasterTex = true;
+                    shownDraftPairMasterTex = masterTex;
+                    draftPairMasterArt.style.backgroundImage = masterTex != null
+                        ? new StyleBackground(masterTex) : new StyleBackground(StyleKeyword.None);
+                }
             }
 
             if (isHeroPhase)
@@ -683,6 +777,9 @@ namespace Fbt.View
 
             draftSkipBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
             SyncDraftInspector(phase, hasOwn, ownSlot);
+            lastDraftStateSig = ComputeDraftStateSignature(phase, isHost, hasOwn, ownSlot, slots);
+            lastDraftSlotCount = slots.Count;
+            draftStateDirty = false;
         }
 
         static bool IsHeroLockedByAnyone(IReadOnlyList<LobbySlotInfo> slots, string loadout, int excludeSlotIndex)

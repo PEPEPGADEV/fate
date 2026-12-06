@@ -88,27 +88,24 @@ namespace Fbt.View
 
         Material CreateShieldHaloMaterial(string name, Color baseCol, Color emissionCol)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                ?? Shader.Find("Universal Render Pipeline/Unlit")
-                ?? Shader.Find("Sprites/Default");
+            var shader = UnitViews.ResolveShinParticleShader();
+            if (shader == null)
+                shader = Shader.Find("Sprites/Default");
             var mat = new Material(shader)
             {
                 name = name,
                 hideFlags = HideFlags.HideAndDontSave,
+                renderQueue = (int)RenderQueue.Transparent + 25,
             };
-            mat.SetOverrideTag("RenderType", "Transparent");
-            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.EnableKeyword("_ALPHAPREMULTIPLY_ON");
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
-            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 2f); // Additive on URP Particles/Unlit
+            var c = new Color(emissionCol.r, emissionCol.g, emissionCol.b, baseCol.a);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", Texture2D.whiteTexture);
+            if (mat.HasProperty("_Tint")) mat.SetColor("_Tint", c);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+            else if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
             if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
             if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.One);
             if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
             if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Off);
-            var c = new Color(emissionCol.r, emissionCol.g, emissionCol.b, baseCol.a);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-            else if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
-            mat.renderQueue = (int)RenderQueue.Transparent + 25;
             ownedMaterials.Add(mat);
             return mat;
         }
@@ -490,16 +487,23 @@ namespace Fbt.View
             const float bandHalfH = 0.08f;
 
             var verts = new List<Vector3>(segs * 6);
+            var uvs = new List<Vector2>(segs * 6);
+            var colors = new List<Color>(segs * 6);
             var tris = new List<int>(segs * 18);
 
             // Horizontal crisp ring
             int ringStart = verts.Count;
             for (int i = 0; i <= segs; i++)
             {
-                float a = (i / (float)segs) * Mathf.PI * 2f;
+                float u = i / (float)segs;
+                float a = u * Mathf.PI * 2f;
                 float c = Mathf.Cos(a), s = Mathf.Sin(a);
                 verts.Add(new Vector3(c * rInner, 0f, s * rInner));
                 verts.Add(new Vector3(c * rOuter, 0f, s * rOuter));
+                uvs.Add(new Vector2(u, 0f));
+                uvs.Add(new Vector2(u, 1f));
+                colors.Add(Color.white);
+                colors.Add(Color.white);
             }
             for (int i = 0; i < segs; i++)
             {
@@ -512,10 +516,15 @@ namespace Fbt.View
             int bandStart = verts.Count;
             for (int i = 0; i <= segs; i++)
             {
-                float a = (i / (float)segs) * Mathf.PI * 2f;
+                float u = i / (float)segs;
+                float a = u * Mathf.PI * 2f;
                 float c = Mathf.Cos(a), s = Mathf.Sin(a);
                 verts.Add(new Vector3(c * rOuter, -bandHalfH, s * rOuter));
                 verts.Add(new Vector3(c * rOuter, bandHalfH, s * rOuter));
+                uvs.Add(new Vector2(u, 0f));
+                uvs.Add(new Vector2(u, 1f));
+                colors.Add(Color.white);
+                colors.Add(Color.white);
             }
             for (int i = 0; i < segs; i++)
             {
@@ -526,6 +535,8 @@ namespace Fbt.View
 
             var mesh = new Mesh { name = "PropShieldHalo", hideFlags = HideFlags.HideAndDontSave };
             mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(colors);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();

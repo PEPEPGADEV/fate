@@ -115,5 +115,55 @@ namespace Fbt.Core.Tests
             Run(sim, 0.34);
             Assert.AreEqual(spiritAfterEnemyBat, d.Spirit, 0.5f, "Re-batting an own/already-parried projectile must grant 0 extra Spirit.");
         }
+
+        [Test]
+        public void v061_ContractMirror_DoesNotProcTUnbroken_And_TCatchRespectsStealthAndSetsTeleportTick()
+        {
+            // 1. Contract 150% mirror damage must NOT be intercepted by MetalBatTUnbroken stance.
+            var sim = new Simulation();
+            var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var partner = sim.Spawn(1, new Vector2(600f, 0f), 2500f, 320f, Loadouts.Ikki);
+            Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.UnbrokenSpirit));
+
+            var cMb = sim.ApplyModifier<ContractModifier>(mb, mb, 120f);
+            cMb.PartnerUnitId = partner.Id;
+            cMb.IsInitiator = true;
+            var cPartner = sim.ApplyModifier<ContractModifier>(partner, mb, 120f);
+            cPartner.PartnerUnitId = mb.Id;
+
+            mb.Health = 800f;
+            var tUnbroken = MetalBatTUnbroken.Of(mb);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(7, Vector2.Zero)));
+            Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage);
+
+            float hpBefore = mb.Health;
+            sim.ApplyDamage(mb, partner, 200f);
+            Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage, "Contract mirror damage must NOT proc TUnbroken counter stance.");
+            Assert.AreEqual(hpBefore - 300f, mb.Health, 0.1f, "150% Contract mirror damage must still land on Metal Bat.");
+            Assert.AreEqual(0f, mb.Position.X, 1f, "Metal Bat must NOT teleport behind Contract partner on mirror damage.");
+
+            // 2. Red 2 TCatch respects invisibility/Kawarimi stealth and marks LastTeleportTick on blink.
+            var sim2 = new Simulation();
+            var mb2 = sim2.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var target = sim2.Spawn(1, new Vector2(180f, 0f), 2500f, 320f, Loadouts.Ikki);
+            Assert.IsTrue(sim2.AddTalentCurrency(mb2, TalentTier.Red, 1));
+            Assert.IsTrue(sim2.UnlockTalent(mb2, MetalBatTalents.Technicality));
+            var tCatch = MetalBatTCatch.Of(mb2);
+
+            Assert.IsTrue(sim2.Apply(mb2, Order.Cast(0, target.Position)));
+            Run(sim2, 0.32);
+            Assert.IsTrue(tCatch.CanCast(sim2, mb2), "Knocked-back visible hero must be catchable.");
+
+            sim2.ApplyModifier<KawarimiStealthModifier>(target, target, 3.5f);
+            Assert.IsFalse(tCatch.CanCast(sim2, mb2), "TCatch must not target an enemy hidden by Kawarimi stealth.");
+            var dust = sim2.ApplyModifier<DustRevealModifier>(target, mb2, 10f);
+            dust.ViewerTeam = mb2.Team;
+            Assert.IsTrue(tCatch.CanCast(sim2, mb2), "TCatch can target the stealthed enemy once Dust reveals them.");
+
+            Assert.IsTrue(sim2.Apply(mb2, Order.Cast(7, target.Position)));
+            Run(sim2, 0.20);
+            Assert.GreaterOrEqual(mb2.LastTeleportTick, 0, "TCatch blink must record Unit.LastTeleportTick.");
+        }
     }
 }

@@ -184,6 +184,8 @@ namespace Fbt.View
             readonly List<StatusDrawEntry> statusScratch = new List<StatusDrawEntry>(8);
             readonly List<Renderer> decalOccluderList = new List<Renderer>(16);
             readonly List<MaterialPropertyBlock> decalBlocks = new List<MaterialPropertyBlock>(8);
+            Texture lastFowTex;
+            Material lastFowMat;
 
             sealed class GroundDecalsData
             {
@@ -196,7 +198,6 @@ namespace Fbt.View
 
             sealed class FogData
             {
-                public Texture Texture;
                 public Material Material;
                 public Vector4 Bounds;
                 public Vector4 TexelSize;
@@ -301,7 +302,12 @@ namespace Fbt.View
 
             void RecordGroundDecalsPass(RenderGraph renderGraph, UniversalResourceData resources)
             {
+                const float OccluderProjectionPadXZ = 1.5f;
+                const float OccluderProjectionPadY = 2.5f;
+
                 int decalCount = 0;
+                float minX = float.PositiveInfinity, minY = float.PositiveInfinity, minZ = float.PositiveInfinity;
+                float maxX = float.NegativeInfinity, maxY = float.NegativeInfinity, maxZ = float.NegativeInfinity;
                 for (int i = 0; i < groundDecals.Count; i++)
                 {
                     var e = groundDecals[i];
@@ -310,12 +316,27 @@ namespace Fbt.View
                     var block = decalBlocks[decalCount];
                     block.Clear();
                     float yawRad = e.YawDeg * Mathf.Deg2Rad;
+                    float cosYaw = Mathf.Cos(yawRad);
+                    float sinYaw = -Mathf.Sin(yawRad);
                     float length = e.Length > 0.01f ? e.Length : e.Diameter;
                     block.SetTexture(IdGroundDecalTex, e.Texture);
                     block.SetVector(IdGroundDecalCenter, new Vector4(e.Center.x, e.Center.y, e.Center.z, e.Diameter));
-                    block.SetVector(IdGroundDecalAxes, new Vector4(Mathf.Cos(yawRad), -Mathf.Sin(yawRad), e.Height, e.Additive ? 1f : 0f));
+                    block.SetVector(IdGroundDecalAxes, new Vector4(cosYaw, sinYaw, e.Height, e.Additive ? 1f : 0f));
                     block.SetFloat(IdGroundDecalLength, length);
                     block.SetColor(IdGroundDecalTint, e.Tint);
+
+                    float halfX = 0.5f * (Mathf.Abs(cosYaw) * e.Diameter + Mathf.Abs(sinYaw) * length) + OccluderProjectionPadXZ;
+                    float halfZ = 0.5f * (Mathf.Abs(sinYaw) * e.Diameter + Mathf.Abs(cosYaw) * length) + OccluderProjectionPadXZ;
+                    float halfY = 0.5f * e.Height + OccluderProjectionPadY;
+                    float x0 = e.Center.x - halfX, x1 = e.Center.x + halfX;
+                    float y0 = e.Center.y - halfY, y1 = e.Center.y + halfY;
+                    float z0 = e.Center.z - halfZ, z1 = e.Center.z + halfZ;
+                    if (x0 < minX) minX = x0;
+                    if (x1 > maxX) maxX = x1;
+                    if (y0 < minY) minY = y0;
+                    if (y1 > maxY) maxY = y1;
+                    if (z0 < minZ) minZ = z0;
+                    if (z1 > maxZ) maxZ = z1;
                     decalCount++;
                 }
                 if (decalCount == 0) return;
@@ -328,8 +349,13 @@ namespace Fbt.View
                     for (int rIdx = 0; rIdx < entry.Renderers.Length; rIdx++)
                     {
                         var r = entry.Renderers[rIdx];
-                        if (r != null && r != entry.Skip && r.enabled && r.gameObject.activeInHierarchy)
-                            decalOccluderList.Add(r);
+                        if (r == null || r == entry.Skip || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                        var rb = r.bounds;
+                        var rMin = rb.min;
+                        var rMax = rb.max;
+                        if (rMax.x < minX || rMin.x > maxX || rMax.y < minY || rMin.y > maxY || rMax.z < minZ || rMin.z > maxZ)
+                            continue;
+                        decalOccluderList.Add(r);
                     }
                 }
 
@@ -343,22 +369,17 @@ namespace Fbt.View
                     builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
                     builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
                     builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
-                    builder.AllowGlobalStateModification(true);
                     builder.AllowPassCulling(false);
                     builder.SetRenderFunc((GroundDecalsData d, RasterGraphContext ctx) =>
                     {
-                        if (d.Occluders.Count > 0)
+                        for (int i = 0; i < d.Occluders.Count; i++)
                         {
-                            ctx.cmd.SetGlobalFloat(IdHoverUseDepth, 1f);
-                            for (int i = 0; i < d.Occluders.Count; i++)
-                            {
-                                var r = d.Occluders[i];
-                                if (r == null) continue;
-                                r.GetSharedMaterials(d.MatScratch);
-                                int subCount = Mathf.Max(1, d.MatScratch.Count);
-                                for (int s = 0; s < subCount; s++)
-                                    ctx.cmd.DrawRenderer(r, d.Material, s, 6);
-                            }
+                            var r = d.Occluders[i];
+                            if (r == null) continue;
+                            r.GetSharedMaterials(d.MatScratch);
+                            int subCount = Mathf.Max(1, d.MatScratch.Count);
+                            for (int s = 0; s < subCount; s++)
+                                ctx.cmd.DrawRenderer(r, d.Material, s, 6);
                         }
                         for (int i = 0; i < d.DecalCount; i++)
                             ctx.cmd.DrawProcedural(Matrix4x4.identity, d.Material, 7, MeshTopology.Triangles, 36, 1, d.Blocks[i]);
@@ -368,7 +389,12 @@ namespace Fbt.View
 
             void RecordFogPass(RenderGraph renderGraph, UniversalResourceData resources)
             {
-                Material.SetTexture(IdFowTex, fowTexture);
+                if (lastFowTex != fowTexture || lastFowMat != Material)
+                {
+                    Material.SetTexture(IdFowTex, fowTexture);
+                    lastFowTex = fowTexture;
+                    lastFowMat = Material;
+                }
                 using (var builder = renderGraph.AddRasterRenderPass<FogData>("Fbt Fog Of War", out var data))
                 {
                     data.Material = Material;
@@ -661,29 +687,53 @@ namespace Fbt.View
                 desc.bindMS = false;
                 float aspect = desc.height > 0 ? (float)desc.width / desc.height : 16f / 9f;
 
-                var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtRendSpaceCopy", false, FilterMode.Bilinear);
-
-                using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt RendSpace Copy", out var data))
+                TextureHandle compositeSrc = default;
+                TextureHandle compositeDst = default;
+                bool swappedColor = false;
+                if (!resources.isActiveTargetBackBuffer
+                    && cameraData.resolveFinalTarget
+                    && cameraData.renderType == CameraRenderType.Base
+                    && resources.cameraColor.IsValid())
                 {
-                    data.Source = resources.activeColorTexture;
-                    builder.UseTexture(data.Source, AccessFlags.Read);
-                    builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
-                    builder.AllowPassCulling(false);
-                    builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
+                    var srcDesc = renderGraph.GetTextureDesc(resources.cameraColor);
+                    if (srcDesc.msaaSamples == MSAASamples.None && !srcDesc.bindTextureMS)
                     {
-                        Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
-                    });
+                        srcDesc.name = "_FbtRendSpaceOut";
+                        srcDesc.clearBuffer = false;
+                        srcDesc.filterMode = FilterMode.Bilinear;
+                        compositeSrc = resources.cameraColor;
+                        compositeDst = renderGraph.CreateTexture(srcDesc);
+                        swappedColor = true;
+                    }
+                }
+
+                if (!swappedColor)
+                {
+                    var copyTex = UniversalRenderer.CreateRenderGraphTexture(renderGraph, desc, "_FbtRendSpaceCopy", false, FilterMode.Bilinear);
+                    using (var builder = renderGraph.AddRasterRenderPass<CopyData>("Fbt RendSpace Copy", out var data))
+                    {
+                        data.Source = resources.activeColorTexture;
+                        builder.UseTexture(data.Source, AccessFlags.Read);
+                        builder.SetRenderAttachment(copyTex, 0, AccessFlags.Write);
+                        builder.AllowPassCulling(false);
+                        builder.SetRenderFunc((CopyData d, RasterGraphContext ctx) =>
+                        {
+                            Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, 0, false);
+                        });
+                    }
+                    compositeSrc = copyTex;
+                    compositeDst = resources.activeColorTexture;
                 }
 
                 using (var builder = renderGraph.AddRasterRenderPass<CompositeData>("Fbt RendSpace Composite", out var data))
                 {
-                    data.Source = copyTex;
+                    data.Source = compositeSrc;
                     data.Material = Material;
                     data.Line = new Vector4(rendSpaceCenter.x, rendSpaceCenter.y, rendSpaceDir.x, rendSpaceDir.y);
                     data.Params = new Vector4(rendSpaceIntensity, rendSpaceShear, rendSpaceGap, rendSpaceVignette);
                     data.Extra = new Vector4(rendSpaceFlash, aspect, rendSpacePhase, 0f);
-                    builder.UseTexture(copyTex, AccessFlags.Read);
-                    builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.Write);
+                    builder.UseTexture(compositeSrc, AccessFlags.Read);
+                    builder.SetRenderAttachment(compositeDst, 0, AccessFlags.Write);
                     builder.AllowGlobalStateModification(true);
                     builder.AllowPassCulling(false);
                     builder.SetRenderFunc((CompositeData d, RasterGraphContext ctx) =>
@@ -694,6 +744,9 @@ namespace Fbt.View
                         Blitter.BlitTexture(ctx.cmd, d.Source, FullBlitScaleBias, d.Material, 5);
                     });
                 }
+
+                if (swappedColor)
+                    resources.cameraColor = compositeDst;
             }
         }
 
@@ -715,11 +768,13 @@ namespace Fbt.View
             rendSpacePass = new RendSpacePass
             {
                 renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 2,
+                requiresIntermediateTexture = true,
                 Material = material,
             };
             sumiEPass = new SumiEPass
             {
                 renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 2,
+                requiresIntermediateTexture = true,
                 Material = material,
             };
         }

@@ -62,6 +62,7 @@ namespace Fbt.Core
                 core.HoldingPosition = hold;
             SyncZelretchSword(master);
             ShiroEvolution.Sync(this, master);
+            LenPassive.Sync(this, master);
             return master;
         }
 
@@ -119,6 +120,7 @@ namespace Fbt.Core
             if (refill) master.Health = master.MaxHealth;
             SyncZelretchSword(master);
             ShiroEvolution.Sync(this, master);
+            LenPassive.Sync(this, master);
         }
 
         public void SetHeroLoadout(Unit hero, string heroLoadout, bool refill = true)
@@ -158,6 +160,11 @@ namespace Fbt.Core
                 else hero.inventory[oldRelicSlot].Clear();
             }
             hero.Health = refill ? hero.MaxHealth : Math.Min(hero.Health, hero.MaxHealth);
+            if (GetMaster(hero) is Unit heroMaster)
+            {
+                ShiroEvolution.Sync(this, heroMaster);
+                LenPassive.Sync(this, heroMaster);
+            }
             SyncTimeScales();
         }
 
@@ -210,6 +217,10 @@ namespace Fbt.Core
 
         /// <summary>True when a hero's paired Master is Len, suppressing enemy warning telegraphs, FoW self-reveals, and global skill sounds.</summary>
         public bool HasLenStealth(Unit unit) => HasLenOrderCancel(unit);
+
+        /// <summary>True when a hero's paired Master is upgraded Len, hiding the hero from enemy Observer Wards and Capture Zone sight and halving Sentry True Sight &amp; Dust duration.</summary>
+        public bool HasUpgradedLenStealth(Unit unit) =>
+            unit != null && unit.Kind == UnitKind.Hero && GetMaster(unit) is Unit m && m.Loadout == Loadouts.Len && m.MasterUpgraded;
 
         internal void InterruptHeroForSupportTeleport(Unit hero) =>
             CancelHeroActiveState(hero, cancelCastWithCooldown: true);

@@ -9,6 +9,7 @@ namespace Fbt.View
     public sealed partial class MatchMenu
     {
         const int DisplaySlotsPerTeam = 3;
+        static readonly string[] PreMatchTeamTitles = { "КОМАНДА СИНИХ", "КОМАНДА КРАСНЫХ" };
 
         sealed class PreMatchRowView
         {
@@ -30,9 +31,24 @@ namespace Fbt.View
         VisualElement preMatchSpecList;
         readonly List<PreMatchRowView>[] preMatchRows = { new(), new(), new() };
         readonly List<VisualElement>[] preMatchEmptyPlaceholders = { new(), new() };
+        readonly int[] preMatchTeamCounts = new int[3];
 
         LobbyPhase lastShownRoomPhase = (LobbyPhase)255;
         bool hadOwnSlotInRoom;
+        bool preMatchDirty = true;
+        ulong lastPreMatchSig;
+        int lastPreMatchSlotCount = -1;
+
+        static ulong MixHashInt(ulong h, int v) => unchecked((h ^ (uint)v) * 1099511628211UL);
+
+        static ulong MixHashStr(ulong h, string s)
+        {
+            if (string.IsNullOrEmpty(s)) return MixHashInt(h, -1);
+            h = MixHashInt(h, s.Length);
+            for (int i = 0; i < s.Length; i++)
+                h = unchecked((h ^ s[i]) * 1099511628211UL);
+            return h;
+        }
 
         bool IsLobbyTextFieldFocused()
         {
@@ -109,7 +125,7 @@ namespace Fbt.View
 
         internal void UpdateStage(Camera cam)
         {
-            bool canShowStage = LobbyShown && !codexOpen;
+            bool canShowStage = LobbyShown && activeSection == LobbySection.Play;
             if (!canShowStage)
             {
                 stagePreview.UpdateStage(cam, views, false, null, null, GameSettings.Current.UiStyle);
@@ -201,6 +217,9 @@ namespace Fbt.View
             hadOwnSlotInRoom = false;
             lastSyncedOwnHero = "";
             lastSyncedOwnMaster = "";
+            preMatchDirty = true;
+            lastPreMatchSlotCount = -1;
+            ResetDraftCacheState();
         }
 
         void OnCreateLobbyRoomClicked()
@@ -222,7 +241,7 @@ namespace Fbt.View
             {
                 GameAudioManager.PlayUiClick();
                 HideShowcaseTooltip();
-                SetCodexOpen(true);
+                SetLobbySection(LobbySection.Codex);
             }) { text = "СПРАВОЧНИК" };
             codexBtn.AddToClassList("room-util-btn");
 
@@ -432,17 +451,19 @@ namespace Fbt.View
         {
             bool showRoom = connectedOrStarting && net.CurrentLobbyPhase != LobbyPhase.InMatch;
             if (showRoom != wasShowingRoom) ReleaseStageDragCapture();
-            if (showRoom && !wasShowingRoom) SetCodexOpen(false);
+            if (showRoom && !wasShowingRoom) SetLobbySection(LobbySection.Play);
             if (!showRoom && wasShowingRoom) ResetRoomSessionState();
             wasShowingRoom = showRoom;
 
-            bool fullScreenRoom = showRoom && !codexOpen;
+            bool overlayOpen = activeSection != LobbySection.Play;
+            bool fullScreenRoom = showRoom && !overlayOpen;
             lobby?.EnableInClassList("room-fullscreen", fullScreenRoom);
             if (lobbySidebar != null)
                 lobbySidebar.style.display = fullScreenRoom ? DisplayStyle.None : DisplayStyle.Flex;
 
-            if (lobbyPlayPanel != null) lobbyPlayPanel.style.display = (!showRoom && !codexOpen) ? DisplayStyle.Flex : DisplayStyle.None;
-            codexPanel?.Show(codexOpen);
+            if (lobbyPlayPanel != null) lobbyPlayPanel.style.display = (!showRoom && !overlayOpen) ? DisplayStyle.Flex : DisplayStyle.None;
+            codexPanel?.Show(activeSection == LobbySection.Codex);
+            patchNotesPanel?.Show(activeSection == LobbySection.Patches);
             if (lobbyRoomPanel != null) lobbyRoomPanel.style.display = fullScreenRoom ? DisplayStyle.Flex : DisplayStyle.None;
             if (!fullScreenRoom || lobbyRoomPanel == null) return;
 
@@ -478,6 +499,8 @@ namespace Fbt.View
                     shownDraftInspectLoadout = "";
                     shownDraftQuickHero = "";
                     shownDraftQuickMaster = "";
+                    preMatchDirty = true;
+                    ResetDraftCacheState();
                 }
             }
             else if (!hasOwn)
@@ -492,32 +515,64 @@ namespace Fbt.View
             else UpdateDraftRoom(phase, isHost, hasOwn, ownSlot);
         }
 
+        ulong ComputePreMatchSignature(bool isHost, bool hasOwn, LobbySlotInfo ownSlot, string ownHeroId, string ownMasterId, IReadOnlyList<LobbySlotInfo> slots)
+        {
+            ulong h = 14695981039346656037UL;
+            h = MixHashInt(h, isHost ? 1 : 0);
+            h = MixHashInt(h, hasOwn ? 1 : 0);
+            h = MixHashInt(h, hasOwn ? ownSlot.SlotIndex : -1);
+            h = MixHashInt(h, hasOwn ? ownSlot.Team : -1);
+            h = MixHashInt(h, hasOwn && ownSlot.Ready ? 1 : 0);
+            h = MixHashStr(h, ownHeroId);
+            h = MixHashStr(h, ownMasterId);
+            h = MixHashStr(h, activeMapLabel);
+            h = MixHashInt(h, slots.Count);
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var s = slots[i];
+                h = MixHashInt(h, s.SlotIndex);
+                h = MixHashInt(h, s.Team);
+                h = MixHashInt(h, s.Ready ? 1 : 0);
+                h = MixHashStr(h, s.PlayerName);
+            }
+            return h;
+        }
+
         void UpdatePreMatchRoom(bool isHost, bool hasOwn, LobbySlotInfo ownSlot)
         {
-            roomPhaseTitle.text = "КОМНАТА КОМАНД";
+            var slots = net.LobbySlots;
             bool hidePrePick = hasOwn && ownSlot.Team == 2;
             string ownHeroId = hasOwn && !string.IsNullOrEmpty(ownSlot.HeroLoadout) ? ownSlot.HeroLoadout : selectedLobbyHero;
             string ownMasterId = hasOwn && !string.IsNullOrEmpty(ownSlot.MasterLoadout) ? ownSlot.MasterLoadout : selectedLobbyMaster;
+
+            ulong sig = ComputePreMatchSignature(isHost, hasOwn, ownSlot, hidePrePick ? "" : ownHeroId, hidePrePick ? "" : ownMasterId, slots);
+            if (!preMatchDirty && sig == lastPreMatchSig && slots.Count == lastPreMatchSlotCount) return;
+            preMatchDirty = false;
+            lastPreMatchSig = sig;
+            lastPreMatchSlotCount = slots.Count;
+
+            roomPhaseTitle.text = "КОМНАТА КОМАНД";
             string prePick = !hidePrePick && !string.IsNullOrEmpty(ownHeroId) && !string.IsNullOrEmpty(ownMasterId)
                 ? $"  ·  Предвыбор: {HeroVisual.For(ownHeroId).ShortName} + {HeroVisual.For(ownMasterId).ShortName}"
                 : "";
-            roomSubtitle.text = $"{activeMapLabel}  ·  {(isHost ? "Хост комнаты" : "Подключён к хосту")}  ·  Участников: {net.LobbySlots.Count}{prePick}";
+            roomSubtitle.text = $"{activeMapLabel}  ·  {(isHost ? "Хост комнаты" : "Подключён к хосту")}  ·  Участников: {slots.Count}{prePick}";
 
-            var slots = net.LobbySlots;
-            int[] counts = { 0, 0, 0 };
+            preMatchTeamCounts[0] = 0;
+            preMatchTeamCounts[1] = 0;
+            preMatchTeamCounts[2] = 0;
             int readyCombatants = 0, totalCombatants = 0;
 
             for (int i = 0; i < slots.Count; i++)
             {
                 var s = slots[i];
                 int t = s.Team <= 2 ? s.Team : 0;
-                var row = EnsurePreMatchRow(t, counts[t]++);
+                var row = EnsurePreMatchRow(t, preMatchTeamCounts[t]++);
                 row.Root.style.display = DisplayStyle.Flex;
                 row.Name.text = hasOwn && s.SlotIndex == ownSlot.SlotIndex ? $"{s.PlayerName} (Вы)" : s.PlayerName;
-                row.Badge.EnableInClassList("ready", false);
-                row.Badge.EnableInClassList("waiting", false);
                 if (t == 2)
                 {
+                    row.Badge.EnableInClassList("ready", false);
+                    row.Badge.EnableInClassList("waiting", false);
                     row.Badge.text = "";
                     row.Badge.style.display = DisplayStyle.None;
                 }
@@ -532,18 +587,17 @@ namespace Fbt.View
                 }
             }
 
-            string[] baseTitles = { "КОМАНДА СИНИХ", "КОМАНДА КРАСНЫХ" };
             for (int t = 0; t < 2; t++)
             {
-                teamColumnHeaders[t].text = $"{baseTitles[t]} · {counts[t]}";
-                for (int r = counts[t]; r < preMatchRows[t].Count; r++) preMatchRows[t][r].Root.style.display = DisplayStyle.None;
+                teamColumnHeaders[t].text = $"{PreMatchTeamTitles[t]} · {preMatchTeamCounts[t]}";
+                for (int r = preMatchTeamCounts[t]; r < preMatchRows[t].Count; r++) preMatchRows[t][r].Root.style.display = DisplayStyle.None;
                 for (int p = 0; p < preMatchEmptyPlaceholders[t].Count; p++)
-                    preMatchEmptyPlaceholders[t][p].style.display = p >= counts[t] ? DisplayStyle.Flex : DisplayStyle.None;
+                    preMatchEmptyPlaceholders[t][p].style.display = p >= preMatchTeamCounts[t] ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
             if (preMatchSpecHeader != null)
-                preMatchSpecHeader.text = $"НАБЛЮДАТЕЛИ ({counts[2]})";
-            for (int r = counts[2]; r < preMatchRows[2].Count; r++) preMatchRows[2][r].Root.style.display = DisplayStyle.None;
+                preMatchSpecHeader.text = $"НАБЛЮДАТЕЛИ ({preMatchTeamCounts[2]})";
+            for (int r = preMatchTeamCounts[2]; r < preMatchRows[2].Count; r++) preMatchRows[2][r].Root.style.display = DisplayStyle.None;
 
             joinBlueBtn.SetEnabled(hasOwn && ownSlot.Team != 0);
             joinRedBtn.SetEnabled(hasOwn && ownSlot.Team != 1);

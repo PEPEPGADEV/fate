@@ -100,6 +100,7 @@ Shader "Fbt/ParticleProjected"
             {
                 float4 positionCS : SV_POSITION;
                 nointerpolation uint recordIndex : TEXCOORD0;
+                nointerpolation float3 projDir : TEXCOORD1;
             };
 
             Varyings vert(uint vertexID : SV_VertexID)
@@ -116,6 +117,7 @@ Shader "Fbt/ParticleProjected"
                 Varyings o;
                 o.positionCS = TransformWorldToHClip(posUnity);
                 o.recordIndex = recIdx;
+                o.projDir = SafeNormalize(rec.AxisZ);
                 return o;
             }
 
@@ -124,13 +126,17 @@ Shader "Fbt/ParticleProjected"
                 float2 screenUV = GetNormalizedScreenSpaceUV(i.positionCS);
                 float rawDepth = SampleSceneDepth(screenUV);
                 #if UNITY_REVERSED_Z
-                    if (rawDepth <= 0.00001) discard;
+                    bool isSky = rawDepth <= 0.00001;
                 #else
-                    if (rawDepth >= 0.99999) discard;
+                    bool isSky = rawDepth >= 0.99999;
                 #endif
 
                 float3 worldPosUnity = ComputeWorldSpacePosition(screenUV, rawDepth, UNITY_MATRIX_I_VP);
                 float3 worldPosSource = float3(worldPosUnity.x, worldPosUnity.z, worldPosUnity.y) / _VfxMetersPerUnit;
+                float3 wpDdx = ddx(worldPosSource);
+                float3 wpDdy = ddy(worldPosSource);
+
+                if (isSky) discard;
 
                 ProjectedDecalRecord rec = _Records[i.recordIndex];
                 float3 d = worldPosSource - rec.Center;
@@ -138,9 +144,8 @@ Shader "Fbt/ParticleProjected"
                 clip(0.5 - abs(localPos));
 
                 // Slope fade against box projection axis prevents smearing down vertical cliffs.
-                float3 surfNormal = normalize(cross(ddy(worldPosSource), ddx(worldPosSource)) + float3(0.0, 0.0, 1e-6));
-                float3 projDir = normalize(rec.AxisZ);
-                float slopeDot = abs(dot(surfNormal, projDir));
+                float3 surfNormal = normalize(cross(wpDdy, wpDdx) + float3(0.0, 0.0, 1e-6));
+                float slopeDot = abs(dot(surfNormal, i.projDir));
                 float slopeFade = _Sloped > 0.5 ? smoothstep(0.02, 0.15, slopeDot) : smoothstep(0.15, 0.45, slopeDot);
 
                 float edgeZ = 0.5 - abs(localPos.z);

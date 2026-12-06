@@ -29,8 +29,6 @@ namespace Fbt.View
         const string MbVoDKiaiHairuZe = "MetalBat/Voice/mb_vo_d_kiai_hairu_ze";
         const string MbVoT2TemeeNoDeruMaku = "MetalBat/Voice/mb_vo_t2_temee_no_deru_maku";
         const string MbVoGNaguruShika = "MetalBat/Voice/mb_vo_g_naguru_shika_dekinee";
-        const string MbVoGBerserkOra1 = "MetalBat/Voice/mb_vo_g_berserk_ora_1";
-        const string MbVoGBerserkOra2 = "MetalBat/Voice/mb_vo_g_berserk_ora_2";
         const string MbVoRelicYaki = "MetalBat/Voice/mb_vo_relic_yaki_irenaoshite";
 
         const string MbVoLowNigennaOi = "MetalBat/Voice/mb_vo_low_nigenna_oi";
@@ -92,13 +90,12 @@ namespace Fbt.View
         static readonly string[] MbVoT1Slam = { MbVoLowKanarazuButtobasu, MbVoLowButtsubushiteYaruZe };
         static readonly string[] MbVoGBerserkScreams =
         {
-            MbVoGBerserkOra1,
-            MbVoGBerserkOra2,
             MbVoLowOraOraa,
             MbVoUndyingNamennaaa,
             MbVoLowKuraiYagare,
             MbVoRButtsubusu,
             MbVoRHaaKuishibare,
+            MbVoLowOraOraa,
             MbVoLowButtsubushiteYaruZe,
         };
 
@@ -135,10 +132,8 @@ namespace Fbt.View
         const string MbSfxAuraIgnite = "MetalBat/Sfx/mb_sfx_aura_ignite";
         const string MbSfxSuperReveal = "MetalBat/Sfx/mb_sfx_super_reveal";
         const string MbSfxBloodyKill = "MetalBat/Sfx/mb_sfx_bloody_kill";
-        const string MbSfxGPipeClang1 = "MetalBat/Sfx/mb_sfx_g_pipe_clang_1";
-        const string MbSfxGPipeClang2 = "MetalBat/Sfx/mb_sfx_g_pipe_clang_2";
-        const string MbSfxGPipeClang3 = "MetalBat/Sfx/mb_sfx_g_pipe_clang_3";
-        const string MbSfxGPipeFinale = "MetalBat/Sfx/mb_sfx_g_pipe_finale";
+        const string MbSfxBatTonk = "MetalBat/Sfx/mb_sfx_bat_tonk";
+        const string MbSfxSlamCrash = "MetalBat/Sfx/mb_sfx_slam_crash";
 
         static readonly string[] MbSfxTornadoHitBody = { MbSfxHitCrunch, MbSfxHitBarrage1, MbSfxHitHeavy };
         static readonly string[] MbSfxTornadoHitMetal = { MbSfxBatPang, MbSfxBatPing1, MbSfxBatPing2 };
@@ -158,6 +153,8 @@ namespace Fbt.View
 
         sealed class MetalBatAudioState
         {
+            public GameObject Sfx3DHost;
+            public AudioLowPassFilter Sfx3DLowPass;
             public AudioSource Voice3D, SpinLoop3D, ComboVoice2D, ComboSfx2D;
             public AudioSource[] ComboClang2D, ComboClang3D;
             public float[] ComboClang3DPitchScale;
@@ -181,27 +178,50 @@ namespace Fbt.View
         {
             LoadClip(MbComboMusic, defaultIkkiFolder: false);
             LoadClip(MbSfxTornadoLoop, defaultIkkiFolder: false);
-            LoadClip(MbSfxGPipeClang1, defaultIkkiFolder: false);
-            LoadClip(MbSfxGPipeClang2, defaultIkkiFolder: false);
-            LoadClip(MbSfxGPipeClang3, defaultIkkiFolder: false);
-            LoadClip(MbSfxGPipeFinale, defaultIkkiFolder: false);
-            LoadClip(MbVoGBerserkOra1, defaultIkkiFolder: false);
-            LoadClip(MbVoGBerserkOra2, defaultIkkiFolder: false);
+            LoadClip(MbSfxBatTonk, defaultIkkiFolder: false);
+            LoadClip(MbSfxBatPing2, defaultIkkiFolder: false);
+            LoadClip(MbSfxBatPang, defaultIkkiFolder: false);
+            LoadClip(MbSfxSlamCrash, defaultIkkiFolder: false);
+            LoadClip(MbSfxSlamGrand, defaultIkkiFolder: false);
         }
 
         static MetalBatAudioState EnsureMetalBatAudio(MetalBatLoadoutView lv) => lv.Audio ??= new MetalBatAudioState();
 
-        // 3D sources attach to child "Audio" to inherit AudioLowPassFilter; 2D combo sources attach to root to stay unmuffled.
+        // Voice3D reuses the pre-created child "Audio" voice source so AudioLowPassFilter applies without runtime AddComponent warnings.
         static AudioSource EnsureMetalBatVoice3D(Entry e, MetalBatAudioState st) =>
-            st.Voice3D != null ? st.Voice3D : (e?.Audio != null ? st.Voice3D = AddAudioSource(e.Audio.gameObject, spatial: true) : null);
+            st.Voice3D != null ? st.Voice3D : (e?.VoiceAudio != null ? st.Voice3D = ConfigureAudioSource(e.VoiceAudio, spatial: true) : null);
+
+        // Pre-creates all extra 3D sources + AudioLowPassFilter on an inactive child GO to avoid Unity 6 filter warnings.
+        static void EnsureMetalBatSfx3DHost(Entry e, MetalBatAudioState st)
+        {
+            if (st.Sfx3DHost != null || e?.Transform == null) return;
+            var go = new GameObject("MetalBatAudio");
+            go.SetActive(false);
+            go.transform.SetParent(e.Transform, false);
+            var spin = AddAudioSource(go, spatial: true);
+            spin.loop = true;
+            var pool = new AudioSource[MbComboClangVoices];
+            st.ComboClang3DPitchScale = new float[MbComboClangVoices];
+            for (int i = 0; i < pool.Length; i++)
+            {
+                pool[i] = AddAudioSource(go, spatial: true);
+                st.ComboClang3DPitchScale[i] = 1f;
+            }
+            var lp = go.AddComponent<AudioLowPassFilter>();
+            lp.cutoffFrequency = 22000f;
+            lp.lowpassResonanceQ = 1.15f;
+            lp.enabled = false;
+            go.SetActive(true);
+            st.Sfx3DHost = go;
+            st.Sfx3DLowPass = lp;
+            st.SpinLoop3D = spin;
+            st.ComboClang3D = pool;
+        }
 
         static AudioSource EnsureMetalBatSpinLoop3D(Entry e, MetalBatAudioState st)
         {
-            if (st.SpinLoop3D != null) return st.SpinLoop3D;
-            if (e?.Audio == null) return null;
-            var src = AddAudioSource(e.Audio.gameObject, spatial: true);
-            src.loop = true;
-            return st.SpinLoop3D = src;
+            if (st.SpinLoop3D == null) EnsureMetalBatSfx3DHost(e, st);
+            return st.SpinLoop3D;
         }
 
         static AudioSource EnsureMetalBatComboVoice2D(Entry e, MetalBatAudioState st) =>
@@ -222,16 +242,8 @@ namespace Fbt.View
 
         static AudioSource[] EnsureMetalBatComboClang3D(Entry e, MetalBatAudioState st)
         {
-            if (st.ComboClang3D != null) return st.ComboClang3D;
-            if (e?.Audio == null) return null;
-            var pool = new AudioSource[MbComboClangVoices];
-            st.ComboClang3DPitchScale = new float[MbComboClangVoices];
-            for (int i = 0; i < pool.Length; i++)
-            {
-                pool[i] = AddAudioSource(e.Audio.gameObject, spatial: true);
-                st.ComboClang3DPitchScale[i] = 1f;
-            }
-            return st.ComboClang3D = pool;
+            if (st.ComboClang3D == null) EnsureMetalBatSfx3DHost(e, st);
+            return st.ComboClang3D;
         }
 
         static void StopMetalBatComboClangs(MetalBatAudioState st)
@@ -316,8 +328,11 @@ namespace Fbt.View
             StopMetalBatSpinLoop(lv.Audio);
             StopMetalBatComboClangs(lv.Audio);
             StopMetalBatComboMusic(e, lv.Audio);
-            if (lv.Audio.Voice3D != null) { lv.Audio.Voice3D.Stop(); Destroy(lv.Audio.Voice3D); lv.Audio.Voice3D = null; }
-            if (lv.Audio.SpinLoop3D != null) { lv.Audio.SpinLoop3D.Stop(); Destroy(lv.Audio.SpinLoop3D); lv.Audio.SpinLoop3D = null; }
+            if (lv.Audio.Voice3D != null) { lv.Audio.Voice3D.Stop(); lv.Audio.Voice3D = null; }
+            if (lv.Audio.Sfx3DHost != null) { Destroy(lv.Audio.Sfx3DHost); lv.Audio.Sfx3DHost = null; }
+            lv.Audio.Sfx3DLowPass = null;
+            lv.Audio.SpinLoop3D = null;
+            lv.Audio.ComboClang3D = null;
             if (lv.Audio.ComboVoice2D != null) { lv.Audio.ComboVoice2D.Stop(); Destroy(lv.Audio.ComboVoice2D); lv.Audio.ComboVoice2D = null; }
             if (lv.Audio.ComboSfx2D != null) { lv.Audio.ComboSfx2D.Stop(); Destroy(lv.Audio.ComboSfx2D); lv.Audio.ComboSfx2D = null; }
             if (lv.Audio.ComboClang2D != null)
@@ -325,12 +340,6 @@ namespace Fbt.View
                 for (int i = 0; i < lv.Audio.ComboClang2D.Length; i++)
                     if (lv.Audio.ComboClang2D[i] != null) { lv.Audio.ComboClang2D[i].Stop(); Destroy(lv.Audio.ComboClang2D[i]); }
                 lv.Audio.ComboClang2D = null;
-            }
-            if (lv.Audio.ComboClang3D != null)
-            {
-                for (int i = 0; i < lv.Audio.ComboClang3D.Length; i++)
-                    if (lv.Audio.ComboClang3D[i] != null) { lv.Audio.ComboClang3D[i].Stop(); Destroy(lv.Audio.ComboClang3D[i]); }
-                lv.Audio.ComboClang3D = null;
             }
             lv.Audio.ComboClang3DPitchScale = null;
             lv.Audio = null;
@@ -512,8 +521,8 @@ namespace Fbt.View
                 PlayMetalBatComboLayeredSfx(e, lv, MbSfxAuraIgnite, 0.82f, isParticipant);
                 var st = EnsureMetalBatAudio(lv);
                 st.ComboScreamIndex = 1;
-                if (PlayMetalBatVoice(e, lv, unit, MbVoGBerserkOra1, priority: 5, out float clipLen, use2D: isParticipant))
-                    st.ComboScreamTimer = Mathf.Max(0.45f, clipLen - 0.12f);
+                if (PlayMetalBatVoice(e, lv, unit, MbVoLowOraOraa, priority: 5, out float clipLen, use2D: isParticipant))
+                    st.ComboScreamTimer = Mathf.Max(0.45f, clipLen - 0.06f);
                 else
                     st.ComboScreamTimer = 0f;
             }
@@ -741,13 +750,15 @@ namespace Fbt.View
                         {
                             if (isParticipant)
                             {
-                                PlayMetalBatComboSfx2D(e, lv, MbSfxGPipeFinale, 1.00f);
-                                PlayMetalBatComboSfx2D(e, lv, MbSfxGrandBell, 0.65f);
+                                PlayMetalBatComboSfx2D(e, lv, MbSfxSlamGrand, 0.96f);
+                                PlayMetalBatComboSfx2D(e, lv, MbSfxGrandBell, 0.72f);
+                                PlayMetalBatComboSfx2D(e, lv, MbSfxBatPang, 0.62f);
                             }
                             else
                             {
-                                PlayMetalBatPositional(MbSfxGPipeFinale, ev.Position, e, unit, 1.00f);
-                                PlayMetalBatPositional(MbSfxGrandBell, ev.Position, e, unit, 0.65f);
+                                PlayMetalBatPositional(MbSfxSlamGrand, ev.Position, e, unit, 0.96f);
+                                PlayMetalBatPositional(MbSfxGrandBell, ev.Position, e, unit, 0.72f);
+                                PlayMetalBatPositional(MbSfxBatPang, ev.Position, e, unit, 0.62f);
                             }
                             string finVo = IsMetalBatLowHp(unit) ? MbVoLowButtsubushiteYaruZe : MbVoQButtobe;
                             PlayMetalBatVoice(e, lv, unit, finVo, priority: 5, use2D: isParticipant);
@@ -755,13 +766,19 @@ namespace Fbt.View
                         else
                         {
                             int beat = (Mathf.Max(1, slamIdx) - 1) % 3;
-                            string clangClip = beat == 0 ? MbSfxGPipeClang1 : (beat == 1 ? MbSfxGPipeClang2 : MbSfxGPipeClang3);
-                            float clangVol = beat == 2 ? 0.96f : 0.86f;
+                            string clangClip = beat == 0
+                                ? MbSfxBatTonk
+                                : (beat == 1 ? ((slamIdx % 2 == 0) ? MbSfxBatTonk : MbSfxBatPing2) : MbSfxBatPang);
+                            float clangVol = beat == 2 ? 0.96f : 0.90f;
                             PlayMetalBatComboClang(e, lv, unit, clangClip, clangVol, isParticipant);
+                            if (beat == 2)
+                                PlayMetalBatComboLayeredSfx(e, lv, MbSfxSlamCrash, 0.78f, isParticipant);
+                            else
+                                PlayMetalBatComboLayeredSfx(e, lv, MbSfxHitThwack, 0.42f, isParticipant);
                             if (hitEnemy)
                             {
                                 string crunchClip = (slamIdx & 1) == 0 ? MbSfxHitSmash : MbSfxHitCrunch;
-                                PlayMetalBatComboLayeredSfx(e, lv, crunchClip, 0.58f, isParticipant);
+                                PlayMetalBatComboLayeredSfx(e, lv, crunchClip, 0.54f, isParticipant);
                             }
                         }
                     }
@@ -802,6 +819,11 @@ namespace Fbt.View
             if (st.SpinLoop3D != null) { st.SpinLoop3D.volume = sfxVol * MbSfxGain * 0.82f; st.SpinLoop3D.pitch = pitch; }
             if (st.ComboVoice2D != null) st.ComboVoice2D.volume = sfxVol * MbVoiceGain;
             if (st.ComboSfx2D != null) st.ComboSfx2D.volume = sfxVol;
+            if (st.Sfx3DLowPass != null && e.AudioLowPass != null)
+            {
+                st.Sfx3DLowPass.enabled = e.AudioLowPass.enabled;
+                if (e.AudioLowPass.enabled) st.Sfx3DLowPass.cutoffFrequency = e.AudioLowPass.cutoffFrequency;
+            }
             if (st.ComboClang3D != null && st.ComboClang3DPitchScale != null)
             {
                 for (int i = 0; i < st.ComboClang3D.Length; i++)
@@ -852,7 +874,7 @@ namespace Fbt.View
                         string screamClip = MbVoGBerserkScreams[st.ComboScreamIndex % MbVoGBerserkScreams.Length];
                         st.ComboScreamIndex++;
                         if (PlayMetalBatVoice(e, lv, unit, screamClip, priority: 5, out float clipLen, use2D: isComboParticipant))
-                            st.ComboScreamTimer = Mathf.Max(0.45f, clipLen - 0.12f);
+                            st.ComboScreamTimer = Mathf.Max(0.45f, clipLen - 0.06f);
                         else
                             st.ComboScreamTimer = 0.45f;
                     }

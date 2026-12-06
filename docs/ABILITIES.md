@@ -50,7 +50,7 @@ their original playback rate.
 
 - Cast 1.2 seconds, also under F; cooldown 50 seconds from completion (KV, overriding
   stale addon documentation). The cast plays spell_channel_one at 0.75. Enemies in
-  the forward 270-degree sector within 350 receive 80% movement and 98% turn slow
+  the forward 270-degree sector within 385 receive 80% movement and 98% turn slow
   (`HeavySlashSlowModifier`, tagged with cast id) for 1.5 seconds on their own clocks.
   Leaving the area keeps the slow. Interrupting before the first strike removes only this
   cast's slows. Slow percentages feed movement and `Unit.CurrentTurnRate`; absolute
@@ -221,13 +221,14 @@ their original playback rate.
   passive and always active (undispellable and not consumed by `IkkiFF`/`IkkiCombo`) and
   turns Q, W, T, and Book Q into click-aimed skills; `IkkiTalents.CursedShura` auto-casts
   an uncancelable F stance at every round start (after buy time), lasts until round end,
-  adds +17.5 to all stats from Shura (+47.5 AGI total), reduces all cast times by 0.1 s
+  adds +21 to all stats from Shura (+51 AGI total), adds an extra +1 combat & defense LVL
+  (`IkkiTalents.CursedShuraLevelBonus` via `CombatBoostModifier.CombatLevelBonus`), reduces all cast times by 0.1 s
   (scaling cast animation speed via `Ability.CastAnimationRateScale`), raises speed by
-  +75 (725), disables healing, drains 1% current HP/s (non-lethal), and stacks an
-  undispellable `IkkiShuraDrainModifier` (-0.5 STR/AGI/INT, -5 move speed, and -0.2% dash
+  +75 (725), disables healing, drains 0.625% current HP/s (non-lethal), and stacks an
+  undispellable `IkkiShuraDrainModifier` (-0.3125 STR/AGI/INT, -3.125 move speed, and -0.125% dash
   speed per second via `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier`,
   applied inside `IkkiF.EffectiveMoveSpeed` as well as `Modifier.MoveSpeedBonus`, plus
-  `+0.05` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s on non-combo abilities with
+  `+0.03125` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s on non-combo abilities with
   non-zero base cast time, keeping cast animation timing synchronized via
   `Ability.CastAnimationRateScale` and leaving `IkkiCombo` G and instant skills untouched).
 - White talents (`IkkiTalents`): `IkkiTalents.HonedTechnique` (+12 AGI),
@@ -595,16 +596,16 @@ their original playback rate.
   with missing HP at `100` HP/s (floor `0.4` s, capped at `1000` HP = `10` s), gradually heals `100` HP/s and adds `1`
   charge/s (`100` HP = `1` charge), and on cast completion additionally grants D's base charge (`3`, or `4` with `ZenitsuTalents.ThunderCapacity`, capped at max charge; unlocks self-cancel on D, whereas base D cannot be self-canceled), with burst-free continuous
   `zen_breath.vpcf` via `ParticleSystem.SuppressInstantaneousEmitters` and `ParticleSystem.RestartContinuousEmitters`; Yellow 4 (`ZenitsuTalents.RicochetFlash`)
-  unlocks `ZenitsuF`, adds hold-to-vector obstacle ricochet (`IVectorBounceAbility`, `Order.CastVector`) on Q/E/R (up to `2×`
-  dash length off a building, working alongside Yellow 2), and triggers T-style half-charge lightning pulses (`50%` charge on Q/W/E/R/F, `4261000_seal.vpcf`);
+  unlocks `ZenitsuF` and adds hold-to-vector obstacle ricochet (`IVectorBounceAbility`, `Order.CastVector`) on Q/E/R (up to `2×`
+  dash length off a building, working alongside Yellow 2);
   Red 1 (`ZenitsuTalents.ThunderRetaliation`) grants `+1` charge per `100` damage taken and on taking damage at/reaching max
   charge (`30` s CD) applies a strong debuff dispel on Zenitsu (blocking the triggering hit's dispellable stun via `ISameTickStunGuardAbility`)
-  and spawns `6` non-overlapping Combo-style lightning strikes (`360` u ring, `SimEventKind.AbilityCue`, no knockback); Red 2 (`ZenitsuTalents.EndlessThunder`) grants max charge (`10`, or `12` with `ZenitsuTalents.ThunderCapacity`) on every round start and
+  and spawns `6` non-overlapping Combo-style lightning strikes (`360` u ring, `SimEventKind.AbilityCue`, no knockback, `ZenitsuTalents.RetaliationStunDuration` `0.455` s stun); Red 2 (`ZenitsuTalents.EndlessThunder`) grants max charge (`10`, or `12` with `ZenitsuTalents.ThunderCapacity`) on every round start and
   passively restores `0.1` charge/s. White talents (`ZenitsuTalents`, no MR): `ZenitsuTalents.LightningAgility` (+12 AGI),
   `ZenitsuTalents.StormFortitude` (+300 max HP), `ZenitsuTalents.GaleStep` (+35 MS, +15% manual charge speed),
-  `ZenitsuTalents.ThunderclapFinisher` (+0.8 × AGI D burst, +0.25 s stun), `ZenitsuTalents.ThunderCapacity` (+2 max charge, +1 D gain),
-  `ZenitsuTalents.FirstFormFlash` (-2.5 s Q/E CD, +200 Q/E range), `ZenitsuTalents.ZigzagSurge` (-2.5 s W CD, +250 W range, +0.4 × AGI/jump),
-  and `ZenitsuTalents.TempestWrath` (-5 s R/T CD, -10 s F CD, +0.75 × AGI final R/T dashes).
+  `ZenitsuTalents.ThunderclapFinisher` (+0.6 × AGI D burst, +0.1625 s stun), `ZenitsuTalents.ThunderCapacity` (+2 max charge, +1 D gain),
+  `ZenitsuTalents.FirstFormFlash` (-2.5 s Q/E CD, +200 Q/E range), `ZenitsuTalents.ZigzagSurge` (-2.5 s W CD, +250 W range, +0.255 × AGI/jump),
+  and `ZenitsuTalents.TempestWrath` (-5 s R/T CD, -10 s F CD, +0.5625 × AGI final R/T dashes).
 - `ZenitsuD` keeps reserve, active mark targets and finisher events in snapshots; the view uses
   the drawn caster's marks above health bars and the controlled hero's reserve + active charge
   for the lower HUD. D's icon shows when spent; the cast uses spell7, breath at attach_breath
@@ -964,5 +965,5 @@ and scale faster with Fighting Spirit (`+30%` cast/animation speed at `100` Spir
 - **T — Red Capstone Slot** (`MetalBatTUnbroken` carrier, hidden until Red 1 or Red 2 is learned):
   - **Red 1 — Unbroken Spirit / T «НЕ УПАЛ»** (`MetalBatTalents.UnbrokenSpirit`, `MetalBatTUnbroken`, instant no-target counter stance `1.0` s, `14` s CD, LVL 3): raises Fighting Spirit cap to `150` (`MetalBatTalents.UnbrokenSpiritMaxSpirit`); lethal damage with `Spirit > 0` triggers `MetalBatUndyingModifier` at `1` HP (drains `20`/s for `0..5` s, `40`/s for `5..10` s, guaranteed `Simulation.ForceKill` death at `0` Spirit or `10` s); `+45%` Spirit gain, up to `22%` DR, and `<50%` HP passive heal up to `49%` capped per round at `25% MaxHP + 0.10% MaxHP × RoundSpiritGained` (live remaining HP shown on dedicated HUD buff via `MetalBatD.UnbrokenRoundHealRemaining`). T is usable only while Undying or `<50%` HP: intercepts any enemy damage (`Ability.TryInterceptDamage`), grants `+15` clutch Spirit, teleports behind the attacker's back, and enters a slow `0.58` s unstoppable overhead charge (360° LVL 3 `DefenseModifier`, `Ability.IgnoresStunDuringActive`, `Ability.BlocksTargetKnockback`) before shattering the ground in a `310` u crater (`2.2×..5.2× STR` missing-HP damage, `1.05` s stun, `320` u bowling knockback, `metal_bat_ground_shatter.mdx.bytes`, massive crimson arterial blood explosion on kill).
   - **Red 2 — Technicality / T «ЛОВЛЮ!»** (`MetalBatTalents.Technicality`, `MetalBatTCatch`, `0.14` s cast, `1650` u range, `9.0` s CD, LVL 2): batted projectiles gain `+1` extra LVL (`+2` total, cap 5) and D slows projectiles `360°`. Tracks the last launched projectile/object or knocked-back hero during flight + `0.75` s grace: on projectile/object zips & ground-slams (`280` u, `1.8 × STR`, `0.65` s stun); on hero 1st press intercepts & reverse-bats (`1.2 × STR`, `620` u, `0` CD) opening a `2.2` s Stage 1 recast to zip & ground-slam.
-- **G — Brutal Dragon Pounding** (`MetalBatCombo`, Relic-locked `1×`/round, `240` s CD, LVL 3): globally revealed `1.0` s windup into a `6.0` s mobile `spell_channel` ground-pounding rampage (`-60%` MS, 360° LVL 3 `DefenseModifier` pierced by LVL 4+, dispellable-stun & knockback immunity) hammering `420` u AoE every `0.25` s (`24` slams, `0.55 × STR`, `0.28` s stun; hitting a non-ward enemy fills Fighting Spirit to max) and ending with a `2.2 × STR` (`0.85` s stun, `550` u radial bowling knockback, launching up to `3` props) cataclysm finisher + `0.42` s `MetalBatComboStage.FinisherHold`. Tracks every recently struck victim in `MetalBatCombo.HitVictims` (`MetalBatCombo.CameraHoldAfterHit` = `1.15` s) so Metal Bat and all caught enemies share the dynamic side camera, heavy shake, and anime manga impact frames (`UnitViews.MetalBatComboFx.cs`).
+- **G — Brutal Dragon Pounding** (`MetalBatCombo`, Relic-locked `1×`/round, `240` s CD, LVL 3): globally revealed `1.0` s windup into a `6.0` s mobile `spell_channel` ground-pounding rampage (`-60%` MS, 360° LVL 3 `DefenseModifier` pierced by LVL 4+, dispellable-stun & knockback immunity) hammering `420` u AoE every `0.25` s (`24` slams, `0.55 × STR`, `0.28` s stun; hitting a non-ward enemy fills Fighting Spirit to max) and ending with a `2.2 × STR` (`0.85` s stun, `550` u radial bowling knockback, launching up to `3` props) cataclysm finisher + `0.42` s `MetalBatComboStage.FinisherHold`. Tracks every recently struck victim in `MetalBatCombo.HitVictims` (`MetalBatCombo.CameraHoldAfterHit` = `1.15` s) so all caught enemies get the dynamic side camera, heavy shake, and anime manga impact frames (`UnitViews.MetalBatComboFx.cs`), while Metal Bat keeps his normal MOBA camera for comfortable movement.
 - **White Talents (0..7, zero cooldown reductions)**: `MetalBatTalents.HeavyAlloy` (`+260` HP, `+10` STR), `MetalBatTalents.TemperedBat` (`+180` u Q/E KB + wall-slam `MetalBatCrippledModifier`), `MetalBatTalents.CurbRicochet` (`280` u wall bounce back toward Metal Bat), `MetalBatTalents.UrbanArsenal` (`+25%` prop speed + `240` u shrapnel splash), `MetalBatTalents.RecklessCharge` (`+200` u E dash + `10%` MaxHP `MetalBatBarrierModifier`), `MetalBatTalents.StreetTough` (`+25%` Spirit taken, `+3.5` s decay delay), `MetalBatTalents.PitchKing` (`+1` W charge, LVL 2 airborne shields), `MetalBatTalents.SpiritGrip` (`+30%` batted enemy proj dmg, `+12` Spirit on enemy-projectile deflect or launched-object hit & `MetalBatHasteModifier` on bat).

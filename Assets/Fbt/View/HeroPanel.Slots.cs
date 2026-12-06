@@ -92,21 +92,25 @@ namespace Fbt.View
             }
 
             var (curCount, maxCount) = hideEnemyCd || inspectedFogged ? (0, 0) : ability.SlotCounter(unit);
-            int sealCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(inspectedFogged ? null : unit) : 0;
-            string counterText = maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
-            if (counterText != slot.ShownCounter)
+            int sealCost = maxCount > 0 ? 0 : (ability is MasterAbilityBase mbCost ? mbCost.ManaCost(inspectedFogged ? null : unit) : 0);
+            if (curCount != slot.ShownCountCur || maxCount != slot.ShownCountMax || sealCost != slot.ShownSealCost)
             {
+                slot.ShownCountCur = curCount;
+                slot.ShownCountMax = maxCount;
+                slot.ShownSealCost = sealCost;
+                string counterText = maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
                 slot.ShownCounter = counterText;
                 slot.Counter.text = counterText;
-                slot.Counter.style.display = !string.IsNullOrEmpty(counterText) ? DisplayStyle.Flex : DisplayStyle.None;
+                SetDisplay(slot.Counter, !string.IsNullOrEmpty(counterText) ? DisplayStyle.Flex : DisplayStyle.None);
             }
 
-            string queueText = queued > 1 ? $"ОЧ×{queued}" : queued == 1 ? "ОЧЕР" : "";
-            if (queueText != slot.ShownQueue)
+            if (queued != slot.ShownQueued)
             {
+                slot.ShownQueued = queued;
+                string queueText = queued > 1 ? $"ОЧ×{queued}" : queued == 1 ? "ОЧЕР" : "";
                 slot.ShownQueue = queueText;
                 slot.QueueBadge.text = queueText;
-                slot.QueueBadge.style.display = queued > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                SetDisplay(slot.QueueBadge, queued > 0 ? DisplayStyle.Flex : DisplayStyle.None);
             }
 
             var alt = hideEnemyCd || inspectedFogged ? null : (ability.AltSlotAbility(world, unit) ?? baseAbility.AltSlotAbility(world, unit));
@@ -189,16 +193,48 @@ namespace Fbt.View
             comboCol?.EnableInClassList("cooling", cooling);
             comboCol?.EnableInClassList("active", active || casting);
 
-            string cText = inspectedFogged ? "в тумане"
-                : lockedByRelic ? "нужна рел."
-                : active ? (activeRem > 0f ? FormatTenths(activeRem) + " с" : "активно")
-                : casting ? FormatTenths(ability.CastDisplayValue(unit)) + " с"
-                : rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem)) + " с"
-                : rem > 0f ? FormatTenths(rem) + " с"
-                : canCastNow ? "комбо"
-                : (look?.UnavailableStatus ?? "недоступно");
-            if (cText != shownComboStatus)
-                comboStatus.text = shownComboStatus = cText;
+            int comboKind;
+            int comboVal = 0;
+            float comboFloat = 0f;
+            if (inspectedFogged) comboKind = 0;
+            else if (lockedByRelic) comboKind = 1;
+            else if (active)
+            {
+                if (activeRem > 0f) { comboKind = 2; comboFloat = activeRem; comboVal = Mathf.Max(0, Mathf.CeilToInt(activeRem * 10f)); }
+                else comboKind = 3;
+            }
+            else if (casting)
+            {
+                comboKind = 4;
+                comboFloat = ability.CastDisplayValue(unit);
+                comboVal = Mathf.Max(0, Mathf.CeilToInt(comboFloat * 10f));
+            }
+            else if (rem >= 1f) { comboKind = 5; comboVal = Mathf.CeilToInt(rem); }
+            else if (rem > 0f) { comboKind = 6; comboFloat = rem; comboVal = Mathf.Max(0, Mathf.CeilToInt(rem * 10f)); }
+            else if (canCastNow) comboKind = 7;
+            else comboKind = 8;
+
+            string unavailText = comboKind == 8 ? (look?.UnavailableStatus ?? "недоступно") : null;
+            if (comboKind != shownComboKind || comboVal != shownComboVal
+                || (comboKind == 8 && unavailText != shownComboStatus))
+            {
+                shownComboKind = comboKind;
+                shownComboVal = comboVal;
+                string cText = comboKind switch
+                {
+                    0 => "в тумане",
+                    1 => "нужна рел.",
+                    2 => FormatTenths(comboFloat) + " с",
+                    3 => "активно",
+                    4 => FormatTenths(comboFloat) + " с",
+                    5 => FormatWholeInt(comboVal) + " с",
+                    6 => FormatTenths(comboFloat) + " с",
+                    7 => "комбо",
+                    _ => unavailText,
+                };
+                if (cText != shownComboStatus)
+                    comboStatus.text = shownComboStatus = cText;
+            }
         }
 
         void Build(string newLoadout)
@@ -207,6 +243,8 @@ namespace Fbt.View
             if (playerInput != null) playerInput.HoveredSlot = -1;
             loadout = newLoadout;
             shownDisorientKeySig = int.MinValue;
+            shownComboKind = -1;
+            shownComboVal = -1;
             abilities.Clear();
             slots.Clear();
             comboSlot = null;

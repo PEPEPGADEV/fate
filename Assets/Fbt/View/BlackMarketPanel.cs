@@ -51,7 +51,11 @@ namespace Fbt.View
             public Button MinusBtn;
             public int LotIndex;
             public string LastPriceText;
-            public string LastOfferText;
+            public int LastOffer = int.MinValue;
+            public bool HasButtonState;
+            public bool LastCanMinus;
+            public bool LastCanPlus;
+            public bool LastCanAfford;
         }
 
         static readonly BitmapFont TagFont = new BitmapFont
@@ -136,7 +140,8 @@ namespace Fbt.View
         bool renderedOpen;
         int renderedLotSignature;
         bool auctionWasOpen;
-        string lastGoldText, lastTimerText;
+        int lastGold = int.MinValue;
+        int lastTimerSec = int.MinValue;
         ItemId hoveredItem;
 
         Simulation currentWorld;
@@ -354,19 +359,18 @@ namespace Fbt.View
                 RebuildShelf(bm, ownHero);
             }
 
-            string goldText = FormatMoney(ownHero.Gold);
-            if (goldText != lastGoldText)
+            int gold = ownHero.Gold;
+            if (gold != lastGold)
             {
-                lastGoldText = goldText;
-                SetBitmapText(goldContainer, CoinFont, goldText, maxWidth: 114f);
+                lastGold = gold;
+                SetBitmapText(goldContainer, CoinFont, FormatMoney(gold), maxWidth: 114f);
             }
 
             int sec = bm.Open ? Mathf.Max(0, Mathf.CeilToInt(bm.Remaining - 0.001f)) : 0;
-            string timerText = sec.ToString();
-            if (timerText != lastTimerText)
+            if (sec != lastTimerSec)
             {
-                lastTimerText = timerText;
-                SetBitmapText(timerContainer, TimerFont, timerText);
+                lastTimerSec = sec;
+                SetBitmapText(timerContainer, TimerFont, sec.ToString());
             }
 
             UpdateOffers(bm, ownHero);
@@ -565,17 +569,31 @@ namespace Fbt.View
                 int offer = CurrentOffer(i, lot);
                 int minBid = MinimumBid(lot);
                 int budget = Budget(lot, hero);
-                string offerStr = FormatMoney(offer);
-                if (offerStr != entry.LastOfferText)
+                if (offer != entry.LastOffer)
                 {
-                    entry.LastOfferText = offerStr;
-                    SetBitmapText(entry.OfferTag, TagFont, offerStr, maxWidth: 41f);
+                    entry.LastOffer = offer;
+                    SetBitmapText(entry.OfferTag, TagFont, FormatMoney(offer), maxWidth: 41f);
                 }
-                entry.MinusBtn.SetEnabled(offer - BlackMarketState.BidStep >= minBid);
-                entry.PlusBtn.SetEnabled(offer + BlackMarketState.BidStep <= budget);
+                bool canMinus = offer - BlackMarketState.BidStep >= minBid;
+                bool canPlus = offer + BlackMarketState.BidStep <= budget;
                 bool canAfford = offer <= budget;
-                entry.OfferTag.style.unityBackgroundImageTintColor = canAfford ? Color.white : new Color(1f, 0.38f, 0.38f, 1f);
-                entry.ItemIcon.style.unityBackgroundImageTintColor = canAfford ? Color.white : new Color(0.55f, 0.55f, 0.55f, 1f);
+                if (!entry.HasButtonState || canMinus != entry.LastCanMinus)
+                {
+                    entry.LastCanMinus = canMinus;
+                    entry.MinusBtn.SetEnabled(canMinus);
+                }
+                if (!entry.HasButtonState || canPlus != entry.LastCanPlus)
+                {
+                    entry.LastCanPlus = canPlus;
+                    entry.PlusBtn.SetEnabled(canPlus);
+                }
+                if (!entry.HasButtonState || canAfford != entry.LastCanAfford)
+                {
+                    entry.LastCanAfford = canAfford;
+                    entry.OfferTag.style.unityBackgroundImageTintColor = canAfford ? Color.white : new Color(1f, 0.38f, 0.38f, 1f);
+                    entry.ItemIcon.style.unityBackgroundImageTintColor = canAfford ? Color.white : new Color(0.55f, 0.55f, 0.55f, 1f);
+                }
+                entry.HasButtonState = true;
             }
         }
 

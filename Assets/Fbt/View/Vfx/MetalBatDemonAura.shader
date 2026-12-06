@@ -48,11 +48,11 @@ Shader "Fbt/MetalBatDemonAura"
             float4 _HeroForward;
         CBUFFER_END
 
-        float Hash31(float3 p)
+        float4 Hash4(float4 n)
         {
-            p = frac(p * 0.1031);
-            p += dot(p, p.yzx + 33.33);
-            return frac((p.x + p.y) * p.z);
+            n = frac(n * 0.1031);
+            n *= n + 33.33;
+            return frac(n * (n + n));
         }
 
         float Noise3D(float3 x)
@@ -60,21 +60,17 @@ Shader "Fbt/MetalBatDemonAura"
             float3 i = floor(x);
             float3 f = frac(x);
             f = f * f * (3.0 - 2.0 * f);
-            return lerp(
-                lerp(lerp(Hash31(i + float3(0, 0, 0)), Hash31(i + float3(1, 0, 0)), f.x),
-                     lerp(Hash31(i + float3(0, 1, 0)), Hash31(i + float3(1, 1, 0)), f.x), f.y),
-                lerp(lerp(Hash31(i + float3(0, 0, 1)), Hash31(i + float3(1, 0, 1)), f.x),
-                     lerp(Hash31(i + float3(0, 1, 1)), Hash31(i + float3(1, 1, 1)), f.x), f.y),
-                f.z);
+            float n = dot(i, float3(1.0, 57.0, 113.0)) + 19.19;
+            float4 a = Hash4(n + float4(0.0, 1.0, 57.0, 58.0));
+            float4 b = Hash4(n + float4(113.0, 114.0, 170.0, 171.0));
+            float4 c = lerp(a, b, f.z);
+            float2 d = lerp(c.xz, c.yw, f.x);
+            return lerp(d.x, d.y, f.y);
         }
 
         float Fbm3D(float3 p)
         {
-            float v = 0.0;
-            v += 0.55 * Noise3D(p);
-            v += 0.30 * Noise3D(p * 2.09 + float3(3.1, 1.7, 5.3));
-            v += 0.15 * Noise3D(p * 4.17 + float3(7.4, 2.9, 1.2));
-            return v;
+            return 0.65 * Noise3D(p) + 0.35 * Noise3D(p * 2.13 + float3(3.1, 1.7, 5.3));
         }
 
         // Sharp ridged turbulence creates jagged manga/anime demonic flame tongues & blood-lightning veins.
@@ -82,8 +78,7 @@ Shader "Fbt/MetalBatDemonAura"
         {
             float n1 = 1.0 - abs(Noise3D(p) * 2.0 - 1.0);
             float n2 = 1.0 - abs(Noise3D(p * 2.13 + float3(3.7, 1.9, 5.1)) * 2.0 - 1.0);
-            float n3 = 1.0 - abs(Noise3D(p * 4.27 + float3(7.3, 4.1, 2.6)) * 2.0 - 1.0);
-            return n1 * n1 * 0.56 + n2 * n2 * 0.30 + n3 * n3 * 0.14;
+            return n1 * n1 * 0.65 + n2 * n2 * 0.35;
         }
 
         float3 WorldToHeroLocal(float3 posWS)
@@ -177,7 +172,8 @@ Shader "Fbt/MetalBatDemonAura"
                     float3 np = float3(cos(swirl) * 2.6, sin(swirl) * 2.6, r * 4.2 - _Phase * 1.45);
                     float ridge = RidgedFbm3D(np);
                     float spikes = pow(0.5 + 0.5 * sin(ang * 9.0 + ridge * 3.8 - _Phase * 2.2), 2.4);
-                    float ring = exp(-pow((r - 0.56) * 3.8, 2.0));
+                    float ringD = (r - 0.56) * 3.8;
+                    float ring = exp(-(ringD * ringD));
                     float coreShadow = smoothstep(0.86, 0.08, r) * (0.48 + 0.42 * ridge);
                     float outerFade = smoothstep(0.96, 0.60, r);
                     float mask = saturate((coreShadow * 0.86 + ring * (0.68 + 0.45 * spikes)) * outerFade);
@@ -283,11 +279,15 @@ Shader "Fbt/MetalBatDemonAura"
                     // Two continuous outward-expanding crimson shock-ripples
                     float wave1R = frac(_Phase * (0.58 + 0.25 * _Overdrive));
                     float wave2R = frac(_Phase * (0.58 + 0.25 * _Overdrive) + 0.5);
-                    float w1 = exp(-pow((r - (0.14 + wave1R * 0.74)) * 12.0, 2.0)) * (1.0 - wave1R) * smoothstep(0.0, 0.14, wave1R);
-                    float w2 = exp(-pow((r - (0.14 + wave2R * 0.74)) * 12.0, 2.0)) * (1.0 - wave2R) * smoothstep(0.0, 0.14, wave2R);
+                    float wd1 = (r - (0.14 + wave1R * 0.74)) * 12.0;
+                    float wd2 = (r - (0.14 + wave2R * 0.74)) * 12.0;
+                    float w1 = exp(-(wd1 * wd1)) * (1.0 - wave1R) * smoothstep(0.0, 0.14, wave1R);
+                    float w2 = exp(-(wd2 * wd2)) * (1.0 - wave2R) * smoothstep(0.0, 0.14, wave2R);
 
-                    float mainRing = exp(-pow((r - (0.52 + (ridge - 0.5) * 0.10)) * 5.6, 2.0));
-                    float innerRing = exp(-pow((r - 0.28) * 6.5, 2.0)) * 0.58;
+                    float mrD = (r - (0.52 + (ridge - 0.5) * 0.10)) * 5.6;
+                    float irD = (r - 0.28) * 6.5;
+                    float mainRing = exp(-(mrD * mrD));
+                    float innerRing = exp(-(irD * irD)) * 0.58;
                     float radialFilaments = pow(saturate(ridge), 2.1) * smoothstep(0.90, 0.18, r) * smoothstep(0.08, 0.34, r) * 0.78;
                     float pulse = 0.88 + 0.12 * sin(_Phase * (5.2 + _Overdrive * 3.5));
 

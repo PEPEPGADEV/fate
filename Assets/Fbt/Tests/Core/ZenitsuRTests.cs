@@ -42,18 +42,18 @@ namespace Fbt.Core.Tests
         public void PartialR_UsesQDamageMarksAndLockedAim_WithoutKnockup()
         {
             var first = Enemy(350f); var second = Enemy(750f);
-            Start(2);
+            Start(1.6);
             Assert.AreEqual(2266.6667f, caster.Dash.Speed, 0.05f);
             Assert.AreEqual(1, caster.Dash.Params.Level);
             Assert.IsFalse(caster.IsDirectOnly);
             Until(ThunderLaunchStage.None);
-            Assert.AreEqual(1907.375f, first.Health, 0.02f);
+            Assert.AreEqual(1930.53125f, first.Health, 0.02f);
             Assert.AreEqual(first.Health, second.Health);
             Assert.AreEqual(new Vector2(1200f, 0f), caster.Position);
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             Assert.AreEqual(0f, R.AirRemaining);
             Run(0.6);
-            Assert.AreEqual(1779.125f, first.Health, 0.02f);
+            Assert.AreEqual(1866.40625f, first.Health, 0.02f);
         }
 
         [Test]
@@ -63,26 +63,26 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(7, Loadouts.Slots(Loadouts.Zenitsu)[5]);
             sim.Apply(caster, Order.Cast(1, East)); Run(0.4);
             sim.Apply(caster, Order.Cast(7, East));
-            Assert.AreEqual(3f, caster.CastRemaining, 0.001f);
+            Assert.AreEqual(1.8f, caster.CastRemaining, 0.001f);
             Assert.AreEqual(0f, ZenitsuD.Of(caster).StoredCharge);
             sim.Apply(caster, Order.Cast(7, -East));
-            Assert.AreEqual(3600f, caster.Dash.Speed, 0.01f);
+            Assert.AreEqual(4200f, caster.Dash.Speed, 0.01f);
             Assert.AreEqual(2, caster.Dash.Params.Level);
             Assert.IsFalse(caster.IsDirectOnly, "AoE immunity now requires Yellow 2 LightningForm");
             Until(ThunderLaunchStage.Pause);
             Assert.AreEqual(new Vector2(850f, 0f), caster.Position);
-            Assert.AreEqual(1893.125f, first.Health, 0.02f);
+            Assert.AreEqual(1911.828f, first.Health, 0.02f);
             Assert.AreEqual(2000f, second.Health);
             Assert.IsFalse(ZenitsuD.Of(caster).HasMark(first.Id));
             Assert.IsFalse(sim.Apply(caster, Order.Move(East)));
             Assert.IsFalse(sim.Apply(caster, Order.Cast(0, East)));
         }
 
-        [TestCase(3d, 106.875f)]
-        [TestCase(6d, 199.5f)]
+        [TestCase(2.4d, 80.15625f)]
+        [TestCase(4.8d, 149.625f)]
         public void ChargedR_CircleIsHarmless_FinalHitsAllAndBurstsD(double charge, float damage)
         {
-            if (charge >= 6d)
+            if (charge >= 4.8d)
             {
                 sim.AddTalentCurrency(caster, TalentTier.Yellow, 1);
                 Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm));
@@ -91,17 +91,17 @@ namespace Fbt.Core.Tests
             Start(charge);
             Until(ThunderLaunchStage.Circle);
             Assert.AreEqual(2f * R.CircleRadius * MathF.Sin(MathF.PI / ZenitsuR.CirclePoints) / ZenitsuR.CircleStep, caster.Dash.Speed, 0.01f);
-            Assert.AreEqual(charge >= 6d, caster.IsDirectOnly);
+            Assert.AreEqual(charge >= 4.8d, caster.IsDirectOnly);
             Assert.IsTrue(caster.Dash.Params.NoUnitHits);
             Until(ThunderLaunchStage.Windup);
             Assert.AreEqual(2000f - damage, first.Health, 0.02f);
             Assert.AreEqual(2000f, second.Health);
             Assert.AreEqual(850f, caster.Position.X, 0.02f);
             Assert.Less(caster.Facing.X, -0.99f);
-            Run(0.5);
+            Run(0.35);
             Assert.AreEqual(ThunderLaunchStage.Windup, R.Stage);
             Until(ThunderLaunchStage.Final);
-            Assert.AreEqual(charge == 6d ? 6000f : 3600f, caster.Dash.Speed, 0.05f);
+            Assert.AreEqual(charge == 4.8d ? 6000f : 3600f, caster.Dash.Speed, 0.05f);
             Until(ThunderLaunchStage.None);
             Assert.AreEqual(2000f - damage * 2f, first.Health, 0.02f);
             Assert.AreEqual(2000f - damage, second.Health, 0.02f);
@@ -109,7 +109,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(caster).HasMark(first.Id));
             Assert.IsTrue(ZenitsuD.Of(caster).HasMark(second.Id));
             Run(0.6);
-            Assert.AreEqual(2000f - damage * 2f - 128.25f, first.Health, 0.02f);
+            Assert.AreEqual(2000f - damage * 2f - 64.125f, first.Health, 0.02f);
             Assert.AreEqual(0f, caster.LockRemaining);
             Assert.IsFalse(R.OwnTarget || ZenitsuD.Of(caster).Finishing);
             Assert.AreEqual(3, R.HitTargets.Count);
@@ -146,7 +146,7 @@ namespace Fbt.Core.Tests
         {
             var victim = Enemy(lethal ? 350f : 5000f);
             var next = Enemy(lethal ? 750f : 5500f);
-            if (lethal) sim.ApplyDamage(caster, victim, 1900f);
+            if (lethal) sim.ApplyDamage(caster, victim, 1930f);
             Start(3);
             Until(ThunderLaunchStage.None);
             Assert.AreEqual(lethal ? 850f : 1200f, caster.Position.X, 0.02f);
@@ -160,11 +160,11 @@ namespace Fbt.Core.Tests
         {
             var primary = Enemy(350f);
             var collateral = Enemy(-50f);
-            Start(3); Until(ThunderLaunchStage.Windup);
-            sim.ApplyDamage(caster, primary, 1800f);
+            Start(2.4); Until(ThunderLaunchStage.Windup);
+            sim.ApplyDamage(caster, primary, 1850f);
             Until(ThunderLaunchStage.None);
             Assert.IsFalse(primary.IsAlive);
-            Assert.AreEqual(1893.125f, collateral.Health, 0.02f);
+            Assert.AreEqual(1919.84375f, collateral.Health, 0.02f);
             Assert.AreEqual(-150f, caster.Position.X, 0.02f);
         }
 
@@ -174,13 +174,13 @@ namespace Fbt.Core.Tests
         public void SubTickStun_CancelsEveryPreparationPhaseWithoutLeakingControl(ThunderLaunchStage stage)
         {
             var target = Enemy(350f);
-            Start(3); Until(stage);
+            Start(2.4); Until(stage);
             sim.ApplyModifier<StunModifier>(caster, target, Simulation.TickDt / 3f);
             Assert.IsFalse(R.Sequencing);
             Assert.IsNull(caster.Dash);
             Assert.AreEqual(0f, caster.LockRemaining);
             Run(3);
-            Assert.AreEqual(1893.125f, target.Health, 0.02f);
+            Assert.AreEqual(1919.84375f, target.Health, 0.02f);
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target));
             Assert.IsTrue(sim.Apply(caster, Order.Move(East)));
         }
@@ -255,13 +255,34 @@ namespace Fbt.Core.Tests
         {
             var link = new SyncTests.Link(Ticks(0.1), loadout: Loadouts.Zenitsu, remoteAt: new Vector2(350f, 0f));
             link.Tick(Order.Cast(7, East));
-            for (int i = Ticks(3) - 1; i > 0; i--) link.Tick(Order.None);
+            for (int i = Ticks(2.4) - 1; i > 0; i--) link.Tick(Order.None);
             link.Tick(Order.Cast(7, East));
-            for (int i = Ticks(4); i > 0; i--) link.Tick(Order.None);
-            Assert.AreEqual(658f, link.ServerRemote.Health, 3f);
+            for (int i = Ticks(3.5); i > 0; i--) link.Tick(Order.None);
+            Assert.AreEqual(775.5625f, link.ServerRemote.Health, 3f);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);
+        }
+
+        [TestCase(ThunderLaunchStage.Pause)]
+        [TestCase(ThunderLaunchStage.Circle)]
+        [TestCase(ThunderLaunchStage.Windup)]
+        public void ChargedR_DoesNotFollowEnemyWhoTeleportsAwayDuringSequence(ThunderLaunchStage stage)
+        {
+            var target = Enemy(350f);
+            Start(3);
+            Until(stage);
+            float hpAfterLaunch = target.Health;
+
+            // Simulate W-seal / blink displacement away from the knockup spot (with optional temporary untargetability).
+            sim.DisplaceUnit(target);
+            target.Position = new Vector2(2500f, 1200f);
+
+            Until(ThunderLaunchStage.None);
+            Assert.AreEqual(-150f, caster.Position.X, 0.5f, "Zenitsu R must finish through the original knockup spot, not chase the enemy.");
+            Assert.AreEqual(0f, caster.Position.Y, 0.5f, "Zenitsu R must not turn toward the teleported enemy.");
+            Assert.AreEqual(hpAfterLaunch, target.Health, 0.02f, "Teleported enemy must not be hit by Final dash.");
+            Assert.IsFalse(ZenitsuD.Of(caster).HasMark(target.Id));
         }
     }
 }

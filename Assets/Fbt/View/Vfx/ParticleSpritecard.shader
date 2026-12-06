@@ -31,7 +31,7 @@ Shader "Fbt/ParticleSpritecard"
             #pragma fragment frag
             // S_PARTICLE_INSTANCED: none = rope vertices (0), card (1), trail (2)
             #pragma multi_compile _ INSTANCED_CARD INSTANCED_TRAIL
-            #pragma shader_feature_local _ SIMPLE_CARD
+            #pragma multi_compile_local _ SIMPLE_CARD
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #if !defined(SIMPLE_CARD)
                 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
@@ -814,6 +814,11 @@ Shader "Fbt/ParticleSpritecard"
             {
                 int maskMode = I(uLayerChannels[index]);
                 int blendMode = I(uLayerBlendMode[index]);
+                if (maskMode == 1 && blendMode == 0 && abs(uLayerBlend[index] - 1.0) < 0.001 && abs(blendWeight - 1.0) < 0.001)
+                {
+                    float4 fast = index == 0 ? layer : accum * layer;
+                    return uClampLayers > 0.5 ? saturate(fast) : max(fast, 0.0);
+                }
                 float sub = float(blendMode == 4);
                 float4 masked = ApplyChannelMask(accum, layer, maskMode, sub);
                 float4 blended = ApplyLayerBlend(accum, masked, blendMode);
@@ -906,15 +911,40 @@ Shader "Fbt/ParticleSpritecard"
                 {
                     if (uFeathering < 0.5) return alpha;
                     float2 uv = ScreenUv(i.positionCS);
-                    float depth = SampleSceneDepth(uv);
-                #if !defined(UNITY_REVERSED_Z)
-                    depth = depth * 2.0 - 1.0;
-                #endif
-                    float3 scenePosition = UnityToSource(ComputeWorldSpacePosition(uv, depth, UNITY_MATRIX_I_VP));
+                    float rawDepth = SampleSceneDepth(uv);
+                    float dist;
+                    if (unity_OrthoParams.w < 0.5 && _VfxScreenSpace < 0.5)
+                    {
+                        float zS = LinearEyeDepth(rawDepth, _ZBufferParams) / _VfxMetersPerUnit;
+                        float3 toFrag = i.fragPosition - _VfxCameraPosition.xyz;
+                        float zF = dot(toFrag, _VfxCameraForward.xyz);
+                        if (zF > 1e-4)
+                        {
+                            dist = abs(zS - zF) * (length(toFrag) / zF);
+                        }
+                        else
+                        {
+                            float ndcDepth = rawDepth;
+                        #if !defined(UNITY_REVERSED_Z)
+                            ndcDepth = ndcDepth * 2.0 - 1.0;
+                        #endif
+                            float3 scenePosition = UnityToSource(ComputeWorldSpacePosition(uv, ndcDepth, UNITY_MATRIX_I_VP));
+                            dist = distance(i.fragPosition, scenePosition);
+                        }
+                    }
+                    else
+                    {
+                        float ndcDepth = rawDepth;
+                    #if !defined(UNITY_REVERSED_Z)
+                        ndcDepth = ndcDepth * 2.0 - 1.0;
+                    #endif
+                        float3 scenePosition = UnityToSource(ComputeWorldSpacePosition(uv, ndcDepth, UNITY_MATRIX_I_VP));
+                        dist = distance(i.fragPosition, scenePosition);
+                    }
                     float spread = 1.0 - alpha, halfWidening = 1.0;
                     if (uBlendFrames < 0.5) { spread += length(i.cardUvWeight.xy * 2.0 - 1.0); halfWidening = 0.5; }
                     float offset = spread * (uFeatheringRange.y * uFeatheringFilter * halfWidening);
-                    float pastMin = distance(i.fragPosition, scenePosition) - offset - uFeatheringRange.x;
+                    float pastMin = dist - offset - uFeatheringRange.x;
                     float range = uFeatheringRange.y - uFeatheringRange.x;
                     return alpha * (range != 0.0 ? saturate(pastMin / range) : float(pastMin > 0.0));
                 }

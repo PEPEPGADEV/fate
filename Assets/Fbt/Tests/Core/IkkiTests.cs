@@ -41,7 +41,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3.5f, q.Cooldown, 1e-6f);
             Assert.AreEqual(260f, q.HitRadius);
             Assert.AreEqual(230f, q.HitAngle);
-            Assert.AreEqual(1.625f, q.DamageMultiplier, 1e-6f);
+            Assert.AreEqual(1.86875f, q.DamageMultiplier, 1e-6f);
             Assert.AreEqual(0.625f, q.StunDuration, 1e-6f);
             Assert.AreEqual(65f, sim.GetUnit(0).Agility);
         }
@@ -61,8 +61,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, front.Health, "nothing before the cast completes");
             Run(1.0 / Simulation.TickRate);
 
-            Assert.AreEqual(2000f - 65f * 1.625f, front.Health, 1e-3f);
-            Assert.AreEqual(2000f - 65f * 1.625f, side.Health, 1e-3f, "230 degrees reach the sides");
+            Assert.AreEqual(2000f - 65f * 1.86875f, front.Health, 1e-3f);
+            Assert.AreEqual(2000f - 65f * 1.86875f, side.Health, 1e-3f, "230 degrees reach the sides");
             Assert.AreEqual(2000f, behind.Health);
             Assert.AreEqual(2000f, far.Health);
             Assert.IsTrue(front.IsStunned);
@@ -204,7 +204,7 @@ namespace Fbt.Core.Tests
             Assert.Less(Spread(casts), q.MinRecastTicks(1f), "clip plays once");
             Assert.Less(Spread(executes), q.MinRecastTicks(1f), "slash spawns once");
             var remote = link.ClientRemote;
-            Assert.AreEqual(1000f - 105.625f * (1f - remote.MagicResistance), remote.Health, 1e-3f);
+            Assert.AreEqual(1000f - 65f * 1.86875f * (1f - remote.MagicResistance), remote.Health, 1e-3f);
             Assert.IsTrue(remote.IsStunned);
             Assert.AreEqual(275f, remote.Position.X, 0.01f, "pushed 75 along the facing");
             Assert.AreEqual(link.ServerRemote.Position.X, remote.Position.X, 0.01f);
@@ -227,7 +227,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, casts.Count, "the remote cast shows once");
             var own = link.Client.OwnUnit;
             Assert.IsTrue(own.IsStunned, "the stun reaches the own client");
-            Assert.AreEqual(1000f - 105.625f * (1f - own.MagicResistance), own.Health, 1e-3f);
+            Assert.AreEqual(1000f - 65f * 1.86875f * (1f - own.MagicResistance), own.Health, 1e-3f);
             Assert.AreEqual(link.ServerUnit.Position.X, own.Position.X, 0.01f);
             Assert.AreEqual(link.ServerUnit.Position.Y, own.Position.Y, 0.01f, "the move ordered during the stun is not predicted through it");
             Assert.Greater(own.Position.X, 70f, "pushed away from the striker");
@@ -243,7 +243,7 @@ namespace Fbt.Core.Tests
             u.TurnRate = rate;
         }
 
-        const float WDamage = 65f * 1.93375f;
+        const float WDamage = 65f * 2.2238125f;
 
         [Test]
         public void Cast_FreezesFacing_AnUnfinishedTurnStops()
@@ -268,7 +268,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2551.5f, w.DashSpeed);
             Assert.AreEqual(650f, w.DashDistance);
             Assert.AreEqual((150f, 90f, 120f), (w.DashHitRadius, w.DashForwardRadius, w.CollisionRadius));
-            Assert.AreEqual((260f, 230f, 1.93375f, 0.5f), (w.HitRadius, w.HitAngle, w.DamageMultiplier, w.StunDuration), "end strike sector is Q's");
+            Assert.AreEqual((260f, 230f, 2.2238125f, 0.5f), (w.HitRadius, w.HitAngle, w.DamageMultiplier, w.StunDuration), "end strike sector is Q's");
         }
 
         [Test]
@@ -458,6 +458,7 @@ namespace Fbt.Core.Tests
         public void EE_LandsOnTheMarker_DefendsDuringTheCast_StrikesAroundTheBlade()
         {
             var ikki = Ikki(0);
+            Assert.AreEqual(1.3f, ((IkkiEE)ikki.Abilities[3]).StunDuration, 1e-6f);
             sim.Apply(ikki, Order.Cast(2, new Vector2(1000f, 0f)));
             Run(0.3);
             float x = sim.Projectiles[0].Position.X;
@@ -475,9 +476,10 @@ namespace Fbt.Core.Tests
             Run(IkkiEE.StrikeTime - 1.0 / Simulation.TickRate);
             Assert.AreEqual(2000f, near.Health);
             Run(1.0 / Simulation.TickRate);
-            Assert.AreEqual(2000f - 65f * 2.7625f, near.Health, 1e-3f);
+            Assert.AreEqual(2000f - 65f * 3.176875f, near.Health, 1e-3f);
             Assert.IsTrue(near.IsStunned);
-            Assert.AreEqual(2000f - 65f * 2.7625f, behind.Health, 1e-3f, "an area, not a sector");
+            Assert.AreEqual(1.3f - Simulation.TickDt, near.MaxStunRemaining, 1e-4f);
+            Assert.AreEqual(2000f - 65f * 3.176875f, behind.Health, 1e-3f, "an area, not a sector");
             Assert.AreEqual(2000f, far.Health);
             Assert.IsFalse(ikki.Modifiers.Any(m => m is DefenseModifier));
             Assert.AreEqual(IkkiEE.PostCastLock, ikki.LockRemaining, 1e-4f);
@@ -594,7 +596,7 @@ namespace Fbt.Core.Tests
             for (int i = 1; i < cast; i++) sim.Step();
             Assert.AreEqual(2000f, front.Health);
             sim.Step();
-            Assert.AreEqual(2000f - 95f * 1.625f, front.Health, 1e-3f, "WC3 strike at 0.24 with the agility bonus");
+            Assert.AreEqual(2000f - 95f * 1.86875f, front.Health, 1e-3f, "WC3 strike at 0.24 with the agility bonus");
             Assert.AreEqual(IkkiQ.BoostedPostCastLock, ikki.LockRemaining, 1e-4f);
             Assert.AreEqual(2, ((DefenseModifier)ikki.Modifiers.First(m => m is DefenseModifier)).Level);
         }
@@ -611,7 +613,7 @@ namespace Fbt.Core.Tests
             for (int i = 1; i < cast; i++) sim.Step();
             Assert.AreEqual(2000f, near.Health);
             sim.Step();
-            Assert.AreEqual(2000f - 95f * 2.7625f, near.Health, 1e-3f);
+            Assert.AreEqual(2000f - 95f * 3.176875f, near.Health, 1e-3f);
         }
 
         [Test]

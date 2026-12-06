@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Fbt.Vfx;
+using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Num = System.Numerics;
@@ -21,6 +22,8 @@ namespace Fbt.View
         static readonly int IdWc3MainTex = Shader.PropertyToID("_MainTex");
         static readonly int IdWc3WrapMode = Shader.PropertyToID("_WrapMode");
         static readonly int IdWc3HueShift = Shader.PropertyToID("_HueShift");
+        static readonly Comparison<(Wc3DrawCommand cmd, int index)> CompareWc3DrawOrder =
+            (a, b) => Wc3DrawCommand.CompareSortOrder(in a.cmd, a.index, in b.cmd, b.index);
 
         sealed class Wc3BlockEntry
         {
@@ -82,10 +85,12 @@ namespace Fbt.View
         readonly Dictionary<MdxDefinition, Stack<MdxInstance>> mdxPool = new Dictionary<MdxDefinition, Stack<MdxInstance>>();
         readonly HashSet<MdxDefinition> precachedMdxDefs = new HashSet<MdxDefinition>();
         readonly Dictionary<(byte, uint), Material> wc3Materials = new Dictionary<(byte, uint), Material>();
-        readonly List<Wc3DrawCommand> wc3Draws = new List<Wc3DrawCommand>(16);
+        readonly FastList<Wc3Vertex> bladeRibbonVertices = new FastList<Wc3Vertex>();
+        readonly List<Wc3DrawCommand> wc3RibbonDraws = new List<Wc3DrawCommand>(8);
         readonly List<(Wc3DrawCommand cmd, int index)> wc3SortedDraws = new List<(Wc3DrawCommand, int)>(16);
+        readonly List<(MdxFilterMode FilterMode, MdxShadingFlags Shading)> wc3PrewarmKeys = new List<(MdxFilterMode, MdxShadingFlags)>(16);
+        readonly List<(Texture2D, byte, ushort)> wc3PruneKeys = new List<(Texture2D, byte, ushort)>(64);
         readonly List<BladeRibbon> bladeRibbons = new List<BladeRibbon>(4);
-        Wc3Vertex[] wc3PrewarmVertices = Array.Empty<Wc3Vertex>();
 
         void EnsureWc3Shader()
         {
@@ -174,12 +179,11 @@ namespace Fbt.View
             return false;
         }
 
-        void CollectWc3Ribbons(CameraBatch batch, Plane[] planes)
+        void FillWc3Ribbons(Plane[] planes)
         {
-            if (bladeRibbons.Count == 0) return;
-            EnsureWc3Shader();
-            if (wc3Shader == null) return;
-            wc3Draws.Clear();
+            bladeRibbonVertices.Clear();
+            wc3RibbonDraws.Clear();
+            if (bladeRibbons.Count == 0 || wc3Shader == null) return;
             for (int i = 0; i < bladeRibbons.Count; i++)
             {
                 var r = bladeRibbons[i];
@@ -191,9 +195,8 @@ namespace Fbt.View
                     var bounds = new Bounds((minU + maxU) * 0.5f, Vector3.Max(maxU - minU, Vector3.zero));
                     if (!GeometryUtility.TestPlanesAABB(planes, bounds)) continue;
                 }
-                r.Trail.Fill(1f, ref batch.Wc3Vertices.Items, ref batch.Wc3Vertices.Count, wc3Draws);
+                r.Trail.Fill(1f, ref bladeRibbonVertices.Items, ref bladeRibbonVertices.Count, wc3RibbonDraws, indexedQuads: true);
             }
-            EmitSortedWc3Draws(batch);
         }
 
         void PrecacheWc3(string path, int count)
@@ -201,8 +204,7 @@ namespace Fbt.View
             var def = VfxLibrary.Mdx(path);
             if (def == null) return;
             EnsureWc3Shader();
-            bool firstTime = precachedMdxDefs.Add(def);
-            if (firstTime)
+            if (precachedMdxDefs.Add(def))
             {
                 var textures = def.Textures;
                 for (int i = 0; i < textures.Count; i++)
@@ -210,50 +212,32 @@ namespace Fbt.View
                     if (!string.IsNullOrEmpty(textures[i].NormalizedStem))
                         VfxLibrary.Wc3Texture(textures[i].NormalizedStem);
                 }
+                if (wc3Shader != null)
+                {
+                    wc3PrewarmKeys.Clear();
+                    def.CollectMaterialKeys(wc3PrewarmKeys);
+                    for (int i = 0; i < wc3PrewarmKeys.Count; i++)
+                        MaterialForWc3(wc3PrewarmKeys[i].FilterMode, wc3PrewarmKeys[i].Shading);
+                    wc3PrewarmKeys.Clear();
+                }
             }
             if (!mdxPool.TryGetValue(def, out var pool)) mdxPool[def] = pool = new Stack<MdxInstance>();
             int target = Mathf.Min(count, MaxPooledPerDef);
-            bool prewarmedMaterials = !firstTime || wc3Shader == null;
             while (pool.Count < target)
-            {
-                var mdx = new MdxInstance(def, seed++) { UnitScale = Wc3UnitScale };
-                mdx.Step(1f / 60f);
-                if (!prewarmedMaterials)
-                {
-                    prewarmedMaterials = true;
-                    var dummyView = new RenderView
-                    {
-                        Location = new Num.Vector3(-256f, 0f, 128f),
-                        Forward = new Num.Vector3(1f, 0f, 0f),
-                        Right = new Num.Vector3(0f, -1f, 0f),
-                        Up = new Num.Vector3(0f, 0f, 1f),
-                        ProjectionM22 = 1f,
-                        WindowSize = new Num.Vector2(1920f, 1080f),
-                    };
-                    int vCount = 0;
-                    wc3Draws.Clear();
-                    mdx.Fill(in dummyView, 1f, ref wc3PrewarmVertices, ref vCount, wc3Draws);
-                    for (int i = 0; i < wc3Draws.Count; i++)
-                        MaterialForWc3(wc3Draws[i].FilterMode, wc3Draws[i].Shading);
-                    wc3Draws.Clear();
-                }
-                mdx.Reset(seed++);
-                mdx.UnitScale = Wc3UnitScale;
-                mdx.Tint = Num.Vector4.One;
-                mdx.HueShift = 0f;
-                pool.Push(mdx);
-            }
+                pool.Push(new MdxInstance(def, seed++) { UnitScale = Wc3UnitScale });
         }
 
         void PrewarmWc3Batch(CameraBatch batch)
         {
             if (precachedMdxDefs.Count == 0) return;
             const int wc3Cap = 4096;
-            batch.Wc3Vertices.EnsureCapacity(wc3Cap);
+            for (int w = 0; w < workerFills.Count; w++)
+                workerFills[w].Wc3Vertices.EnsureCapacity(1024);
+            bladeRibbonVertices.EnsureCapacity(512);
             if (batch.Wc3Buffer == null || batch.Wc3Buffer.count < wc3Cap)
             {
                 batch.Wc3Buffer?.Release();
-                batch.Wc3Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, wc3Cap, Wc3Stride);
+                batch.Wc3Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, wc3Cap, Wc3Stride);
             }
         }
 
@@ -288,6 +272,7 @@ namespace Fbt.View
             }
             var effect = new Effect(mdx) { LastPosition = cp.Position };
             effects.Add(effect);
+            stepVersion++;
             return effect;
         }
 
@@ -298,24 +283,26 @@ namespace Fbt.View
             if (pool.Count < MaxPooledPerDef) pool.Push(mdx);
         }
 
-        void CollectWc3Effect(CameraBatch batch, MdxInstance mdx, in RenderView view, float alpha)
+        void TrimWc3HueBlocks(CameraBatch batch)
         {
-            EnsureWc3Shader();
-            if (wc3Shader == null) return;
-            wc3Draws.Clear();
-            mdx.Fill(in view, alpha, ref batch.Wc3Vertices.Items, ref batch.Wc3Vertices.Count, wc3Draws);
-            EmitSortedWc3Draws(batch, mdx.HueShift);
+            if (batch.Wc3Blocks.Count <= 256) return;
+            wc3PruneKeys.Clear();
+            foreach (var key in batch.Wc3Blocks.Keys)
+                if (key.Item3 != 0) wc3PruneKeys.Add(key);
+            for (int i = 0; i < wc3PruneKeys.Count; i++)
+                batch.Wc3Blocks.Remove(wc3PruneKeys[i]);
+            wc3PruneKeys.Clear();
         }
 
-        void EmitSortedWc3Draws(CameraBatch batch, float hueShift = 0f)
+        void EmitSortedWc3Draws(CameraBatch batch, ref MappedBatchBuffers mapped, Wc3Vertex[] srcVerts, List<Wc3DrawCommand> draws, float hueShift = 0f)
         {
-            int cmdCount = wc3Draws.Count;
+            int cmdCount = draws.Count;
             if (cmdCount == 0) return;
 
             bool needsSort = false;
             for (int i = 1; i < cmdCount; i++)
             {
-                if (Wc3DrawCommand.CompareSortOrder(wc3Draws[i - 1], i - 1, wc3Draws[i], i) > 0)
+                if (Wc3DrawCommand.CompareSortOrder(draws[i - 1], i - 1, draws[i], i) > 0)
                 {
                     needsSort = true;
                     break;
@@ -324,19 +311,22 @@ namespace Fbt.View
             if (needsSort)
             {
                 wc3SortedDraws.Clear();
-                for (int i = 0; i < cmdCount; i++) wc3SortedDraws.Add((wc3Draws[i], i));
-                wc3SortedDraws.Sort((a, b) => Wc3DrawCommand.CompareSortOrder(in a.cmd, a.index, in b.cmd, b.index));
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, wc3SortedDraws[i].cmd, hueShift);
+                for (int i = 0; i < cmdCount; i++) wc3SortedDraws.Add((draws[i], i));
+                wc3SortedDraws.Sort(CompareWc3DrawOrder);
+                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, ref mapped, srcVerts, wc3SortedDraws[i].cmd, hueShift);
             }
             else
             {
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, wc3Draws[i], hueShift);
+                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, ref mapped, srcVerts, draws[i], hueShift);
             }
         }
 
-        void EmitWc3Command(CameraBatch batch, in Wc3DrawCommand cmd, float hueShift = 0f)
+        void EmitWc3Command(CameraBatch batch, ref MappedBatchBuffers mapped, Wc3Vertex[] srcVerts, in Wc3DrawCommand cmd, float hueShift = 0f)
         {
             if (cmd.VertexCount <= 0) return;
+            bool indexed = cmd.IsIndexedQuads;
+            int drawCount = indexed ? (cmd.VertexCount / 4) * 6 : cmd.VertexCount;
+            if (drawCount <= 0) return;
             Texture2D tex;
             if (string.IsNullOrEmpty(cmd.TexturePath))
             {
@@ -347,17 +337,24 @@ namespace Fbt.View
                 tex = VfxLibrary.Wc3Texture(cmd.TexturePath);
                 if (tex == null) return;
             }
+            int globalStart = mapped.WrittenWc3;
+            NativeArray<Wc3Vertex>.Copy(srcVerts, cmd.VertexStart, mapped.Wc3, globalStart, cmd.VertexCount);
+            mapped.WrittenWc3 = globalStart + cmd.VertexCount;
+
             byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
             var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading);
+            if (Wc3WritesDepth(cmd.FilterMode, cmd.Shading)) batch.HasDepthWrite = true;
             var block = GetOrCreateWc3Block(batch, tex, wrapMode, hueShift);
             if (batch.Draws.Count > 0)
             {
                 int last = batch.Draws.Count - 1;
                 var prev = batch.Draws[last];
-                if (ReferenceEquals(prev.Material, mat) && ReferenceEquals(prev.Properties, block)
-                    && prev.RecordBase + prev.VertexCount == cmd.VertexStart)
+                int prevVerts = prev.Indexed ? (prev.VertexCount / 6) * 4 : prev.VertexCount;
+                if (prev.Variant == Wc3Variant && prev.Indexed == indexed
+                    && ReferenceEquals(prev.Material, mat) && ReferenceEquals(prev.Properties, block)
+                    && prev.RecordBase + prevVerts == globalStart)
                 {
-                    prev.VertexCount += cmd.VertexCount;
+                    prev.VertexCount += drawCount;
                     batch.Draws[last] = prev;
                     return;
                 }
@@ -366,10 +363,11 @@ namespace Fbt.View
             {
                 Material = mat,
                 Properties = block,
-                VertexCount = cmd.VertexCount,
-                RecordBase = cmd.VertexStart,
+                VertexCount = drawCount,
+                RecordBase = globalStart,
                 Variant = Wc3Variant,
                 Static = true,
+                Indexed = indexed,
             });
         }
 
@@ -405,6 +403,10 @@ namespace Fbt.View
                 }
             }
         }
+
+        static bool Wc3WritesDepth(MdxFilterMode filterMode, MdxShadingFlags shading) =>
+            (shading & MdxShadingFlags.NoDepthSet) == 0
+            && (filterMode == MdxFilterMode.None || filterMode == MdxFilterMode.Transparent || filterMode == MdxFilterMode.AlphaKey);
 
         Material MaterialForWc3(MdxFilterMode filterMode, MdxShadingFlags shading)
         {

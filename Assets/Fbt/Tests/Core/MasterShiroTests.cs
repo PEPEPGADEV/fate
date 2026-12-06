@@ -78,10 +78,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.20f, hero.CooldownMultiplier, 1e-4f);
             Assert.AreEqual(1.20f, master.CooldownMultiplier, 1e-4f);
 
-            // R slot is passive before Stage 3; projection is locked
-            Assert.IsInstanceOf<MasterProvisionPassive>(sim.ActiveForm(master, rSlot));
-            Assert.IsFalse(proj.IsUnlocked(master));
-            Assert.IsFalse(proj.CanStartProjection(sim, master, ItemId.GuardCharm, out _));
+            // R slot is active Projection from Stage 1 / Round 1.
+            Assert.IsInstanceOf<ShiroProjection>(sim.ActiveForm(master, rSlot));
+            Assert.IsTrue(proj.IsUnlocked(master));
+            Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.GuardCharm, out _));
 
             // F casts 0.75 s -> launches LVL 1 pipe, lingers 0.6 s after launch
             Assert.AreEqual(1, barrage.EffectiveCombatLevel(master));
@@ -165,6 +165,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ShiroEvolution.HasStage(master, 7));
             Assert.IsTrue(ShiroEvolution.HasAllStages(master));
             Assert.IsTrue(ShiroEvolutionModifier.Of(hero).HasAllStages);
+            var proj = ShiroProjection.Of(master);
+            Assert.AreEqual(60, proj.DiscountPercent(master));
             Assert.IsTrue(ShiroEvolutionModifier.Of(hero).MasterUpgraded);
             Assert.IsFalse(ShiroEvolutionModifier.Of(hero).HasMaxSealPenalty);
             Assert.AreEqual(6, master.MasterMaxMana);
@@ -197,12 +199,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.10f, hero.CooldownMultiplier, 1e-4f);
             Assert.AreEqual(1.10f, master.CooldownMultiplier, 1e-4f);
 
-            // Slot R switches to clickable ShiroProjection
+            // Slot R switches to clickable ShiroProjection (Stage 3 = 15% discount)
             Assert.AreSame(proj, sim.ActiveForm(master, rSlot));
+            Assert.AreEqual(15, proj.DiscountPercent(master));
             Assert.AreEqual(1, proj.CostInSeals(ItemId.PigBrickPoint, master));
             Assert.AreEqual(5, proj.CostInSeals(ItemId.GuardCharm, master));
-            Assert.AreEqual(10, proj.CostInSeals(ItemId.IkkiRelic, master));
-            Assert.AreEqual(20, proj.CostInSeals(ItemId.ZelretchSword, master));
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.IkkiRelic, master));
+            Assert.AreEqual(17, proj.CostInSeals(ItemId.ZelretchSword, master));
             Assert.IsTrue(proj.IsProjectableItem(hero, ItemId.IkkiRelic));
             Assert.IsFalse(proj.IsProjectableItem(hero, ItemId.VespaRelic));
 
@@ -251,15 +254,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, proj.GetProgress(ItemId.GuardCharm));
             Assert.AreEqual(1, master.MasterMana);
 
-            // Projected ward does not merge with bought ward
+            // Projected stackable item (DustOfAppearance, 1000g -> 1 seal) does not merge with bought item
             hero.Gold = 10000;
-            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.WardObserver));
-            int boughtWard = hero.FindItemSlot(ItemId.WardObserver);
-            Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.WardObserver).WithMaster(true)));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.DustOfAppearance));
+            int boughtWard = hero.FindItemSlot(ItemId.DustOfAppearance);
+            Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.DustOfAppearance).WithMaster(true)));
             StepSeconds(sim, 1.1f);
             int projWard = -1;
             for (int s = 0; s < hero.Inventory.Length; s++)
-                if (hero.Inventory[s].Id == ItemId.WardObserver && hero.Inventory[s].Projected) projWard = s;
+                if (hero.Inventory[s].Id == ItemId.DustOfAppearance && hero.Inventory[s].Projected) projWard = s;
             Assert.GreaterOrEqual(projWard, 0);
             Assert.AreNotEqual(boughtWard, projWard);
             Assert.AreEqual(0, sim.GetSellRefund(hero, projWard));
@@ -269,14 +272,14 @@ namespace Fbt.Core.Tests
             master.MasterMana = 20;
             SpendSeals(sim, master, 20 - ShiroEvolution.TotalManaSpent(master));
             AdvanceToEffectiveSeals(sim, master, 5);
-            int zCost = proj.CostInSeals(ItemId.ZelretchSword, master); // Stage 5+ -> 15 seals
-            Assert.AreEqual(15, zCost);
-            for (int c = 0; c < 3; c++)
-            {
-                master.MasterMana = 5;
-                Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.ZelretchSword).WithMaster(true)));
-                StepSeconds(sim, 5.1f);
-            }
+            int zCost = proj.CostInSeals(ItemId.ZelretchSword, master); // Stage 7 (60% discount) -> 8 seals
+            Assert.AreEqual(8, zCost);
+            master.MasterMana = 5;
+            Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.ZelretchSword).WithMaster(true)));
+            StepSeconds(sim, 5.1f);
+            master.MasterMana = 5;
+            Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.ZelretchSword).WithMaster(true)));
+            StepSeconds(sim, 3.1f);
             int zSlot = hero.FindItemSlot(ItemId.ZelretchSword);
             Assert.GreaterOrEqual(zSlot, 0);
             Assert.IsTrue(hero.Inventory[zSlot].Projected);
@@ -343,9 +346,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ShiroEvolution.HasStage(master, 4));
             Assert.IsTrue(ShiroEvolution.HasStage(master, 5));
             Assert.AreEqual(2, ShiroEvolution.SwordCount(master));
-            Assert.AreEqual(25f, proj.DiscountPercent(master), 1e-4f);
-            Assert.AreEqual(4, proj.CostInSeals(ItemId.GuardCharm, master), "5 * 0.75 = 3.75 -> ceil 4");
-            Assert.AreEqual(15, proj.CostInSeals(ItemId.ZelretchSword, master), "20 * 0.75 = 15");
+            Assert.AreEqual(50, proj.DiscountPercent(master), "Stage 5: 5*5% + 25% = 50% discount");
+            Assert.AreEqual(3, proj.CostInSeals(ItemId.GuardCharm, master), "5 * 0.50 = 2.5 -> ceil 3");
+            Assert.AreEqual(10, proj.CostInSeals(ItemId.ZelretchSword, master), "20 * 0.50 = 10");
             Assert.IsFalse(barrage.AllowsOptionalUnitTarget(master), "Self-orbit must stay locked until Shirou is upgraded");
             Assert.IsFalse(barrage.IsValidTarget(sim, master, CastTarget.On(hero)), "Non-upgraded Stage 5 must reject self-orbit cast");
 
@@ -381,15 +384,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, cnt);
             Assert.AreEqual(2, max);
 
-            // Enemy dashes diagonally across the wider 880u detect radius -> orbit auto-launches LVL 1 sword & clashes LVL 1 dash!
-            Assert.AreEqual(1, orbit.SwordLevel, "Orbit swords must be LVL 1");
+            // Enemy dashes diagonally across the wider 880u detect radius -> orbit auto-launches LVL 2 sword & clashes LVL 2 dash!
+            Assert.AreEqual(2, orbit.SwordLevel, "Orbit swords must be LVL 2");
             enemy.Position = new Vector2(720f, 180f);
             var dashP = DashParams.Default(60f);
-            dashP.Level = 1;
+            dashP.Level = 2;
             sim.StartDash(enemy, enemy.Abilities[0], new Vector2(-100f, -220f), 1100f, dashP);
             StepSeconds(sim, 0.55f);
             Assert.Less(orbit.Swords, 2, "Orbit shield should spend a sword to intercept enemy dash within expanded radius");
-            Assert.IsNull(enemy.Dash, "LVL 1 orbiting sword must steer into and cancel enemy LVL 1 dash");
+            Assert.IsNull(enemy.Dash, "LVL 2 orbiting sword must steer into and cancel enemy LVL 2 dash");
 
             // After 3 seconds, sword regenerates back to 2/2
             StepSeconds(sim, 3.1f);
@@ -436,6 +439,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ShiroEvolution.HasStage(master, 7));
             Assert.IsTrue(ShiroEvolution.HasAllStages(master));
             Assert.IsTrue(ShiroEvolutionModifier.Of(hero).HasAllStages);
+            var proj = ShiroProjection.Of(master);
+            Assert.AreEqual(60, proj.DiscountPercent(master));
             Assert.AreEqual(4, ShiroEvolution.SwordCount(master));
 
             // 1) Clash-loss slow: materialize (0.05 s) then launch 4 LVL 2 swords into an enemy LVL 3 dash -> swords lose clash & slow dash by -30%/sword
@@ -483,7 +488,7 @@ namespace Fbt.Core.Tests
 
             StepSeconds(sim, 0.22f); // 1st sword just launched (at 0.50 s), still mid-flight; 2nd waits for 0.70 s
             Assert.AreEqual(1, barrage.PendingHomingFired, "Only 1st sword should have launched before 0.2 s stagger elapses");
-            Assert.IsTrue(sim.Projectiles.Count >= 1 && sim.Projectiles[0].Params.Level == 1, "Enemy-target homing swords must be LVL 1");
+            Assert.IsTrue(sim.Projectiles.Count >= 1 && sim.Projectiles[0].Params.Level == 2, "Enemy-target homing swords must be LVL 2");
             StepSeconds(sim, 0.98f); // remaining 3 swords launch at 0.70 / 0.90 / 1.10 s and hit
             Assert.Less(enemy.Health, hpBefore, "Enemy-target homing swords must deal damage");
             Assert.IsTrue(enemy.IsStunned || enemy.LastDamagedTick > 0, "Enemy-target homing swords must hit & micro-stun");
@@ -509,7 +514,7 @@ namespace Fbt.Core.Tests
             var orbit = ShiroSwordOrbitModifier.Of(hero);
             Assert.IsNotNull(orbit);
             Assert.AreEqual(4, orbit.Swords);
-            Assert.AreEqual(1, orbit.SwordLevel, "Stage 5-7 orbit swords must be LVL 1");
+            Assert.AreEqual(2, orbit.SwordLevel, "Stage 5-7 orbit swords must be LVL 2");
 
             // Enemy fires a LVL 3 projectile toward hero -> Stage 7 launches swords one by one with 0.1 s stagger!
             var pParams = ProjectileParams.Linear(60f, level: 3, destroyOnHit: true);
@@ -734,6 +739,9 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(ShiroEvolution.HasStage(master, s), $"Stage {s} must be unlocked in solo mode");
             Assert.IsTrue(ShiroEvolution.HasAllStages(master));
             Assert.IsTrue(ShiroEvolutionModifier.Of(hero).HasAllStages);
+            var proj = ShiroProjection.Of(master);
+            Assert.AreEqual(proj.MaxFreeProjections, proj.FreeProjections, "Solo mode should top up free projections");
+            Assert.AreEqual(60, proj.DiscountPercent(master));
         }
 
         [Test]
@@ -747,10 +755,10 @@ namespace Fbt.Core.Tests
             sim.AddHolyGrailShards(hero, 1);
             sim.SpendHolyGrailShard(hero, RoundState.BoonMasterUpgrade);
 
-            // Project a ward -> Projected = true
+            // Project a ward (2500g -> 2 seals at Stage 7) -> Projected = true
             master.MasterMana = 5;
             Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.WardObserver).WithMaster(true)));
-            StepSeconds(sim, 1.1f);
+            StepSeconds(sim, 2.1f);
 
             // Self-orbit shield
             Assert.IsTrue(sim.Apply(hero, Order.CastOn(fSlot, hero.Id, hero.Position).WithMaster(true)));
@@ -800,6 +808,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(4, mBarrage.PendingHomingTotal);
             Assert.AreEqual(ItemId.GuardCharm, mProj.ActiveItem);
             Assert.AreEqual(1, mProj.GetProgress(ItemId.GuardCharm));
+            Assert.AreEqual(proj.FreeProjections, mProj.FreeProjections);
             int wardSlot = mHero.FindItemSlot(ItemId.WardObserver);
             Assert.GreaterOrEqual(wardSlot, 0);
             Assert.IsTrue(mHero.Inventory[wardSlot].Projected);
@@ -995,23 +1004,21 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void ProjectingBlackMarketGuard_GrantsModifierWithoutBrickingSlot_AndRejectsDuplicate()
+        public void BlackMarketGuard_IsForbiddenFromShiroProjection()
         {
-            var (sim, hero, master, _, _, _, _) = SpawnShiro(Loadouts.Ikki);
-            var proj = ShiroProjection.Of(master);
+            var (sim, hero, master, _, proj, _, rSlot) = SpawnShiro(Loadouts.Ikki);
             master.MasterUpgraded = true;
-            master.MasterMaxMana = 4;
-            master.MasterMana = 4;
+            master.MasterMaxMana = 5;
+            master.MasterMana = 5;
             ShiroEvolution.Sync(sim, master);
 
-            Assert.IsFalse(hero.HasBlackMarketGuard);
-            Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.BlackMarketGuard, out _));
-            Assert.IsTrue(sim.GrantProjectedItem(hero, ItemId.BlackMarketGuard));
-            Assert.IsTrue(hero.HasBlackMarketGuard, "Projected BlackMarketGuard must apply BlackMarketGuardModifier");
-            Assert.IsFalse(hero.HasItem(ItemId.BlackMarketGuard), "Projected BlackMarketGuard must not occupy an inventory slot");
-            Assert.IsFalse(sim.CanReceiveItem(hero, ItemId.BlackMarketGuard, projected: true));
+            Assert.IsTrue(ItemCatalog.IsProjectionForbidden(ItemId.BlackMarketGuard));
+            Assert.IsFalse(proj.IsProjectableItem(hero, ItemId.BlackMarketGuard),
+                "BlackMarketGuard must not be projectable via Master Shirou");
             Assert.IsFalse(proj.CanStartProjection(sim, master, ItemId.BlackMarketGuard, out string reason));
-            Assert.AreEqual("УЖЕ ЕСТЬ", reason);
+            Assert.AreEqual("НЕДОСТУПНО", reason);
+            Assert.IsFalse(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.BlackMarketGuard).WithMaster(true)),
+                "Casting Shirou Projection on BlackMarketGuard must be rejected");
         }
     }
 }

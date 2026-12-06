@@ -28,16 +28,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, q.CombatLevel);
             Assert.AreEqual(LiShuwenCombo.AbilitySlotIndex, Loadouts.Slots(Loadouts.LiShuwen)[7], "Slot G must map to LiShuwenCombo");
 
-            // 1. Early release (0.4s charge): launches immediately on second Q press at LVL 1 with scaled distance/damage.
+            // 1. Early release (0.4s charge): launches immediately on second Q press at LVL 2 with scaled distance/damage.
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))));
             Assert.AreSame(q, li.Casting);
-            Assert.AreEqual(1, q.EffectiveCombatLevel(li), "Uncharged/partial Q must be LVL 1");
+            Assert.AreEqual(2, q.EffectiveCombatLevel(li), "Q must always be LVL 2 even on partial charge");
             for (int i = 0; i < TestTime.Ticks(0.4f); i++) sim.Step();
             Assert.AreSame(q, li.Casting);
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))), "Second Q press must release charge early");
             Assert.IsNull(li.Casting);
             Assert.IsNotNull(li.Dash);
-            Assert.AreEqual(1, li.Dash.Params.Level);
+            Assert.AreEqual(2, li.Dash.Params.Level, "Early-released Q dash must still be LVL 2");
 
             float hpBeforeEarly = enemy.Health;
             for (int i = 0; i < TestTime.Ticks(0.8f) && li.Dash != null; i++) sim.Step();
@@ -367,6 +367,7 @@ namespace Fbt.Core.Tests
                 {
                     hitTicks.Add(sim.Tick);
                     prevHp = enemy.Health;
+                    Assert.IsFalse(enemy.IsStunned, "R strikes must no longer stun the victim");
                 }
 
                 if (r.StrikeSeq != lastSeq)
@@ -531,22 +532,27 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(r.SavedTargetFacing.X, mR.SavedTargetFacing.X, 1e-4f);
             Assert.AreEqual(r.SavedTargetFacing.Y, mR.SavedTargetFacing.Y, 1e-4f);
 
-            // Stun caster mid-combo -> sequence aborts cleanly while preserving StrikeSeq & CurrentAnimIndex.
+            // Ordinary stun mid-combo must NOT abort R; undispellable combo hold DOES abort cleanly.
             int seqBeforeStun = r.StrikeSeq;
             int animBeforeStun = r.CurrentAnimIndex;
             server.ApplyModifier<StunModifier>(li, enemy, 0.5f);
             server.Step();
+            Assert.IsTrue(r.Active, "Ordinary stun must NOT interrupt active R combo");
+            Assert.AreEqual(enemy.Id, r.TargetId);
 
-            Assert.IsFalse(r.Active, "Stun must abort R combo");
+            // Undispellable combo hold aborts R cleanly while preserving StrikeSeq & CurrentAnimIndex.
+            li.modifiers.Add(new LiShuwenComboHoldModifier { Parent = li, Caster = enemy, SourceUnitId = enemy.Id, Remaining = 1.0f });
+            server.Step();
+
+            Assert.IsFalse(r.Active, "Undispellable stun must abort R combo");
             Assert.AreEqual(-1, r.TargetId);
             Assert.AreEqual(0f, r.Timer, 1e-4f);
-            Assert.AreEqual(seqBeforeStun, r.StrikeSeq);
-            Assert.AreEqual(animBeforeStun, r.CurrentAnimIndex);
+            Assert.GreaterOrEqual(r.StrikeSeq, seqBeforeStun);
 
             RoundTrip(server, mirror);
             Assert.IsFalse(mR.Active);
-            Assert.AreEqual(seqBeforeStun, mR.StrikeSeq);
-            Assert.AreEqual(animBeforeStun, mR.CurrentAnimIndex);
+            Assert.AreEqual(r.StrikeSeq, mR.StrikeSeq);
+            Assert.AreEqual(r.CurrentAnimIndex, mR.CurrentAnimIndex);
         }
 
         [Test]
@@ -652,7 +658,7 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
-            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 300f, Loadouts.Proto);
+            var enemy = sim.Spawn(1, new Vector2(2200f, 0f), 2000f, 300f, Loadouts.Proto);
 
             var slots = Loadouts.Slots(Loadouts.LiShuwen);
             var d = LiShuwenD.Of(li);
@@ -660,7 +666,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(d, li.Abilities[slots[3]], "D slot must hold LiShuwenD passive");
             Assert.IsTrue(d.IsPassive);
             Assert.AreEqual(0.5f, d.StandDelay, 1e-4f);
-            Assert.AreEqual(50f, d.HealPerSecond, 1e-4f);
+            Assert.AreEqual(67.5f, d.HealPerSecond, 1e-4f);
 
             // Damage Li Shuwen so healing is observable.
             li.Health = 1000f;
@@ -670,15 +676,15 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(d.IsMeditating);
             Assert.AreEqual(1000f, li.Health, 1e-3f);
 
-            // Cross 0.5s standstill -> enters Meditation and heals 50 HP/s.
+            // Cross 0.5s standstill -> enters Meditation and heals 67.5 HP/s.
             for (int i = 0; i < TestTime.Ticks(0.15f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating, "Should enter Meditation after standing still for 0.5s");
 
             float hpAtStart = li.Health;
             for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
-            Assert.Greater(d.Harmony, 9.5f, "1.0s of meditation must build ~10 Harmony");
-            Assert.Greater(li.Health, hpAtStart + 50f, "Meditation + Harmony heal efficiency must restore >50 HP/s");
-            Assert.Less(li.Health, hpAtStart + 56f);
+            Assert.Greater(d.Harmony, 12.0f, "1.0s of meditation must build ~12.5 Harmony");
+            Assert.Greater(li.Health, hpAtStart + 67.5f, "Meditation + Harmony heal efficiency must restore >67.5 HP/s");
+            Assert.Less(li.Health, hpAtStart + 77f);
 
             // Snapshot round-trip preserves Meditation & Harmony state.
             var mirror = new Simulation();

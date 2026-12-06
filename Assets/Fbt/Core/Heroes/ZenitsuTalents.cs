@@ -15,25 +15,25 @@ namespace Fbt.Core
         public const int StormFortitude = 1;
         /// <summary>White 3: +35 Move Speed (350 -> 385) and +15% manual skill charge rate.</summary>
         public const int GaleStep = 2;
-        /// <summary>White 4: +0.8 x AGI D mark burst damage (3.0 -> 3.8) and +0.25 s mark burst stun (1.0 -> 1.25 s).</summary>
+        /// <summary>White 4: +0.5 x AGI D mark burst damage (1.5 -> 2.0) and +0.1625 s mark burst stun (0.65 -> 0.8125 s).</summary>
         public const int ThunderclapFinisher = 3;
         /// <summary>White 5: +2 Max stored charge (10 -> 12) and +1 D active completion charge gain (3 -> 4; stacks with Thunder Breathing heal charge; 12 start with Endless Thunder).</summary>
         public const int ThunderCapacity = 4;
         /// <summary>White 6: -2.5 s Q/E cooldown (15 -> 12.5 s) and +200 Q/E dash range (1200 -> 1400).</summary>
         public const int FirstFormFlash = 5;
-        /// <summary>White 7: -2.5 s W cooldown (15 -> 12.5 s), +250 W max range (2000 -> 2250), and +0.4 x AGI damage per jump.</summary>
+        /// <summary>White 7: -2.5 s W cooldown (15 -> 12.5 s), +250 W max range (2000 -> 2250), and +0.15 x AGI damage per jump.</summary>
         public const int ZigzagSurge = 6;
-        /// <summary>White 8: -5 s R/T cooldown (30 -> 25 s), -10 s F cooldown (75 -> 65 s), and +0.75 x AGI damage on final dashes of R and T.</summary>
+        /// <summary>White 8: -5 s R/T cooldown (30 -> 25 s), -10 s F cooldown (75 -> 65 s), and +0.5625 x AGI damage on final dashes of R and T.</summary>
         public const int TempestWrath = 7;
 
         // Yellow talents (8..11, unrestricted)
-        /// <summary>Yellow 1: +1.5 charge on D mark burst; -25% charge required for max effect on skills (e.g. 3 s -> 2.25 s).</summary>
+        /// <summary>Yellow 1: +1.5 charge on D mark burst; -25% charge required for max effect on skills (e.g. Q/W 3 s -> 2.25 s, E 3.9 s -> 2.925 s).</summary>
         public const int OverchargedMarks = 8;
         /// <summary>Yellow 2: grants the full Lightning effect — full-charge skills deal Pure damage, dashes pass through obstacles, and Lightning dashes gain AoE immunity (<see cref="Unit.IsDirectOnly"/>).</summary>
         public const int LightningForm = 9;
         /// <summary>Yellow 3: upgrades D — replaces once-per-round with 30 s CD, cast time scales with missing HP, gradually heals 100 HP/s (up to 1000) and grants matching charge (100 HP = 1 charge), plus grants D's base charge (3 / 4) on completion.</summary>
         public const int ThunderBreathing = 10;
-        /// <summary>Yellow 4: unlocks F (Godspeed); Q/E/R gain hold-to-vector obstacle ricochet (2x dash length off a building); charging Q/W/E/R/F past 50% emits T-style lightning pulses around Zenitsu.</summary>
+        /// <summary>Yellow 4: unlocks F (Godspeed); Q/E/R gain hold-to-vector obstacle ricochet (2x dash length off a building).</summary>
         public const int RicochetFlash = 11;
 
         // Red talents (12..13, mutually exclusive)
@@ -46,18 +46,18 @@ namespace Fbt.Core
         public const float StormFortitudeMaxHealthBonus = 300f;
         public const float GaleStepMoveSpeedBonus = 35f;
         public const float GaleStepCastRateBonus = 0.15f;
-        public const float FinisherDamageBonus = 0.8f;
-        public const float FinisherStunBonus = 0.25f;
+        public const float FinisherDamageBonus = 0.5f;
+        public const float FinisherStunBonus = 0.1625f;
         public const float CapacityMaxChargeBonus = 2f;
         public const float CapacityGainBonus = 1f;
         public const float FirstFormCooldownReduction = 2.5f;
         public const float FirstFormDashRangeBonus = 200f;
         public const float ZigzagCooldownReduction = 2.5f;
         public const float ZigzagRangeBonus = 250f;
-        public const float ZigzagDamagePerJumpBonus = 0.4f;
+        public const float ZigzagDamagePerJumpBonus = 0.15f;
         public const float TempestRTCooldownReduction = 5f;
         public const float TempestFCooldownReduction = 10f;
-        public const float TempestFinalDamageBonus = 0.75f;
+        public const float TempestFinalDamageBonus = 0.5625f;
 
         public const float MarkBurstChargeGain = 1.5f;
         public const float ChargeRequirementScale = 0.75f;
@@ -68,6 +68,7 @@ namespace Fbt.Core
         public const int RetaliationLightningCount = 6;
         public const float RetaliationRingRadius = 360f;
         public const float RetaliationCooldown = 30f;
+        public const float RetaliationStunDuration = 0.455f;
         public const float PassiveChargePerSecond = 0.1f;
 
         public static bool Has(Unit unit, int index) =>

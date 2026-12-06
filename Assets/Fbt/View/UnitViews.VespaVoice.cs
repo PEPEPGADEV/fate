@@ -128,7 +128,7 @@ namespace Fbt.View
         static void CleanupVespaVoice(VespaLoadoutView vv)
         {
             if (vv?.Voice == null) return;
-            if (vv.Voice.Audio != null) { Destroy(vv.Voice.Audio); vv.Voice.Audio = null; }
+            if (vv.Voice.Audio != null) { vv.Voice.Audio.Stop(); vv.Voice.Audio = null; }
             vv.Voice = null;
         }
 
@@ -136,9 +136,9 @@ namespace Fbt.View
         {
             var vs = EnsureVespaVoice(vv);
             if (vs.Audio != null) return vs.Audio;
-            if (e == null || e.Audio == null) return null;
-            // Attach to the existing "Audio" child so AudioLowPassFilter applies and 2D ComboMusic stays untouched.
-            vs.Audio = AddAudioSource(e.Audio.gameObject, spatial: true);
+            if (e == null || e.VoiceAudio == null) return null;
+            // Reuse the pre-created "Audio" child voice source so AudioLowPassFilter applies without runtime AddComponent warnings.
+            vs.Audio = ConfigureAudioSource(e.VoiceAudio, spatial: true);
             return vs.Audio;
         }
 

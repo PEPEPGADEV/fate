@@ -67,9 +67,9 @@ namespace Fbt.View
 
             var tabsRow = new VisualElement();
             tabsRow.AddToClassList("codex-tabs");
-            tabHeroesBtn = CreateTabButton("codex-tab-heroes", "Слуги", () => SelectTab(CodexTab.Heroes));
-            tabMastersBtn = CreateTabButton("codex-tab-masters", "Мастера", () => SelectTab(CodexTab.Masters));
-            tabItemsBtn = CreateTabButton("codex-tab-items", "Предметы", () => SelectTab(CodexTab.Items));
+            tabHeroesBtn = CreateTabButton("codex-tab-heroes", "Слуги", PatchNotesPanel.HasRecentHeroPatch, () => SelectTab(CodexTab.Heroes));
+            tabMastersBtn = CreateTabButton("codex-tab-masters", "Мастера", PatchNotesPanel.HasRecentMasterPatch, () => SelectTab(CodexTab.Masters));
+            tabItemsBtn = CreateTabButton("codex-tab-items", "Предметы", PatchNotesPanel.HasRecentItemPatch, () => SelectTab(CodexTab.Items));
             tabsRow.Add(tabHeroesBtn);
             tabsRow.Add(tabMastersBtn);
             tabsRow.Add(tabItemsBtn);
@@ -159,11 +159,24 @@ namespace Fbt.View
             SyncTabButtons();
         }
 
-        static Button CreateTabButton(string name, string text, Action onClick)
+        static Button CreateTabButton(string name, string text, bool hasNewBadge, Action onClick)
         {
-            var btn = new Button(() => { GameAudioManager.PlayUiClick(); onClick?.Invoke(); }) { name = name, text = text };
+            var btn = new Button(() => { GameAudioManager.PlayUiClick(); onClick?.Invoke(); }) { name = name, text = "" };
             btn.AddToClassList("codex-tab-btn");
+            var lbl = new Label(text) { pickingMode = PickingMode.Ignore };
+            lbl.AddToClassList("codex-tab-label");
+            btn.Add(lbl);
+            if (hasNewBadge)
+                btn.Add(CreateNewBadge());
             return btn;
+        }
+
+        internal static Label CreateNewBadge(bool floating = false)
+        {
+            var badge = new Label("НОВОЕ") { pickingMode = PickingMode.Ignore };
+            badge.AddToClassList("codex-new-badge");
+            if (floating) badge.AddToClassList("codex-new-badge-corner");
+            return badge;
         }
 
         static Button CreateSelectorCard(string loadout, string badgeText, bool isMaster, Action onClick)
@@ -195,6 +208,11 @@ namespace Fbt.View
 
             btn.Add(art);
             btn.Add(texts);
+            if (PatchNotesPanel.HasRecentPatchForLoadout(loadout))
+            {
+                btn.AddToClassList("has-new-patch");
+                btn.Add(CreateNewBadge(floating: true));
+            }
             btn.tooltip = vis.Name;
             return btn;
         }

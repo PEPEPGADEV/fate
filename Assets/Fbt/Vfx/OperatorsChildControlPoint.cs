@@ -23,6 +23,8 @@ namespace Fbt.Vfx
             orientationType = kv.Enum("m_nOrientation", ParticleOrientationType.PARTICLE_ORIENTATION_VELOCITY);
         }
 
+        internal override bool WritesControlPointOrLifecycle => true;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             var b = s.Particles;
@@ -84,6 +86,8 @@ namespace Fbt.Vfx
             byCount = kv.Bool("m_bNumBasedOnParticleCount");
         }
 
+        internal override bool WritesControlPointOrLifecycle => true;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             var b = s.Particles;
@@ -144,6 +148,9 @@ namespace Fbt.Vfx
                 _ => ParentMode.None,
             };
         }
+
+        internal override bool WritesParentControlPoint => setParent != ParentMode.None;
+        internal override bool WritesControlPointOrLifecycle => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -218,7 +225,8 @@ namespace Fbt.Vfx
 
         static readonly RenderContext NoView = new RenderContext();
         [ThreadStatic] static List<ModelInstance> instances;
-        public override bool UsesControlPointModel => true;
+        public override bool UsesControlPointModel => FollowAttachment && !string.IsNullOrEmpty(Attachment);
+        internal override bool WritesControlPointOrLifecycle => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {

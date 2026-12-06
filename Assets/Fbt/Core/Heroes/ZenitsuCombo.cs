@@ -318,7 +318,7 @@ namespace Fbt.Core
         internal void FinishDash(Simulation sim, Unit caster, DashEnd reason)
         {
             if (Stage != ThunderComboStage.Dash) return;
-            ZenitsuD.Of(caster).FinishDash(sim, caster, reason);
+            ZenitsuD.Of(caster).FinishDash(sim, caster, reason, suppressStun: true);
             Stage = ThunderComboStage.Return;
             StageRemaining = reason == DashEnd.Completed ? ReturnDuration : 0f;
         }
@@ -391,7 +391,7 @@ namespace Fbt.Core
                 var delta = (rewind ? sim.SeenPosition(caster, target) : target.Position) - at;
                 if (delta.LengthSquared() > radius * radius) continue;
                 sim.ApplyMagicalDamage(caster, target, caster.Agility * damage, isDirect: false);
-                sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: false);
+                if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: false);
                 if (knockback) sim.ApplyKnockback(target, caster, delta, KnockbackDistance, KnockbackDuration, isDirect: false);
             }
         }
@@ -530,7 +530,7 @@ namespace Fbt.Core
             float hpBefore = target.Health;
             sim.ApplyMagicalDamage(caster, target, raw);
             if (!sim.SurvivedHit(caster, target, hpBefore, damage * caster.OutgoingDamageMultiplier)) return;
-            sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
+            if (StunDuration > 0f) sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
             var passive = ZenitsuD.Of(caster);
             passive?.MarkTarget(caster, target, passive.MarkMinCharge);
         }

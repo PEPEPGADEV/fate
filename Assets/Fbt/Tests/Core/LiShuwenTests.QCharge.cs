@@ -790,72 +790,23 @@ namespace Fbt.Core.Tests
             var thirdE = LiShuwenE.Of(third);
             Assert.IsTrue(sim.Apply(third, Order.Cast(2, li.Position)));
 
-            // Track every landed R strike: each rotates victim's camera, reverses spin on Phase 2, scrambles active skills & items, and never lands near 0°.
+            // Track every landed R strike: each adds a -30% personal vision stack (down to 0 at 4+ hits), with NO camera disorient!
             int seenHits = 0;
-            float prevYaw = 0f;
-            var prevSkillPerm = new int[LiShuwenDisorientModifier.SkillSlotCount];
-            var prevItemPerm = new int[LiShuwenDisorientModifier.ItemSlotCount];
-            for (int k = 0; k < prevSkillPerm.Length; k++) prevSkillPerm[k] = k;
-            for (int k = 0; k < prevItemPerm.Length; k++) prevItemPerm[k] = k;
             bool checkedSnapshot = false;
             int totalStrikes = r.StrikesPerPhase * 2;
-            var victimSlots = Loadouts.Slots(victim.Loadout);
+            float baseVictimVision = sim.GetUnitVision(victim).Radius;
             for (int i = 0; i < TestTime.Ticks(2.5f) && (r.Active || seenHits < totalStrikes); i++)
             {
                 sim.Step();
-                var dis = LiShuwenDisorientModifier.Of(victim);
-                if (dis != null && dis.HitSeq > seenHits)
+                Assert.IsNull(LiShuwenDisorientModifier.Of(victim), "Talented R must NOT apply camera/keybind disorient");
+                var vis = LiShuwenRVisionModifier.Of(victim);
+                if (vis != null && vis.Stacks > seenHits)
                 {
-                    seenHits = dis.HitSeq;
-                    Assert.AreNotEqual(prevYaw, dis.YawDegrees, "Each R strike must change victim camera yaw");
-                    Assert.GreaterOrEqual(MathF.Abs(dis.YawDegrees), r.DisorientMinOffset - 1e-3f,
-                        $"Strike {seenHits} must leave camera well away from 0°");
-                    if (seenHits <= r.StrikesPerPhase)
-                        Assert.Greater(dis.LastStepDegrees, 0f, "Phase 1 strikes spin clockwise");
-                    else
-                        Assert.Less(dis.LastStepDegrees, 0f, "Phase 2 strikes spin counter-clockwise");
-                    Assert.AreEqual(r.DisorientDuration, dis.Remaining, 0.05f);
-                    prevYaw = dis.YawDegrees;
-
-                    // Verify skill permutation: bijection, all active visible slots moved, passive/empty slots stay identity, changed from previous strike.
-                    int skillMask = 0;
-                    bool skillChanged = false;
-                    for (int s = 0; s < LiShuwenDisorientModifier.SkillSlotCount; s++)
-                    {
-                        int key = dis.SkillKeyForSlot(s);
-                        Assert.GreaterOrEqual(key, 0);
-                        Assert.Less(key, LiShuwenDisorientModifier.SkillSlotCount);
-                        Assert.AreEqual(s, dis.SkillSlotForKey(key), "SkillSlotForKey must be exact inverse of SkillKeyForSlot");
-                        skillMask |= 1 << key;
-                        if (key != prevSkillPerm[s]) skillChanged = true;
-                        bool activeSlot = s < victimSlots.Count && victimSlots[s] >= 0
-                            && !victim.Abilities[victimSlots[s]].IsPassive
-                            && sim.IsSlotVisible(victim, victimSlots[s]);
-                        if (activeSlot)
-                            Assert.AreNotEqual(s, key, $"Strike {seenHits}: active skill slot {s} must move to a different key");
-                        else
-                            Assert.AreEqual(s, key, $"Strike {seenHits}: passive/empty skill slot {s} must stay fixed");
-                        prevSkillPerm[s] = key;
-                    }
-                    Assert.AreEqual((1 << LiShuwenDisorientModifier.SkillSlotCount) - 1, skillMask);
-                    Assert.IsTrue(skillChanged, $"Strike {seenHits} must produce a new skill keybind permutation");
-
-                    // Verify item permutation: bijection of all 6 main slots, every slot moved, changed from previous strike.
-                    int itemMask = 0;
-                    bool itemChanged = false;
-                    for (int s = 0; s < LiShuwenDisorientModifier.ItemSlotCount; s++)
-                    {
-                        int key = dis.ItemKeyForSlot(s);
-                        Assert.GreaterOrEqual(key, 0);
-                        Assert.Less(key, LiShuwenDisorientModifier.ItemSlotCount);
-                        Assert.AreEqual(s, dis.ItemSlotForKey(key), "ItemSlotForKey must be exact inverse of ItemKeyForSlot");
-                        Assert.AreNotEqual(s, key, $"Strike {seenHits}: item slot {s} must move to a different key");
-                        itemMask |= 1 << key;
-                        if (key != prevItemPerm[s]) itemChanged = true;
-                        prevItemPerm[s] = key;
-                    }
-                    Assert.AreEqual((1 << LiShuwenDisorientModifier.ItemSlotCount) - 1, itemMask);
-                    Assert.IsTrue(itemChanged, $"Strike {seenHits} must produce a new item keybind permutation");
+                    seenHits = vis.Stacks;
+                    Assert.AreEqual(r.VisionReductionDuration, vis.Remaining, 0.05f);
+                    float expectedVision = MathF.Max(0f, baseVictimVision * (1f - 0.30f * seenHits));
+                    Assert.AreEqual(expectedVision, sim.GetUnitVision(victim).Radius, 1e-1f,
+                        $"Strike {seenHits} must reduce victim personal vision by {30 * seenHits}%");
 
                     if (seenHits == 2 && r.Active && !checkedSnapshot)
                     {
@@ -865,21 +816,18 @@ namespace Fbt.Core.Tests
                         var mLi = mirror.GetUnit(li.Id);
                         var mVictim = mirror.GetUnit(victim.Id);
                         Assert.IsTrue(mLi.IsDirectOnly, "Mirror must preserve IsDirectOnly during talented R");
-                        var mDis = LiShuwenDisorientModifier.Of(mVictim);
-                        Assert.IsNotNull(mDis);
-                        Assert.AreEqual(dis.YawDegrees, mDis.YawDegrees, 1e-3f);
-                        Assert.AreEqual(dis.LastStepDegrees, mDis.LastStepDegrees, 1e-3f);
-                        Assert.AreEqual(dis.TotalDuration, mDis.TotalDuration, 1e-3f);
-                        Assert.AreEqual(dis.HitSeq, mDis.HitSeq);
-                        for (int s = 0; s < LiShuwenDisorientModifier.SkillSlotCount; s++)
-                            Assert.AreEqual(dis.SkillKeyForSlot(s), mDis.SkillKeyForSlot(s));
-                        for (int s = 0; s < LiShuwenDisorientModifier.ItemSlotCount; s++)
-                            Assert.AreEqual(dis.ItemKeyForSlot(s), mDis.ItemKeyForSlot(s));
+                        var mVis = LiShuwenRVisionModifier.Of(mVictim);
+                        Assert.IsNotNull(mVis);
+                        Assert.AreEqual(vis.Stacks, mVis.Stacks);
+                        Assert.AreEqual(vis.VisionReductionPercentPerStack, mVis.VisionReductionPercentPerStack, 1e-3f);
+                        Assert.AreEqual(vis.TotalDuration, mVis.TotalDuration, 1e-3f);
+                        Assert.AreEqual(sim.GetUnitVision(victim).Radius, mirror.GetUnitVision(mVictim).Radius, 1e-1f);
                     }
                 }
             }
 
-            Assert.AreEqual(totalStrikes, seenHits, "All 6 R strikes must rotate enemy camera");
+            Assert.AreEqual(totalStrikes, seenHits, "All 6 R strikes must stack personal vision reduction");
+            Assert.AreEqual(0f, sim.GetUnitVision(victim).Radius, 1e-3f, "6 R strikes must reduce personal vision to 0");
             Assert.IsTrue(checkedSnapshot);
             Assert.IsFalse(r.Active);
             Assert.IsFalse(li.IsDirectOnly, "IsDirectOnly must turn off as soon as R strikes finish");
@@ -888,14 +836,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ProjectileEnd.Distance, nonTargetedProj.PendingEnd ?? ProjectileEnd.Distance,
                 "Non-targeted linear projectile must pass through direct-only Li Shuwen without hitting");
 
-            // Disorient debuff lingers after R finishes, and can be dispelled cleanly.
-            var postDis = LiShuwenDisorientModifier.Of(victim);
-            Assert.IsNotNull(postDis, "Disorient debuff must remain active after R finishes");
-            Assert.Greater(postDis.Remaining, r.DisorientDuration - 0.25f);
+            // Vision blind debuff lingers after R finishes, and can be dispelled cleanly.
+            var postVis = LiShuwenRVisionModifier.Of(victim);
+            Assert.IsNotNull(postVis, "Vision blind debuff must remain active after R finishes");
+            Assert.Greater(postVis.Remaining, r.VisionReductionDuration - 0.25f);
             sim.Dispel(victim, strong: false, buffs: false, debuffs: true);
-            Assert.IsNull(LiShuwenDisorientModifier.Of(victim), "Disorient debuff must be dispellable");
+            Assert.IsNull(LiShuwenRVisionModifier.Of(victim), "Vision blind debuff must be dispellable");
+            Assert.AreEqual(baseVictimVision, sim.GetUnitVision(victim).Radius, 1e-1f);
 
-            // 3. No-LVL R strikes bypass LVL 1 defense (dealing damage & disorienting); direct unit-targeted spell still hits and interrupts talented R.
+            // 3. No-LVL R strikes bypass LVL 1 defense (dealing damage & blinding); direct unit-targeted damage hits,
+            //    ordinary stun does NOT interrupt R, while undispellable combo hold DOES interrupt R.
             for (int i = 0; i < TestTime.Ticks(r.Cooldown + 0.5f); i++) sim.Step();
             li.Position = new Vector2(0f, 0f);
             victim.Position = new Vector2(120f, 0f);
@@ -906,16 +856,21 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(r.Active);
             Assert.IsTrue(li.IsDirectOnly);
             Assert.Less(victim.Health, victimHpBeforeDef, "No-LVL R strike must bypass LVL 1 defense");
-            Assert.IsNotNull(LiShuwenDisorientModifier.Of(victim), "No-LVL R strike bypassing LVL 1 defense must still disorient victim");
+            Assert.IsNotNull(LiShuwenRVisionModifier.Of(victim), "No-LVL R strike bypassing LVL 1 defense must still blind victim");
 
-            // Direct unit-targeted damage & stun DOES hit and interrupt Li Shuwen!
+            // Direct unit-targeted damage hits; ordinary stun does NOT interrupt R; undispellable hold DOES interrupt R!
             float hpBeforeDirect = li.Health;
             Assert.Greater(sim.ApplyMagicalDamage(third, li, 100f, isDirect: true), 0f,
                 "Direct unit-targeted spell damage must hit Li Shuwen during talented R");
             Assert.Less(li.Health, hpBeforeDirect);
-            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(li, third, 0.3f, isDirect: true),
-                "Direct unit-targeted stun must interrupt Li Shuwen during talented R");
-            Assert.IsFalse(r.Active, "Targeted stun must cancel R");
+            Assert.IsNotNull(sim.ApplyModifier<StunModifier>(li, third, 0.3f, isDirect: true));
+            sim.Step();
+            Assert.IsTrue(r.Active, "Ordinary stun must NOT cancel R");
+            Assert.IsTrue(li.IsDirectOnly);
+
+            li.modifiers.Add(new LiShuwenComboHoldModifier { Parent = li, Caster = third, SourceUnitId = third.Id, Remaining = 0.5f });
+            sim.Step();
+            Assert.IsFalse(r.Active, "Undispellable hold must cancel R");
             Assert.IsFalse(li.IsDirectOnly, "Interrupted R must drop IsDirectOnly");
         }
 
@@ -1074,7 +1029,7 @@ namespace Fbt.Core.Tests
             var r = LiShuwenR.Of(li);
             var f = LiShuwenF.Of(li);
             var t = LiShuwenT.Of(li);
-            var enemy = sim.Spawn(1, new Vector2(150f, 0f), 20000f, 300f, Loadouts.Proto);
+            var enemy = sim.Spawn(1, new Vector2(2200f, 0f), 20000f, 300f, Loadouts.Proto);
             enemy.MagicResistance = 0.40f; // 40% MR to verify Pure damage ignores MR cleanly.
             enemy.BaseStrength = 30f;
             enemy.BaseAgility = 30f;
@@ -1118,59 +1073,75 @@ namespace Fbt.Core.Tests
             }
             Assert.AreEqual(1, r.EffectiveGlassesCombatLevel(li), "R glasses projectile must stay LVL 1 with Red #1");
 
-            // 3. Attack-Move dash costs 25 Destruction (no free charges): blocked below 25, spends 25 per dash.
-            Assert.AreEqual(25f, d.RedBlinkDestructionCost, 1e-3f);
+            // 3. Attack-Move dash is charged once per non-combo skill cast (does NOT cost Destruction).
             Assert.AreEqual((0, 0), d.SlotCounter(li), "Red #1 must not expose a charge counter on slot D");
             Assert.AreEqual(0f, d.Destruction, 1e-3f);
-            Assert.IsFalse(d.HasBlinkReady(li), "Red #1 dash must require at least 25 Destruction");
+            Assert.IsFalse(d.HasBlinkReady(li), "Red #1 dash starts unready until a skill is cast");
             li.Position = new Vector2(0f, 0f);
             enemy.Position = new Vector2(2000f, 0f);
 
             Assert.IsTrue(sim.Apply(li, Order.AttackMove(new Vector2(600f, 0f))));
-            Assert.IsNull(li.Dash, "Attack-Move must not dash with 0 Destruction");
+            Assert.IsNull(li.Dash, "Attack-Move must not dash before casting a skill");
 
-            // Deal 2400 skill damage -> 60 Destruction (2.5 per 100 damage): enough for two 25-cost dashes, leaving 10.
+            // Missing a non-F skill (E into empty air) must NOT arm RedBlinkReady.
+            Assert.IsTrue(sim.Apply(li, Order.Cast(2, new Vector2(0f, 500f))));
+            for (int i = 0; i < TestTime.Ticks(e.CastTime + 0.5f) && (li.Casting != null || li.Dash != null); i++) sim.Step();
+            Assert.IsFalse(d.HasBlinkReady(li), "Missing a normal skill must NOT arm RedBlinkReady");
+
+            // Shadow F arms RedBlinkReady even without hitting an enemy.
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, new Vector2(0f, -500f))));
+            Assert.IsTrue(d.HasBlinkReady(li), "Casting Shadow F must arm RedBlinkReady even without hitting");
+            // Consume that F-armed dash first, then test hit-armed dash with 75 Destruction.
+            li.Position = new Vector2(0f, 0f);
+            Assert.IsTrue(sim.Apply(li, Order.AttackMove(new Vector2(-600f, 0f))));
+            Assert.IsFalse(d.HasBlinkReady(li));
+            for (int i = 0; i < TestTime.Ticks(0.45f) && li.Dash != null; i++) sim.Step();
+
+            // Landing skill damage builds 75 Destruction (2000 dmg at 3.75/100) AND arms RedBlinkReady, and stacks must NOT boost knockback!
             Simulation.Face(enemy, -Vector2.UnitX, instant: true);
-            LiShuwenTalents.DealSkillDamage(sim, li, enemy, 2400f);
-            Assert.AreEqual(60f, d.Destruction, 1e-2f);
-            Assert.IsTrue(d.HasBlinkReady(li));
+            LiShuwenTalents.DealSkillDamage(sim, li, enemy, 2000f);
+            Assert.AreEqual(75f, d.Destruction, 1e-2f);
+            Assert.IsTrue(d.HasBlinkReady(li), "Landing skill damage must arm RedBlinkReady");
+            Assert.AreEqual(d.KnockbackBaseMultiplier, LiShuwenTalents.KnockbackDistanceMultiplier(li, enemy), 1e-4f,
+                "Destruction stacks must not amplify knockback distance");
+            Assert.AreEqual(d.KnockbackBaseMultiplier, LiShuwenTalents.KnockbackSpeedMultiplier(li, enemy), 1e-4f,
+                "Destruction stacks must not amplify knockback speed");
 
+            // Snapshot round-trip preserves RedBlinkReady before consuming.
+            var mirror = new Simulation(isAuthority: false);
+            RoundTrip(sim, mirror);
+            Assert.IsTrue(LiShuwenD.Of(mirror.GetUnit(li.Id)).RedBlinkReady);
+
+            li.Position = new Vector2(0f, 0f);
             float expectedSpeed1 = d.RedBlinkSpeed * d.DestructionSpeedMultiplier(li);
             Assert.IsTrue(sim.Apply(li, Order.AttackMove(new Vector2(600f, 0f))));
             Assert.AreEqual(sim.Tick, li.LastBlinkTick);
             Assert.IsNotNull(li.Dash, "Red #1 Attack-Move must start a fast dash rather than an instant teleport");
-            Assert.AreEqual(expectedSpeed1, li.Dash.Speed, 1e-1f, "Red #1 fast dash must use RedBlinkSpeed scaled by pre-spend Destruction");
-            Assert.AreEqual(35f, d.Destruction, 1e-2f, "Each Red #1 Attack-Move dash must spend 25 Destruction");
+            Assert.AreEqual(expectedSpeed1, li.Dash.Speed, 1e-1f, "Red #1 fast dash must use RedBlinkSpeed scaled by Destruction");
+            Assert.AreEqual(75f, d.Destruction, 1e-2f, "Red #1 Attack-Move dash must NOT spend Destruction");
+            Assert.IsFalse(d.HasBlinkReady(li), "Attack-Move dash must consume RedBlinkReady");
 
-            // Snapshot round-trip preserves remaining Destruction and active fast dash.
-            var mirror = new Simulation(isAuthority: false);
+            // Snapshot round-trip preserves Destruction and active fast dash.
             RoundTrip(sim, mirror);
-            Assert.AreEqual(35f, LiShuwenD.Of(mirror.GetUnit(li.Id)).Destruction, 1e-2f);
+            Assert.AreEqual(75f, LiShuwenD.Of(mirror.GetUnit(li.Id)).Destruction, 1e-2f);
+            Assert.IsFalse(LiShuwenD.Of(mirror.GetUnit(li.Id)).RedBlinkReady);
             Assert.IsNotNull(mirror.GetUnit(li.Id).Dash);
 
             for (int i = 0; i < TestTime.Ticks(0.45f) && li.Dash != null; i++) sim.Step();
             Assert.IsNull(li.Dash);
             Assert.AreEqual(d.RedBlinkRange, li.Position.X, 1e-2f);
 
-            Assert.IsTrue(sim.Apply(li, Order.AttackMove(new Vector2(1200f, 0f))));
-            Assert.AreEqual(sim.Tick, li.LastBlinkTick);
-            Assert.IsNotNull(li.Dash);
-            Assert.AreEqual(10f, d.Destruction, 1e-2f);
-            Assert.IsFalse(d.HasBlinkReady(li), "Below 25 Destruction, Red #1 dash must no longer be ready");
-            for (int i = 0; i < TestTime.Ticks(0.45f) && li.Dash != null; i++) sim.Step();
-            Assert.IsNull(li.Dash);
-            Assert.AreEqual(d.RedBlinkRange * 2f, li.Position.X, 1e-2f);
-
             long prevBlinkTick = li.LastBlinkTick;
             sim.Step();
-            Assert.IsTrue(sim.Apply(li, Order.AttackMove(new Vector2(1800f, 0f))));
-            Assert.AreEqual(prevBlinkTick, li.LastBlinkTick, "Attack-Move must not dash with < 25 Destruction");
+            Assert.IsTrue(sim.Apply(li, Order.AttackMove(new Vector2(1200f, 0f))));
+            Assert.AreEqual(prevBlinkTick, li.LastBlinkTick, "Attack-Move must not dash a second time before casting another skill");
             Assert.IsNull(li.Dash);
 
             // 4. Frontal W hit: Pure damage (ignores 40% MR), 1x (not backstab), builds Destruction from damage dealt,
-            //    Red #1 forces Li Shuwen's own MR to 0, and passive slows move speed + turn rate INSTEAD of shredding stats/MR!
+            //    Red #1 forces Li Shuwen's own MR to 0, and passive applies % MaxHP stacks (+1% dmg amp, MS/turn slow) INSTEAD of shredding stats/MR!
             Assert.AreEqual(0f, li.MagicResistance, 1e-4f, "Red #1 must force Li Shuwen's own magic resistance to 0");
             enemy.modifiers.Clear();
+            enemy.MaxHealth = enemy.Health = 2000f;
             li.MoveTarget = null;
             li.Position = new Vector2(0f, 0f);
             enemy.Position = new Vector2(120f, 0f);
@@ -1188,10 +1159,13 @@ namespace Fbt.Core.Tests
             float expectedFrontW = strBeforeFrontW * w.DamageMultiplier; // PURE 1x: no (1 - 0.40) reduction!
             Assert.AreEqual(expectedFrontW, hpBeforeFrontW - enemy.Health, 0.5f, "Frontal skill hit must deal 1x Pure damage");
             Assert.AreEqual(destBeforeFrontW + (expectedFrontW / 100f) * d.DestructionGainPer100Damage, d.Destruction, 0.1f,
-                "Skill hit must build Destruction proportionally to damage dealt (no separate charge restore)");
+                "Skill hit must build Destruction proportionally to damage dealt");
+            Assert.IsTrue(d.HasBlinkReady(li), "Casting W must arm RedBlinkReady");
             var shredAfterFront = LiShuwenShredModifier.Of(enemy);
-            Assert.IsNotNull(shredAfterFront, "D passive slow stack must apply with Red #1");
-            Assert.AreEqual(1, shredAfterFront.Stacks);
+            Assert.IsNotNull(shredAfterFront, "D passive slow/amp stack must apply with Red #1");
+            int expectedStacks = (int)MathF.Floor((expectedFrontW / enemy.MaxHealth) * 100f + 1e-4f);
+            Assert.AreEqual(expectedStacks, shredAfterFront.Stacks, "Red #1 stacks must equal % of enemy Max HP dealt");
+            Assert.AreEqual(expectedStacks, shredAfterFront.TotalDamageAmpPercent, 1e-3f, "Red #1 stacks must grant +1% incoming damage amp per stack");
             Assert.AreEqual(0f, shredAfterFront.TotalStatReduction, 1e-4f, "Red #1 must NOT shred enemy stats");
             Assert.AreEqual(0f, shredAfterFront.TotalMagicResistReduction, 1e-4f, "Red #1 must NOT shred enemy magic resistance");
             Assert.AreEqual(enemyBaseAgi, enemy.Agility, 1e-3f);
@@ -1201,8 +1175,10 @@ namespace Fbt.Core.Tests
             Assert.Less(enemy.CurrentMoveSpeed, enemyBaseMs);
             Assert.Less(enemy.CurrentTurnRate, enemyBaseTurn);
 
-            // 5. Backstab W hit: exact 2x Pure damage and builds double Destruction!
+            // 5. Backstab W hit: exact 2x Pure damage (amplified by existing stacks!) and builds proportionally more Destruction!
             for (int i = 0; i < TestTime.Ticks(w.Cooldown + 0.5f); i++) sim.Step();
+            enemy.modifiers.Clear();
+            enemy.Health = enemy.MaxHealth;
             li.Position = new Vector2(0f, 0f);
             enemy.Position = new Vector2(120f, 0f);
             Simulation.Face(enemy, new Vector2(1f, 0f), instant: true); // enemy facing away from Li Shuwen (backstab!)
@@ -1216,8 +1192,6 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(expectedBackW, hpBeforeBackW - enemy.Health, 0.5f, "Backstab skill hit must deal exact 2x Pure damage");
             Assert.Greater(d.Destruction, destBeforeBackW + (expectedFrontW / 100f) * d.DestructionGainPer100Damage,
                 "Backstab 2x damage must build proportionally more Destruction");
-            LiShuwenTalents.DealSkillDamage(sim, li, enemy, 400f); // push over 25 Destruction
-            Assert.IsTrue(d.HasBlinkReady(li), "Once Destruction reaches >= 25, Red #1 dash becomes ready again");
         }
 
         [Test]
@@ -1256,7 +1230,8 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < TestTime.Ticks(f.StanceDuration + 0.1f); i++) sim.Step();
             Assert.AreEqual(LiShuwenFStage.None, f.Stage);
 
-            // 2. Empowered Meditation restores +0.5s cooldown per second to all non-combo skills.
+            // 2. Empowered Meditation restores +0.5s cooldown per second to all non-combo skills (while unseen by enemies).
+            enemy.Position = new Vector2(2200f, 0f);
             q.CooldownRemaining = 5f;
             w.CooldownRemaining = 5f;
             e.CooldownRemaining = 5f;
@@ -1395,9 +1370,11 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(r.Active);
             Assert.AreEqual(r.StrikesPerPhase * 2, r.HitSeq - hitsBeforeFinish + 0, "All 6 R strikes must land after sunglasses hit");
             Assert.Less(enemy.Health, hpBefore);
-            var dis = LiShuwenDisorientModifier.Of(enemy);
-            Assert.IsNotNull(dis, "R strikes triggered by sunglasses hit must apply camera/layout disorientation");
-            Assert.AreEqual(r.StrikesPerPhase * 2, dis.HitSeq);
+            var vis = LiShuwenRVisionModifier.Of(enemy);
+            Assert.IsNotNull(vis, "R strikes triggered by sunglasses hit must apply stacking personal vision blind");
+            Assert.AreEqual(r.StrikesPerPhase * 2, vis.Stacks);
+            Assert.AreEqual(0f, sim.GetUnitVision(enemy).Radius, 1e-3f);
+            Assert.IsNull(LiShuwenDisorientModifier.Of(enemy), "R strikes must NOT apply camera disorientation");
 
             // 4. Missing with sunglasses spends cooldown and ends cleanly without entering Active.
             r.CooldownRemaining = 0f;

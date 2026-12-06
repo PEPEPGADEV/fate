@@ -457,6 +457,7 @@ namespace Fbt.Core
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
             if (master.Loadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
+            else if (master.Loadout == Loadouts.Len) LenPassive.Sync(sim, master);
             if (master.MasterState == MasterState.LenLastStand)
             {
                 LastStandRemaining = Math.Max(0f, LastStandRemaining - masterDt);
@@ -490,6 +491,7 @@ namespace Fbt.Core
                 master.MasterMaxMana = targetMax;
                 if (master.MasterMana > master.MasterMaxMana) master.MasterMana = master.MasterMaxMana;
             }
+            if (master.Loadout == Loadouts.Len) LenPassive.Sync(sim, master);
             if (master.MasterState == MasterState.Downed)
             {
                 master.MasterState = MasterState.Parked;

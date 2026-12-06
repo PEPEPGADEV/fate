@@ -92,7 +92,6 @@ namespace Fbt.Core
             caster.CastRemaining = Math.Max(0f, caster.CastRemaining - (ZenitsuD.Of(caster)?.TakeCharge(EffectiveMaxCharge(caster)) ?? 0f));
             if (caster.CastRemaining <= 1e-4f) { sim.CompleteCast(caster); return; }
             ChargeCastDuration = caster.CastRemaining;
-            ZenitsuD.Of(caster)?.BeginTalentChargePulse(caster, GatheredCharge(caster), EffectiveMaxCharge(caster) * 0.5f);
         }
 
         internal bool RouteOrder(Simulation sim, Unit caster, bool release, Vector2 target)

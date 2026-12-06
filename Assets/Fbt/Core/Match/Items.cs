@@ -26,7 +26,9 @@ namespace Fbt.Core
         TeterivBeer = 20,
         LiShuwenRelic = 21,
         BlinkDagger = 22,
-        MetalBatRelic = 23,
+        Contract = 23,
+        DustOfAppearance = 24,
+        MetalBatRelic = 25,
     }
 
     public enum ItemTargetKind : byte
@@ -35,6 +37,7 @@ namespace Fbt.Core
         NoTarget = 1,
         Point = 2,
         UnitEnemy = 3,
+        EnemyHeroPicker = 4,
     }
 
     public struct ItemSlot
@@ -93,8 +96,24 @@ namespace Fbt.Core
         public const string StrashilkaKey = "item_strashilka";
         public const string BlinkDaggerKey = "item_blink_dagger";
         public const string TeterivBeerKey = "item_teteriv_beer";
+        public const string ContractKey = "item_contract";
+        public const string DustOfAppearanceKey = "item_dust_of_appearance";
 
         public const ItemId MaxItemId = ItemId.MetalBatRelic;
+
+        public const int ObserverWardMaxStock = 5;
+        public const int SentryWardMaxStock = 10;
+        public const float WardRestockInterval = 60f;
+
+        public const float TohsakaGuardHealFraction = 0.25f;
+        public const float TohsakaGuardMagicResist = 0.15f;
+        public const float TohsakaGuardDuration = 10f;
+        public const float KawarimiGuardDuration = 3.5f;
+        public const float KawarimiGuardMoveSpeedPercent = 30f;
+        public const float KawarimiGuardVisionPercent = 30f;
+        public const float BatGuardVisionDuration = 5f;
+        public const float BatGuardMicroStunDuration = 0.35f;
+        public const float BatGuardRecastLockout = 1f;
 
         public static readonly ItemId[] BaseShopItems =
         {
@@ -107,6 +126,7 @@ namespace Fbt.Core
             ItemId.Kawarimi,
             ItemId.WardObserver,
             ItemId.WardSentry,
+            ItemId.DustOfAppearance,
             ItemId.TeterivBeer,
         };
 
@@ -116,6 +136,7 @@ namespace Fbt.Core
             ItemId.DanteClock,
             ItemId.BlackMarketGuard,
             ItemId.BlinkDagger,
+            ItemId.Contract,
             ItemId.Strashilka,
         };
 
@@ -148,6 +169,8 @@ namespace Fbt.Core
         static float blinkDaggerCooldown, blinkDaggerRange, blinkDaggerInvisDuration;
         static float strashilkaRadius, strashilkaStunDuration, strashilkaHitDamage, strashilkaHitStun, strashilkaThrowDamage, strashilkaThrowDistance;
         static float teterivBeerCooldown, teterivBeerHealTotal, teterivBeerDuration;
+        static float contractCooldown, contractAllyDamageMultiplier, contractMirrorDamagePercent;
+        static float dustCooldown, dustDuration, dustRadius;
 
         static float KvFloat(string key, string field, float fallback) =>
             HeroData.HasAbility(key) ? Kv1.Float(HeroData.Ability(key), field, fallback) : fallback;
@@ -229,6 +252,14 @@ namespace Fbt.Core
             teterivBeerHealTotal = AbilityVal(TeterivBeerKey, "heal_total", 400f);
             teterivBeerDuration = AbilityVal(TeterivBeerKey, "duration", 5f);
 
+            contractCooldown = AbilityVal(ContractKey, "custom_cooldown", 180f);
+            contractAllyDamageMultiplier = AbilityVal(ContractKey, "ally_damage_multiplier", 2f);
+            contractMirrorDamagePercent = AbilityVal(ContractKey, "mirror_damage_percent", 150f);
+
+            dustCooldown = AbilityVal(DustOfAppearanceKey, "custom_cooldown", 15f);
+            dustDuration = AbilityVal(DustOfAppearanceKey, "duration", 10f);
+            dustRadius = AbilityVal(DustOfAppearanceKey, "radius", 1050f);
+
             Array.Clear(costs, 0, costs.Length);
             costs[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "ItemCost", 1000f);
             costs[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "ItemCost", 600f);
@@ -237,13 +268,15 @@ namespace Fbt.Core
             costs[(int)ItemId.TohsakaTokiomi] = (int)KvFloat(TohsakaTokiomiKey, "ItemCost", 5000f);
             costs[(int)ItemId.Bat] = (int)KvFloat(BatKey, "ItemCost", 5000f);
             costs[(int)ItemId.Kawarimi] = (int)KvFloat(KawarimiKey, "ItemCost", 5000f);
-            costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 1000f);
-            costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 1000f);
+            costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 2500f);
+            costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 1500f);
+            costs[(int)ItemId.DustOfAppearance] = (int)KvFloat(DustOfAppearanceKey, "ItemCost", 1000f);
             costs[(int)ItemId.TeterivBeer] = (int)KvFloat(TeterivBeerKey, "ItemCost", 500f);
             costs[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "ItemCost", 6000f);
             costs[(int)ItemId.DanteClock] = (int)KvFloat(DanteClockKey, "ItemCost", 6000f);
             costs[(int)ItemId.BlackMarketGuard] = (int)KvFloat(BlackMarketGuardKey, "ItemCost", 6000f);
             costs[(int)ItemId.BlinkDagger] = (int)KvFloat(BlinkDaggerKey, "ItemCost", 3000f);
+            costs[(int)ItemId.Contract] = (int)KvFloat(ContractKey, "ItemCost", 6000f);
             costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 10000f);
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
@@ -278,10 +311,12 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.Kawarimi, KawarimiKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardObserver, WardObserverKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardSentry, WardSentryKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.DustOfAppearance, DustOfAppearanceKey, defaultDroppable: true);
             CacheItemFlags(ItemId.TeterivBeer, TeterivBeerKey, defaultDroppable: true);
             CacheItemFlags(ItemId.FatePig, FatePigKey, defaultDroppable: true);
             CacheItemFlags(ItemId.DanteClock, DanteClockKey, defaultDroppable: true);
             CacheItemFlags(ItemId.BlinkDagger, BlinkDaggerKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.Contract, ContractKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Strashilka, StrashilkaKey, defaultDroppable: true);
             CacheItemFlags(ItemId.IkkiRelic, IkkiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZenitsuRelic, ZenitsuRelicKey, defaultDroppable: false);
@@ -307,7 +342,9 @@ namespace Fbt.Core
             ItemId.Bat => ItemTargetKind.NoTarget,
             ItemId.Kawarimi => ItemTargetKind.NoTarget,
             ItemId.DanteClock => ItemTargetKind.NoTarget,
+            ItemId.DustOfAppearance => ItemTargetKind.NoTarget,
             ItemId.TeterivBeer => ItemTargetKind.NoTarget,
+            ItemId.Contract => ItemTargetKind.EnemyHeroPicker,
             ItemId.PigBrickPoint => ItemTargetKind.Point,
             ItemId.VanishStep => ItemTargetKind.Point,
             ItemId.WardObserver => ItemTargetKind.Point,
@@ -322,7 +359,7 @@ namespace Fbt.Core
         public static bool IsActive(ItemId id) => TargetKindOf(id) != ItemTargetKind.None;
 
         /// <summary>True for immediate items that do not interrupt casts or require facing (DOTA_ABILITY_BEHAVIOR_IMMEDIATE).</summary>
-        public static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false) => id switch
+        public static bool IsImmediate(ItemId id) => id switch
         {
             ItemId.ZelretchSword => true,
             ItemId.GuardCharm => true,
@@ -330,9 +367,25 @@ namespace Fbt.Core
             ItemId.Bat => true,
             ItemId.Kawarimi => true,
             ItemId.DanteClock => true,
+            ItemId.DustOfAppearance => true,
             ItemId.TeterivBeer => true,
-            ItemId.VanishStep => hasUpgradedIlya,
+            ItemId.Contract => true,
             _ => false,
+        };
+
+        /// <summary>Items that may be activated even during the round Buy Phase (e.g. Contract targeting next round).</summary>
+        public static bool UsableInBuyPhase(ItemId id) => id == ItemId.Contract;
+
+        /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
+        public static bool IsProjectionForbidden(ItemId id) => id == ItemId.BlackMarketGuard;
+
+        public static bool HasShopStock(ItemId id) => id == ItemId.WardObserver || id == ItemId.WardSentry;
+
+        public static int MaxShopStock(ItemId id) => id switch
+        {
+            ItemId.WardObserver => ObserverWardMaxStock,
+            ItemId.WardSentry => SentryWardMaxStock,
+            _ => 0,
         };
 
         public static bool IsRelic(ItemId id) =>
@@ -344,12 +397,24 @@ namespace Fbt.Core
         {
             ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.GuardCharm or ItemId.VanishStep
                 or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi
-                or ItemId.WardObserver or ItemId.WardSentry or ItemId.TeterivBeer => true,
+                or ItemId.WardObserver or ItemId.WardSentry or ItemId.DustOfAppearance
+                or ItemId.TeterivBeer => true,
+            _ => false,
+        };
+
+        /// <summary>Base-shop consumables that can be purchased anywhere on the map without standing at base.</summary>
+        public static bool IsBuyableAnywhere(ItemId id) =>
+            id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer;
+
+        public static bool IsBlackMarketExclusive(ItemId id) => id switch
+        {
+            ItemId.FatePig or ItemId.DanteClock or ItemId.BlackMarketGuard
+                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka => true,
             _ => false,
         };
 
         public static bool IsStackable(ItemId id) =>
-            id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.TeterivBeer
+            id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer
             || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig;
 
         public static ushort MaxStackCharges(ItemId id) => IsStackable(id) ? ushort.MaxValue : InitialCharges(id);
@@ -450,14 +515,24 @@ namespace Fbt.Core
         public static float TeterivBeerHealTotal { get { EnsureCache(); return teterivBeerHealTotal; } }
         public static float TeterivBeerDuration { get { EnsureCache(); return teterivBeerDuration; } }
 
+        public static float ContractCooldown { get { EnsureCache(); return contractCooldown; } }
+        public static float ContractAllyDamageMultiplier { get { EnsureCache(); return contractAllyDamageMultiplier; } }
+        public static float ContractMirrorDamagePercent { get { EnsureCache(); return contractMirrorDamagePercent; } }
+
+        public static float DustCooldown { get { EnsureCache(); return dustCooldown; } }
+        public static float DustDuration { get { EnsureCache(); return dustDuration; } }
+        public static float DustRadius { get { EnsureCache(); return dustRadius; } }
+
         public static byte InitialCharges(ItemId id) => id switch
         {
             ItemId.PigBrick => PigBrickCharges,
             ItemId.PigBrickPoint => PigBrickCharges,
             ItemId.WardObserver => 1,
             ItemId.WardSentry => 1,
+            ItemId.DustOfAppearance => 1,
             ItemId.FatePig => 1,
             ItemId.BlinkDagger => 1,
+            ItemId.Contract => 1,
             ItemId.Strashilka => 1,
             ItemId.TeterivBeer => 1,
             _ => 0,
@@ -476,6 +551,8 @@ namespace Fbt.Core
             ItemId.FatePig => FatePigCooldown,
             ItemId.DanteClock => DanteClockCooldown,
             ItemId.BlinkDagger => BlinkDaggerCooldown,
+            ItemId.Contract => ContractCooldown,
+            ItemId.DustOfAppearance => DustCooldown,
             ItemId.TeterivBeer => TeterivBeerCooldown,
             _ => 0f,
         };

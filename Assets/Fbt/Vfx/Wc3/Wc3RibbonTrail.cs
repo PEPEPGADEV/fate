@@ -63,7 +63,7 @@ namespace Fbt.Vfx
             UpdateBounds();
         }
 
-        public void Fill(float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws)
+        public void Fill(float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws, bool indexedQuads = false)
         {
             if (LifeSpan <= 1e-6f || string.IsNullOrEmpty(TexturePath)) return;
             float baseAlpha = Math.Clamp(Color.W * effectAlpha, 0f, 1f);
@@ -75,7 +75,7 @@ namespace Fbt.Vfx
             int emitted = strip.FillGeometry(
                 LifeSpan, 0f, 1f, 0f, 1f, rgb, baseAlpha,
                 useCurvedArcs: true,
-                hasUvAnim: false, in identity, ref vertices, ref vertexCount);
+                hasUvAnim: false, in identity, ref vertices, ref vertexCount, indexedQuads);
             if (emitted <= 0) return;
 
             draws.Add(new Wc3DrawCommand
@@ -85,6 +85,7 @@ namespace Fbt.Vfx
                 FilterMode = FilterMode,
                 Shading = Shading,
                 IsEmitter = true,
+                IsIndexedQuads = indexedQuads,
                 PriorityPlane = PriorityPlane,
                 VertexStart = startVert,
                 VertexCount = emitted,

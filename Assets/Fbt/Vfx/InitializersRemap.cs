@@ -125,7 +125,7 @@ namespace Fbt.Vfx
         readonly Vector3 min, max, outMin, outMax;
         readonly TransformInput input, local;
         readonly float start, end, bias;
-        readonly string method;
+        readonly SetMethodKind method;
         readonly bool offset, accelerate;
 
         public RemapTransformToVector(Kv kv) : base(kv)
@@ -141,7 +141,7 @@ namespace Fbt.Vfx
                 local = kv.TransformInput("m_LocalSpaceTransform", TransformInput.Cp0);
             start = kv.Float("m_flStartTime", -1f);
             end = kv.Float("m_flEndTime", -1f);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             offset = kv.Bool("m_bOffset");
             accelerate = kv.Bool("m_bAccelerate");
             bias = kv.Float("m_flRemapBias", 0.5f);
@@ -164,25 +164,27 @@ namespace Fbt.Vfx
             if (bias != 0.5f)
                 value = new Vector3(PMath.Bias(PMath.Saturate(value.X), bias), PMath.Bias(PMath.Saturate(value.Y), bias), PMath.Bias(PMath.Saturate(value.Z), bias));
             var b = s.Particles;
-            var times = b.Floats(Field.CreationTime);
-            var prev = b.Vectors(Field.PositionPrevious);
+            bool hasWindow = start != -1f && end != -1f;
+            var times = hasWindow ? b.Floats(Field.CreationTime) : null;
+            bool normalized = field == Field.Color || field == Field.GlowRgb || Fields.IsAlpha(field);
+            var prev = !normalized && offset && field == Field.Position ? b.Vectors(Field.PositionPrevious) : null;
             bool scalar = Fields.IsScalar(field);
             var floats = scalar ? b.Floats(field) : null;
             var vectors = scalar ? null : b.Vectors(field);
+            float dt = s.FrameTime;
             for (int i = first; i < b.Count; i++)
             {
-                if (start != -1f && end != -1f && (times[i] < start || times[i] >= end)) continue;
+                if (hasWindow && (times[i] < start || times[i] >= end)) continue;
                 var current = scalar ? new Vector3(floats[i], 0f, 0f) : vectors[i];
-                var result = PMath.ApplyVec(method, value, current, current, s.FrameTime);
-                bool normalized = field == Field.Color || field == Field.GlowRgb || Fields.IsAlpha(field);
+                var result = PMath.Apply(method, value, current, current, dt);
                 if (normalized) result = Vector3.Clamp(result, Vector3.Zero, Vector3.One);
-                else if (accelerate && !offset) result *= s.FrameTime;
+                else if (accelerate && !offset) result *= dt;
                 else if (offset)
                 {
                     var delta = result;
                     result = current + delta;
-                    if (field == Field.Position) prev[i] += delta;
-                    if (accelerate) result *= 1f + s.FrameTime;
+                    if (prev != null) prev[i] += delta;
+                    if (accelerate) result *= 1f + dt;
                 }
                 if (scalar) floats[i] = result.X;
                 else vectors[i] = result;
@@ -196,7 +198,7 @@ namespace Fbt.Vfx
         readonly float inputMin, inputMax;
         readonly Vector3 outputMin, outputMax;
         readonly bool localCoords;
-        readonly string method;
+        readonly SetMethodKind method;
 
         public RemapScalarToVector(Kv kv) : base(kv)
         {
@@ -207,7 +209,7 @@ namespace Fbt.Vfx
             outputMin = kv.Vec("m_vecOutputMin");
             outputMax = kv.Vec("m_vecOutputMax", Vector3.One);
             localCoords = kv.Bool("m_bLocalCoords");
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
 
         public override ulong WrittenFields => Mask(fieldOut);
@@ -218,14 +220,15 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var inp = b.Floats(fieldIn);
             var outVec = b.Vectors(fieldOut);
-            var rot = localCoords ? s.ControlPoint(0).Rotation : Matrix4x4.Identity;
+            var rot = localCoords ? s.ControlPointRef(0).Rotation : Matrix4x4.Identity;
+            float dt = s.FrameTime;
             for (int i = first; i < b.Count; i++)
             {
                 float t = inputMax == inputMin ? (inp[i] >= inputMax ? 1f : 0f)
                     : Math.Clamp((inp[i] - inputMin) / (inputMax - inputMin), 0f, 1f);
                 var val = Vector3.Lerp(outputMin, outputMax, t);
                 if (localCoords) val = Vector3.TransformNormal(val, rot);
-                val = PMath.ApplyVec(method, val, outVec[i], outVec[i], s.FrameTime);
+                val = PMath.Apply(method, val, outVec[i], outVec[i], dt);
                 if (fieldOut == Field.Color || fieldOut == Field.GlowRgb)
                     val = Vector3.Clamp(val, Vector3.Zero, Vector3.One);
                 outVec[i] = val;
@@ -239,7 +242,7 @@ namespace Fbt.Vfx
         readonly FloatInput min, max, outMin, outMax, trace;
         readonly Vector3 scale;
         readonly int cp;
-        readonly string method;
+        readonly SetMethodKind method;
         readonly bool active, los;
         readonly float bias, losScale;
 
@@ -251,7 +254,7 @@ namespace Fbt.Vfx
             outMin = kv.FloatInput("m_flOutputMin", 0f);
             outMax = kv.FloatInput("m_flOutputMax", 1f);
             cp = kv.Int("m_nStartCP");
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             active = kv.Bool("m_bActiveRange");
             scale = kv.Vec("m_vecDistanceScale", Vector3.One);
             bias = kv.Float("m_flRemapBias", 0.5f);
@@ -268,17 +271,29 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var values = b.Floats(field);
             var pos = b.Vectors(Field.Position);
-            var origin = s.ControlPoint(cp).Position;
+            var origin = s.ControlPointRef(cp).Position;
+            bool minPer = min.IsPerParticle, maxPer = max.IsPerParticle;
+            bool outMinPer = outMin.IsPerParticle, outMaxPer = outMax.IsPerParticle;
+            bool tracePer = los && trace.IsPerParticle;
+            bool isAlpha = Fields.IsAlpha(field);
+            float constMin = minPer ? 0f : min.Eval(s);
+            float constMax = maxPer ? 0f : max.Eval(s);
+            float constOutMin = outMinPer ? 0f : (isAlpha ? PMath.Saturate(outMin.Eval(s)) : outMin.Eval(s));
+            float constOutMax = outMaxPer ? 0f : (isAlpha ? PMath.Saturate(outMax.Eval(s)) : outMax.Eval(s));
+            float constTrace = los && !tracePer ? trace.Eval(s) : 0f;
+            float dt = s.FrameTime;
             for (int i = first; i < b.Count; i++)
             {
-                float a = min.Eval(s, i), z = max.Eval(s, i), distance = ((origin - pos[i]) * scale).Length();
+                float a = minPer ? min.Eval(s, i) : constMin;
+                float z = maxPer ? max.Eval(s, i) : constMax;
+                float distance = ((origin - pos[i]) * scale).Length();
                 if (active && (distance < a || distance > z)) continue;
-                if (los) distance = PMath.TraceLosDistance(s, origin, pos[i], distance, trace.Eval(s, i), losScale);
-                float x = outMin.Eval(s, i), y = outMax.Eval(s, i);
-                if (Fields.IsAlpha(field)) { x = PMath.Saturate(x); y = PMath.Saturate(y); }
+                if (los) distance = PMath.TraceLosDistance(s, origin, pos[i], distance, tracePer ? trace.Eval(s, i) : constTrace, losScale);
+                float x = outMinPer ? (isAlpha ? PMath.Saturate(outMin.Eval(s, i)) : outMin.Eval(s, i)) : constOutMin;
+                float y = outMaxPer ? (isAlpha ? PMath.Saturate(outMax.Eval(s, i)) : outMax.Eval(s, i)) : constOutMax;
                 float value = PMath.RemapValClamped(distance, a, z, x, y);
                 if (bias != 0.5f) value = PMath.Bias(PMath.Saturate(value), bias);
-                values[i] = PMath.SetMethod(method, value, values[i], values[i], s.FrameTime);
+                values[i] = PMath.Apply(method, value, values[i], values[i], dt);
             }
         }
     }
@@ -303,7 +318,7 @@ namespace Fbt.Vfx
             if (!Fields.IsScalar(output)) return;
             var pos = s.Particles.Vectors(Field.Position);
             var o = s.Particles.Floats(output);
-            var center = s.ControlPoint(cp).Position;
+            var center = s.ControlPointRef(cp).Position;
             for (int i = first; i < s.Particles.Count; i++)
                 if (Angle(pos[i], center) is float a) o[i] = a + offset;
         }
@@ -342,8 +357,19 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var normals = b.Vectors(Field.Normal);
             var times = b.Floats(Field.CreationTime);
+            bool canCache = !transform.IsRange, hasLast = false;
+            float lastTime = 0f;
+            Vector3 lastNormal = default;
             for (int i = first; i < b.Count; i++)
-                normals[i] = Vector3.TransformNormal(axis, transform.AtTime(s, times[i]));
+            {
+                if (canCache)
+                {
+                    float ct = times[i];
+                    if (!hasLast || ct != lastTime) { lastTime = ct; lastNormal = Vector3.TransformNormal(axis, transform.AtTime(s, ct)); hasLast = true; }
+                    normals[i] = lastNormal;
+                }
+                else normals[i] = Vector3.TransformNormal(axis, transform.AtTime(s, times[i]));
+            }
         }
     }
 }

@@ -26,6 +26,7 @@ namespace Fbt.Core
         readonly List<Modifier> stepModifiers = new List<Modifier>();
         readonly NavPathfinder pathfinder = new NavPathfinder();
         uint nextEventId = 1;
+        bool anyUnitHasHeightAbility;
 
         public IReadOnlyList<SimEvent> Events => events;
         public MapNavGrid Nav { get; set; }
@@ -110,21 +111,66 @@ namespace Fbt.Core
         internal void SyncTimeScales()
         {
             float global = 1f;
+            bool anyHeight = false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!u.IsAlive) continue;
-                var slow = FindGlobalTimeSlow(u);
-                if (slow != null) global *= slow.GlobalTimeFactor;
+                if (u.hasHeightAbility) anyHeight = true;
+                if (!u.IsAlive)
+                {
+                    u.SetEffectiveTimeScale(u.BaseTimeScale);
+                    continue;
+                }
+                var mods = u.modifiers;
+                if (mods.Count == 0)
+                {
+                    u.SetEffectiveTimeScale(u.BaseTimeScale);
+                    continue;
+                }
+                IGlobalTimeSlowModifier slow = null;
+                float modFactor = 1f;
+                for (int m = 0; m < mods.Count; m++)
+                {
+                    var mod = mods[m];
+                    if (slow == null && mod is IGlobalTimeSlowModifier g) slow = g;
+                    float f = mod.UnitTimeScaleFactor;
+                    if (f != 1f) modFactor *= Math.Max(0.0001f, f);
+                }
+                if (slow != null)
+                {
+                    global *= slow.GlobalTimeFactor;
+                    u.SetEffectiveTimeScale(slow.PinnedOwnerTimeScale * modFactor);
+                }
+                else
+                {
+                    u.SetEffectiveTimeScale(u.BaseTimeScale * modFactor);
+                }
             }
-            GlobalTimeScale = Math.Max(0.0001f, global);
-            for (int i = 0; i < units.Count; i++)
+            anyUnitHasHeightAbility = anyHeight;
+            float globalScale = Math.Max(0.0001f, global);
+            GlobalTimeScale = globalScale;
+            if (globalScale != 1f)
             {
-                var u = units[i];
-                var slow = u.IsAlive ? FindGlobalTimeSlow(u) : null;
-                float baseScale = slow != null ? slow.PinnedOwnerTimeScale : u.BaseTimeScale * GlobalTimeScale;
-                u.SetEffectiveTimeScale(u.IsAlive ? baseScale * u.ModifierTimeScaleFactor() : baseScale);
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!u.IsAlive)
+                    {
+                        u.SetEffectiveTimeScale(u.BaseTimeScale * globalScale);
+                        continue;
+                    }
+                    if (FindGlobalTimeSlow(u) != null) continue;
+                    u.SetEffectiveTimeScale(u.BaseTimeScale * globalScale * u.ModifierTimeScaleFactor());
+                }
             }
+        }
+
+        void RefreshCachedFlags()
+        {
+            bool anyHeight = false;
+            for (int i = 0; i < units.Count; i++)
+                if (units[i].hasHeightAbility) { anyHeight = true; break; }
+            anyUnitHasHeightAbility = anyHeight;
         }
 
         static IGlobalTimeSlowModifier FindGlobalTimeSlow(Unit unit)
@@ -152,6 +198,7 @@ namespace Fbt.Core
                         ResetOncePerRound(u);
                         for (int s = 0; s < u.inventory.Length; s++)
                             if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
+                        u.ClearItemCooldowns();
                     }
             }
         }
@@ -163,6 +210,7 @@ namespace Fbt.Core
             var unit = new Unit(units.Count, team, position, maxHealth, moveSpeed, loadout);
             units.Add(unit);
             Loadouts.Apply(unit);
+            if (unit.hasHeightAbility) anyUnitHasHeightAbility = true;
             return unit;
         }
 
@@ -193,18 +241,21 @@ namespace Fbt.Core
                     float deadDt = TickDt * unit.TimeScale;
                     for (int a = 0; a < unit.abilities.Count; a++)
                         unit.abilities[a].StepWhileDead(this, unit, deadDt);
-                    bool deadSync = false;
-                    stepModifiers.Clear();
-                    stepModifiers.AddRange(unit.modifiers);
-                    for (int m = stepModifiers.Count - 1; m >= 0; m--)
+                    if (unit.modifiers.Count > 0)
                     {
-                        var mod = stepModifiers[m];
-                        if (!unit.modifiers.Contains(mod)) continue;
-                        if (mod.SurvivesDeath && !mod.InfiniteDuration && mod.StepModifier(this, unit, deadDt, ref deadSync))
-                            unit.modifiers.Remove(mod);
+                        bool deadSync = false;
+                        stepModifiers.Clear();
+                        stepModifiers.AddRange(unit.modifiers);
+                        for (int m = stepModifiers.Count - 1; m >= 0; m--)
+                        {
+                            var mod = stepModifiers[m];
+                            if (!unit.modifiers.Contains(mod)) continue;
+                            if (mod.SurvivesDeath && !mod.InfiniteDuration && mod.StepModifier(this, unit, deadDt, ref deadSync))
+                                unit.modifiers.Remove(mod);
+                        }
+                        stepModifiers.Clear();
+                        if (deadSync) SyncTimeScales();
                     }
-                    stepModifiers.Clear();
-                    if (deadSync) SyncTimeScales();
                 }
             }
             int activeCount = units.Count;
@@ -227,6 +278,7 @@ namespace Fbt.Core
             int drop = 0;
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
             if (drop > 0) events.RemoveRange(0, drop);
+            if (!Rounds.Enabled || !Rounds.MatchEnded) Rounds.StepWardStock(TickDt);
             StepRound();
             if (IsAuthority && (Dummy.Enabled || Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)) Dummy.Step(this);
             RecordHistory();
@@ -253,6 +305,11 @@ namespace Fbt.Core
                         if (u.inventory[s].RefundRemaining <= 0f) { u.inventory[s].RefundCharges = 0; u.inventory[s].RefundUnitCost = 0; }
                     }
                 }
+                for (int id = 1; id < u.itemCooldowns.Length; id++)
+                {
+                    if (u.itemCooldowns[id] > 0f)
+                        u.itemCooldowns[id] = u.itemCooldowns[id] - dt <= Epsilon ? 0f : u.itemCooldowns[id] - dt;
+                }
             }
         }
 
@@ -261,19 +318,22 @@ namespace Fbt.Core
             // Every duration runs on the unit's own clock, so a time-scale change never makes it jump.
             float dt = TickDt * unit.TimeScale;
 
-            bool syncTime = false;
-            stepModifiers.Clear();
-            stepModifiers.AddRange(unit.modifiers);
-            for (int i = stepModifiers.Count - 1; i >= 0; i--)
+            if (unit.modifiers.Count > 0)
             {
-                var m = stepModifiers[i];
-                if (m.InfiniteDuration || !unit.modifiers.Contains(m)) continue;
-                if (m.StepModifier(this, unit, dt, ref syncTime))
-                    unit.modifiers.Remove(m);
+                bool syncTime = false;
+                stepModifiers.Clear();
+                stepModifiers.AddRange(unit.modifiers);
+                for (int i = stepModifiers.Count - 1; i >= 0; i--)
+                {
+                    var m = stepModifiers[i];
+                    if (m.InfiniteDuration || !unit.modifiers.Contains(m)) continue;
+                    if (m.StepModifier(this, unit, dt, ref syncTime))
+                        unit.modifiers.Remove(m);
+                }
+                stepModifiers.Clear();
+                if (syncTime) SyncTimeScales();
+                if (!unit.IsAlive) return;
             }
-            stepModifiers.Clear();
-            if (syncTime) SyncTimeScales();
-            if (!unit.IsAlive) return;
             float cdDt = unit.Kind == UnitKind.Master
                 ? TickDt * (GetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
                 : TickDt * unit.TimeScaleFor(TimeChannel.Cooldown);
@@ -306,7 +366,7 @@ namespace Fbt.Core
                 unit.MoveTarget = null;
                 unit.AttackWardId = -1;
                 unit.AttackSwingRemaining = 0f;
-                unit.modifiers.RemoveAll(m => m is VanishStepModifier v && !v.Hidden);
+                RemoveVisibleVanishStep(unit);
                 for (int i = 0; i < unit.abilities.Count; i++)
                     unit.abilities[i].OnOwnerStunned(this, unit, subTick: false);
                 EndDash(unit, DashEnd.Stunned);
@@ -807,6 +867,7 @@ namespace Fbt.Core
                 ResetOncePerRound(u);
                 for (int s = 0; s < u.inventory.Length; s++)
                     if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
+                u.ClearItemCooldowns();
             }
             SyncTimeScales();
         }
@@ -836,7 +897,8 @@ namespace Fbt.Core
                 }
                 else i++;
             }
-            unit.modifiers.RemoveAll(m => !m.SurvivesDeath);
+            for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                if (!unit.modifiers[i].SurvivesDeath) unit.modifiers.RemoveAt(i);
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
             unit.Casting = null;
@@ -880,8 +942,11 @@ namespace Fbt.Core
             u.LastTeleportTick = -1;
             u.LastDamagedTick = -1;
             u.LastAttackTick = -1;
-            events.RemoveAll(ev => ev.UnitId == u.Id);
-            projectiles.RemoveAll(p => p.SourceId == u.Id);
+            int id = u.Id;
+            for (int i = events.Count - 1; i >= 0; i--)
+                if (events[i].UnitId == id) events.RemoveAt(i);
+            for (int i = projectiles.Count - 1; i >= 0; i--)
+                if (projectiles[i].SourceId == id) projectiles.RemoveAt(i);
         }
     }
 

@@ -9,12 +9,40 @@ namespace Fbt.Vfx
         const MdxNodeFlags BillboardMask = MdxNodeFlags.Billboarded | MdxNodeFlags.BillboardedLockX
             | MdxNodeFlags.BillboardedLockY | MdxNodeFlags.BillboardedLockZ;
 
+        readonly struct NormalMatrix3x3
+        {
+            public readonly Vector3 R0, R1, R2;
+            public NormalMatrix3x3(in Matrix4x4 m)
+            {
+                var a0 = new Vector3(m.M11, m.M12, m.M13);
+                var a1 = new Vector3(m.M21, m.M22, m.M23);
+                var a2 = new Vector3(m.M31, m.M32, m.M33);
+                var c0 = Vector3.Cross(a1, a2);
+                var c1 = Vector3.Cross(a2, a0);
+                var c2 = Vector3.Cross(a0, a1);
+                float det = Vector3.Dot(a0, c0);
+                if (MathF.Abs(det) <= 1e-12f)
+                {
+                    R0 = a0; R1 = a1; R2 = a2;
+                }
+                else
+                {
+                    float invDet = 1f / det;
+                    R0 = c0 * invDet; R1 = c1 * invDet; R2 = c2 * invDet;
+                }
+            }
+            public Vector3 Transform(Vector3 n) => R0 * n.X + R1 * n.Y + R2 * n.Z;
+        }
+
         [ThreadStatic] static Matrix4x4[] scratchNodeMatrices;
         [ThreadStatic] static Matrix4x4[] scratchModelMatrices;
         [ThreadStatic] static Vector3[] scratchNodeScales;
         [ThreadStatic] static Matrix4x4[] scratchNodeRotations;
         [ThreadStatic] static Vector3[] scratchPositions;
         [ThreadStatic] static Vector3[] scratchNormals;
+        [ThreadStatic] static NormalMatrix3x3[] scratchNodeNormMats;
+        [ThreadStatic] static int[] scratchNodeNormGen;
+        [ThreadStatic] static int nodeNormGen;
 
         readonly ParticleRandom random;
         readonly float[] globalSeqFrames;
@@ -34,6 +62,7 @@ namespace Fbt.Vfx
         bool seqStepStarted;
         bool stoppedLoopingWithoutDeath;
         bool hasLastCamera;
+        bool nodesEvaluatedWithLastCamera;
         Vector3 lastNegCamForward;
         Vector3 lastCamRight;
         Vector3 lastCamUp;
@@ -89,7 +118,7 @@ namespace Fbt.Vfx
         {
             random.Reset(seed);
             Age = 0f;
-            InEndCap = IsFinished = sequenceDone = seqStepStarted = stoppedLoopingWithoutDeath = hasLastCamera = false;
+            InEndCap = IsFinished = sequenceDone = seqStepStarted = stoppedLoopingWithoutDeath = hasLastCamera = nodesEvaluatedWithLastCamera = false;
             scale = unitScale = 1f;
             Tint = Vector4.One; HueShift = 0f;
             controlPoint = ControlPoint.At(Vector3.Zero);
@@ -144,12 +173,14 @@ namespace Fbt.Vfx
         public void SetTransformDeferred(in ControlPoint cp)
         {
             controlPoint = cp;
+            nodesEvaluatedWithLastCamera = false;
             RebuildInstanceMatrix();
         }
 
         public void SetPositionDeferred(Vector3 sourcePosition)
         {
             controlPoint.Position = sourcePosition;
+            nodesEvaluatedWithLastCamera = false;
             RebuildInstanceMatrix();
         }
 
@@ -297,18 +328,22 @@ namespace Fbt.Vfx
             float effectAlpha,
             ref Wc3Vertex[] vertices,
             ref int vertexCount,
-            List<Wc3DrawCommand> draws)
+            List<Wc3DrawCommand> draws,
+            bool indexedQuads = false)
         {
             if (IsFinished || effectAlpha <= 0.001f || Tint.W <= 0.001f) return;
 
             BuildCameraBasis(in camera, out var negCamForward, out var camRight, out var camUp);
+            bool sameCamera = hasLastCamera && nodesEvaluatedWithLastCamera
+                && negCamForward == lastNegCamForward && camRight == lastCamRight && camUp == lastCamUp;
             hasLastCamera = true;
             lastNegCamForward = negCamForward;
             lastCamRight = camRight;
             lastCamUp = camUp;
             Matrix4x4[] nodeMats = nodeWorldMatrices;
-            if (Definition.HasBillboardedNodes && nodeWorldMatrices.Length > 0)
+            if (Definition.HasBillboardedNodes && nodeWorldMatrices.Length > 0 && !sameCamera)
             {
+                nodesEvaluatedWithLastCamera = false;
                 int len = nodeWorldMatrices.Length;
                 if (scratchNodeMatrices == null || scratchNodeMatrices.Length < len)
                     scratchNodeMatrices = new Matrix4x4[Math.Max(len, 32)];
@@ -325,15 +360,29 @@ namespace Fbt.Vfx
             int firstDrawIndex = draws.Count;
             if (!stoppedLoopingWithoutDeath)
                 FillGeosets(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
-            FillParticleEmitters(in camera, negCamForward, camRight, camUp, nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
-            FillRibbonEmitters(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex);
+            FillParticleEmitters(in camera, negCamForward, camRight, camUp, nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex, indexedQuads);
+            FillRibbonEmitters(nodeMats, effectAlpha, ref vertices, ref vertexCount, draws, firstDrawIndex, indexedQuads);
         }
 
         void FillGeosets(Matrix4x4[] nodeMats, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws, int firstDrawIndex)
         {
             var geosets = Definition.Geosets;
+            if (geosets.Length == 0) return;
             var materials = Definition.Materials;
             var textures = Definition.Textures;
+            int normGen = ++nodeNormGen;
+            if (normGen == 0)
+            {
+                if (scratchNodeNormGen != null) Array.Clear(scratchNodeNormGen, 0, scratchNodeNormGen.Length);
+                normGen = nodeNormGen = 1;
+            }
+            if (nodeMats.Length > 0 && (scratchNodeNormMats == null || scratchNodeNormMats.Length < nodeMats.Length))
+            {
+                int cap = Math.Max(nodeMats.Length, 32);
+                scratchNodeNormMats = new NormalMatrix3x3[cap];
+                scratchNodeNormGen = new int[cap];
+            }
+            var instNorm = new NormalMatrix3x3(in instanceMatrix);
 
             for (int gIdx = 0; gIdx < geosets.Length; gIdx++)
             {
@@ -372,7 +421,7 @@ namespace Fbt.Vfx
                     // shortcut: ReplaceableId team-color/team-glow procedural textures without an Image path are skipped; FBT duel VFX use explicit textures.
                     if (string.IsNullOrEmpty(tex.NormalizedStem)) continue;
 
-                    if (!skinned) { SkinGeoset(geoset, nodeMats, vLen); skinned = true; }
+                    if (!skinned) { SkinGeoset(geoset, nodeMats, in instNorm, normGen, vLen); skinned = true; }
 
                     bool hasUvAnim = TryBuildUvTransform(layer.TVertexAnimId, out var uvMat);
                     var uvSet = geoset.UvSets.Length > 0
@@ -417,7 +466,7 @@ namespace Fbt.Vfx
         static Vector2 TransformUv(Vector2 uv, in Matrix4x4 uvMat) =>
             new Vector2(uvMat.M11 * uv.X + uvMat.M21 * uv.Y + uvMat.M41, uvMat.M12 * uv.X + uvMat.M22 * uv.Y + uvMat.M42);
 
-        void SkinGeoset(MdxGeoset geoset, Matrix4x4[] nodeMats, int vLen)
+        void SkinGeoset(MdxGeoset geoset, Matrix4x4[] nodeMats, in NormalMatrix3x3 instNorm, int normGen, int vLen)
         {
             if (scratchPositions == null || scratchPositions.Length < vLen)
             {
@@ -440,22 +489,26 @@ namespace Fbt.Vfx
                 if (bones == null || bones.Length == 0)
                 {
                     scratchPositions[v] = Vector3.Transform(p, instanceMatrix);
-                    scratchNormals[v] = PMath.SafeNormalize(TransformNormalInverseTranspose(n, in instanceMatrix), Vector3.UnitZ);
+                    scratchNormals[v] = PMath.SafeNormalize(instNorm.Transform(n), Vector3.UnitZ);
                 }
                 else if (bones.Length == 1)
                 {
-                    Matrix4x4 bm = GetNodeMatrix(bones[0], nodeMats);
+                    int b0 = bones[0];
+                    Matrix4x4 bm = GetNodeMatrix(b0, nodeMats);
+                    var nm = GetNodeNormalMatrix(b0, nodeMats, in instNorm, normGen);
                     scratchPositions[v] = Vector3.Transform(p, bm);
-                    scratchNormals[v] = PMath.SafeNormalize(TransformNormalInverseTranspose(n, in bm), Vector3.UnitZ);
+                    scratchNormals[v] = PMath.SafeNormalize(nm.Transform(n), Vector3.UnitZ);
                 }
                 else
                 {
                     Vector3 sumP = Vector3.Zero, sumN = Vector3.Zero;
                     for (int j = 0; j < bones.Length; j++)
                     {
-                        Matrix4x4 bm = GetNodeMatrix(bones[j], nodeMats);
+                        int bj = bones[j];
+                        Matrix4x4 bm = GetNodeMatrix(bj, nodeMats);
+                        var nm = GetNodeNormalMatrix(bj, nodeMats, in instNorm, normGen);
                         sumP += Vector3.Transform(p, bm);
-                        sumN += TransformNormalInverseTranspose(n, in bm);
+                        sumN += nm.Transform(n);
                     }
                     scratchPositions[v] = sumP * (1f / bones.Length);
                     scratchNormals[v] = PMath.SafeNormalize(sumN, Vector3.UnitZ);
@@ -463,17 +516,19 @@ namespace Fbt.Vfx
             }
         }
 
-        static Vector3 TransformNormalInverseTranspose(Vector3 n, in Matrix4x4 m)
+        NormalMatrix3x3 GetNodeNormalMatrix(int objectId, Matrix4x4[] nodeMats, in NormalMatrix3x3 instNorm, int normGen)
         {
-            var r0 = new Vector3(m.M11, m.M12, m.M13);
-            var r1 = new Vector3(m.M21, m.M22, m.M23);
-            var r2 = new Vector3(m.M31, m.M32, m.M33);
-            var c0 = Vector3.Cross(r1, r2);
-            var c1 = Vector3.Cross(r2, r0);
-            var c2 = Vector3.Cross(r0, r1);
-            float det = Vector3.Dot(r0, c0);
-            if (MathF.Abs(det) <= 1e-12f) return Vector3.TransformNormal(n, m);
-            return (c0 * n.X + c1 * n.Y + c2 * n.Z) * (1f / det);
+            var nodes = Definition.NodesById;
+            if ((uint)objectId < (uint)nodes.Length && nodes[objectId] != null && (uint)objectId < (uint)nodeMats.Length)
+            {
+                if (scratchNodeNormGen[objectId] != normGen)
+                {
+                    scratchNodeNormMats[objectId] = new NormalMatrix3x3(in nodeMats[objectId]);
+                    scratchNodeNormGen[objectId] = normGen;
+                }
+                return scratchNodeNormMats[objectId];
+            }
+            return instNorm;
         }
 
         bool TryBuildUvTransform(int tVertexAnimId, out Matrix4x4 uvMat)
@@ -515,9 +570,11 @@ namespace Fbt.Vfx
             if (Definition.HasBillboardedNodes && hasLastCamera && nodeWorldMatrices.Length > 0)
             {
                 EvaluateNodesWithCamera(nodeWorldMatrices, nodeModelMatrices, nodeModelScales, nodeModelRotations, lastNegCamForward, lastCamRight, lastCamUp);
+                nodesEvaluatedWithLastCamera = true;
                 RefreshLiveRibbonHeads();
                 return;
             }
+            nodesEvaluatedWithLastCamera = false;
             var order = Definition.NodeEvalOrder;
             var nodes = Definition.NodesById;
             for (int i = 0; i < order.Length; i++)
@@ -785,6 +842,7 @@ namespace Fbt.Vfx
                     && prev.FilterMode == cmd.FilterMode
                     && prev.Shading == cmd.Shading
                     && prev.IsEmitter == cmd.IsEmitter
+                    && prev.IsIndexedQuads == cmd.IsIndexedQuads
                     && prev.TextureFlags == cmd.TextureFlags
                     && prev.TexturePath == cmd.TexturePath)
                 {

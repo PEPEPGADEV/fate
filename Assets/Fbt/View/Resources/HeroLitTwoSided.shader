@@ -29,10 +29,9 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
-            #pragma multi_compile _ _FORWARD_PLUS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -137,6 +136,14 @@ Shader "Fbt/HeroLitTwoSided"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
 
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+                half _Smoothness;
+                float _Cull;
+                half4 _EmissionColor;
+            CBUFFER_END
+
             float3 _LightDirection;
             float3 _LightPosition;
 
@@ -194,6 +201,14 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+                half _Smoothness;
+                float _Cull;
+                half4 _EmissionColor;
+            CBUFFER_END
+
             struct AttributesDepth
             {
                 float4 positionOS : POSITION;
@@ -232,6 +247,14 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma fragment FragDN
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _BaseMap_ST;
+                half4 _BaseColor;
+                half _Smoothness;
+                float _Cull;
+                half4 _EmissionColor;
+            CBUFFER_END
 
             struct AttributesDN
             {

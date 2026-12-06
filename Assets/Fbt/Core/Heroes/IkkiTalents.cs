@@ -15,11 +15,11 @@ namespace Fbt.Core
         public const int SwordsmanVigor = 1;
         /// <summary>+40 Move Speed (including Shura: 650 -> 690 / 725 -> 765), +125 Shura blink range (500 -> 625), -2s blink CD (8 -> 6s).</summary>
         public const int ShuraStride = 2;
-        /// <summary>+0.325x Agi to Q damage (1.625 -> 1.95), -0.5s Q CD (3.5 -> 3.0s), +30 Q hit radius (260 -> 290).</summary>
+        /// <summary>+0.37375x Agi to Q damage (1.86875 -> 2.2425), -0.5s Q CD (3.5 -> 3.0s), +30 Q hit radius (260 -> 290).</summary>
         public const int KeenEdge = 3;
-        /// <summary>-3s W CD (18 -> 15s), +125 W dash distance (650 -> 775), +0.325x Agi to W damage (1.93375 -> 2.25875).</summary>
+        /// <summary>-3s W CD (18 -> 15s), +125 W dash distance (650 -> 775), +0.37375x Agi to W damage (2.2238125 -> 2.5975625).</summary>
         public const int PiercingLunge = 4;
-        /// <summary>-3s E CD (22 -> 19s), +0.5s E invisibility (1.0 -> 1.5s), +0.455x Agi to E2 damage (2.7625 -> 3.2175).</summary>
+        /// <summary>-3s E CD (22 -> 19s), +0.5s E invisibility (1.0 -> 1.5s), +0.52325x Agi to E2 damage (3.176875 -> 3.700125).</summary>
         public const int ElusiveShadow = 5;
         /// <summary>-2.5s CD on all Book R dashes (10 -> 7.5s) and +100 range (Q/W: 550 -> 650, E: 800 -> 900).</summary>
         public const int MasterPages = 6;
@@ -31,15 +31,15 @@ namespace Fbt.Core
         public const float ShuraStrideMoveSpeedBonus = 40f;
         public const float ShuraStrideBlinkRangeBonus = 125f;
         public const float ShuraStrideBlinkCdReduction = 2f;
-        public const float KeenEdgeQDamageBonus = 0.325f;
+        public const float KeenEdgeQDamageBonus = 0.37375f;
         public const float KeenEdgeQCooldownReduction = 0.5f;
         public const float KeenEdgeQRadiusBonus = 30f;
         public const float PiercingLungeWCooldownReduction = 3f;
         public const float PiercingLungeWDashBonus = 125f;
-        public const float PiercingLungeWDamageBonus = 0.325f;
+        public const float PiercingLungeWDamageBonus = 0.37375f;
         public const float ElusiveShadowECooldownReduction = 3f;
         public const float ElusiveShadowEInvisBonus = 0.5f;
-        public const float ElusiveShadowE2DamageBonus = 0.455f;
+        public const float ElusiveShadowE2DamageBonus = 0.52325f;
         public const float MasterPagesBookCdReduction = 2.5f;
         public const float MasterPagesBookRangeBonus = 100f;
         public const float FirstLevelEyeDRadiusBonus = 150f;
@@ -47,11 +47,12 @@ namespace Fbt.Core
         public const float FirstLevelEyeTCooldownReduction = 8f;
 
         public const float CursedShuraMoveSpeedBonus = 75f;
-        public const float CursedShuraAllStatsBonus = 17.5f;
+        public const float CursedShuraAllStatsBonus = 21f;
+        public const int CursedShuraLevelBonus = 1;
         public const float CursedShuraCastReduction = 0.1f;
         public const float CursedShuraHpDrainPct = 0.01f;
         public const float CursedShuraStatsDrainPerStack = 0.5f;
-        public const float CursedShuraMoveSpeedDrainPerStack = 5f;
+        public const float CursedShuraMoveSpeedDrainPerStack = 3f;
         public const float CursedShuraDashSlowPctPerStack = 0.2f;
         public const float CursedShuraCastPenaltyStep = 0.05f;
         public const int CursedShuraCastPenaltyIntervalStacks = 10;
@@ -69,7 +70,7 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>Shura (F) becomes passive and is always active.</summary>
         public const int EternalShura = 12;
-        /// <summary>Shura disables healing, adds +17.5 all stats and +75 move speed (725), reduces cast times by 0.1s, drains 1% current HP/s and -0.5 all stats, -5 move speed &amp; -0.2% dash speed/s (undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end.</summary>
+        /// <summary>Shura disables healing, adds +21 all stats, +75 move speed (725), and +1 extra LVL (+2 total with Shura; F-F LVL 4), reduces cast times by 0.1s, drains 1% current HP/s and -0.5 all stats, -3 move speed &amp; -0.2% dash speed/s (+0.05s cast time per 10s, undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end.</summary>
         public const int CursedShura = 13;
 
         public static bool Has(Unit unit, int index) =>
@@ -117,7 +118,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Red 2 (<see cref="IkkiTalents.CursedShura"/>) stacking stat, speed, dash-speed &amp; cast-time drain debuff: -0.5 Strength,
-    /// Agility, Intelligence, -5 move speed, -0.2% dash speed per stack, and +0.05 s cast time per 10 stacks on non-combo skills
+    /// Agility, Intelligence, -3 move speed, -0.2% dash speed per stack, and +0.05 s cast time per 10 stacks on non-combo skills
     /// with non-zero cast time; applied once per second while Cursed Shura is active, undispellable (clears only on death/round end).
     /// </summary>
     public sealed class IkkiShuraDrainModifier : Modifier

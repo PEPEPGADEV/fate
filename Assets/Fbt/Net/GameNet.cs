@@ -46,6 +46,8 @@ namespace Fbt.Net
         DiscardItem = 8,
         UnlockTalent = 9,
         ToggleMasterPassive = 10,
+        BuyMasterSeal = 11,
+        RefreshMasterSeals = 12,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -86,12 +88,15 @@ namespace Fbt.Net
         readonly List<Player> players = new List<Player>();
         readonly MemoryStream stateBuffer = new MemoryStream(2048);
         readonly List<byte[]> snapshotChunks = new List<byte[]>(4);
+        readonly List<byte[]> snapshotChunkPool = new List<byte[]>(4);
+        readonly byte[][] inputPacketBuffers = new byte[InputPacket.MaxFrames + 1][];
         BinaryWriter stateWriter;
         readonly List<InputFrame> receivedFrames = new List<InputFrame>();
         const int BroadcastOverhead = 64;
         SnapshotAssembler snapshots;
         Simulation server;
         readonly ClientOrderQueue queuedOrders = new ClientOrderQueue();
+        Action clearQueuedOrders;
         bool hadRemotePeer;
         long serverNetFrame;
         long pausedNetFrame;
@@ -331,6 +336,8 @@ namespace Fbt.Net
         public void RequestSellItem(int slot, bool wholeStack = false) => SendMatchAction(MatchActionKind.SellItem, slot, wholeStack ? 1 : 0);
         public void RequestDiscardItem(int slot) => SendMatchAction(MatchActionKind.DiscardItem, slot, 0);
         public void RequestToggleMasterPassive() => SendMatchAction(MatchActionKind.ToggleMasterPassive, 0, 0);
+        public void RequestBuyMasterSeal() => SendMatchAction(MatchActionKind.BuyMasterSeal, 0, 0);
+        public void RequestRefreshMasterSeals() => SendMatchAction(MatchActionKind.RefreshMasterSeals, 0, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
@@ -387,6 +394,7 @@ namespace Fbt.Net
                 "hero_relics", "zelretch_sword", "pig_brick", "fate_pig",
                 "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
                 "dante_clock", "strashilka", "black_market_guard", "blink_dagger", "teteriv_beer",
+                "contract", "dust_of_appearance",
             })
             {
                 string path = $"npc/items/{file}.kv";
@@ -437,7 +445,7 @@ namespace Fbt.Net
             try
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch || msg.MatchEpoch != serverMatchEpoch) return;
-                var player = players.Find(p => p.Connection == conn);
+                var player = FindPlayerByConnection(conn);
                 if (player?.Unit == null) return;
                 var actionUnit = CanRunSoloTest() ? ResolveSoloActionUnit(player) : player.Unit;
                 bool changed = (MatchActionKind)msg.Kind switch
@@ -453,6 +461,8 @@ namespace Fbt.Net
                     MatchActionKind.SellItem => server.SellItem(actionUnit, msg.Arg0, msg.Arg1 != 0),
                     MatchActionKind.DiscardItem => server.DiscardItem(actionUnit, msg.Arg0),
                     MatchActionKind.ToggleMasterPassive => server.ToggleMasterPassive(actionUnit),
+                    MatchActionKind.BuyMasterSeal => server.BuyMasterSeal(actionUnit),
+                    MatchActionKind.RefreshMasterSeals => server.RefreshMasterSeals(actionUnit),
                     _ => false,
                 };
                 if (changed)
@@ -506,12 +516,19 @@ namespace Fbt.Net
             return true;
         }
 
+        Player FindPlayerByConnection(NetworkConnection conn)
+        {
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].Connection == conn) return players[i];
+            return null;
+        }
+
         void OnInput(NetworkConnection conn, InputBroadcast msg, Channel channel)
         {
             try
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
-                var player = players.Find(p => p.Connection == conn);
+                var player = FindPlayerByConnection(conn);
                 if (player?.Unit == null) return;
                 TryEnqueueEpochInputs(player.Inputs, serverMatchEpoch, server.Paused, msg, receivedFrames);
             }
@@ -632,10 +649,11 @@ namespace Fbt.Net
                 if (server != null) return;
                 var client = Client;
                 if (client == null) return;
+                clearQueuedOrders ??= queuedOrders.Clear;
                 bool applied = ApplySnapshotPacket(
                     ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
                     ref lastServerSnapshotTick, msg, Time.unscaledTimeAsDouble, ActiveNav,
-                    out bool enteredMatch, queuedOrders.Clear,
+                    out bool enteredMatch, clearQueuedOrders,
                     requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch,
                     deferReconcile: true);
                 Client = client;
@@ -806,14 +824,14 @@ namespace Fbt.Net
         {
             SerializeServerState();
             int mtu = Math.Max(256, network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
-            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks);
+            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks, snapshotChunkPool);
             return snapshotChunks;
         }
 
         void SendRemoteSnapshotChunks()
         {
             int mtu = Math.Max(256, network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
-            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks);
+            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks, snapshotChunkPool);
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
@@ -846,9 +864,13 @@ namespace Fbt.Net
             if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
             if (Client.OwnUnitId < 0 || Client.World.Paused) { queuedOrders.Clear(); return; }
             Client.Tick(queuedOrders.DequeueTick());
+            var pendingFrames = Client.Pending;
+            int count = Math.Min(pendingFrames.Count, InputPacket.MaxFrames);
+            var frameBytes = inputPacketBuffers[count] ??= new byte[InputPacket.EncodedLength(pendingFrames)];
+            InputPacket.WriteTo(pendingFrames, frameBytes);
             network.ClientManager.Broadcast(new InputBroadcast
             {
-                Frames = InputPacket.Write(Client.Pending),
+                Frames = frameBytes,
                 MatchEpoch = clientMatchEpoch,
             }, Channel.Unreliable);
             ClientTicked?.Invoke();

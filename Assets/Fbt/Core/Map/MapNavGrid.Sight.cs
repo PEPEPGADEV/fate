@@ -11,8 +11,9 @@ namespace Fbt.Core
         public readonly float CosInner;
         public readonly float CosOuter;
         public readonly bool Unobstructed;
+        public readonly bool HideEnemyCone;
 
-        public VisionProfile(float radius, float forwardRadius = 0f, Vector2 forwardDir = default, float cosInner = 1f, float cosOuter = 1f, bool unobstructed = false)
+        public VisionProfile(float radius, float forwardRadius = 0f, Vector2 forwardDir = default, float cosInner = 1f, float cosOuter = 1f, bool unobstructed = false, bool hideEnemyCone = false)
         {
             Radius = radius;
             ForwardRadius = forwardRadius;
@@ -20,12 +21,13 @@ namespace Fbt.Core
             CosInner = cosInner;
             CosOuter = cosOuter;
             Unobstructed = unobstructed;
+            HideEnemyCone = hideEnemyCone;
         }
 
         public static VisionProfile Circle(float radius, bool unobstructed = false) =>
             new VisionProfile(MathF.Max(0f, radius), unobstructed: unobstructed);
 
-        public static VisionProfile Directional(float aroundRadius, float forwardRadius, Vector2 forwardDir, float cosInner, float cosOuter, bool unobstructed = false)
+        public static VisionProfile Directional(float aroundRadius, float forwardRadius, Vector2 forwardDir, float cosInner, float cosOuter, bool unobstructed = false, bool hideEnemyCone = false)
         {
             float around = MathF.Max(0f, aroundRadius);
             float lenSq = forwardDir.LengthSquared();
@@ -34,7 +36,7 @@ namespace Fbt.Core
             var dir = MathF.Abs(lenSq - 1f) <= 1e-5f ? forwardDir : forwardDir / MathF.Sqrt(lenSq);
             float inner = Math.Clamp(cosInner, -1f, 1f);
             float outer = Math.Clamp(cosOuter, -1f, inner);
-            return new VisionProfile(around, forwardRadius, dir, inner, outer, unobstructed);
+            return new VisionProfile(around, forwardRadius, dir, inner, outer, unobstructed, hideEnemyCone);
         }
 
         public bool IsDirectional => ForwardRadius > Radius + 1e-3f && ForwardDir.LengthSquared() > 1e-6f;
@@ -102,6 +104,9 @@ namespace Fbt.Core
     {
         // Just below Fuyuki/Dota's 128-unit elevation tier so 128u cliffs block upward sight while ramps/bridges stay clear.
         public const float CliffSightHeight = 118f;
+
+        [ThreadStatic] static byte[] sightBlockedScratch;
+        [ThreadStatic] static int[] sightPrefixScratch;
 
         public bool HasTree(float x, float y)
         {
@@ -210,6 +215,108 @@ namespace Fbt.Core
             return true;
         }
 
+        void BuildSightPrefixTable(int startCol, int startRow, bool startInTree, float maxVisH,
+            int winC0, int winR0, int bw, int bh, out byte[] blocked, out int[] ps, out int totalBlockers)
+        {
+            int w = Width;
+            byte[] fl = flags;
+            float[] ch = cellHeights;
+
+            int cellCount = bw * bh;
+            blocked = sightBlockedScratch;
+            if (blocked == null || blocked.Length < cellCount)
+                sightBlockedScratch = blocked = new byte[cellCount];
+
+            int psStride = bw + 1;
+            int psCount = (bh + 1) * psStride;
+            ps = sightPrefixScratch;
+            if (ps == null || ps.Length < psCount)
+                sightPrefixScratch = ps = new int[psCount];
+
+            Array.Clear(ps, 0, psStride);
+            for (int lr = 0; lr < bh; lr++)
+            {
+                int r = winR0 + lr;
+                int rowOff = r * w;
+                int blkRowOff = lr * bw;
+                int psRowOff = (lr + 1) * psStride;
+                int psPrevOff = lr * psStride;
+                ps[psRowOff] = 0;
+                bool nearRow = startInTree && Math.Abs(r - startRow) <= 1;
+                int rowSum = 0;
+                for (int lc = 0; lc < bw; lc++)
+                {
+                    int c = winC0 + lc;
+                    byte b = 0;
+                    if (c != startCol || r != startRow)
+                    {
+                        int idx = rowOff + c;
+                        byte f = fl[idx];
+                        if ((f & NavSightBlocked) != 0
+                            || ch[idx] > maxVisH
+                            || ((f & NavTree) != 0 && !(nearRow && Math.Abs(c - startCol) <= 1)))
+                        {
+                            b = 1;
+                        }
+                    }
+                    blocked[blkRowOff + lc] = b;
+                    rowSum += b;
+                    ps[psRowOff + lc + 1] = ps[psPrevOff + lc + 1] + rowSum;
+                }
+            }
+            totalBlockers = ps[bh * psStride + bw];
+        }
+
+        bool TraceSightCellsCached(Vector2 origin, int startCol, int startRow, int endCol, int endRow,
+            float dx, float dy, byte[] blocked, int winC0, int winR0, int bw)
+        {
+            float ox = OriginX, oy = OriginY, cell = Cell;
+            int col = startCol, row = startRow;
+            int stepX = endCol > col ? 1 : (endCol < col ? -1 : 0);
+            int stepY = endRow > row ? 1 : (endRow < row ? -1 : 0);
+
+            float tMaxX = stepX > 0 ? MathF.Max(0f, (ox + (col + 1) * cell - origin.X) / dx)
+                : (stepX < 0 ? MathF.Max(0f, (ox + col * cell - origin.X) / dx) : float.PositiveInfinity);
+            float tDeltaX = stepX != 0 ? MathF.Abs(cell / dx) : float.PositiveInfinity;
+
+            float tMaxY = stepY > 0 ? MathF.Max(0f, (oy + (row + 1) * cell - origin.Y) / dy)
+                : (stepY < 0 ? MathF.Max(0f, (oy + row * cell - origin.Y) / dy) : float.PositiveInfinity);
+            float tDeltaY = stepY != 0 ? MathF.Abs(cell / dy) : float.PositiveInfinity;
+
+            int localIdx = (row - winR0) * bw + (col - winC0);
+            int rowStep = stepY * bw;
+
+            while (col != endCol || row != endRow)
+            {
+                if (col != endCol && row != endRow && MathF.Abs(tMaxX - tMaxY) <= 1e-5f)
+                {
+                    if (blocked[localIdx + stepX] != 0 && blocked[localIdx + rowStep] != 0)
+                        return false;
+                    col += stepX;
+                    row += stepY;
+                    localIdx += stepX + rowStep;
+                    tMaxX += tDeltaX;
+                    tMaxY += tDeltaY;
+                }
+                else if (col != endCol && (row == endRow || tMaxX <= tMaxY))
+                {
+                    col += stepX;
+                    localIdx += stepX;
+                    tMaxX += tDeltaX;
+                }
+                else
+                {
+                    row += stepY;
+                    localIdx += rowStep;
+                    tMaxY += tDeltaY;
+                }
+
+                if (col == endCol && row == endRow) break;
+                if (blocked[localIdx] != 0) return false;
+            }
+            return true;
+        }
+
         public void StampCircleMask(Vector2 center, float radius, byte[] mask, float featherUnits = 96f)
         {
             int w = Width, h = Height;
@@ -278,62 +385,19 @@ namespace Fbt.Core
             int c1 = Math.Min(w - 1, (int)MathF.Floor((viewerPos.X + radius - ox) / cell));
             int r0 = Math.Max(0, (int)MathF.Floor((viewerPos.Y - radius - oy) / cell));
             int r1 = Math.Min(h - 1, (int)MathF.Floor((viewerPos.Y + radius - oy) / cell));
+            if (c0 > c1 || r0 > r1) return;
 
-            int q0MinC = int.MaxValue, q0MaxC = int.MinValue, q0MinR = int.MaxValue, q0MaxR = int.MinValue;
-            int q1MinC = int.MaxValue, q1MaxC = int.MinValue, q1MinR = int.MaxValue, q1MaxR = int.MinValue;
-            int q2MinC = int.MaxValue, q2MaxC = int.MinValue, q2MinR = int.MaxValue, q2MaxR = int.MinValue;
-            int q3MinC = int.MaxValue, q3MaxC = int.MinValue, q3MinR = int.MaxValue, q3MaxR = int.MinValue;
-
-            for (int r = r0; r <= r1; r++)
-            {
-                int rowOff = r * w;
-                bool nearRow = startInTree && Math.Abs(r - startRow) <= 1;
-                for (int c = c0; c <= c1; c++)
-                {
-                    if (c == startCol && r == startRow) continue;
-                    int idx = rowOff + c;
-                    byte f = fl[idx];
-                    bool blocks = (f & NavSightBlocked) != 0
-                        || ch[idx] > maxVisH
-                        || ((f & NavTree) != 0 && !(nearRow && Math.Abs(c - startCol) <= 1));
-                    if (!blocks) continue;
-
-                    if (r >= startRow)
-                    {
-                        if (c >= startCol)
-                        {
-                            if (c < q0MinC) q0MinC = c;
-                            if (c > q0MaxC) q0MaxC = c;
-                            if (r < q0MinR) q0MinR = r;
-                            if (r > q0MaxR) q0MaxR = r;
-                        }
-                        if (c <= startCol)
-                        {
-                            if (c < q1MinC) q1MinC = c;
-                            if (c > q1MaxC) q1MaxC = c;
-                            if (r < q1MinR) q1MinR = r;
-                            if (r > q1MaxR) q1MaxR = r;
-                        }
-                    }
-                    if (r <= startRow)
-                    {
-                        if (c >= startCol)
-                        {
-                            if (c < q2MinC) q2MinC = c;
-                            if (c > q2MaxC) q2MaxC = c;
-                            if (r < q2MinR) q2MinR = r;
-                            if (r > q2MaxR) q2MaxR = r;
-                        }
-                        if (c <= startCol)
-                        {
-                            if (c < q3MinC) q3MinC = c;
-                            if (c > q3MaxC) q3MaxC = c;
-                            if (r < q3MinR) q3MinR = r;
-                            if (r > q3MaxR) q3MaxR = r;
-                        }
-                    }
-                }
-            }
+            int winC0 = Math.Min(c0, startCol);
+            int winC1 = Math.Max(c1, startCol);
+            int winR0 = Math.Min(r0, startRow);
+            int winR1 = Math.Max(r1, startRow);
+            int bw = winC1 - winC0 + 1;
+            int bh = winR1 - winR0 + 1;
+            int psStride = bw + 1;
+            int startLC = startCol - winC0;
+            int startLR = startRow - winR0;
+            BuildSightPrefixTable(startCol, startRow, startInTree, maxVisH, winC0, winR0, bw, bh,
+                out byte[] blocked, out int[] ps, out int totalBlockers);
 
             for (int endRow = r0; endRow <= r1; endRow++)
             {
@@ -341,6 +405,12 @@ namespace Fbt.Core
                 float dy = cy - viewerPos.Y;
                 float dySq = dy * dy;
                 int rowOff = endRow * w;
+                int endLR = endRow - winR0;
+                int minLR = endLR < startLR ? endLR : startLR;
+                int maxLR = endLR > startLR ? endLR : startLR;
+                int psMinRowOff = minLR * psStride;
+                int psMaxRowOff = (maxLR + 1) * psStride;
+                int endBlkRowOff = endLR * bw;
                 for (int endCol = c0; endCol <= c1; endCol++)
                 {
                     float cx = ox + (endCol + 0.5f) * cell;
@@ -359,52 +429,28 @@ namespace Fbt.Core
                     bool closeMelee = distSq <= 150f * 150f && MathF.Abs(targetCellH - viewerH) <= CliffSightHeight;
                     if (!closeMelee && targetCellH > maxVisH) continue;
 
-                    if (startCol == endCol && startRow == endRow)
+                    if (totalBlockers == 0 || (startCol == endCol && startRow == endRow))
                     {
                         mask[endIdx] = peakVal;
                         continue;
                     }
 
-                    int rayMinC, rayMaxC, rayMinR, rayMaxR;
-                    int bMinC, bMaxC, bMinR, bMaxR;
-                    if (endRow >= startRow)
-                    {
-                        rayMinR = startRow;
-                        rayMaxR = endRow;
-                        if (endCol >= startCol)
-                        {
-                            rayMinC = startCol; rayMaxC = endCol;
-                            bMinC = q0MinC; bMaxC = q0MaxC; bMinR = q0MinR; bMaxR = q0MaxR;
-                        }
-                        else
-                        {
-                            rayMinC = endCol; rayMaxC = startCol;
-                            bMinC = q1MinC; bMaxC = q1MaxC; bMinR = q1MinR; bMaxR = q1MaxR;
-                        }
-                    }
-                    else
-                    {
-                        rayMinR = endRow;
-                        rayMaxR = startRow;
-                        if (endCol >= startCol)
-                        {
-                            rayMinC = startCol; rayMaxC = endCol;
-                            bMinC = q2MinC; bMaxC = q2MaxC; bMinR = q2MinR; bMaxR = q2MaxR;
-                        }
-                        else
-                        {
-                            rayMinC = endCol; rayMaxC = startCol;
-                            bMinC = q3MinC; bMaxC = q3MaxC; bMinR = q3MinR; bMaxR = q3MaxR;
-                        }
-                    }
-
-                    if (bMinC > bMaxC || rayMaxC < bMinC || rayMinC > bMaxC || rayMaxR < bMinR || rayMinR > bMaxR)
+                    int endLC = endCol - winC0;
+                    int minLC = endLC < startLC ? endLC : startLC;
+                    int maxLC = endLC > startLC ? endLC : startLC;
+                    int blockersInRect =
+                        ps[psMaxRowOff + maxLC + 1]
+                      - ps[psMinRowOff + maxLC + 1]
+                      - ps[psMaxRowOff + minLC]
+                      + ps[psMinRowOff + minLC];
+                    if (blockersInRect - blocked[endBlkRowOff + endLC] == 0)
                     {
                         mask[endIdx] = peakVal;
                         continue;
                     }
+                    if (endRow == startRow || endCol == startCol) continue;
 
-                    if (TraceSightCells(viewerPos, startCol, startRow, endCol, endRow, dx, dy, maxVisH, closeMelee, startInTree, checkTargetCell: false))
+                    if (TraceSightCellsCached(viewerPos, startCol, startRow, endCol, endRow, dx, dy, blocked, winC0, winR0, bw))
                         mask[endIdx] = peakVal;
                 }
             }
@@ -451,63 +497,22 @@ namespace Fbt.Core
             int r1 = Math.Min(h - 1, (int)MathF.Floor((maxY - oy) / cell));
             if (c0 > c1 || r0 > r1) return;
 
-            int q0MinC = int.MaxValue, q0MaxC = int.MinValue, q0MinR = int.MaxValue, q0MaxR = int.MinValue;
-            int q1MinC = int.MaxValue, q1MaxC = int.MinValue, q1MinR = int.MaxValue, q1MaxR = int.MinValue;
-            int q2MinC = int.MaxValue, q2MaxC = int.MinValue, q2MinR = int.MaxValue, q2MaxR = int.MinValue;
-            int q3MinC = int.MaxValue, q3MaxC = int.MinValue, q3MinR = int.MaxValue, q3MaxR = int.MinValue;
-
+            int winC0 = 0, winR0 = 0, bw = 0, psStride = 0, startLC = 0, startLR = 0, totalBlockers = 0;
+            byte[] blocked = null;
+            int[] ps = null;
             if (!unobstructed)
             {
-                for (int r = r0; r <= r1; r++)
-                {
-                    int rowOff = r * w;
-                    bool nearRow = startInTree && Math.Abs(r - startRow) <= 1;
-                    for (int c = c0; c <= c1; c++)
-                    {
-                        if (c == startCol && r == startRow) continue;
-                        int idx = rowOff + c;
-                        byte f = fl[idx];
-                        bool blocks = (f & NavSightBlocked) != 0
-                            || ch[idx] > maxVisH
-                            || ((f & NavTree) != 0 && !(nearRow && Math.Abs(c - startCol) <= 1));
-                        if (!blocks) continue;
-
-                        if (r >= startRow)
-                        {
-                            if (c >= startCol)
-                            {
-                                if (c < q0MinC) q0MinC = c;
-                                if (c > q0MaxC) q0MaxC = c;
-                                if (r < q0MinR) q0MinR = r;
-                                if (r > q0MaxR) q0MaxR = r;
-                            }
-                            if (c <= startCol)
-                            {
-                                if (c < q1MinC) q1MinC = c;
-                                if (c > q1MaxC) q1MaxC = c;
-                                if (r < q1MinR) q1MinR = r;
-                                if (r > q1MaxR) q1MaxR = r;
-                            }
-                        }
-                        if (r <= startRow)
-                        {
-                            if (c >= startCol)
-                            {
-                                if (c < q2MinC) q2MinC = c;
-                                if (c > q2MaxC) q2MaxC = c;
-                                if (r < q2MinR) q2MinR = r;
-                                if (r > q2MaxR) q2MaxR = r;
-                            }
-                            if (c <= startCol)
-                            {
-                                if (c < q3MinC) q3MinC = c;
-                                if (c > q3MaxC) q3MaxC = c;
-                                if (r < q3MinR) q3MinR = r;
-                                if (r > q3MaxR) q3MaxR = r;
-                            }
-                        }
-                    }
-                }
+                winC0 = Math.Min(c0, startCol);
+                int winC1 = Math.Max(c1, startCol);
+                winR0 = Math.Min(r0, startRow);
+                int winR1 = Math.Max(r1, startRow);
+                bw = winC1 - winC0 + 1;
+                int bh = winR1 - winR0 + 1;
+                psStride = bw + 1;
+                startLC = startCol - winC0;
+                startLR = startRow - winR0;
+                BuildSightPrefixTable(startCol, startRow, startInTree, maxVisH, winC0, winR0, bw, bh,
+                    out blocked, out ps, out totalBlockers);
             }
 
             for (int endRow = r0; endRow <= r1; endRow++)
@@ -516,6 +521,12 @@ namespace Fbt.Core
                 float dy = cy - viewerPos.Y;
                 float dySq = dy * dy;
                 int rowOff = endRow * w;
+                int endLR = endRow - winR0;
+                int minLR = endLR < startLR ? endLR : startLR;
+                int maxLR = endLR > startLR ? endLR : startLR;
+                int psMinRowOff = minLR * psStride;
+                int psMaxRowOff = (maxLR + 1) * psStride;
+                int endBlkRowOff = endLR * bw;
                 for (int endCol = c0; endCol <= c1; endCol++)
                 {
                     float cx = ox + (endCol + 0.5f) * cell;
@@ -555,52 +566,28 @@ namespace Fbt.Core
                     bool closeMelee = distSq <= 150f * 150f && MathF.Abs(targetCellH - viewerH) <= CliffSightHeight;
                     if (!closeMelee && targetCellH > maxVisH) continue;
 
-                    if (startCol == endCol && startRow == endRow)
+                    if (totalBlockers == 0 || (startCol == endCol && startRow == endRow))
                     {
                         mask[endIdx] = peakVal;
                         continue;
                     }
 
-                    int rayMinC, rayMaxC, rayMinR, rayMaxR;
-                    int bMinC, bMaxC, bMinR, bMaxR;
-                    if (endRow >= startRow)
-                    {
-                        rayMinR = startRow;
-                        rayMaxR = endRow;
-                        if (endCol >= startCol)
-                        {
-                            rayMinC = startCol; rayMaxC = endCol;
-                            bMinC = q0MinC; bMaxC = q0MaxC; bMinR = q0MinR; bMaxR = q0MaxR;
-                        }
-                        else
-                        {
-                            rayMinC = endCol; rayMaxC = startCol;
-                            bMinC = q1MinC; bMaxC = q1MaxC; bMinR = q1MinR; bMaxR = q1MaxR;
-                        }
-                    }
-                    else
-                    {
-                        rayMinR = endRow;
-                        rayMaxR = startRow;
-                        if (endCol >= startCol)
-                        {
-                            rayMinC = startCol; rayMaxC = endCol;
-                            bMinC = q2MinC; bMaxC = q2MaxC; bMinR = q2MinR; bMaxR = q2MaxR;
-                        }
-                        else
-                        {
-                            rayMinC = endCol; rayMaxC = startCol;
-                            bMinC = q3MinC; bMaxC = q3MaxC; bMinR = q3MinR; bMaxR = q3MaxR;
-                        }
-                    }
-
-                    if (bMinC > bMaxC || rayMaxC < bMinC || rayMinC > bMaxC || rayMaxR < bMinR || rayMinR > bMaxR)
+                    int endLC = endCol - winC0;
+                    int minLC = endLC < startLC ? endLC : startLC;
+                    int maxLC = endLC > startLC ? endLC : startLC;
+                    int blockersInRect =
+                        ps[psMaxRowOff + maxLC + 1]
+                      - ps[psMinRowOff + maxLC + 1]
+                      - ps[psMaxRowOff + minLC]
+                      + ps[psMinRowOff + minLC];
+                    if (blockersInRect - blocked[endBlkRowOff + endLC] == 0)
                     {
                         mask[endIdx] = peakVal;
                         continue;
                     }
+                    if (endRow == startRow || endCol == startCol) continue;
 
-                    if (TraceSightCells(viewerPos, startCol, startRow, endCol, endRow, dx, dy, maxVisH, closeMelee, startInTree, checkTargetCell: false))
+                    if (TraceSightCellsCached(viewerPos, startCol, startRow, endCol, endRow, dx, dy, blocked, winC0, winR0, bw))
                         mask[endIdx] = peakVal;
                 }
             }

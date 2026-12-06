@@ -565,9 +565,12 @@ namespace Fbt.View
             var lightningRot = anchoredPlanted ? worldRot : flatRot;
             float lightningScale = anchoredPlanted ? 0.52f : 0.85f;
             SyncLoopEffect(ref vv.HarpoonLightningFx, lightningAny, AbilityVisual.VespaSpearLightningMdx, unit.Id,
-                lightningPos, lightningRot, destroyOnEnd: destroyHarpoonFx, fx => fx.Scale = lightningScale);
+                lightningPos, lightningRot, destroyOnEnd: destroyHarpoonFx);
             if (vv.HarpoonLightningFx != null && vv.HarpoonLightningFx.IsAlive)
+            {
+                vv.HarpoonLightningFx.Scale = lightningScale;
                 vv.HarpoonLightningFx.ClockMultiplier = projClockMult;
+            }
 
             return harpoonPoseActing;
         }

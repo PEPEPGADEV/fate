@@ -171,8 +171,9 @@ namespace Fbt.Core.Tests
             sim.Step();
             Assert.AreSame(IkkiF.Of(ikki), ikki.Casting);
 
-            // After 1.4 s cast completes (1.5 - 0.1 s cast reduction): permanent Cursed Shura active with +17.5 all stats,
-            // 725 MS, -0.1 s cast times (with matching anim rate scale), no healing, -1% cur HP/s, -0.5 all stats & -0.2% dash speed/s debuff.
+            // After 1.4 s cast completes (1.5 - 0.1 s cast reduction): permanent Cursed Shura active with +21 all stats,
+            // 725 MS, +1 extra LVL, -0.1 s cast times (with matching anim rate scale), no healing, -0.59375% cur HP/s,
+            // -0.296875 all stats, -2.96875 MS & -0.11875% dash speed/s debuff.
             Run(IkkiF.StanceTime - IkkiTalents.CursedShuraCastReduction + 0.05);
             var boost = CombatBoostModifier.Of(ikki);
             Assert.IsNotNull(boost);
@@ -180,9 +181,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(boost.IsPermanent);
             Assert.AreEqual(725f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.IsTrue(ikki.HealingDisabled);
-            Assert.AreEqual(ikki.BaseStrength + 17.5f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(ikki.BaseAgility + 30f + 17.5f, ikki.Agility, 1e-3f);
-            Assert.AreEqual(ikki.BaseIntelligence + 17.5f, ikki.Intelligence, 1e-3f);
+            Assert.AreEqual(ikki.BaseStrength + 21f, ikki.Strength, 1e-3f);
+            Assert.AreEqual(ikki.BaseAgility + 30f + 21f, ikki.Agility, 1e-3f);
+            Assert.AreEqual(ikki.BaseIntelligence + 21f, ikki.Intelligence, 1e-3f);
 
             // All non-zero cast times are reduced by 0.1 s and scale animation rate proportionally.
             Assert.AreEqual(0.14f, ikki.Abilities[0].CastTimeFor(ikki), 1e-4f);
@@ -209,7 +210,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
             Assert.AreEqual(agiBefore - 1.5f, ikki.Agility, 1e-3f);
             Assert.AreEqual(intBefore - 1.5f, ikki.Intelligence, 1e-3f);
-            Assert.AreEqual(725f - 15f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(725f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
 
             // Healing is blocked while Cursed Shura is active.
@@ -230,7 +231,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(IkkiShuraDrainModifier.Of(ikki));
             Assert.AreEqual(3, IkkiShuraDrainModifier.Of(ikki).Stacks);
             Assert.AreEqual(strBefore - 1.5f, ikki.Strength, 1e-3f);
-            Assert.AreEqual(725f - 15f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(725f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
             Assert.IsNotNull(CombatBoostModifier.Of(ikki));
 
@@ -240,7 +241,115 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red2_CursedShuraDrain_IncreasesNonZeroNonComboCastTimesBy005Per10s_AndKeepsAnimTimingSynced()
+        public void Red2_CursedShura_AddsExtraPlus1CombatAndDefenseLevel()
+        {
+            IkkiD.Of(enemy).Radius = 0f;
+            enemy.Position = new Vector2(5000f, 0f);
+            var q = (IkkiQ)ikki.Abilities[0];
+            var w = (IkkiW)ikki.Abilities[1];
+            var ee = (IkkiEE)ikki.Abilities[3];
+            var book = IkkiR.Of(ikki);
+            var bookW = book.Dashes[1];
+            var t = IkkiT.Of(ikki);
+            var ff = IkkiFF.Of(ikki);
+
+            // Normal Shura: +1 LVL on Q/W/E2/R-W/T (LVL 2), F-F stays LVL 3.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(IkkiF.StanceTime + 0.05);
+            Assert.AreEqual(0, ikki.CombatLevelBonus);
+            Assert.AreEqual(2, q.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, w.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, ee.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, bookW.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, t.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(3, ff.EffectiveCombatLevel(ikki));
+
+            // Unlock Cursed Shura: extra +1 to all combat & defense LVL (Q/W/E2/R-W/T -> 3, W counter -> 4, F-F -> 4).
+            Unlock(ikki, IkkiTalents.CursedShura);
+            Unlock(ikki, IkkiTalents.ShuraMastery);
+            var boost = CombatBoostModifier.Of(ikki);
+            Assert.IsNotNull(boost);
+            Assert.AreEqual(1, boost.CombatLevelBonus);
+            Assert.AreEqual(1, boost.DefenseLevelBonus);
+            Assert.AreEqual(1, ikki.CombatLevelBonus);
+            Assert.AreEqual(1, ikki.DefenseLevelBonus);
+            Assert.AreEqual(3, q.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(3, w.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(3, ee.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(3, bookW.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(3, t.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(4, ff.EffectiveCombatLevel(ikki));
+
+            // Q defense (non-BookMastery) is LVL 3.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
+            Run(q.CastTimeFor(ikki) + 0.02);
+            var qDef = ikki.Modifiers.OfType<DefenseModifier>().Single();
+            Assert.AreEqual((3, ParryKind.Deflect), (qDef.Level, qDef.Parry));
+            Run(0.3);
+
+            // W stance defense is LVL 3 and normal W dash is LVL 3.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            var wDef = ikki.Modifiers.OfType<DefenseModifier>().Single();
+            Assert.AreEqual((3, ParryKind.None), (wDef.Level, wDef.Parry));
+            for (int i = 0; i < Ticks(1.0) && ikki.Dash == null; i++) sim.Step();
+            Assert.IsNotNull(ikki.Dash);
+            Assert.AreEqual(3, ikki.Dash.Params.Level);
+            Run(0.6);
+
+            // W parry counter dash is LVL 4.
+            Unlock(ikki, IkkiTalents.BladeParry);
+            w.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            Assert.AreEqual((3, ParryKind.Deflect), (ikki.Modifiers.OfType<DefenseModifier>().Single().Level, ikki.Modifiers.OfType<DefenseModifier>().Single().Parry));
+            Assert.AreEqual(DefenseResult.Parried, sim.ResolveDefense(ikki, 3, -Vector2.UnitX, ikki.Position + new Vector2(100f, 0f), canParry: true, out _));
+            Assert.IsNotNull(ikki.Dash);
+            Assert.AreEqual(4, ikki.Dash.Params.Level);
+            Run(0.6);
+
+            // E2 cast defense is LVL 3.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, ikki.Position + new Vector2(500f, 0f))));
+            Run(0.1);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
+            Assert.AreEqual(3, ikki.Modifiers.OfType<DefenseModifier>().Single().Level);
+            sim.CancelCast(ikki, startCooldown: false);
+
+            // Book R-W dash is LVL 3.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            Assert.IsNotNull(ikki.Dash);
+            Assert.AreEqual(3, ikki.Dash.Params.Level);
+            Run(1.0);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+
+            // T strike defense is LVL 3.
+            int tStrikesBefore = t.StrikeEvent;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
+            for (int i = 0; i < Ticks(3.0) && t.StrikeEvent == tStrikesBefore; i++) sim.Step();
+            Assert.AreEqual(tStrikesBefore + 1, t.StrikeEvent);
+            Assert.AreEqual(3, ikki.Modifiers.OfType<DefenseModifier>().Single().Level);
+            Run(IkkiT.BoostedRecovery + 0.2);
+
+            // F-F strike dash is LVL 4.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, ikki.Position + new Vector2(900f, 0f))));
+            for (int i = 0; i < Ticks(2.0) && ff.Stage != BoostDashStage.Strike; i++) sim.Step();
+            Assert.AreEqual(BoostDashStage.Strike, ff.Stage);
+            Assert.IsNotNull(ikki.Dash);
+            Assert.AreEqual(4, ikki.Dash.Params.Level);
+            Run(2.6);
+
+            // Stacking Ilyasviel (+1) clamps cleanly at LVL 5.
+            sim.ApplyModifier<IlyasvielBlessingModifier>(ikki, ikki, 10f);
+            Assert.AreEqual(4, q.EffectiveCombatLevel(ikki));
+            Assert.AreEqual(5, ff.EffectiveCombatLevel(ikki));
+            w.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            Assert.AreEqual(4, ikki.Modifiers.OfType<DefenseModifier>().Single().Level);
+            Assert.AreEqual(DefenseResult.Parried, sim.ResolveDefense(ikki, 4, -Vector2.UnitX, ikki.Position + new Vector2(100f, 0f), canParry: true, out _));
+            Assert.AreEqual(5, ikki.Dash.Params.Level);
+        }
+
+        [Test]
+        public void Red2_CursedShuraDrain_IncreasesNonZeroNonComboCastTimesBy0025Per10s_AndKeepsAnimTimingSynced()
         {
             Unlock(ikki, IkkiTalents.CursedShura);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
@@ -291,7 +400,7 @@ namespace Fbt.Core.Tests
             // Stacks = 0: -0.10 s net
             AssertCastTimes(-0.10f);
 
-            // Step into first real drain stack, then verify step boundaries at 9, 10, 20, and 40 stacks.
+            // Step into first real drain stack, then verify step boundaries at 9, 10, 20, 40, and 80 stacks.
             Run(1.05);
             var drain = IkkiShuraDrainModifier.Of(ikki);
             Assert.IsNotNull(drain);
@@ -314,13 +423,17 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.20f, drain.CastTimePenalty, 1e-6f);
             AssertCastTimes(+0.10f);
 
-            // Casting Q at 40 stacks starts with the penalized 0.34 s cast time.
+            drain.Stacks = 80;
+            Assert.AreEqual(0.40f, drain.CastTimePenalty, 1e-6f);
+            AssertCastTimes(+0.30f);
+
+            // Casting Q at 80 stacks starts with the penalized 0.54 s cast time.
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
-            Assert.AreEqual(0.34f, ikki.CastRemaining, 1e-4f);
+            Assert.AreEqual(0.54f, ikki.CastRemaining, 1e-4f);
         }
 
         [Test]
-        public void Red2_CursedShuraDrain_SlowsAllDashesBy02PctPerSecond_PreservingDistance()
+        public void Red2_CursedShuraDrain_SlowsAllDashesBy01PctPerSecond_PreservingDistance()
         {
             enemy.Position = new Vector2(5000f, 0f);
             Unlock(ikki, IkkiTalents.CursedShura);
@@ -341,14 +454,16 @@ namespace Fbt.Core.Tests
             while (ikki.Dash != null && baseRqTicks < 200) { sim.Step(); baseRqTicks++; }
             Assert.AreEqual(550f, ikki.Position.X, 15f);
 
-            // Wait for drain debuff, then jump to 100 stacks (-20% dash speed -> 0.80x multiplier).
+            // Wait for drain debuff, then jump to 200 stacks (-25% dash speed -> 0.75x multiplier).
             Run(1.05);
             var drain = IkkiShuraDrainModifier.Of(ikki);
             Assert.IsNotNull(drain);
             drain.Stacks = 100;
             Assert.AreEqual(0.80f, ikki.DashSpeedMultiplier, 1e-4f);
+            drain.Stacks = 200;
+            Assert.AreEqual(0.60f, ikki.DashSpeedMultiplier, 1e-4f);
 
-            // Slowed Book R->Q dash covers the same 550u but takes ~25% more ticks.
+            // Slowed Book R->Q dash covers the same 550u but takes ~33% more ticks.
             book.Dashes[0].CooldownRemaining = 0f;
             ikki.Position = Vector2.Zero;
             Simulation.Face(ikki, Vector2.UnitX, instant: true);
@@ -358,9 +473,9 @@ namespace Fbt.Core.Tests
             int slowedRqTicks = 0;
             while (ikki.Dash != null && slowedRqTicks < 200) { sim.Step(); slowedRqTicks++; }
             Assert.AreEqual(550f, ikki.Position.X, 15f);
-            Assert.Greater(slowedRqTicks, baseRqTicks + 4, "100 drain stacks (-20% dash speed) must noticeably slow Book R->Q dash");
+            Assert.Greater(slowedRqTicks, baseRqTicks + 4, "200 drain stacks (-25% dash speed) must noticeably slow Book R->Q dash");
 
-            // Slowed Ikki W dash (650u at 2551.5 u/s -> base ~0.255s, at 0.80x -> ~0.319s ~19 ticks).
+            // Slowed Ikki W dash (650u at 2551.5 u/s -> base ~0.255s, at 0.60x -> ~0.425s ~25 ticks).
             book.Open = false;
             ikki.Position = Vector2.Zero;
             Simulation.Face(ikki, Vector2.UnitX, instant: true);
@@ -371,10 +486,10 @@ namespace Fbt.Core.Tests
             int slowedWTicks = 0;
             while (ikki.Dash != null && slowedWTicks < 200) { sim.Step(); slowedWTicks++; }
             Assert.AreEqual(650f, ikki.Position.X, 20f);
-            Assert.That(slowedWTicks, Is.InRange(17, 23));
+            Assert.That(slowedWTicks, Is.InRange(23, 28));
 
             // Extreme stacks clamp DashSpeedMultiplier at 0.05 instead of stalling dashes forever.
-            drain.Stacks = 600;
+            drain.Stacks = 1000;
             Assert.AreEqual(0.05f, ikki.DashSpeedMultiplier, 1e-5f);
         }
 
@@ -489,7 +604,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DamageKind.Magical, q.DamageKindFor(ikki));
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
             Run(q.CastTime + 0.05);
-            float expectedMag = 65f * 1.625f * (1f - enemy.MagicResistance);
+            float expectedMag = 65f * 1.86875f * (1f - enemy.MagicResistance);
             Assert.AreEqual(4000f - expectedMag, enemy.Health, 1e-2f);
 
             // Default W, E2, T defenses have ParryKind.None (block only, no parry).
@@ -504,7 +619,7 @@ namespace Fbt.Core.Tests
             float hpBeforePure = enemy.Health;
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
             Run(q.CastTime + 0.02);
-            Assert.AreEqual(hpBeforePure - 65f * 1.625f, enemy.Health, 1e-2f, "Q deals full Pure damage");
+            Assert.AreEqual(hpBeforePure - 65f * 1.86875f, enemy.Health, 1e-2f, "Q deals full Pure damage");
             Assert.Greater(q.CooldownRemaining, 3f);
 
             // Parrying on Q's own defense resets Q cooldown immediately.

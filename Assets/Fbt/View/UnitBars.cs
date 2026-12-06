@@ -14,6 +14,7 @@ namespace Fbt.View
     {
         const int MaxPopups = 24;
         const float PopupDuration = 0.85f;
+        const float WardAlertDuration = 1.90f;
         const float DamageTrailDecay = 0.8f;
 
         sealed class StackPill
@@ -48,14 +49,14 @@ namespace Fbt.View
                     {
                         shownIcon = icon;
                         Icon.style.backgroundImage = icon != null ? new StyleBackground(icon) : new StyleBackground(StyleKeyword.None);
-                        Icon.style.display = icon != null ? DisplayStyle.Flex : DisplayStyle.None;
+                        SetDisplay(Icon, icon != null ? DisplayStyle.Flex : DisplayStyle.None);
                     }
                     if (shownStacks != stacks) { shownStacks = stacks; Count.text = stacks.ToString(); }
-                    Root.style.display = DisplayStyle.Flex;
+                    SetDisplay(Root, DisplayStyle.Flex);
                     return true;
                 }
                 shownStacks = 0;
-                Root.style.display = DisplayStyle.None;
+                SetDisplay(Root, DisplayStyle.None);
                 return false;
             }
 
@@ -64,6 +65,7 @@ namespace Fbt.View
 
         sealed partial class Bar
         {
+            public VisualElement Anchor;
             public VisualElement Root;
             public VisualElement BadgesRow;
             public Label MarkPill, StatusPill;
@@ -82,6 +84,7 @@ namespace Fbt.View
             public float ShownMaxHp = -1f;
             public float DamageTrail = 1f;
             public float PeakStun;
+            public float ShownStunFraction = -1f;
             public float ShownSubFraction = -1f;
             public float LastHp;
             public bool HasLastHp;
@@ -100,14 +103,22 @@ namespace Fbt.View
 
         sealed class Popup
         {
+            public VisualElement Anchor;
             public Label Label;
             public bool Active;
             public CombatCalloutKind Kind;
             public bool IsCallout;
             public Vector3 WorldOrigin;
             public Vector2 ShownPos = new Vector2(float.NaN, float.NaN);
+            public float ShownOpacity = -1f;
             public float Elapsed;
             public float DriftX;
+        }
+
+        static void SetDisplay(VisualElement el, DisplayStyle next)
+        {
+            if (el != null && el.style.display != next)
+                el.style.display = next;
         }
 
         readonly VisualElement container;
@@ -127,11 +138,18 @@ namespace Fbt.View
                 combatTextContainer.pickingMode = PickingMode.Ignore;
                 for (int i = 0; i < MaxPopups; i++)
                 {
+                    var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
+                    anchor.style.position = Position.Absolute;
+                    anchor.style.left = 0f;
+                    anchor.style.top = 0f;
+                    anchor.style.display = DisplayStyle.None;
+
                     var lbl = new Label { pickingMode = PickingMode.Ignore };
                     lbl.AddToClassList("combat-pop");
-                    lbl.style.display = DisplayStyle.None;
-                    combatTextContainer.Add(lbl);
-                    popups.Add(new Popup { Label = lbl });
+                    lbl.style.whiteSpace = WhiteSpace.NoWrap;
+                    anchor.Add(lbl);
+                    combatTextContainer.Add(anchor);
+                    popups.Add(new Popup { Anchor = anchor, Label = lbl });
                 }
             }
         }
@@ -145,10 +163,8 @@ namespace Fbt.View
             bool showBars = settings.ShowHealthBars && !lobbyHidden;
             bool showNumbers = settings.ShowBarNumbers;
             bool showPopups = settings.ShowCombatText && !lobbyHidden && combatTextContainer != null;
-            if (container != null)
-                container.style.display = showBars ? DisplayStyle.Flex : DisplayStyle.None;
-            if (combatTextContainer != null)
-                combatTextContainer.style.display = showPopups ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(container, showBars ? DisplayStyle.Flex : DisplayStyle.None);
+            SetDisplay(combatTextContainer, showPopups ? DisplayStyle.Flex : DisplayStyle.None);
 
             var cam = Camera.main;
             float dt = world != null && world.Paused ? 0f : Mathf.Max(Time.deltaTime, Time.unscaledDeltaTime * 0.25f);
@@ -206,13 +222,13 @@ namespace Fbt.View
 
                 if (!showBars || !anchored || (views != null && views.IsOverheadBarHidden(unit.Id)))
                 {
-                    bar.Root.style.display = DisplayStyle.None;
+                    SetDisplay(bar.Anchor, DisplayStyle.None);
                     continue;
                 }
 
                 if (!HudChrome.TryWorldToPanel(panel, cam, headWorld, out var panelPt))
                 {
-                    bar.Root.style.display = DisplayStyle.None;
+                    SetDisplay(bar.Anchor, DisplayStyle.None);
                     continue;
                 }
 
@@ -233,7 +249,7 @@ namespace Fbt.View
 
         internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1) =>
             unit != null && unit.IsAlive && (unit.IsTargetable || unit.Kind == UnitKind.Ward) && !unit.IsProtected
-            && (!unit.IsCamouflaged || (world != null && viewerTeam >= 0 && unit.Team != viewerTeam && !world.IsCamouflagedFrom(unit, viewerTeam)));
+            && (!unit.IsCamouflaged || (world != null && viewerTeam >= 0 && (unit.Team == viewerTeam || !world.IsCamouflagedFrom(unit, viewerTeam))));
 
         static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim) =>
             HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out drawnSim);
@@ -246,11 +262,12 @@ namespace Fbt.View
             bar.ShownBarrier = -1;
             bar.ShownWardSec = -1;
             bar.PeakStun = 0f;
+            bar.ShownStunFraction = -1f;
             bar.TremorPill.Reset();
             bar.BleedPill.Reset();
             bar.BurnPill.Reset();
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
-            bar.Root.style.display = DisplayStyle.None;
+            SetDisplay(bar.Anchor, DisplayStyle.None);
         }
 
         internal void SyncUnitBar(int index, Simulation world, Simulation remote, Unit own, Unit controlled,
@@ -265,13 +282,15 @@ namespace Fbt.View
                 return;
             }
 
-            bar.Root.style.display = DisplayStyle.Flex;
-            // Position via left/top so USS `translate: -50% -100%` centers horizontally and anchors bottom at headWorld.
-            if (float.IsNaN(bar.ShownPos.x) || (localPosition - bar.ShownPos).sqrMagnitude >= 0.01f)
+            SetDisplay(bar.Anchor, DisplayStyle.Flex);
+            // Position outer anchor via transform translate (zero Yoga layout dirties) while inner `.unit-bar`
+            // retains USS `translate: -50% -100%` to center horizontally and anchor bottom at headWorld.
+            if (float.IsNaN(bar.ShownPos.x)
+                || Mathf.Abs(localPosition.x - bar.ShownPos.x) >= 0.25f
+                || Mathf.Abs(localPosition.y - bar.ShownPos.y) >= 0.25f)
             {
                 bar.ShownPos = localPosition;
-                bar.Root.style.left = localPosition.x;
-                bar.Root.style.top = localPosition.y;
+                bar.Anchor.style.translate = new Translate(localPosition.x, localPosition.y);
             }
 
             bool localOwned = own != null && world != null
@@ -314,12 +333,12 @@ namespace Fbt.View
                     bar.ShownMarkTenths = markTenths;
                     bar.MarkPill.text = markTenths > 0 ? $"МЕТКА {markTenths / 10}.{markTenths % 10}" : "МЕТКА";
                 }
-                bar.MarkPill.style.display = DisplayStyle.Flex;
+                SetDisplay(bar.MarkPill, DisplayStyle.Flex);
             }
             else
             {
                 bar.ShownMarkTenths = -1;
-                bar.MarkPill.style.display = DisplayStyle.None;
+                SetDisplay(bar.MarkPill, DisplayStyle.None);
             }
 
             int statusKind = 0; // 1 = invuln, 2 = parry, 3 = shield, 4 = anti-stun, 5 = evade, 6 = silence
@@ -379,11 +398,11 @@ namespace Fbt.View
                     bar.StatusPill.EnableInClassList("status-cyan", statusStyle == 2);
                     bar.StatusPill.EnableInClassList("status-crimson", statusStyle == 3);
                 }
-                bar.StatusPill.style.display = DisplayStyle.Flex;
+                SetDisplay(bar.StatusPill, DisplayStyle.Flex);
             }
             else
             {
-                bar.StatusPill.style.display = DisplayStyle.None;
+                SetDisplay(bar.StatusPill, DisplayStyle.None);
             }
 
             HudModifiers.GetOverheadStacks(unit,
@@ -395,8 +414,8 @@ namespace Fbt.View
             bool hasBurn = bar.BurnPill.Sync(burnStacks, burnIcon);
 
             bool hasCounter = UpdateCounterBadge(bar, unit);
-            bar.BadgesRow.style.display = hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasCounter
-                ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasCounter
+                ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
         static bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target, out float maxRemaining)
@@ -450,11 +469,11 @@ namespace Fbt.View
                     bar.ShownName = displayName;
                     bar.NameLabel.text = displayName;
                 }
-                bar.NameLabel.style.display = DisplayStyle.Flex;
+                SetDisplay(bar.NameLabel, DisplayStyle.Flex);
             }
             else
             {
-                bar.NameLabel.style.display = DisplayStyle.None;
+                SetDisplay(bar.NameLabel, DisplayStyle.None);
             }
 
             bool isWard = unit.Kind == UnitKind.Ward;
@@ -462,7 +481,7 @@ namespace Fbt.View
             bool showWardTimer = wardMod != null && wardMod.Remaining > 0f;
             bool showHpLabel = !isWard && showNumbers;
             bool showRightLabel = showWardTimer || showHpLabel;
-            bar.HpText.style.display = showRightLabel ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(bar.HpText, showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
             if (showWardTimer)
             {
                 int sec = Mathf.Max(0, Mathf.CeilToInt(wardMod.Remaining));
@@ -493,7 +512,7 @@ namespace Fbt.View
             {
                 bar.ShownWardSec = -1;
             }
-            bar.HeaderRow.style.display = hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(bar.HeaderRow, hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
 
             if (!Mathf.Approximately(bar.ShownMaxHp, unit.MaxHealth))
             {
@@ -517,15 +536,20 @@ namespace Fbt.View
             if (!unit.IsStunned)
             {
                 bar.PeakStun = 0f;
-                bar.StunTrack.style.display = DisplayStyle.None;
+                bar.ShownStunFraction = -1f;
+                SetDisplay(bar.StunTrack, DisplayStyle.None);
                 return;
             }
 
             float rem = unit.MaxStunRemaining;
             if (rem > bar.PeakStun) bar.PeakStun = rem;
             float frac = bar.PeakStun > 0.001f ? Mathf.Clamp01(rem / bar.PeakStun) : 1f;
-            bar.StunTrack.style.display = DisplayStyle.Flex;
-            bar.StunFill.style.scale = new Scale(new Vector2(frac, 1f));
+            SetDisplay(bar.StunTrack, DisplayStyle.Flex);
+            if (Mathf.Abs(frac - bar.ShownStunFraction) > 0.002f)
+            {
+                bar.ShownStunFraction = frac;
+                bar.StunFill.style.scale = new Scale(new Vector2(frac, 1f));
+            }
         }
 
         static void UpdateSubBar(Bar bar, Simulation sim, Unit unit, bool localOwned, bool isEnemy)
@@ -555,12 +579,12 @@ namespace Fbt.View
 
             if (subFrac < 0f)
             {
-                bar.SubTrack.style.display = DisplayStyle.None;
+                SetDisplay(bar.SubTrack, DisplayStyle.None);
                 bar.ShownSubFraction = -1f;
                 return;
             }
 
-            bar.SubTrack.style.display = DisplayStyle.Flex;
+            SetDisplay(bar.SubTrack, DisplayStyle.Flex);
             if (bar.SubStyle != subStyle)
             {
                 bar.SubStyle = subStyle;
@@ -593,8 +617,9 @@ namespace Fbt.View
             ResetPopupClasses(lbl);
             lbl.AddToClassList("pop-damage");
             if (damage >= 250) lbl.AddToClassList("pop-heavy");
+            pop.ShownOpacity = 1f;
             lbl.style.opacity = 1f;
-            lbl.style.display = DisplayStyle.Flex;
+            SetDisplay(pop.Anchor, DisplayStyle.Flex);
         }
 
         void SpawnCalloutPopup(CombatCallout callout)
@@ -645,13 +670,18 @@ namespace Fbt.View
                     lbl.text = "TREMOR BURST!";
                     lbl.AddToClassList("pop-tremor");
                     break;
+                case CombatCalloutKind.WardDestroyed:
+                    lbl.text = "!";
+                    lbl.AddToClassList("pop-ward-alert");
+                    break;
                 default:
                     lbl.text = "КЛЭШ!";
                     lbl.AddToClassList("pop-clash");
                     break;
             }
+            pop.ShownOpacity = 1f;
             lbl.style.opacity = 1f;
-            lbl.style.display = DisplayStyle.Flex;
+            SetDisplay(pop.Anchor, DisplayStyle.Flex);
         }
 
         Popup NextPopup()
@@ -679,6 +709,7 @@ namespace Fbt.View
             lbl.RemoveFromClassList("pop-pierce");
             lbl.RemoveFromClassList("pop-clash");
             lbl.RemoveFromClassList("pop-tremor");
+            lbl.RemoveFromClassList("pop-ward-alert");
         }
 
         void UpdatePopups(IPanel panel, Camera cam, float dt)
@@ -687,32 +718,42 @@ namespace Fbt.View
             {
                 var pop = popups[i];
                 if (!pop.Active) continue;
+                bool isWardAlert = pop.IsCallout && pop.Kind == CombatCalloutKind.WardDestroyed;
+                float duration = isWardAlert ? WardAlertDuration : PopupDuration;
                 pop.Elapsed += dt;
-                if (pop.Elapsed >= PopupDuration)
+                if (pop.Elapsed >= duration)
                 {
                     pop.Active = false;
-                    pop.Label.style.display = DisplayStyle.None;
+                    SetDisplay(pop.Anchor, DisplayStyle.None);
                     continue;
                 }
 
                 if (!HudChrome.TryWorldToPanel(panel, cam, pop.WorldOrigin, out var pt))
                 {
-                    pop.Label.style.display = DisplayStyle.None;
+                    SetDisplay(pop.Anchor, DisplayStyle.None);
                     continue;
                 }
 
-                pop.Label.style.display = DisplayStyle.Flex;
-                float u = Mathf.Clamp01(pop.Elapsed / PopupDuration);
-                float lift = 1f - (1f - u) * (1f - u);
+                SetDisplay(pop.Anchor, DisplayStyle.Flex);
+                float u = Mathf.Clamp01(pop.Elapsed / duration);
+                float lift = isWardAlert
+                    ? 14f * (1f - (1f - Mathf.Min(1f, u * 3f)) * (1f - Mathf.Min(1f, u * 3f))) + Mathf.Sin(pop.Elapsed * 14f) * 3.5f * (1f - u)
+                    : 40f * (1f - (1f - u) * (1f - u));
                 var localPt = combatTextContainer != null ? combatTextContainer.WorldToLocal(pt) : pt;
-                var pos = new Vector2(localPt.x + pop.DriftX * lift, localPt.y - 40f * lift);
-                if (float.IsNaN(pop.ShownPos.x) || (pos - pop.ShownPos).sqrMagnitude >= 0.01f)
+                var pos = new Vector2(localPt.x + pop.DriftX * u, localPt.y - lift);
+                if (float.IsNaN(pop.ShownPos.x)
+                    || Mathf.Abs(pos.x - pop.ShownPos.x) >= 0.25f
+                    || Mathf.Abs(pos.y - pop.ShownPos.y) >= 0.25f)
                 {
                     pop.ShownPos = pos;
-                    pop.Label.style.left = pos.x;
-                    pop.Label.style.top = pos.y;
+                    pop.Anchor.style.translate = new Translate(pos.x, pos.y);
                 }
-                pop.Label.style.opacity = u < 0.62f ? 1f : Mathf.Clamp01((1f - u) / 0.38f);
+                float alpha = u < 0.62f ? 1f : Mathf.Clamp01((1f - u) / 0.38f);
+                if (Mathf.Abs(alpha - pop.ShownOpacity) > 0.005f)
+                {
+                    pop.ShownOpacity = alpha;
+                    pop.Label.style.opacity = alpha;
+                }
             }
         }
 
@@ -722,12 +763,18 @@ namespace Fbt.View
             {
                 if (!popups[i].Active) continue;
                 popups[i].Active = false;
-                popups[i].Label.style.display = DisplayStyle.None;
+                SetDisplay(popups[i].Anchor, DisplayStyle.None);
             }
         }
 
         Bar CreateBar()
         {
+            var anchor = new VisualElement { pickingMode = PickingMode.Ignore };
+            anchor.style.position = Position.Absolute;
+            anchor.style.left = 0f;
+            anchor.style.top = 0f;
+            anchor.style.display = DisplayStyle.None;
+
             var root = new VisualElement { pickingMode = PickingMode.Ignore };
             root.AddToClassList("unit-bar");
 
@@ -782,10 +829,12 @@ namespace Fbt.View
             root.Add(stunTrack);
             root.Add(hpTrack);
             root.Add(subTrack);
-            container?.Add(root);
+            anchor.Add(root);
+            container?.Add(anchor);
 
             var created = new Bar
             {
+                Anchor = anchor,
                 Root = root,
                 BadgesRow = badges,
                 MarkPill = mark,

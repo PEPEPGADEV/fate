@@ -19,6 +19,7 @@ namespace Fbt.Vfx
 
         public InitSkinnedPositionFromCPSnapshot(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             snapshotCp = kv.Int("m_nSnapshotControlPointNumber", 6);
             cp = kv.Int("m_nControlPointNumber");
             rigid = kv.Bool("m_bRigid");
@@ -41,9 +42,9 @@ namespace Fbt.Vfx
             var prev = b.Vectors(Field.PositionPrevious);
             bool writePrev = s.IsUnwritten(Field.PositionPrevious);
             var normals = setNormal && s.IsUnwritten(Field.Normal) ? b.Vectors(Field.Normal) : null;
-            var control = s.ControlPoint(cp);
+            ref readonly var control = ref s.ControlPointRef(cp);
             var obj = control.ModelObject;
-            var snapControl = s.ControlPoint(snapshotCp);
+            ref readonly var snapControl = ref s.ControlPointRef(snapshotCp);
             var model = snapControl.ModelObject?.Model ?? snapControl.Model ?? obj?.Model ?? control.Model;
             var geom = model?.Geometry;
             var placement = obj?.Transform ?? control.Transform;
@@ -58,10 +59,13 @@ namespace Fbt.Vfx
                     var skinModel = obj?.Model ?? model;
                     var skinGeom = skinModel?.Geometry ?? geom;
                     st.Skin.Refresh(s.Age, obj, skinModel, skinGeom);
+                    bool readPer = readIndex.IsPerParticle, incPer = increment.IsPerParticle;
+                    int constBase = readPer ? 0 : (int)readIndex.Eval(s);
+                    int constStep = incPer ? 1 : Math.Max(1, (int)increment.Eval(s));
                     for (int i = first; i < b.Count; i++)
                     {
-                        int baseIdx = (int)readIndex.Eval(s, i);
-                        int step = Math.Max(1, (int)increment.Eval(s, i));
+                        int baseIdx = readPer ? (int)readIndex.Eval(s, i) : constBase;
+                        int step = incPer ? Math.Max(1, (int)increment.Eval(s, i)) : constStep;
                         if (!st.Initialized) { st.Initialized = true; st.NextIndex = baseIdx; }
                         int v = random ? s.Random.NextIndex(total)
                             : readIndex.IsLiteral ? (st.NextIndex % total + total) % total
@@ -116,6 +120,7 @@ namespace Fbt.Vfx
 
         public MovementSkinnedPositionFromCPSnapshot(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             snapshotCp = Math.Clamp(kv.Int("m_nSnapshotControlPointNumber", 1), 0, ParticleSystem.MaxControlPoints - 1);
             snapshotSubset = kv.Str("m_strSnapshotSubset", "");
             cp = Math.Clamp(kv.Int("m_nControlPointNumber"), 0, ParticleSystem.MaxControlPoints - 1);
@@ -134,7 +139,7 @@ namespace Fbt.Vfx
 
         public override bool UsesControlPointModel => true;
         public override bool NeedsBonePose => true;
-        public override void Restart(ParticleSystem s) => s.State<State>(this).Reset();
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -143,7 +148,7 @@ namespace Fbt.Vfx
             int next = (int)startPoint.Eval(s);
             if (!string.IsNullOrEmpty(snapshotSubset)) return;
 
-            var snapControl = s.ControlPoint(snapshotCp);
+            ref readonly var snapControl = ref s.ControlPointRef(snapshotCp);
             var snapModel = snapControl.ModelObject?.Model ?? snapControl.Model;
             var geom = snapModel?.Geometry;
             if (geom == null || geom.Meshes.Length == 0) return;
@@ -151,7 +156,7 @@ namespace Fbt.Vfx
             for (int m = 0; m < geom.Meshes.Length; m++) totalVerts += geom.Meshes[m].Positions.Length;
             if (totalVerts <= 0) return;
 
-            var skinControl = s.ControlPoint(cp);
+            ref readonly var skinControl = ref s.ControlPointRef(cp);
             var obj = skinControl.ModelObject;
             var skinModel = obj?.Model ?? skinControl.Model ?? snapModel;
             var skinGeom = skinModel?.Geometry ?? geom;
@@ -163,14 +168,17 @@ namespace Fbt.Vfx
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
             var normals = setNormal ? b.Vectors(Field.Normal) : null;
+            bool interpPer = interpolation.IsPerParticle, readPer = direct && readIndex.IsPerParticle;
+            float constWeight = interpPer ? 0f : interpolation.Eval(s);
+            int constDirectIdx = direct && !readPer ? (int)readIndex.Eval(s) : 0;
 
             for (int i = 0; i < b.Count; i++)
             {
-                float weight = interpolation.Eval(s, i);
+                float weight = interpPer ? interpolation.Eval(s, i) : constWeight;
                 int row;
                 if (direct)
                 {
-                    int di = (int)readIndex.Eval(s, i);
+                    int di = readPer ? (int)readIndex.Eval(s, i) : constDirectIdx;
                     row = (int)((uint)di % (uint)totalVerts);
                 }
                 else if (random)
@@ -221,8 +229,8 @@ namespace Fbt.Vfx
 
         public override void Operate(ParticleSystem s, float strength)
         {
-            var cur = s.ControlPoint(cp);
-            var prv = s.PreviousControlPoint(cp);
+            ref readonly var cur = ref s.ControlPointRef(cp);
+            ref readonly var prv = ref s.PreviousControlPointRef(cp);
             var delta = (cur.Position - prv.Position) * strength;
             bool movePos = delta.LengthSquared() > 1e-10f;
             bool rotChanged = transformNormals && cur.Rotation != prv.Rotation;

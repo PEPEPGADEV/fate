@@ -33,7 +33,7 @@ namespace Fbt.Core
 
         readonly List<InputFrame> pending = new List<InputFrame>();
         readonly Stopwatch resimTimer = new Stopwatch();
-        readonly MemoryStream readStream = new MemoryStream(2048);
+        readonly ByteArrayReadStream readStream = new ByteArrayReadStream();
         readonly BinaryReader readReader;
         uint nextSeq = 1;
         long lastSnapshotTick = -1;
@@ -207,11 +207,15 @@ namespace Fbt.Core
 
         void ReadWorldState(byte[] state, int length)
         {
-            readStream.Position = 0;
-            readStream.SetLength(0);
-            readStream.Write(state, 0, length);
-            readStream.Position = 0;
-            World.ReadState(readReader);
+            readStream.Reset(state, 0, length);
+            try
+            {
+                World.ReadState(readReader);
+            }
+            finally
+            {
+                readStream.ClearReference();
+            }
         }
 
         // Same order as the server tick: apply input, then step the whole world.
@@ -337,5 +341,88 @@ namespace Fbt.Core
             if (unit != null && sim != null) sim.Apply(unit, frame);
             LastApplied = frame.Seq;
         }
+    }
+
+    /// <summary>Reusable zero-copy read-only <see cref="Stream"/> over a caller-owned byte array slice.</summary>
+    internal sealed class ByteArrayReadStream : Stream
+    {
+        byte[] buffer = Array.Empty<byte>();
+        int origin;
+        int length;
+        int position;
+
+        public void Reset(byte[] data, int offset, int count)
+        {
+            if (data == null) throw new ArgumentNullException(nameof(data));
+            if ((uint)offset > (uint)data.Length || count < 0 || offset + count > data.Length)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            buffer = data;
+            origin = offset;
+            length = count;
+            position = 0;
+        }
+
+        public void ClearReference()
+        {
+            buffer = Array.Empty<byte>();
+            origin = 0;
+            length = 0;
+            position = 0;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => length;
+
+        public override long Position
+        {
+            get => position;
+            set
+            {
+                if (value < 0 || value > length) throw new ArgumentOutOfRangeException(nameof(value));
+                position = (int)value;
+            }
+        }
+
+        public override int ReadByte() => position < length ? buffer[origin + position++] : -1;
+
+        public override int Read(byte[] dst, int offset, int count)
+        {
+            int avail = length - position;
+            if (avail <= 0 || count <= 0) return 0;
+            int n = count < avail ? count : avail;
+            Buffer.BlockCopy(buffer, origin + position, dst, offset, n);
+            position += n;
+            return n;
+        }
+
+        public override int Read(Span<byte> dst)
+        {
+            int avail = length - position;
+            if (avail <= 0 || dst.IsEmpty) return 0;
+            int n = dst.Length < avail ? dst.Length : avail;
+            buffer.AsSpan(origin + position, n).CopyTo(dst);
+            position += n;
+            return n;
+        }
+
+        public override long Seek(long offset, SeekOrigin loc)
+        {
+            long next = loc switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => position + offset,
+                SeekOrigin.End => length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(loc)),
+            };
+            if (next < 0 || next > length) throw new IOException("Seek out of range.");
+            position = (int)next;
+            return position;
+        }
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

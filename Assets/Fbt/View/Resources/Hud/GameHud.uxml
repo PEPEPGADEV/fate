@@ -274,6 +274,7 @@
         <!-- Right-Click Item Context Menu -->
         <ui:VisualElement name="item-context-menu" class="item-context-menu chamfer-host">
             <ui:Label name="item-ctx-title" text="" class="item-ctx-title" picking-mode="Ignore" />
+            <ui:Button name="item-ctx-stash" text="В тайник" class="item-ctx-btn stash" />
             <ui:Button name="item-ctx-sell" text="" class="item-ctx-btn sell" />
             <ui:Button name="item-ctx-sell-all" text="" class="item-ctx-btn sell-all" />
             <ui:VisualElement name="item-ctx-divider" class="item-ctx-divider" picking-mode="Ignore" />
@@ -294,6 +295,7 @@
                 <ui:VisualElement class="lobby-nav">
                     <ui:Button name="lobby-nav-play" text="◆   ИГРАТЬ" class="lobby-nav-btn lobby-nav-primary" />
                     <ui:Button name="lobby-nav-codex" text="◆   СПРАВОЧНИК" class="lobby-nav-btn" />
+                    <ui:Button name="lobby-nav-patches" text="◆   ПАТЧИ" class="lobby-nav-btn" />
                     <ui:Button name="lobby-settings" text="◆   НАСТРОЙКИ" class="lobby-nav-btn" />
                     <ui:Button name="lobby-quit" text="◆   ВЫХОД" class="lobby-nav-btn" />
                 </ui:VisualElement>
@@ -525,7 +527,6 @@
                     <ui:Label name="diagnostics" class="drawer-hint drawer-diag" />
                     <ui:VisualElement class="drawer-btn-row drawer-footer-actions">
                         <ui:Button name="open-settings" text="НАСТРОЙКИ" tooltip="Открыть настройки (Esc)" />
-                        <ui:Button name="disconnect" text="ВЫЙТИ" class="drawer-danger" tooltip="Покинуть матч" />
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -548,6 +549,7 @@
                         <ui:Button name="tab-interface" class="settings-tab-btn" />
                     </ui:VisualElement>
                     <ui:VisualElement class="settings-sidebar-spacer" />
+                    <ui:Button name="settings-leave-match" text="ВЫЙТИ ИЗ МАТЧА" class="drawer-danger settings-leave-match" />
                     <ui:Button name="settings-close" text="ГОТОВО" class="primary settings-done" />
                 </ui:VisualElement>
                 <ui:VisualElement class="settings-main">

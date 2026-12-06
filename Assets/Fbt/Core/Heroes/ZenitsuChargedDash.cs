@@ -77,12 +77,7 @@ namespace Fbt.Core
         {
             Simulation.Face(caster, Aim(caster.Position, caster.CastTarget.Point, caster.Facing, out _), instant: true);
             caster.CastRemaining -= ZenitsuD.Of(caster)?.TakeCharge(CastTimeFor(caster)) ?? 0f;
-            if (caster.CastRemaining <= 1e-4f) { sim.CompleteCast(caster); return; }
-            if (!(this is ZenitsuT))
-            {
-                float max = CastTimeFor(caster);
-                ZenitsuD.Of(caster)?.BeginTalentChargePulse(caster, max - caster.CastRemaining, max * 0.5f);
-            }
+            if (caster.CastRemaining <= 1e-4f) sim.CompleteCast(caster);
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster)

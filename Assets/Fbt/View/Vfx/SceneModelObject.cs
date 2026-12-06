@@ -151,12 +151,25 @@ namespace Fbt.View
             : fixedSequence >= -1 ? 1f
             : (!Active(out var state, out _) ? 1f : animation.enabled ? state.speed / Mathf.Max(0.0001f, UnitTimeScale) : 0f);
 
+        int lastActiveIndex = -1;
+
         // The playing state with the most weight, as VRF reads the controller's active animation.
         bool Active(out AnimationState active, out int sequenceIndex)
         {
             active = null;
             sequenceIndex = -1;
             if (animation == null || states == null) return false;
+            int last = lastActiveIndex;
+            if ((uint)last < (uint)states.Length)
+            {
+                var prev = states[last];
+                if (prev != null && prev.enabled && prev.weight >= 0.999f)
+                {
+                    active = prev;
+                    sequenceIndex = last;
+                    return true;
+                }
+            }
             for (int i = 0; i < states.Length; i++)
             {
                 var state = states[i];
@@ -166,6 +179,7 @@ namespace Fbt.View
                     sequenceIndex = i;
                 }
             }
+            lastActiveIndex = sequenceIndex;
             return active != null;
         }
     }

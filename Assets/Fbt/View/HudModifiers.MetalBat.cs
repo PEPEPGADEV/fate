@@ -6,6 +6,34 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
+        static int cachedMbBarrierAmt = -1;
+        static string cachedMbBarrierStr;
+        static int cachedMbHealRem = -1;
+        static string cachedMbHealRemStr;
+        static int cachedMbHastePct = -1;
+        static string cachedMbHasteStr;
+
+        static string FormatMetalBatBarrier(int amt)
+        {
+            if ((uint)amt < (uint)IntBadges.Length) return FormatInt(amt);
+            if (amt != cachedMbBarrierAmt) { cachedMbBarrierAmt = amt; cachedMbBarrierStr = amt.ToString(); }
+            return cachedMbBarrierStr;
+        }
+
+        static string FormatMetalBatHealReserve(int rem)
+        {
+            if (rem <= 0) return "0";
+            if ((uint)rem < (uint)PlusBadges.Length) return FormatPlus(rem);
+            if (rem != cachedMbHealRem) { cachedMbHealRem = rem; cachedMbHealRemStr = $"+{rem}"; }
+            return cachedMbHealRemStr;
+        }
+
+        static string FormatMetalBatHastePct(int pct)
+        {
+            if (pct != cachedMbHastePct) { cachedMbHastePct = pct; cachedMbHasteStr = $"+{pct}%"; }
+            return cachedMbHasteStr;
+        }
+
         static bool TryCollectMetalBatModifier(Unit unit, Modifier m, List<HudBuffInfo> results, bool includeTooltipText)
         {
             switch (m)
@@ -91,7 +119,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Debuff,
                         Icon = icon,
                         Glyph = icon == null ? "УДАР" : null,
-                        Badge = $"-{crip.SlowPct:0}%",
+                        Badge = FormatMinusPct(Mathf.RoundToInt(crip.SlowPct)),
                         Remaining = crip.Remaining,
                         Fraction = crip.TotalDuration > 0.01f ? Mathf.Clamp01(crip.Remaining / crip.TotalDuration) : -1f,
                         Title = "Закалённая бита",
@@ -104,18 +132,19 @@ namespace Fbt.View
                 case MetalBatBarrierModifier barrier:
                 {
                     var icon = AbilityVisual.MetalBatEIcon;
+                    int amt = Mathf.CeilToInt(barrier.CurrentAmount);
                     results.Add(new HudBuffInfo
                     {
                         Key = "metal-bat-barrier",
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
                         Glyph = icon == null ? "ЩИТ" : null,
-                        Badge = $"{Mathf.CeilToInt(barrier.CurrentAmount)}",
+                        Badge = FormatMetalBatBarrier(amt),
                         Remaining = barrier.Remaining,
                         Fraction = barrier.TotalDuration > 0.01f ? Mathf.Clamp01(barrier.Remaining / barrier.TotalDuration) : -1f,
                         Title = "Лихой разбег",
                         Description = includeTooltipText
-                            ? $"Барьер поглощает до {Mathf.CeilToInt(barrier.CurrentAmount)} урона."
+                            ? $"Барьер поглощает до {amt} урона."
                             : null,
                     });
                     return true;
@@ -129,7 +158,7 @@ namespace Fbt.View
                         Kind = HudBuffKind.Buff,
                         Icon = icon,
                         Glyph = icon == null ? "СКР" : null,
-                        Badge = $"+{haste.MoveSpeedPct:0}%",
+                        Badge = FormatMetalBatHastePct(Mathf.RoundToInt(haste.MoveSpeedPct)),
                         Remaining = haste.Remaining,
                         Fraction = haste.TotalDuration > 0.01f ? Mathf.Clamp01(haste.Remaining / haste.TotalDuration) : -1f,
                         Title = "Сила духа",
@@ -218,36 +247,38 @@ namespace Fbt.View
             {
                 float cap = mbd.UnbrokenRoundHealCap(unit);
                 float rem = mbd.UnbrokenRoundHealRemaining(unit);
-                float healed = mbd.RoundSpiritHealed;
                 int remInt = Mathf.RoundToInt(rem);
-                int capInt = Mathf.RoundToInt(cap);
-                int healedInt = Mathf.RoundToInt(healed);
                 bool healingNow = unit.IsAlive
                     && MetalBatUndyingModifier.Of(unit) == null
                     && unit.Health < unit.MaxHealth * MetalBatTalents.UnbrokenHealMaxFraction
                     && rem > 0.5f && mbd.Spirit > 1e-3f
                     && !unit.ArePassivesDisabled && !unit.HealingDisabled;
                 var icon = AbilityVisual.MetalBatTUnbrokenIcon != null ? AbilityVisual.MetalBatTUnbrokenIcon : AbilityVisual.MetalBatDIcon;
-                float baseCapHp = unit.MaxHealth * MetalBatTalents.UnbrokenHealBaseRoundCapFraction;
-                float spiritBonusHp = unit.MaxHealth * mbd.RoundSpiritGained * MetalBatTalents.UnbrokenHealCapFractionPerSpirit;
-                float hpPer100Spirit = unit.MaxHealth * (MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f);
+                string healDesc = null;
+                if (includeTooltipText)
+                {
+                    int capInt = Mathf.RoundToInt(cap);
+                    int healedInt = Mathf.RoundToInt(mbd.RoundSpiritHealed);
+                    float baseCapHp = unit.MaxHealth * MetalBatTalents.UnbrokenHealBaseRoundCapFraction;
+                    float spiritBonusHp = unit.MaxHealth * mbd.RoundSpiritGained * MetalBatTalents.UnbrokenHealCapFractionPerSpirit;
+                    float hpPer100Spirit = unit.MaxHealth * (MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f);
+                    healDesc = $"Осталось вылечить в раунде: {remInt} HP (вылечено {healedInt} из {capInt} HP).\n"
+                        + $"Формула лимита: {MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f:0}% макс. HP ({Mathf.RoundToInt(baseCapHp)} HP) "
+                        + $"+ {MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f:0.##}% макс. HP за 1 ед. набранного за раунд Духа "
+                        + $"(+{Mathf.RoundToInt(hpPer100Spirit)} HP за 100 Духа; сейчас набрано {Mathf.RoundToInt(mbd.RoundSpiritGained)} Духа → +{Mathf.RoundToInt(spiritBonusHp)} HP).\n"
+                        + $"Лечит при <50% HP вплоть до 49% HP со скоростью {MetalBatTalents.UnbrokenHealBasePctPerSec * 100f:0.#}%–{(MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f:0.#}% макс. HP/с (макс. Дух {mbd.MaxSpirit(unit):0}).";
+                }
                 results.Add(new HudBuffInfo
                 {
                     Key = "metal-bat-unbroken-heal",
                     Kind = healingNow ? HudBuffKind.Ready : HudBuffKind.Buff,
                     Icon = icon,
                     Glyph = icon == null ? "ХИЛ" : null,
-                    Badge = remInt > 0 ? $"+{remInt}" : "0",
+                    Badge = FormatMetalBatHealReserve(remInt),
                     Remaining = 0f,
                     Fraction = cap > 1f ? Mathf.Clamp01(rem / cap) : 0f,
                     Title = "Запас лечения · Несломленный дух",
-                    Description = includeTooltipText
-                        ? $"Осталось вылечить в раунде: {remInt} HP (вылечено {healedInt} из {capInt} HP).\n"
-                          + $"Формула лимита: {MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f:0}% макс. HP ({Mathf.RoundToInt(baseCapHp)} HP) "
-                          + $"+ {MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f:0.##}% макс. HP за 1 ед. набранного за раунд Духа "
-                          + $"(+{Mathf.RoundToInt(hpPer100Spirit)} HP за 100 Духа; сейчас набрано {Mathf.RoundToInt(mbd.RoundSpiritGained)} Духа → +{Mathf.RoundToInt(spiritBonusHp)} HP).\n"
-                          + $"Лечит при <50% HP вплоть до 49% HP со скоростью {MetalBatTalents.UnbrokenHealBasePctPerSec * 100f:0.#}%–{(MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f:0.#}% макс. HP/с (макс. Дух {mbd.MaxSpirit(unit):0})."
-                        : null,
+                    Description = healDesc,
                 });
             }
 

@@ -50,6 +50,7 @@ namespace Fbt.Vfx
 
         public RenderTrails(Kv kv, int behaviorVersion) : base(kv, "materials/particle/base_trail.vtex")
         {
+            AllocateStateSlot();
             orientation = kv.Enum("m_nOrientationType", ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_ALIGNED);
             maxLength = kv.Float("m_flMaxLength", 2000f);
             minLength = kv.Float("m_flMinLength");
@@ -89,7 +90,7 @@ namespace Fbt.Vfx
             if (tailColorLiteral) litTailColor = tailColorScale.Eval(null);
             if (headColorLiteral) litHeadColor = headColorScale.Eval(null);
             appliesVisibility = behaviorVersion >= 11;
-            if (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral) DynamicUniforms |= DynamicUniformFlags.SizeBounds;
+            if (enableFadingAndClamping && (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral)) DynamicUniforms |= DynamicUniformFlags.SizeBounds;
             if (!headColorLiteral || !tailColorLiteral) DynamicUniforms |= DynamicUniformFlags.TrailColors;
             HasStaticUniforms = DynamicUniforms == DynamicUniformFlags.None;
         }
@@ -226,7 +227,8 @@ namespace Fbt.Vfx
             float cLife = b.ConstantFloats[(int)Field.LifeDuration];
             var manualFrame = AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES ? b.TryFloats(Field.ManualAnimationFrame) : null;
             float cManual = b.ConstantFloats[(int)Field.ManualAnimationFrame];
-            var ids = b.TryFloats(Field.ParticleId); float cId = b.ConstantFloats[(int)Field.ParticleId];
+            bool needsRandom = NeedsParticleRandom;
+            var ids = needsRandom ? b.TryFloats(Field.ParticleId) : null; float cId = b.ConstantFloats[(int)Field.ParticleId];
             bool hasAlpha2 = Alpha2Field != Field.NoneDisabled && (int)Alpha2Field >= 0 && Fields.IsScalar(Alpha2Field);
             var alpha2Arr = hasAlpha2 ? b.TryFloats(Alpha2Field) : null;
             float cAlpha2 = hasAlpha2 ? b.ConstantFloats[(int)Alpha2Field] : 1f;
@@ -245,6 +247,10 @@ namespace Fbt.Vfx
             for (int n = 0; n < count; n++)
             {
                 int i = sorted ? order[n] : count - 1 - n;
+                var color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, alpha2Arr != null ? alpha2Arr[i] : cAlpha2, scales);
+                float tailAlpha = Math.Clamp(color.W * (allTrailInputsLiteral ? litTailA : scratch[oTailAlpha + i]), 0f, 1f);
+                float headAlpha = Math.Clamp(color.W * (allTrailInputsLiteral ? litHeadA : scratch[oHeadAlpha + i]), 0f, 1f);
+                if (!keepZeroAlpha && tailAlpha < minAlpha && headAlpha < minAlpha) continue;
                 var position = BiasTowardCamera(pos != null ? pos[i] : cPos, camLoc);
                 var difference = (prev != null ? prev[i] : cPrev) - position;
                 float distance = MathF.Max(difference.Length(), 1.1920929e-7f);
@@ -257,10 +263,6 @@ namespace Fbt.Vfx
                 float headRadius = radius * (allTrailInputsLiteral ? litHeadR : scratch[oHeadTaper + i]);
                 float tailRadius = radius * (allTrailInputsLiteral ? litTailR : scratch[oTailTaper + i]);
                 if (length <= 0f || (headRadius <= 0f && tailRadius <= 0f)) continue;
-                var color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, alpha2Arr != null ? alpha2Arr[i] : cAlpha2, scales);
-                float tailAlpha = Math.Clamp(color.W * (allTrailInputsLiteral ? litTailA : scratch[oTailAlpha + i]), 0f, 1f);
-                float headAlpha = Math.Clamp(color.W * (allTrailInputsLiteral ? litHeadA : scratch[oHeadAlpha + i]), 0f, 1f);
-                if (!keepZeroAlpha && tailAlpha < minAlpha && headAlpha < minAlpha) continue;
                 var normal = normals != null ? normals[i] : cNormal;
                 var planeNormal = alignNormal ? normal : worldZ ? Vector3.UnitZ : camLoc - position;
                 var widthAxis = RibbonWidthAxis(direction, planeNormal);
@@ -282,7 +284,7 @@ namespace Fbt.Vfx
                 else if (AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES)
                     sheetAge = manualFrame != null ? manualFrame[i] : cManual;
                 else sheetAge = pAge;
-                int pid = (int)(ids != null ? ids[i] : cId);
+                float pRand = needsRandom ? s.Random.ForParticle((int)(ids != null ? ids[i] : cId), 235) : 0f;
 
                 ref var dst = ref items[outCount++];
                 dst.CenterTailAlpha = new Vector4(center, tailAlpha);
@@ -290,7 +292,7 @@ namespace Fbt.Vfx
                 dst.UvCrop = uvScale;
                 dst.AxisU = new Vector4(widthAxis, headRadius);
                 dst.AxisV = new Vector4(direction * (length * 0.5f), tailRadius);
-                dst.SheetInputs = new Vector4(s.Random.ForParticle(pid, 235), extra1 != null ? extra1[i] : cExtra1, sheetAge, extra2 != null ? extra2[i] : cExtra2);
+                dst.SheetInputs = new Vector4(pRand, extra1 != null ? extra1[i] : cExtra1, sheetAge, extra2 != null ? extra2[i] : cExtra2);
                 dst.Sequences = new Vector2(sequence, 0f);
                 dst.FacingAxis = facing;
             }

@@ -69,7 +69,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Rounds.Active);
             Assert.AreEqual(1, sim.Rounds.RoundNumber);
             Assert.AreEqual(RoundState.RoundDuration, sim.Rounds.Remaining, 0.01f);
-            Assert.AreEqual(RoundState.RoundGold, ikki.Gold);
+            Assert.AreEqual(3125, ikki.Gold, "Kiritsugu grants +25% gold (2500 -> 3125)");
             Assert.AreEqual(RoundState.RoundGold, zen.Gold);
 
             // Once-per-round: Ikki F can be cast once in round 1, then locks until round 2.
@@ -91,7 +91,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, sim.Rounds.Team1Score);
             Assert.IsTrue(zen.IsAlive);
             Assert.AreEqual(zen.MaxHealth, zen.Health, 0.01f);
-            Assert.AreEqual(RoundState.RoundGold * 2, ikki.Gold);
+            Assert.AreEqual(3125 * 2, ikki.Gold);
+            Assert.AreEqual(RoundState.RoundGold * 2, zen.Gold);
             Assert.IsFalse(ikkiF.Used);
             Assert.IsFalse(ikkiF.IsExhausted(sim, ikki));
         }

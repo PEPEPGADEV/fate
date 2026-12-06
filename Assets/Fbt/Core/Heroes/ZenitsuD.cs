@@ -24,18 +24,17 @@ namespace Fbt.Core
         public long LastFinisherTick { get; private set; } = -1;
         public long LastBurstTick { get; private set; } = -1;
         public long LastRetaliationTick { get; private set; } = -1;
-        public long LastChargePulseTick { get; private set; } = -1;
         public float RetaliationCooldownRemaining => retaliationCooldown;
         public IReadOnlyList<int> MarkedTargets => marks;
         public IReadOnlyList<int> BurstTargets => burstTargets;
 
         internal float markChargeGain;
         bool oncePerRound;
+        bool finishNoStun;
         float activeBreathCastTime;
         float activeBreathHealRemaining;
         float activeBreathChargeGranted;
         float retaliationCooldown;
-        float talentPulseNext;
         readonly List<int> marks = new List<int>();
         readonly List<int> burstTargets = new List<int>();
         readonly List<int> finisherScratch = new List<int>();
@@ -183,18 +182,6 @@ namespace Fbt.Core
 
         internal void ClearRetaliationCooldown() => retaliationCooldown = 0f;
 
-        internal void BeginTalentChargePulse(Unit caster, float currentCharge, float halfCharge)
-        {
-            LastChargePulseTick = -1;
-            talentPulseNext = ZenitsuTalents.HasRicochetFlash(caster) ? Math.Max(halfCharge, currentCharge) : 0f;
-        }
-
-        internal void ClearTalentChargePulse()
-        {
-            talentPulseNext = 0f;
-            LastChargePulseTick = -1;
-        }
-
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float amount)
         {
             if (owner == null || !owner.IsAlive || owner.ArePassivesDisabled || owner.IsComboProtected
@@ -214,8 +201,8 @@ namespace Fbt.Core
 
             var combo = ZenitsuCombo.Of(owner);
             float radius = combo?.LightningRadius ?? 172f;
-            float dmgMult = combo?.LightningDamage ?? 5f;
-            float stunDur = combo?.LightningStun ?? 0.7f;
+            float dmgMult = combo?.LightningDamage ?? 3.75f;
+            float stunDur = ZenitsuTalents.RetaliationStunDuration;
             float baseAngle = MathF.Atan2(owner.Facing.Y, owner.Facing.X);
             int myIdx = owner.abilities.IndexOf(this);
 
@@ -270,6 +257,7 @@ namespace Fbt.Core
             if (marks.Remove(targetId) && marks.Count == 0 && Finishing)
             {
                 Finishing = false;
+                finishNoStun = false;
                 if (caster != null && ZenitsuE.Of(caster)?.Airborne != true)
                     caster.LockRemaining = 0f;
             }
@@ -282,24 +270,29 @@ namespace Fbt.Core
             if (charge >= MarkMinCharge - 1e-4f && !marks.Contains(target.Id)) marks.Add(target.Id);
         }
 
-        internal void FinishDash(Simulation sim, Unit caster, DashEnd reason, float delay = FinisherDelay)
+        internal void FinishDash(Simulation sim, Unit caster, DashEnd reason, float delay = -1f, bool suppressStun = false)
         {
             if (marks.Count == 0) return;
             if (reason != DashEnd.Completed || !caster.IsAlive || caster.IsStunned || caster.ArePassivesDisabled)
             {
                 marks.Clear();
+                finishNoStun = false;
                 return;
             }
+            float actualDelay = delay < 0f ? FinisherDelay : delay;
             Finishing = true;
+            finishNoStun = suppressStun;
             LastFinisherTick = sim.Tick;
-            FinishDuration = delay;
-            caster.LockRemaining = delay;
+            FinishDuration = actualDelay;
+            caster.LockRemaining = actualDelay;
         }
 
         internal bool StepFinisher(Simulation sim, Unit caster)
         {
             if (!Finishing || caster.LockRemaining > 0f) return false;
             Finishing = false;
+            bool suppressStun = finishNoStun;
+            finishNoStun = false;
             if (caster.ArePassivesDisabled) { marks.Clear(); return false; }
             burstTargets.Clear();
             finisherScratch.Clear();
@@ -316,7 +309,8 @@ namespace Fbt.Core
                 float damage = rawDamage * (1f - target.MagicResistance);
                 float gain = EffectiveMarkChargeGain(caster) * caster.ResourceGainMultiplier;
                 if (sim.PredictDamageHit(caster, target, damage, preResistanceAmount: rawDamage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddChargeFor(caster, gain);
-                sim.ApplyModifier<StunModifier>(target, caster, EffectiveStunDuration(caster));
+                if (!suppressStun)
+                    sim.ApplyModifier<StunModifier>(target, caster, EffectiveStunDuration(caster));
             }
             finisherScratch.Clear();
             return false;
@@ -326,6 +320,7 @@ namespace Fbt.Core
         {
             if (Finishing) caster.LockRemaining = 0f;
             Finishing = false;
+            finishNoStun = false;
             caster.ClearBufferedOrders();
             marks.Clear();
         }
@@ -357,56 +352,6 @@ namespace Fbt.Core
             }
             if (caster.IsAlive && !caster.ArePassivesDisabled && ZenitsuTalents.HasEndlessThunder(caster))
                 AddChargeFor(caster, ZenitsuTalents.PassiveChargePerSecond * dt * caster.ResourceGainMultiplier);
-            StepTalentChargePulse(sim, caster);
-        }
-
-        void StepTalentChargePulse(Simulation sim, Unit caster)
-        {
-            if (!ZenitsuTalents.HasRicochetFlash(caster) || !caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
-            {
-                if (talentPulseNext != 0f || LastChargePulseTick >= 0) ClearTalentChargePulse();
-                return;
-            }
-            float max, charge, half;
-            if (caster.Casting is ZenitsuChargedDash cd && !(cd is ZenitsuT))
-            {
-                max = cd.CastTimeFor(caster);
-                half = max * 0.5f;
-                charge = max - caster.CastRemaining + Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cast) * cd.CastRateMultiplier(caster);
-            }
-            else if (caster.Casting is ZenitsuF f)
-            {
-                max = f.CastTimeFor(caster);
-                half = f.EffectiveMaxCharge(caster) * 0.5f;
-                charge = max - caster.CastRemaining + Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Cast) * f.CastRateMultiplier(caster);
-            }
-            else
-            {
-                if (talentPulseNext != 0f || LastChargePulseTick >= 0) ClearTalentChargePulse();
-                return;
-            }
-            if (talentPulseNext <= 0f)
-                talentPulseNext = Math.Max(half, charge);
-            var dance = ZenitsuT.Of(caster);
-            float interval = dance?.PulseInterval ?? 0.25f;
-            float radius = dance?.PulseRadius ?? 256f;
-            float dmgMult = dance?.PulseDamage ?? 0.5f;
-            float stunDur = dance?.PulseStun ?? 0.3f;
-            float radiusSq = radius * radius;
-            while (charge + 1e-4f >= talentPulseNext && talentPulseNext < max - 1e-4f)
-            {
-                talentPulseNext += interval;
-                LastChargePulseTick = sim.Tick;
-                for (int i = 0; i < sim.Units.Count; i++)
-                {
-                    var victim = sim.Units[i];
-                    if (!sim.CanHitEnemy(caster, victim, isDirect: false)
-                        || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, victim)) > radiusSq)
-                        continue;
-                    sim.ApplyMagicalDamage(caster, victim, caster.Agility * dmgMult);
-                    sim.ApplyModifier<StunModifier>(victim, caster, stunDur);
-                }
-            }
         }
 
         internal override void OnRoundStarted(Simulation sim, Unit caster)
@@ -422,7 +367,6 @@ namespace Fbt.Core
             CancelFinisher(caster);
             activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = retaliationCooldown = 0f;
             LastRetaliationTick = -1;
-            ClearTalentChargePulse();
         }
 
         internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepFinisher(sim, caster);
@@ -450,7 +394,6 @@ namespace Fbt.Core
         {
             CancelFinisher(caster);
             activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = 0f;
-            ClearTalentChargePulse();
         }
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(caster, sim.Wtf);
@@ -488,9 +431,9 @@ namespace Fbt.Core
             return true;
         }
 
-        internal override bool HasSnapshotState => StoredCharge != 0f || Used || Finishing
+        internal override bool HasSnapshotState => StoredCharge != 0f || Used || Finishing || finishNoStun
             || FinishDuration != FinisherDelay || LastFinisherTick != -1 || LastBurstTick != -1
-            || LastRetaliationTick != -1 || LastChargePulseTick != -1 || talentPulseNext != 0f
+            || LastRetaliationTick != -1
             || activeBreathCastTime != 0f || activeBreathHealRemaining != 0f || activeBreathChargeGranted != 0f
             || retaliationCooldown != 0f
             || marks.Count != 0 || burstTargets.Count != 0;
@@ -498,19 +441,19 @@ namespace Fbt.Core
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
         internal override void ResetSnapshotState()
         {
-            StoredCharge = 0f; Used = false; Finishing = false; FinishDuration = FinisherDelay;
-            LastFinisherTick = LastBurstTick = LastRetaliationTick = LastChargePulseTick = -1;
-            activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = retaliationCooldown = talentPulseNext = 0f;
+            StoredCharge = 0f; Used = false; Finishing = false; finishNoStun = false; FinishDuration = FinisherDelay;
+            LastFinisherTick = LastBurstTick = LastRetaliationTick = -1;
+            activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = retaliationCooldown = 0f;
             marks.Clear(); burstTargets.Clear();
         }
         internal override void ValidateSnapshotState(Unit caster) => ValidateDash(caster);
 
         internal void Write(BinaryWriter w)
         {
-            w.Write(StoredCharge); w.Write(Used); w.Write(Finishing);
+            w.Write(StoredCharge); w.Write(Used); w.Write(Finishing); w.Write(finishNoStun);
             w.Write(FinishDuration);
             w.Write(LastFinisherTick); w.Write(LastBurstTick);
-            w.Write(LastRetaliationTick); w.Write(LastChargePulseTick); w.Write(talentPulseNext);
+            w.Write(LastRetaliationTick);
             w.Write(activeBreathCastTime); w.Write(activeBreathHealRemaining); w.Write(activeBreathChargeGranted);
             w.Write(retaliationCooldown);
             Simulation.WriteTargetIds(w, marks); Simulation.WriteTargetIds(w, burstTargets);
@@ -518,12 +461,12 @@ namespace Fbt.Core
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
         {
-            StoredCharge = r.ReadSingle(); Used = r.ReadBoolean(); Finishing = r.ReadBoolean();
+            StoredCharge = r.ReadSingle(); Used = r.ReadBoolean(); Finishing = r.ReadBoolean(); finishNoStun = r.ReadBoolean();
             FinishDuration = r.ReadSingle();
             if (FinishDuration != FinisherDelay && FinishDuration != ZenitsuE.AirDuration)
                 throw new InvalidDataException("Bad Zenitsu finisher duration.");
             LastFinisherTick = r.ReadInt64(); LastBurstTick = r.ReadInt64();
-            LastRetaliationTick = r.ReadInt64(); LastChargePulseTick = r.ReadInt64(); talentPulseNext = r.ReadSingle();
+            LastRetaliationTick = r.ReadInt64();
             activeBreathCastTime = r.ReadSingle();
             activeBreathHealRemaining = r.ReadSingle();
             activeBreathChargeGranted = r.ReadSingle();
@@ -532,11 +475,10 @@ namespace Fbt.Core
             float maxBreathCast = Math.Max(CastTime, (MaxCharge * ZenitsuTalents.BreathHpPerCharge) / ZenitsuTalents.BreathHealPerSecond) + 0.01f;
             float maxBreathHeal = MaxCharge * ZenitsuTalents.BreathHpPerCharge + 0.1f;
             if (!(StoredCharge >= 0f && StoredCharge <= maxStored)
+                || (finishNoStun && !Finishing)
                 || LastFinisherTick < -1 || LastFinisherTick > sim.Tick
                 || LastBurstTick < -1 || LastBurstTick > sim.Tick
                 || LastRetaliationTick < -1 || LastRetaliationTick > sim.Tick
-                || LastChargePulseTick < -1 || LastChargePulseTick > sim.Tick
-                || !(talentPulseNext >= 0f && talentPulseNext <= 20f)
                 || !(activeBreathCastTime == 0f || (activeBreathCastTime >= CastTime - 1e-4f && activeBreathCastTime <= maxBreathCast))
                 || !(activeBreathHealRemaining >= 0f && activeBreathHealRemaining <= maxBreathHeal)
                 || !(activeBreathChargeGranted >= 0f && activeBreathChargeGranted <= MaxCharge + 0.01f)

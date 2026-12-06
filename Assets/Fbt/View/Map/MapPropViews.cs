@@ -233,7 +233,7 @@ namespace Fbt.View
 
                 // Launch burst when plucked directly from origin.
                 if (prevMode == 0 && desiredMode == 1 && inArena && !worldPaused
-                    && (ownTeam < 0 || ownWorld.HasTeamSight(slot.Def.Position, ownTeam)))
+                    && IsPointVisible(ownWorld, slot.Def.Position, ownTeam))
                 {
                     var fx = VfxPlayer.Play(AbilityVisual.MetalBatBlinkMdx, slot.StandingCenter, Quaternion.identity);
                     if (fx != null)
@@ -335,7 +335,7 @@ namespace Fbt.View
 
                 tv.Seen = true;
                 bool visible = inArena && dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken
-                    && (ownTeam < 0 || dp.Team == ownTeam || world.HasTeamSight(dp.Position, ownTeam));
+                    && (dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam));
 
                 if (tv.Go.activeSelf != visible) tv.Go.SetActive(visible);
                 if (!visible) continue;
@@ -491,7 +491,7 @@ namespace Fbt.View
                             ? moveRot * Quaternion.Euler(78f, angle, angle * 0.35f)
                             : moveRot * Quaternion.Euler(angle * 0.65f, angle, angle * 0.45f);
 
-                bool hidden = !inArena || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(simPos, ownTeam));
+                bool hidden = !inArena || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam));
 
                 if (!flying.TryGetValue(p.Id, out var view))
                 {
@@ -668,6 +668,10 @@ namespace Fbt.View
             flying.Clear();
             ClearDebrisOnly();
         }
+
+        static bool IsPointVisible(Simulation world, Num.Vector2 simPos, int ownTeam) =>
+            ownTeam < 0 || world == null
+            || (FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis) ? vis : world.HasTeamSight(simPos, ownTeam));
 
         public void Dispose()
         {

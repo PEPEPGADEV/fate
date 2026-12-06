@@ -602,13 +602,16 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.IsVisibleToTeam(enemy, hero.Team));
 
             // Also reveals camouflaged Shadow-Walking Li Shuwen inside cat vision.
+            // Meditate out of enemy sight first (Meditation requires being unseen), then attach inside cat range.
             enemy.modifiers.RemoveAll(m => m is InvisibleModifier);
-            enemy.Position = new Vector2(len.Position.X + 200f, 0f);
             hero.Position = new Vector2(len.Position.X + 420f, 0f);
+            enemy.Position = new Vector2(len.Position.X + 2600f, 0f);
             Assert.IsTrue(sim.AddTalentCurrency(enemy, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(enemy, LiShuwenTalents.GrandmasterFlow));
             var liD = LiShuwenD.Of(enemy);
             for (int i = 0; i < TestTime.Ticks(liD.StandDelay + 0.1f); i++) sim.Step();
+            Assert.IsTrue(liD.IsMeditating);
+            enemy.Position = new Vector2(len.Position.X + 200f, 0f);
             Assert.IsTrue(sim.Apply(enemy, Order.AttackUnit(hero.Id, hero.Position)));
             sim.Step();
             Assert.IsTrue(liD.IsShadowWalking);
@@ -625,6 +628,77 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.HasTrueSight(enemy, hero.Team));
             MasterCore.ReturnToHolding(sim, len);
             Assert.IsFalse(sim.HasTrueSight(enemy, hero.Team), "Parked Len must not grant True Sight");
+        }
+
+        [Test]
+        public void LenPassive_GrantsMoveSpeedAndRaisesCapTo750_ScalesWithUpgrade_RoundTripsAndClearsOnSwitch()
+        {
+            var (hero, len) = SpawnPair(Loadouts.Ikki, Loadouts.Len);
+            Assert.IsNotNull(LenPassiveModifier.Of(hero), "Spawning Master Len applies LenPassiveModifier to hero");
+            Assert.AreEqual(350f, hero.CurrentMoveSpeed, 0.01f, "Base Len grants +50 MS (300 -> 350)");
+
+            // Upgrading Master Len via Holy Grail bumps bonus from +50 to +100 immediately.
+            sim.AddHolyGrailShards(hero, 1);
+            Assert.IsTrue(sim.SpendHolyGrailShard(hero, RoundState.BoonMasterUpgrade));
+            Assert.IsTrue(LenPassiveModifier.Of(hero).MasterUpgraded);
+            Assert.AreEqual(400f, hero.CurrentMoveSpeed, 0.01f, "Upgraded Len grants +100 MS (300 -> 400)");
+
+            // Raises move speed cap from 550 to 750 (breaking past 550 and clamping at 750).
+            hero.MoveSpeed = 520f;
+            Assert.AreEqual(620f, hero.CurrentMoveSpeed, 0.01f, "Len cap 750 allows move speed past 550");
+            hero.MoveSpeed = 700f;
+            Assert.AreEqual(750f, hero.CurrentMoveSpeed, 0.01f, "Len move speed clamps at 750 cap");
+            hero.MoveSpeed = 300f;
+
+            // Snapshot round-trip preserves LenPassiveModifier and upgraded state.
+            using var ms = new System.IO.MemoryStream();
+            using (var w = new System.IO.BinaryWriter(ms)) sim.WriteState(w);
+            var mirror = new Simulation(isAuthority: false);
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(ms.ToArray())))
+                Assert.DoesNotThrow(() => mirror.ReadState(r));
+            var mHero = mirror.GetUnit(hero.Id);
+            Assert.IsNotNull(LenPassiveModifier.Of(mHero));
+            Assert.IsTrue(LenPassiveModifier.Of(mHero).MasterUpgraded);
+            Assert.AreEqual(400f, mHero.CurrentMoveSpeed, 0.01f);
+
+            // Switching hero loadout while paired with Len keeps LenPassiveModifier synced.
+            sim.SetHeroLoadout(hero, Loadouts.Zenitsu);
+            Assert.IsNotNull(LenPassiveModifier.Of(hero));
+            Assert.IsTrue(LenPassiveModifier.Of(hero).MasterUpgraded);
+
+            // Switching master away from Len strips LenPassiveModifier and restores base move speed.
+            float baseMs = hero.MoveSpeed;
+            sim.SetMasterLoadout(len, Loadouts.Rin);
+            Assert.IsNull(LenPassiveModifier.Of(hero), "Switching master away from Len must remove LenPassiveModifier");
+            Assert.AreEqual(baseMs, hero.CurrentMoveSpeed, 0.01f);
+        }
+
+        [Test]
+        public void KiritsuguPassive_IncreasesGoldGainBy25Percent_AndDoesNotBoostSellRefunds()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (kiriHero, _) = SpawnPair(Loadouts.Ikki, Loadouts.Kiritsugu, team: 0, x: s0.X);
+            var (rinHero, _) = SpawnPair(Loadouts.Zenitsu, Loadouts.Rin, team: 1, x: s1.X);
+
+            Assert.AreEqual(3125, sim.ComputeGoldGain(kiriHero, RoundState.RoundGold));
+            Assert.AreEqual(2500, sim.ComputeGoldGain(rinHero, RoundState.RoundGold));
+
+            sim.StartMatch(s0, s1, Vector2.Zero);
+            Assert.AreEqual(3125, kiriHero.Gold);
+            Assert.AreEqual(2500, rinHero.Gold);
+
+            // Buying and selling an item inside grace returns exact paid cost, never boosted by +25%.
+            Assert.IsTrue(sim.BuyShopItem(kiriHero, ItemId.WardObserver));
+            Assert.AreEqual(625, kiriHero.Gold);
+            Assert.IsTrue(sim.SellItem(kiriHero, 0));
+            Assert.AreEqual(3125, kiriHero.Gold, "Sell refund must not be multiplied by Kiritsugu +25%");
+
+            // Round 2 grants another +3125 to Kiritsugu hero and +2500 to Rin hero.
+            sim.EndRound(0);
+            sim.Step();
+            Assert.AreEqual(6250, kiriHero.Gold);
+            Assert.AreEqual(5000, rinHero.Gold);
         }
     }
 }

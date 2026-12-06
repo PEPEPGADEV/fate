@@ -43,13 +43,22 @@ namespace Fbt.Vfx
                 rot.Translation = Vector3.Zero;
                 invRot = Matrix4x4.Transpose(rot);
             }
+            bool amountPerParticle = forceAmount.IsPerParticle;
+            bool minForcePerParticle = applyMinForce && forceAmountMin.IsPerParticle;
+            bool minDistPerParticle = minimumDistance.IsPerParticle;
+            float constAmount = amountPerParticle ? 0f : forceAmount.Eval(s);
+            float constMinForce = applyMinForce && !minForcePerParticle ? forceAmountMin.Eval(s) : 0f;
+            if (applyMinForce && !amountPerParticle && !minForcePerParticle) constAmount = Math.Max(constAmount, constMinForce);
+            float constMinDist = minDistPerParticle ? 0f : minimumDistance.Eval(s);
             for (int i = 0; i < s.Particles.Count; i++)
             {
-                float amount = forceAmount.Eval(s, i);
-                if (applyMinForce) amount = Math.Max(amount, forceAmountMin.Eval(s, i));
+                float amount = amountPerParticle ? forceAmount.Eval(s, i) : constAmount;
+                if (applyMinForce && (amountPerParticle || minForcePerParticle))
+                    amount = Math.Max(amount, minForcePerParticle ? forceAmountMin.Eval(s, i) : constMinForce);
                 var diff = pos[i] - target;
                 float distance = diff.Length();
-                if (distance < minimumDistance.Eval(s, i)) distance = 1f;
+                float minDist = minDistPerParticle ? minimumDistance.Eval(s, i) : constMinDist;
+                if (distance < minDist) distance = 1f;
                 if (distance <= PMath.FloatEpsilon) continue;
                 float invDist = 1f / distance;
                 float decay = falloff == 2f ? invDist * invDist : falloff == 1f ? invDist : falloff == 0f ? 1f : MathF.Pow(distance, truncatedNegFalloff);
@@ -99,8 +108,8 @@ namespace Fbt.Vfx
 
         public override void AddForces(ParticleSystem s, Vector3[] forces, float strength)
         {
-            var a = PMath.SafeNormalize(localSpace ? Vector3.TransformNormal(axis, s.ControlPoint(axisCp).Rotation) : axis);
-            var center = s.ControlPoint(cp).Position;
+            var a = PMath.SafeNormalize(localSpace ? Vector3.TransformNormal(axis, s.ControlPointRef(axisCp).Rotation) : axis);
+            var center = s.ControlPointRef(cp).Position;
             float amount = forceAmount * strength;
             var pos = s.Particles.Vectors(Field.Position);
             for (int i = 0; i < s.Particles.Count; i++)
@@ -141,16 +150,31 @@ namespace Fbt.Vfx
         public override void AddForces(ParticleSystem s, Vector3[] forces, float strength)
         {
             var pos = s.Particles.Vectors(Field.Position);
-            for (int i = 0; i < s.Particles.Count; i++)
+            int count = s.Particles.Count;
+            float age = s.Age;
+            bool offPer = offset.IsPerParticle, ratePer = offsetRate.IsPerParticle;
+            bool freqPer = frequency.IsPerParticle, scalePer = scale.IsPerParticle;
+            bool jitterPer = noiseType == NoiseType.WorleyBasic && worleyJitter.IsPerParticle;
+            bool seedPer = noiseType == NoiseType.WorleyBasic && worleySeed.IsPerParticle;
+            var constOff = offPer ? Vector3.Zero : offset.Eval(s);
+            var constRate = ratePer ? Vector3.Zero : offsetRate.Eval(s);
+            var constBase = !offPer && !ratePer ? constOff + age * constRate : Vector3.Zero;
+            bool bothOffConst = !offPer && !ratePer;
+            var constFreq = freqPer ? Vector3.Zero : frequency.Eval(s);
+            var constScaledStrength = scalePer ? Vector3.Zero : scale.Eval(s) * strength;
+            float constJitter = noiseType == NoiseType.WorleyBasic && !jitterPer ? worleyJitter.Eval(s) : 0f;
+            float constSeed = noiseType == NoiseType.WorleyBasic && !seedPer ? worleySeed.Eval(s) : 0f;
+            for (int i = 0; i < count; i++)
             {
-                var sample = offset.Eval(s, i) + s.Age * offsetRate.Eval(s, i) + pos[i] * frequency.Eval(s, i);
+                var baseOff = bothOffConst ? constBase : (offPer ? offset.Eval(s, i) : constOff) + age * (ratePer ? offsetRate.Eval(s, i) : constRate);
+                var sample = baseOff + pos[i] * (freqPer ? frequency.Eval(s, i) : constFreq);
                 var noise = noiseType switch
                 {
                     NoiseType.Curl => Noise.Curl3D(sample),
-                    NoiseType.WorleyBasic => Noise.WorleyOffset3D(sample, worleyJitter.Eval(s, i), worleySeed.Eval(s, i)),
+                    NoiseType.WorleyBasic => Noise.WorleyOffset3D(sample, jitterPer ? worleyJitter.Eval(s, i) : constJitter, seedPer ? worleySeed.Eval(s, i) : constSeed),
                     _ => Noise.ValueVector3(sample),
                 };
-                forces[i] += noise * scale.Eval(s, i) * strength;
+                forces[i] += scalePer ? noise * scale.Eval(s, i) * strength : noise * constScaledStrength;
             }
         }
     }

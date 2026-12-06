@@ -1,0 +1,28 @@
+"DOTAAbilities"
+{
+	"item_dust_of_appearance"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/dust_of_appearance"
+		"AbilityTextureName" "item_dust_of_appearance"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "15"
+		"AbilityManaCost" "0"
+		"ItemCost" "1000"
+		"ItemPurchasable" "1"
+		"ItemSellable" "1"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "0"
+		"ItemStackable" "1"
+		"ItemRequiresCharges" "1"
+		"ItemInitialCharges" "1"
+		"AbilityValues"
+		{
+			"custom_cooldown" "15"
+			"duration" "10"
+			"radius" "1050"
+		}
+	}
+}

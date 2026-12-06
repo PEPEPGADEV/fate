@@ -523,11 +523,12 @@ namespace Fbt.View.Tests
                 syncMethod.Invoke(bars, new object[] { idx, sim, sim, ownHero, controlled, predicted, pos, true, showNums, 0.016f });
 
             Sync(0, ownHero, ownHero, new UnityEngine.Vector2(420f, 260f));
-            var bar0 = container[0];
-            Assert.AreEqual(DisplayStyle.Flex, bar0.style.display.value);
-            Assert.AreEqual(420f, bar0.style.left.value.value, 0.01f);
-            Assert.AreEqual(260f, bar0.style.top.value.value, 0.01f);
-            // Inline translate must stay unset so USS `translate: -50% -100%` centers the bar above headWorld.
+            var anchor0 = container[0];
+            var bar0 = anchor0[0];
+            Assert.AreEqual(DisplayStyle.Flex, anchor0.style.display.value);
+            Assert.AreEqual(420f, anchor0.style.translate.value.x.value, 0.01f);
+            Assert.AreEqual(260f, anchor0.style.translate.value.y.value, 0.01f);
+            // Inner `.unit-bar` inline translate must stay unset so USS `translate: -50% -100%` centers the bar above headWorld.
             Assert.AreEqual(StyleKeyword.Null, bar0.style.translate.keyword);
             Assert.IsTrue(bar0.ClassListContains("own"));
             Assert.IsTrue(bar0.ClassListContains("kind-hero"));
@@ -538,7 +539,7 @@ namespace Fbt.View.Tests
             sim.ApplyModifier<StunModifier>(enemyHero, ownHero, 1.2f);
             sim.ApplyDefense(enemyHero, enemyHero, level: 3, duration: 1.0f, angle: 180f, parry: ParryKind.Deflect);
             Sync(1, enemyHero, ownHero, new UnityEngine.Vector2(640f, 240f));
-            var bar1 = container[1];
+            var bar1 = container[1][0];
             Assert.IsTrue(bar1.ClassListContains("enemy"));
             Assert.IsTrue(bar1.ClassListContains("kind-hero"));
             Assert.AreEqual("ЗЕНИЦУ", bar1.Q<Label>(className: "unit-bar-name").text);
@@ -548,7 +549,7 @@ namespace Fbt.View.Tests
 
             // Own Master switches between ally (blue) when controlling Hero and own (green) when controlling Master.
             Sync(2, ownMaster, ownHero, new UnityEngine.Vector2(380f, 280f));
-            var bar2 = container[2];
+            var bar2 = container[2][0];
             Assert.IsTrue(bar2.ClassListContains("ally"));
             Assert.IsTrue(bar2.ClassListContains("kind-master"));
             Assert.AreEqual("КИРИЦУГУ", bar2.Q<Label>(className: "unit-bar-name").text);
@@ -557,7 +558,7 @@ namespace Fbt.View.Tests
 
             // Allied ward uses compact kind-ward and shows remaining lifetime timer + micro-bar; enemies see neither.
             Sync(3, ward, ownHero, new UnityEngine.Vector2(500f, 300f));
-            var bar3 = container[3];
+            var bar3 = container[3][0];
             Assert.IsTrue(bar3.ClassListContains("kind-ward"));
             Assert.AreEqual(DisplayStyle.Flex, bar3.Q(className: "world-bar-header").style.display.value);
             Assert.AreEqual("6:00", bar3.Q<Label>(className: "unit-bar-hp").text);
@@ -570,7 +571,7 @@ namespace Fbt.View.Tests
             // Seal D ProtectionModifier hides the overhead health bar, matching Dota's no-health-bar invulnerability.
             sim.ApplyModifier<ProtectionModifier>(ownHero, ownMaster, 1.5f);
             Sync(0, ownHero, ownHero, new UnityEngine.Vector2(420f, 260f));
-            Assert.AreEqual(DisplayStyle.None, bar0.style.display.value);
+            Assert.AreEqual(DisplayStyle.None, anchor0.style.display.value);
         }
 
         [Test]

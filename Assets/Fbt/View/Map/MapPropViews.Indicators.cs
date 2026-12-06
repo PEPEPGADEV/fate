@@ -89,7 +89,7 @@ namespace Fbt.View
                     float distSq = offset.LengthSquared();
                     float maxDist = awarenessMax + propRadius;
                     if (distSq > maxDist * maxDist) continue;
-                    if (ownTeam >= 0 && !world.HasTeamSight(simPos, ownTeam)) continue;
+                    if (!IsPointVisible(world, simPos, ownTeam)) continue;
 
                     float dist = Mathf.Sqrt(distSq);
                     bool inBatRange = dist <= batReachUnits + propRadius;
@@ -193,7 +193,7 @@ namespace Fbt.View
             {
                 var dp = dyn[i];
                 if (!dp.IsTemporary || dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
-                if (ownTeam >= 0 && !world.HasTeamSight(dp.Position, ownTeam)) continue;
+                if (!IsPointVisible(world, dp.Position, ownTeam)) continue;
 
                 float gx = dp.Position.X * WorldScale.MetersPerUnit;
                 float gz = dp.Position.Y * WorldScale.MetersPerUnit;

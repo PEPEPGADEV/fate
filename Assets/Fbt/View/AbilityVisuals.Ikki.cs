@@ -25,7 +25,7 @@ namespace Fbt.View
             ExecuteSound = "YH-Q",
         };
         static string DescribeIkkiQ(Ability a, Unit u) => a is Core.IkkiQ q
-            ? $"Удар перед Икки на {q.EffectiveHitRadius(u):0}: ловкость × {q.EffectiveDamageMultiplier(u):0.##}{Dmg(u, q.EffectiveDamageMultiplier(u))} {(IkkiTalents.HasBladeParry(u) ? "чистого" : "магического")} урона, " +
+            ? $"Удар перед Икки на {q.EffectiveHitRadius(u):0}: ловкость × {q.EffectiveDamageMultiplier(u):0.###}{Dmg(u, q.EffectiveDamageMultiplier(u))} {(IkkiTalents.HasBladeParry(u) ? "чистого" : "магического")} урона, " +
               $"оглушение {q.StunDuration:0.##} с, отталкивание и короткое фронтальное парирование. Направление — {(IkkiTalents.HasEternalShura(u) ? "по клику" : "по взгляду героя")}." +
               (IkkiTalents.HasBladeParry(u) ? " Успешное парирование сбрасывает КД Q." : "")
             : null;
@@ -146,9 +146,9 @@ namespace Fbt.View
                        $"раз в {blinkCd:0.#} с; попадание {blinkReset} сразу перезаряжает блинк.";
             if (IkkiTalents.HasCursedShura(u))
                 return $"Автоматически активируется (нельзя отменить) в начале каждого раунда и действует до конца раунда: " +
-                       $"+{IkkiTalents.CursedShuraAllStatsBonus:0.#} ко всем статам (+{f.EffectiveBonusAgility(u) + IkkiTalents.CursedShuraAllStatsBonus:0.#} ловкости), скорость {f.EffectiveMoveSpeed(u):0}, " +
-                       $"LVL +{f.LevelBonus}, каст всех умений −{IkkiTalents.CursedShuraCastReduction:0.#} с. " +
-                       $"Запрещает лечение, отнимает 1% тек. HP/с и накладывает неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.#} ко всем статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости и −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.#}% скорости рывков/с, а каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с увеличивает время каста не-комбо способностей с ненулевым кастом на +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с. {AttackMoveHint()} — блинк до {blinkRange:0} " +
+                       $"+{IkkiTalents.CursedShuraAllStatsBonus:0.#} ко всем статам (+{f.EffectiveBonusAgility(u) + IkkiTalents.CursedShuraAllStatsBonus:0.#} ловкости), скорость {f.EffectiveMoveSpeed(u):0.#}, " +
+                       $"LVL +{f.LevelBonus + IkkiTalents.CursedShuraLevelBonus} (+{IkkiTalents.CursedShuraLevelBonus} к F-F), каст всех умений −{IkkiTalents.CursedShuraCastReduction:0.#} с. " +
+                       $"Запрещает лечение, отнимает {IkkiTalents.CursedShuraHpDrainPct * 100f:0.###}% тек. HP/с и накладывает неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.####} ко всем статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0.###} скорости и −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.###}% скорости рывков/с, а каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с увеличивает время каста не-комбо способностей с ненулевым кастом на +{IkkiTalents.CursedShuraCastPenaltyStep:0.#####} с. {AttackMoveHint()} — блинк до {blinkRange:0} " +
                        $"раз в {blinkCd:0.#} с; попадание {blinkReset} перезаряжает блинк.";
             return $"Раз за раунд. Стойка {f.CastTime:0.##} с, затем на {f.EffectiveDuration(u):0} с: +{f.EffectiveBonusAgility(u):0} ловкости, скорость {f.EffectiveMoveSpeed(u):0}, " +
                    $"LVL способностей +{f.LevelBonus}, быстрее Q, W и E. {AttackMoveHint()} — блинк до {blinkRange:0} к курсору " +
@@ -195,7 +195,6 @@ namespace Fbt.View
             RejectReason = (_, own, _, _) => CombatBoostModifier.Of(own) == null ? "НУЖНА ШУРА (F)" : null,
             Clip = "spell_channel",
             Rate = 1f,
-            CastSound = "YH-G",
             Describe = a => DescribeIkkiCombo(a, null),
             DescribeWithUnit = DescribeIkkiCombo,
         };
@@ -217,8 +216,8 @@ namespace Fbt.View
         static string DescribeIkkiT(Ability a, Unit u) => a is Core.IkkiT t
             ? $"Подготовка {t.CastTimeFor(u):0.##} с: враги в секторе {t.HitAngle:0}° радиусом {t.HitRadius:0} теряют {t.MoveSlowPercent:0}% скорости движения и {t.TurnSlowPercent:0}% скорости поворота на {t.SlowDuration:0.##} с. " +
               (IkkiTalents.HasPhantomStrike(u)
-                  ? $"Повторное нажатие T отпускает досрочно: сразу телепортирует Икки за спину ближайшего врага ({Core.IkkiT.TeleportBehindDistance:0}) в текущем радиусе зарядки (до {Core.IkkiT.MaxTeleportSearchRadius:0}) и мгновенно бьёт без замаха: ловкость × {t.DamageMultiplier:0.##}{Dmg(u, t.DamageMultiplier)}, стан {t.StunDuration:0.##} с и фронтальная {(IkkiTalents.HasBladeParry(u) ? "стойка парирования" : "защита")}. "
-                  : $"Замах {Core.IkkiT.Windup:0.##} с и удар через {Core.IkkiT.HitDelay:0.##} с: ловкость × {t.DamageMultiplier:0.##}{Dmg(u, t.DamageMultiplier)}, стан {t.StunDuration:0.##} с и фронтальная {(IkkiTalents.HasBladeParry(u) ? "стойка парирования" : "защита")}. ") +
+                  ? $"Повторное нажатие T отпускает досрочно: сразу телепортирует Икки за спину ближайшего врага ({Core.IkkiT.TeleportBehindDistance:0}) в текущем радиусе зарядки (до {Core.IkkiT.MaxTeleportSearchRadius:0}) и мгновенно бьёт без замаха: ловкость × {t.DamageMultiplier:0.###}{Dmg(u, t.DamageMultiplier)}, стан {t.StunDuration:0.##} с и фронтальная {(IkkiTalents.HasBladeParry(u) ? "стойка парирования" : "защита")}. "
+                  : $"Замах {Core.IkkiT.Windup:0.##} с и удар через {Core.IkkiT.HitDelay:0.##} с: ловкость × {t.DamageMultiplier:0.###}{Dmg(u, t.DamageMultiplier)}, стан {t.StunDuration:0.##} с и фронтальная {(IkkiTalents.HasBladeParry(u) ? "стойка парирования" : "защита")}. ") +
               $"Через секунду выжившие получают ловкость × {t.SecondDamageMultiplier:0.###}{Dmg(u, t.SecondDamageMultiplier)} и стан {t.SecondStunDuration:0.##} с. Оба удара обходят защиту. " +
               $"Вражеский каст в радиусе {t.ReactionRadius:0} мгновенно вызывает удар."
             : null;
@@ -284,7 +283,7 @@ namespace Fbt.View
             Icon = "Hud/ikki_re",
             Title = "Сближение",
             DashClip = "walk",
-            DashSound = "YH-R-Q",
+            ExecuteSound = "YH-R-Q",
             Describe = a => DescribeIkkiRE(a, null),
             DescribeWithUnit = DescribeIkkiRE,
         };

@@ -41,6 +41,11 @@ namespace Fbt.View
         static readonly string[] PlusBadges = BuildPlusBadges(256);
         static readonly string[] MinusPctBadges = BuildMinusPctBadges(101);
         static readonly string[] TimesBadges = BuildTimesBadges(64);
+        static readonly string[] MinusBadges = BuildMinusBadges(256);
+        static readonly string[] IntBadges = BuildIntBadges(256);
+        static readonly string[] TenthsBadges = BuildTenthsBadges(201);
+        static readonly string[] ReverbDebuffKeys = BuildIndexedKeys("vespa-reverb-debuff-", 0, 16);
+        static readonly string[] ContractKeys = BuildIndexedKeys("contract-", 0, 32);
         static readonly string[,] StackRatioBadges = BuildStackRatioBadges(11, 11);
         static readonly string[] ReactionKeys = BuildReactionKeys();
         static readonly Dictionary<int, string> SlashSlowKeys = new Dictionary<int, string>(16);
@@ -72,6 +77,27 @@ namespace Fbt.View
         {
             var arr = new string[count];
             for (int i = 0; i < count; i++) arr[i] = "×" + i;
+            return arr;
+        }
+
+        static string[] BuildMinusBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = "-" + i;
+            return arr;
+        }
+
+        static string[] BuildIntBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = i.ToString();
+            return arr;
+        }
+
+        static string[] BuildTenthsBadges(int count)
+        {
+            var arr = new string[count];
+            for (int i = 0; i < count; i++) arr[i] = (i * 0.1f).ToString("0.0");
             return arr;
         }
 
@@ -112,6 +138,34 @@ namespace Fbt.View
 
         static string FormatTimes(int count) =>
             (uint)count < (uint)TimesBadges.Length ? TimesBadges[count] : $"×{count}";
+
+        static string FormatMinus(int val) =>
+            (uint)val < (uint)MinusBadges.Length ? MinusBadges[val] : $"-{val}";
+
+        static string FormatInt(int val) =>
+            (uint)val < (uint)IntBadges.Length ? IntBadges[val] : val.ToString();
+
+        static string FormatTenths(float seconds)
+        {
+            int t = Mathf.RoundToInt(seconds * 10f);
+            return (uint)t < (uint)TenthsBadges.Length ? TenthsBadges[t] : $"{seconds:0.0}";
+        }
+
+        static string FormatReverbDebuffKey(int idx) =>
+            (uint)idx < (uint)ReverbDebuffKeys.Length ? ReverbDebuffKeys[idx] : $"vespa-reverb-debuff-{idx}";
+
+        static string FormatContractKey(int partnerId) =>
+            (uint)partnerId < (uint)ContractKeys.Length ? ContractKeys[partnerId] : $"contract-{partnerId}";
+
+        static int lastBeerHealPerSec = int.MinValue;
+        static string lastBeerBadge;
+        static string FormatPlusPerSec(int val)
+        {
+            if (val == 50) return "+50/с";
+            if (val == lastBeerHealPerSec) return lastBeerBadge;
+            lastBeerHealPerSec = val;
+            return lastBeerBadge = $"+{val}/с";
+        }
 
         static string FormatStackRatio(int cur, int max) =>
             cur >= 0 && cur < StackRatioBadges.GetLength(0) && max >= 0 && max < StackRatioBadges.GetLength(1)
@@ -442,6 +496,129 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case ContractModifier contract:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.Contract);
+                        string partnerName = null;
+                        if (includeTooltipText)
+                        {
+                            var partner = world.GetUnit(contract.PartnerUnitId);
+                            partnerName = partner != null ? HeroVisual.For(partner.Loadout).ShortName : "целью";
+                        }
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = FormatContractKey(contract.PartnerUnitId),
+                            Kind = HudBuffKind.Debuff,
+                            Icon = icon,
+                            Glyph = icon == null ? "КОНТР" : null,
+                            Badge = "КОНТР",
+                            Remaining = 0f,
+                            Fraction = -1f,
+                            Title = ItemVisual.TitleOf(ItemId.Contract),
+                            Description = includeTooltipText
+                                ? $"Контракт с {partnerName}: взаимный обзор цели в тумане войны, ×{contract.AllyDamageMultiplier:0.#} урона от союзников партнёра и {ItemCatalog.ContractMirrorDamagePercent:0}% зеркального урона при атаках друг по другу до конца раунда."
+                                : null,
+                        });
+                        break;
+                    }
+                    case TohsakaGuardBuffModifier tohsakaBuff:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.TohsakaTokiomi);
+                        int mrPct = Mathf.RoundToInt(tohsakaBuff.BonusMagicResistance * 100f);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "tohsaka-guard-buff",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "+МР" : null,
+                            Badge = FormatPlus(mrPct),
+                            Remaining = tohsakaBuff.Remaining,
+                            Fraction = Mathf.Clamp01(tohsakaBuff.Remaining / ItemCatalog.TohsakaGuardDuration),
+                            Title = "Защита Тосаки",
+                            Description = includeTooltipText
+                                ? $"+{mrPct}% к сопротивлению магии после срабатывания усиленного Талисмана Тосаки."
+                                : null,
+                        });
+                        break;
+                    }
+                    case KawarimiStealthModifier kawarimi:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.Kawarimi);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "kawarimi-stealth",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ТЕНЬ" : null,
+                            Badge = "ТЕНЬ",
+                            Remaining = kawarimi.Remaining,
+                            Fraction = Mathf.Clamp01(kawarimi.Remaining / ItemCatalog.KawarimiGuardDuration),
+                            Title = "Тень Каварими",
+                            Description = includeTooltipText
+                                ? $"Несбиваемая действиями невидимость, +{kawarimi.BonusMoveSpeedPercent:0}% скорости движения и +{kawarimi.BonusVisionPercent:0}% обзора."
+                                : null,
+                        });
+                        break;
+                    }
+                    case BatMarkModifier batMark:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.Bat);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "bat-mark",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = icon,
+                            Glyph = icon == null ? "МЫШЬ" : null,
+                            Badge = "ОБЗОР",
+                            Remaining = batMark.Remaining,
+                            Fraction = Mathf.Clamp01(batMark.Remaining / ItemCatalog.BatGuardVisionDuration),
+                            Title = "Метка летучей мыши",
+                            Description = includeTooltipText
+                                ? "Вражеская команда видит вас в тумане войны; владелец Летучей мыши может повторно перенестись за вашу спину."
+                                : null,
+                        });
+                        break;
+                    }
+                    case BatRecastModifier batRecast:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.Bat);
+                        bool ready = batRecast.CanRecastNow;
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "bat-recast",
+                            Kind = ready ? HudBuffKind.Ready : HudBuffKind.Cooldown,
+                            Icon = icon,
+                            Glyph = icon == null ? "МЫШЬ" : null,
+                            Badge = ready ? "РЕКАСТ" : FormatTenths(batRecast.LockoutRemaining),
+                            Remaining = batRecast.Remaining,
+                            Fraction = Mathf.Clamp01(batRecast.Remaining / ItemCatalog.BatGuardVisionDuration),
+                            Title = "Повторный блинк (Мышь)",
+                            Description = !includeTooltipText ? null
+                                : ready
+                                    ? "Активируйте Летучую мышь снова (даже на КД), чтобы мгновенно перенестись за спину помеченного врага."
+                                    : $"Задержка перед повторным блинком за спину цели: {batRecast.LockoutRemaining:0.0} с.",
+                        });
+                        break;
+                    }
+                    case DustRevealModifier dust:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.DustOfAppearance);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "dust-reveal",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = icon,
+                            Glyph = icon == null ? "ДАСТ" : null,
+                            Badge = "ДАСТ",
+                            Remaining = dust.Remaining,
+                            Fraction = Mathf.Clamp01(dust.Remaining / ItemCatalog.DustDuration),
+                            Title = ItemVisual.TitleOf(ItemId.DustOfAppearance),
+                            Description = includeTooltipText
+                                ? "Невидимость и маскировка раскрыты истинным зрением (True Sight) для вражеской команды."
+                                : null,
+                        });
+                        break;
+                    }
                     case DanteClockModifier dante:
                     {
                         var icon = ItemVisual.IconOf(ItemId.DanteClock);
@@ -467,7 +644,7 @@ namespace Fbt.View
                         results.Add(new HudBuffInfo
                         {
                             Key = "teteriv-beer", Kind = HudBuffKind.Buff, Icon = icon, Glyph = icon == null ? "ПИВО" : null,
-                            Badge = $"+{Mathf.RoundToInt(beer.HealPerSecond)}/с", Remaining = beer.Remaining,
+                            Badge = FormatPlusPerSec(Mathf.RoundToInt(beer.HealPerSecond)), Remaining = beer.Remaining,
                             Fraction = beer.TotalDuration > 0f ? Mathf.Clamp01(beer.Remaining / beer.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(ItemId.TeterivBeer),
                             Description = includeTooltipText ? $"Восстанавливает {beer.HealPerSecond:0} ХП/с. Эффект сбивается при получении урона." : null,
@@ -516,7 +693,7 @@ namespace Fbt.View
                             Key = "li-shuwen-disorient",
                             Kind = HudBuffKind.Debuff,
                             Glyph = "ДЕЗОР",
-                            Badge = $"{disorient.Remaining:0.0}",
+                            Badge = FormatTenths(disorient.Remaining),
                             Remaining = disorient.Remaining,
                             Fraction = disorient.TotalDuration > 0.001f ? Mathf.Clamp01(disorient.Remaining / disorient.TotalDuration) : -1f,
                             Title = "Дезориентация",
@@ -531,6 +708,11 @@ namespace Fbt.View
                     case LiShuwenShadowBlindModifier shadowBlind:
                     {
                         AddLiShuwenShadowBlindBuff(results, shadowBlind, includeTooltipText);
+                        break;
+                    }
+                    case LiShuwenRVisionModifier rVision:
+                    {
+                        AddLiShuwenRVisionBuff(results, rVision, includeTooltipText);
                         break;
                     }
                     case LiShuwenShredModifier shred when shred.Stacks > 0:

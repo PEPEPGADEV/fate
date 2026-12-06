@@ -109,7 +109,9 @@ namespace Fbt.Core
                 if (caster != null)
                 {
                     int idx = caster.abilities.IndexOf(this);
-                    caster.modifiers.RemoveAll(m => m is DefenseModifier dm && dm.SourceAbility == idx);
+                    for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+                        if (caster.modifiers[i] is DefenseModifier dm && dm.SourceAbility == idx)
+                            caster.modifiers.RemoveAt(i);
                 }
             }
             return false;

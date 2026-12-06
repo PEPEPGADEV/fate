@@ -17,6 +17,31 @@ namespace Fbt.Core
         readonly List<(float t, int lowId, int highId, int a, int b)> clashes = new List<(float, int, int, int, int)>();
         readonly HashSet<int> deflectedDashUnitIds = new HashSet<int>();
 
+        static float HitProgress(Vector2 point, Vector2 from, Vector2 delta, float lengthSq) =>
+            lengthSq <= 1e-6f ? 0f : Math.Clamp(Vector2.Dot(point - from, delta) / lengthSq, 0f, 1f);
+
+        static void SortHitCandidates(List<(Unit unit, Vector2 at)> candidates, Vector2 from, Vector2 delta, float lengthSq)
+        {
+            int count = candidates.Count;
+            for (int i = 1; i < count; i++)
+            {
+                var key = candidates[i];
+                float keyP = HitProgress(key.at, from, delta, lengthSq);
+                int keyId = key.unit.Id;
+                int j = i - 1;
+                while (j >= 0)
+                {
+                    var cur = candidates[j];
+                    float curP = HitProgress(cur.at, from, delta, lengthSq);
+                    int cmp = curP != keyP ? curP.CompareTo(keyP) : cur.unit.Id.CompareTo(keyId);
+                    if (cmp <= 0) break;
+                    candidates[j + 1] = cur;
+                    j--;
+                }
+                candidates[j + 1] = key;
+            }
+        }
+
         readonly struct MovingAttack
         {
             public readonly bool IsProjectile;
@@ -312,7 +337,8 @@ namespace Fbt.Core
                     clashes.Add((t, low, high, i, j));
                 }
             }
-            clashes.Sort((x, y) => x.t != y.t ? x.t.CompareTo(y.t) : x.lowId != y.lowId ? x.lowId.CompareTo(y.lowId) : x.highId.CompareTo(y.highId));
+            if (clashes.Count > 1)
+                clashes.Sort((x, y) => x.t != y.t ? x.t.CompareTo(y.t) : x.lowId != y.lowId ? x.lowId.CompareTo(y.lowId) : x.highId.CompareTo(y.highId));
 
             foreach (var (t, _, _, ai, bi) in clashes)
             {
@@ -601,11 +627,8 @@ namespace Fbt.Core
                 var seen = SeenPosition(unit, other);
                 if (DistanceToSegment(seen, from, to) <= width) hitCandidates.Add((other, seen));
             }
-            hitCandidates.Sort((x, y) =>
-            {
-                float px = Progress(x.at), py = Progress(y.at);
-                return px != py ? px.CompareTo(py) : x.unit.Id.CompareTo(y.unit.Id);
-            });
+            if (hitCandidates.Count > 1)
+                SortHitCandidates(hitCandidates, from, delta, lengthSquared);
 
             foreach (var (target, at) in hitCandidates)
             {
@@ -613,7 +636,7 @@ namespace Fbt.Core
                 if (dash.hitIds.Contains(target.Id)) continue;
                 dash.hitIds.Add(target.Id);
 
-                var contact = from + delta * Progress(at);
+                var contact = from + delta * HitProgress(at, from, delta, lengthSquared);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
                 bool dashTargeted = dash.TargetUnitId >= 0
                     || (dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count && unit.abilities[dash.AbilityIndex].RequiresUnitTarget);
@@ -649,9 +672,6 @@ namespace Fbt.Core
                 if (!unit.IsAlive || IsEffectivelyStunned(unit)) return true;
             }
             return false;
-
-            float Progress(Vector2 point) =>
-                lengthSquared <= 1e-6f ? 0f : Math.Clamp(Vector2.Dot(point - from, delta) / lengthSquared, 0f, 1f);
         }
 
         // Lua GetUnitContactDistance: how far along the step the dasher touches the target, or null when the

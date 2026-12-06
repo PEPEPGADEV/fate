@@ -74,9 +74,23 @@ namespace Fbt.View
 
         void PrewarmProjected(RenderProjected renderer)
         {
+            EnsureProjectedInitialized();
             for (int i = 0; i < renderer.Materials.Length; i++)
                 if (!string.IsNullOrEmpty(renderer.Materials[i]))
                     GetOrCreateProjectedMaterial(renderer.Materials[i]);
+        }
+
+        void PrewarmProjectedBatch(CameraBatch batch)
+        {
+            const int decalCap = 64;
+            batch.Decals.EnsureCapacity(decalCap);
+            if (batch.DecalBuffer == null || batch.DecalBuffer.count < decalCap)
+            {
+                batch.DecalBuffer?.Release();
+                batch.DecalBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, decalCap, ProjectedStride);
+            }
+            foreach (var kv in projectedMaterials)
+                if (kv.Value.Valid) GetOrCreateProjectedBlock(batch, kv.Key);
         }
 
         ProjectedMaterialAsset GetOrCreateProjectedMaterial(string vmatPath)

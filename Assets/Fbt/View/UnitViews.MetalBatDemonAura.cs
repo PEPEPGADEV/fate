@@ -118,18 +118,11 @@ namespace Fbt.View
         {
             if (mbDemonBodyMat != null && mbDemonDarkFlameMat != null && mbDemonTendrilMat != null) return true;
 
-            var auraShader = Shader.Find("Fbt/MetalBatDemonAura");
-            if (auraShader == null)
-            {
-                var refMat = Resources.Load<Material>("Vfx/MetalBatDemonAuraRef");
-                if (refMat != null) auraShader = refMat.shader;
-            }
-            var partShader = Shader.Find("Fbt/ShinParticle");
-            if (partShader == null)
-            {
-                var refPart = Resources.Load<Material>("Vfx/ShinParticleRef");
-                if (refPart != null) partShader = refPart.shader;
-            }
+            var refMat = Resources.Load<Material>("Vfx/MetalBatDemonAuraRef");
+            var auraShader = (refMat != null && refMat.shader != null)
+                ? refMat.shader
+                : Shader.Find("Fbt/MetalBatDemonAura");
+            var partShader = ResolveShinParticleShader();
             if (auraShader == null || partShader == null) return false;
 
             if (mbDemonGroundMesh == null) mbDemonGroundMesh = BuildShinGroundMesh(radius: 1.48f);
@@ -383,7 +376,6 @@ namespace Fbt.View
                 dst.bones = src.bones;
                 dst.rootBone = src.rootBone;
                 dst.localBounds = src.localBounds;
-                dst.updateWhenOffscreen = true;
                 int subCount = Mathf.Max(1, src.sharedMesh.subMeshCount);
                 var mats = new Material[subCount];
                 var mat = isBat ? mbDemonBatMat : mbDemonBodyMat;

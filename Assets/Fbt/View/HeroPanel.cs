@@ -25,6 +25,8 @@ namespace Fbt.View
             public string Key;
             public Texture2D ShownIcon;
             public string ShownCooldown, ShownCounter, ShownChargeTimer, ShownQueue;
+            public int ShownCountCur = -1, ShownCountMax = -1, ShownSealCost = -1;
+            public int ShownQueued = -1;
             public float RejectUntil;
         }
 
@@ -109,6 +111,14 @@ namespace Fbt.View
         bool hoveredRelicOffer;
         ItemId hoveredShopItem;
         VisualElement hoveredShopAnchor;
+        bool hoveredMasterService;
+        bool hoveredMasterServiceIsRefresh;
+        VisualElement hoveredMasterServiceAnchor;
+        float lastTooltipLeft = float.NaN;
+        float lastTooltipBottom = float.NaN;
+        bool tooltipWidthMeasured;
+        VisualElement positionedTooltipAnchor;
+        int appliedTooltipLvlIdx = int.MinValue;
         int dragItemSlot = -1;
         int dropTargetSlot = -1;
         bool draggingItem;
@@ -116,7 +126,14 @@ namespace Fbt.View
         bool shopOpen, grailOpen;
         int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1, shownShopDiscountPct = -1;
         int shownStatusKind = -1, shownStatusTenths = -1;
+        float shownStatusFrac = -1f;
         string shownCardLoadout, shownComboStatus;
+        int shownComboKind = -1, shownComboVal = -1;
+        int shownBaseShopHeaderState = -1;
+        int shownMasterSealCost = -1, shownMasterRefreshCost = -1;
+        int shownRelicCost = -1, shownRelicStatusKind = -1, shownRelicStatusGold = -1, shownRelicStatusCost = -1;
+        int shownBuyRelicBtnState = -1;
+        readonly int[] shownGrailBoonStates = { -1, -1, -1 };
         int shownSealsCur = -1, shownSealsMax = -1, shownMasterHpVal = int.MinValue, shownMasterRegenVal = -1;
         bool shownBmOpen, shownTalentUnlockable;
         string shownShopZone, shownRelicLoadout, masterSlotsLoadout;
@@ -145,9 +162,9 @@ namespace Fbt.View
         float damageTrailFraction = 1f;
         float peakLockDuration;
         int shownAgi = -1, shownAgiBonus = -999, shownStr = -1, shownStrBonus = -999, shownInt = -1, shownIntBonus = -999, shownSpd = -1, shownMr = -1, shownTurn = -1;
-        int shownResTenths = -1, shownResMaxTenths = -1;
+        int shownResTenths = -1, shownResMaxTenths = -1, shownResCompact = -1;
         ResourceBarStyle shownResStyle;
-        int shownSecResTenths = -1, shownSecResMaxTenths = -1;
+        int shownSecResTenths = -1, shownSecResMaxTenths = -1, shownSecResCompact = -1;
         ResourceBarStyle shownSecResStyle;
         string shownState, shownBadgeText;
         Texture2D shownCardPortrait;
@@ -202,6 +219,11 @@ namespace Fbt.View
 
             statusBar = root.Q("status-bar");
             statusFill = root.Q("status-fill");
+            if (statusFill != null)
+            {
+                statusFill.style.width = Length.Percent(100f);
+                statusFill.style.transformOrigin = new TransformOrigin(0f, Length.Percent(50f));
+            }
             statusLabel = root.Q<Label>("status-label");
 
             healthLabel = root.Q<Label>("health");
@@ -350,7 +372,17 @@ namespace Fbt.View
                 shownHp = shownMaxHp = shownBarrier = -1;
                 shownInfiniteHp = false;
                 shownStatusKind = -1;
+                shownStatusFrac = -1f;
+                shownComboKind = -1;
+                shownComboVal = -1;
                 shownGold = shownGrailShards = shownTalentCurrency = -1;
+                shownShopDiscountPct = -1;
+                shownBaseShopHeaderState = -1;
+                shownMasterSealCost = shownMasterRefreshCost = -1;
+                shownRelicLoadout = null;
+                shownRelicCost = shownRelicStatusKind = shownRelicStatusGold = shownRelicStatusCost = -1;
+                shownBuyRelicBtnState = -1;
+                for (int b = 0; b < shownGrailBoonStates.Length; b++) shownGrailBoonStates[b] = -1;
                 shownTalentUnlockable = false;
                 shownResTenths = shownResMaxTenths = -1;
                 shownSecResTenths = shownSecResMaxTenths = -1;
@@ -388,7 +420,10 @@ namespace Fbt.View
                 ? (unit.Kind == UnitKind.Master || unit.Kind == UnitKind.Decoy ? world?.GetHero(unit) : unit)
                 : ownHero;
             bool heroStatsVisible = heroForStats != null
-                && (!isEnemyInspect || canPreview || (world != null && world.IsVisibleToTeam(heroForStats, ownHero.Team)));
+                && (!isEnemyInspect || canPreview
+                    || (heroForStats == unit ? inspectedVisible
+                        : heroForStats == srcHero ? srcHeroVisible
+                        : (world != null && world.IsVisibleToTeam(heroForStats, ownHero.Team))));
             bool dead = unit != null && (!unit.IsAlive || (isMaster && !inspectedFogged && unit.MasterState == MasterState.Downed));
             bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
             deck.EnableInClassList("master-mode", isMaster && !isInspecting);
@@ -470,37 +505,42 @@ namespace Fbt.View
                 {
                     var anchor = hoveredSlot == comboSlot ? comboBanner : hoveredSlot.Root;
                     RefreshSlotTooltipContent(hoveredSlot);
-                    PositionTooltipAbove(anchor);
+                    PositionTooltipAbove(anchor, isRefresh: true);
                 }
                 else if (hoveredMasterSlot != null)
                 {
                     RefreshMasterSlotTooltipContent(hoveredMasterSlot);
-                    PositionTooltipAbove(hoveredMasterSlot.Root);
+                    PositionTooltipAbove(hoveredMasterSlot.Root, isRefresh: true);
                 }
                 else if (hoveredBuff != null)
                 {
                     RefreshBuffTooltipContent(hoveredBuff.Info);
-                    PositionTooltipAbove(hoveredBuff.Root);
+                    PositionTooltipAbove(hoveredBuff.Root, isRefresh: true);
                 }
                 else if (hoveredItemSlot >= 0)
                 {
                     RefreshItemTooltipContent(hoveredItemSlot);
-                    PositionTooltipAbove(itemSlotViews[hoveredItemSlot].Root);
+                    PositionTooltipAbove(itemSlotViews[hoveredItemSlot].Root, isRefresh: true);
                 }
                 else if (hoveredGrailBoon > 0)
                 {
                     RefreshGrailTooltipContent(hoveredGrailBoon);
-                    PositionTooltipAbove(grailBoonCards[hoveredGrailBoon - 1]);
+                    PositionTooltipAbove(grailBoonCards[hoveredGrailBoon - 1], isRefresh: true);
                 }
                 else if (hoveredRelicOffer)
                 {
                     RefreshRelicOfferTooltipContent();
-                    PositionTooltipAbove(relicOffer);
+                    PositionTooltipAbove(relicOffer, isRefresh: true);
                 }
                 else if (hoveredShopItem != ItemId.None)
                 {
                     RefreshShopItemTooltipContent(hoveredShopItem);
-                    PositionTooltipAbove(hoveredShopAnchor);
+                    PositionTooltipAbove(hoveredShopAnchor, isRefresh: true);
+                }
+                else if (hoveredMasterService)
+                {
+                    RefreshMasterServiceTooltipContent(hoveredMasterServiceIsRefresh);
+                    PositionTooltipAbove(hoveredMasterServiceAnchor, isRefresh: true);
                 }
             }
         }
@@ -557,7 +597,8 @@ namespace Fbt.View
                 peakLockDuration = 0f;
                 shownStatusKind = 0;
                 shownStatusTenths = -1;
-                statusBar.style.display = DisplayStyle.None;
+                shownStatusFrac = -1f;
+                SetDisplay(statusBar, DisplayStyle.None);
                 return;
             }
 
@@ -601,9 +642,14 @@ namespace Fbt.View
             if (stunRem > 0.02f)
             {
                 if (stunRem > peakLockDuration || peakLockDuration <= 0f) peakLockDuration = stunRem;
-                statusBar.style.display = DisplayStyle.Flex;
+                SetDisplay(statusBar, DisplayStyle.Flex);
                 statusBar.EnableInClassList("lock-kind", false);
-                statusFill.style.width = Length.Percent(Mathf.Clamp01(stunRem / peakLockDuration) * 100f);
+                float frac = Mathf.Clamp01(stunRem / peakLockDuration);
+                if (Mathf.Abs(frac - shownStatusFrac) > 0.002f)
+                {
+                    shownStatusFrac = frac;
+                    statusFill.style.scale = new Scale(new Vector3(frac, 1f, 1f));
+                }
                 int t10 = Mathf.Max(0, Mathf.CeilToInt(stunRem * 10f));
                 if (shownStatusKind != 1 || shownStatusTenths != t10)
                 {
@@ -615,9 +661,14 @@ namespace Fbt.View
             else if (lockRem > 0.16f)
             {
                 if (lockRem > peakLockDuration || peakLockDuration <= 0f) peakLockDuration = lockRem;
-                statusBar.style.display = DisplayStyle.Flex;
+                SetDisplay(statusBar, DisplayStyle.Flex);
                 statusBar.EnableInClassList("lock-kind", true);
-                statusFill.style.width = Length.Percent(Mathf.Clamp01(lockRem / peakLockDuration) * 100f);
+                float frac = Mathf.Clamp01(lockRem / peakLockDuration);
+                if (Mathf.Abs(frac - shownStatusFrac) > 0.002f)
+                {
+                    shownStatusFrac = frac;
+                    statusFill.style.scale = new Scale(new Vector3(frac, 1f, 1f));
+                }
                 int t10 = Mathf.Max(0, Mathf.CeilToInt(lockRem * 10f));
                 if (shownStatusKind != 2 || shownStatusTenths != t10)
                 {
@@ -631,7 +682,8 @@ namespace Fbt.View
                 peakLockDuration = 0f;
                 shownStatusKind = 0;
                 shownStatusTenths = -1;
-                statusBar.style.display = DisplayStyle.None;
+                shownStatusFrac = -1f;
+                SetDisplay(statusBar, DisplayStyle.None);
             }
 
             static string deadText(Unit u, int h, int m, int b, bool inf) =>

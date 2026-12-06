@@ -596,11 +596,8 @@ namespace Fbt.Core
                     if (!CanRehit(p, other.Id)) continue;
                     hitCandidates.Add((other, at));
                 }
-                hitCandidates.Sort((x, y) =>
-                {
-                    float px = Progress(x.at), py = Progress(y.at);
-                    return px != py ? px.CompareTo(py) : x.unit.Id.CompareTo(y.unit.Id);
-                });
+                if (hitCandidates.Count > 1)
+                    SortHitCandidates(hitCandidates, p.From, delta, lengthSq);
             }
 
             foreach (var (target, at) in hitCandidates)
@@ -610,7 +607,7 @@ namespace Fbt.Core
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
                     || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
                 p.hitTimes[target.Id] = p.Elapsed;
-                var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * Progress(at);
+                var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * HitProgress(at, p.From, delta, lengthSq);
                 bool reflectedByAbility = false;
                 if (p.Speed > 1e-4f)
                 {
@@ -666,9 +663,6 @@ namespace Fbt.Core
                     break;
                 }
             }
-
-            float Progress(Vector2 point) =>
-                lengthSq <= 1e-6f ? 0f : Math.Clamp(Vector2.Dot(point - p.From, delta) / lengthSq, 0f, 1f);
         }
 
         static bool CanRehit(Projectile p, int unitId) =>

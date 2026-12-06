@@ -240,14 +240,47 @@ namespace Fbt.Core
 
         // Lua's watched list is in creation order, including non-colliding utility attacks.
         readonly List<(AttackClock clock, int team, Vector2 position, int sourceUnitId)> movingAttacks = new List<(AttackClock, int, Vector2, int)>();
+        static readonly Comparison<(AttackClock clock, int team, Vector2 position, int sourceUnitId)> CompareMovingAttacks =
+            (a, b) => a.clock.Id.CompareTo(b.clock.Id);
 
         void CheckMovingAttacks()
         {
+            bool anyWatcher = false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.ArePassivesDisabled) continue;
+                var d = IkkiD.Of(u);
+                if (d == null) continue;
+                bool activeOverdrive = IkkiTalents.HasPhantomStrike(u) && d.IsActiveWindow;
+                if (activeOverdrive || d.IsPassiveReady(this, u))
+                {
+                    anyWatcher = true;
+                    break;
+                }
+            }
+            if (!anyWatcher) return;
+
             movingAttacks.Clear();
-            foreach (var u in units) if (u.Dash is DashState dash) movingAttacks.Add((dash.Clock, dash.Parried ? -1 : u.Team, u.Position, u.Id));
-            foreach (var p in projectiles) movingAttacks.Add((p.Clock, p.Team, p.Position, -1));
-            movingAttacks.Sort((a, b) => a.clock.Id.CompareTo(b.clock.Id));
-            foreach (var attack in movingAttacks) TrySlowAttack(attack.clock, attack.team, attack.position, attack.sourceUnitId);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Dash is DashState dash && !dash.Clock.SlowImmune && dash.Clock.SlowOwnerId < 0)
+                    movingAttacks.Add((dash.Clock, dash.Parried ? -1 : u.Team, u.Position, u.Id));
+            }
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (!p.Clock.SlowImmune && p.Clock.SlowOwnerId < 0)
+                    movingAttacks.Add((p.Clock, p.Team, p.Position, -1));
+            }
+            if (movingAttacks.Count == 0) return;
+            if (movingAttacks.Count > 1) movingAttacks.Sort(CompareMovingAttacks);
+            for (int i = 0; i < movingAttacks.Count; i++)
+            {
+                var attack = movingAttacks[i];
+                TrySlowAttack(attack.clock, attack.team, attack.position, attack.sourceUnitId);
+            }
         }
     }
 }

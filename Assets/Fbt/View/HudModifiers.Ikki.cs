@@ -6,6 +6,38 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
+        static InputBind lastIkkiAtkBind;
+        static bool lastIkkiAtkBindSet, lastIkkiNormalAtk;
+        static string cachedIkkiReadyBadge, cachedIkkiReadyCombo;
+        static int lastIkkiDrainCenti = int.MinValue;
+        static string cachedIkkiDrainBadge;
+
+        static void ResolveIkkiBlinkLabels(out string readyBadge, out string readyCombo)
+        {
+            var bind = GameSettings.Current.GetActionBind(ActionBinding.AttackMove);
+            bool normalAtk = GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal;
+            if (!lastIkkiAtkBindSet || bind != lastIkkiAtkBind || normalAtk != lastIkkiNormalAtk)
+            {
+                lastIkkiAtkBindSet = true;
+                lastIkkiAtkBind = bind;
+                lastIkkiNormalAtk = normalAtk;
+                string atkKey = bind.FormatShort();
+                if (string.IsNullOrEmpty(atkKey)) atkKey = "A";
+                cachedIkkiReadyBadge = normalAtk ? $"{atkKey}+ЛКМ" : atkKey;
+                cachedIkkiReadyCombo = normalAtk ? $"{atkKey} + ЛКМ" : atkKey;
+            }
+            readyBadge = cachedIkkiReadyBadge;
+            readyCombo = cachedIkkiReadyCombo;
+        }
+
+        static string FormatIkkiDrainBadge(float statDrain)
+        {
+            int centi = Mathf.RoundToInt(statDrain * 100f);
+            if (centi == lastIkkiDrainCenti) return cachedIkkiDrainBadge;
+            lastIkkiDrainCenti = centi;
+            return cachedIkkiDrainBadge = $"-{statDrain:0.##}";
+        }
+
         static void AddIkkiCombatBoostBuffs(Unit unit, CombatBoostModifier boost, List<HudBuffInfo> results, bool includeTooltipText)
         {
             var fVis = boost.SourceAbility >= 0 && boost.SourceAbility < unit.Abilities.Count
@@ -28,8 +60,8 @@ namespace Fbt.View
                 Title = cursed ? "Итто Расэцу" : boost.IsEternal ? "podpivas mode" : (fVis?.Title ?? "Усиление"),
                 Description = !includeTooltipText ? null
                     : cursed
-                        ? $"+{boost.StrengthBonus:0.#} силы/интеллекта, +{boost.AgilityBonus:0.#} ловкости, скорость {boost.MoveSpeedAbsolute:0}, " +
-                          $"LVL +{boost.LevelBonus}, каст −{IkkiTalents.CursedShuraCastReduction:0.#} с. Исцеление отключено, −1% тек. HP/с, неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.#} к статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости и −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.#}% скорости рывков/с, +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (кроме G и мгновенных). Действует до конца раунда."
+                        ? $"+{boost.StrengthBonus:0.#} силы/интеллекта, +{boost.AgilityBonus:0.#} ловкости, скорость {boost.MoveSpeedAbsolute:0.#}, " +
+                          $"LVL +{boost.LevelBonus + boost.CombatLevelBonus} (+{boost.CombatLevelBonus} к F-F), каст −{IkkiTalents.CursedShuraCastReduction:0.#} с. Исцеление отключено, −{IkkiTalents.CursedShuraHpDrainPct * 100f:0.###}% тек. HP/с, неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.####} к статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0.###} скорости и −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.###}% скорости рывков/с, +{IkkiTalents.CursedShuraCastPenaltyStep:0.#####} с каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (кроме G и мгновенных). Действует до конца раунда."
                         : boost.IsEternal
                             ? $"Постоянная Шура (podpivas mode): +{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}. Q, W, T и R→Q направляются на клик."
                             : $"+{boost.AgilityBonus:0} ловкости, скорость движения {boost.MoveSpeedAbsolute:0}, LVL боевых способностей +{boost.LevelBonus}.",
@@ -38,11 +70,7 @@ namespace Fbt.View
             bool ready = boost.BlinkReady;
             float blinkRem = boost.BlinkCooldownRemaining;
             float blinkDur = boost.BlinkCooldownDuration;
-            string atkKey = GameSettings.Current.GetActionBind(ActionBinding.AttackMove).FormatShort();
-            if (string.IsNullOrEmpty(atkKey)) atkKey = "A";
-            bool normalAtk = GameSettings.Current.GetEffectiveAttackMoveCastMode() == CastMode.Normal;
-            string readyBadge = normalAtk ? $"{atkKey}+ЛКМ" : atkKey;
-            string readyCombo = normalAtk ? $"{atkKey} + ЛКМ" : atkKey;
+            ResolveIkkiBlinkLabels(out string readyBadge, out string readyCombo);
             string resetSkills = shuraMastery ? "Q, W, E2 или T" : "Q";
             results.Add(new HudBuffInfo
             {
@@ -62,19 +90,19 @@ namespace Fbt.View
 
         static void AddIkkiShuraDrainDebuff(IkkiShuraDrainModifier drain, List<HudBuffInfo> results, bool includeTooltipText)
         {
-            int msLoss = Mathf.RoundToInt(drain.Stacks * IkkiTalents.CursedShuraMoveSpeedDrainPerStack);
+            float msLoss = drain.Stacks * IkkiTalents.CursedShuraMoveSpeedDrainPerStack;
             float castPenalty = drain.CastTimePenalty;
             results.Add(new HudBuffInfo
             {
                 Key = "ikki-shura-drain",
                 Kind = HudBuffKind.Debuff,
                 Glyph = "ИСТОЩ",
-                Badge = $"-{drain.StatDrain:0.#}",
+                Badge = FormatIkkiDrainBadge(drain.StatDrain),
                 Remaining = 0f,
                 Fraction = -1f,
                 Title = "Истощение Шуры",
                 Description = includeTooltipText
-                    ? $"−{drain.StatDrain:0.#} к Силе, Ловкости и Интеллекту, −{msLoss} к скорости передвижения, −{drain.DashSlowPercent:0.#}% к скорости всех рывков и +{castPenalty:0.##} с к времени каста не-комбо способностей с ненулевым кастом (+{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с). Накапливается каждую секунду под Итто Расэцу; не снимается развеиванием."
+                    ? $"−{drain.StatDrain:0.####} к Силе, Ловкости и Интеллекту, −{msLoss:0.###} к скорости передвижения, −{drain.DashSlowPercent:0.###}% к скорости всех рывков и +{castPenalty:0.#####} с к времени каста не-комбо способностей с ненулевым кастом (+{IkkiTalents.CursedShuraCastPenaltyStep:0.#####} с каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с). Накапливается каждую секунду под Итто Расэцу; не снимается развеиванием."
                     : null,
             });
         }
@@ -91,7 +119,7 @@ namespace Fbt.View
                     Kind = HudBuffKind.Parry,
                     Icon = icon,
                     Glyph = icon == null ? "D" : null,
-                    Badge = $"{ikkiD.ActiveRemaining:0.0}",
+                    Badge = FormatTenths(ikkiD.ActiveRemaining),
                     Remaining = ikkiD.ActiveRemaining,
                     Fraction = ikkiD.ActiveDuration > 0f ? Mathf.Clamp01(ikkiD.ActiveRemaining / ikkiD.ActiveDuration) : -1f,
                     Title = "Первый уровень — Активен",

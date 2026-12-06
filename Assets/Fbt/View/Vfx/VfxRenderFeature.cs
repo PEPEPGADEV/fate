@@ -31,7 +31,7 @@ namespace Fbt.View
                 data.Draws = draws;
                 data.Globals = globals;
                 builder.SetRenderAttachment(resources.activeColorTexture, 0);
-                builder.SetRenderAttachmentDepth(resources.activeDepthTexture, AccessFlags.ReadWrite);
+                builder.SetRenderAttachmentDepth(resources.activeDepthTexture, globals.HasDepthWrite ? AccessFlags.ReadWrite : AccessFlags.Read);
                 if (VfxPlayer.WantsSceneDepth && resources.cameraDepthTexture.IsValid())
                     builder.UseTexture(resources.cameraDepthTexture, AccessFlags.Read);
                 if (VfxPlayer.CameraWantsSceneColor(camera.camera) && resources.cameraOpaqueTexture.IsValid())

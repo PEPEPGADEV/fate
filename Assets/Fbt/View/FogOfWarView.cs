@@ -15,6 +15,7 @@ namespace Fbt.View
     internal static class FogOfWarView
     {
         const float StampInterval = 1f / 30f;
+        const double MinimapBumpInterval = 0.10;
         const float FeatherUnits = 96f;
         const float EnemyFogRevealRadius = 320f;
         const float RevealRate = 16f;
@@ -76,6 +77,8 @@ namespace Fbt.View
         static bool hasSnapped;
         static bool uploaded;
         static double lastStampTime = -100.0;
+        static double lastMinimapBumpTime = -100.0;
+        static bool minimapDirty;
 
         static bool hasPrevVisionSig;
         static VisionHeader prevVisionHeader;
@@ -92,6 +95,29 @@ namespace Fbt.View
 
         internal static bool IsActive { get; private set; }
         internal static int TextureVersion { get; private set; }
+        internal static int MinimapVersion { get; private set; }
+
+        internal static bool TrySampleSimPointVisible(Num.Vector2 simPos, out bool visible)
+        {
+            if (!IsActive || boundNav == null || targetMask == null)
+            {
+                visible = false;
+                return false;
+            }
+            boundNav.CellOf(simPos.X, simPos.Y, out int c, out int r);
+            int w = boundNav.Width;
+            int h = boundNav.Height;
+            if ((uint)c < (uint)w && (uint)r < (uint)h)
+            {
+                int idx = r * w + c;
+                visible = (uint)idx < (uint)targetMask.Length && targetMask[idx] > 0;
+            }
+            else
+            {
+                visible = false;
+            }
+            return true;
+        }
 
         internal static void Clear()
         {
@@ -103,6 +129,8 @@ namespace Fbt.View
             boundTeam = -1;
             boundRound = -1;
             lastStampTime = -100.0;
+            lastMinimapBumpTime = -100.0;
+            minimapDirty = false;
             hasPrevVisionSig = false;
             prevSources.Clear();
             curSources.Clear();
@@ -111,6 +139,7 @@ namespace Fbt.View
             lastFowBounds = default;
             lastFowTexelSize = default;
             TextureVersion++;
+            MinimapVersion++;
             HoverOutlineRenderFeature.ClearFogOfWar();
             Shader.SetGlobalFloat(IdFowEnabled, 0f);
             EnemyVisionConeView.HideAll();
@@ -125,6 +154,7 @@ namespace Fbt.View
             smoothMask = null;
             uploadBytes = null;
             TextureVersion++;
+            MinimapVersion++;
         }
 
         static void DestroyTexture()
@@ -346,6 +376,13 @@ namespace Fbt.View
                 fowTex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
                 uploaded = true;
                 TextureVersion++;
+                minimapDirty = true;
+            }
+            if (minimapDirty && (snap || !isSmoothing || Math.Abs(now - lastMinimapBumpTime) >= MinimapBumpInterval))
+            {
+                minimapDirty = false;
+                lastMinimapBumpTime = now;
+                MinimapVersion++;
             }
 
             var fowBounds = new Vector4(nav.OriginX, nav.OriginY, 1f / (w * nav.Cell), 1f / (h * nav.Cell));
@@ -404,12 +441,13 @@ namespace Fbt.View
                 else
                 {
                     bool selfRevealed = (u.RevealsOwnerToEnemies && !world.HasLenStealth(u)) || world.HasTeamTargetReveal(u, ownTeam);
-                    if (!selfRevealed && (!enemyFogVision
+                    bool modRevealed = world.HasModifierFogReveal(u, ownTeam) && (!u.IsInvisible || world.HasTrueSight(u, ownTeam));
+                    if (!selfRevealed && !modRevealed && (!enemyFogVision
                         || u.Kind == UnitKind.Ward
                         || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)
                         || (u.IsInvisible && !world.HasTrueSight(u, ownTeam))))
                         continue;
-                    vision = VisionProfile.Circle(selfRevealed ? 360f : EnemyFogRevealRadius);
+                    vision = VisionProfile.Circle(selfRevealed ? 360f : modRevealed ? 140f : EnemyFogRevealRadius);
                     unobstructed = true;
                 }
                 if (vision.MaxRadius <= 0f) continue;

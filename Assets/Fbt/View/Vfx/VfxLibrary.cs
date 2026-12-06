@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Fbt.Vfx;
 using UnityEngine;
@@ -11,38 +12,51 @@ namespace Fbt.View
     // shortcut: Resources ships every imported effect in a build; move to Addressables if size matters.
     public static class VfxLibrary
     {
-        static readonly Dictionary<string, ParticleSystemDefinition> definitions = new Dictionary<string, ParticleSystemDefinition>();
-        static readonly Dictionary<string, (Texture2D, SpriteSheet)> textures = new Dictionary<string, (Texture2D, SpriteSheet)>();
+        static readonly Dictionary<string, ParticleSystemDefinition> definitions = new Dictionary<string, ParticleSystemDefinition>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, (Texture2D, SpriteSheet)> textures = new Dictionary<string, (Texture2D, SpriteSheet)>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<byte[], Texture2D> gradients = new Dictionary<byte[], Texture2D>();
-        static readonly Dictionary<string, MdxDefinition> mdxDefinitions = new Dictionary<string, MdxDefinition>();
-        static readonly Dictionary<string, Texture2D> wc3Textures = new Dictionary<string, Texture2D>();
+        static readonly Dictionary<string, MdxDefinition> mdxDefinitions = new Dictionary<string, MdxDefinition>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, Texture2D> wc3Textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Loads and caches an imported Warcraft 3 .mdx model definition from Resources/wc3.</summary>
         public static MdxDefinition Mdx(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
+            if (mdxDefinitions.TryGetValue(path, out var def)) return def;
             string normalized = MdxPath.Normalize(path);
-            if (mdxDefinitions.TryGetValue(normalized, out var def)) return def;
+            if (mdxDefinitions.TryGetValue(normalized, out def))
+            {
+                mdxDefinitions[path] = def;
+                return def;
+            }
             string stem = MdxPath.StripExtension(normalized);
             var bytes = Resources.Load<TextAsset>("wc3/" + stem + ".mdx");
             if (bytes == null)
             {
                 Debug.LogWarning($"VFX: no imported WC3 model {normalized}");
-                return mdxDefinitions[normalized] = null;
+                mdxDefinitions[normalized] = null;
+                if (!string.Equals(normalized, path, StringComparison.OrdinalIgnoreCase)) mdxDefinitions[path] = null;
+                return null;
             }
             def = MdxDefinition.Parse(normalized, bytes.bytes);
             if (def.UnsupportedChunks.Count > 0)
                 Debug.Log($"VFX {normalized}: skipping unsupported {string.Join(", ", def.UnsupportedChunks)}");
-            return mdxDefinitions[normalized] = def;
+            mdxDefinitions[normalized] = def;
+            if (!string.Equals(normalized, path, StringComparison.OrdinalIgnoreCase)) mdxDefinitions[path] = def;
+            return def;
         }
 
         /// <summary>Loads and caches an imported Warcraft 3 texture by normalized stem (without extension) from Resources/wc3.</summary>
         public static Texture2D Wc3Texture(string normalizedStem)
         {
             if (string.IsNullOrEmpty(normalizedStem)) return null;
+            if (wc3Textures.TryGetValue(normalizedStem, out var tex)) return tex;
             string key = MdxPath.StripExtension(normalizedStem);
-            if (wc3Textures.TryGetValue(key, out var tex) && tex != null) return tex;
-            bool hadEntry = wc3Textures.ContainsKey(key);
+            if (wc3Textures.TryGetValue(key, out tex))
+            {
+                wc3Textures[normalizedStem] = tex;
+                return tex;
+            }
             tex = Resources.Load<Texture2D>("wc3/" + key);
             if (tex == null)
             {
@@ -54,22 +68,27 @@ namespace Fbt.View
                     if (tex == null) tex = Resources.Load<Texture2D>("wc3/" + bare);
                 }
             }
-            if (tex == null && !hadEntry) Debug.LogWarning($"VFX: no imported WC3 texture {key}");
-            return wc3Textures[key] = tex;
+            if (tex == null) Debug.LogWarning($"VFX: no imported WC3 texture {key}");
+            wc3Textures[key] = tex;
+            if (!string.Equals(key, normalizedStem, StringComparison.OrdinalIgnoreCase))
+                wc3Textures[normalizedStem] = tex;
+            return tex;
         }
 
         public static ParticleSystemDefinition Definition(string path)
         {
-            path = path.ToLowerInvariant();
+            if (string.IsNullOrEmpty(path)) return null;
             if (definitions.TryGetValue(path, out var def)) return def;
-            definitions[path] = null; // guards against child cycles
-            var text = Resources.Load<TextAsset>("vfx/" + path);
-            if (text == null) { Debug.LogWarning($"VFX: no imported effect {path}"); return null; }
-            def = new ParticleSystemDefinition(path, text.text, Definition);
+            string lower = path.ToLowerInvariant();
+            if (definitions.TryGetValue(lower, out def)) return def;
+            definitions[lower] = null; // guards against child cycles
+            var text = Resources.Load<TextAsset>("vfx/" + lower);
+            if (text == null) { Debug.LogWarning($"VFX: no imported effect {lower}"); return null; }
+            def = new ParticleSystemDefinition(lower, text.text, Definition);
             def.ResolveModels(Model);
             def.ResolveSheets(SheetFunc);
-            if (def.Unsupported.Count > 0) Debug.Log($"VFX {path}: skipping unsupported {string.Join(", ", def.Unsupported)}");
-            definitions[path] = def;
+            if (def.Unsupported.Count > 0) Debug.Log($"VFX {lower}: skipping unsupported {string.Join(", ", def.Unsupported)}");
+            definitions[lower] = def;
             return def;
         }
 
@@ -90,8 +109,10 @@ namespace Fbt.View
         /// <summary>Texture and its sprite sheet (null when the texture has none). Imported sRGB, repeat, trilinear.</summary>
         public static (Texture2D texture, SpriteSheet sheet) Texture(string vtexPath)
         {
+            if (string.IsNullOrEmpty(vtexPath)) return default;
+            if (textures.TryGetValue(vtexPath, out var hit)) return hit;
             string key = vtexPath.ToLowerInvariant();
-            if (textures.TryGetValue(key, out var hit)) return hit;
+            if (textures.TryGetValue(key, out hit)) return hit;
             string stem = "vfx/" + (key.EndsWith(".vtex") ? key.Substring(0, key.Length - 5) : key);
             var texture = Resources.Load<Texture2D>(stem);
             if (texture == null) Debug.LogWarning($"VFX: no imported texture {vtexPath}");
@@ -105,8 +126,8 @@ namespace Fbt.View
 
         static VfxModelTable modelTable;
         static readonly Dictionary<GameObject, UnityParticleModel> models = new Dictionary<GameObject, UnityParticleModel>();
-        static readonly Dictionary<string, string> vmats = new Dictionary<string, string>();
-        static readonly Dictionary<string, Texture2D> materialTextures = new Dictionary<string, Texture2D>();
+        static readonly Dictionary<string, string> vmats = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, Texture2D> materialTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
 #if UNITY_EDITOR
         static bool reloadHooked;
         static void EnsureReloadHook()
@@ -119,7 +140,7 @@ namespace Fbt.View
         {
             foreach (var m in models.Values) m?.DisposeSampler();
             models.Clear();
-            foreach (var g in gradients.Values) if (g != null) Object.DestroyImmediate(g);
+            foreach (var g in gradients.Values) if (g != null) UnityEngine.Object.DestroyImmediate(g);
             gradients.Clear();
         }
 #endif
@@ -145,8 +166,10 @@ namespace Fbt.View
         /// <summary>An imported .vmat's text by its Source path, or null.</summary>
         public static string Vmat(string vmatPath)
         {
+            if (string.IsNullOrEmpty(vmatPath)) return null;
+            if (vmats.TryGetValue(vmatPath, out var hit)) return hit;
             string key = vmatPath.ToLowerInvariant();
-            if (vmats.TryGetValue(key, out var hit)) return hit;
+            if (vmats.TryGetValue(key, out hit)) return hit;
             var asset = Resources.Load<TextAsset>("vfx/" + key);
             return vmats[key] = asset != null ? asset.text : null;
         }
@@ -155,8 +178,9 @@ namespace Fbt.View
         public static Texture2D MaterialTexture(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
+            if (materialTextures.TryGetValue(path, out var hit)) return hit;
             string key = path.ToLowerInvariant();
-            if (materialTextures.TryGetValue(key, out var hit)) return hit;
+            if (materialTextures.TryGetValue(key, out hit)) return hit;
             int dot = key.LastIndexOf('.');
             return materialTextures[key] = Resources.Load<Texture2D>("vfx/" + (dot > key.LastIndexOf('/') ? key.Substring(0, dot) : key));
         }

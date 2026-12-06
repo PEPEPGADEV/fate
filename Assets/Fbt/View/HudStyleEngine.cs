@@ -246,10 +246,13 @@ namespace Fbt.View
         public static VectorImage LoadIcon(string iconStem)
         {
             if (string.IsNullOrEmpty(iconStem)) return null;
-            if (iconCache.TryGetValue(iconStem, out var cached) && cached != null)
-                return cached;
+            if (iconCache.TryGetValue(iconStem, out var cached))
+            {
+                if (ReferenceEquals(cached, null) || cached != null)
+                    return cached;
+            }
             var loaded = Resources.Load<VectorImage>("Hud/Icons/" + iconStem);
-            if (loaded != null) iconCache[iconStem] = loaded;
+            iconCache[iconStem] = loaded;
             return loaded;
         }
 

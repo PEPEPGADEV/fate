@@ -703,8 +703,6 @@ namespace Fbt.View
                     }
                     if (own && !hidden)
                         FollowCamera.Shake(volleyFinisher ? 9.0f : 5.0f, volleyFinisher ? 0.18f : 0.10f);
-                    else if (targetId == boundUnitId && LiShuwenTalents.HasPhantomAssault(unit))
-                        FollowCamera.Shake(volleyFinisher ? 7.0f : 4.0f, volleyFinisher ? 0.14f : 0.08f);
                 }
 
                 if (!r.Active && unit.Casting != r && r.ActiveProjectileId < 0) lv.HasCastPose = false;
@@ -725,7 +723,7 @@ namespace Fbt.View
             if (f != null) acting |= ShowLiShuwenF(e, lv, unit, f, usePredicted, hidden, own);
             if (LiShuwenShadowF.Of(unit) is LiShuwenShadowF sf) ShowLiShuwenShadowF(e, entryIndex, lv, drawnWorld, unit, sf, own, viewer);
             if (tAb != null) acting |= ShowLiShuwenT(e, entryIndex, lv, unit, tAb, hidden, unitSpeed);
-            if (qAb != null) ShowLiShuwenQ(e, entryIndex, lv, unit, qAb, hidden);
+            if (qAb != null) ShowLiShuwenQ(e, entryIndex, lv, unit, qAb, hidden, viewer != null && viewer.Team == unit.Team);
             if (combo != null) acting |= ShowLiShuwenGCombo(e, entryIndex, lv, drawnWorld, unit, combo, hidden, own, viewer);
             return acting || inRedDash;
         }

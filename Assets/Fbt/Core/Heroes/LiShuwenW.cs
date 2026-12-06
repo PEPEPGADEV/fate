@@ -59,6 +59,9 @@ namespace Fbt.Core
         public bool LastHitWasFlurry { get; private set; }
         public bool LastHitWasFinisher { get; private set; }
         public int LastHitStrikeIndex { get; private set; }
+        long targetStartTeleportTick = -1;
+        long targetStartBlinkTick = -1;
+        bool applyingOwnKnockback;
 
         public bool IsFinisherStrike => StrikeIndex >= FlurryStrikes;
         public float CurrentStrikeWindup => IsFinisherStrike ? FlurryFinisherWindup : FlurryStrikeWindup;
@@ -162,6 +165,8 @@ namespace Fbt.Core
             if (LiShuwenTalents.HasFlurryOfStrikes(caster))
             {
                 TargetId = victim.Id;
+                targetStartTeleportTick = victim.LastTeleportTick;
+                targetStartBlinkTick = victim.LastBlinkTick;
                 ClonePos = caster.Position;
                 StrikeAxis = strikeDir;
                 Active = true;
@@ -174,7 +179,7 @@ namespace Fbt.Core
                 blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier), attacker: caster);
             if (defense == DefenseResult.Blocked || defense == DefenseResult.Parried) return;
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Strength * DamageMultiplier,
-                multiTickOnRed2: true);
+                multiTickOnRed2: true, sourceAbility: this);
             bool countered = sim.WasHitCountered(caster, victim, dealt);
             if (countered) return;
             HitTargetId = victim.Id;
@@ -192,18 +197,30 @@ namespace Fbt.Core
             }
         }
 
+        bool IsTargetInvalidForFlurry(Simulation sim, Unit caster, Unit victim)
+        {
+            if (victim == null || !victim.IsAlive || !victim.IsTargetable || victim.IsHiddenByItem)
+                return true;
+            if (victim.LastTeleportTick != targetStartTeleportTick || victim.LastBlinkTick != targetStartBlinkTick)
+                return true;
+            if (!sim.IsVisibleToTeam(victim, caster.Team))
+                return true;
+            if (Vector2.DistanceSquared(ClonePos, victim.Position) > FlurryLeashRange * FlurryLeashRange)
+                return true;
+            return false;
+        }
+
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+        {
+            if (!Active || applyingOwnKnockback || displaced == null || displaced.Id != TargetId) return;
+            StopSequence();
+        }
+
         internal override void StepAlways(Simulation sim, Unit caster)
         {
             if (!Active) return;
             var victim = sim.GetUnit(TargetId);
-            if (victim == null || !victim.IsAlive || !victim.IsTargetable || victim.IsHiddenByItem)
-            {
-                StopSequence();
-                return;
-            }
-
-            float leash = MathF.Max(FlurryLeashRange, LeashRange);
-            if (Vector2.DistanceSquared(ClonePos, victim.Position) > leash * leash)
+            if (IsTargetInvalidForFlurry(sim, caster, victim))
             {
                 StopSequence();
                 return;
@@ -254,8 +271,18 @@ namespace Fbt.Core
 
             if (WaitingHit)
             {
+                if (IsTargetInvalidForFlurry(sim, caster, victim))
+                {
+                    StopSequence();
+                    return;
+                }
                 bool finisher = IsFinisherStrike;
                 var seen = sim.SeenPosition(caster, victim);
+                if (Vector2.DistanceSquared(ClonePos, seen) > FlurryLeashRange * FlurryLeashRange)
+                {
+                    StopSequence();
+                    return;
+                }
                 var strikeDir = finisher && caster.IsAlive
                     && Simulation.TryDirection(seen, caster.Position, out var toCaster, out double dCaster) && dCaster > 10.0
                     ? toCaster
@@ -273,7 +300,7 @@ namespace Fbt.Core
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
                     float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, rawDmg,
-                        attackOrigin: ClonePos, breaksInvisibility: false);
+                        attackOrigin: ClonePos, breaksInvisibility: false, sourceAbility: this);
                     bool countered = sim.WasHitCountered(caster, victim, dealt);
                     if (!countered)
                     {
@@ -288,7 +315,17 @@ namespace Fbt.Core
                             if (stunDur > 0f)
                                 sim.ApplyModifier<StunModifier>(victim, caster, stunDur);
                             if (kbDist > 0f && kbDur > 0f)
-                                LiShuwenTalents.ApplyScaledKnockback(sim, victim, caster, strikeDir, kbDist, kbDur, height: 0f, isDirect: true, source: finisher ? this : null);
+                            {
+                                applyingOwnKnockback = true;
+                                try
+                                {
+                                    LiShuwenTalents.ApplyScaledKnockback(sim, victim, caster, strikeDir, kbDist, kbDur, height: 0f, isDirect: true, source: finisher ? this : null);
+                                }
+                                finally
+                                {
+                                    applyingOwnKnockback = false;
+                                }
+                            }
                         }
                     }
                 }
@@ -329,6 +366,8 @@ namespace Fbt.Core
         {
             Active = false;
             TargetId = -1;
+            targetStartTeleportTick = -1;
+            targetStartBlinkTick = -1;
             StrikeIndex = 0;
             WaitingHit = false;
             Timer = 0f;
@@ -345,7 +384,7 @@ namespace Fbt.Core
                 sim.ApplyModifier<StunModifier>(target, caster, wallStun, isDirect: false);
             float wallDmg = EffectiveWallDamageMultiplier(caster);
             if (wallDmg > 0f)
-                LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDmg, isDirect: false);
+                LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDmg, isDirect: false, sourceAbility: this);
         }
 
         internal override void CancelActive(Simulation sim, Unit caster) => StopSequence();
@@ -370,7 +409,8 @@ namespace Fbt.Core
         internal override bool HasSnapshotState =>
             Active || StrikeSeq != 0 || CurrentAnimIndex >= 0 || HitSeq != 0 || HitTargetId >= 0
             || WallHitSeq != 0 || WallHitTargetId >= 0
-            || LastHitWasFlurry || LastHitWasFinisher || LastHitStrikeIndex != 0;
+            || LastHitWasFlurry || LastHitWasFinisher || LastHitStrikeIndex != 0
+            || targetStartTeleportTick >= 0 || targetStartBlinkTick >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -394,6 +434,8 @@ namespace Fbt.Core
             w.Write(LastHitWasFlurry);
             w.Write(LastHitWasFinisher);
             w.Write((byte)LastHitStrikeIndex);
+            w.Write(targetStartTeleportTick);
+            w.Write(targetStartBlinkTick);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -415,6 +457,8 @@ namespace Fbt.Core
             LastHitWasFlurry = r.ReadBoolean();
             LastHitWasFinisher = r.ReadBoolean();
             LastHitStrikeIndex = r.ReadByte();
+            targetStartTeleportTick = r.ReadInt64();
+            targetStartBlinkTick = r.ReadInt64();
 
             if (!(Timer >= 0f && Timer <= 10f)
                 || !float.IsFinite(cx) || !float.IsFinite(cy)
@@ -426,7 +470,9 @@ namespace Fbt.Core
                 || TargetId < -1 || (TargetId >= 0 && sim.GetUnit(TargetId) == null)
                 || HitTargetId < -1 || (HitTargetId >= 0 && sim.GetUnit(HitTargetId) == null)
                 || WallHitTargetId < -1 || (WallHitTargetId >= 0 && sim.GetUnit(WallHitTargetId) == null)
-                || (Active && TargetId < 0))
+                || (Active && TargetId < 0)
+                || targetStartTeleportTick < -1 || targetStartTeleportTick > sim.Tick
+                || targetStartBlinkTick < -1 || targetStartBlinkTick > sim.Tick)
                 throw new InvalidDataException("Bad LiShuwenW state.");
 
             ClonePos = new Vector2(cx, cy);

@@ -33,7 +33,7 @@ namespace Fbt.Vfx
             var mid = Vector3.Lerp(start, end, midPoint);
             if (BulgeControl != 0)
             {
-                var forward = s.ControlPoint(BulgeControl == 2 ? to : from).Forward;
+                var forward = s.ControlPointRef(BulgeControl == 2 ? to : from).Forward;
                 var delta = end - start;
                 float length = delta.Length(), fLength = forward.Length();
                 float perpendicularity = length > 0.001f ? 1f - MathF.Abs(Vector3.Dot(delta / length, forward)) : 0f;
@@ -68,6 +68,7 @@ namespace Fbt.Vfx
 
         public CreateSequentialPath(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             jitter = kv.Float("m_fMaxDistance");
             count = kv.Float("m_flNumToAssign", 100f);
             loop = kv.Bool("m_bLoop", true);
@@ -94,6 +95,10 @@ namespace Fbt.Vfx
             var prev = b.Vectors(Field.PositionPrevious);
             var saved = save ? b.Vectors(Field.HitboxOffsetPosition) : null;
             var times = b.Floats(Field.CreationTime);
+            bool hasCachedPoints = false;
+            int cachedFrom = -1, cachedTo = -1;
+            float cachedTime = 0f;
+            (Vector3 start, Vector3 mid, Vector3 end) cachedPoints = default;
             for (int i = first; i < b.Count; i++)
             {
                 float t = state.T, cp = state.CP;
@@ -117,7 +122,14 @@ namespace Fbt.Vfx
                     if (loop || pairs) state.T = t += state.Wrap;
                     else { state.Step = -state.Step; state.Wrap = -state.Wrap; state.T = t += 2f * state.Step; }
                 }
-                var position = ParticlePath.Evaluate(path.Points(s, from, to, times[i]), t);
+                float ct = times[i];
+                if (!hasCachedPoints || from != cachedFrom || to != cachedTo || ct != cachedTime)
+                {
+                    cachedFrom = from; cachedTo = to; cachedTime = ct;
+                    cachedPoints = path.Points(s, from, to, ct);
+                    hasCachedPoints = true;
+                }
+                var position = ParticlePath.Evaluate(cachedPoints, t);
                 if (save) saved[i] = new Vector3(t, from, to);
                 position += new Vector3(s.Random.Between(-jitter, jitter), s.Random.Between(-jitter, jitter), s.Random.Between(-jitter, jitter));
                 pos[i] = prev[i] = position;
@@ -141,6 +153,7 @@ namespace Fbt.Vfx
 
         public CreateSequentialPathV2(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             maxDistance = kv.FloatInput("m_fMaxDistance", 0f);
             numToAssign = kv.FloatInput("m_flNumToAssign", 100f);
             loop = kv.Bool("m_bLoop", true);
@@ -165,13 +178,15 @@ namespace Fbt.Vfx
                 state.Step = count > 1f ? 1f / (count - 1f) : 0f;
                 if (cpPairs && spanLength > 1) state.Step *= spanLength;
             }
-            var delta = s.ControlPoint(path.Start).Position - s.ControlPoint(path.End).Position;
+            var delta = s.ControlPointRef(path.Start).Position - s.ControlPointRef(path.End).Position;
             bool distinct = !cpPairs || !loop || MathF.Abs(delta.X) > 0.001f || MathF.Abs(delta.Y) > 0.001f || MathF.Abs(delta.Z) > 0.001f;
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
             var offsets = saveOffset ? b.Vectors(Field.HitboxOffsetPosition) : null;
             var times = b.Floats(Field.CreationTime);
+            bool jitterPer = maxDistance.IsPerParticle;
+            float constJitter = jitterPer ? 0f : maxDistance.Eval(s);
             int cachedStart = -1, cachedEnd = -1;
             (Vector3 start, Vector3 mid, Vector3 end) points = default;
             for (int i = first; i < b.Count; i++)
@@ -188,7 +203,7 @@ namespace Fbt.Vfx
                 if (start != cachedStart || end != cachedEnd) { cachedStart = start; cachedEnd = end; points = path.Points(s, start, end, times[i]); }
                 var position = ParticlePath.Evaluate(points, t);
                 if (saveOffset) offsets[i] = new Vector3(t, start, end);
-                float jitter = maxDistance.Eval(s, i);
+                float jitter = jitterPer ? maxDistance.Eval(s, i) : constJitter;
                 position += new Vector3(s.Random.Between(-jitter, jitter), s.Random.Between(-jitter, jitter), s.Random.Between(-jitter, jitter));
                 pos[i] = prev[i] = position;
                 float previous = state.Parameter;
@@ -247,12 +262,28 @@ namespace Fbt.Vfx
             var prev = s.IsUnwritten(Field.PositionPrevious) ? b.Vectors(Field.PositionPrevious) : null;
             var saved = save ? b.Vectors(Field.HitboxOffsetPosition) : null;
             var times = b.Floats(Field.CreationTime);
+            bool jitterPer = jitter.IsPerParticle;
+            float constJitter = jitterPer ? 0f : jitter.Eval(s);
+            bool paramConst = parameter != null && !parameter.IsPerParticle;
+            float constParam = paramConst ? parameter.Eval(s) : 0f;
+            bool hasCachedPoints = false;
+            int cachedFrom = -1, cachedTo = -1;
+            float cachedTime = 0f;
+            (Vector3 start, Vector3 mid, Vector3 end) cachedPoints = default;
             for (int i = first; i < b.Count; i++)
             {
                 int from = path.Start, to = path.End;
                 if (randomPairs) { to = from + 1 + (int)(s.Random.Next01() * (to - from)); from = to - 1; }
-                float t = parameter?.Eval(s, i) ?? s.Random.Next01(), distance = jitter.Eval(s, i);
-                var p = ParticlePath.Evaluate(path.Points(s, from, to, times[i]), t);
+                float t = parameter == null ? s.Random.Next01() : (paramConst ? constParam : parameter.Eval(s, i));
+                float distance = jitterPer ? jitter.Eval(s, i) : constJitter;
+                float ct = times[i];
+                if (!hasCachedPoints || from != cachedFrom || to != cachedTo || ct != cachedTime)
+                {
+                    cachedFrom = from; cachedTo = to; cachedTime = ct;
+                    cachedPoints = path.Points(s, from, to, ct);
+                    hasCachedPoints = true;
+                }
+                var p = ParticlePath.Evaluate(cachedPoints, t);
                 p += new Vector3(s.Random.Between(-distance, distance), s.Random.Between(-distance, distance), s.Random.Between(-distance, distance));
                 pos[i] = p;
                 if (prev != null) prev[i] = p;
@@ -291,7 +322,8 @@ namespace Fbt.Vfx
             for (int k = 0; k < nPts; k++)
             {
                 var p = points[k];
-                positions[k] = p.local ? Vector3.Transform(p.offset, s.ControlPoint(p.cp).Transform) : s.ControlPoint(p.cp).Position + p.offset;
+                ref readonly var cpRef = ref s.ControlPointRef(p.cp);
+                positions[k] = p.local ? Vector3.Transform(p.offset, cpRef.Transform) : cpRef.Position + p.offset;
             }
             int segments = closed ? nPts : nPts - 1;
             float length = 0f;
@@ -349,6 +381,7 @@ namespace Fbt.Vfx
             prevScale = kv.Float("m_flPrevPosScale", 1f);
             invert = kv.Bool("m_bInvertWarp");
             useCount = kv.Bool("m_bUseCount");
+            if (warpTime != 0f && useCount) AllocateStateSlot();
         }
 
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious) | Mask(Field.Radius);
@@ -358,13 +391,17 @@ namespace Fbt.Vfx
             var a = min.Eval(s);
             var z = max.Eval(s);
             if (invert) (a, z) = (z, a);
-            if (scaleCp >= 0) { var scale = s.ControlPoint(scaleCp).Position; a *= scale; z *= scale; }
-            var state = s.State<State>(this);
+            if (scaleCp >= 0) { var scale = s.ControlPointRef(scaleCp).Position; a *= scale; z *= scale; }
+            var state = warpTime != 0f && useCount ? s.State<State>(this) : null;
             var b = s.Particles;
             var positions = b.Vectors(Field.Position);
             var previous = b.Vectors(Field.PositionPrevious);
             var radii = radiusComponent >= 0 ? b.Floats(Field.Radius) : null;
             var times = b.Floats(Field.CreationTime);
+            bool hasLastFrame = false;
+            float lastTime = 0f;
+            Matrix4x4 frame = default, toLocal = default;
+            Vector3 origin = default;
             for (int i = first; i < b.Count; i++)
             {
                 Vector3 warp;
@@ -377,11 +414,17 @@ namespace Fbt.Vfx
                     float input = useCount ? state.Count++ : times[i], start = warpStart + (useCount ? 0f : s.OperatorTimeBase);
                     warp = Vector3.Lerp(a, z, PMath.RemapValClamped(input, start, start + warpTime, 0f, 1f));
                 }
-                var frame = s.ControlPointTransformAt(cp, times[i]);
-                var origin = frame.Translation;
-                var rotation = frame;
-                rotation.Translation = Vector3.Zero;
-                var toLocal = Matrix4x4.Transpose(rotation);
+                float ct = times[i];
+                if (!hasLastFrame || ct != lastTime)
+                {
+                    lastTime = ct;
+                    frame = s.ControlPointTransformAt(cp, ct);
+                    origin = frame.Translation;
+                    var rotation = frame;
+                    rotation.Translation = Vector3.Zero;
+                    toLocal = Matrix4x4.Transpose(rotation);
+                    hasLastFrame = true;
+                }
                 positions[i] = Vector3.Transform(Vector3.TransformNormal(positions[i] - origin, toLocal) * warp, frame);
                 previous[i] = Vector3.Transform(Vector3.TransformNormal(previous[i] - origin, toLocal) * warp * prevScale, frame);
                 if (radiusComponent >= 0) radii[i] *= radiusComponent == 0 ? warp.X : radiusComponent == 1 ? warp.Y : warp.Z;

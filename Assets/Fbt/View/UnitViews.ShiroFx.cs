@@ -10,6 +10,7 @@ namespace Fbt.View
         sealed partial class MasterLoadoutView
         {
             public Transform Hand;
+            public bool HandSearched;
             public VfxPlayer.Effect ShiroCastFx;
             public int SeenShiroHomingTarget = -1;
             public byte SeenShiroHomingSeq;

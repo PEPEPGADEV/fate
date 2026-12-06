@@ -37,6 +37,7 @@ namespace Fbt.Vfx
 
         public PinParticleToCP(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             cp = kv.Int("m_nControlPointNumber");
             offset = kv.VectorInput("m_vecOffset", Vector3.Zero);
             local = kv.Bool("m_bOffsetLocal", true);
@@ -83,7 +84,7 @@ namespace Fbt.Vfx
             var state = s.State<State>(this);
             var b = s.Particles;
             if (state.Broken || b.Count == 0) return;
-            var point = s.ControlPoint(cp);
+            ref readonly var point = ref s.ControlPointRef(cp);
             int n = (int)number.Eval(s), previous = state.Pinned;
             if (selection == Selection.Number)
             {
@@ -150,7 +151,7 @@ namespace Fbt.Vfx
         {
             if (breakType == BreakType.None) return false;
             if (breakType == BreakType.Speed) return s.FrameTime > 0f
-                && (point.Position - s.PreviousControlPoint(cp).Position).Length() / s.FrameTime > speed.Eval(s);
+                && (point.Position - s.PreviousControlPointRef(cp).Position).Length() / s.FrameTime > speed.Eval(s);
             if (breakType == BreakType.CollectionAge) return s.Age > age.Eval(s);
             if (breakType == BreakType.FloatValue) return breakValue.Eval(s) >= 1f;
             float maximum = stretch.Eval(s);
@@ -164,12 +165,12 @@ namespace Fbt.Vfx
             var positions = initial ? s.Particles.InitialVectors(Field.Position) : s.Particles.Vectors(Field.Position);
             var pinned = positions[state.Pinned];
             if (breakType == BreakType.Cp)
-                return breakCp < 0 ? 0f : Vector3.Distance(point.Position, s.ControlPoint(breakCp).Position);
+                return breakCp < 0 ? 0f : Vector3.Distance(point.Position, s.ControlPointRef(breakCp).Position);
             if (breakType == BreakType.CpPairEither || breakType == BreakType.CpPairBoth)
             {
                 if (breakCp < 0 || breakCp2 < 0) return 0f;
-                float a = Vector3.Distance(point.Position, s.ControlPoint(breakCp).Position);
-                float z = Vector3.Distance(point.Position, s.ControlPoint(breakCp2).Position);
+                float a = Vector3.Distance(point.Position, s.ControlPointRef(breakCp).Position);
+                float z = Vector3.Distance(point.Position, s.ControlPointRef(breakCp2).Position);
                 return breakType == BreakType.CpPairEither ? Math.Max(a, z) : Math.Min(a, z);
             }
             if (breakType == BreakType.Center)
@@ -200,7 +201,7 @@ namespace Fbt.Vfx
 
         public override void Operate(ParticleSystem s, float strength)
         {
-            var cp = s.ControlPoint(controlPoint);
+            ref readonly var cp = ref s.ControlPointRef(controlPoint);
             var position = cp.Position + (local ? Vector3.TransformNormal(offset, cp.Rotation) : offset);
             var b = s.Particles;
             var positions = b.Vectors(Field.Position);
@@ -216,6 +217,7 @@ namespace Fbt.Vfx
         readonly FloatInput offset;
         readonly float maxTraceLength, tolerance, traceOffset, lerpRate;
         readonly VectorInput direction;
+        readonly Vector3 literalDir;
         readonly int ref1, ref2, lerpCp, preserveCp;
         readonly MissBehavior missBehavior;
         readonly bool setNormal, scaleOffset, retraceOnMove, interpolates;
@@ -228,10 +230,12 @@ namespace Fbt.Vfx
 
         public MovementPlaceOnGround(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             offset = kv.FloatInput("m_flOffset", 0f);
             maxTraceLength = kv.Float("m_flMaxTraceLength", 128f);
             tolerance = kv.Float("m_flTolerance", 32f);
             direction = kv.VectorInput("m_vecTraceDir", -Vector3.UnitZ);
+            if (direction.IsLiteral) literalDir = PMath.SafeNormalize(direction.Eval(null));
             traceOffset = kv.Float("m_flTraceOffset", 64f);
             lerpRate = kv.Float("m_flLerpRate");
             ref1 = kv.Int("m_nRefCP1", -1);
@@ -259,7 +263,7 @@ namespace Fbt.Vfx
         bool Moved(ParticleSystem s, int cp, ref Vector3 last)
         {
             if (cp < 0) return false;
-            var position = s.ControlPoint(cp).Position;
+            var position = s.ControlPointRef(cp).Position;
             if (Vector3.DistanceSquared(position, last) <= tolerance * tolerance) return false;
             last = position;
             return true;
@@ -286,7 +290,7 @@ namespace Fbt.Vfx
                 }
                 else if (lerpCp >= 0)
                 {
-                    float moved = Vector3.Distance(s.ControlPoint(lerpCp).Position, state.Lerp) / tolerance;
+                    float moved = Vector3.Distance(s.ControlPointRef(lerpCp).Position, state.Lerp) / tolerance;
                     interpolation = float.IsNaN(moved) ? 0f : Math.Min(1f, moved);
                 }
             }
@@ -303,15 +307,18 @@ namespace Fbt.Vfx
             var initialOffsets = preserveCp >= 0 ? b.InitialVectors(Field.HitboxOffsetPosition) : null;
             var initialPositions = preserveCp >= 0 ? b.InitialVectors(Field.Position) : null;
             var lookup = s.GroundHeight;
-            float preservedHeight = preserveCp >= 0 ? s.ControlPoint(preserveCp).Position.Z : 0f;
+            float preservedHeight = preserveCp >= 0 ? s.ControlPointRef(preserveCp).Position.Z : 0f;
+            bool dirPerParticle = direction.IsPerParticle, offsetPerParticle = offset.IsPerParticle;
+            var constDir = dirPerParticle ? Vector3.Zero : (direction.IsLiteral ? literalDir : PMath.SafeNormalize(direction.Eval(s)));
+            float constOffset = offsetPerParticle ? 0f : offset.Eval(s);
             for (int i = 0; i < b.Count; i++)
             {
-                var dir = PMath.SafeNormalize(direction.Eval(s, i));
+                var dir = dirPerParticle ? PMath.SafeNormalize(direction.Eval(s, i)) : constDir;
                 var position = positions[i];
                 var velocity = position - previous[i];
                 var from = interpolates ? initialPrevious[i] : Vector3.Zero;
                 var to = interpolates ? targets[i] : Vector3.Zero;
-                float lift = offset.Eval(s, i) * (scaleOffset ? radii[i] : 1f);
+                float lift = (offsetPerParticle ? offset.Eval(s, i) : constOffset) * (scaleOffset ? radii[i] : 1f);
                 float length = missBehavior == MissBehavior.None ? maxTraceLength : Math.Max(maxTraceLength, lift + traceOffset);
                 if (preserveCp >= 0)
                 {
@@ -364,17 +371,17 @@ namespace Fbt.Vfx
             public void Reset() { HasPrevious = false; Previous = default; }
         }
 
-        public NormalLock(Kv kv) : base(kv) => controlPoint = kv.Int("m_nControlPointNumber");
+        public NormalLock(Kv kv) : base(kv) { AllocateStateSlot(); controlPoint = kv.Int("m_nControlPointNumber"); }
 
         public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public override void Operate(ParticleSystem s, float strength)
         {
             var state = s.State<State>(this);
-            var current = s.ControlPoint(controlPoint).Transform;
+            var current = s.ControlPointRef(controlPoint).Transform;
             if (!state.HasPrevious)
             {
-                state.Previous = s.Age > s.FrameTime ? s.PreviousControlPoint(controlPoint).Transform : current;
+                state.Previous = s.Age > s.FrameTime ? s.PreviousControlPointRef(controlPoint).Transform : current;
                 state.HasPrevious = true;
             }
             var delta = Matrix4x4.Invert(state.Previous, out var inverse) ? inverse * current : Matrix4x4.Identity;
@@ -404,7 +411,7 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
-            var origin = s.ControlPoint(cp).Position;
+            var origin = s.ControlPointRef(cp).Position;
             for (int i = 0; i < b.Count; i++)
             {
                 float distance = Vector3.Distance(pos[i], origin);
@@ -467,6 +474,7 @@ namespace Fbt.Vfx
 
         public MaintainSequentialPath(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             jitter = kv.FloatInput("m_fMaxDistance", 0f);
             count = kv.FloatInput("m_flNumToAssign", 100f);
             cohesion = kv.FloatInput("m_flCohesionStrength", 1f);
@@ -482,8 +490,8 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             var state = s.State<State>(this);
-            var start = s.ControlPoint(path.Start).Position;
-            var end = s.ControlPoint(path.End).Position;
+            var start = s.ControlPointRef(path.Start).Position;
+            var end = s.ControlPointRef(path.End).Position;
             if (tolerance > 0f)
             {
                 if (Vector3.DistanceSquared(start, state.Start) < tolerance * tolerance && Vector3.DistanceSquared(end, state.End) < tolerance * tolerance) return;
@@ -533,6 +541,7 @@ namespace Fbt.Vfx
 
         public LockToSavedSequentialPath(Kv kv, bool version2) : base(kv)
         {
+            AllocateStateSlot();
             path = new ParticlePath(kv);
             pairs = kv.Bool("m_bCPPairs");
             v2 = version2;
@@ -587,11 +596,14 @@ namespace Fbt.Vfx
 
         public InheritParentOperator(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             field = kv.Field("m_nFieldOutput", Field.Radius);
             scale = kv.Float("m_flScale", 1f);
             increment = kv.Int("m_nIncrement", 1);
             random = kv.Bool("m_bRandomDistribution");
         }
+
+        internal override bool ReadsParentParticles => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -618,17 +630,16 @@ namespace Fbt.Vfx
 
         readonly Field field;
         readonly FloatInput scale, increment, interpolation;
-        readonly bool subSample, random, reverse;
+        readonly bool subSample, random, reverse, fieldIsVector, fieldIsScalar, fieldIsInteger, fieldIsAlpha;
         readonly MissingParent missing;
-        sealed class State : IReusableState
-        {
-            public float[] Scales, Increments, Interpolations;
-            public void Reset() { }
-        }
 
         public InheritParentOperatorV2(Kv kv) : base(kv)
         {
             field = kv.Field("m_nFieldOutput", Field.Radius);
+            fieldIsVector = Fields.IsVector(field);
+            fieldIsScalar = Fields.IsScalar(field);
+            fieldIsInteger = Fields.IsInteger(field);
+            fieldIsAlpha = Fields.IsAlpha(field);
             scale = kv.FloatInput("m_flScale", 1f);
             increment = kv.FloatInput("m_nIncrement", 1f);
             interpolation = kv.FloatInput("m_flInterpolation", 1f);
@@ -638,46 +649,60 @@ namespace Fbt.Vfx
             missing = kv.Enum("m_nMissingParentBehavior", MissingParent.MISSING_PARENT_DO_NOTHING);
         }
 
+        internal override bool ReadsParentParticles => true;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             var parent = s.Parent?.Particles;
             if (parent == null) return;
             var b = s.Particles;
+            int count = b.Count;
             if (parent.Count == 0)
             {
                 if (missing == MissingParent.MISSING_PARENT_KILL)
-                    for (int i = 0; i < b.Count; i++) b.Kill(i);
+                    for (int i = 0; i < count; i++) b.Kill(i);
                 return;
             }
-            var state = s.State<State>(this);
-            if (state.Scales == null || state.Scales.Length < b.Count)
-            {
-                int cap = Math.Max(b.Capacity, b.Count);
-                state.Scales = new float[cap];
-                state.Increments = new float[cap];
-                state.Interpolations = new float[cap];
-            }
-            for (int i = 0; i < b.Count; i++) state.Scales[i] = scale.Eval(s, i);
-            for (int i = 0; i < b.Count; i++) state.Increments[i] = increment.Eval(s, i);
-            for (int i = 0; i < b.Count; i++) state.Interpolations[i] = interpolation.Eval(s, i);
+            bool scalePerParticle = scale.IsPerParticle, incPerParticle = increment.IsPerParticle, interpPerParticle = interpolation.IsPerParticle;
+            float constScale = scalePerParticle ? 0f : scale.Eval(s);
+            float constInc = incPerParticle ? 0f : increment.Eval(s);
+            float constInterp = interpPerParticle ? 0f : interpolation.Eval(s);
+            int scratchSlots = (scalePerParticle ? 1 : 0) + (incPerParticle ? 1 : 0) + (interpPerParticle ? 1 : 0);
+            float[] scratch = scratchSlots > 0 ? PMath.FloatScratch(count * scratchSlots) : null;
+            int off = 0, scaleOff = -1, incOff = -1, interpOff = -1;
+            if (scalePerParticle) { scaleOff = off; for (int i = 0; i < count; i++) scratch[scaleOff + i] = scale.Eval(s, i); off += count; }
+            if (incPerParticle) { incOff = off; for (int i = 0; i < count; i++) scratch[incOff + i] = increment.Eval(s, i); off += count; }
+            if (interpPerParticle) { interpOff = off; for (int i = 0; i < count; i++) scratch[interpOff + i] = interpolation.Eval(s, i); }
+
             var ids = b.Floats(Field.ParentParticleId);
             var indices = b.Floats(Field.ParentParticleIndex);
+            var parentIds = parent.TryFloats(Field.ParticleId);
+            float parentConstId = parent.ConstantFloats[(int)Field.ParticleId];
+            var parentVec = fieldIsVector ? parent.TryVectors(field) : null;
+            var parentConstVec = fieldIsVector ? parent.ConstantVectors[(int)field] : Vector3.Zero;
+            var parentFloat = fieldIsScalar ? parent.TryFloats(field) : null;
+            float parentConstFloat = fieldIsScalar ? parent.ConstantFloats[(int)field] : 0f;
+            var parentBones = field == Field.BoneIndices && parent.HasBoneIndices ? parent.BoneIndices : null;
+            Vector3[] dstVec = null;
+            float[] dstFloat = null;
+            ulong[] dstBones = null;
+
             int walk = reverse ? parent.Count - 1 : 0, copied = 0;
             float carried = 0f;
-            for (int i = 0; i < b.Count; i++)
+            for (int i = 0; i < count; i++)
             {
                 if (random) walk = s.Random.NextIndex(parent.Count);
                 else if (walk < 0 || walk >= parent.Count) walk = reverse ? parent.Count - 1 : 0;
-                float step = state.Increments[i];
-                if (ids[i] < 0f && indices[i] < 0f) Bind(parent, ids, indices, i, walk);
+                float step = incPerParticle ? scratch[incOff + i] : constInc;
+                if (ids[i] < 0f && indices[i] < 0f) Bind(parentIds, parentConstId, ids, indices, i, walk);
                 bool copy = true;
                 if (ids[i] == int.MinValue)
                 {
                     switch (missing)
                     {
                         case MissingParent.MISSING_PARENT_KILL: b.Kill(i); copy = false; break;
-                        case MissingParent.MISSING_PARENT_FIND_NEW: Bind(parent, ids, indices, i, s.Random.NextIndex(parent.Count)); break;
-                        case MissingParent.MISSING_PARENT_SAME_INDEX: Bind(parent, ids, indices, i, Math.Clamp((int)indices[i], 0, parent.Count - 1)); break;
+                        case MissingParent.MISSING_PARENT_FIND_NEW: Bind(parentIds, parentConstId, ids, indices, i, s.Random.NextIndex(parent.Count)); break;
+                        case MissingParent.MISSING_PARENT_SAME_INDEX: Bind(parentIds, parentConstId, ids, indices, i, Math.Clamp((int)indices[i], 0, parent.Count - 1)); break;
                         default: copy = false; break;
                     }
                 }
@@ -685,33 +710,37 @@ namespace Fbt.Vfx
                 if (copy && source >= 0 && source < parent.Count)
                 {
                     int next = reverse ? Math.Max(source - 1, 0) : Math.Min(source + 1, parent.Count - 1);
-                    float factor = state.Scales[copied], blend = state.Interpolations[copied];
-                    if (Fields.IsVector(field))
+                    float factor = scalePerParticle ? scratch[scaleOff + copied] : constScale;
+                    float blend = interpPerParticle ? scratch[interpOff + copied] : constInterp;
+                    if (fieldIsVector)
                     {
-                        var value = parent.Vectors(field)[source] * factor;
-                        var nextValue = parent.Vectors(field)[next] * factor;
+                        dstVec ??= b.Vectors(field);
+                        var value = (parentVec != null ? parentVec[source] : parentConstVec) * factor;
+                        var nextValue = (parentVec != null ? parentVec[next] : parentConstVec) * factor;
                         if (field == Field.Color || field == Field.GlowRgb)
                         {
                             value = Vector3.Clamp(value, Vector3.Zero, Vector3.One);
                             nextValue = Vector3.Clamp(nextValue, Vector3.Zero, Vector3.One);
                         }
                         if (carried > 0f) value = Vector3.Lerp(value, nextValue, carried);
-                        b.Vectors(field)[i] = Vector3.Lerp(b.Vectors(field)[i], value, blend);
+                        dstVec[i] = Vector3.Lerp(dstVec[i], value, blend);
                     }
-                    else if (Fields.IsScalar(field))
+                    else if (fieldIsScalar)
                     {
-                        if (Fields.IsInteger(field)) b.Floats(field)[i] = parent.Floats(field)[source];
+                        dstFloat ??= b.Floats(field);
+                        if (fieldIsInteger) dstFloat[i] = parentFloat != null ? parentFloat[source] : parentConstFloat;
                         else
                         {
-                            float value = parent.Floats(field)[source] * factor;
-                            if (carried > 0f) value = PMath.Lerp(value, parent.Floats(field)[next] * factor, PMath.Saturate(carried));
-                            value = PMath.Lerp(b.Floats(field)[i], value, PMath.Saturate(blend));
-                            b.Floats(field)[i] = Fields.IsAlpha(field) ? PMath.Saturate(value) : value;
+                            float value = (parentFloat != null ? parentFloat[source] : parentConstFloat) * factor;
+                            if (carried > 0f) value = PMath.Lerp(value, (parentFloat != null ? parentFloat[next] : parentConstFloat) * factor, PMath.Saturate(carried));
+                            value = PMath.Lerp(dstFloat[i], value, PMath.Saturate(blend));
+                            dstFloat[i] = fieldIsAlpha ? PMath.Saturate(value) : value;
                         }
                     }
                     else if (field == Field.BoneIndices)
                     {
-                        b.BoneIndices[i] = parent.BoneIndices[source];
+                        dstBones ??= b.BoneIndices;
+                        dstBones[i] = parentBones != null ? parentBones[source] : ulong.MaxValue;
                     }
                 }
                 if (copy) copied++;
@@ -724,10 +753,10 @@ namespace Fbt.Vfx
             }
         }
 
-        static void Bind(ParticleBuffer parent, float[] ids, float[] indices, int particle, int source)
+        static void Bind(float[] parentIds, float parentConstId, float[] ids, float[] indices, int particle, int source)
         {
             indices[particle] = source;
-            ids[particle] = parent.Floats(Field.ParticleId)[source];
+            ids[particle] = parentIds != null ? parentIds[source] : parentConstId;
         }
     }
 
@@ -745,6 +774,7 @@ namespace Fbt.Vfx
 
         public RestartAfterDuration(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             min = kv.Float("m_flDurationMin");
             max = kv.Float("m_flDurationMax", 1f);
             cp = Math.Clamp(kv.Int("m_nCP", -1), -1, ParticleSystem.MaxControlPoints - 1);
@@ -752,6 +782,8 @@ namespace Fbt.Vfx
             group = kv.Int("m_nChildGroupID");
             children = kv.Bool("m_bOnlyChildren");
         }
+
+        internal override bool WritesControlPointOrLifecycle => true;
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -761,7 +793,7 @@ namespace Fbt.Vfx
             float duration = state.Duration;
             if (cp >= 0 && field >= 0)
             {
-                var p = s.ControlPoint(cp).Position;
+                var p = s.ControlPointRef(cp).Position;
                 duration *= field == 0 ? p.X : field == 1 ? p.Y : p.Z;
             }
             if (s.Age <= state.Last + duration) return;

@@ -6,8 +6,8 @@ namespace Fbt.Core
     public sealed partial class Simulation
     {
         public const float WardAttackRange = 200f;
-        public const float WardAttackInterval = 0.6f;
         public const float HeroAttackInterval = 1.5f;
+        public const float WardAttackInterval = HeroAttackInterval;
         public const float HeroAttackPoint = 0.35f;
         public const float HeroAttackAcquireRange = 400f;
         public const float HeroVisionRange = 1800f;
@@ -18,7 +18,13 @@ namespace Fbt.Core
         float SharedCooldownRemaining(Unit hero, ItemId id)
         {
             string group = ItemCatalog.SharedCooldownGroup(id);
-            float max = 0f;
+            float max = (uint)id < (uint)hero.itemCooldowns.Length ? hero.itemCooldowns[(int)id] : 0f;
+            if (group != null)
+            {
+                for (int i = 1; i < hero.itemCooldowns.Length; i++)
+                    if (hero.itemCooldowns[i] > max && ItemCatalog.SharedCooldownGroup((ItemId)i) == group)
+                        max = hero.itemCooldowns[i];
+            }
             for (int s = 0; s < hero.inventory.Length; s++)
             {
                 var slot = hero.inventory[s];
@@ -41,6 +47,14 @@ namespace Fbt.Core
 
             if (cd <= 0f) return;
             string group = ItemCatalog.SharedCooldownGroup(id);
+            if ((uint)id < (uint)hero.itemCooldowns.Length)
+                hero.itemCooldowns[(int)id] = Math.Max(hero.itemCooldowns[(int)id], cd);
+            if (group != null)
+            {
+                for (int i = 1; i < hero.itemCooldowns.Length; i++)
+                    if (ItemCatalog.SharedCooldownGroup((ItemId)i) == group)
+                        hero.itemCooldowns[i] = Math.Max(hero.itemCooldowns[i], cd);
+            }
             for (int s = 0; s < hero.inventory.Length; s++)
             {
                 if (s == slot || hero.inventory[s].IsEmpty) continue;
@@ -69,7 +83,7 @@ namespace Fbt.Core
 
         public bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
         {
-            if (Paused || Rounds.InBuyPhase) return false;
+            if (Paused) return false;
             if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.IsStunned
                 || unit.IsSilenced || unit.IsComboProtected
                 || unit.HasActionBlocker || unit.HasOrderBlockingAbility
@@ -77,12 +91,16 @@ namespace Fbt.Core
                 return false;
             if (slot < 0 || slot >= ItemCatalog.MainSlotCount) return false;
             var item = unit.inventory[slot];
-            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id) || !item.IsReady) return false;
+            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)) return false;
+            if (Rounds.InBuyPhase && !ItemCatalog.UsableInBuyPhase(item.Id)) return false;
 
-            var master = GetMaster(unit);
-            bool upgradedIlya = master?.Loadout == Loadouts.Ilyasviel && master.MasterUpgraded;
-            if (ItemCatalog.IsImmediate(item.Id, upgradedIlya))
-                return ExecuteImmediateItem(unit, slot, item.Id, point, upgradedIlya);
+            if (item.Id == ItemId.Bat && BatRecastModifier.Of(unit) is BatRecastModifier batRecast && batRecast.CanRecastNow)
+                return ExecuteBatRecast(unit, batRecast);
+
+            if (!item.IsReady) return false;
+
+            if (ItemCatalog.IsImmediate(item.Id))
+                return ExecuteImmediateItem(unit, slot, item.Id, targetUnitId);
 
             if (unit.Casting != null || unit.Dash != null || unit.LockRemaining > 0f)
                 return false;
@@ -121,10 +139,10 @@ namespace Fbt.Core
 
             unit.ClearPendingItem();
             if (dir != default) Face(unit, dir, instant: false);
-            return ExecuteNonImmediateItem(unit, slot, item.Id, point, targetUnitId, upgradedIlya);
+            return ExecuteNonImmediateItem(unit, slot, item.Id, point, targetUnitId);
         }
 
-        bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, bool upgradedIlya)
+        bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, int targetUnitId)
         {
             switch (id)
             {
@@ -135,11 +153,6 @@ namespace Fbt.Core
                 case ItemId.GuardCharm:
                     BreakInvisForItem(unit);
                     ExecuteGuardCharm(unit, slot);
-                    return true;
-                case ItemId.VanishStep:
-                    if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
-                    BreakInvisForItem(unit);
-                    ExecuteVanishStep(unit, slot, point, upgradedIlya);
                     return true;
                 case ItemId.TohsakaTokiomi:
                 case ItemId.Bat:
@@ -155,12 +168,17 @@ namespace Fbt.Core
                     BreakInvisForItem(unit);
                     ExecuteTeterivBeer(unit, slot);
                     return true;
+                case ItemId.Contract:
+                    return ExecuteContract(unit, slot, targetUnitId);
+                case ItemId.DustOfAppearance:
+                    ExecuteDustOfAppearance(unit, slot);
+                    return true;
                 default:
                     return false;
             }
         }
 
-        bool ExecuteNonImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId, bool upgradedIlya)
+        bool ExecuteNonImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId)
         {
             switch (id)
             {
@@ -177,7 +195,7 @@ namespace Fbt.Core
                 case ItemId.VanishStep:
                     if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
-                    ExecuteVanishStep(unit, slot, point, upgradedIlya);
+                    ExecuteVanishStep(unit, slot, point);
                     return true;
                 case ItemId.WardObserver:
                 case ItemId.WardSentry:
@@ -228,6 +246,7 @@ namespace Fbt.Core
                     hero.inventory[i].CooldownRemaining = 0f;
                 }
             }
+            hero.ClearItemCooldowns();
 
             if (isProjected)
             {
@@ -261,6 +280,79 @@ namespace Fbt.Core
             }
             ConsumeItemCharge(hero, slot, ItemId.TeterivBeer, ItemCatalog.TeterivBeerCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.TeterivBeer);
+        }
+
+        bool ExecuteContract(Unit hero, int slot, int targetUnitId)
+        {
+            var target = GetUnit(targetUnitId);
+            if (target == null || target.Kind != UnitKind.Hero || target.Team == hero.Team) return false;
+            if (Rounds.HasPendingContract(hero.Id, target.Id) || Rounds.PendingContracts.Count >= RoundState.MaxPendingContracts)
+                return false;
+
+            ConsumeItemCharge(hero, slot, ItemId.Contract, ItemCatalog.ContractCooldown);
+            if (IsAuthority) Rounds.AddPendingContract(hero.Id, target.Id);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.Contract, secondaryId: target.Id);
+            return true;
+        }
+
+        void ExecuteDustOfAppearance(Unit hero, int slot)
+        {
+            ConsumeItemCharge(hero, slot, ItemId.DustOfAppearance, ItemCatalog.DustCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DustOfAppearance, position: hero.Position);
+            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DustOfAppearance, position: hero.Position);
+            if (!IsAuthority) return;
+
+            float r2 = ItemCatalog.DustRadius * ItemCatalog.DustRadius;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsTargetable || u.Team == hero.Team) continue;
+                if (Vector2.DistanceSquared(hero.Position, SeenPosition(hero, u)) > r2) continue;
+                float dur = ItemCatalog.DustDuration * (HasUpgradedLenStealth(u) ? 0.5f : 1f);
+                DustRevealModifier existing = null;
+                for (int m = 0; m < u.modifiers.Count; m++)
+                {
+                    if (u.modifiers[m] is DustRevealModifier dm && dm.ViewerTeam == hero.Team)
+                    {
+                        existing = dm;
+                        break;
+                    }
+                }
+                if (existing != null)
+                {
+                    existing.Remaining = Math.Max(existing.Remaining, dur);
+                    existing.Caster = hero;
+                }
+                else
+                {
+                    u.modifiers.Add(new DustRevealModifier
+                    {
+                        Parent = u,
+                        Caster = hero,
+                        Remaining = dur,
+                        ViewerTeam = hero.Team,
+                    });
+                }
+            }
+        }
+
+        bool ExecuteBatRecast(Unit hero, BatRecastModifier recast)
+        {
+            var target = GetUnit(recast.TargetUnitId);
+            if (target == null || !target.IsAlive)
+            {
+                if (IsAuthority) hero.modifiers.Remove(recast);
+                return false;
+            }
+            if (target.Team == hero.Team || target.IsComboProtected) return false;
+            var behind = target.Position - MasterCore.SafeForward(target) * ItemCatalog.BatBehindDistance;
+            if (!MasterCore.TryTeleportHero(this, hero, behind)) return false;
+
+            hero.modifiers.Remove(recast);
+            BreakInvisForItem(hero);
+            Face(hero, target.Position - hero.Position, instant: true);
+            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.Bat, position: hero.Position);
+            return true;
         }
         // ── Pig Brick / Point / Fate Pig (items/pig_brick.lua) ───────────────
 
@@ -383,9 +475,9 @@ namespace Fbt.Core
 
         // ── Vanish Step (items/vanish_step.lua) ──────────────────────────────
 
-        void ExecuteVanishStep(Unit hero, int slot, Vector2 point, bool instant)
+        void ExecuteVanishStep(Unit hero, int slot, Vector2 point)
         {
-            float delay = instant ? 0f : ItemCatalog.VanishStepHideDelay;
+            float delay = ItemCatalog.VanishStepHideDelay;
             float duration = ItemCatalog.VanishStepHideDuration;
             float range = ItemCatalog.VanishStepBlinkRange;
 
@@ -475,11 +567,6 @@ namespace Fbt.Core
             charm.Triggered = true;
             charm.AttackerId = attacker?.Id ?? -1;
             charm.TriggerDelayRemaining = 0.03f;
-            if (target.HasBlackMarketGuard)
-            {
-                charm.StunGuardActive = true;
-                target.modifiers.RemoveAll(m => m is StunModifier stun && stun.CreatedTick >= Tick);
-            }
         }
 
         internal void ExecuteReactionCharm(Unit parent, ReactionCharmModifier charm)
@@ -502,6 +589,18 @@ namespace Fbt.Core
                         if (Vector2.DistanceSquared(SeenPosition(parent, enemy), parent.Position) <= r2)
                             ApplyModifier<StunModifier>(enemy, parent, stun);
                     }
+                    if (parent.HasBlackMarketGuard)
+                    {
+                        Heal(parent, parent.MaxHealth * ItemCatalog.TohsakaGuardHealFraction);
+                        parent.modifiers.RemoveAll(m => m is TohsakaGuardBuffModifier);
+                        parent.modifiers.Add(new TohsakaGuardBuffModifier
+                        {
+                            Parent = parent,
+                            Caster = parent,
+                            Remaining = ItemCatalog.TohsakaGuardDuration,
+                            BonusMagicResistance = ItemCatalog.TohsakaGuardMagicResist,
+                        });
+                    }
                     break;
                 }
                 case ItemId.Bat:
@@ -512,23 +611,58 @@ namespace Fbt.Core
                     if (!MasterCore.TryTeleportHero(this, parent, behind)) return;
                     Face(parent, attacker.Position - parent.Position, instant: true);
                     EmitEvent(parent.Id, SimEventKind.ItemEffect, (int)ItemId.Bat, position: parent.Position);
+                    if (parent.HasBlackMarketGuard)
+                    {
+                        ApplyModifier<StunModifier>(attacker, parent, ItemCatalog.BatGuardMicroStunDuration);
+                        attacker.modifiers.RemoveAll(m => m is BatMarkModifier bm && bm.ViewerTeam == parent.Team);
+                        attacker.modifiers.Add(new BatMarkModifier
+                        {
+                            Parent = attacker,
+                            Caster = parent,
+                            Remaining = ItemCatalog.BatGuardVisionDuration,
+                            ViewerTeam = parent.Team,
+                        });
+                        parent.modifiers.RemoveAll(m => m is BatRecastModifier);
+                        parent.modifiers.Add(new BatRecastModifier
+                        {
+                            Parent = parent,
+                            Caster = parent,
+                            Remaining = ItemCatalog.BatGuardVisionDuration,
+                            LockoutRemaining = ItemCatalog.BatGuardRecastLockout,
+                            TargetUnitId = attacker.Id,
+                        });
+                    }
                     break;
                 }
                 case ItemId.Kawarimi:
                 {
-                    if (parent.IsAnchored) return;
-                    var oldPos = parent.Position;
-                    uint seed = (uint)(Tick * 2654435761u ^ (uint)(parent.Id * 40503) ^ 0x9E3779B9u);
-                    seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
-                    float angle = (seed & 0xFFFFu) / 65536f * (2f * MathF.PI);
-                    seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
-                    float frac = (seed & 0xFFFFu) / 65536f;
-                    float minR = ItemCatalog.KawarimiMinRadius;
-                    float maxR = ItemCatalog.KawarimiMaxRadius;
-                    float dist = minR + (maxR - minR) * frac;
-                    var offset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * dist;
-                    EmitEvent(parent.Id, SimEventKind.ItemEffect, (int)ItemId.Kawarimi, position: oldPos);
-                    MasterCore.TryTeleportHero(this, parent, oldPos + offset);
+                    if (!parent.IsAnchored)
+                    {
+                        var oldPos = parent.Position;
+                        uint seed = (uint)(Tick * 2654435761u ^ (uint)(parent.Id * 40503) ^ 0x9E3779B9u);
+                        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+                        float angle = (seed & 0xFFFFu) / 65536f * (2f * MathF.PI);
+                        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+                        float frac = (seed & 0xFFFFu) / 65536f;
+                        float minR = ItemCatalog.KawarimiMinRadius;
+                        float maxR = ItemCatalog.KawarimiMaxRadius;
+                        float dist = minR + (maxR - minR) * frac;
+                        var offset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * dist;
+                        EmitEvent(parent.Id, SimEventKind.ItemEffect, (int)ItemId.Kawarimi, position: oldPos);
+                        MasterCore.TryTeleportHero(this, parent, oldPos + offset);
+                    }
+                    if (parent.HasBlackMarketGuard)
+                    {
+                        parent.modifiers.RemoveAll(m => m is KawarimiStealthModifier);
+                        parent.modifiers.Add(new KawarimiStealthModifier
+                        {
+                            Parent = parent,
+                            Caster = parent,
+                            Remaining = ItemCatalog.KawarimiGuardDuration,
+                            BonusMoveSpeedPercent = ItemCatalog.KawarimiGuardMoveSpeedPercent,
+                            BonusVisionPercent = ItemCatalog.KawarimiGuardVisionPercent,
+                        });
+                    }
                     break;
                 }
             }

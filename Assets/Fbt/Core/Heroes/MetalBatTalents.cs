@@ -126,7 +126,11 @@ namespace Fbt.Core
             {
                 MetalBatTUnbroken.Of(hero)?.CancelActive(sim, hero);
                 if (sim != null && sim.IsAuthority)
-                    hero.modifiers.RemoveAll(m => m is MetalBatUndyingModifier);
+                {
+                    for (int i = hero.modifiers.Count - 1; i >= 0; i--)
+                        if (hero.modifiers[i] is MetalBatUndyingModifier)
+                            hero.modifiers.RemoveAt(i);
+                }
             }
         }
     }

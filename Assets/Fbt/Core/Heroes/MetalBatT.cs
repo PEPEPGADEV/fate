@@ -354,11 +354,12 @@ namespace Fbt.Core
                 return Stage != MetalBatUnbrokenStage.None;
             }
 
-            // Slow menacing overhead charge: track attacker during the first 85% of windup, then lock crater aim!
+            // Slow menacing overhead charge: track visible attacker during the first 85% of windup, then lock crater aim!
             if (Timer > ChargeDuration * 0.15f)
             {
                 var victim = sim.GetUnit(TargetId);
-                if (victim != null && victim.IsAlive && victim.IsTargetable && !victim.IsHiddenByItem)
+                if (victim != null && victim.IsAlive && victim.IsTargetable && !victim.IsHiddenByItem
+                    && sim.IsVisibleToTeam(victim, caster.Team))
                 {
                     var trackDir = Simulation.SafeDirection(caster.Position, victim.Position, StrikeDir, out _);
                     StrikeDir = trackDir;
@@ -444,7 +445,9 @@ namespace Fbt.Core
             if (caster == null) return;
             int idx = caster.abilities.IndexOf(this);
             if (idx < 0) return;
-            caster.modifiers.RemoveAll(m => m is DefenseModifier dm && !dm.Persistent && dm.SourceAbility == idx);
+            for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+                if (caster.modifiers[i] is DefenseModifier dm && !dm.Persistent && dm.SourceAbility == idx)
+                    caster.modifiers.RemoveAt(i);
         }
 
         void StopSequence(Simulation sim, Unit caster)
@@ -701,7 +704,7 @@ namespace Fbt.Core
             if (TargetKind == MetalBatCatchTargetKind.Hero)
             {
                 var u = sim.GetUnit(TrackedId);
-                if (u == null || !u.IsAlive || !sim.CanHitEnemy(caster, u, isDirect: false))
+                if (u == null || !u.IsAlive || !sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleToTeam(u, caster.Team))
                     return false;
                 if (u.Knockback != null || GraceRemaining > 1e-4f)
                 {
@@ -777,6 +780,7 @@ namespace Fbt.Core
                 caster.Knockback = null;
                 caster.MoveTarget = null;
                 caster.Position = blinkPos;
+                caster.LastTeleportTick = sim.Tick;
                 Simulation.Face(caster, reverseDir, instant: true);
                 sim.SettleUnit(caster);
                 sim.EmitEvent(caster.Id, SimEventKind.Blink, caster.abilities.IndexOf(this), position: fromPos);
@@ -832,6 +836,7 @@ namespace Fbt.Core
             caster.Knockback = null;
             caster.MoveTarget = null;
             caster.Position = slamBlinkPos;
+            caster.LastTeleportTick = sim.Tick;
             Simulation.Face(caster, approachDir, instant: true);
             sim.SettleUnit(caster);
             sim.EmitEvent(caster.Id, SimEventKind.Blink, caster.abilities.IndexOf(this), position: fromPos);

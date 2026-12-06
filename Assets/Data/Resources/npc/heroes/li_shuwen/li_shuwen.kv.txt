@@ -7,6 +7,6 @@
 		"AttributeBaseIntelligence"	"45"
 		"StatusHealth"				"2000"
 		"MagicalResistance"			"25"
-		"MovementSpeed"				"320"
+		"MovementSpeed"				"350"
 	}
 }

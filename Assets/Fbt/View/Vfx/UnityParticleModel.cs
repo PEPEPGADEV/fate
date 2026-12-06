@@ -106,38 +106,47 @@ namespace Fbt.View
             }
         }
 
+        public void PrewarmSampler()
+        {
+            if (sampler != null || clips.Count == 0) return;
+            EnsureSampler();
+        }
+
+        void EnsureSampler()
+        {
+            if (sampler != null) return;
+            EnsureCleanupHooks();
+            attachments.Clear();
+            sampler = Object.Instantiate(Prefab);
+            sampler.name = "VFX attachment probe " + Prefab.name;
+            sampler.hideFlags = HideFlags.HideAndDontSave;
+            if (!activeSamplers.Contains(this)) activeSamplers.Add(this);
+            // Bodygroups toggles renderer.enabled, so hide through forceRenderingOff (shadows too).
+            foreach (var r in sampler.GetComponentsInChildren<UnityEngine.Renderer>(true)) r.forceRenderingOff = true;
+            samplerAnimation = sampler.GetComponent<Animation>();
+            if (samplerAnimation != null)
+            {
+                samplerAnimation.playAutomatically = false;
+                samplerAnimation.Stop();
+                if (clips.Count > 0)
+                {
+                    samplerStates = new AnimationState[clips.Count];
+                    for (int i = 0; i < clips.Count; i++) samplerStates[i] = samplerAnimation[clips[i].name];
+                }
+            }
+            // Clips carry bodygroup events; sampling fires none, but a receiver keeps a stray one quiet.
+            if (sampler.GetComponent<Bodygroups>() == null) sampler.AddComponent<Bodygroups>();
+            lastSamplerSeq = -2;
+            lastSamplerTime = float.NaN;
+        }
+
         public bool TryAttachment(string name, int sequence, float time, out Num.Matrix4x4 modelSpace)
         {
             modelSpace = Num.Matrix4x4.Identity;
             Transform root = Prefab.transform;
             if ((uint)sequence < (uint)clips.Count)
             {
-                if (sampler == null)
-                {
-                    EnsureCleanupHooks();
-                    attachments.Clear();
-                    sampler = Object.Instantiate(Prefab);
-                    sampler.name = "VFX attachment probe " + Prefab.name;
-                    sampler.hideFlags = HideFlags.HideAndDontSave;
-                    if (!activeSamplers.Contains(this)) activeSamplers.Add(this);
-                    // Bodygroups toggles renderer.enabled, so hide through forceRenderingOff (shadows too).
-                    foreach (var r in sampler.GetComponentsInChildren<UnityEngine.Renderer>(true)) r.forceRenderingOff = true;
-                    samplerAnimation = sampler.GetComponent<Animation>();
-                    if (samplerAnimation != null)
-                    {
-                        samplerAnimation.playAutomatically = false;
-                        samplerAnimation.Stop();
-                        if (clips.Count > 0)
-                        {
-                            samplerStates = new AnimationState[clips.Count];
-                            for (int i = 0; i < clips.Count; i++) samplerStates[i] = samplerAnimation[clips[i].name];
-                        }
-                    }
-                    // Clips carry bodygroup events; sampling fires none, but a receiver keeps a stray one quiet.
-                    if (sampler.GetComponent<Bodygroups>() == null) sampler.AddComponent<Bodygroups>();
-                    lastSamplerSeq = -2;
-                    lastSamplerTime = float.NaN;
-                }
+                EnsureSampler();
                 var state = samplerStates != null ? samplerStates[sequence] : null;
                 if (state != null)
                 {

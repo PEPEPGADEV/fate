@@ -157,14 +157,15 @@ namespace Fbt.Core.Tests
             // Step through Q2 backdash -> enemy stays frozen at enemyPosAtQ2, then Li teleports South (-Y, behind enemy's back) & backstabs for 2x Pure!
             float hpBeforeQ2 = enemy.Health;
             float strBeforeQ2 = li.Strength;
+            float ampBeforeQ2 = enemy.IncomingDamageMultiplier;
             for (int i = 0; i < TestTime.Ticks(0.25f) && li.Dash != null; i++) sim.Step();
             Assert.IsNull(li.Dash);
             Assert.AreEqual(enemyPosAtQ2.X, enemy.Position.X, 1e-2f, "Cancelled Q knockback must not move enemy further");
             Assert.Less(li.Position.Y, enemy.Position.Y - 70f, "Destruction Q2 must teleport behind enemy's back (-Y), not +qDir (+X)");
             Assert.AreEqual(enemy.Position.X, li.Position.X, 25f);
             Assert.Greater(li.Facing.Y, 0.95f, "Li Shuwen must face North (+Y) into the enemy's back");
-            Assert.AreEqual(2f * strBeforeQ2 * q2.DamageMultiplier, hpBeforeQ2 - enemy.Health, 1.0f,
-                "Destruction Q2 arrival behind enemy's back must deal exact 2x Pure backstab damage from Strength");
+            Assert.AreEqual(2f * strBeforeQ2 * q2.DamageMultiplier * ampBeforeQ2, hpBeforeQ2 - enemy.Health, 1.0f,
+                "Destruction Q2 arrival behind enemy's back must deal exact 2x Pure backstab damage (with Destruction shred amp) from Strength");
             Assert.IsTrue(enemy.IsStunned);
 
             // 2. Q2 also immediately cancels active W and E knockbacks, while leaving non-QWE knockbacks untouched.
@@ -225,7 +226,7 @@ namespace Fbt.Core.Tests
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
             var d = LiShuwenD.Of(li);
             var q = LiShuwenQ.Of(li);
-            var enemy = SpawnLiShuwen(sim, 1, 280f, 0f);
+            var enemy = SpawnLiShuwen(sim, 1, 2200f, 0f);
             Simulation.Face(enemy, Vector2.UnitX, instant: true);
             Assert.IsTrue(sim.TryAddItem(enemy, ItemId.PigBrick));
             int brickSlot = enemy.FindItemSlot(ItemId.PigBrick);
@@ -234,18 +235,18 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.GrandmasterFlow));
 
-            li.Health = li.MaxHealth - 600f;
-            q.CooldownRemaining = 6f;
-
-            // Stand still to enter Meditation -> ambient 450u range hint becomes active.
+            // Stand still unseen to enter Meditation -> ambient 450u range hint becomes active; build ~60 Harmony beforehand so 100-Harmony stealth activates within the 5s Shadow-Walk cap.
             Assert.AreEqual(450f, d.ShadowStartRange, 1e-3f);
+            Assert.AreEqual(5.0f, d.ShadowMaxDuration, 1e-3f);
             Assert.AreEqual(450f, d.RangeHintFor(li), 1e-3f);
             Assert.AreEqual(0f, d.AmbientRangeHintFor(li), 1e-3f);
-            for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
+            for (int i = 0; i < TestTime.Ticks(d.StandDelay + 6.0f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
             Assert.AreEqual(450f, d.AmbientRangeHintFor(li), 1e-3f, "Meditating with GrandmasterFlow must expose 450u ambient range ring");
 
             // Auto-attack click on enemy hero within 450u (at 420u) while meditating IMMEDIATELY teleports behind enemy's back.
+            li.Health = li.MaxHealth - 600f;
+            q.CooldownRemaining = 6f;
             enemy.Position = new Vector2(420f, 0f);
             float hpBefore = li.Health;
             float harmonyBefore = d.Harmony;
@@ -349,11 +350,12 @@ namespace Fbt.Core.Tests
                 "Without True Sight, linear skillshot must pass through camouflaged Li Shuwen");
             Assert.IsFalse(linear.hitTimes.ContainsKey(li.Id));
 
-            // Staying in Shadow-Walk fills Harmony to 100 and activates HarmonyStealthActive,
-            // while keeping Li Shuwen camouflaged (physically visible, NOT invisible) until Shadow-Walk ends.
-            for (int i = 0; i < TestTime.Ticks(10.0f) && !d.HarmonyStealthActive; i++) sim.Step();
+            // Staying in Shadow-Walk fills Harmony to 100 and activates HarmonyStealthActive within the 5s cap,
+            // while keeping Li Shuwen camouflaged (physically visible, NOT invisible) until Shadow-Walk auto-detaches at 5s.
+            for (int i = 0; i < TestTime.Ticks(1.2f) && !d.HarmonyStealthActive; i++) sim.Step();
             Assert.IsTrue(d.HarmonyStealthActive, "Shadow-Walk Harmony gain must still activate 100-Harmony stealth");
             Assert.IsTrue(d.IsShadowWalking);
+            Assert.Greater(d.ShadowDurationRemaining, 0.1f);
             Assert.IsTrue(li.IsCamouflaged);
             Assert.IsFalse(li.IsInvisible, "Even with HarmonyStealthActive, Shadow-Walk must stay non-invisible");
             Assert.IsTrue(sim.IsVisibleToTeam(li, enemy.Team), "100-Harmony Shadow-Walk stays physically visible to enemies");
@@ -361,19 +363,21 @@ namespace Fbt.Core.Tests
             var mirrorFull = new Simulation(isAuthority: false);
             RoundTrip(sim, mirrorFull);
             var mLiFull = mirrorFull.GetUnit(li.Id);
-            Assert.IsTrue(LiShuwenD.Of(mLiFull).HarmonyStealthActive);
+            var mDFull = LiShuwenD.Of(mLiFull);
+            Assert.IsTrue(mDFull.HarmonyStealthActive);
+            Assert.AreEqual(d.ShadowDurationRemaining, mDFull.ShadowDurationRemaining, 1e-4f);
             Assert.IsTrue(mLiFull.IsCamouflaged);
             Assert.IsFalse(mLiFull.IsInvisible);
             Assert.IsFalse(mLiFull.HasUnitCollision);
 
-            // Exiting Shadow-Walk via Stop drops camouflage and restores true 100-Harmony invisibility.
-            Assert.IsTrue(sim.Apply(li, Order.Stop()));
-            sim.Step();
-            Assert.IsFalse(d.IsShadowWalking);
+            // Letting the 5s Shadow-Walk timer expire auto-detaches cleanly, drops camouflage, and restores true 100-Harmony invisibility.
+            for (int i = 0; i < TestTime.Ticks(1.6f) && d.IsShadowWalking; i++) sim.Step();
+            Assert.IsFalse(d.IsShadowWalking, "Shadow-Walk must auto-detach after 5.0s");
+            Assert.AreEqual(0f, d.ShadowDurationRemaining, 1e-4f);
             Assert.IsFalse(li.IsCamouflaged);
             Assert.IsTrue(li.HasUnitCollision);
             Assert.IsTrue(d.HarmonyStealthActive);
-            Assert.IsTrue(li.IsInvisible, "Exiting Shadow-Walk with HarmonyStealthActive must restore IsInvisible");
+            Assert.IsTrue(li.IsInvisible, "Auto-detaching Shadow-Walk with HarmonyStealthActive must restore IsInvisible");
             Assert.IsFalse(sim.IsVisibleToTeam(li, enemy.Team), "Restored 100-Harmony invisibility hides Li Shuwen from enemies");
         }
 
@@ -386,8 +390,10 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(240f, 0f), 5000f, 320f, Loadouts.Proto);
 
             // 1. Without GrandmasterFlow, attacking enemy from Meditation does NOT start Shadow-Walk.
+            enemy.Position = new Vector2(2200f, 0f);
             for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
+            enemy.Position = new Vector2(240f, 0f);
             Assert.IsTrue(sim.Apply(li, Order.AttackUnit(enemy.Id, enemy.Position)));
             Assert.IsFalse(d.IsShadowWalking);
             Assert.IsTrue(sim.Apply(li, Order.Stop()));
@@ -405,19 +411,23 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(li, Order.Stop()));
 
             // 3. Clicking an enemy ward from Meditation does NOT start Shadow-Walk.
-            var ward = sim.Spawn(enemy.Team, new Vector2(120f, 0f), 2f, 0f, Loadouts.WardObserver);
+            var ward = sim.Spawn(enemy.Team, new Vector2(2200f, 0f), 2f, 0f, Loadouts.WardObserver);
             ward.Kind = UnitKind.Ward;
             ward.OwnerUnitId = enemy.Id;
+            enemy.Position = new Vector2(2200f, 0f);
             for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
+            ward.Position = new Vector2(120f, 0f);
             Assert.IsTrue(sim.Apply(li, Order.AttackUnit(ward.Id, ward.Position)));
             Assert.IsFalse(d.IsShadowWalking);
             Assert.IsTrue(sim.Apply(li, Order.Stop()));
 
             // 3b. Clicking an enemy hero OUTSIDE 450u range from Meditation does NOT start Shadow-Walk.
-            enemy.Position = new Vector2(520f, 0f);
+            ward.Position = new Vector2(2200f, 0f);
+            enemy.Position = new Vector2(2200f, 0f);
             for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
+            enemy.Position = new Vector2(520f, 0f);
             Assert.IsTrue(sim.Apply(li, Order.AttackUnit(enemy.Id, enemy.Position)));
             Assert.IsFalse(d.IsShadowWalking, "Shadow-Walk must require target within 450u");
             Assert.IsTrue(sim.Apply(li, Order.Stop()));
@@ -427,11 +437,13 @@ namespace Fbt.Core.Tests
             {
                 d.ShadowCooldownRemaining = 0f;
                 li.Position = Vector2.Zero;
-                enemy.Position = new Vector2(240f, 0f);
+                enemy.Position = new Vector2(2200f, 0f);
+                ward.Position = new Vector2(2200f, 0f);
                 sim.Apply(li, Order.Stop());
                 sim.Apply(enemy, Order.Stop());
                 for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
                 Assert.IsTrue(d.IsMeditating);
+                enemy.Position = new Vector2(240f, 0f);
                 Assert.IsTrue(sim.Apply(li, Order.AttackUnit(enemy.Id, enemy.Position)));
                 sim.Step();
                 Assert.IsTrue(d.IsShadowWalking);
@@ -506,8 +518,10 @@ namespace Fbt.Core.Tests
             int sentrySlot = ikki.FindItemSlot(ItemId.WardSentry);
             int brickSlot = ikki.FindItemSlot(ItemId.PigBrick);
 
+            ikki.Position = new Vector2(2200f, 0f);
             for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
+            ikki.Position = new Vector2(240f, 0f);
             Assert.IsTrue(sim.Apply(li, Order.AttackUnit(ikki.Id, ikki.Position)));
             sim.Step();
             Assert.IsTrue(d.IsShadowWalking);
@@ -556,11 +570,12 @@ namespace Fbt.Core.Tests
             // 3. Re-enter Shadow-Walk away from the Sentry Ward -> unit-targeted PigBrick under True Sight hits and breaks Shadow-Walk!
             d.ShadowCooldownRemaining = 0f;
             li.Position = new Vector2(-2400f, 0f);
-            ikki.Position = new Vector2(-2160f, 0f);
+            ikki.Position = new Vector2(0f, 0f);
             Simulation.Face(ikki, Vector2.UnitX, instant: true);
             Assert.IsFalse(sim.HasTrueSight(li, ikki.Team));
             for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
+            ikki.Position = new Vector2(-2160f, 0f);
             Assert.IsTrue(sim.Apply(li, Order.AttackUnit(ikki.Id, ikki.Position)));
             sim.Step();
             Assert.IsTrue(d.IsShadowWalking);
@@ -581,64 +596,41 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void PhantomAssault_RStrikes_StepCleanlyAcrossCardinalScreenFlipAngles()
+        public void PhantomAssault_RStrikes_Stack30PercentPersonalVisionBlindDownToZero_WithNoCameraDisorient()
         {
-            // 1. Direct unit check of ComputeNextDisorientYaw: exact cardinal sequence from 0° and never 0° from any state.
-            float[] expectedYaws = { 180f, -90f, 90f, -90f, 180f, 90f };
-            float[] expectedDeltas = { 180f, 90f, 180f, -180f, -90f, -90f };
-            float yaw = 0f;
-            for (int i = 0; i < 6; i++)
-            {
-                float next = LiShuwenR.ComputeNextDisorientYaw(yaw, i, strikesPerPhase: 3, stepDegrees: 85f, minOffsetDegrees: 70f, out float delta);
-                Assert.AreEqual(expectedYaws[i], next, 1e-3f, $"Strike {i} cardinal screen flip mismatch");
-                Assert.AreEqual(expectedDeltas[i], delta, 1e-3f, $"Strike {i} delta mismatch");
-                yaw = next;
-            }
-
-            foreach (float start in new[] { 180f, 90f, -90f })
-            {
-                for (int strikeIdx = 0; strikeIdx < 6; strikeIdx++)
-                {
-                    float next = LiShuwenR.ComputeNextDisorientYaw(start, strikeIdx, 3, 85f, 70f, out float delta);
-                    Assert.AreNotEqual(0f, next, "Screen flip must never land on normal 0°");
-                    Assert.AreNotEqual(start, next, "Each strike must change screen orientation");
-                    Assert.IsTrue(MathF.Abs(next - 180f) < 1e-3f || MathF.Abs(next - 90f) < 1e-3f || MathF.Abs(next + 90f) < 1e-3f,
-                        $"Orientation {next} must be cardinal (180°, +90°, or -90°)");
-                    if (strikeIdx < 3) Assert.Greater(delta, 0f);
-                    else Assert.Less(delta, 0f);
-                }
-            }
-
-            // 2. Live talented R cast records the exact 6 cardinal screen-flip orientations on the victim.
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
             var r = LiShuwenR.Of(li);
             var victim = SpawnLiShuwen(sim, 1, 120f, 0f);
             victim.MaxHealth = victim.Health = 20000f;
+            float baseVision = sim.GetUnitVision(victim).Radius;
+            Assert.Greater(baseVision, 1000f);
+            Assert.AreEqual(30f, r.VisionReductionPercentPerHit, 1e-4f);
+            Assert.AreEqual(2.0f, r.VisionReductionDuration, 1e-4f);
+
             Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Yellow, 1));
             Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.PhantomAssault));
 
             Assert.IsTrue(sim.Apply(li, Order.CastOn(3, victim.Id, victim.Position)));
-            var observedYaws = new List<float>();
-            var observedDeltas = new List<float>();
-            int seenSeq = 0;
-            for (int i = 0; i < TestTime.Ticks(2.5f) && (li.Casting != null || r.Active || seenSeq < 6); i++)
+            var observedRadii = new List<float>();
+            int seenStacks = 0;
+            for (int i = 0; i < TestTime.Ticks(2.5f) && (li.Casting != null || r.Active || seenStacks < 6); i++)
             {
                 sim.Step();
-                var dis = LiShuwenDisorientModifier.Of(victim);
-                if (dis != null && dis.HitSeq > seenSeq)
+                Assert.IsNull(LiShuwenDisorientModifier.Of(victim), "Talented R must NOT apply camera flip / disorient");
+                var visMod = LiShuwenRVisionModifier.Of(victim);
+                if (visMod != null && visMod.Stacks > seenStacks)
                 {
-                    seenSeq = dis.HitSeq;
-                    observedYaws.Add(dis.YawDegrees);
-                    observedDeltas.Add(dis.LastStepDegrees);
+                    seenStacks = visMod.Stacks;
+                    observedRadii.Add(sim.GetUnitVision(victim).Radius);
                 }
             }
-            Assert.AreEqual(6, observedYaws.Count);
-            for (int i = 0; i < 6; i++)
-            {
-                Assert.AreEqual(expectedYaws[i], observedYaws[i], 1e-3f, $"Live strike {i} yaw mismatch");
-                Assert.AreEqual(expectedDeltas[i], observedDeltas[i], 1e-3f, $"Live strike {i} step mismatch");
-            }
+            Assert.AreEqual(6, seenStacks);
+            Assert.AreEqual(baseVision * 0.70f, observedRadii[0], 1e-1f, "Hit 1 must cut personal vision by 30%");
+            Assert.AreEqual(baseVision * 0.40f, observedRadii[1], 1e-1f, "Hit 2 must cut personal vision by 60%");
+            Assert.AreEqual(baseVision * 0.10f, observedRadii[2], 1e-1f, "Hit 3 must cut personal vision by 90%");
+            Assert.AreEqual(0f, observedRadii[3], 1e-3f, "Hit 4 must reduce personal vision all the way to 0");
+            Assert.AreEqual(0f, observedRadii[5], 1e-3f, "Hit 6 must keep personal vision at 0");
         }
 
         [Test]
@@ -654,14 +646,15 @@ namespace Fbt.Core.Tests
                 if (master.Abilities[i] == barrage) fSlot = i;
             Assert.GreaterOrEqual(fSlot, 0);
 
-            var enemy = sim.Spawn(1, new Vector2(140f, 0f), 10000f, 300f, Loadouts.Proto);
+            var enemy = sim.Spawn(1, new Vector2(2200f, 0f), 10000f, 300f, Loadouts.Proto);
             Assert.IsTrue(sim.TryAddItem(li, ItemId.PigBrick));
             int brickSlot = li.FindItemSlot(ItemId.PigBrick);
 
-            // Build some Harmony via Meditation, then break Meditation so Harmony remains stationary.
+            // Build some Harmony via Meditation while unseen, then bring enemy into melee range.
             for (int i = 0; i < TestTime.Ticks(d.StandDelay + 2.0f); i++) sim.Step();
             Assert.Greater(d.Harmony, 15f);
             Assert.AreEqual(0f, d.Destruction, 1e-4f);
+            enemy.Position = new Vector2(140f, 0f);
 
             // 1. Hero auto-attack must NOT grant Destruction, drain Harmony, or apply LiShuwenShredModifier.
             float harmBefore = d.Harmony;
@@ -730,8 +723,10 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
                 Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.GrandmasterFlow));
 
+                enemy.Position = new Vector2(2200f, 0f);
                 for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
                 Assert.IsTrue(d.IsMeditating);
+                enemy.Position = new Vector2(220f, 0f);
                 Assert.IsTrue(sim.Apply(li, Order.AttackUnit(enemy.Id, enemy.Position)));
                 sim.Step();
                 Assert.IsTrue(d.IsShadowWalking);
@@ -779,27 +774,28 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void PhantomAssault_DisorientDurationIs07Seconds()
+        public void PhantomAssault_VisionBlindDurationIs3Seconds()
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
             var enemy = sim.Spawn(1, new Vector2(140f, 0f), 5000f, 320f, Loadouts.Proto);
             var r = LiShuwenR.Of(li);
-            Assert.AreEqual(0.7f, r.DisorientDuration, 1e-4f, "Li Shuwen R disorient duration must be 0.7 s");
+            Assert.AreEqual(2.0f, r.VisionReductionDuration, 1e-4f, "Li Shuwen R vision blind duration must be 2.0 s");
 
             Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Yellow, 1));
             Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.PhantomAssault));
             Assert.IsTrue(sim.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
 
-            LiShuwenDisorientModifier dis = null;
-            for (int i = 0; i < TestTime.Ticks(1.0f) && dis == null; i++)
+            LiShuwenRVisionModifier vis = null;
+            for (int i = 0; i < TestTime.Ticks(1.0f) && vis == null; i++)
             {
                 sim.Step();
-                dis = LiShuwenDisorientModifier.Of(enemy);
+                vis = LiShuwenRVisionModifier.Of(enemy);
             }
-            Assert.IsNotNull(dis, "Talented R strike must apply LiShuwenDisorientModifier");
-            Assert.AreEqual(0.7f, dis.TotalDuration, 1e-3f);
-            Assert.AreEqual(0.7f, dis.Remaining, 0.05f);
+            Assert.IsNotNull(vis, "Talented R strike must apply LiShuwenRVisionModifier");
+            Assert.IsNull(LiShuwenDisorientModifier.Of(enemy), "Talented R strike must NOT apply LiShuwenDisorientModifier");
+            Assert.AreEqual(2.0f, vis.TotalDuration, 1e-3f);
+            Assert.AreEqual(2.0f, vis.Remaining, 0.05f);
         }
 
         [Test]
@@ -857,18 +853,22 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(d.IsShadowWalking, "15 s Shadow-Walk cooldown must block re-entering from Meditation");
             Assert.IsTrue(sim.Apply(li, Order.Stop()));
 
-            // 4. After 15 s elapses, Shadow-Walk is ready again; WTF bypasses cooldown.
+            // 4. After 15 s elapses while unseen, Shadow-Walk is ready again; WTF bypasses cooldown.
+            enemy.Position = new Vector2(2200f, 0f);
             for (int i = 0; i < TestTime.Ticks(15.0f); i++) sim.Step();
             Assert.AreEqual(0f, d.ShadowCooldownRemaining, 1e-4f);
             Assert.IsTrue(d.IsMeditating);
+            enemy.Position = new Vector2(240f, 0f);
             Assert.IsTrue(sim.Apply(li, Order.AttackUnit(enemy.Id, enemy.Position)));
             Assert.IsTrue(d.IsShadowWalking);
             Assert.Greater(d.ShadowCooldownRemaining, 14.5f);
 
             sim.Wtf = true;
             Assert.IsTrue(sim.Apply(li, Order.Stop()));
+            enemy.Position = new Vector2(2200f, 0f);
             for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
             Assert.AreEqual(0f, d.ShadowCooldownRemaining, 1e-4f);
+            enemy.Position = new Vector2(240f, 0f);
             Assert.IsTrue(sim.Apply(li, Order.AttackUnit(enemy.Id, enemy.Position)));
             Assert.IsTrue(d.IsShadowWalking);
             Assert.AreEqual(0f, d.ShadowCooldownRemaining, 1e-4f, "WTF mode must keep Shadow-Walk cooldown at 0");
@@ -896,7 +896,9 @@ namespace Fbt.Core.Tests
                     sim.Step();
                 }
 
+                enemy.Position = new Vector2(2200f, 0f);
                 for (int i = 0; i < TestTime.Ticks(d.StandDelay + 0.1f); i++) sim.Step();
+                enemy.Position = new Vector2(220f, 0f);
                 Assert.IsTrue(sim.Apply(li, Order.AttackUnit(enemy.Id, enemy.Position)));
                 sim.Step();
                 Assert.IsTrue(d.IsShadowWalking);

@@ -145,6 +145,7 @@ namespace Fbt.Vfx
 
         public RenderModels(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             if (!OnlyRenderInEffectsBloomPass && !OnlyRenderInEffectsWaterPass)
             {
                 if (kv.SubOrNull("m_modelInput") is Kv input)
@@ -274,7 +275,7 @@ namespace Fbt.Vfx
         }
 
         // shortcut: water and bloom effects-pass renderers draw nowhere (this game has neither pass).
-        public override bool UsesControlPointModel => true;
+        public override bool UsesControlPointModel => modelInputControlPoint >= 0;
 
         public bool Draws(ParticleSystem s) =>
             s.Particles.Count > 0 && !OnlyRenderInEffectsWaterPass && !OnlyRenderInEffectsBloomPass && Strength(s) > 0f;
@@ -287,6 +288,12 @@ namespace Fbt.Vfx
             var st = s.State<SystemState>(this);
             if (st.Column < 0) st.Column = b.AddColumn(-1f);
             var column = b.Column(st.Column);
+            if (!manualModelSelection.IsPerParticle)
+            {
+                int constManual = (int)manualModelSelection.Eval(s);
+                for (int i = first; i < b.Count; i++) column[i] = PickModel(constManual, s, st);
+                return;
+            }
             // The selection is evaluated for every new particle before any pick draws.
             var manual = PMath.IntScratch(b.Count - first);
             for (int i = first; i < b.Count; i++) manual[i - first] = (int)manualModelSelection.Eval(s, i);
@@ -297,7 +304,7 @@ namespace Fbt.Vfx
         {
             if (modelInputControlPoint >= 0)
             {
-                var cp = s.ControlPoint(modelInputControlPoint);
+                ref readonly var cp = ref s.ControlPointRef(modelInputControlPoint);
                 var input = cp.ModelObject?.Model ?? cp.Model;
                 if (input != null) return InputModelIndex(st, input);
             }
@@ -368,7 +375,16 @@ namespace Fbt.Vfx
             if (count == 0) return;
             var column = b.Column(st.Column);
             var scales = EvaluateScales(s, ctx, false);
-            var cpScale = modelScaleControlPoint >= 0 ? s.ControlPoint(modelScaleControlPoint).Position : Vector3.One;
+            var cpScale = modelScaleControlPoint >= 0 ? s.ControlPointRef(modelScaleControlPoint).Position : Vector3.One;
+            int cpSkin = skinCp >= 0 ? (int)s.ControlPointRef(skinCp).Position.X : 0;
+            bool skinPer = skinCp < 0 && skin.IsPerParticle;
+            int constSkin = skinCp >= 0 ? cpSkin : (skinPer ? 0 : (int)skin.Eval(s));
+            bool rotPer = localRotation.IsPerParticle, scalePer = componentScale.IsPerParticle;
+            bool offPer = localOffset.IsPerParticle, filterPer = renderFilter.IsPerParticle;
+            var constRot = rotPer ? Vector3.Zero : localRotation.Eval(s);
+            var constCompScale = scalePer ? Vector3.One : componentScale.Eval(s) * cpScale;
+            var constOff = offPer ? Vector3.Zero : localOffset.Eval(s);
+            bool constVisible = filterPer || renderFilter.Eval(s) >= 1f;
             var colors = b.TryVectors(Field.Color); var cColor = b.ConstantVectors[(int)Field.Color];
             var radii = b.TryFloats(Field.Radius); float cRadius = b.ConstantFloats[(int)Field.Radius];
             var alphas = b.TryFloats(Field.Alpha); float cAlpha = b.ConstantFloats[(int)Field.Alpha];
@@ -398,6 +414,8 @@ namespace Fbt.Vfx
             float cBodyGroup = hasBodyGroup ? b.ConstantFloats[(int)bodyGroupField] : 0f;
 
             bool posed = animated || posedWhenNotAnimated || st.PosedForAlpha;
+            bool animRatePer = posed && animationRate.IsPerParticle;
+            float constAnimRate = posed && !animRatePer ? animationRate.Eval(s) : 0f;
             // A particle below full alpha poses the models from the next frame on (only the first four are tested).
             if (!st.PosedForAlpha)
                 for (int i = 0; i < Math.Min(count, 4); i++)
@@ -408,12 +426,12 @@ namespace Fbt.Vfx
                 var model = ResolveModel(st, (int)column[i], out var seqCache);
                 if (model == null) continue;
 
-                int skinIndex = skinCp >= 0 ? (int)s.ControlPoint(skinCp).Position.X : (int)skin.Eval(s, i);
-                var rotation = localRotation.Eval(s, i);
+                int skinIndex = skinPer ? (int)skin.Eval(s, i) : constSkin;
+                var rotation = rotPer ? localRotation.Eval(s, i) : constRot;
                 float radius = radii != null ? radii[i] : cRadius;
-                var scale = componentScale.Eval(s, i) * cpScale
+                var scale = (scalePer ? componentScale.Eval(s, i) * cpScale : constCompScale)
                     * (ignoreRadius ? 1f : Math.Max(PMath.FloatEpsilon, radius * scales.Radius));
-                var offset = localOffset.Eval(s, i);
+                var offset = offPer ? localOffset.Eval(s, i) : constOff;
                 var pColor = colors != null ? colors[i] : cColor;
                 float pAlpha = alphas != null ? alphas[i] : cAlpha;
                 float pAlpha2 = alpha2Arr != null ? alpha2Arr[i] : cAlpha2;
@@ -438,7 +456,7 @@ namespace Fbt.Vfx
                     Sequence = -1,
                     MaterialVarStart = materialVars?.Count ?? 0,
                     ParticleIndex = i,
-                    Visible = renderFilter.Eval(s, i) >= 1f,
+                    Visible = filterPer ? renderFilter.Eval(s, i) >= 1f : constVisible,
                 };
                 if (posed)
                 {
@@ -449,12 +467,14 @@ namespace Fbt.Vfx
                         float rawTime = hasManualFrame ? (manualFrameArr != null ? manualFrameArr[i] : cManualFrame)
                             : resetAnimationOnStop && s.InEndCap ? s.Age - s.EndCapStart : pAge;
                         float animScale = hasAnimScale ? (animScaleArr != null ? animScaleArr[i] : cAnimScale) : 1f;
-                        instance.Time = PoseTime(s, model, instance.Sequence, i, rawTime, hasManualFrame, animScale);
+                        float rate = animRatePer ? animationRate.Eval(s, i) : constAnimRate;
+                        instance.Time = PoseTime(model, instance.Sequence, rawTime, hasManualFrame, animScale, rate);
                     }
                 }
                 if (materialVars != null)
-                    foreach (var (_, field) in MaterialVars)
+                    for (int v = 0; v < MaterialVars.Count; v++)
                     {
+                        var field = MaterialVars[v].Field;
                         if (!Fields.IsScalar(field)) { materialVars.Add(0f); continue; }
                         var arr = b.TryFloats(field);
                         materialVars.Add(arr != null ? arr[i] : b.ConstantFloats[(int)field]);
@@ -468,9 +488,8 @@ namespace Fbt.Vfx
         /// animation rate (scaled by the rate scale field), from the end cap start when resetting on stop;
         /// a looping (or force-looped) sequence keeps the fraction of its cycle, others hold the ends.
         /// </summary>
-        float PoseTime(ParticleSystem s, IParticleModel model, int sequence, int i, float time, bool isManualFrame, float animScale)
+        float PoseTime(IParticleModel model, int sequence, float time, bool isManualFrame, float animScale, float rate)
         {
-            float rate = animationRate.Eval(s, i);
             if (isManualFrame) rate = 1f;
             else if (scaleAnimationRate) rate *= animScale;
             float intervals = model.CycleFrames(sequence);
@@ -528,15 +547,23 @@ namespace Fbt.Vfx
         static ulong WithMeshGroup(ulong mask, IParticleModel model, int meshGroup)
         {
             if ((uint)meshGroup >= (uint)model.MeshGroupCount) return mask;
-            foreach (var group in model.BodyGroups)
-                foreach (var g in group)
-                    if (g == meshGroup) return WithChoice(mask, group, meshGroup);
+            var bodyGroups = model.BodyGroups;
+            for (int b = 0; b < bodyGroups.Count; b++)
+            {
+                var group = bodyGroups[b];
+                for (int g = 0; g < group.Length; g++)
+                    if (group[g] == meshGroup) return WithChoice(mask, group, meshGroup);
+            }
             return mask;
         }
 
         static ulong WithChoice(ulong mask, int[] group, int meshGroup)
         {
-            foreach (var g in group) if ((uint)g < 64) mask &= ~(1UL << g);
+            for (int i = 0; i < group.Length; i++)
+            {
+                int g = group[i];
+                if ((uint)g < 64) mask &= ~(1UL << g);
+            }
             if ((uint)meshGroup < 64) mask |= 1UL << meshGroup;
             return mask;
         }

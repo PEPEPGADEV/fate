@@ -21,7 +21,7 @@ namespace Fbt.View
             public ItemId Item;
             public VisualElement Root, ProgressTrack, ProgressFill;
             public Label Cost, ActionLabel;
-            public int ShownCost = -1, ShownDone = -1, ShownPlanned = -1, ShownCastTenths = -1;
+            public int ShownCost = -1, ShownDone = -1, ShownPlanned = -1, ShownFreeUsed = -1, ShownCastTenths = -1;
             public bool ShownCanCast, ShownActive, ShownInspected;
             public string ShownReject;
         }
@@ -38,22 +38,23 @@ namespace Fbt.View
         readonly VisualElement overlay, groupsHost, activeBanner, activeBannerFill;
         readonly VisualElement bpReticleCanvas, bpIcon, bpProgTrack, bpProgFill;
         readonly SealPipsView sealsPips;
-        readonly Label stagePill, discountPill, subtitleLabel, sealsLabel, activeBannerText, feedbackLabel;
+        readonly Label stagePill, discountPill, subtitleLabel, sealsLabel, freeLabel, activeBannerText, feedbackLabel;
         readonly Label bpCategoryLabel, bpTitle, bpPriceVal, bpProgressVal, bpCastVal, bpDesc, bpNote;
         readonly ScrollView bpDescScroll;
         readonly List<ItemCard> cards = new List<ItemCard>(18);
 
         int boundAbilityIndex = 4;
-        string builtHeroLoadout, shownSubtitle, shownBpReject;
+        string builtHeroLoadout, shownBpReject;
+        int shownSubGoldPerMana = -1, shownSubSecTenths = -1, shownSubBmBonus = -1, shownSubMaxFree = -1;
         ItemId hoveredItem, shownActiveItem, shownInspectedItem = (ItemId)255;
         float feedbackUntil, bpReticleProgress;
         Simulation currentWorld;
         Unit currentHero, currentMaster;
         Color bpReticleAccent = TraceCyan;
         bool bpReticleActive, shownBpCanCast, shownBpActive;
-        int shownMana = -1, shownMaxMana = -1, shownStage = -1, shownDiscount = -1, shownWtf = -1;
+        int shownMana = -1, shownMaxMana = -1, shownFree = -1, shownMaxFree = -1, shownStage = -1, shownDiscount = -1, shownWtf = -1;
         int shownActiveTenths = -1, shownActiveDone = -1;
-        int shownBpCost = -1, shownBpDone = -1, shownBpPlanned = -1, shownBpTenths = -1;
+        int shownBpCost = -1, shownBpDone = -1, shownBpPlanned = -1, shownBpFreeUsed = -1, shownBpTenths = -1;
         Texture2D idleEmblemTex;
 
         public bool IsOpen { get; private set; }
@@ -93,7 +94,7 @@ namespace Fbt.View
             discountPill = Lbl("СКИДКА −25%", "shiro-discount-pill", "shiro-discount-pill");
             titleRow.Add(stagePill);
             titleRow.Add(discountPill);
-            subtitleLabel = Lbl("1 000 з. = 1 печать · 1 с / печать · бесценные = 20 п. · прогресс сохраняется", "shiro-subtitle");
+            subtitleLabel = Lbl("1 000 з. = 1 п. · −5%/этап · ЧР +50% · +1 беспл./раунд (до 3) · прогресс сохраняется", "shiro-subtitle");
             titleCol.Add(titleRow);
             titleCol.Add(subtitleLabel);
             headerLeft.Add(titleCol);
@@ -103,8 +104,13 @@ namespace Fbt.View
             sealsLabel = Lbl("Печати: 0 / 3", "shiro-seals-text", "shiro-seals-label");
             sealsPips = new SealPipsView();
             sealsPips.AddToClassList("shiro-seals-pips");
+            freeLabel = Lbl("Беспл. проекции: 0 / 3", "shiro-seals-text", "shiro-free-label");
+            freeLabel.style.fontSize = 10f;
+            freeLabel.style.marginTop = 3f;
+            freeLabel.style.marginBottom = 0f;
             sealsBox.Add(sealsLabel);
             sealsBox.Add(sealsPips);
+            sealsBox.Add(freeLabel);
 
             var closeBtn = new Button(() => { GameAudioManager.PlayUiClick(); Close(); }) { name = "shiro-close-btn", text = "✕", tooltip = "Закрыть (Esc)" };
             closeBtn.AddToClassList("shiro-close-btn");
@@ -227,15 +233,16 @@ namespace Fbt.View
 
         void InvalidateCaches()
         {
-            shownMana = shownMaxMana = shownStage = shownDiscount = shownWtf = -1;
-            shownActiveTenths = shownActiveDone = shownBpCost = shownBpDone = shownBpPlanned = shownBpTenths = -1;
+            shownMana = shownMaxMana = shownFree = shownMaxFree = shownStage = shownDiscount = shownWtf = -1;
+            shownActiveTenths = shownActiveDone = shownBpCost = shownBpDone = shownBpPlanned = shownBpFreeUsed = shownBpTenths = -1;
             shownActiveItem = ItemId.None;
             shownInspectedItem = (ItemId)255;
-            shownSubtitle = shownBpReject = null;
+            shownSubGoldPerMana = shownSubSecTenths = shownSubBmBonus = shownSubMaxFree = -1;
+            shownBpReject = null;
             for (int i = 0; i < cards.Count; i++)
             {
                 var c = cards[i];
-                c.ShownCost = c.ShownDone = c.ShownPlanned = c.ShownCastTenths = -1;
+                c.ShownCost = c.ShownDone = c.ShownPlanned = c.ShownFreeUsed = c.ShownCastTenths = -1;
                 c.ShownReject = null;
             }
         }
@@ -247,7 +254,7 @@ namespace Fbt.View
             cards.Clear();
 
             AddGroup("Лавка базы", ItemCatalog.BaseShopItems, ItemCategory.BaseShop, isFirst: true, headClass: null);
-            AddGroup("Чёрный рынок", ItemCatalog.BlackMarketExclusives, ItemCategory.BlackMarket, isFirst: false, headClass: "head-market");
+            AddGroup("Чёрный рынок (+50%)", ItemCatalog.BlackMarketExclusives, ItemCategory.BlackMarket, isFirst: false, headClass: "head-market");
 
             var relic = hero != null ? ItemCatalog.RelicForHero(hero.Loadout) : ItemId.None;
             if (relic != ItemId.None)
@@ -266,19 +273,25 @@ namespace Fbt.View
 
         void AddGroup(string heading, ItemId[] items, ItemCategory defaultCat, bool isFirst, string headClass)
         {
+            var visible = new List<ItemId>(items.Length);
+            for (int i = 0; i < items.Length; i++)
+                if (!ItemCatalog.IsProjectionForbidden(items[i]))
+                    visible.Add(items[i]);
+            if (visible.Count == 0) return;
+
             var head = El("shiro-group-head");
             if (isFirst) head.AddToClassList("group-first");
             if (headClass != null) head.AddToClassList(headClass);
             head.Add(Lbl(heading.ToUpperInvariant(), "shiro-group-title"));
             head.Add(El("shiro-group-line"));
-            head.Add(Lbl(items.Length.ToString(), "shiro-group-count"));
+            head.Add(Lbl(visible.Count.ToString(), "shiro-group-count"));
             groupsHost.Add(head);
 
-            bool wide = items.Length == 2 || items.Length == 4;
+            bool wide = visible.Count == 2 || visible.Count == 4;
             var grid = El("shiro-grid", ignorePick: false);
-            for (int i = 0; i < items.Length; i++)
+            for (int i = 0; i < visible.Count; i++)
             {
-                var item = items[i];
+                var item = visible[i];
                 var cat = ItemCatalog.IsRelic(item) ? ItemCategory.Relic : defaultCat;
                 var card = CreateCard(item, cat, wide);
                 grid.Add(card.Root);
@@ -326,7 +339,8 @@ namespace Fbt.View
         {
             if (hoveredItem == item) return;
             hoveredItem = item;
-            var inspected = ResolveInspectedItem(ResolveAbility(currentMaster), currentMaster);
+            var proj = ResolveAbility(currentMaster);
+            var inspected = ResolveInspectedItem(proj, currentMaster);
             for (int i = 0; i < cards.Count; i++)
             {
                 bool match = cards[i].Item == inspected;
@@ -336,7 +350,7 @@ namespace Fbt.View
                     cards[i].Root.EnableInClassList("is-inspected", match);
                 }
             }
-            RefreshDetails(force: true);
+            RefreshDetails(force: true, proj, inspected);
         }
 
         void TrySelectItem(ItemId item)
@@ -381,13 +395,16 @@ namespace Fbt.View
             if (hero.Loadout != builtHeroLoadout) RebuildGroups(hero);
 
             int mana = master.MasterMana, maxMana = Math.Max(1, master.MasterMaxMana);
+            int free = proj.FreeProjections, maxFree = Math.Max(0, proj.MaxFreeProjections);
             int discount = proj.DiscountPercent(master), wtfFlag = world.Wtf ? 1 : 0;
             int stage = ShiroEvolutionModifier.Of(master)?.HighestStage ?? ResolveHighestStage(master);
 
+            bool detailsDirty = false;
             if (stage != shownStage) { shownStage = stage; stagePill.text = $"ЭТАП {stage} / 7"; }
             if (discount != shownDiscount)
             {
                 shownDiscount = discount;
+                detailsDirty = true;
                 discountPill.style.display = discount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 if (discount > 0) discountPill.text = $"СКИДКА −{discount}%";
             }
@@ -397,11 +414,26 @@ namespace Fbt.View
                 sealsLabel.text = world.Wtf ? $"Печати: {mana} / {maxMana} · WTF" : $"Печати: {mana} / {maxMana}";
                 sealsPips.SetSeals(mana, maxMana);
             }
+            if (free != shownFree || maxFree != shownMaxFree)
+            {
+                shownFree = free; shownMaxFree = maxFree;
+                detailsDirty = true;
+                freeLabel.text = $"Беспл. проекции: {free} / {maxFree}";
+                freeLabel.style.color = free > 0 ? TraceCyan : HudTheme.Hex(0x8E9BB0);
+            }
 
             if (proj is ShiroProjection sp)
             {
-                string sub = $"{sp.GoldPerMana:N0} з. = 1 печать · {sp.SecondsPerMana:0.#} с / печать · бесценные = {sp.PricelessGold / Math.Max(1, sp.GoldPerMana)} п. · прогресс сохраняется";
-                if (sub != shownSubtitle) { shownSubtitle = sub; subtitleLabel.text = sub; }
+                int secTenths = Mathf.RoundToInt(sp.SecondsPerMana * 10f);
+                if (sp.GoldPerMana != shownSubGoldPerMana || secTenths != shownSubSecTenths
+                    || sp.BlackMarketCostBonusPercent != shownSubBmBonus || sp.MaxFreeProjections != shownSubMaxFree)
+                {
+                    shownSubGoldPerMana = sp.GoldPerMana;
+                    shownSubSecTenths = secTenths;
+                    shownSubBmBonus = sp.BlackMarketCostBonusPercent;
+                    shownSubMaxFree = sp.MaxFreeProjections;
+                    subtitleLabel.text = $"{sp.GoldPerMana:N0} з. = 1 п. · {sp.SecondsPerMana:0.#} с/п. · −{ShiroEvolution.StageDiscountPercent}%/этап · ЧР +{sp.BlackMarketCostBonusPercent}% · +1 беспл./раунд (до {sp.MaxFreeProjections})";
+                }
             }
 
             if (feedbackUntil > 0f && Time.unscaledTime >= feedbackUntil)
@@ -431,35 +463,42 @@ namespace Fbt.View
             }
 
             var inspected = ResolveInspectedItem(proj, master);
+            int availFree = world.Wtf ? 0 : Math.Max(0, proj.FreeProjections);
             for (int i = 0; i < cards.Count; i++)
             {
                 var c = cards[i];
                 int cost = proj.CostInSeals(c.Item, master), done = proj.GetProgress(c.Item);
                 int remaining = Math.Max(0, cost - done), planned = proj.PlannedSeals(world, master, c.Item);
+                int freeUsed = Math.Min(planned, availFree);
                 bool canCast = proj.CanStartProjection(world, master, c.Item, out string reject);
                 bool isActive = proj.ActiveItem == c.Item && master.Casting == (Ability)proj;
                 int castTenths = isActive ? Mathf.RoundToInt(Mathf.Max(0f, master.CastRemaining) * 10f) : -1;
                 bool isInspected = c.Item == inspected;
 
-                if (cost == c.ShownCost && done == c.ShownDone && planned == c.ShownPlanned
+                if (cost == c.ShownCost && done == c.ShownDone && planned == c.ShownPlanned && freeUsed == c.ShownFreeUsed
                     && canCast == c.ShownCanCast && isActive == c.ShownActive
                     && castTenths == c.ShownCastTenths && isInspected == c.ShownInspected
                     && string.Equals(reject, c.ShownReject, StringComparison.Ordinal))
                     continue;
 
-                c.ShownCost = cost; c.ShownDone = done; c.ShownPlanned = planned;
+                c.ShownCost = cost; c.ShownDone = done; c.ShownPlanned = planned; c.ShownFreeUsed = freeUsed;
                 c.ShownCanCast = canCast; c.ShownActive = isActive; c.ShownCastTenths = castTenths;
                 c.ShownInspected = isInspected; c.ShownReject = reject;
 
                 bool hasProgress = done > 0, finishes = canCast && planned >= remaining;
                 float dur = proj.PlannedDuration(world, master, c.Item);
+                int sealsUsed = planned - freeUsed;
                 c.Cost.text = hasProgress ? $"{done}/{cost} п." : $"{cost} п.";
                 c.ProgressTrack.style.display = hasProgress ? DisplayStyle.Flex : DisplayStyle.None;
                 if (hasProgress) c.ProgressFill.style.width = new Length(Mathf.Clamp01((float)done / Math.Max(1, cost)) * 100f, LengthUnit.Percent);
 
+                string spendText = freeUsed <= 0 ? $"{planned} п."
+                    : sealsUsed <= 0 ? $"{freeUsed} беспл."
+                    : $"{freeUsed}б+{sealsUsed}п";
                 c.ActionLabel.text = isActive ? $"Проецируется · {master.CastRemaining:0.0} с"
                     : canCast ? (remaining == 0 ? "Завершить (оплачено)"
-                        : finishes ? $"Создать · {planned} п. · {dur:0.#} с"
+                        : finishes ? $"Создать · {spendText} · {dur:0.#} с"
+                        : freeUsed > 0 ? $"Влить {spendText} · {dur:0.#} с"
                         : $"Влить {planned}/{remaining} п. · {dur:0.#} с")
                     : (reject ?? "Недоступно");
 
@@ -471,13 +510,11 @@ namespace Fbt.View
                 c.Root.EnableInClassList("is-inspected", isInspected);
             }
 
-            RefreshDetails(force: false);
+            RefreshDetails(force: detailsDirty, proj, inspected);
         }
 
-        void RefreshDetails(bool force)
+        void RefreshDetails(bool force, IItemProjectionAbility proj, ItemId item)
         {
-            var proj = ResolveAbility(currentMaster);
-            var item = ResolveInspectedItem(proj, currentMaster);
 
             if (item == ItemId.None || proj == null)
             {
@@ -490,14 +527,16 @@ namespace Fbt.View
                 bpIcon.style.backgroundImage = new StyleBackground(idleEmblemTex);
 
                 int disc = proj != null ? proj.DiscountPercent(currentMaster) : 0;
-                bpPriceVal.text = "1 000 з. = 1 п.";
+                int free = proj != null ? proj.FreeProjections : 0;
+                int maxFree = proj != null ? proj.MaxFreeProjections : 3;
+                bpPriceVal.text = "1 000 з. = 1 п. (ЧР +50%)";
                 bpPriceVal.EnableInClassList("val-gold", true);
                 bpProgressVal.text = disc > 0 ? $"Скидка −{disc}%" : "Сохраняется";
                 SetValClass(bpProgressVal, disc > 0 ? "val-cyan" : null);
                 bpProgTrack.style.display = DisplayStyle.None;
-                bpCastVal.text = "1 с / печать";
-                SetValClass(bpCastVal, "val-infuse");
-                bpDesc.text = "Наведите на предмет для структурного анализа или нажмите ЛКМ, чтобы Широ появился за спиной героя и влил доступные Командные Печати.\n\nПрогресс сохраняется между кастами, прерываниями и раундами.";
+                bpCastVal.text = $"Беспл.: {free} / {maxFree}";
+                SetValClass(bpCastVal, free > 0 ? "val-cyan" : "val-infuse");
+                bpDesc.text = "Наведите на предмет для структурного анализа или нажмите ЛКМ, чтобы Широ появился за спиной героя и влил бесплатные проекции и Командные Печати.\n\nКаждый этап даёт −5% скидки (складывается с −25% на 5 этапе). С 3 этапа: +1 бесплатная проекция каждый раунд (до 3), тратится раньше печатей. Предметы Чёрного рынка стоят на +50% дороже. Прогресс сохраняется.";
                 bpDescScroll.scrollOffset = Vector2.zero;
                 bpNote.text = "ЛКМ по карточке — начать проекцию · Esc — закрыть";
                 UpdateBlueprintReticle(TraceCyan, 0f, false);
@@ -506,17 +545,19 @@ namespace Fbt.View
 
             int cost = proj.CostInSeals(item, currentMaster), done = proj.GetProgress(item);
             int remaining = Math.Max(0, cost - done), planned = proj.PlannedSeals(currentWorld, currentMaster, item);
+            int availFree = currentWorld != null && currentWorld.Wtf ? 0 : Math.Max(0, proj.FreeProjections);
+            int freeUsed = Math.Min(planned, availFree);
             bool canCast = proj.CanStartProjection(currentWorld, currentMaster, item, out string reject);
             bool isActive = proj.ActiveItem == item && currentMaster?.Casting == (Ability)proj;
             int tenths = isActive && currentMaster != null ? Mathf.RoundToInt(Mathf.Max(0f, currentMaster.CastRemaining) * 10f) : -1;
 
             if (!force && item == shownInspectedItem && cost == shownBpCost && done == shownBpDone
-                && planned == shownBpPlanned && canCast == shownBpCanCast && isActive == shownBpActive
+                && planned == shownBpPlanned && freeUsed == shownBpFreeUsed && canCast == shownBpCanCast && isActive == shownBpActive
                 && tenths == shownBpTenths && string.Equals(reject, shownBpReject, StringComparison.Ordinal))
                 return;
 
             bool itemChanged = item != shownInspectedItem;
-            shownInspectedItem = item; shownBpCost = cost; shownBpDone = done; shownBpPlanned = planned;
+            shownInspectedItem = item; shownBpCost = cost; shownBpDone = done; shownBpPlanned = planned; shownBpFreeUsed = freeUsed;
             shownBpCanCast = canCast; shownBpActive = isActive; shownBpTenths = tenths; shownBpReject = reject;
 
             var cat = CategoryOf(item);
@@ -525,10 +566,11 @@ namespace Fbt.View
             bpTitle.text = ItemVisual.TitleOf(item);
             bpIcon.style.backgroundImage = new StyleBackground(ItemVisual.IconOf(item));
 
-            int gold = ItemCatalog.Cost(item);
-            int effectiveGold = gold > 0 ? gold : (proj is ShiroProjection sp ? sp.PricelessGold : 20000);
+            int effectiveGold = proj.EffectiveGoldCost(item);
             int discount = proj.DiscountPercent(currentMaster);
-            bpPriceVal.text = discount > 0 ? $"{effectiveGold:N0} з. → {cost} п. (−{discount}%)" : $"{effectiveGold:N0} з. → {cost} п.";
+            int bmBonus = proj is ShiroProjection spBm ? spBm.BlackMarketCostBonusPercent : 50;
+            string bmTag = ItemCatalog.IsBlackMarketExclusive(item) && bmBonus > 0 ? $" (+{bmBonus}%)" : "";
+            bpPriceVal.text = discount > 0 ? $"{effectiveGold:N0} з.{bmTag} → {cost} п. (−{discount}%)" : $"{effectiveGold:N0} з.{bmTag} → {cost} п.";
             bpPriceVal.EnableInClassList("val-gold", true);
 
             float frac = Mathf.Clamp01((float)done / Math.Max(1, cost));
@@ -539,6 +581,10 @@ namespace Fbt.View
 
             bool finishes = canCast && planned >= remaining;
             float dur = proj.PlannedDuration(currentWorld, currentMaster, item);
+            int sealsUsed = planned - freeUsed;
+            string bpSpend = freeUsed <= 0 ? $"{planned} п."
+                : sealsUsed <= 0 ? $"{freeUsed} беспл."
+                : $"{freeUsed} беспл. + {sealsUsed} п.";
             if (isActive && currentMaster != null)
             {
                 bpCastVal.text = $"Проецируется · {currentMaster.CastRemaining:0.0} с";
@@ -547,7 +593,7 @@ namespace Fbt.View
             }
             else if (canCast)
             {
-                bpCastVal.text = remaining == 0 ? "Завершить (0.25 с)" : finishes ? $"Создаст: {planned} п. · {dur:0.#} с" : $"Вольёт: {planned} п. · {dur:0.#} с";
+                bpCastVal.text = remaining == 0 ? "Завершить (0.25 с)" : finishes ? $"Создаст: {bpSpend} · {dur:0.#} с" : $"Вольёт: {bpSpend} · {dur:0.#} с";
                 SetValClass(bpCastVal, finishes ? "val-complete" : "val-infuse");
                 UpdateBlueprintReticle(finishes ? ReadyEmerald : ForgeAmber, frac, false);
             }
@@ -699,7 +745,7 @@ namespace Fbt.View
         static ItemCategory CategoryOf(ItemId item)
         {
             if (ItemCatalog.IsRelic(item)) return ItemCategory.Relic;
-            for (int i = 0; i < ItemCatalog.BlackMarketExclusives.Length; i++) if (ItemCatalog.BlackMarketExclusives[i] == item) return ItemCategory.BlackMarket;
+            if (ItemCatalog.IsBlackMarketExclusive(item)) return ItemCategory.BlackMarket;
             for (int i = 0; i < ItemCatalog.ProjectionSpecialItems.Length; i++) if (ItemCatalog.ProjectionSpecialItems[i] == item) return ItemCategory.Special;
             return ItemCategory.BaseShop;
         }

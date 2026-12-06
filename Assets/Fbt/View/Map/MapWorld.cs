@@ -60,6 +60,13 @@ namespace Fbt.View
         static readonly int DstBlendId = Shader.PropertyToID("_DstBlend");
         static readonly int ZWriteId = Shader.PropertyToID("_ZWrite");
 
+        struct ProbeRay
+        {
+            public Vector3 Point;
+            public Ray Ray;
+            public float Length;
+        }
+
         sealed class OccluderEntry
         {
             public MeshRenderer Renderer;
@@ -93,7 +100,7 @@ namespace Fbt.View
         readonly Dictionary<string, Transform> extraZones = new Dictionary<string, Transform>(StringComparer.Ordinal);
         readonly List<OccluderEntry> occluders = new List<OccluderEntry>();
         readonly Dictionary<Material, Material> fadedCopies = new Dictionary<Material, Material>();
-        readonly Vector3[] probePointsWorld = new Vector3[HeroProbesUnits.Length];
+        readonly ProbeRay[] probeRays = new ProbeRay[HeroProbesUnits.Length];
         MaterialPropertyBlock fadeBlock;
         Shader ditherBuildingShader;
 
@@ -210,11 +217,18 @@ namespace Fbt.View
 
         public bool RayGround(Ray ray, out Num.Vector2 simPoint)
         {
-            var start = new Num.Vector3(ray.origin.x, ray.origin.z, ray.origin.y) / WorldScale.MetersPerUnit;
-            var d = ray.direction.normalized;
+            const float invScale = 1f / WorldScale.MetersPerUnit;
+            var start = new Num.Vector3(ray.origin.x * invScale, ray.origin.z * invScale, ray.origin.y * invScale);
+            var d = ray.direction;
+            float dSqr = d.sqrMagnitude;
+            if (MathF.Abs(dSqr - 1f) > 1e-4f && dSqr > 1e-12f)
+                d /= MathF.Sqrt(dSqr);
             var along = new Num.Vector3(d.x, d.z, d.y);
 
-            if (!nav.IsLoaded)
+            var heights = nav.Heights;
+            int hw = nav.HeightWidth;
+            int hh = nav.HeightHeight;
+            if (!nav.IsLoaded || hw < 1 || hh < 1 || heights.Length != hw * hh)
             {
                 if (MathF.Abs(along.Z) < 0.0001f) { simPoint = default; return false; }
                 var flat = start - along * (start.Z / along.Z);
@@ -229,32 +243,94 @@ namespace Fbt.View
 
             float previous = travelled;
             bool hit = false;
-            while (travelled < RayMaxUnits)
+
+            if (hw >= 2 && hh >= 2)
             {
-                var pt = start + along * travelled;
-                if (pt.Z <= nav.GroundHeight(pt.X, pt.Y)) { hit = true; break; }
-                previous = travelled;
-                travelled += RayStepUnits;
+                float invCell = 1f / nav.HeightCell;
+                float fxStart = (start.X - nav.OriginX) * invCell - 0.5f;
+                float fyStart = (start.Y - nav.OriginY) * invCell - 0.5f;
+                float dfx = along.X * invCell;
+                float dfy = along.Y * invCell;
+                float stepFx = dfx * RayStepUnits;
+                float stepFy = dfy * RayStepUnits;
+                float stepZ = along.Z * RayStepUnits;
+                int maxCol = hw - 2;
+                int maxRow = hh - 2;
+
+                float fx = fxStart + dfx * travelled;
+                float fy = fyStart + dfy * travelled;
+                float z = start.Z + along.Z * travelled;
+                while (travelled < RayMaxUnits)
+                {
+                    if (z <= SampleHeightSpan(heights, hw, maxCol, maxRow, fx, fy)) { hit = true; break; }
+                    previous = travelled;
+                    travelled += RayStepUnits;
+                    fx += stepFx;
+                    fy += stepFy;
+                    z += stepZ;
+                }
+                if (!hit)
+                {
+                    if (MathF.Abs(along.Z) < 0.0001f) { simPoint = default; return false; }
+                    var flat = start - along * (start.Z / along.Z);
+                    simPoint = new Num.Vector2(flat.X, flat.Y);
+                    return true;
+                }
+
+                for (int i = 0; i < 8; i++)
+                {
+                    float mid = (previous + travelled) * 0.5f;
+                    float midZ = start.Z + along.Z * mid;
+                    if (midZ <= SampleHeightSpan(heights, hw, maxCol, maxRow, fxStart + dfx * mid, fyStart + dfy * mid))
+                        travelled = mid;
+                    else
+                        previous = mid;
+                }
             }
-            if (!hit)
+            else
             {
-                if (MathF.Abs(along.Z) < 0.0001f) { simPoint = default; return false; }
-                var flat = start - along * (start.Z / along.Z);
-                simPoint = new Num.Vector2(flat.X, flat.Y);
-                return true;
+                while (travelled < RayMaxUnits)
+                {
+                    var pt = start + along * travelled;
+                    if (pt.Z <= nav.GroundHeight(pt.X, pt.Y)) { hit = true; break; }
+                    previous = travelled;
+                    travelled += RayStepUnits;
+                }
+                if (!hit)
+                {
+                    if (MathF.Abs(along.Z) < 0.0001f) { simPoint = default; return false; }
+                    var flat = start - along * (start.Z / along.Z);
+                    simPoint = new Num.Vector2(flat.X, flat.Y);
+                    return true;
+                }
+
+                for (int i = 0; i < 8; i++)
+                {
+                    float mid = (previous + travelled) * 0.5f;
+                    var pt = start + along * mid;
+                    if (pt.Z <= nav.GroundHeight(pt.X, pt.Y)) travelled = mid;
+                    else previous = mid;
+                }
             }
 
-            for (int i = 0; i < 8; i++)
-            {
-                float mid = (previous + travelled) * 0.5f;
-                var pt = start + along * mid;
-                if (pt.Z <= nav.GroundHeight(pt.X, pt.Y)) travelled = mid;
-                else previous = mid;
-            }
-
-            var finalPt = start + along * travelled;
-            simPoint = new Num.Vector2(finalPt.X, finalPt.Y);
+            simPoint = new Num.Vector2(start.X + along.X * travelled, start.Y + along.Y * travelled);
             return true;
+        }
+
+        static float SampleHeightSpan(ReadOnlySpan<float> heights, int hw, int maxCol, int maxRow, float fx, float fy)
+        {
+            int col = !(fx > 0f) ? 0 : (fx >= maxCol ? maxCol : (int)fx);
+            int row = !(fy > 0f) ? 0 : (fy >= maxRow ? maxRow : (int)fy);
+            float tx = fx - col;
+            tx = !(tx > 0f) ? 0f : (tx > 1f ? 1f : tx);
+            float ty = fy - row;
+            ty = !(ty > 0f) ? 0f : (ty > 1f ? 1f : ty);
+            int at = row * hw + col;
+            float h00 = heights[at];
+            float low = h00 + (heights[at + 1] - h00) * tx;
+            float h10 = heights[at + hw];
+            float high = h10 + (heights[at + hw + 1] - h10) * tx;
+            return low + (high - low) * ty;
         }
 
         public Vector3 ClampFocus(Vector3 focusWorld)
@@ -341,6 +417,10 @@ namespace Fbt.View
 
             occluderTimer -= dt;
             bool recheck = occluderTimer <= 0f;
+            int probeCount = 0;
+            float rayMinX = camPos.x, rayMaxX = camPos.x;
+            float rayMinY = camPos.y, rayMaxY = camPos.y;
+            float rayMinZ = camPos.z, rayMaxZ = camPos.z;
             if (recheck)
             {
                 occluderTimer = OccluderCheckInterval;
@@ -349,7 +429,22 @@ namespace Fbt.View
                     for (int i = 0; i < HeroProbesUnits.Length; i++)
                     {
                         var o = HeroProbesUnits[i];
-                        probePointsWorld[i] = watchedWorld + new Vector3(o.X, o.Z, o.Y) * WorldScale.MetersPerUnit;
+                        var pt = watchedWorld + new Vector3(o.X, o.Z, o.Y) * WorldScale.MetersPerUnit;
+                        var dir = pt - camPos;
+                        float len = dir.magnitude;
+                        if (len < 1e-4f) continue;
+                        probeRays[probeCount++] = new ProbeRay
+                        {
+                            Point = pt,
+                            Ray = new Ray(camPos, dir / len),
+                            Length = len,
+                        };
+                        if (pt.x < rayMinX) rayMinX = pt.x;
+                        if (pt.x > rayMaxX) rayMaxX = pt.x;
+                        if (pt.y < rayMinY) rayMinY = pt.y;
+                        if (pt.y > rayMaxY) rayMaxY = pt.y;
+                        if (pt.z < rayMinZ) rayMinZ = pt.z;
+                        if (pt.z > rayMaxZ) rayMaxZ = pt.z;
                     }
                 }
             }
@@ -369,7 +464,19 @@ namespace Fbt.View
 
                 if (recheck)
                 {
-                    bool hit = hasHero && BlocksCamera(entry, camPos, probePointsWorld);
+                    bool hit = false;
+                    if (probeCount > 0)
+                    {
+                        var wb = entry.WorldBounds;
+                        var bMin = wb.min;
+                        var bMax = wb.max;
+                        if (bMax.x >= rayMinX && bMin.x <= rayMaxX
+                            && bMax.y >= rayMinY && bMin.y <= rayMaxY
+                            && bMax.z >= rayMinZ && bMin.z <= rayMaxZ)
+                        {
+                            hit = BlocksCamera(entry, camPos, probeRays, probeCount);
+                        }
+                    }
                     entry.Blocking = hit;
                     if (hit) entry.Hold = FadeHoldSeconds;
                 }
@@ -556,21 +663,17 @@ namespace Fbt.View
             }
         }
 
-        static bool BlocksCamera(OccluderEntry entry, Vector3 camPos, Vector3[] probes)
+        static bool BlocksCamera(OccluderEntry entry, Vector3 camPos, ProbeRay[] probes, int probeCount)
         {
             var wb = entry.WorldBounds;
             bool invReady = false;
             Matrix4x4 worldToLocal = Matrix4x4.identity;
             Vector3 localCam = camPos;
 
-            for (int i = 0; i < probes.Length; i++)
+            for (int i = 0; i < probeCount; i++)
             {
-                var probe = probes[i];
-                var dir = probe - camPos;
-                float len = dir.magnitude;
-                if (len < 1e-4f) continue;
-                var ray = new Ray(camPos, dir / len);
-                if (!wb.IntersectRay(ray, out float dist) || dist > len) continue;
+                ref readonly var p = ref probes[i];
+                if (!wb.IntersectRay(p.Ray, out float dist) || dist > p.Length) continue;
 
                 if (!invReady)
                 {
@@ -579,7 +682,7 @@ namespace Fbt.View
                     invReady = true;
                 }
 
-                Vector3 localDelta = worldToLocal.MultiplyPoint3x4(probe) - localCam;
+                Vector3 localDelta = worldToLocal.MultiplyPoint3x4(p.Point) - localCam;
                 float localLen = localDelta.magnitude;
                 if (localLen < 1e-4f) continue;
                 var localRay = new Ray(localCam, localDelta / localLen);

@@ -79,8 +79,11 @@ namespace Fbt.Vfx
         ulong trackedInitialMask = ~0UL;
         internal void SetTrackedInitialMask(ulong mask) => trackedInitialMask = mask;
         readonly List<int> kills = new List<int>();
+        bool killsSorted = true;
+        [ThreadStatic] static (int from, int to, int len)[] pruneRuns;
         // Four 16-bit bone indices cannot be stored losslessly in a 32-bit float.
         ulong[] boneIndices, initialBoneIndices;
+        internal bool HasBoneIndices => boneIndices != null;
         public ulong[] BoneIndices => boneIndices ?? (boneIndices = NewBoneIndices());
         public ulong[] InitialBoneIndices => initialBoneIndices ?? (initialBoneIndices = NewBoneIndices());
         ulong[] NewBoneIndices() { EnsureAllocated(); var values = new ulong[allocated]; Array.Fill(values, ulong.MaxValue); return values; }
@@ -262,26 +265,15 @@ namespace Fbt.Vfx
             if (Count >= allocated) Grow();
             int i = Count++;
             if (boneIndices != null) boneIndices[i] = ulong.MaxValue;
-            if (initialBoneIndices != null) initialBoneIndices[i] = ulong.MaxValue;
             for (int a = 0; a < activeFloatCount; a++)
             {
                 int f = activeFloats[a];
                 floats[f][i] = ConstantFloats[f];
             }
-            for (int a = 0; a < activeInitialFloatCount; a++)
-            {
-                int f = activeInitialFloats[a];
-                initialFloats[f][i] = ConstantFloats[f];
-            }
             for (int a = 0; a < activeVectorCount; a++)
             {
                 int f = activeVectors[a];
                 vectors[f][i] = ConstantVectors[f];
-            }
-            for (int a = 0; a < activeInitialVectorCount; a++)
-            {
-                int f = activeInitialVectors[a];
-                initialVectors[f][i] = ConstantVectors[f];
             }
             for (int c = 0; c < columns.Count; c++) columns[c].values[i] = columns[c].initial;
             return i;
@@ -305,14 +297,18 @@ namespace Fbt.Vfx
             }
         }
 
-        public void Kill(int index) => kills.Add(index);
+        public void Kill(int index)
+        {
+            if (killsSorted && kills.Count > 0 && index < kills[kills.Count - 1]) killsSorted = false;
+            kills.Add(index);
+        }
 
         public bool HasKills => kills.Count > 0;
 
         /// <summary>The killed indices, sorted and without repeats (for kill events).</summary>
         public void SortedKills(List<int> into)
         {
-            kills.Sort();
+            if (!killsSorted) { kills.Sort(); killsSorted = true; }
             for (int k = 0; k < kills.Count; k++)
                 if (k == 0 || kills[k] != kills[k - 1]) into.Add(kills[k]);
         }
@@ -324,8 +320,11 @@ namespace Fbt.Vfx
         public void PruneKilled(bool alreadySorted)
         {
             if (kills.Count == 0) return;
-            if (!alreadySorted) kills.Sort();
-            int write = 0, read = 0, k = 0;
+            if (!alreadySorted && !killsSorted) kills.Sort();
+            var runs = pruneRuns;
+            int needed = kills.Count + 1;
+            if (runs == null || runs.Length < needed) pruneRuns = runs = new (int, int, int)[Math.Max(needed, 64)];
+            int runCount = 0, write = 0, read = 0, k = 0;
             while (read < Count)
             {
                 if (k < kills.Count && kills[k] == read)
@@ -336,17 +335,29 @@ namespace Fbt.Vfx
                 }
                 int runEnd = k < kills.Count && kills[k] < Count ? kills[k] : Count;
                 int len = runEnd - read;
-                if (write != read) MoveRange(read, write, len);
+                if (write != read) runs[runCount++] = (read, write, len);
                 write += len;
                 read = runEnd;
             }
+            if (runCount > 0)
+            {
+                if (boneIndices != null) CompactArray(boneIndices, runs, runCount);
+                if (initialBoneIndices != null) CompactArray(initialBoneIndices, runs, runCount);
+                for (int a = 0; a < activeFloatCount; a++) CompactArray(floats[activeFloats[a]], runs, runCount);
+                for (int a = 0; a < activeInitialFloatCount; a++) CompactArray(initialFloats[activeInitialFloats[a]], runs, runCount);
+                for (int a = 0; a < activeVectorCount; a++) CompactArray(vectors[activeVectors[a]], runs, runCount);
+                for (int a = 0; a < activeInitialVectorCount; a++) CompactArray(initialVectors[activeInitialVectors[a]], runs, runCount);
+                for (int c = 0; c < columns.Count; c++) CompactArray(columns[c].values, runs, runCount);
+            }
             Count = write;
             kills.Clear();
+            killsSorted = true;
         }
 
         public void Clear()
         {
             kills.Clear();
+            killsSorted = true;
             Count = 0;
         }
 
@@ -354,65 +365,21 @@ namespace Fbt.Vfx
         public void Reset()
         {
             kills.Clear();
+            killsSorted = true;
             for (int i = 0; i < columns.Count; i++)
                 columnPool.Add(columns[i].values);
             columns.Clear();
             Count = 0;
         }
 
-        void MoveRange(int from, int to, int len)
+        static void CompactArray<T>(T[] arr, (int from, int to, int len)[] runs, int runCount)
         {
-            if (len == 1) { Move(from, to); return; }
-            if (boneIndices != null) Array.Copy(boneIndices, from, boneIndices, to, len);
-            if (initialBoneIndices != null) Array.Copy(initialBoneIndices, from, initialBoneIndices, to, len);
-            for (int a = 0; a < activeFloatCount; a++)
+            for (int r = 0; r < runCount; r++)
             {
-                int f = activeFloats[a];
-                Array.Copy(floats[f], from, floats[f], to, len);
+                var (from, to, len) = runs[r];
+                if (len == 1) arr[to] = arr[from];
+                else Array.Copy(arr, from, arr, to, len);
             }
-            for (int a = 0; a < activeInitialFloatCount; a++)
-            {
-                int f = activeInitialFloats[a];
-                Array.Copy(initialFloats[f], from, initialFloats[f], to, len);
-            }
-            for (int a = 0; a < activeVectorCount; a++)
-            {
-                int f = activeVectors[a];
-                Array.Copy(vectors[f], from, vectors[f], to, len);
-            }
-            for (int a = 0; a < activeInitialVectorCount; a++)
-            {
-                int f = activeInitialVectors[a];
-                Array.Copy(initialVectors[f], from, initialVectors[f], to, len);
-            }
-            for (int c = 0; c < columns.Count; c++) Array.Copy(columns[c].values, from, columns[c].values, to, len);
-        }
-
-        void Move(int from, int to)
-        {
-            if (boneIndices != null) boneIndices[to] = boneIndices[from];
-            if (initialBoneIndices != null) initialBoneIndices[to] = initialBoneIndices[from];
-            for (int a = 0; a < activeFloatCount; a++)
-            {
-                int f = activeFloats[a];
-                floats[f][to] = floats[f][from];
-            }
-            for (int a = 0; a < activeInitialFloatCount; a++)
-            {
-                int f = activeInitialFloats[a];
-                initialFloats[f][to] = initialFloats[f][from];
-            }
-            for (int a = 0; a < activeVectorCount; a++)
-            {
-                int f = activeVectors[a];
-                vectors[f][to] = vectors[f][from];
-            }
-            for (int a = 0; a < activeInitialVectorCount; a++)
-            {
-                int f = activeInitialVectors[a];
-                initialVectors[f][to] = initialVectors[f][from];
-            }
-            for (int c = 0; c < columns.Count; c++) columns[c].values[to] = columns[c].values[from];
         }
     }
 }

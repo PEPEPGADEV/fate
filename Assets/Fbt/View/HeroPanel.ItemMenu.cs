@@ -9,7 +9,7 @@ namespace Fbt.View
     {
         VisualElement itemContextMenu, itemCtxDivider, contextMenuAnchor;
         Label itemCtxTitle, itemCtxLocked;
-        Button itemCtxSellBtn, itemCtxSellAllBtn, itemCtxDiscardBtn;
+        Button itemCtxStashBtn, itemCtxSellBtn, itemCtxSellAllBtn, itemCtxDiscardBtn;
         int contextMenuSlot = -1;
         ItemId contextMenuItemId;
         int contextMenuOpenedFrame = -1;
@@ -28,11 +28,27 @@ namespace Fbt.View
             });
 
             itemCtxTitle = root.Q<Label>("item-ctx-title");
+            itemCtxStashBtn = root.Q<Button>("item-ctx-stash");
             itemCtxSellBtn = root.Q<Button>("item-ctx-sell");
             itemCtxSellAllBtn = root.Q<Button>("item-ctx-sell-all");
             itemCtxDivider = root.Q("item-ctx-divider");
             itemCtxDiscardBtn = root.Q<Button>("item-ctx-discard");
             itemCtxLocked = root.Q<Label>("item-ctx-locked");
+
+            if (itemCtxStashBtn != null)
+            {
+                itemCtxStashBtn.clicked += () =>
+                {
+                    if (contextMenuSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
+                    if (!world.IsInBaseShop(economyHero)) return;
+                    int slot = contextMenuSlot;
+                    int dest = FindOppositeInventorySlot(economyHero, slot);
+                    if (dest < 0) return;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestSwapItemSlots(slot, dest);
+                    CloseItemContextMenu();
+                };
+            }
 
             if (itemCtxSellBtn != null)
             {
@@ -172,6 +188,8 @@ namespace Fbt.View
             int sellAll = hasMultiplePacks ? sim.GetSellRefund(hero, contextMenuSlot, wholeStack: true) : 0;
             int graceSec = isGrace ? Mathf.Max(1, Mathf.CeilToInt(item.RefundRemaining)) : 0;
             bool canDiscard = ItemCatalog.IsDroppable(item.Id) && (!isStash || inBase);
+            int stashDest = inBase ? FindOppositeInventorySlot(hero, contextMenuSlot) : -1;
+            bool canMoveStash = inBase && stashDest >= 0;
 
             int sig = 17;
             unchecked
@@ -180,6 +198,8 @@ namespace Fbt.View
                 sig = sig * 31 + item.Charges;
                 sig = sig * 31 + (item.Projected ? 1 : 0);
                 sig = sig * 31 + (inBase ? 1 : 0);
+                sig = sig * 31 + (canMoveStash ? 1 : 0);
+                sig = sig * 31 + (isStash ? 1 : 0);
                 sig = sig * 31 + (canEverSell ? 1 : 0);
                 sig = sig * 31 + sellOne;
                 sig = sig * 31 + sellAll;
@@ -194,6 +214,16 @@ namespace Fbt.View
                 itemCtxTitle.text = item.Charges > 1
                     ? $"{ItemVisual.TitleOf(item.Id)} ×{item.Charges}"
                     : ItemVisual.TitleOf(item.Id);
+
+            if (itemCtxStashBtn != null)
+            {
+                itemCtxStashBtn.style.display = canMoveStash ? DisplayStyle.Flex : DisplayStyle.None;
+                if (canMoveStash)
+                {
+                    itemCtxStashBtn.SetEnabled(true);
+                    itemCtxStashBtn.text = isStash ? "В инвентарь" : "В тайник";
+                }
+            }
 
             if (itemCtxSellBtn != null)
             {
@@ -232,7 +262,7 @@ namespace Fbt.View
             }
 
             if (itemCtxDivider != null)
-                itemCtxDivider.style.display = canEverSell && canDiscard ? DisplayStyle.Flex : DisplayStyle.None;
+                itemCtxDivider.style.display = (canMoveStash || canEverSell) && canDiscard ? DisplayStyle.Flex : DisplayStyle.None;
 
             if (itemCtxDiscardBtn != null)
             {
@@ -248,13 +278,36 @@ namespace Fbt.View
 
             if (itemCtxLocked != null)
             {
-                bool showLocked = !canEverSell && !canDiscard;
+                bool showLocked = !canMoveStash && !canEverSell && !canDiscard;
                 itemCtxLocked.style.display = showLocked ? DisplayStyle.Flex : DisplayStyle.None;
                 if (showLocked)
                     itemCtxLocked.text = !ItemCatalog.IsDroppable(item.Id)
                         ? "Нельзя продать или выбросить"
                         : "Доступно только на базе";
             }
+        }
+
+        static int FindOppositeInventorySlot(Unit hero, int sourceSlot)
+        {
+            if (hero == null || sourceSlot < 0 || sourceSlot >= ItemCatalog.TotalSlotCount) return -1;
+            var src = hero.Inventory[sourceSlot];
+            if (src.IsEmpty) return -1;
+            bool isStash = sourceSlot >= ItemCatalog.MainSlotCount;
+            int start = isStash ? 0 : ItemCatalog.MainSlotCount;
+            int end = isStash ? ItemCatalog.MainSlotCount : ItemCatalog.TotalSlotCount;
+            ushort maxStack = ItemCatalog.MaxStackCharges(src.Id);
+            if (maxStack > 1 && src.Charges > 0 && src.Charges < maxStack)
+            {
+                for (int i = start; i < end; i++)
+                {
+                    var dst = hero.Inventory[i];
+                    if (!dst.IsEmpty && dst.Id == src.Id && dst.Projected == src.Projected && dst.Charges > 0 && dst.Charges < maxStack)
+                        return i;
+                }
+            }
+            for (int i = start; i < end; i++)
+                if (hero.Inventory[i].IsEmpty) return i;
+            return -1;
         }
 
         void PositionItemContextMenuAbove(VisualElement anchor)

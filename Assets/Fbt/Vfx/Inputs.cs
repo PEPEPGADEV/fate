@@ -224,11 +224,15 @@ namespace Fbt.Vfx
         readonly Kind kind;
         readonly float literal, randomMin, randomMax, biasParameter;
         readonly bool varying, signFlip, biased, reverseOrder;
+        readonly bool isScalar, isAngle, isInteger, isVector;
         readonly AttributeMapping.BiasType biasType = AttributeMapping.BiasType.Standard;
         readonly int controlPoint, component;
+        readonly int stateSlot = -1;
         readonly Field attribute;
         readonly float[] lods;
         readonly AttributeMapping mapping = AttributeMapping.Identity;
+        /// <summary>True when evaluating this input can vary across particles in a single step.</summary>
+        public readonly bool IsPerParticle;
         sealed class Seed : IReusableState
         {
             public bool Drawn;
@@ -255,6 +259,8 @@ namespace Fbt.Vfx
                 case "PF_TYPE_RANDOM_UNIFORM":
                 case "PF_TYPE_RANDOM_BIASED":
                     kind = Kind.Random;
+                    IsPerParticle = true;
+                    stateSlot = ParticleSystemDefinition.AllocStateSlot();
                     randomMin = kv.Float("m_flRandomMin");
                     randomMax = kv.Float("m_flRandomMax", 1f);
                     signFlip = kv.Bool("m_bHasRandomSignFlip");
@@ -293,6 +299,14 @@ namespace Fbt.Vfx
                 ? kv.Field("m_nVectorAttribute", Field.Color) : kv.Field("m_nScalarAttribute", Field.Radius);
             if (kind == Kind.ParticleInitialFloat || kind == Kind.ParticleInitialVectorComponent)
                 ParticleSystemDefinition.RecordInitialField(attribute);
+            isScalar = Fields.IsScalar(attribute);
+            isAngle = Fields.IsAngle(attribute);
+            isInteger = Fields.IsInteger(attribute);
+            isVector = Fields.IsVector(attribute);
+            IsPerParticle = kind == Kind.ParticleAge || kind == Kind.ParticleAgeNormalized || kind == Kind.ParticleFloat
+                || kind == Kind.ParticleInitialFloat || kind == Kind.ParticleVectorComponent || kind == Kind.ParticleInitialVectorComponent
+                || kind == Kind.ParticleSpeed || kind == Kind.ParticleNumber || kind == Kind.ParticleNumberNormalized
+                || kind == Kind.ControlPointDistance;
             reverseOrder = kv.Bool("m_bReverseOrder");
         }
 
@@ -322,11 +336,11 @@ namespace Fbt.Vfx
                 case Kind.DetailLevel: return lods[3]; // VRF's default detail level is ULTRA
                 case Kind.CollectionAge: return mapping.Apply(s.Age);
                 case Kind.EndCapAge: return mapping.Apply(s.InEndCap ? s.Age - s.EndCapStart : 0f);
-                case Kind.ControlPointComponent: return mapping.Apply(Component(s.ControlPoint(controlPoint).Position, component));
+                case Kind.ControlPointComponent: return mapping.Apply(Component(s.ControlPointRef(controlPoint).Position, component));
                 case Kind.ControlPointSpeed:
                 {
                     float step = s.FrameTime == 0f ? 0.1f : s.FrameTime;
-                    return mapping.Apply(Vector3.Distance(s.ControlPoint(controlPoint).Position, s.PreviousControlPoint(controlPoint).Position) / step);
+                    return mapping.Apply(Vector3.Distance(s.ControlPointRef(controlPoint).Position, s.PreviousControlPointRef(controlPoint).Position) / step);
                 }
                 case Kind.ControlPointChangeAge: return mapping.Apply(s.Age - s.ControlPointChangeTime(controlPoint));
                 case Kind.ControlPointIsSet: return mapping.Apply(s.IsControlPointSet(controlPoint) ? 1f : 0f);
@@ -341,12 +355,12 @@ namespace Fbt.Vfx
                     float life = b.Floats(Field.LifeDuration)[i];
                     return mapping.Apply(life <= 0f ? 0f : s.ParticleAge(i) / life);
                 }
-                case Kind.ParticleFloat: return mapping.Apply(Fields.IsScalar(attribute) ? ReadScalar(b.Floats(attribute)[i]) : 0f);
+                case Kind.ParticleFloat: return mapping.Apply(isScalar ? ReadScalar(b.Floats(attribute)[i]) : 0f);
                 case Kind.ParticleInitialFloat:
-                    return mapping.Apply(Fields.IsScalar(attribute) ? ReadScalar((s.InitializingFirst >= 0 ? b.Floats(attribute) : b.InitialFloats(attribute))[i]) : 0f);
-                case Kind.ParticleVectorComponent: return mapping.Apply(Fields.IsVector(attribute) ? Component(b.Vectors(attribute)[i], component) : 0f);
+                    return mapping.Apply(isScalar ? ReadScalar((s.InitializingFirst >= 0 ? b.Floats(attribute) : b.InitialFloats(attribute))[i]) : 0f);
+                case Kind.ParticleVectorComponent: return mapping.Apply(isVector ? Component(b.Vectors(attribute)[i], component) : 0f);
                 case Kind.ParticleInitialVectorComponent:
-                    return mapping.Apply(Fields.IsVector(attribute) ? Component((s.InitializingFirst >= 0 ? b.Vectors(attribute) : b.InitialVectors(attribute))[i], component) : 0f);
+                    return mapping.Apply(isVector ? Component((s.InitializingFirst >= 0 ? b.Vectors(attribute) : b.InitialVectors(attribute))[i], component) : 0f);
                 case Kind.ParticleSpeed:
                 {
                     var v = s.FrameTime > 0f ? (b.Vectors(Field.Position)[i] - b.Vectors(Field.PositionPrevious)[i]) / s.FrameTime : Vector3.Zero;
@@ -363,19 +377,19 @@ namespace Fbt.Vfx
                     int divisor = s.Definition.BehaviorVersion >= 12 ? Math.Max(b.Count - 1, 1) : Math.Max(b.Count, 1);
                     return mapping.Apply(i * (1f / divisor));
                 }
-                case Kind.ControlPointDistance: return mapping.Apply(Vector3.Distance(b.Vectors(Field.Position)[i], s.ControlPoint(controlPoint).Position));
+                case Kind.ControlPointDistance: return mapping.Apply(Vector3.Distance(b.Vectors(Field.Position)[i], s.ControlPointRef(controlPoint).Position));
             }
             return 0f;
         }
 
-        float ReadScalar(float value) => Fields.IsAngle(attribute) ? value * 180f / MathF.PI : Fields.IsInteger(attribute) ? MathF.Truncate(value) : value;
+        float ReadScalar(float value) => isAngle ? value * (180f / MathF.PI) : isInteger ? MathF.Truncate(value) : value;
 
         static float Component(Vector3 v, int c) => c == 0 ? v.X : c == 1 ? v.Y : v.Z;
 
         /// <summary>VRF RandomNumberProvider: constant per particle (seeded per input and system), or varying per call and block of four.</summary>
         float Random(ParticleSystem s, int i)
         {
-            var st = s.State<Seed>(this);
+            var st = s.State<Seed>(stateSlot, this);
             var random = s.Random;
             if (varying)
             {
@@ -448,6 +462,7 @@ namespace Fbt.Vfx
 
         /// <summary>The control point it reads (the low end of a range).</summary>
         public int ControlPointIndex => cp;
+        internal bool IsRange => isRange;
 
         int Pick(ParticleSystem s)
         {
@@ -473,7 +488,7 @@ namespace Fbt.Vfx
         public Matrix4x4 Next(ParticleSystem s)
         {
             if (identity) return Matrix4x4.Identity;
-            var p = s.ControlPoint(Pick(s));
+            ref readonly var p = ref s.ControlPointRef(Pick(s));
             var m = useOrientation ? p.Rotation : Matrix4x4.Identity;
             m.Translation = p.Position;
             return m;
@@ -484,14 +499,14 @@ namespace Fbt.Vfx
             if (identity) return Matrix4x4.Identity;
             int c = Pick(s);
             float k = s.StepFraction(time);
-            var cur = s.ControlPoint(c);
+            ref readonly var cur = ref s.ControlPointRef(c);
             if (k >= 1f)
             {
                 var m = useOrientation ? cur.Rotation : Matrix4x4.Identity;
                 m.Translation = cur.Position;
                 return m;
             }
-            var prev = s.PreviousControlPoint(c);
+            ref readonly var prev = ref s.PreviousControlPointRef(c);
             Matrix4x4 mat;
             if (!useOrientation) mat = Matrix4x4.Identity;
             else if (prev.Forward == cur.Forward && prev.Left == cur.Left && prev.Up == cur.Up) mat = cur.Rotation;
@@ -507,8 +522,8 @@ namespace Fbt.Vfx
             if (identity) return Vector3.Zero;
             int c = Pick(s);
             float k = s.StepFraction(time);
-            var cur = s.ControlPoint(c);
-            return k >= 1f ? cur.Position : Vector3.Lerp(s.PreviousControlPoint(c).Position, cur.Position, k);
+            ref readonly var cur = ref s.ControlPointRef(c);
+            return k >= 1f ? cur.Position : Vector3.Lerp(s.PreviousControlPointRef(c).Position, cur.Position, k);
         }
     }
 
@@ -520,10 +535,13 @@ namespace Fbt.Vfx
         readonly Kind kind;
         readonly Vector3 literal, cpScale = Vector3.One, relative, randomMin, randomMax, attributeScale = Vector3.One, out0, out1 = Vector3.One;
         readonly int cp, deltaCp;
+        readonly int stateSlot = -1;
         readonly Field attribute = Field.Color;
         readonly FloatInput x, y, z, interp;
         readonly float interpIn0, interpIn1 = 1f;
-        readonly bool clamped, degenerate;
+        readonly bool clamped, degenerate, isVector;
+        /// <summary>True when evaluating this input can vary across particles in a single step.</summary>
+        public readonly bool IsPerParticle;
         readonly (float position, Vector3 color)[] gradient;
         sealed class RandomState : IReusableState
         {
@@ -550,10 +568,12 @@ namespace Fbt.Vfx
                 case "PVEC_TYPE_PARTICLE_INITIAL_VECTOR":
                     kind = type == "PVEC_TYPE_PARTICLE_VECTOR" ? Kind.ParticleVector : Kind.ParticleInitialVector;
                     attribute = kv.Field("m_nVectorAttribute", Field.Color);
+                    isVector = Fields.IsVector(attribute);
+                    IsPerParticle = true;
                     if (kind == Kind.ParticleInitialVector) ParticleSystemDefinition.RecordInitialField(attribute);
                     attributeScale = kv.Vec("m_vVectorAttributeScale", Vector3.One);
                     break;
-                case "PVEC_TYPE_PARTICLE_VELOCITY": kind = Kind.ParticleVelocity; attributeScale = kv.Vec("m_vVectorAttributeScale", Vector3.One); break;
+                case "PVEC_TYPE_PARTICLE_VELOCITY": kind = Kind.ParticleVelocity; IsPerParticle = true; attributeScale = kv.Vec("m_vVectorAttributeScale", Vector3.One); break;
                 case "PVEC_TYPE_CP_VALUE": kind = Kind.CpValue; cp = kv.Int("m_nControlPoint"); cpScale = kv.Vec("m_vCPValueScale", Vector3.One); break;
                 case "PVEC_TYPE_CP_DELTA": kind = Kind.CpDelta; cp = kv.Int("m_nControlPoint"); deltaCp = kv.Int("m_nDeltaControlPoint"); break;
                 case "PVEC_TYPE_CP_RELATIVE_POSITION": kind = Kind.CpRelativePosition; cp = kv.Int("m_nControlPoint"); relative = kv.Vec("m_vCPRelativePosition"); break;
@@ -563,6 +583,7 @@ namespace Fbt.Vfx
                     x = kv.FloatInput("m_FloatComponentX", 0f);
                     y = kv.FloatInput("m_FloatComponentY", 0f);
                     z = kv.FloatInput("m_FloatComponentZ", 0f);
+                    IsPerParticle = x.IsPerParticle || y.IsPerParticle || z.IsPerParticle;
                     break;
                 case "PVEC_TYPE_FLOAT_INTERP_CLAMPED":
                 case "PVEC_TYPE_FLOAT_INTERP_OPEN":
@@ -570,6 +591,7 @@ namespace Fbt.Vfx
                     kind = Kind.FloatInterp;
                     clamped = type == "PVEC_TYPE_FLOAT_INTERP_CLAMPED";
                     interp = kv.FloatInput("m_FloatInterp", 0f);
+                    IsPerParticle = interp.IsPerParticle;
                     interpIn0 = kv.Float("m_flInterpInput0");
                     interpIn1 = kv.Float("m_flInterpInput1", 1f);
                     out0 = kv.Vec("m_vInterpOutput0");
@@ -583,7 +605,10 @@ namespace Fbt.Vfx
                     randomMin = kv.Vec("m_vRandomMin");
                     randomMax = kv.Vec("m_vRandomMax");
                     degenerate = Vector3.DistanceSquared(randomMin, randomMax) <= PMath.FloatEpsilon;
+                    if (!degenerate) stateSlot = ParticleSystemDefinition.AllocStateSlot();
+                    IsPerParticle = !degenerate || kind != Kind.Random;
                     attribute = kv.Field("m_nVectorAttribute", Field.Color);
+                    isVector = Fields.IsVector(attribute);
                     attributeScale = kv.Vec("m_vVectorAttributeScale", Vector3.One);
                     cp = kv.Int("m_nControlPoint");
                     cpTransform = TransformInput.ControlPoint(cp, true);
@@ -596,10 +621,10 @@ namespace Fbt.Vfx
         {
             switch (kind)
             {
-                case Kind.CpValue: return s.ControlPoint(cp).Position * cpScale;
-                case Kind.CpDelta: return s.ControlPoint(cp).Position - s.ControlPoint(deltaCp).Position;
-                case Kind.CpRelativePosition: return Vector3.Transform(relative, s.ControlPoint(cp).Transform);
-                case Kind.CpRelativeDir: return Vector3.TransformNormal(relative, s.ControlPoint(cp).Rotation);
+                case Kind.CpValue: return s.ControlPointRef(cp).Position * cpScale;
+                case Kind.CpDelta: return s.ControlPointRef(cp).Position - s.ControlPointRef(deltaCp).Position;
+                case Kind.CpRelativePosition: return Vector3.Transform(relative, s.ControlPointRef(cp).Transform);
+                case Kind.CpRelativeDir: return Vector3.TransformNormal(relative, s.ControlPointRef(cp).Rotation);
                 case Kind.FloatComponents: return new Vector3(x.Eval(s, i), y.Eval(s, i), z.Eval(s, i));
                 case Kind.FloatInterp:
                 {
@@ -617,8 +642,8 @@ namespace Fbt.Vfx
                     if (kind == Kind.RandomOffset)
                     {
                         var b = s.Particles;
-                        var attr = i >= 0 && Fields.IsVector(attribute) ? b.Vectors(attribute)[i]
-                            : b.Count > 0 && Fields.IsVector(attribute) ? b.Vectors(attribute)[0] : Vector3.Zero;
+                        var attr = i >= 0 && isVector ? b.Vectors(attribute)[i]
+                            : b.Count > 0 && isVector ? b.Vectors(attribute)[0] : Vector3.Zero;
                         v = attributeScale * attr + v;
                     }
                     else if (kind == Kind.CpRelativeRandomDir)
@@ -627,7 +652,7 @@ namespace Fbt.Vfx
                 }
                 case Kind.ParticleVector:
                 case Kind.ParticleInitialVector:
-                    if (i < 0 || !Fields.IsVector(attribute)) return Vector3.Zero;
+                    if (i < 0 || !isVector) return Vector3.Zero;
                     return attributeScale * (kind == Kind.ParticleVector || s.InitializingFirst >= 0
                         ? s.Particles.Vectors(attribute)[i] : s.Particles.InitialVectors(attribute)[i]);
                 case Kind.ParticleVelocity:
@@ -641,7 +666,7 @@ namespace Fbt.Vfx
         Vector3 RandomDraw(ParticleSystem s, int i)
         {
             if (degenerate) return randomMin;
-            var st = s.State<RandomState>(this);
+            var st = s.State<RandomState>(stateSlot, this);
             int block = i < 0 ? -1 : i >> 2;
             if (st.CallStamp != s.CallStamp || st.Block != block)
             {

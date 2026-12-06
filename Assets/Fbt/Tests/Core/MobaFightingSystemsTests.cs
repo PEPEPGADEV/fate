@@ -194,7 +194,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Rounds.InBuyPhase);
             Assert.IsFalse(enemyWard.IsAlive);
 
-            Assert.AreEqual(RoundState.RoundGold, ikki.Gold);
+            Assert.AreEqual(3125, ikki.Gold, "Kiritsugu grants +25% round gold (2500 -> 3125)");
             Assert.AreEqual(0, ikki.GrailShards);
             Assert.AreEqual(0, ikki.GrailBoonsMask);
             Assert.AreEqual(0, ikki.Kills);
@@ -414,9 +414,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, zen.Position, zen.Id)), "Unit-target works once Observer reveals enemy");
             Run(2.2); // let PigBrick hit and stun expire before Zenitsu kills the ward
 
-            // Zenitsu destroys the Observer Ward in 2 melee hits -> fog returns.
+            // Zenitsu destroys the Observer Ward in 3 melee hits -> fog returns.
             Assert.IsTrue(sim.Apply(zen, Order.AttackUnit(obs.Id, obs.Position)));
-            Run(1.0);
+            Run(3.6);
             Assert.IsFalse(obs.IsAlive);
             Assert.IsFalse(sim.IsVisibleToTeam(zen, 0));
 

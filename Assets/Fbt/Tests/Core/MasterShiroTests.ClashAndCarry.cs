@@ -504,5 +504,193 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.70f);
             Assert.AreEqual(4, sim.Projectiles.Count, "Point-Shot F must still complete when an enemy turns invisible");
         }
+
+        [Test]
+        public void Projection_PerStageDiscount_StacksWithStage5Discount_AcrossStages3To7()
+        {
+            var (sim, hero, master, _, proj, _, _) = SpawnShiro(Loadouts.Ikki);
+
+            Assert.AreEqual(5, ShiroEvolution.StageDiscountPercent);
+            Assert.AreEqual(25, ShiroEvolution.Stage5DiscountPercent);
+            Assert.AreEqual(1, ShiroEvolution.StageCount(master));
+            Assert.AreEqual(5, proj.DiscountPercent(master));
+
+            // Stage 3: 3 * 5% = 15%
+            AdvanceToEffectiveSeals(sim, master, 3);
+            Assert.AreEqual(3, ShiroEvolution.StageCount(master));
+            Assert.AreEqual(15, proj.DiscountPercent(master));
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.GuardCharm, master), "ceil(5 * 0.85) = 5");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.IkkiRelic, master), "ceil(10 * 0.85) = 9");
+            Assert.AreEqual(17, proj.CostInSeals(ItemId.ZelretchSword, master), "ceil(20 * 0.85) = 17");
+
+            // Stage 4: 4 * 5% = 20%
+            master.MasterMana = 20;
+            SpendSeals(sim, master, 20);
+            Assert.AreEqual(4, ShiroEvolution.StageCount(master));
+            Assert.AreEqual(20, proj.DiscountPercent(master));
+            Assert.AreEqual(4, proj.CostInSeals(ItemId.GuardCharm, master), "ceil(5 * 0.80) = 4");
+            Assert.AreEqual(8, proj.CostInSeals(ItemId.IkkiRelic, master), "ceil(10 * 0.80) = 8");
+            Assert.AreEqual(16, proj.CostInSeals(ItemId.ZelretchSword, master), "ceil(20 * 0.80) = 16");
+
+            // Stage 5: 5 * 5% + 25% = 50%
+            AdvanceToEffectiveSeals(sim, master, 4);
+            Assert.AreEqual(5, ShiroEvolution.StageCount(master));
+            Assert.AreEqual(50, proj.DiscountPercent(master));
+            Assert.AreEqual(3, proj.CostInSeals(ItemId.GuardCharm, master), "ceil(5 * 0.50) = 3");
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.IkkiRelic, master), "ceil(10 * 0.50) = 5");
+            Assert.AreEqual(10, proj.CostInSeals(ItemId.ZelretchSword, master), "ceil(20 * 0.50) = 10");
+
+            // Stage 6: 6 * 5% + 25% = 55%
+            AdvanceToEffectiveSeals(sim, master, 5);
+            Assert.AreEqual(6, ShiroEvolution.StageCount(master));
+            Assert.AreEqual(55, proj.DiscountPercent(master));
+            Assert.AreEqual(3, proj.CostInSeals(ItemId.GuardCharm, master), "ceil(5 * 0.45) = 3");
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.IkkiRelic, master), "ceil(10 * 0.45) = 5");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.ZelretchSword, master), "ceil(20 * 0.45) = 9");
+
+            // Stage 7: 7 * 5% + 25% = 60%
+            sim.AddHolyGrailShards(hero, 1);
+            Assert.IsTrue(sim.SpendHolyGrailShard(hero, RoundState.BoonMasterUpgrade));
+            Assert.AreEqual(7, ShiroEvolution.StageCount(master));
+            Assert.AreEqual(60, proj.DiscountPercent(master));
+            Assert.AreEqual(2, proj.CostInSeals(ItemId.GuardCharm, master), "ceil(5 * 0.40) = 2");
+            Assert.AreEqual(4, proj.CostInSeals(ItemId.IkkiRelic, master), "ceil(10 * 0.40) = 4");
+            Assert.AreEqual(8, proj.CostInSeals(ItemId.ZelretchSword, master), "ceil(20 * 0.40) = 8");
+        }
+
+        [Test]
+        public void Projection_FreeProjections_GrantPerRoundFromStage3_CapAt3_SpendBeforeSeals_WorkAtZeroMana_AndRoundTrip()
+        {
+            var sim = new Simulation();
+            var hero = sim.Spawn(0, new Vector2(-300f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var master = sim.SpawnMaster(hero, Loadouts.Shiro);
+            var proj = ShiroProjection.Of(master);
+            int rSlot = -1;
+            for (int i = 0; i < master.Abilities.Count; i++)
+                if (master.Abilities[i] is MasterProvisionPassive) { rSlot = i; break; }
+
+            sim.StartMatch(new Vector2(-300f, 0f), new Vector2(300f, 0f), startRoundImmediately: true);
+
+            Assert.AreEqual(3, proj.MaxFreeProjections);
+            Assert.IsTrue(proj.IsUnlocked(master), "Projection unlocks from Stage 1 (Round 1)");
+            Assert.AreEqual(1, proj.FreeProjections, "Round 1 grants +1 free projection immediately");
+            Assert.AreEqual((1, 3), proj.SlotCounter(master));
+
+            // Rounds 2..4: stacks +1/round up to cap 3, staying capped through Round 6 (Stage 3)
+            sim.EndRound(-1); sim.StartRound();
+            Assert.AreEqual(2, proj.FreeProjections);
+            sim.EndRound(-1); sim.StartRound();
+            Assert.AreEqual(3, proj.FreeProjections);
+            sim.EndRound(-1); sim.StartRound();
+            Assert.AreEqual(3, proj.FreeProjections, "Free projections must cap at MaxFreeProjections (3)");
+            Assert.AreEqual((3, 3), proj.SlotCounter(master));
+
+            // Advance to Round 6 (Stage 3) so GuardCharm cost is 5 seals for the spend-order check below.
+            sim.EndRound(-1); sim.StartRound();
+            sim.EndRound(-1); sim.StartRound();
+            Assert.IsTrue(ShiroEvolution.HasStage(master, 3));
+            Assert.AreEqual(3, proj.FreeProjections);
+
+            // Snapshot round-trip preserves FreeProjections
+            byte[] bytes;
+            using (var ms = new MemoryStream())
+            {
+                using (var w = new BinaryWriter(ms)) sim.WriteState(w);
+                bytes = ms.ToArray();
+            }
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new MemoryStream(bytes))
+            using (var r = new BinaryReader(ms))
+                mirror.ReadState(r);
+            Assert.AreEqual(3, ShiroProjection.Of(mirror.GetUnit(master.Id)).FreeProjections);
+
+            // Works with 0 MasterMana: projects DustOfAppearance (1000g -> 1 seal) using 1 free projection without spending real seals
+            master.MasterMana = 0;
+            int spentBefore = ShiroEvolution.TotalManaSpent(master);
+            Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.DustOfAppearance, out _));
+            Assert.AreEqual(1, proj.PlannedSeals(sim, master, ItemId.DustOfAppearance));
+            Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.DustOfAppearance).WithMaster(true)));
+            StepSeconds(sim, 1.1f);
+            Assert.AreEqual(2, proj.FreeProjections, "1 free projection spent");
+            Assert.AreEqual(0, master.MasterMana);
+            Assert.AreEqual(spentBefore, ShiroEvolution.TotalManaSpent(master), "Free projection must not increment real spent seals");
+            Assert.GreaterOrEqual(hero.FindItemSlot(ItemId.DustOfAppearance), 0);
+
+            // Spends FreeProjections FIRST before real Command Seals: GuardCharm (5 seals at Stage 3) with 2 free + 3 real seals
+            master.MasterMana = 3;
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.GuardCharm, master));
+            Assert.AreEqual(5, proj.PlannedSeals(sim, master, ItemId.GuardCharm));
+            Assert.IsTrue(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.GuardCharm).WithMaster(true)));
+            StepSeconds(sim, 2.2f);
+            Assert.AreEqual(0, proj.FreeProjections, "First 2 seals must consume FreeProjections first");
+            Assert.AreEqual(3, master.MasterMana, "Real Command Seals must remain untouched while FreeProjections are spent");
+            Assert.AreEqual(2, proj.GetProgress(ItemId.GuardCharm));
+            Assert.AreEqual(spentBefore, ShiroEvolution.TotalManaSpent(master));
+
+            StepSeconds(sim, 3.1f);
+            Assert.AreEqual(0, proj.FreeProjections);
+            Assert.AreEqual(0, master.MasterMana, "Remaining 3 seals spend real Command Seals");
+            Assert.AreEqual(spentBefore + 3, ShiroEvolution.TotalManaSpent(master));
+            Assert.GreaterOrEqual(hero.FindItemSlot(ItemId.GuardCharm), 0);
+            Assert.AreEqual((0, 0), proj.SlotCounter(master));
+
+            // Rematch starts Round 1 fresh with +1 free projection immediately.
+            sim.Rematch();
+            Assert.AreEqual(1, proj.FreeProjections);
+        }
+
+        [Test]
+        public void Projection_BlackMarketExclusives_Cost50PercentMore_WhileBaseShopAndRelicStayUnchanged()
+        {
+            var (sim, hero, master, _, proj, _, _) = SpawnShiro(Loadouts.Ikki);
+
+            Assert.AreEqual(50, proj.BlackMarketCostBonusPercent);
+
+            // EffectiveGoldCost: Black Market exclusives get +50%, others unchanged
+            Assert.AreEqual(4500, proj.EffectiveGoldCost(ItemId.BlinkDagger));
+            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.FatePig));
+            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.DanteClock));
+            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.BlackMarketGuard));
+            Assert.AreEqual(15000, proj.EffectiveGoldCost(ItemId.Strashilka));
+            Assert.AreEqual(5000, proj.EffectiveGoldCost(ItemId.GuardCharm));
+            Assert.AreEqual(2500, proj.EffectiveGoldCost(ItemId.WardObserver));
+            Assert.AreEqual(1500, proj.EffectiveGoldCost(ItemId.WardSentry));
+            Assert.AreEqual(1000, proj.EffectiveGoldCost(ItemId.DustOfAppearance));
+            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.Contract));
+            Assert.AreEqual(10000, proj.EffectiveGoldCost(ItemId.IkkiRelic));
+            Assert.AreEqual(20000, proj.EffectiveGoldCost(ItemId.ZelretchSword));
+
+            // Undiscounted (caster == null) base seal costs
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.BlinkDagger), "4500g -> 5 base seals");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.FatePig), "9000g -> 9 base seals");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.DanteClock), "9000g -> 9 base seals");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.BlackMarketGuard), "9000g -> 9 base seals");
+            Assert.AreEqual(15, proj.CostInSeals(ItemId.Strashilka), "15000g -> 15 base seals");
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.GuardCharm));
+            Assert.AreEqual(10, proj.CostInSeals(ItemId.IkkiRelic));
+            Assert.AreEqual(20, proj.CostInSeals(ItemId.ZelretchSword));
+
+            // Stage 3 (15% discount)
+            AdvanceToEffectiveSeals(sim, master, 3);
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(5 * 0.85) = 5");
+            Assert.AreEqual(8, proj.CostInSeals(ItemId.DanteClock, master), "ceil(9 * 0.85) = 8");
+            Assert.AreEqual(13, proj.CostInSeals(ItemId.Strashilka, master), "ceil(15 * 0.85) = 13");
+
+            // Stage 5 (50% discount)
+            master.MasterMana = 20;
+            SpendSeals(sim, master, 20);
+            AdvanceToEffectiveSeals(sim, master, 4);
+            Assert.AreEqual(3, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(5 * 0.50) = 3");
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.DanteClock, master), "ceil(9 * 0.50) = 5");
+            Assert.AreEqual(8, proj.CostInSeals(ItemId.Strashilka, master), "ceil(15 * 0.50) = 8");
+
+            // Stage 7 (60% discount)
+            AdvanceToEffectiveSeals(sim, master, 5);
+            sim.AddHolyGrailShards(hero, 1);
+            Assert.IsTrue(sim.SpendHolyGrailShard(hero, RoundState.BoonMasterUpgrade));
+            Assert.AreEqual(2, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(5 * 0.40) = 2");
+            Assert.AreEqual(4, proj.CostInSeals(ItemId.DanteClock, master), "ceil(9 * 0.40) = 4");
+            Assert.AreEqual(6, proj.CostInSeals(ItemId.Strashilka, master), "ceil(15 * 0.40) = 6");
+        }
     }
 }

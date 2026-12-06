@@ -633,6 +633,7 @@ namespace Fbt.Core
         public override bool DisablesHealing => IsCursed;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong && !IsPermanent;
         public int LevelBonus => Boost.LevelBonus;
+        public override int CombatLevelBonus => IsCursed ? IkkiTalents.CursedShuraLevelBonus : 0;
         public bool BlinkReady => BlinkCooldown <= 1e-4f;
         public float TotalDuration => Boost.EffectiveDuration(Parent);
         public float TeleportRange => Boost.EffectiveTeleportRange(Parent);

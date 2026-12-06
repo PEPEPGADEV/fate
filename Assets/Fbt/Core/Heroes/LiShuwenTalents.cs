@@ -119,7 +119,8 @@ namespace Fbt.Core
 
         internal static float DealSkillDamage(Simulation sim, Unit caster, Unit target, float rawAmount,
             out bool landedHit, bool isDirect = true, Vector2? attackOrigin = null,
-            bool multiTickOnRed2 = false, bool breaksInvisibility = true, bool allowBackstab = true)
+            bool multiTickOnRed2 = false, bool breaksInvisibility = true, bool allowBackstab = true,
+            Ability sourceAbility = null)
         {
             bool red1 = HasLethalShadow(caster);
             if (red1 && allowBackstab && IsBackstab(caster, target, attackOrigin)) rawAmount *= 2f;
@@ -135,7 +136,7 @@ namespace Fbt.Core
                     if (target == null || !target.IsAlive) break;
                     float tickDealt = sim.ApplyMagicalDamage(caster, target, tickRaw, isDirect: isDirect, breaksInvisibility: breaksInvisibility);
                     if (tickDealt > 0f)
-                        d?.OnSkillDamageDealt(sim, caster, target, tickDealt);
+                        d?.OnSkillDamageDealt(sim, caster, target, tickDealt, sourceAbility);
                     if (i == 0 && sim.IsAuthority && tickDealt <= 0f)
                         break;
                     totalDealt += tickDealt;
@@ -150,7 +151,7 @@ namespace Fbt.Core
                 ? sim.ApplyDamage(caster, target, rawAmount, isDirect: isDirect, breaksInvisibility: breaksInvisibility)
                 : sim.ApplyMagicalDamage(caster, target, rawAmount, isDirect: isDirect, breaksInvisibility: breaksInvisibility);
             if (dealt > 0f)
-                LiShuwenD.Of(caster)?.OnSkillDamageDealt(sim, caster, target, dealt);
+                LiShuwenD.Of(caster)?.OnSkillDamageDealt(sim, caster, target, dealt, sourceAbility);
             landedHit = sim.IsAuthority
                 ? dealt > 0f
                 : rawAmount > 0f && sim.CanAffect(caster, target, isDirect) && !sim.WasHitCountered(caster, target, 0f);
@@ -159,13 +160,14 @@ namespace Fbt.Core
 
         internal static float DealSkillDamage(Simulation sim, Unit caster, Unit target, float rawAmount,
             bool isDirect = true, Vector2? attackOrigin = null, bool multiTickOnRed2 = false,
-            bool breaksInvisibility = true, bool allowBackstab = true) =>
-            DealSkillDamage(sim, caster, target, rawAmount, out _, isDirect, attackOrigin, multiTickOnRed2, breaksInvisibility, allowBackstab);
+            bool breaksInvisibility = true, bool allowBackstab = true, Ability sourceAbility = null) =>
+            DealSkillDamage(sim, caster, target, rawAmount, out _, isDirect, attackOrigin, multiTickOnRed2, breaksInvisibility, allowBackstab, sourceAbility);
 
         public static float KnockbackDistanceMultiplier(Unit caster, Unit target)
         {
             var d = LiShuwenD.Of(caster);
             float baseMult = d != null ? d.KnockbackBaseMultiplier : 0.65f;
+            if (HasLethalShadow(caster)) return Math.Max(0.1f, baseMult);
             float perStack = d != null ? d.KnockbackDistancePerStack : 0.03f;
             int stacks = target != null ? (LiShuwenShredModifier.Of(target)?.Stacks ?? 0) : 0;
             return Math.Max(0.1f, baseMult + stacks * perStack);
@@ -175,6 +177,7 @@ namespace Fbt.Core
         {
             var d = LiShuwenD.Of(caster);
             float baseMult = d != null ? d.KnockbackBaseMultiplier : 0.65f;
+            if (HasLethalShadow(caster)) return Math.Max(0.1f, baseMult);
             float perStack = d != null ? d.KnockbackSpeedPerStack : 0.035f;
             int stacks = target != null ? (LiShuwenShredModifier.Of(target)?.Stacks ?? 0) : 0;
             return Math.Max(0.1f, baseMult + stacks * perStack);

@@ -18,9 +18,15 @@ namespace Fbt.Vfx
         public virtual bool NeedsBonePose => false;
         public virtual ulong RequiredInitialFields => 0UL;
         internal virtual int ScaleControlPoint => -1;
+        internal virtual bool WritesParentControlPoint => false;
+        internal virtual bool WritesControlPointOrLifecycle => false;
+        internal virtual bool ReadsParentParticles => false;
+        internal int StateSlot = -1;
+        protected void AllocateStateSlot() => StateSlot = ParticleSystemDefinition.AllocStateSlot();
         internal virtual void InitState(ParticleSystem s) { }
         protected static ulong Mask(Field f) => (uint)f < Fields.Count ? 1UL << (int)f : 0UL;
-        readonly string endCapState;
+        enum EndCapMode : byte { AlwaysOn, EndCapOn, EndCapOff }
+        readonly EndCapMode endCapMode;
         protected readonly float FadeInStart, FadeInEnd, FadeOutStart, FadeOutEnd, FadeOscillatePeriod;
         readonly FloatInput opStrength;
         readonly bool normalizeToStopTime;
@@ -31,7 +37,10 @@ namespace Fbt.Vfx
         protected Function(Kv kv)
         {
             ClassName = kv.Str("_class");
-            endCapState = kv.Str("m_nOpEndCapState", "PARTICLE_ENDCAP_ALWAYS_ON");
+            string endCapState = kv.Str("m_nOpEndCapState", "PARTICLE_ENDCAP_ALWAYS_ON");
+            endCapMode = endCapState == "PARTICLE_ENDCAP_ALWAYS_ON" ? EndCapMode.AlwaysOn
+                : endCapState == "PARTICLE_ENDCAP_ENDCAP_ON" ? EndCapMode.EndCapOn
+                : EndCapMode.EndCapOff;
             FadeInStart = kv.Float("m_flOpStartFadeInTime");
             FadeInEnd = kv.Float("m_flOpEndFadeInTime");
             FadeOutStart = kv.Float("m_flOpStartFadeOutTime");
@@ -51,7 +60,7 @@ namespace Fbt.Vfx
         }
 
         public bool RunsInCurrentPhase(ParticleSystem s) =>
-            endCapState == "PARTICLE_ENDCAP_ALWAYS_ON" || s.InEndCap == (endCapState == "PARTICLE_ENDCAP_ENDCAP_ON");
+            endCapMode == EndCapMode.AlwaysOn || s.InEndCap == (endCapMode == EndCapMode.EndCapOn);
 
         /// <summary>A restart preserves live particles and calls only functions with restart state.</summary>
         public virtual void Restart(ParticleSystem s) { }
@@ -76,7 +85,7 @@ namespace Fbt.Vfx
         {
             if (FadeOscillatePeriod > 0f) return 1f / FadeOscillatePeriod * s.Age % 1f;
             float time = Math.Max(0f, s.Age - s.OperatorTimeBase);
-            if (normalizeToStopTime && endCapState == "PARTICLE_ENDCAP_ENDCAP_ON") time = Math.Max(0f, time - s.EndCapStart);
+            if (normalizeToStopTime && endCapMode == EndCapMode.EndCapOn) time = Math.Max(0f, time - s.EndCapStart);
             if (timeOffsetSeed != 0)
                 time = Math.Max(0f, time + s.Random.ForSampleBetween(s.Random.Seed + timeOffsetSeed, timeOffsetMin, timeOffsetMax));
             if (timeScaleSeed != 0 && time > FadeInStart)
@@ -230,6 +239,7 @@ namespace Fbt.Vfx
         readonly Vector3[] constantVectors = new Vector3[Fields.Count];
 
         [ThreadStatic] static ulong parseReferencedFieldsMask, parseInputInitialFieldsMask;
+        [ThreadStatic] static int parseStateSlotCount;
         [ThreadStatic] static bool parseCollecting;
 
         internal static void RecordField(Field f)
@@ -243,6 +253,8 @@ namespace Fbt.Vfx
             if (parseCollecting && (uint)f < Fields.Count)
                 parseInputInitialFieldsMask |= 1UL << (int)f;
         }
+
+        internal static int AllocStateSlot() => parseCollecting ? parseStateSlotCount++ : -1;
 
         /// <param name="loadChild">Resolves a child path ("particles/x.vpcf") to its definition, or null.</param>
         public ParticleSystemDefinition(string path, string text, Func<string, ParticleSystemDefinition> loadChild)
@@ -268,11 +280,14 @@ namespace Fbt.Vfx
             GroupId = kv.Int("m_nGroupID");
 
             ulong prevRef = parseReferencedFieldsMask, prevInit = parseInputInitialFieldsMask;
+            int prevSlots = parseStateSlotCount;
             bool prevCollecting = parseCollecting;
             parseReferencedFieldsMask = 0UL;
             parseInputInitialFieldsMask = 0UL;
+            parseStateSlotCount = 0;
             parseCollecting = true;
             ulong referencedFieldsMask = 0UL, inputInitialFieldsMask = 0UL;
+            int rawRenderers = 0, disabledRenderers = 0;
             try
             {
                 ReadConstants(kv);
@@ -285,14 +300,16 @@ namespace Fbt.Vfx
                 Read(kv, "m_Operators", Operators);
                 Read(kv, "m_ForceGenerators", ForceGenerators);
                 Read(kv, "m_Constraints", Constraints);
-                Read(kv, "m_Renderers", Renderers);
+                Read(kv, "m_Renderers", Renderers, out rawRenderers, out disabledRenderers);
                 referencedFieldsMask = parseReferencedFieldsMask;
                 inputInitialFieldsMask = parseInputInitialFieldsMask;
+                StateSlotCount = parseStateSlotCount;
             }
             finally
             {
                 parseReferencedFieldsMask = prevRef;
                 parseInputInitialFieldsMask = prevInit;
+                parseStateSlotCount = prevSlots;
                 parseCollecting = prevCollecting;
             }
             foreach (var r in Renderers) if (r is FunctionRenderer fr) fr.SystemSorts = ShouldSort;
@@ -312,24 +329,33 @@ namespace Fbt.Vfx
             }
 
             ulong scaleCpMask = 0UL, initialFieldsMask = inputInitialFieldsMask;
-            bool usesCpModel = false, needsBonePose = false;
-            ScanFunctions(PreEmissionOperators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
-            ScanFunctions(Emitters, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
-            ScanFunctions(Initializers, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
-            ScanFunctions(Operators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
-            ScanFunctions(ForceGenerators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
-            ScanFunctions(Constraints, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
-            ScanFunctions(Renderers, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePose);
+            bool usesCpModel = false, needsBonePoseOnEmit = false, needsBonePosePerStep = false;
+            bool localWritesParentCp = false, writesCpOrLifecycle = false, readsParentParticles = false;
+            ScanFunctions(PreEmissionOperators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePosePerStep, ref localWritesParentCp, ref writesCpOrLifecycle, ref readsParentParticles);
+            ScanFunctions(Emitters, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePoseOnEmit, ref localWritesParentCp, ref writesCpOrLifecycle, ref readsParentParticles);
+            ScanFunctions(Initializers, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePoseOnEmit, ref localWritesParentCp, ref writesCpOrLifecycle, ref readsParentParticles);
+            ScanFunctions(Operators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePosePerStep, ref localWritesParentCp, ref writesCpOrLifecycle, ref readsParentParticles);
+            ScanFunctions(ForceGenerators, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePosePerStep, ref localWritesParentCp, ref writesCpOrLifecycle, ref readsParentParticles);
+            ScanFunctions(Constraints, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePosePerStep, ref localWritesParentCp, ref writesCpOrLifecycle, ref readsParentParticles);
+            ScanFunctions(Renderers, ref scaleCpMask, ref initialFieldsMask, ref usesCpModel, ref needsBonePosePerStep, ref localWritesParentCp, ref writesCpOrLifecycle, ref readsParentParticles);
 
-            bool emitsOnParentKill = false;
+            bool emitsOnParentKill = false, hasContinuousEmitter = false;
             for (int i = 0; i < Emitters.Count; i++)
-                if (Emitters[i].EmitsOnParentKill) { emitsOnParentKill = true; break; }
+            {
+                if (Emitters[i].EmitsOnParentKill) emitsOnParentKill = true;
+                if (Emitters[i] is ContinuousEmitter) hasContinuousEmitter = true;
+            }
             EmitsOnParentKill = emitsOnParentKill;
             ScaleControlPoints = BuildControlPointList(scaleCpMask);
             ReadsRopeSegmentData = (referencedFieldsMask & (1UL << (int)Field.RopeSegmentData)) != 0;
             InitialFieldsMask = initialFieldsMask;
+            LocalNeedsBonePoseOnEmit = needsBonePoseOnEmit;
+            ReadsParentParticles = readsParentParticles;
 
+            bool needsBonePose = needsBonePoseOnEmit || needsBonePosePerStep;
             bool needsMainThread = false, hasModelRenderer = false, hasSoundRenderer = false, hasLightRenderer = false, hasProjectedRenderer = false, depth = false, color = false, hasKillChildren = false;
+            bool childSubtreeWritesParentCp = false, anyChildReadsParentParticles = false;
+            int enabledChildCount = 0, nonEndCapChildCount = 0;
             int treeNodes = 1;
             for (int i = 0; i < Operators.Count; i++)
                 if (Operators[i] is SetControlPointsToModelParticles m && m.FollowAttachment && !string.IsNullOrEmpty(m.Attachment))
@@ -348,6 +374,8 @@ namespace Fbt.Vfx
                 var c = Children[i];
                 if (c.Disabled || c.Definition == null) continue;
                 var d = c.Definition;
+                enabledChildCount++;
+                if (!c.EndCap) nonEndCapChildCount++;
                 treeNodes += d.TreeNodeCount;
                 needsMainThread |= d.NeedsMainThreadStep;
                 hasModelRenderer |= d.HasModelRenderer;
@@ -356,9 +384,12 @@ namespace Fbt.Vfx
                 hasProjectedRenderer |= d.HasProjectedRenderer;
                 usesCpModel |= d.UsesControlPointModel;
                 needsBonePose |= d.NeedsBonePose;
+                needsBonePosePerStep |= d.NeedsBonePosePerStep;
                 depth |= d.TreeWantsSceneDepth;
                 color |= d.TreeWantsSceneColor;
                 hasKillChildren |= d.EmitsOnParentKill;
+                childSubtreeWritesParentCp |= d.SubtreeWritesParentControlPoint;
+                anyChildReadsParentParticles |= d.ReadsParentParticles;
             }
             TreeNodeCount = treeNodes;
             NeedsMainThreadStep = needsMainThread;
@@ -368,9 +399,20 @@ namespace Fbt.Vfx
             HasProjectedRenderer = hasProjectedRenderer;
             UsesControlPointModel = usesCpModel;
             NeedsBonePose = needsBonePose;
+            NeedsBonePosePerStep = needsBonePosePerStep;
             TreeWantsSceneDepth = depth;
             TreeWantsSceneColor = color;
             HasKillListeningChildren = hasKillChildren;
+            SubtreeWritesParentControlPoint = localWritesParentCp || childSubtreeWritesParentCp;
+            CanStepChildrenInParallel = enabledChildCount >= 2 && !childSubtreeWritesParentCp && !needsMainThread;
+            bool allRenderersDisabled = rawRenderers > 0 && disabledRenderers == rawRenderers && Renderers.Count == 0;
+            SkipEmission = allRenderersDisabled
+                && hasContinuousEmitter
+                && nonEndCapChildCount > 0
+                && Unsupported.Count == 0
+                && !writesCpOrLifecycle
+                && !hasKillChildren
+                && !anyChildReadsParentParticles;
         }
 
         /// <summary>True when stepping this tree must run on the main thread (model attachment CP bindings).</summary>
@@ -387,6 +429,10 @@ namespace Fbt.Vfx
         public readonly bool UsesControlPointModel;
         /// <summary>True when any function in this tree reads live bone poses.</summary>
         public readonly bool NeedsBonePose;
+        /// <summary>True when any operator, force generator, constraint, pre-emission operator, or renderer in this tree reads live bone poses per step.</summary>
+        public readonly bool NeedsBonePosePerStep;
+        /// <summary>True when this node has 2+ enabled children and no enabled child subtree writes a parent/root control point.</summary>
+        public readonly bool CanStepChildrenInParallel;
         /// <summary>Total enabled nodes in this definition tree including self.</summary>
         public readonly int TreeNodeCount;
         /// <summary>True when any spritecard renderer in this tree uses scene depth feathering.</summary>
@@ -394,18 +440,34 @@ namespace Fbt.Vfx
         /// <summary>True when any spritecard renderer in this tree refracts the scene opaque texture.</summary>
         public readonly bool TreeWantsSceneColor;
         internal readonly int[] ScaleControlPoints;
+        internal readonly int StateSlotCount;
+        internal readonly bool LocalNeedsBonePoseOnEmit;
+        internal readonly bool SubtreeWritesParentControlPoint;
+        internal readonly bool ReadsParentParticles;
+        internal readonly bool SkipEmission;
         internal readonly bool EmitsOnParentKill;
         internal readonly bool HasKillListeningChildren;
         internal readonly bool ReadsRopeSegmentData;
         internal readonly ulong InitialFieldsMask;
 
-        static void ScanFunctions<T>(List<T> list, ref ulong scaleCpMask, ref ulong initialMask, ref bool usesCpModel, ref bool needsBonePose) where T : Function
+        static void ScanFunctions<T>(
+            List<T> list,
+            ref ulong scaleCpMask,
+            ref ulong initialMask,
+            ref bool usesCpModel,
+            ref bool needsBonePose,
+            ref bool writesParentCp,
+            ref bool writesCpOrLifecycle,
+            ref bool readsParentParticles) where T : Function
         {
             for (int i = 0; i < list.Count; i++)
             {
                 var fn = list[i];
                 usesCpModel |= fn.UsesControlPointModel;
                 needsBonePose |= fn.NeedsBonePose;
+                writesParentCp |= fn.WritesParentControlPoint;
+                writesCpOrLifecycle |= fn.WritesControlPointOrLifecycle;
+                readsParentParticles |= fn.ReadsParentParticles;
                 initialMask |= fn.RequiredInitialFields;
                 int cp = fn.ScaleControlPoint;
                 if ((uint)cp < ParticleSystem.MaxControlPoints) scaleCpMask |= 1UL << cp;
@@ -524,14 +586,20 @@ namespace Fbt.Vfx
         static float N(object o) => o is double d ? (float)d : 0f;
 
         /// <summary>VRF SetupFunctions: disabled and out-of-version entries are dropped but keep their definition index.</summary>
-        void Read<T>(Kv kv, string key, List<T> into) where T : Function
+        void Read<T>(Kv kv, string key, List<T> into) where T : Function => Read(kv, key, into, out _, out _);
+
+        void Read<T>(Kv kv, string key, List<T> into, out int rawCount, out int disabledCount) where T : Function
         {
+            rawCount = 0;
+            disabledCount = 0;
             int definitionIndex = 0, listIndex = 0;
             foreach (var o in kv.List(key))
             {
+                rawCount++;
                 var f = new Kv(o as Dictionary<string, object>);
                 string cls = f.Str("_class");
                 bool disabled = f.Bool("m_bDisableOperator");
+                if (disabled) disabledCount++;
                 if (disabled || !InVersionRange(cls))
                 {
                     if (disabled && BehaviorVersion < 5) listIndex++;

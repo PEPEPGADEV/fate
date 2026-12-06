@@ -105,9 +105,41 @@ namespace Fbt.View
             }
         }
 
-        void ShowLiShuwenQ(Entry e, int entryIndex, LiShuwenLoadoutView lv, Unit unit, LiShuwenQ q, bool hidden)
+        void ShowLiShuwenQ(Entry e, int entryIndex, LiShuwenLoadoutView lv, Unit unit, LiShuwenQ q, bool hidden, bool sameTeam)
         {
             bool charging = unit.IsAlive && !hidden && unit.Casting == q && e.Transform != null;
+            float chargeProgress = charging ? q.Progress(unit) : 0f;
+            if (charging && sameTeam)
+            {
+                float curDist = q.MinDashDistance + (q.MaxDashDistance - q.MinDashDistance) * chargeProgress;
+                var dir = Simulation.SafeForward(unit);
+                var startG = new Vector3(
+                    e.Transform.position.x,
+                    WorldScale.GroundY(e.Transform.position.x, e.Transform.position.z),
+                    e.Transform.position.z);
+                var maxEndG = WorldScale.ToWorld(unit.Position + dir * q.MaxDashDistance);
+                var curEndG = WorldScale.ToWorld(unit.Position + dir * curDist);
+                float corridorW = q.HitRadius * 2f;
+
+                bool destruction = LiShuwenTalents.HasLethalShadow(unit);
+                bool harmony = LiShuwenTalents.HasGrandmasterFlow(unit);
+                Color maxBase = destruction ? new Color(0.92f, 0.14f, 0.22f, 0.24f)
+                    : harmony ? new Color(0.28f, 0.80f, 0.96f, 0.24f)
+                    : new Color(0.92f, 0.76f, 0.34f, 0.24f);
+                Color maxGlow = destruction ? new Color(1.90f, 0.24f, 0.34f, 0.36f)
+                    : harmony ? new Color(0.55f, 1.55f, 2.00f, 0.36f)
+                    : new Color(1.85f, 1.48f, 0.52f, 0.36f);
+                Color curBase = destruction ? new Color(0.96f, 0.14f, 0.24f, 0.62f)
+                    : harmony ? new Color(0.32f, 0.88f, 1.00f, 0.60f)
+                    : new Color(0.98f, 0.82f, 0.38f, 0.60f);
+                Color curGlow = destruction ? new Color(2.70f, 0.32f, 0.44f, 0.86f)
+                    : harmony ? new Color(0.75f, 2.10f, 2.55f, 0.84f)
+                    : new Color(2.55f, 2.00f, 0.72f, 0.84f);
+
+                PushGroundCorridorDecal(startG, maxEndG, corridorW, maxBase, maxGlow, dashed: true);
+                PushGroundCorridorDecal(startG, curEndG, corridorW, curBase, curGlow, dashed: false);
+                PushAoeZoneDecal(curEndG, q.HitRadius, curBase * 0.65f, curGlow * 0.85f, dashed: false);
+            }
             DashState qDash = unit.IsAlive && !hidden && e.Transform != null
                 && unit.Dash is DashState cDash && cDash.AbilityIndex >= 0 && cDash.AbilityIndex < unit.Abilities.Count
                 && unit.Abilities[cDash.AbilityIndex] is LiShuwenQ
@@ -116,7 +148,7 @@ namespace Fbt.View
                 ? q.MinDashDistance + (q.MaxDashDistance - q.MinDashDistance) * q.ChargeFromDash(qDash)
                 : q.MaxDashDistance;
             float speed = qDash != null ? qDash.Speed : q.MaxDashSpeed;
-            ShowLiShuwenThrustFx(e, entryIndex, lv, unit, charging, charging ? q.Progress(unit) : 0f, qDash, dist, speed, hidden);
+            ShowLiShuwenThrustFx(e, entryIndex, lv, unit, charging, chargeProgress, qDash, dist, speed, hidden);
         }
 
         void HandleLiShuwenQHitCue(Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)

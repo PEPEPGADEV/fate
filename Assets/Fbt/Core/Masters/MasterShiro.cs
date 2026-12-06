@@ -80,7 +80,7 @@ namespace Fbt.Core
         public byte Swords { get; internal set; }
         public byte MaxSwords { get; internal set; }
         public byte ActiveSlotMask { get; internal set; }
-        public byte SwordLevel { get; internal set; } = 1;
+        public byte SwordLevel { get; internal set; } = 2;
         public float OrbitAngle { get; internal set; }
         public float RegenTimer { get; internal set; }
         public float RegenInterval { get; internal set; } = 3f;
@@ -228,10 +228,24 @@ namespace Fbt.Core
                 ? Math.Max(1, (int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage4_spent_seals", 20f))
                 : 20;
 
+        public static int StageDiscountPercent =>
+            HeroData.HasAbility(ShiroProjection.PassiveName)
+                ? Math.Clamp((int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage_projection_discount_pct", 5f), 0, 90)
+                : 5;
+
         public static int Stage5DiscountPercent =>
             HeroData.HasAbility(ShiroProjection.PassiveName)
                 ? Math.Clamp((int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage5_projection_discount_pct", 25f), 0, 90)
                 : 25;
+
+        public static int StageCount(Unit master)
+        {
+            byte mask = ComputeStagesMask(master);
+            int count = 0;
+            for (int i = 0; i < 7; i++)
+                if ((mask & (1 << i)) != 0) count++;
+            return count;
+        }
 
         public static int TotalManaSpent(Unit master) => MasterCoreAbility.Of(master)?.TotalManaSpent ?? 0;
 
@@ -293,7 +307,8 @@ namespace Fbt.Core
                     master.MasterUpgraded = true;
                     if (MasterCoreAbility.Of(master) is MasterCoreAbility core && core.TotalManaSpent < Stage4SpentThreshold)
                         core.TotalManaSpent = Stage4SpentThreshold;
-                    if (master.MasterMaxMana < 6)
+                    bool raisedMax = master.MasterMaxMana < 6;
+                    if (raisedMax)
                     {
                         master.MasterMaxMana = 6;
                         master.MasterMana = 6;
@@ -302,6 +317,8 @@ namespace Fbt.Core
                     {
                         master.MasterMana = Math.Max(master.MasterMana, master.MasterMaxMana);
                     }
+                    if ((upgradedNow || raisedMax) && ShiroProjection.Of(master) is ShiroProjection sp)
+                        sp.GrantSoloFreeProjections();
                 }
             }
             else
@@ -361,8 +378,9 @@ namespace Fbt.Core
 
     /// <summary>
     /// Shirou R (unlocked at Stage 3): Shiro's Projection — selects any game item (Base Shop,
-    /// Black Market, one-use base Zelretch Sword, Anti-Stun, or own hero Relic) and channels
-    /// Command Seals at 1 s per seal (ceil(cost / 1000), priceless = 20000; -25% discount at Stage 5).
+    /// Black Market +50% gold cost, one-use base Zelretch Sword, or own hero Relic) and channels
+    /// Command Seals at 1 s per seal (ceil(effectiveGold / 1000), priceless = 20000;
+    /// -5%/stage discount stacking with Stage 5 -25%, plus +1 free projection/round up to 3 from Stage 3).
     /// Partial progress persists per item across casts, interrupts, and rounds.
     /// </summary>
     public sealed class ShiroProjection : MasterCastAbility, IItemProjectionAbility
@@ -376,7 +394,10 @@ namespace Fbt.Core
         public float SecondsPerMana { get; set; } = 1f;
         public int GoldPerMana { get; set; } = 1000;
         public int PricelessGold { get; set; } = 20000;
+        public int MaxFreeProjections { get; set; } = 3;
+        public int BlackMarketCostBonusPercent { get; set; } = 50;
 
+        public int FreeProjections { get; private set; }
         public ItemId ActiveItem { get; private set; }
         public byte ActivePlannedSeals { get; private set; }
         public byte ActiveInfusedSeals { get; private set; }
@@ -388,6 +409,9 @@ namespace Fbt.Core
 
         public override float CastTimeFor(Unit caster) =>
             caster != null && caster.Casting == this && ActiveCastDuration > 0f ? ActiveCastDuration : SecondsPerMana;
+
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            IsUnlocked(caster) && FreeProjections > 0 ? (FreeProjections, MaxFreeProjections) : (0, 0);
 
         public override bool TryGetResourceBar(Unit caster, out ResourceBarState state)
         {
@@ -402,9 +426,12 @@ namespace Fbt.Core
 
         public static ShiroProjection FromData()
         {
-            float secPerMana = HeroData.HasAbility(PassiveName) ? Kv1.Float(Kv1.Block(HeroData.Ability(PassiveName), "AbilityValues"), "seconds_per_mana", 1f) : 1f;
-            int goldPerMana = HeroData.HasAbility(PassiveName) ? (int)Kv1.Float(Kv1.Block(HeroData.Ability(PassiveName), "AbilityValues"), "gold_per_mana", 1000f) : 1000;
-            int pricelessGold = HeroData.HasAbility(PassiveName) ? (int)Kv1.Float(Kv1.Block(HeroData.Ability(PassiveName), "AbilityValues"), "priceless_gold", 20000f) : 20000;
+            var block = HeroData.HasAbility(PassiveName) ? Kv1.Block(HeroData.Ability(PassiveName), "AbilityValues") : null;
+            float secPerMana = block != null ? Kv1.Float(block, "seconds_per_mana", 1f) : 1f;
+            int goldPerMana = block != null ? (int)Kv1.Float(block, "gold_per_mana", 1000f) : 1000;
+            int pricelessGold = block != null ? (int)Kv1.Float(block, "priceless_gold", 20000f) : 20000;
+            int maxFree = block != null ? (int)Kv1.Float(block, "max_free_projections", 3f) : 3;
+            int bmBonus = block != null ? (int)Kv1.Float(block, "black_market_cost_bonus_pct", 50f) : 50;
             return new ShiroProjection
             {
                 CastTime = secPerMana,
@@ -412,8 +439,12 @@ namespace Fbt.Core
                 SecondsPerMana = Math.Max(0.1f, secPerMana),
                 GoldPerMana = Math.Max(1, goldPerMana),
                 PricelessGold = Math.Max(1, pricelessGold),
+                MaxFreeProjections = Math.Clamp(maxFree, 0, 255),
+                BlackMarketCostBonusPercent = Math.Clamp(bmBonus, 0, 500),
             };
         }
+
+        internal void GrantSoloFreeProjections() => FreeProjections = Math.Max(0, MaxFreeProjections);
 
         public static ShiroProjection Of(Unit master)
         {
@@ -430,17 +461,23 @@ namespace Fbt.Core
             return raw >= 1 && raw <= (int)ItemCatalog.MaxItemId ? (ItemId)raw : ItemId.None;
         }
 
-        public bool IsUnlocked(Unit caster) => ShiroEvolution.HasStage(caster, 3);
+        public bool IsUnlocked(Unit caster) => ShiroEvolution.HasStage(caster, 1);
 
-        public int DiscountPercent(Unit caster) =>
-            ShiroEvolution.HasStage(caster, 5) ? ShiroEvolution.Stage5DiscountPercent : 0;
+        public int DiscountPercent(Unit caster)
+        {
+            int stage = ShiroEvolution.StageCount(caster);
+            if (stage <= 0) return 0;
+            int total = stage * ShiroEvolution.StageDiscountPercent
+                + (ShiroEvolution.HasStage(caster, 5) ? ShiroEvolution.Stage5DiscountPercent : 0);
+            return Math.Clamp(total, 0, 90);
+        }
 
         public bool IsProjectableItem(Unit hero, ItemId item)
         {
             if (item == ItemId.None || (int)item > (int)ItemCatalog.MaxItemId) return false;
+            if (ItemCatalog.IsProjectionForbidden(item)) return false;
             if (ItemCatalog.IsBaseShopItem(item)) return true;
-            for (int i = 0; i < ItemCatalog.BlackMarketExclusives.Length; i++)
-                if (ItemCatalog.BlackMarketExclusives[i] == item) return true;
+            if (ItemCatalog.IsBlackMarketExclusive(item)) return true;
             for (int i = 0; i < ItemCatalog.ProjectionSpecialItems.Length; i++)
                 if (ItemCatalog.ProjectionSpecialItems[i] == item) return true;
             if (ItemCatalog.IsRelic(item))
@@ -448,10 +485,18 @@ namespace Fbt.Core
             return false;
         }
 
-        public int CostInSeals(ItemId item, Unit caster = null)
+        public int EffectiveGoldCost(ItemId item)
         {
             int gold = ItemCatalog.Cost(item);
             if (gold <= 0) gold = PricelessGold;
+            if (ItemCatalog.IsBlackMarketExclusive(item) && BlackMarketCostBonusPercent > 0)
+                gold = (int)MathF.Ceiling(gold * (100 + BlackMarketCostBonusPercent) / 100f - 1e-4f);
+            return gold;
+        }
+
+        public int CostInSeals(ItemId item, Unit caster = null)
+        {
+            int gold = EffectiveGoldCost(item);
             int step = Math.Max(1, GoldPerMana);
             int baseCost = Math.Max(1, (gold + step - 1) / step);
             int discount = DiscountPercent(caster);
@@ -472,7 +517,7 @@ namespace Fbt.Core
             if (remaining <= 0) return 0;
             int available = sim != null && sim.Wtf
                 ? Math.Max(1, Math.Max(caster.MasterMana, caster.MasterMaxMana))
-                : caster.MasterMana;
+                : caster.MasterMana + FreeProjections;
             return Math.Min(remaining, available);
         }
 
@@ -489,7 +534,7 @@ namespace Fbt.Core
             }
             if (!IsUnlocked(caster))
             {
-                rejectReason = "НУЖЕН 3 ЭТАП (3 ПЕЧАТИ)";
+                rejectReason = "НУЖЕН 1 ЭТАП";
                 return false;
             }
             if (sim.Rounds.InBuyPhase)
@@ -560,7 +605,7 @@ namespace Fbt.Core
         }
 
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
-            IsUnlocked(caster) && (sim.Wtf || caster.MasterMana >= 1 || HasAlreadyFundedItem(caster));
+            IsUnlocked(caster) && (sim.Wtf || caster.MasterMana + FreeProjections >= 1 || HasAlreadyFundedItem(caster));
 
         bool HasAlreadyFundedItem(Unit caster)
         {
@@ -653,6 +698,13 @@ namespace Fbt.Core
 
         internal override void CancelActive(Simulation sim, Unit caster) => ClearActiveCast(caster);
 
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            ClearActiveCast(caster);
+            if (sim != null && sim.IsAuthority && IsUnlocked(caster) && MaxFreeProjections > 0)
+                FreeProjections = Math.Min(MaxFreeProjections, FreeProjections + 1);
+        }
+
         void ClearActiveCast(Unit caster)
         {
             ActiveItem = ItemId.None;
@@ -672,9 +724,17 @@ namespace Fbt.Core
             sim.EmitEvent(master.Id, SimEventKind.AbilityCue, master.abilities.IndexOf(this), position: master.Position, secondaryId: idx | CueMaskComplete);
         }
 
+        void SpendOneProjectionSeal(Simulation sim, Unit master)
+        {
+            if (!sim.Wtf && FreeProjections > 0)
+                FreeProjections--;
+            else
+                MasterCore.SpendMana(master, 1, sim.Wtf);
+        }
+
         bool InfuseOneSeal(Simulation sim, Unit master, Unit hero, bool allowComplete)
         {
-            if (!sim.Wtf && master.MasterMana <= 0) return false;
+            if (!sim.Wtf && FreeProjections <= 0 && master.MasterMana <= 0) return false;
             int idx = (int)ActiveItem;
             if ((uint)idx >= (uint)progress.Length || ActiveItem == ItemId.None) return false;
 
@@ -687,7 +747,7 @@ namespace Fbt.Core
                 if (!allowComplete) return false;
                 if (ItemCatalog.IsRelic(ActiveItem) && hero.HasItem(ActiveItem)) return false;
                 if (!sim.CanReceiveItem(hero, ActiveItem, projected: true)) return false;
-                MasterCore.SpendMana(master, 1, sim.Wtf);
+                SpendOneProjectionSeal(sim, master);
                 ActiveInfusedSeals++;
                 progress[idx] = 0;
                 if (sim.IsAuthority) sim.GrantProjectedItem(hero, ActiveItem);
@@ -696,7 +756,7 @@ namespace Fbt.Core
                 return true;
             }
 
-            MasterCore.SpendMana(master, 1, sim.Wtf);
+            SpendOneProjectionSeal(sim, master);
             ActiveInfusedSeals++;
             progress[idx] = (byte)Math.Min(255, next);
             sim.EmitEvent(master.Id, SimEventKind.AbilityCue, abilityIndex, position: master.Position, secondaryId: idx);
@@ -713,7 +773,7 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState =>
             ActiveItem != ItemId.None || ActivePlannedSeals != 0 || ActiveInfusedSeals != 0
-            || ActiveCastDuration != 0f || HasAnyProgress();
+            || ActiveCastDuration != 0f || FreeProjections != 0 || HasAnyProgress();
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -721,6 +781,7 @@ namespace Fbt.Core
             w.Write(ActivePlannedSeals);
             w.Write(ActiveInfusedSeals);
             w.Write(ActiveCastDuration);
+            w.Write((byte)Math.Clamp(FreeProjections, 0, 255));
             byte count = 0;
             for (int i = 1; i < progress.Length; i++)
                 if (progress[i] != 0) count++;
@@ -739,10 +800,12 @@ namespace Fbt.Core
             byte planned = r.ReadByte();
             byte infused = r.ReadByte();
             float dur = r.ReadSingle();
+            byte freeProj = r.ReadByte();
             byte count = r.ReadByte();
             if (activeByte > (byte)ItemCatalog.MaxItemId
                 || infused > planned
                 || !float.IsFinite(dur) || dur < 0f || dur > 600f
+                || freeProj > Math.Max(MaxFreeProjections, 32)
                 || count > (int)ItemCatalog.MaxItemId)
                 throw new InvalidDataException("Bad Shiro projection state.");
 
@@ -759,6 +822,7 @@ namespace Fbt.Core
             ActivePlannedSeals = planned;
             ActiveInfusedSeals = infused;
             ActiveCastDuration = dur;
+            FreeProjections = freeProj;
         }
 
         internal override void ResetSnapshotState()
@@ -768,6 +832,7 @@ namespace Fbt.Core
             ActivePlannedSeals = 0;
             ActiveInfusedSeals = 0;
             ActiveCastDuration = 0f;
+            FreeProjections = 0;
         }
     }
 }

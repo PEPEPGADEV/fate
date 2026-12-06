@@ -15,12 +15,19 @@ namespace Fbt.Core
         Forced = 5,
     }
 
+    public struct PendingContract
+    {
+        public int CasterUnitId;
+        public int TargetUnitId;
+    }
+
     /// <summary>
     /// Authoritative match round, capture zone, team score, and shop zone state (round_system.lua &amp; holy_grail.lua).
-    /// Serialized behind a single bool when disabled so bare sandbox simulations pay 1 byte.
+    /// Serialized behind a single header byte when disabled with default stock/contracts so bare sandbox simulations pay 1 byte.
     /// </summary>
     public sealed class RoundState
     {
+        public const int MaxPendingContracts = 16;
         public const float RoundDuration = 120f;
         public const float DefaultBuyTime = 5f;
         public const float RoundStartMoveSpeedBonus = 300f;
@@ -39,6 +46,8 @@ namespace Fbt.Core
         public const float GrailStatBonus = 25f;
         public const int GrailBoonCount = 3;
         public const float BaseShopRadius = 900f;
+        public const int MasterSealShopCost = 3000;
+        public const int MasterRefreshSealsCost = 5000;
         /// <summary>Full-refund undo window (seconds) after buying a Base Shop item.</summary>
         public const float SellGraceDuration = 10f;
 
@@ -47,6 +56,11 @@ namespace Fbt.Core
         public const int BoonMasterUpgrade = 3;
 
         readonly Vector2[] zoneSlots = new Vector2[ZoneSlotCount];
+        readonly int[] obsWardStock = { ItemCatalog.ObserverWardMaxStock, ItemCatalog.ObserverWardMaxStock };
+        readonly float[] obsWardRestock = new float[2];
+        readonly int[] senWardStock = { ItemCatalog.SentryWardMaxStock, ItemCatalog.SentryWardMaxStock };
+        readonly float[] senWardRestock = new float[2];
+        readonly List<PendingContract> pendingContracts = new List<PendingContract>(4);
         internal uint ZoneRngState = 0x9E3779B9u;
 
         public bool Enabled { get; internal set; }
@@ -92,8 +106,134 @@ namespace Fbt.Core
         /// <summary>Remaining defeat-confirm seconds for team 1 (&lt; 0 when inactive).</summary>
         public float DefeatRemaining1 { get; internal set; } = -1f;
         public BlackMarketState BlackMarket { get; } = new BlackMarketState();
+        public IReadOnlyList<PendingContract> PendingContracts => pendingContracts;
 
         public bool MatchEnded => MatchWinner >= 0;
+
+        public void ResetWardStock()
+        {
+            obsWardStock[0] = obsWardStock[1] = ItemCatalog.ObserverWardMaxStock;
+            senWardStock[0] = senWardStock[1] = ItemCatalog.SentryWardMaxStock;
+            obsWardRestock[0] = obsWardRestock[1] = 0f;
+            senWardRestock[0] = senWardRestock[1] = 0f;
+        }
+
+        public int GetShopStock(int team, ItemId id) => GetShopStock(team, id, out _, out _);
+
+        public int GetShopStock(int team, ItemId id, out int maxStock, out float restockRemaining)
+        {
+            if (id == ItemId.WardObserver)
+            {
+                maxStock = ItemCatalog.ObserverWardMaxStock;
+                if ((uint)team <= 1u)
+                {
+                    restockRemaining = obsWardRestock[team];
+                    return obsWardStock[team];
+                }
+            }
+            else if (id == ItemId.WardSentry)
+            {
+                maxStock = ItemCatalog.SentryWardMaxStock;
+                if ((uint)team <= 1u)
+                {
+                    restockRemaining = senWardRestock[team];
+                    return senWardStock[team];
+                }
+            }
+            else
+            {
+                maxStock = 0;
+            }
+            restockRemaining = 0f;
+            return 0;
+        }
+
+        internal bool ConsumeShopStock(int team, ItemId id)
+        {
+            if ((uint)team > 1u) return false;
+            if (id == ItemId.WardObserver)
+            {
+                if (obsWardStock[team] <= 0) return false;
+                obsWardStock[team]--;
+                if (obsWardStock[team] < ItemCatalog.ObserverWardMaxStock && obsWardRestock[team] <= 0f)
+                    obsWardRestock[team] = ItemCatalog.WardRestockInterval;
+                return true;
+            }
+            if (id == ItemId.WardSentry)
+            {
+                if (senWardStock[team] <= 0) return false;
+                senWardStock[team]--;
+                if (senWardStock[team] < ItemCatalog.SentryWardMaxStock && senWardRestock[team] <= 0f)
+                    senWardRestock[team] = ItemCatalog.WardRestockInterval;
+                return true;
+            }
+            return false;
+        }
+
+        internal void RestoreShopStock(int team, ItemId id, int amount)
+        {
+            if ((uint)team > 1u || amount <= 0) return;
+            if (id == ItemId.WardObserver)
+            {
+                obsWardStock[team] = Math.Min(ItemCatalog.ObserverWardMaxStock, obsWardStock[team] + amount);
+                if (obsWardStock[team] >= ItemCatalog.ObserverWardMaxStock) obsWardRestock[team] = 0f;
+            }
+            else if (id == ItemId.WardSentry)
+            {
+                senWardStock[team] = Math.Min(ItemCatalog.SentryWardMaxStock, senWardStock[team] + amount);
+                if (senWardStock[team] >= ItemCatalog.SentryWardMaxStock) senWardRestock[team] = 0f;
+            }
+        }
+
+        internal void StepWardStock(float dt)
+        {
+            if (!(dt > 0f)) return;
+            for (int t = 0; t < 2; t++)
+            {
+                StepSingleWardStock(ref obsWardStock[t], ref obsWardRestock[t], ItemCatalog.ObserverWardMaxStock, dt);
+                StepSingleWardStock(ref senWardStock[t], ref senWardRestock[t], ItemCatalog.SentryWardMaxStock, dt);
+            }
+        }
+
+        static void StepSingleWardStock(ref int stock, ref float timer, int maxStock, float dt)
+        {
+            if (stock >= maxStock)
+            {
+                timer = 0f;
+                return;
+            }
+            if (timer <= 0f) timer = ItemCatalog.WardRestockInterval;
+            timer -= dt;
+            if (timer <= 1e-4f)
+            {
+                stock++;
+                timer = stock < maxStock ? ItemCatalog.WardRestockInterval : 0f;
+            }
+        }
+
+        internal bool HasPendingContract(int casterUnitId, int targetUnitId)
+        {
+            for (int i = 0; i < pendingContracts.Count; i++)
+                if (pendingContracts[i].CasterUnitId == casterUnitId && pendingContracts[i].TargetUnitId == targetUnitId)
+                    return true;
+            return false;
+        }
+
+        internal bool AddPendingContract(int casterUnitId, int targetUnitId)
+        {
+            if (pendingContracts.Count >= MaxPendingContracts || HasPendingContract(casterUnitId, targetUnitId))
+                return false;
+            pendingContracts.Add(new PendingContract { CasterUnitId = casterUnitId, TargetUnitId = targetUnitId });
+            return true;
+        }
+
+        internal void ClearPendingContracts() => pendingContracts.Clear();
+
+        bool HasNonDefaultWardStock() =>
+            obsWardStock[0] != ItemCatalog.ObserverWardMaxStock || obsWardStock[1] != ItemCatalog.ObserverWardMaxStock
+            || senWardStock[0] != ItemCatalog.SentryWardMaxStock || senWardStock[1] != ItemCatalog.SentryWardMaxStock
+            || obsWardRestock[0] != 0f || obsWardRestock[1] != 0f
+            || senWardRestock[0] != 0f || senWardRestock[1] != 0f;
 
         public int ScoreOf(int team) => team == 0 ? Team0Score : team == 1 ? Team1Score : 0;
         public float ZoneProgressOf(int team) => team == 0 ? ZoneProgress0 : team == 1 ? ZoneProgress1 : 0f;
@@ -332,11 +472,78 @@ namespace Fbt.Core
             DefeatRemaining0 = -1f;
             DefeatRemaining1 = -1f;
             BlackMarket.Reset();
+            ResetWardStock();
+            pendingContracts.Clear();
+        }
+
+        void WriteWardStock(BinaryWriter w)
+        {
+            for (int t = 0; t < 2; t++)
+            {
+                w.Write((byte)obsWardStock[t]);
+                w.Write(obsWardRestock[t]);
+                w.Write((byte)senWardStock[t]);
+                w.Write(senWardRestock[t]);
+            }
+        }
+
+        void ReadWardStock(BinaryReader r)
+        {
+            for (int t = 0; t < 2; t++)
+            {
+                int obs = r.ReadByte();
+                float obsRem = r.ReadSingle();
+                int sen = r.ReadByte();
+                float senRem = r.ReadSingle();
+                if (obs > ItemCatalog.ObserverWardMaxStock
+                    || sen > ItemCatalog.SentryWardMaxStock
+                    || !(obsRem >= 0f && obsRem <= ItemCatalog.WardRestockInterval + 1f) || float.IsNaN(obsRem)
+                    || !(senRem >= 0f && senRem <= ItemCatalog.WardRestockInterval + 1f) || float.IsNaN(senRem))
+                    throw new InvalidDataException("Bad ward shop stock state.");
+                obsWardStock[t] = obs;
+                obsWardRestock[t] = obsRem;
+                senWardStock[t] = sen;
+                senWardRestock[t] = senRem;
+            }
+        }
+
+        void WritePendingContracts(BinaryWriter w)
+        {
+            int count = Math.Min(pendingContracts.Count, MaxPendingContracts);
+            w.Write((byte)count);
+            for (int i = 0; i < count; i++)
+            {
+                w.Write((short)pendingContracts[i].CasterUnitId);
+                w.Write((short)pendingContracts[i].TargetUnitId);
+            }
+        }
+
+        void ReadPendingContracts(BinaryReader r)
+        {
+            int count = r.ReadByte();
+            if (count > MaxPendingContracts) throw new InvalidDataException("Bad pending contract count.");
+            pendingContracts.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                int casterId = r.ReadInt16();
+                int targetId = r.ReadInt16();
+                if (casterId < 0 || targetId < 0 || casterId == targetId)
+                    throw new InvalidDataException("Bad pending contract entry.");
+                pendingContracts.Add(new PendingContract { CasterUnitId = casterId, TargetUnitId = targetId });
+            }
         }
 
         internal void Write(BinaryWriter w)
         {
-            w.Write(Enabled);
+            byte head = 0;
+            if (Enabled) head |= 1 << 0;
+            bool writeWardStock = HasNonDefaultWardStock();
+            if (writeWardStock) head |= 1 << 1;
+            bool writeContracts = pendingContracts.Count > 0;
+            if (writeContracts) head |= 1 << 2;
+            w.Write(head);
+            if (writeWardStock) WriteWardStock(w);
+            if (writeContracts) WritePendingContracts(w);
             if (!Enabled) return;
             byte flags = 0;
             if (Active) flags |= 1 << 0;
@@ -382,11 +589,20 @@ namespace Fbt.Core
 
         internal void Read(BinaryReader r)
         {
-            if (!r.ReadBoolean())
+            byte head = r.ReadByte();
+            if ((head & ~0x07) != 0) throw new InvalidDataException("Bad round header.");
+            bool enabled = (head & (1 << 0)) != 0;
+            bool hasWardStock = (head & (1 << 1)) != 0;
+            bool hasContracts = (head & (1 << 2)) != 0;
+            if (!enabled)
             {
                 Reset();
+                if (hasWardStock) ReadWardStock(r);
+                if (hasContracts) ReadPendingContracts(r);
                 return;
             }
+            if (hasWardStock) ReadWardStock(r); else ResetWardStock();
+            if (hasContracts) ReadPendingContracts(r); else pendingContracts.Clear();
             Enabled = true;
             byte flags = r.ReadByte();
             Active = (flags & (1 << 0)) != 0;

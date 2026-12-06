@@ -62,6 +62,8 @@ namespace Fbt.View
             ItemId.DanteClock => LoadIcon("Hud/item_dante_clock"),
             ItemId.BlackMarketGuard => LoadIcon("Hud/item_black_market_guard"),
             ItemId.BlinkDagger => LoadIcon("Hud/item_blink_dagger"),
+            ItemId.Contract => LoadIcon("Hud/item_contract"),
+            ItemId.DustOfAppearance => LoadIcon("Hud/item_dust_of_appearance"),
             ItemId.Strashilka => LoadIcon("Hud/item_ward_sentry"),
             ItemId.TeterivBeer => LoadIcon("Hud/item_teteriv_beer"),
             _ => null,
@@ -89,6 +91,8 @@ namespace Fbt.View
             ItemId.DanteClock => "Часы Данте",
             ItemId.BlackMarketGuard => "Страж реакции (Чёрный рынок)",
             ItemId.BlinkDagger => "Блинк Даггер",
+            ItemId.Contract => "Контракт (НЕ СВО)",
+            ItemId.DustOfAppearance => "Даст прозрения",
             ItemId.Strashilka => "Страшилка",
             ItemId.TeterivBeer => "Пиво \"Тетерiв\"",
             _ => "Предмет",
@@ -128,12 +132,7 @@ namespace Fbt.View
                 case ItemId.GuardCharm:
                     return $"Постоянная круговая защита LVL {ItemCatalog.GuardCharmLevel} на {ItemCatalog.GuardCharmDuration:0} с (КД {ItemCatalog.GuardCharmCooldown:0} с). Не заменяет защиту способностей и не ломается при пробитии.";
                 case ItemId.VanishStep:
-                {
-                    bool fast = world?.GetMaster(hero) is Unit m && m.Loadout == Loadouts.Ilyasviel && m.MasterUpgraded;
-                    return fast
-                        ? $"Улучшенная Илия: мгновенно скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с)."
-                        : $"Задержка {ItemCatalog.VanishStepHideDelay:0.#} с (сбивается оглушением), затем скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с).";
-                }
+                    return $"Задержка {ItemCatalog.VanishStepHideDelay:0.#} с (сбивается оглушением), затем скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с).";
                 case ItemId.TohsakaTokiomi:
                     return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и оглушает врагов в радиусе {ItemCatalog.TohsakaRadius:0} u на {ItemCatalog.TohsakaStunDuration:0.#} с.";
                 case ItemId.Bat:
@@ -141,21 +140,25 @@ namespace Fbt.View
                 case ItemId.Kawarimi:
                     return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и мгновенно переносит в случайную точку ({ItemCatalog.KawarimiMinRadius:0}–{ItemCatalog.KawarimiMaxRadius:0} u).";
                 case ItemId.WardObserver:
-                    return $"Устанавливает Observer Ward в точке (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardObserverLifetime:0} с, 2 удара для уничтожения, пропадает в конце раунда). Складывается в стопку.";
+                    return $"Устанавливает Observer Ward в точке (цена {ItemCatalog.Cost(id):N0}, запас команды {ItemCatalog.ObserverWardMaxStock} шт., +1 каждые {ItemCatalog.WardRestockInterval:0} с; дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardObserverLifetime:0} с, 3 удара для уничтожения, пропадает в конце раунда). Складывается в стопку. Можно покупать в любой точке карты.";
                 case ItemId.WardSentry:
-                    return $"Устанавливает Sentry Ward (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 1 удар, пропадает в конце раунда): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку.";
+                    return $"Устанавливает Sentry Ward (цена {ItemCatalog.Cost(id):N0}, запас команды {ItemCatalog.SentryWardMaxStock} шт., +1 каждые {ItemCatalog.WardRestockInterval:0} с; дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 2 удара для уничтожения, пропадает в конце раунда): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку. Можно покупать в любой точке карты.";
+                case ItemId.DustOfAppearance:
+                    return $"Расходник (складывается в стопку, КД {ItemCatalog.DustCooldown:0} с, можно купить везде): раскрывает невидимых врагов в радиусе {ItemCatalog.DustRadius:0} u на {ItemCatalog.DustDuration:0} с (5 с против улучшенной Лен).";
                 case ItemId.FatePig:
                     return $"Чёрный рынок · всегда LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). При парировании отражается без взрыва. Складывается в стопку.";
                 case ItemId.DanteClock:
                     return $"Чёрный рынок (КД {ItemCatalog.DanteClockCooldown:0} с): запоминает текущее ХП (и заряд Зеницу) на {ItemCatalog.DanteClockDuration:0} с. По истечении возвращает ХП и воскрешает на месте гибели, если не развеять сильным диспелом.";
                 case ItemId.BlackMarketGuard:
-                    return "Чёрный рынок (постоянный бафф): талисманы реакции (Тосака, Мышь, Каварими) отклоняют оглушения сработавшего удара до срабатывания реакции, позволяя довести каст.";
+                    return "Чёрный рынок (постоянный бафф, нельзя скопировать Проекцией Широ): усиливает талисманы реакции — Тосака лечит на 25% макс. ХП и даёт +15% маг. сопротивления на 10 с; Каварими даёт 3.5 с несбиваемой действиями невидимости, +30% скорости и +30% обзора; Летучая мышь оглушает атакующего на 0.35 с, даёт 5 с обзора по нему и повторный блинк через 1 с (игнорируя КД 20 с).";
                 case ItemId.BlinkDagger:
                     return $"Чёрный рынок (1 зар., КД {ItemCatalog.BlinkDaggerCooldown:0} с): мгновенно телепортирует к точке на расстояние до {ItemCatalog.BlinkDaggerRange:0} и даёт невидимость на {ItemCatalog.BlinkDaggerInvisDuration:0.#} с. Ломается и исчезает после использования или получения урона.";
+                case ItemId.Contract:
+                    return $"Чёрный рынок (фиолетовый тир, 1 зар., КД {ItemCatalog.ContractCooldown:0} с, можно применить в фазу закупки): выбор вражеского героя на следующий раунд. Исчезает после использования (КД сохраняется на герое). Оба героя видят друг друга в тумане войны (без обзора союзников вокруг цели), получают ×2 урона от союзников партнёра по контракту, а при нанесении урона друг другу получают {ItemCatalog.ContractMirrorDamagePercent:0}% зеркального урона (может убить).";
                 case ItemId.Strashilka:
                     return $"Чёрный рынок (1 зар., дальность {ItemCatalog.CastRange(id):0}): ставит сундук-мину (радиус {ItemCatalog.StrashilkaRadius:0} u). Враги внутри получают {ItemCatalog.StrashilkaStunDuration:0.#} с стана и блок печатей, а сзади прибегает Охотник с серией ударов и броском.";
                 case ItemId.TeterivBeer:
-                    return $"Расходник (складывается в стопку, КД {ItemCatalog.TeterivBeerCooldown:0} с): восстанавливает {ItemCatalog.TeterivBeerHealTotal:0} ХП за {ItemCatalog.TeterivBeerDuration:0.#} с. Эффект сбивается при получении урона.";
+                    return $"Расходник (складывается в стопку, КД {ItemCatalog.TeterivBeerCooldown:0} с): восстанавливает {ItemCatalog.TeterivBeerHealTotal:0} ХП за {ItemCatalog.TeterivBeerDuration:0.#} с. Эффект сбивается при получении урона. Можно покупать в любой точке карты.";
                 default:
                     return "";
             }

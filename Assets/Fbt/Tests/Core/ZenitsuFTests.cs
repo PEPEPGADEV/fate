@@ -77,11 +77,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, caster.Dash.Params.Level); Assert.IsFalse(caster.IsDirectOnly);
             Run(0.4);
             Assert.AreEqual(Vector2.Zero, caster.Position);
-            Assert.AreEqual(1786.25f, victim.Health, 0.1f);
+            Assert.AreEqual(1839.6875f, victim.Health, 0.1f);
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             CollectionAssert.AreEqual(new[] { victim.Id }, F.HitTargets);
             Run(ZenitsuD.FinisherDelay);
-            Assert.Less(victim.Health, 1786.25f); Assert.IsTrue(victim.IsStunned);
+            Assert.Less(victim.Health, 1839.6875f); Assert.IsTrue(victim.IsStunned);
         }
 
         [Test]
@@ -95,7 +95,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(10f, F.GatheredCharge(caster));
             Run(0.1); Assert.IsTrue(F.Releasing);
             Run(1.5); Assert.AreEqual(10000f, caster.Dash.Speed, 0.1f);
-            Run(0.1); Assert.AreEqual(1430f, victim.Health, 0.1f);
+            Run(0.1); Assert.AreEqual(1572.5f, victim.Health, 0.1f);
             Assert.IsFalse(caster.IsDirectOnly);
         }
 

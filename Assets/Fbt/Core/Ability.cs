@@ -74,12 +74,13 @@ namespace Fbt.Core
         internal virtual bool HasActiveForm => false;
         // Unit-target orders are validated before starting a cast; when UnitCastRange > 0, out-of-range orders chase into range.
         public virtual bool RequiresUnitTarget => false;
+        public virtual bool RequiresUnitTargetFor(Unit caster) => RequiresUnitTarget;
         public virtual bool AllowsOptionalUnitTarget(Unit caster) => false;
         /// <summary>True when a unit-targeted ability can also be cast at a ground point (no unit target) for this caster.</summary>
         public virtual bool AllowsPointTarget(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
         public virtual float UnitCastRangeFor(Unit caster) => UnitCastRange;
-        protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTarget || target.Unit != null;
+        protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTargetFor(caster) || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
         /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
         public Ability CastFrom { get; internal set; }
@@ -229,6 +230,7 @@ namespace Fbt.Core
         internal virtual bool CancelsOnMoveOrOtherCastFor(Unit caster) => CancelsOnMoveOrOtherCast;
         internal virtual bool PreservesMoveOnCast => false;
         internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other) { }
+        internal virtual void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed) { }
         internal virtual bool CancelsDashOnOrder(Unit caster) => false;
         internal virtual bool CancelsDashOnCast(Unit caster) => CancelsDashOnOrder(caster);
         internal virtual bool NotifiesReactionOnComplete => false;
@@ -307,7 +309,7 @@ namespace Fbt.Core
         public virtual bool IsExhausted(Simulation sim, Unit caster) => false;
         public virtual bool IsLocked(Simulation sim, Unit caster) => false;
         public virtual bool AimOnHudClick => RequiresUnitTarget;
-        public virtual bool AimOnHudClickFor(Unit caster) => AimOnHudClick;
+        public virtual bool AimOnHudClickFor(Unit caster) => AimOnHudClick || RequiresUnitTargetFor(caster);
         public virtual bool CastCountsUp => false;
         public virtual bool CastCountsUpFor(Unit caster) => CastCountsUp;
         public virtual float CastFraction(Unit caster)
@@ -400,8 +402,11 @@ namespace Fbt.Core
     public interface IItemProjectionAbility
     {
         ItemId ActiveItem { get; }
+        int FreeProjections { get; }
+        int MaxFreeProjections { get; }
         bool IsUnlocked(Unit caster);
         int DiscountPercent(Unit caster);
+        int EffectiveGoldCost(ItemId item);
         int CostInSeals(ItemId item, Unit caster = null);
         int GetProgress(ItemId item);
         int PlannedSeals(Simulation sim, Unit caster, ItemId item);

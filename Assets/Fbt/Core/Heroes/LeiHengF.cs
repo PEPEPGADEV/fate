@@ -153,7 +153,10 @@ namespace Fbt.Core
             {
                 var u = sim.Units[i];
                 if (u == keep) continue;
-                u.modifiers.RemoveAll(m => m is LeiHengPreyModifier p && p.Caster == caster);
+                var mods = u.modifiers;
+                for (int m = mods.Count - 1; m >= 0; m--)
+                    if (mods[m] is LeiHengPreyModifier p && p.Caster == caster)
+                        mods.RemoveAt(m);
             }
         }
 
@@ -289,7 +292,8 @@ namespace Fbt.Core
             MarkedPreyId = -1;
             if (sim.IsAuthority)
             {
-                caster.modifiers.RemoveAll(m => m is LeiHengInnerStrengthModifier);
+                for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+                    if (caster.modifiers[i] is LeiHengInnerStrengthModifier) caster.modifiers.RemoveAt(i);
                 ClearOwnPreyMarksExcept(sim, caster, keep: null);
             }
         }
@@ -304,7 +308,8 @@ namespace Fbt.Core
             UsedThisRound = false;
             if (sim.IsAuthority)
             {
-                caster.modifiers.RemoveAll(m => m is LeiHengInnerStrengthModifier);
+                for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+                    if (caster.modifiers[i] is LeiHengInnerStrengthModifier) caster.modifiers.RemoveAt(i);
                 ClearOwnPreyMarksExcept(sim, caster, keep: null);
             }
         }
