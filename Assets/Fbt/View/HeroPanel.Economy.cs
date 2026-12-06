@@ -6,6 +6,9 @@ namespace Fbt.View
 {
     public sealed partial class HeroPanel
     {
+        VisualElement dragItemCapturer;
+        int capturedPointerId = -1;
+
         void InitEconomyAndPopovers(VisualElement root)
         {
             economyCard = root.Q("economy-card");
@@ -226,10 +229,13 @@ namespace Fbt.View
                     CloseItemContextMenu();
                     if (economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
                     {
+                        ClearItemDragVisuals();
                         dragItemSlot = slotIndex;
                         dropTargetSlot = -1;
                         draggingItem = false;
                         dragStartPanel = e.position;
+                        dragItemCapturer = slotRoot;
+                        capturedPointerId = e.pointerId;
                         slotRoot.CapturePointer(e.pointerId);
                     }
                     else if (!isStash && playerInput != null)
@@ -290,6 +296,16 @@ namespace Fbt.View
 
             slotRoot.RegisterCallback<PointerUpEvent>(e =>
             {
+                if (e.button == 0 || dragItemSlot != slotIndex)
+                {
+                    if (slotRoot.HasPointerCapture(e.pointerId))
+                        slotRoot.ReleasePointer(e.pointerId);
+                    if (dragItemCapturer == slotRoot && capturedPointerId == e.pointerId)
+                    {
+                        dragItemCapturer = null;
+                        capturedPointerId = -1;
+                    }
+                }
                 if (e.button != 0 || dragItemSlot != slotIndex) return;
                 e.StopPropagation();
                 bool wasDragging = draggingItem;
@@ -314,6 +330,11 @@ namespace Fbt.View
 
             slotRoot.RegisterCallback<PointerCaptureOutEvent>(_ =>
             {
+                if (dragItemCapturer == slotRoot)
+                {
+                    dragItemCapturer = null;
+                    capturedPointerId = -1;
+                }
                 if (dragItemSlot == slotIndex) ClearItemDragVisuals();
             });
 
@@ -372,8 +393,14 @@ namespace Fbt.View
 
         void ClearItemDragVisuals()
         {
+            var capturer = dragItemCapturer;
+            int ptrId = capturedPointerId;
+            dragItemCapturer = null;
+            capturedPointerId = -1;
             dragItemSlot = -1;
             draggingItem = false;
+            if (capturer != null && ptrId >= 0 && capturer.HasPointerCapture(ptrId))
+                capturer.ReleasePointer(ptrId);
             if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
                 itemSlotViews[dropTargetSlot]?.Root.EnableInClassList("drop-hot", false);
             dropTargetSlot = -1;

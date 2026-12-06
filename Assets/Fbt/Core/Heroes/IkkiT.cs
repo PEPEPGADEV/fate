@@ -371,6 +371,7 @@ namespace Fbt.Core
         public override float MoveSpeedPercent => -MovePercent;
         public override float TurnRatePercent => -TurnPercent;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+        internal override bool RemovedOnCasterLoadoutChange => true;
         internal override void Write(BinaryWriter w) { w.Write(CastId); w.Write(MovePercent); w.Write(TurnPercent); }
         internal override void Read(BinaryReader r)
         {

@@ -146,9 +146,10 @@ namespace Fbt.Core
         public Projectile LaunchProjectile(Unit source, Ability ability, Vector2 direction, float speed, float distance, float duration,
             ProjectileParams p, bool slowImmune = false, Vector2? origin = null, ItemId sourceItem = ItemId.None)
         {
-            direction = direction.LengthSquared() > 1e-6f ? Vector2.Normalize(direction) : Vector2.UnitX;
+            direction = IsFinite(direction) && direction.LengthSquared() > 1e-6f ? Vector2.Normalize(direction) : Vector2.UnitX;
             var start = origin ?? source.Position;
-            p.Radius = Math.Max(0f, p.Radius);
+            if (!IsFinite(start)) start = source.Position;
+            p.Radius = float.IsFinite(p.Radius) ? Math.Max(0f, p.Radius) : 0f;
             p.Level = Math.Clamp(p.Level, 0, 6);
             var proj = new Projectile
             {
@@ -161,9 +162,9 @@ namespace Fbt.Core
                 Position = start,
                 From = start,
                 Direction = direction,
-                Speed = Math.Max(0f, speed),
-                Distance = Math.Max(0f, distance),
-                Duration = Math.Max(0f, duration),
+                Speed = float.IsFinite(speed) ? Math.Max(0f, speed) : 0f,
+                Distance = float.IsFinite(distance) ? Math.Max(0f, distance) : 0f,
+                Duration = float.IsFinite(duration) ? Math.Max(0f, duration) : 0f,
                 Clock = new AttackClock(nextAttackId++, slowImmune),
                 SenderId = source.Id,
                 TargetUnitId = p.TargetUnitId,
@@ -260,7 +261,7 @@ namespace Fbt.Core
                 if (p.TargetUnitId >= 0)
                 {
                     var target = GetUnit(p.TargetUnitId);
-                    if (target == null || !target.IsAlive)
+                    if (target == null || !target.IsAlive || !target.IsTargetable)
                     {
                         p.PendingEnd = ProjectileEnd.TargetLost;
                         continue;
@@ -269,6 +270,16 @@ namespace Fbt.Core
                     float dist = to.Length();
                     if (dist > 0.001f) p.Direction = to / dist;
                     step = Math.Min(step, dist);
+                    // Absorb/disjoint tracking projectiles on contact with invulnerable or combo-protected targets
+                    // instead of parking at distance 0 until protection expires.
+                    if (dist - step <= p.Params.Radius + HullRadius
+                        && (target.IsComboProtected || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))))
+                    {
+                        p.Position += p.Direction * step;
+                        p.Traveled += step;
+                        p.PendingEnd = ProjectileEnd.Blocked;
+                        continue;
+                    }
                 }
                 p.Position += p.Direction * step;
                 p.Traveled += step;

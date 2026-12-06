@@ -35,7 +35,7 @@ namespace Fbt.View
             public long SeenDanceRelease = -1, SeenDanceOpening = -1;
             public int DanceHitCount;
             public int SeenComboBlink;
-            public long SeenComboBlast = -1, SeenComboLightning = -1, SeenComboCast = -1;
+            public long SeenComboBlast = -1, SeenComboLightning = -1, SeenComboCast = -1, LastComboLightningSfxTick = -1;
             public VfxPlayer.Effect ComboPulse;
             public AudioSource ComboSfx;
             public bool ComboMusicStarted;
@@ -74,6 +74,7 @@ namespace Fbt.View
                 SeenComboBlink = combo?.BlinkEvent ?? 0;
                 SeenComboBlast = combo?.LastBlastTick ?? -1;
                 SeenComboLightning = combo?.LastLightningTick ?? -1;
+                LastComboLightningSfxTick = SeenComboLightning;
                 SeenComboCast = unit.LastCastTick;
 
                 var godspeed = ZenitsuF.Of(unit);
@@ -89,6 +90,7 @@ namespace Fbt.View
                 if (e.ComboMusic != null) e.ComboMusic.Stop();
                 if (ComboSfx != null) ComboSfx.Stop();
                 ComboMusicStarted = false;
+                LastComboLightningSfxTick = -1;
                 ComboStage = ThunderComboStage.None;
                 TPulse?.Destroy(); TPulse = null;
                 RImpulse?.Destroy(); RImpulse = null;
@@ -140,7 +142,7 @@ namespace Fbt.View
 
         void PrewarmZenitsuCombo()
         {
-            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zenitsu_lighting_strike.vpcf", 42);
+            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zenitsu_lighting_strike.vpcf", 24);
             VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zen_blinkv2.vpcf", 4);
             VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf", 4);
             string[] clips =
@@ -154,8 +156,8 @@ namespace Fbt.View
             while (lightningPool.Count < MaxLightningVoices) CreateLightningVoice();
         }
 
-        void PlayLightningSound(Vector3 position, float unitTimeScale, int unitId = -1) =>
-            PlayPositionalSound("Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5), position, unitTimeScale, unitId);
+        void PlayLightningSound(Vector3 position, float unitTimeScale, int unitId = -1, float volumeScale = 1f) =>
+            PlayPositionalSound("Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5), position, unitTimeScale, unitId, volumeScale);
 
         void PlayImpact(int victimId)
         {
@@ -439,7 +441,7 @@ namespace Fbt.View
                 {
                     SpawnTimed(root + "zenitsu_g/zenitsu_g_release.vpcf", unit, -1, null, 3.5f,
                         WorldScale.ToWorld(g.LaunchOrigin), e.Transform.rotation);
-                    PlaySound(e, "Zenitsu/zenitsu_combo");
+                    PlaySound(e, "Zenitsu/zenitsu_combo", 0.50f);
                 }
             }
             if (g.BlinkEvent > zk.SeenComboBlink)
@@ -449,7 +451,7 @@ namespace Fbt.View
                     SpawnTimed(root + "zenitsu_g/zen_blinkv2.vpcf", unit, -1, null, 2f,
                         WorldScale.ToWorld(g.BlinkPosition) + Vector3.up * (g.BlinkHeight * WorldScale.MetersPerUnit), Quaternion.identity);
             }
-            if (NewZenitsuEvent(g.LastLightningTick, usePredicted, ref zk.SeenComboLightning))
+            if (NewZenitsuEvent(g.LastLightningTick, usePredicted, ref zk.SeenComboLightning, shiftWindowTicks: 4))
             {
                 Vector3 soundAt = default;
                 float bestDistSq = float.PositiveInfinity;
@@ -467,14 +469,22 @@ namespace Fbt.View
                     float distSq = cam != null ? (at - camPos).sqrMagnitude : 0f;
                     if (!hasSound || distSq < bestDistSq) { bestDistSq = distSq; soundAt = at; hasSound = true; }
                 }
-                if (hasSound) PlayLightningSound(soundAt, unit.TimeScale, unit.Id);
+                if (hasSound)
+                {
+                    if (g.LastLightningTick < zk.LastComboLightningSfxTick) zk.LastComboLightningSfxTick = -1;
+                    if (zk.LastComboLightningSfxTick < 0 || g.LastLightningTick - zk.LastComboLightningSfxTick >= 28)
+                    {
+                        zk.LastComboLightningSfxTick = g.LastLightningTick;
+                        PlayLightningSound(soundAt, unit.TimeScale, unit.Id, 0.30f);
+                    }
+                }
             }
             bool music = GameSettings.Current.MusicEnabled && own && unit.IsAlive && g.Stage >= ThunderComboStage.Cinematic;
             if (e.ComboMusic == null && music)
                 e.ComboMusic = AddAudioSource(e.Transform.gameObject, spatial: false);
             if (zk.ComboSfx == null && music)
                 zk.ComboSfx = AddAudioSource(e.Transform.gameObject, spatial: false);
-            if (e.ComboMusic != null) e.ComboMusic.volume = GameSettings.Current.MusicVolume;
+            if (e.ComboMusic != null) e.ComboMusic.volume = GameSettings.Current.MusicVolume * 0.65f;
             if (!music)
             {
                 if (e.ComboMusic != null) e.ComboMusic.Stop();
@@ -502,7 +512,7 @@ namespace Fbt.View
                     {
                         int sample = Random.Range(0, 3);
                         var clip = LoadClip("Zenitsu/zenitsu_G_q" + (sample == 0 ? "" : (sample + 1).ToString()));
-                        if (clip != null) zk.ComboSfx.PlayOneShot(clip, GameSettings.Current.SfxVolume);
+                        if (clip != null) zk.ComboSfx.PlayOneShot(clip, GameSettings.Current.SfxVolume * 0.45f);
                     }
                 }
             }
@@ -513,7 +523,7 @@ namespace Fbt.View
                 {
                     int id = markedTargets[i];
                     if (zk.HeardComboVictims.Add(id) && id >= 0 && id < entries.Count && !entries[id].HiddenByFog)
-                        PlaySound(entries[id], "Zenitsu/zenitsu_e_drop");
+                        PlaySound(entries[id], "Zenitsu/zenitsu_e_drop", 0.55f);
                 }
             }
             string pose = g.Stage == ThunderComboStage.Overcharge ? "spell8"

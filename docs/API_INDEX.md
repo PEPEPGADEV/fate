@@ -446,6 +446,7 @@ virtual float MoveSpeedPercent { get; }
 virtual float OutgoingDamageFactor { get; }
 virtual float OutgoingDamagePercent { get; }
 virtual bool PreventsMasterReturn { get; }
+internal virtual bool RemovedOnCasterLoadoutChange { get; }
 virtual bool RemovedOnMasterReturn { get; }
 virtual float ResourceGainPercent { get; }
 virtual bool Silences { get; }
@@ -459,6 +460,7 @@ virtual float VisionRadiusPercent { get; }
 internal virtual float AbsorbBarrier(float amount)
 virtual bool CanDispel(bool strong, bool buffs, bool debuffs)
 internal virtual void OnDispelled(Simulation sim, Unit target)
+internal virtual void OnDisplaced(Simulation sim, Unit target)
 internal virtual void OnParentSkillCast(Simulation sim, Unit parent)
 virtual float OutgoingDamageFactorAgainst(Unit target)
 internal virtual void Read(BinaryReader r)
@@ -583,7 +585,7 @@ internal static bool CanActForCast(Unit unit)
 internal static bool CanBufferOrder(Unit unit)
 internal static bool CanCancelDashOnCast(Unit unit)
 static bool CanUnitAct(Unit unit)
-internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target)
+internal static float? ContactDistance(DashParams p, Vector2 from, Vector2 to, Vector2 target, Vector2? fallbackForward = null)
 internal static float? ContactTime(Vector2 aFrom, Vector2 aTo, Vector2 bFrom, Vector2 bTo, float radius)
 internal static Vector2 DashPositionAt(Unit unit, float t, out int segmentIndex)
 static Vector2 DeflectNormal(Vector2 direction, Vector2 offset, bool leftWhenCentred)
@@ -1301,6 +1303,7 @@ void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitVie
 
 ### UnitViews
 ```csharp
+bool HasWorld { get; }
 double RemoteDelayMs { get; }
 void ConsumeCallouts(List<CombatCallout> target)
 Transform Drawn(int unitId, out bool hidden)

@@ -27,9 +27,9 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Shirou F: Projected Weaponry (player_support_shiro_master_ability) — 1.0 s cast + 0.6 s linger (20 s CD):
+    /// Shirou F: Projected Weaponry (player_support_shiro_master_ability) — 0.75 s cast + 0.6 s linger (20 s CD):
     /// - Base: LVL 1 metal pipe projectile toward point.
-    /// - Stage 4 (25 spent seals, sequential): LVL 2 projected sword.
+    /// - Stage 4 (20 spent seals, sequential): LVL 2 projected sword.
     /// - Stage 5 (4 max seals): 2 swords; with Master Upgrade, self/ally-hero cast grants 15 s orbiting sword shield (+1 sword / 5 s) that auto-clashes incoming dashes/projectiles.
     /// - Stage 6 (5 max seals): 3 swords.
     /// - Stage 7 (Master Upgrade after Stage 6): 4 swords; losing a LVL clash latches onto the enemy dash/projectile slowing it -30%/sword;
@@ -151,7 +151,7 @@ namespace Fbt.Core
 
             return new ShiroSwordBarrage
             {
-                CastTime = Val("custom_cast_time", 1.0f), LingerDuration = Val("linger_duration", 0.6f), Cooldown = Val("custom_cooldown", 20f),
+                CastTime = Val("custom_cast_time", 0.75f), LingerDuration = Val("linger_duration", 0.6f), Cooldown = Val("custom_cooldown", 20f),
                 Range = Val("range", 1200f), Speed = Val("speed", 1500f),
                 PipeRadius = Val("pipe_radius", 28f), PipeForwardRadius = Val("pipe_forward_radius", 36f), PipeCollisionRadius = Val("pipe_collision_radius", 38f),
                 PipeIntMultiplier = Val("pipe_int_multiplier", 2.5f), PipeStunDuration = Val("pipe_stun", 0.4f),

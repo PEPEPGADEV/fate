@@ -510,5 +510,105 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0));
             Assert.IsFalse(navSim.IsVisibleToTeam(enemyMaster, 0));
         }
+
+        [Test]
+        public void ComboLightnings_DamageAndStunAllies_WhileChargeAndBlastStayEnemyOnly()
+        {
+            var ally = sim.Spawn(0, caster.Position + new Vector2(120f, 0f), 100000f, 350f, Loadouts.Ikki);
+            var protectedAlly = sim.Spawn(0, Vector2.Zero, 100000f, 350f, Loadouts.Ikki);
+            sim.ApplyModifier<ProtectionModifier>(protectedAlly, protectedAlly, 60f);
+
+            // Charge pulses and Overcharge blast must NOT hit allies (defer ambient charge lightnings during the pulse check).
+            Start();
+            G.nextLightning = 10f;
+            Run(2.9);
+            Assert.AreEqual(ally.MaxHealth, ally.Health, 1e-3f, "Charge pulses must not damage allies");
+            Assert.IsFalse(ally.IsStunned);
+
+            // Move ally far away during Overcharge transition so the first ambient lightning doesn't skew blast check.
+            ally.Position = new Vector2(200f, 0f);
+            float hpBeforeBlast = ally.Health;
+            Until(ThunderComboStage.Overcharge);
+            // If no lightning landed on ally at Overcharge tick, blast alone must not have hit them.
+            bool hitByInitialLightning = G.LightningPositions.Any(p => Vector2.Distance(p, ally.Position) <= G.LightningRadius);
+            if (!hitByInitialLightning)
+                Assert.AreEqual(hpBeforeBlast, ally.Health, 1e-3f, "Overcharge blast must not damage allies");
+
+            // Place ally and protectedAlly right on the next ambient lightning strike positions -> ally takes damage & stun, protectedAlly and caster stay untouched.
+            float allyBefore = ally.Health;
+            float casterBefore = caster.Health;
+            bool struckAlly = false;
+            for (int step = 0; step < Ticks(25.0) && !struckAlly; step++)
+            {
+                sim.Step();
+                if (G.LightningPositions.Count > 0)
+                {
+                    // Move ally into active strike zone (center of arena) so a deterministic strike hits them.
+                    ally.Position = G.LightningPositions[0];
+                    protectedAlly.Position = G.LightningPositions[0];
+                    if (ally.Health < allyBefore - 1f)
+                        struckAlly = true;
+                }
+            }
+            // One more sweep with ally already positioned at a known strike spot.
+            if (!struckAlly)
+            {
+                for (int step = 0; step < Ticks(2.0) && !struckAlly; step++)
+                {
+                    sim.Step();
+                    if (ally.Health < allyBefore - 1f)
+                        struckAlly = true;
+                }
+            }
+
+            Assert.IsTrue(struckAlly, "Ambient Zenitsu combo lightnings must damage allies");
+            Assert.IsTrue(ally.IsStunned, "Ambient Zenitsu combo lightnings must stun allies");
+            Assert.AreEqual(protectedAlly.MaxHealth, protectedAlly.Health, 1e-3f, "Protected ally must be spared by combo lightnings");
+            Assert.AreEqual(casterBefore, caster.Health, 1e-3f, "Zenitsu himself must not be hit by his own combo lightnings");
+        }
+
+        [Test]
+        public void ChargeLightnings_StartGraduallyAndRampUpToSteady01sCadence()
+        {
+            Start();
+            Assert.AreEqual(-1, G.LastLightningTick, "Lightnings must not fire instantaneously on cast start");
+
+            var chargeStrikeTicks = new List<long>();
+            var chargeCounts = new List<int>();
+            long lastSeen = -1;
+            while (G.Stage == ThunderComboStage.Charging)
+            {
+                sim.Step();
+                if (G.Stage == ThunderComboStage.Charging && G.LastLightningTick > lastSeen)
+                {
+                    lastSeen = G.LastLightningTick;
+                    chargeStrikeTicks.Add(lastSeen);
+                    chargeCounts.Add(G.LightningPositions.Count);
+                }
+            }
+
+            Assert.AreEqual(ThunderComboStage.Overcharge, G.Stage);
+            Assert.GreaterOrEqual(chargeStrikeTicks.Count, 5, "Multiple lightning waves should build up across the 3 s charge");
+            Assert.AreEqual(1, chargeCounts[0], "Early charge waves should start with single lightning bolts");
+            long firstGap = chargeStrikeTicks[1] - chargeStrikeTicks[0];
+            long lastGap = chargeStrikeTicks[chargeStrikeTicks.Count - 1] - chargeStrikeTicks[chargeStrikeTicks.Count - 2];
+            Assert.Greater(firstGap, lastGap * 2, "Charge lightning intervals must accelerate significantly over the 3 s charge");
+
+            // Steady state after Overcharge fires 1-2 bolts every 0.1 s (6 ticks).
+            long prevSteady = G.LastLightningTick;
+            int steadyWaves = 0;
+            for (int i = 0; i < Ticks(0.6); i++)
+            {
+                sim.Step();
+                if (G.LastLightningTick > prevSteady)
+                {
+                    Assert.AreEqual(Ticks(0.1), G.LastLightningTick - prevSteady, "Steady-state lightning interval must be 0.1 s");
+                    Assert.That(G.LightningPositions.Count, Is.InRange(1, 2));
+                    prevSteady = G.LastLightningTick;
+                    steadyWaves++;
+                }
+            }
+            Assert.GreaterOrEqual(steadyWaves, 5);
+        }
     }
 }

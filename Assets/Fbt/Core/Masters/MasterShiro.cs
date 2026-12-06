@@ -225,8 +225,8 @@ namespace Fbt.Core
     {
         public static int Stage4SpentThreshold =>
             HeroData.HasAbility(ShiroProjection.PassiveName)
-                ? Math.Max(1, (int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage4_spent_seals", 25f))
-                : 25;
+                ? Math.Max(1, (int)Kv1.Float(Kv1.Block(HeroData.Ability(ShiroProjection.PassiveName), "AbilityValues"), "stage4_spent_seals", 20f))
+                : 20;
 
         public static int Stage5DiscountPercent =>
             HeroData.HasAbility(ShiroProjection.PassiveName)
@@ -244,7 +244,7 @@ namespace Fbt.Core
             mask |= 1 << 1; // Stage 2: 3 max seals
             mask |= 1 << 2; // Stage 3: 3 max seals (requires Stage 2)
             if (TotalManaSpent(master) < Stage4SpentThreshold) return mask;
-            mask |= 1 << 3; // Stage 4: 25 seals spent (requires Stage 3)
+            mask |= 1 << 3; // Stage 4: 20 seals spent (requires Stage 3)
             if (maxSeals < 4) return mask;
             mask |= 1 << 4; // Stage 5: 4 max seals (requires Stage 4)
             if (maxSeals < 5) return mask;
@@ -613,9 +613,18 @@ namespace Fbt.Core
             while (ActiveInfusedSeals < ActivePlannedSeals - 1
                 && elapsed >= (ActiveInfusedSeals + 1) * SecondsPerMana - 1e-4f)
             {
-                if (!InfuseOneSeal(sim, master, hero, allowComplete: false))
+                int idx = (int)ActiveItem;
+                if (!InfuseOneSeal(sim, master, hero, allowComplete: true))
                 {
                     sim.CancelCast(master, startCooldown: false);
+                    return;
+                }
+                if (progress[idx] == 0)
+                {
+                    master.Casting = null;
+                    master.CastRemaining = 0f;
+                    ClearActiveCast(master);
+                    MasterCore.ReturnWhenFree(master);
                     return;
                 }
             }

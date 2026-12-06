@@ -14,6 +14,7 @@ namespace Fbt.Core
         public const string Name = "ikki_f_f";
         public const float WindupDuration = 1.2f, WindupStartSpeed = 64f, WindupEndSpeed = 182f, HoldDuration = 0.2f;
         public const float WindupAnimationRate = 0.05f, StrikeAnimationRate = 0.7f;
+        public const float PassThroughHealthFraction = 0.5f;
         public float Distance { get; set; }
         public float Speed { get; set; }
         public float HitRadius { get; set; }
@@ -34,6 +35,7 @@ namespace Fbt.Core
         public Vector2 Direction { get; private set; } = Vector2.UnitX;
         public Vector2 StrikeOrigin { get; private set; }
         public float StrikeClockScale { get; private set; } = 1f;
+        public bool PassThroughTerrain { get; private set; }
 
         public static IkkiFF FromData() => new IkkiFF
         {
@@ -64,6 +66,7 @@ namespace Fbt.Core
             // An instant cast can be countered by T before Execute; its new lock is then removed immediately.
             if (caster.IsStunned) return;
             Direction = Simulation.SafeDirection(caster.Position, target.Point, IkkiCommon.Forward(caster), out _);
+            PassThroughTerrain = caster.MaxHealth > 0f && caster.Health <= caster.MaxHealth * PassThroughHealthFraction + 1e-4f;
             Stage = BoostDashStage.Windup; HoldRemaining = 0f;
             caster.LockRemaining = WindupDuration;
             float distance = (WindupStartSpeed + WindupEndSpeed) * 0.5f * WindupDuration;
@@ -99,6 +102,7 @@ namespace Fbt.Core
                 {
                     Duration = Distance / Speed, HitRadius = HitRadius, ForwardRadius = ForwardRadius,
                     FrontOnly = true, CollisionRadius = HitRadius, Level = Simulation.BoostCombatLevel(caster, CombatLevel), StopOnHit = false,
+                    TerrainMode = PassThroughTerrain ? DashTerrainMode.PassThroughAndSettle : DashTerrainMode.Stop,
                 });
                 if (caster.Dash == null) Cancel(caster);
                 else StrikeEvent++;
@@ -138,13 +142,14 @@ namespace Fbt.Core
                 if (Hit) caster.LockRemaining = 0f;
                 Stage = BoostDashStage.None;
                 HoldRemaining = 0f;
+                PassThroughTerrain = false;
             }
         }
         internal void Cancel(Unit caster, bool clearOrders = false)
         {
             if (Stage == BoostDashStage.Strike && caster.Dash != null) StrikeClockScale = caster.Dash.Clock.Multiplier;
             if (Stage != BoostDashStage.None) caster.LockRemaining = 0f;
-            Stage = BoostDashStage.None; HoldRemaining = 0f;
+            Stage = BoostDashStage.None; HoldRemaining = 0f; PassThroughTerrain = false;
             if (clearOrders) caster.ClearBufferedOrders();
         }
 
@@ -167,13 +172,13 @@ namespace Fbt.Core
 
         internal override bool HasSnapshotState => Stage != BoostDashStage.None || HoldRemaining != 0f
             || SequenceId != 0 || StrikeEvent != 0 || Direction != Vector2.UnitX || StrikeOrigin != Vector2.Zero
-            || StrikeClockScale != 1f || hitTargetIds.Count != 0;
+            || StrikeClockScale != 1f || PassThroughTerrain || hitTargetIds.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
         internal override void ResetSnapshotState()
         {
             Stage = BoostDashStage.None; HoldRemaining = 0f; SequenceId = StrikeEvent = 0;
-            Direction = Vector2.UnitX; StrikeOrigin = Vector2.Zero; StrikeClockScale = 1f;
+            Direction = Vector2.UnitX; StrikeOrigin = Vector2.Zero; StrikeClockScale = 1f; PassThroughTerrain = false;
             hitTargetIds.Clear();
         }
         internal override void ValidateSnapshotState(Unit caster) => ValidateState(caster);
@@ -181,7 +186,7 @@ namespace Fbt.Core
         internal void Write(BinaryWriter w)
         {
             w.Write((byte)Stage); w.Write(HoldRemaining); w.Write(SequenceId); w.Write(StrikeEvent);
-            w.Write(Direction.X); w.Write(Direction.Y); w.Write(StrikeOrigin.X); w.Write(StrikeOrigin.Y); w.Write(StrikeClockScale);
+            w.Write(Direction.X); w.Write(Direction.Y); w.Write(StrikeOrigin.X); w.Write(StrikeOrigin.Y); w.Write(StrikeClockScale); w.Write(PassThroughTerrain);
             Simulation.WriteTargetIds(w, hitTargetIds);
         }
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
@@ -189,7 +194,7 @@ namespace Fbt.Core
             Stage = (BoostDashStage)r.ReadByte(); HoldRemaining = r.ReadSingle();
             SequenceId = r.ReadInt32(); StrikeEvent = r.ReadInt32();
             Direction = new Vector2(r.ReadSingle(), r.ReadSingle()); StrikeOrigin = new Vector2(r.ReadSingle(), r.ReadSingle());
-            StrikeClockScale = r.ReadSingle();
+            StrikeClockScale = r.ReadSingle(); PassThroughTerrain = r.ReadBoolean();
             if (Stage > BoostDashStage.Hold || !(HoldRemaining >= 0f && HoldRemaining <= HoldDuration)
                 || (Stage != BoostDashStage.Hold && HoldRemaining != 0f) || SequenceId < 0 || StrikeEvent < 0 || StrikeEvent > SequenceId
                 || !(Direction.LengthSquared() > 0.99f && Direction.LengthSquared() < 1.01f)

@@ -428,7 +428,11 @@ namespace Fbt.View
                             }
                         }
                     }
-                    if (gc.Stage >= LeiHengComboStage.FlurryPass && isComboParticipant)
+                    var podiumWorld = boundClient?.World ?? drawnWorld;
+                    bool suppressComboCam = net != null && (net.CurrentLobbyPhase != Fbt.Net.LobbyPhase.InMatch
+                        || (podiumWorld != null && podiumWorld.Rounds.Enabled && podiumWorld.Rounds.MatchEnded)
+                        || (net.CanPreview && net.PreviewPodium));
+                    if (gc.Stage >= LeiHengComboStage.FlurryPass && isComboParticipant && !suppressComboCam)
                         QueueLeiHengComboCamera(e, lv, gc, drawnWorld);
                 }
                 else lv.ComboCamSide = 0;

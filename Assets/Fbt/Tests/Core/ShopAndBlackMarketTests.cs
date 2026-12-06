@@ -245,6 +245,61 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void Wards_ExpireOnLifetimeEnd_AndDespawnAtRoundEnd()
+        {
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (enemy, _) = SpawnPair(1, new Vector2(300f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(new Vector2(-400f, 0f), new Vector2(400f, 0f), startRoundImmediately: true, buyTime: 0f);
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.WardObserver));
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.WardSentry));
+
+            int obsSlot = ikki.FindItemSlot(ItemId.WardObserver);
+            int senSlot = ikki.FindItemSlot(ItemId.WardSentry);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(obsSlot, ikki.Position + new Vector2(120f, 0f))));
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(senSlot, ikki.Position + new Vector2(180f, 0f))));
+
+            Unit obsWard = null, senWard = null;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (u.Kind != UnitKind.Ward) continue;
+                if (u.Loadout == Loadouts.WardObserver) obsWard = u;
+                else if (u.Loadout == Loadouts.WardSentry) senWard = u;
+            }
+            Assert.IsNotNull(obsWard);
+            Assert.IsNotNull(senWard);
+            var obsMod = WardModifier.Of(obsWard);
+            var senMod = WardModifier.Of(senWard);
+            Assert.IsNotNull(obsMod);
+            Assert.IsNotNull(senMod);
+
+            float obsStart = obsMod.Remaining;
+            Run(2.0);
+            Assert.Less(obsMod.Remaining, obsStart - 1.5f, "Ward lifetime ticks down over time");
+            Assert.IsTrue(obsWard.IsAlive);
+
+            // End of round must immediately remove all wards and their modifiers.
+            sim.EndRound(winner: 0, RoundEndReason.Forced);
+            Assert.IsFalse(obsWard.IsAlive, "Observer Ward must despawn at round end");
+            Assert.IsFalse(senWard.IsAlive, "Sentry Ward must despawn at round end");
+            Assert.IsNull(WardModifier.Of(obsWard), "Observer Ward modifier must be cleared at round end");
+            Assert.IsNull(WardModifier.Of(senWard), "Sentry Ward modifier must be cleared at round end");
+
+            // Next round: re-planted ward expires cleanly when its lifetime finishes.
+            sim.Step();
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.WardObserver));
+            int obsSlot2 = ikki.FindItemSlot(ItemId.WardObserver);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(obsSlot2, ikki.Position + new Vector2(120f, 0f))));
+            Assert.IsTrue(obsWard.IsAlive, "Dead ward slot is cleanly reused in next round");
+            var reusedMod = WardModifier.Of(obsWard);
+            Assert.IsNotNull(reusedMod);
+            reusedMod.Remaining = 0.25f;
+            Run(0.35);
+            Assert.IsFalse(obsWard.IsAlive, "Ward must die automatically when WardModifier expires");
+            Assert.IsNull(WardModifier.Of(obsWard));
+        }
+
+        [Test]
         public void FatePig_IsAlwaysLevel3_ExplodesOnChargeEnd_AndReflectsWithoutExplodingOnParry()
         {
             var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);

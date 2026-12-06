@@ -251,12 +251,14 @@ their original playback rate.
 ### F-F — boost dash (`IkkiFF`, ikki_f.lua)
 
 - During Combat Boost, F's slot swaps to F-F, including with the book open, when
-  `IkkiTalents.ShuraMastery` is unlocked. Independent 5-second cooldown.
+  `IkkiTalents.ShuraMastery` is unlocked. Independent `25`-second cooldown.
 - Instant point cast captures the direction, falling back to facing for a zero-length
-  aim. `IkkiFF` advances through `BoostDashStage`: preparation is a separate 1.2-second
+  aim, and sets `IkkiFF.PassThroughTerrain` when cast at `<= 50%` HP (`IkkiFF.PassThroughHealthFraction`).
+  `IkkiFF` advances through `BoostDashStage`: preparation is a separate 1.2-second
   harmless dash, accelerating from 64 to 182 (147.6 units). It ignores D and sets
   `Unit.IsDirectOnly` so only direct unit-target effects can affect Ikki.
-- Then an attacking dash travels 900 at 4200, with side/forward reach 120 plus hull,
+- Then an attacking dash travels 900 at 4200 (`DashTerrainMode.PassThroughAndSettle` when
+  `IkkiFF.PassThroughTerrain` is set, otherwise `DashTerrainMode.Stop`), with side/forward reach 120 plus hull,
   front only, base LVL 3 without F's bonus (`Simulation.BoostCombatLevel` still applies
   `Unit.CombatLevelBonus`, e.g. `IlyasvielBlessingModifier`). Each enemy is hit once, without
   stopping, for current AGI times 6.5 plus 22.75% of Ikki's current missing HP. No stun or knockback.
@@ -536,9 +538,11 @@ their original playback rate.
   into a `30` s hidden flight (model and HP bar hidden; `Ability.HidesHud` / `Simulation.HidesHud`
   hides all HUD chrome in `GameHud`, `HeroPanel`, `MatchMenu`, and `ScoreboardPanel`, leaving only
   the centered hidden Q button with a radial remaining-charge ring via `ZenitsuComboDash.ActiveWindowFraction`;
-  wheel rotates ground-cursor preview and `Order` angle by `5°`). From overcharge through flight, every `0.1` s
-  spawns `3–4` lightning strikes at `25–100%` of arena radius (`r = 172`, `5 × AGI` magical damage,
-  `0.7` s stun; seeded random stream and `ZenitsuCombo.LightningPositions` serialized).
+  wheel rotates ground-cursor preview and `Order` angle by `5°`). Lightnings begin gradually during the
+  `3` s charge (`ZenitsuCombo.ChargeLightningFirstDelay` `0.55` s, accelerating from single bolts every `0.75` s)
+  and reach full cadence from overcharge through flight (`1–2` strikes every `0.1` s at `25–100%` of arena/circle
+  radius, `r = 172`, `5 × AGI` magical damage, `0.7` s stun, hitting allies too while sparing Zenitsu and
+  protected/combo-protected units; seeded random stream and `ZenitsuCombo.LightningPositions` serialized).
 - From `ThunderComboStage.Overcharge` through combo end, `Ability.GrantsEnemyFogVisionActive` /
   `Unit.GrantsEnemyFogVision` / `Simulation.HasTeamEnemyFogVision` reveals non-invisible (or
   true-sighted via `Simulation.HasTrueSight`) enemy units—excluding `UnitKind.Ward` and

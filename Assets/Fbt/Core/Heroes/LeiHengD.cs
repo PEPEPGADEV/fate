@@ -221,7 +221,7 @@ namespace Fbt.Core
         void OnRoundsSpent(Simulation sim, Unit caster, int count, bool deferOverheat)
         {
             if (count <= 0 || caster == null) return;
-            RoundsSpentThisRound += count;
+            RoundsSpentThisRound = Math.Min(1000, RoundsSpentThisRound + count);
             if (LeiHengTalents.HasTiantuiStar(caster))
             {
                 float cdDrop = LeiHengTalents.BulletSpendCooldownReduction * count;
@@ -362,7 +362,7 @@ namespace Fbt.Core
         protected internal override void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) =>
             LeiHengF.Of(caster)?.NotifySkillCombat(sim, caster, defender);
 
-        void CancelCounter() { CounterHitsRemaining = 0; CounterStepRemaining = 0f; CounterSlashIndex = 0; reloadStartedFull = false; }
+        void CancelCounter() { CounterHitsRemaining = 0; CounterStepRemaining = 0f; CounterSlashIndex = 0; counterTargetId = -1; reloadStartedFull = false; }
 
         public void ApplyBurn(Simulation sim, Unit caster, Unit target, int stacks, bool allowFriendly = false, bool isDirect = false)
         {
@@ -636,7 +636,7 @@ namespace Fbt.Core
             || CounterSlashIndex != 0 || CounterDirection != default
             || SlashDeflectRemaining != 0f || SlashDeflectRadius != 0f
             || SlashDeflectAngle != 0f || SlashDeflectDirection != default
-            || reloadStartedFull;
+            || reloadStartedFull || counterTargetId >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -645,7 +645,7 @@ namespace Fbt.Core
             w.Write((byte)Math.Clamp(CounterSlashIndex, 0, 8)); w.Write(CounterDirection.X); w.Write(CounterDirection.Y);
             w.Write(SlashDeflectRemaining); w.Write(SlashDeflectRadius); w.Write(SlashDeflectAngle);
             w.Write(SlashDeflectDirection.X); w.Write(SlashDeflectDirection.Y);
-            w.Write(reloadStartedFull);
+            w.Write(reloadStartedFull); w.Write(counterTargetId);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -657,19 +657,21 @@ namespace Fbt.Core
             float deflectRem = r.ReadSingle(), deflectRad = r.ReadSingle(), deflectAng = r.ReadSingle();
             var deflectDir = new Vector2(r.ReadSingle(), r.ReadSingle());
             reloadStartedFull = r.ReadBoolean();
+            int cTargetId = r.ReadInt32();
             if (Ammo < 0 || Ammo > 32 || rawKind > (byte)LeiHengAmmoKind.Savage
                 || RoundsSpentThisRound < 0 || RoundsSpentThisRound > 1000
                 || counterRem > 8 || !(CounterStepRemaining >= 0f && CounterStepRemaining <= 10f)
                 || counterIdx > 8 || !Simulation.IsFinite(dir)
                 || !(deflectRem >= 0f && deflectRem <= 5f) || !(deflectRad >= 0f && deflectRad <= 2000f)
-                || !(deflectAng >= 0f && deflectAng <= 360f) || !Simulation.IsFinite(deflectDir))
+                || !(deflectAng >= 0f && deflectAng <= 360f) || !Simulation.IsFinite(deflectDir)
+                || cTargetId < -1 || (cTargetId >= 0 && sim.GetUnit(cTargetId) == null))
                 throw new InvalidDataException("Bad LeiHengD snapshot state.");
             LoadedKind = (LeiHengAmmoKind)rawKind;
             CounterHitsRemaining = counterRem; CounterSlashIndex = counterIdx;
             CounterDirection = dir.LengthSquared() > 1e-6f ? Vector2.Normalize(dir) : default;
             SlashDeflectRemaining = deflectRem; SlashDeflectRadius = deflectRad; SlashDeflectAngle = deflectAng;
             SlashDeflectDirection = deflectDir.LengthSquared() > 1e-6f ? Vector2.Normalize(deflectDir) : default;
-            counterProcTick = -1; counterTargetId = -1;
+            counterProcTick = -1; counterTargetId = cTargetId;
         }
 
         internal override void ResetSnapshotState()

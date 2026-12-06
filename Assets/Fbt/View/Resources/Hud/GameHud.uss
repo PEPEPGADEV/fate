@@ -1500,9 +1500,17 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .world-hp-track { height: 9px; background-color: rgb(8, 10, 16); border-width: 1px; border-color: rgba(0, 0, 0, 0.92); border-radius: 2px; overflow: hidden; }
 .unit-bar.kind-master .world-hp-track { height: 7px; }
 .unit-bar.kind-ward .world-hp-track { height: 6px; }
+.unit-bar.kind-ward .world-bar-header { justify-content: center; margin-bottom: 1px; }
+.unit-bar.kind-ward .unit-bar-hp { font-size: 9px; color: rgb(250, 232, 166); -unity-text-align: middle-center; }
 .unit-bar.own .world-hp-track { border-color: rgba(146, 246, 162, 0.72); }
 .world-stun-track { display: none; height: 3px; margin-top: 2px; background-color: rgba(10, 12, 18, 0.90); overflow: hidden; }
-.world-stun-fill { height: 100%; background-color: rgb(250, 208, 88); }
+.world-stun-fill { height: 100%; transform-origin: left center; background-color: rgb(250, 208, 88); }
+.world-sub-track { display: none; height: 3px; margin-top: 1px; background-color: rgba(8, 10, 16, 0.92); border-radius: 1px; overflow: hidden; }
+.world-sub-fill { height: 100%; transform-origin: left center; background-color: rgb(232, 198, 108); }
+.world-sub-fill.sub-cast { background-color: rgb(250, 206, 86); }
+.world-sub-fill.sub-charge { background-color: rgb(92, 188, 255); }
+.world-sub-fill.sub-overcharge { background-color: rgb(255, 134, 68); }
+.world-sub-fill.sub-ward { background-color: rgb(244, 214, 118); }
 
 .combat-pop {
     position: absolute; left: 0; top: 0; translate: -50% -50%;

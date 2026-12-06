@@ -244,7 +244,11 @@ namespace Fbt.Core
                 CancelSequence();
         }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => CancelSequence();
-        internal override void CancelActive(Simulation sim, Unit caster) => CancelSequence();
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            if (caster?.Casting == this) sim?.CancelCast(caster, startCooldown: false);
+            CancelSequence();
+        }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {

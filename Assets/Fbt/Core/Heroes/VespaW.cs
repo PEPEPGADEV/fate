@@ -155,6 +155,7 @@ namespace Fbt.Core
             };
             caster.Knockback = null;
             sim.StartDash(caster, this, caster.Position + dir * travelDist, speed, dp);
+            if (caster.Dash == null) { sim.RemoveDefense(caster, this); FlurryChargesToSpend = 0; }
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -455,9 +456,12 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Charges != MaxCharges || ChargeRestoreRemaining > 0f || PendingStrikeTargetId >= 0
-            || FlurryChargesToSpend > 0 || FlurryActive || flurryReducedF
-            || LastPokeStartTick >= 0 || LastPokeHitTick >= 0 || LastSlashTick >= 0;
+            Charges != MaxCharges || ChargeRestoreRemaining > 0f
+            || PendingStrikeTargetId >= 0 || PendingStrikeRemaining > 0f
+            || FlurryChargesToSpend > 0 || FlurryTargetId >= 0 || FlurryRemainingHits > 0
+            || FlurryTotalHits > 0 || FlurryTimer > 0f || flurryReducedF
+            || LastPokeStartTick >= 0 || LastPokeHitTick >= 0 || LastPokeHitTargetId >= 0
+            || LastSlashTick >= 0 || LastSlashTargetId >= 0 || LastSlashIndex >= 0;
 
         internal override void WriteState(BinaryWriter w)
         {

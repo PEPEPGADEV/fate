@@ -165,7 +165,7 @@
 		"AbilityManaCost"                           "0"
 		"AbilityValues"
 		{
-			"custom_cooldown"                          "5"
+			"custom_cooldown"                          "25"
 			"hit_radius"                               "120"
 			"hit_forward_radius"                       "120"
 			"damage_multiplier"                        "6.5"

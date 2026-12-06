@@ -139,7 +139,7 @@ namespace Fbt.View
 
             if (!cameraOverridden)
             {
-                savedCamFov = cam.fieldOfView;
+                savedCamFov = cam.TryGetComponent<FollowCamera>(out var fc) ? fc.NormalFov : cam.fieldOfView;
                 savedCamPos = cam.transform.position;
                 savedCamRot = cam.transform.rotation;
                 cameraOverridden = true;
@@ -220,23 +220,30 @@ namespace Fbt.View
             }
         }
 
-        void SetVisible(bool visible, Camera cam)
+        void SetVisible(bool visible, Camera cam, bool forceRestoreTransform = false)
         {
             if (visible) return;
             if (stageRoot != null && stageRoot.activeSelf)
                 stageRoot.SetActive(false);
             if (cameraOverridden && cam != null)
             {
-                cam.fieldOfView = savedCamFov;
-                cam.transform.position = savedCamPos;
-                cam.transform.rotation = savedCamRot;
+                FollowCamera fc = null;
+                bool followOwnsCamera = !forceRestoreTransform
+                    && cam.TryGetComponent(out fc)
+                    && fc.isActiveAndEnabled;
+                cam.fieldOfView = followOwnsCamera ? fc.NormalFov : savedCamFov;
+                if (!followOwnsCamera)
+                {
+                    cam.transform.position = savedCamPos;
+                    cam.transform.rotation = savedCamRot;
+                }
             }
             cameraOverridden = false;
         }
 
         public void Dispose(Camera cam)
         {
-            SetVisible(false, cam);
+            SetVisible(false, cam, forceRestoreTransform: true);
             if (stageRoot != null) DestroyObj(stageRoot);
             for (int i = 0; i < ownedMeshes.Count; i++)
                 if (ownedMeshes[i] != null) DestroyObj(ownedMeshes[i]);

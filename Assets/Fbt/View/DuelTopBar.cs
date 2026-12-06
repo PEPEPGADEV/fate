@@ -84,13 +84,13 @@ namespace Fbt.View
 
                 bool isOwn = own != null && predicted.Id == own.Id;
                 var unit = HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
-                if (unit == null)
+                if (unit == null || drawnSim == null)
                 {
                     card.Root.style.display = DisplayStyle.None;
                     continue;
                 }
 
-                if (card.UnitId != predicted.Id || freshMatchReset || (card.LastVisTick >= 0 && world.Tick < card.LastVisTick))
+                if (card.UnitId != predicted.Id || freshMatchReset || (card.LastVisTick >= 0 && drawnSim.Tick + 30 < card.LastVisTick))
                 {
                     card.UnitId = predicted.Id;
                     card.LastVisTick = -1;
@@ -120,14 +120,14 @@ namespace Fbt.View
                     }
                     else if (own != null)
                     {
-                        if (world.Tick == card.LastVisTick && card.LastOwnTeam == own.Team)
+                        if (drawnSim.Tick == card.LastVisTick && card.LastOwnTeam == own.Team)
                         {
                             fogged = card.LastFogged;
                         }
                         else
                         {
-                            fogged = !world.IsVisibleToTeam(predicted, own.Team);
-                            card.LastVisTick = world.Tick;
+                            fogged = !drawnSim.IsVisibleToTeam(unit, own.Team);
+                            card.LastVisTick = drawnSim.Tick;
                             card.LastOwnTeam = own.Team;
                             card.LastFogged = fogged;
                         }

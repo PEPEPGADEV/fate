@@ -78,6 +78,7 @@ namespace Fbt.View
             public float ShownFraction = -1f;
             public int ShownHp = -1;
             public int ShownBarrier = -1;
+            public int ShownWardSec = -1;
             public float ShownMaxHp = -1f;
             public float DamageTrail = 1f;
             public float PeakStun;
@@ -243,6 +244,7 @@ namespace Fbt.View
             bar.LastDummyDamageTick = -1;
             bar.ShownInfiniteHp = false;
             bar.ShownBarrier = -1;
+            bar.ShownWardSec = -1;
             bar.PeakStun = 0f;
             bar.TremorPill.Reset();
             bar.BleedPill.Reset();
@@ -296,9 +298,9 @@ namespace Fbt.View
             }
 
             UpdateBadges(bar, world, remote, own, unit);
-            UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers);
+            UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers, isEnemy);
             UpdateStunBar(bar, unit);
-            UpdateSubBar(bar, drawnSim, unit, localOwned);
+            UpdateSubBar(bar, drawnSim, unit, localOwned, isEnemy);
         }
 
         static void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)
@@ -437,7 +439,7 @@ namespace Fbt.View
             return vis.ShortName ?? vis.Name ?? "";
         }
 
-        static void UpdateHeaderAndHealth(Bar bar, Simulation sim, Unit unit, float dt, bool showNumbers)
+        static void UpdateHeaderAndHealth(Bar bar, Simulation sim, Unit unit, float dt, bool showNumbers, bool isEnemy)
         {
             string displayName = ResolveDisplayName(sim, unit);
             bool hasName = !string.IsNullOrEmpty(displayName);
@@ -455,11 +457,26 @@ namespace Fbt.View
                 bar.NameLabel.style.display = DisplayStyle.None;
             }
 
-            bool showHpLabel = showNumbers && unit.Kind != UnitKind.Ward;
-            bar.HpText.style.display = showHpLabel ? DisplayStyle.Flex : DisplayStyle.None;
-            int barrier = Mathf.CeilToInt(unit.Barrier);
-            if (showHpLabel)
+            bool isWard = unit.Kind == UnitKind.Ward;
+            WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
+            bool showWardTimer = wardMod != null && wardMod.Remaining > 0f;
+            bool showHpLabel = !isWard && showNumbers;
+            bool showRightLabel = showWardTimer || showHpLabel;
+            bar.HpText.style.display = showRightLabel ? DisplayStyle.Flex : DisplayStyle.None;
+            if (showWardTimer)
             {
+                int sec = Mathf.Max(0, Mathf.CeilToInt(wardMod.Remaining));
+                if (sec != bar.ShownWardSec)
+                {
+                    bar.ShownWardSec = sec;
+                    bar.ShownHp = -1;
+                    bar.HpText.text = $"{sec / 60}:{sec % 60:00}";
+                }
+            }
+            else if (showHpLabel)
+            {
+                bar.ShownWardSec = -1;
+                int barrier = Mathf.CeilToInt(unit.Barrier);
                 int hp = Mathf.CeilToInt(unit.Health);
                 bool infiniteHp = sim != null && sim.Dummy.IsInfiniteHpTarget(sim, unit);
                 if (hp != bar.ShownHp || barrier != bar.ShownBarrier || infiniteHp != bar.ShownInfiniteHp)
@@ -472,7 +489,11 @@ namespace Fbt.View
                         : (infiniteHp ? $"{hp} ∞" : hp.ToString());
                 }
             }
-            bar.HeaderRow.style.display = hasName || showHpLabel ? DisplayStyle.Flex : DisplayStyle.None;
+            else
+            {
+                bar.ShownWardSec = -1;
+            }
+            bar.HeaderRow.style.display = hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None;
 
             if (!Mathf.Approximately(bar.ShownMaxHp, unit.MaxHealth))
             {
@@ -507,12 +528,20 @@ namespace Fbt.View
             bar.StunFill.style.scale = new Scale(new Vector2(frac, 1f));
         }
 
-        static void UpdateSubBar(Bar bar, Simulation sim, Unit unit, bool localOwned)
+        static void UpdateSubBar(Bar bar, Simulation sim, Unit unit, bool localOwned, bool isEnemy)
         {
             float subFrac = -1f;
-            int subStyle = 0; // 1 = cast, 2 = charge, 3 = overcharge/combo
+            int subStyle = 0; // 1 = cast, 2 = charge, 3 = overcharge/combo, 4 = allied ward duration
 
-            if (unit.Casting != null)
+            if (unit.Kind == UnitKind.Ward)
+            {
+                if (!isEnemy && WardModifier.Of(unit) is WardModifier wm && wm.TotalDuration > 0f && wm.Remaining > 0f)
+                {
+                    subFrac = Mathf.Clamp01(wm.Remaining / wm.TotalDuration);
+                    subStyle = 4;
+                }
+            }
+            else if (unit.Casting != null)
             {
                 subFrac = unit.Casting.CastFraction(unit);
                 subStyle = 1;
@@ -537,6 +566,7 @@ namespace Fbt.View
                 bar.SubFill.EnableInClassList("sub-cast", subStyle == 1);
                 bar.SubFill.EnableInClassList("sub-charge", subStyle == 2);
                 bar.SubFill.EnableInClassList("sub-overcharge", subStyle == 3);
+                bar.SubFill.EnableInClassList("sub-ward", subStyle == 4);
             }
             if (Mathf.Abs(subFrac - bar.ShownSubFraction) > 0.002f)
             {

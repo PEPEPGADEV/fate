@@ -256,6 +256,21 @@ namespace Fbt.View
             return clip;
         }
 
+        public void StopAll()
+        {
+            active.Clear();
+            staleKeys.Clear();
+            for (int i = 0; i < voices.Count; i++)
+            {
+                var v = voices[i];
+                v.Bound = false;
+                v.Seen = false;
+                v.Paused = false;
+                v.SuppressStop = false;
+                if (v.Source != null) v.Source.Stop();
+            }
+        }
+
         public void Dispose()
         {
             active.Clear();

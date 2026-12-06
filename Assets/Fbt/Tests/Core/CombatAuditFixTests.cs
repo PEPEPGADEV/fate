@@ -461,5 +461,205 @@ namespace Fbt.Core.Tests
             LoadSnapshot(mirror, Snapshot(sim));
             Assert.IsTrue(System.Linq.Enumerable.Any(mirror.Events, e => e.UnitId == a.Id && e.Kind == SimEventKind.AttackClash));
         }
+
+        [Test]
+        public void ZenitsuCombo_RoundResetClearsStaleLightning_SoShiftedCaptureZoneSnapshotRoundTrips()
+        {
+            var grid = new Vector2[RoundState.ZoneSlotCount];
+            for (int c = 0; c < RoundState.ZoneColumnCount; c++)
+                for (int r = 0; r < RoundState.ZoneRowCount; r++)
+                    grid[RoundState.ZoneSlotIndex(c, r)] = new Vector2((c - 2) * 2000f, (r - 1) * 1600f);
+            sim.StartMatch(new Vector2(-4000f, 0f), new Vector2(4000f, 0f), captureZoneCenter: null,
+                startRoundImmediately: true, buyTime: 0f, captureZoneGrid: grid, zoneActivationDelay: 0f, zoneRngSeed: 7u);
+
+            var zen = sim.Spawn(0, sim.Rounds.ZoneCenter, 2000f, 300f, Loadouts.Zenitsu);
+            var foe = sim.Spawn(1, sim.Rounds.ZoneCenter + new Vector2(800f, 0f), 2000f, 300f, Loadouts.Ikki);
+            Assert.IsTrue(sim.TryAddItem(zen, ItemId.ZenitsuRelic));
+
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(9, foe.Position)));
+            Run(6.0); // Enter flight and trigger at least one lightning strike inside Round 1's zone.
+            var combo = ZenitsuCombo.Of(zen);
+            Assert.Greater(combo.LightningPositions.Count, 0, "Expected combo flight lightning strike in Round 1.");
+
+            // Score gap shifts Round 2's capture zone far away (>1200u) from Round 1's zone.
+            for (int i = 0; i < 4; i++) sim.EndRound(winner: 0);
+            sim.Step(); // Starts next round on shifted zone column.
+
+            Assert.AreEqual(0, combo.LightningPositions.Count, "OnRoundReset must clear previous round lightning points.");
+            var mirror = new Simulation(isAuthority: false);
+            Assert.DoesNotThrow(() => LoadSnapshot(mirror, Snapshot(sim)));
+        }
+
+        [Test]
+        public void LeiHengBurnModifier_TickAccumNeverUnderflowsBelowZeroInSnapshots()
+        {
+            var lei = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.LeiHeng);
+            var target = sim.Spawn(1, new Vector2(200f, 0f), 4000f, 300f, Loadouts.Vespa);
+            var burn = sim.ApplyModifier<LeiHengBurnModifier>(target, lei, 8f);
+            Assert.IsNotNull(burn);
+            burn.Stacks = 5;
+            burn.MaxStacks = 10;
+            burn.DpsPerStack = 10f;
+            burn.TotalDuration = 8f;
+            burn.TickAccum = LeiHengBurnModifier.TickInterval - 1e-5f;
+
+            var mirror = new Simulation(isAuthority: false);
+            for (int i = 0; i < Ticks(3.0); i++)
+            {
+                sim.Step();
+                Assert.GreaterOrEqual(burn.TickAccum, 0f);
+                Assert.DoesNotThrow(() => LoadSnapshot(mirror, Snapshot(sim)));
+            }
+        }
+
+        [Test]
+        public void ZenitsuR_AndZenitsuF_SnapshotStateRemainsValidWithFullStoredCharge()
+        {
+            var zen = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
+            var foe = sim.Spawn(1, new Vector2(260f, 0f), 4000f, 300f, Loadouts.Ikki);
+            sim.AddTalentCurrency(zen, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(zen, ZenitsuTalents.RicochetFlash));
+
+            ZenitsuD.Of(zen).StoredCharge = 10f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(4, foe.Position))); // ZenitsuF with full stored charge
+            var mirror = new Simulation(isAuthority: false);
+            Assert.DoesNotThrow(() => LoadSnapshot(mirror, Snapshot(sim)));
+            sim.Apply(zen, Order.Stop());
+
+            ZenitsuD.Of(zen).StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(7, foe.Position))); // ZenitsuR full charge
+            for (int i = 0; i < Ticks(2.0); i++)
+            {
+                sim.Step();
+                Assert.DoesNotThrow(() => LoadSnapshot(mirror, Snapshot(sim)));
+            }
+            var r = ZenitsuR.Of(zen);
+            Assert.IsFalse(r.Sequencing && zen.Dash == null, "ZenitsuR must not stay in dash stage without an active dash.");
+        }
+
+        [Test]
+        public void HeraclesCharge_GrabDragOverDashPassableProp_SettlesVictimOntoWalkableCell()
+        {
+            const int w = 24, h = 10;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * 2 * h * 2];
+            for (int i = 0; i < w * h; i++) { flags[i] = MapNavGrid.NavWalkable; zones[i] = MapNavGrid.ZoneArena; }
+            // Band of NavDashPassable-only cells (trees/small props) across the grab-drag finish region.
+            for (int c = 11; c <= 19; c++)
+                for (int r = 2; r <= 7; r++)
+                    flags[r * w + c] = MapNavGrid.NavDashPassable;
+            sim.Nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w * 2, h * 2, cell * 0.5f, flags, zones, heights);
+
+            var hero = sim.Spawn(0, new Vector2(200f, 320f), 2000f, 300f, Loadouts.Ikki);
+            var ilya = sim.SpawnMaster(hero, Loadouts.Ilyasviel);
+            ilya.Position = hero.Position;
+            var victim = sim.Spawn(1, new Vector2(560f, 320f), 4000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(victim).Radius = 0f;
+
+            var hCharge = HeraclesCharge.Of(ilya);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, victim.Position).WithMaster()));
+            Run(hCharge.HoldTime + HeraclesCharge.RoarTime + 0.05);
+            for (int i = 0; i < Ticks(2.5) && hCharge.Stage != HeraclesStage.None; i++) sim.Step();
+
+            Assert.IsTrue(sim.Nav.IsWalkablePoint(victim.Position.X, victim.Position.Y),
+                $"Victim left on non-walkable cell after Heracles GrabDrag at {victim.Position}.");
+            // Confirm victim can actually walk afterward once stun ends.
+            Run(1.5);
+            var beforeWalk = victim.Position;
+            Assert.IsTrue(sim.Apply(victim, Order.Move(new Vector2(200f, 320f))));
+            Run(0.3);
+            Assert.Greater(Vector2.Distance(beforeWalk, victim.Position), 20f, "Victim must be able to walk after Heracles grab.");
+        }
+
+        [Test]
+        public void IkkiCombo_WhileTemporarilyFrozen_DoesNotPinFreezeTimeScale()
+        {
+            var ikki = sim.Spawn(0, Vector2.Zero, 3000f, 300f, Loadouts.Ikki);
+            var foe = sim.Spawn(1, new Vector2(500f, 0f), 3000f, 300f, Loadouts.LiShuwen);
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.IkkiRelic));
+
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(4, Vector2.Zero)));
+            Run(IkkiF.StanceTime + 0.05);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(12, foe.Position)));
+            // Simulate temporary external BaseTimeScale freeze (e.g. LiShuwenF) right before combo finishes casting.
+            ikki.BaseTimeScale = 0.0001f;
+            sim.SyncTimeScales();
+            sim.CompleteCast(ikki);
+
+            var slow = IkkiComboTimeSlowModifier.Of(ikki);
+            Assert.IsNotNull(slow);
+            Assert.AreEqual(1f, slow.PinnedScale, 1e-4f, "Ikki G must never pin a temporary <1f BaseTimeScale freeze.");
+        }
+
+        [Test]
+        public void ShiroProjection_BlackMarketGuard_GrantsModifierInsteadOfBrickingSlot()
+        {
+            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            Assert.IsTrue(sim.CanReceiveItem(hero, ItemId.BlackMarketGuard, projected: true));
+            Assert.IsTrue(sim.GrantProjectedItem(hero, ItemId.BlackMarketGuard));
+            Assert.IsTrue(hero.HasBlackMarketGuard, "Projected BlackMarketGuard must grant BlackMarketGuardModifier");
+            Assert.IsFalse(hero.HasItem(ItemId.BlackMarketGuard), "BlackMarketGuard must not occupy an unusable inventory slot");
+            Assert.IsFalse(sim.CanReceiveItem(hero, ItemId.BlackMarketGuard, projected: true), "Cannot project duplicate BlackMarketGuard");
+        }
+
+        [Test]
+        public void BaseShopRefund_UsesPaidUnitCost_PreventingDiscountGoldExploit()
+        {
+            sim.StartMatch(Vector2.Zero, new Vector2(1000f, 0f), captureZoneCenter: null, startRoundImmediately: true);
+            var lei = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.LeiHeng);
+            sim.AddTalentCurrency(lei, TalentTier.White, 1);
+            Assert.IsTrue(sim.UnlockTalent(lei, LeiHengTalents.TheThumb));
+            lei.Gold = 5000;
+
+            int discountedCost = sim.GetBaseShopItemCost(lei, ItemId.GuardCharm);
+            int baseCost = ItemCatalog.Cost(ItemId.GuardCharm);
+            Assert.Less(discountedCost, baseCost, "TheThumb must discount Base Shop purchases");
+            Assert.IsTrue(sim.BuyShopItem(lei, ItemId.GuardCharm));
+            int afterBuy = lei.Gold;
+
+            // Losing discount within grace window must still only refund the discounted price actually paid.
+            Assert.IsTrue(sim.ResetTalents(lei, refundCurrency: true));
+            int slot = lei.FindItemSlot(ItemId.GuardCharm);
+            Assert.AreEqual(discountedCost, sim.GetSellRefund(lei, slot));
+            Assert.IsTrue(sim.SellItem(lei, slot));
+            Assert.AreEqual(afterBuy + discountedCost, lei.Gold);
+        }
+
+        [Test]
+        public void TrackingProjectile_AbsorbedOnProtectedTarget_InsteadOfParkingAtZeroDistance()
+        {
+            var thrower = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var target = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Vespa);
+            Assert.IsTrue(sim.TryAddItem(thrower, ItemId.PigBrick));
+
+            int slot = thrower.FindItemSlot(ItemId.PigBrick);
+            Assert.IsTrue(sim.UseItem(thrower, slot, target.Position, target.Id));
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            sim.ApplyModifier<ProtectionModifier>(target, target, 1.0f);
+
+            Run(0.5); // PigBrick reaches protected target and must be absorbed before 1.0 s protection ends.
+            Assert.AreEqual(0, sim.Projectiles.Count, "Tracking projectile must not park on protected target");
+            Run(0.7);
+            Assert.AreEqual(2000f, target.Health, 0.01f, "Protected target must take no delayed damage after protection expires");
+        }
+
+        [Test]
+        public void SetHeroLoadout_ScrubsCrossUnitReferences_SoSnapshotsStayValid()
+        {
+            var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var foe = sim.Spawn(1, new Vector2(180f, 0f), 4000f, 300f, Loadouts.Vespa);
+            var ikkiT = IkkiT.Of(ikki);
+            sim.ApplyHeavySlashSlow(foe, ikki, ikkiT);
+            sim.ApplyKnockback(foe, ikki, Vector2.UnitX, 200f, 0.5f, source: ikkiT);
+            var dp = DashParams.Default(100f);
+            sim.StartDash(foe, null, new Vector2(-400f, 0f), 600f, dp);
+
+            // Switch Ikki (13 abilities + IkkiT/IkkiD captor) to Li Shuwen (10 abilities) while refs exist on foe.
+            sim.SetHeroLoadout(ikki, Loadouts.LiShuwen);
+            var mirror = new Simulation(isAuthority: false);
+            Assert.DoesNotThrow(() => LoadSnapshot(mirror, Snapshot(sim)));
+        }
     }
 }

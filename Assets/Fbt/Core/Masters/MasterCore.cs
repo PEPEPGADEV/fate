@@ -65,7 +65,7 @@ namespace Fbt.Core
             if (master == null || amount <= 0) return;
             if (!wtf) master.MasterMana = Math.Max(0, master.MasterMana - amount);
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
-                core.TotalManaSpent += amount;
+                core.TotalManaSpent = Math.Min(100000, core.TotalManaSpent + amount);
         }
 
         public static float ManaInterval(string loadout) =>
@@ -468,7 +468,7 @@ namespace Fbt.Core
             if (master.MasterState == MasterState.Active && HasReturnTimer)
             {
                 ReturnRemaining = Math.Max(0f, ReturnRemaining - masterDt);
-                if (ReturnRemaining <= 1e-4f && master.Casting == null && !master.IsStunned && !master.PreventsMasterReturn)
+                if (ReturnRemaining <= 1e-4f && master.Casting == null && master.Dash == null && !master.HasActionBlocker && !master.IsStunned && !master.PreventsMasterReturn)
                     MasterCore.ReturnToHolding(sim, master);
             }
         }

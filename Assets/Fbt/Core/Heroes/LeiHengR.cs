@@ -336,8 +336,15 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            if (!Simulation.IsEffectivelyStunned(caster)) return;
+            if (subTick || !Simulation.IsEffectivelyStunned(caster)) return;
+            if (caster.Dash is DashState d && d.AbilityIndex == caster.abilities.IndexOf(this))
+            {
+                sim.EndDash(caster, DashEnd.Stunned);
+                return;
+            }
             Leaping = false;
+            LeapSpeedMult = 0f;
+            FlushDeferredOverheat(sim, caster);
         }
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {

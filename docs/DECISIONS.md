@@ -596,6 +596,44 @@ entry. Read before re-opening a settled question.
     (Rejected: predicting enemy knockbacks on client mirrors + flipping HUD/event timelines on
     `pairedWithOwn` — knocked back lethal-hit corpses, fired wall-slam VFX ahead of server stun/HP,
     duplicated/dropped `SimEvent`s and jumped HP bars backward when returning from predicted to remote.)
+- 2026-12-06 — Host tick exception isolation & snapshot/stuck-unit fixes (`GameNet.cs`, `ZenitsuCombo.cs`,
+  `ZenitsuR.cs`, `ZenitsuT.cs`, `ZenitsuF.cs`, `LeiHengModifiers.cs`, `MasterIlyasviel.cs`, `Modifier.cs`,
+  `SimulationOrders.cs`, `IkkiCombo.cs`, `LiShuwenF.cs`, `PlayerInput.cs`):
+  - Wrap `GameNet` tick execution and `ClientPrediction.SyncLocalHost` / `GameNet.ClientTicked` /
+    `GameNet.SnapshotApplied` callbacks in `try/catch` so an unhandled exception can never escape into
+    FishNet `TimeManager` (which skips its post-tick accumulator subtraction and outgoing data flush on throw,
+    causing `Simulation.Step` to run at render FPS while freezing both host smoothing and remote snapshots).
+  - Clear stale `ZenitsuCombo` lightning points in `Ability.OnRoundReset` (so shifted 5×3 capture zones never fail
+    `Simulation.ReadState`), clamp `LeiHengBurnModifier.TickAccum` non-negative, guard failed `Simulation.StartDash` calls in
+    `ZenitsuR`/`ZenitsuT`/`ZenitsuCombo` and zero-remaining `ZenitsuF` cast start, settle `HeraclesCharge`
+    and `LenJuggleModifier` targets onto walkable cells on finish/dispel/displace (`Modifier.OnDisplaced`),
+    prevent `IkkiCombo` from pinning temporary `< 1` `Unit.BaseTimeScale` freezes (`LiShuwenF` gated on stun),
+    and reset `PlayerInput.ControllingMaster` on round transitions.
+- 2026-12-06 — Full netcode, snapshot, combat, hero/master, and View audit hardening (`GameNet.cs`, `GameNet.Lobby.cs`,
+  `GameNet.Training.cs`, `Prediction.cs`, `NetPackets.cs`, `RemoteInterpolation.cs`, `Simulation.cs`,
+  `SimulationCombat.cs`, `SimulationDash.cs`, `SimulationProjectile.cs`, `SimulationMasters.cs`,
+  `SimulationMatch.cs`, `SimulationState.Units.cs`, `Items.cs`, `VfxPlayer.Workers.cs`, `UnitViews.cs`):
+  - **Netcode & session lifecycle**: pass `"localhost"` explicitly when starting host client; guard host and stale
+    `LobbyStateBroadcast.MatchEpoch` in `GameNet.Lobby.cs` lobby state handler; batch burst snapshot arrivals via
+    `ClientPrediction.IngestSnapshot` + single `ClientPrediction.ReconcilePending` per tick/frame; add `accepted`
+    flag to `SnapshotAssembler.Add`; clear server/client queues on authoritative pause (`ServerInputQueue.ClearPendingForPause`);
+    hydrate `RemoteInterpolation.World` immediately on paused snapshots; configure 15 s FishNet timeout +
+    client-token session takeover in active draft/match; cap `ServerInputQueue.ApplyTick` overflow burst so a
+    lagged `OrderKind.Move` cannot cancel an earlier `OrderKind.Cast` in the same tick; use `Time.unscaledTimeAsDouble`
+    and wrap broadcast/connection handlers in `try/catch`.
+  - **Snapshots, economy & VFX**: clear `ZenitsuD` marks on `ZenitsuR` pause and raise `ZenitsuR` hit read cap;
+    clamp `ZenitsuCombo` pulse timer, `LeiHengD.RoundsSpentThisRound`, and `MasterCoreAbility.TotalManaSpent`;
+    scrub cross-unit `Unit.Knockback`/`Modifier.RemovedOnCasterLoadoutChange`/`AttackClock` refs in `Simulation.SetHeroLoadout`
+    and `Simulation.SetMasterLoadout`; grant `BlackMarketGuardModifier` when Shirou projects `ItemId.BlackMarketGuard`;
+    store `ItemSlot.RefundUnitCost` for Base Shop grace refunds; protect `VfxPlayer.Workers.cs` parallel drain
+    with `try/finally` to eliminate main-thread deadlocks.
+  - **Combat, NavGrid, heroes/masters & View**: absorb tracking projectiles (`ProjectileEnd.Blocked`) on contact
+    with `ProtectionModifier`/`Unit.IsComboProtected` targets; auto-settle non-walkable cells in `Simulation.StepMove`,
+    `Simulation.ApplyKnockback`, `Simulation.ResetTalents`; fix `Simulation.FinishDanteClock` revive order and
+    2v2/3v3 spawn slot offsets; fix Stage 7 `ShiroSwordBarrage` combo-dash latching, `ShiroProjection` Stage 5
+    mid-channel completion, `MasterCoreAbility` return during `LenCatDash`, `VespaCombo` overlapping hold,
+    `LiShuwenCombo` lethal `ItemId.DanteClock` revival, and `LiShuwenF` dispel/leash; fix 4 View pointer-capture leaks,
+    `PlayerInput` combat gating, spectator mode, and `ClientPrediction.RemoteWorld` Fog of War consistency.
 
 ## Content pipeline & VFX
 
@@ -1860,3 +1898,13 @@ entry. Read before re-opening a settled question.
 - 2026-12-06 — Li Shuwen Q `1650` max range & Ikki Cursed Shura `-0.5` stats/s + `-0.2%/s` dash speed drain (`li_shuwen_abilities.kv.txt`, `LiShuwen.cs`, `Modifier.cs`, `Unit.cs`, `Simulation.cs`, `IkkiTalents.cs`, `UnitViews.Events.cs`, `UnitViews.Vespa.cs`, `UnitViews.Ikki.cs`, `HudModifiers.Ikki.cs`, `AbilityVisuals.Ikki.cs`, `TalentVisuals.Ikki.cs`, `IkkiTalentTests.cs`):
   - Raised `LiShuwenQ.MaxDashDistance` (`max_dash_distance`) from `1250` to `1650`.
   - Lowered `IkkiShuraDrainModifier` stat drain from `-1` to `-0.5` STR/AGI/INT per stack (`IkkiTalents.CursedShuraStatsDrainPerStack = 0.5f`) and added generic `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier` (clamped at `>= 0.05`, applied to `Simulation.MoveDash` `dt` and View dash animation/ribbon clocks) so `IkkiShuraDrainModifier` slows all of Ikki's dashes by `0.2%` per second (`IkkiTalents.CursedShuraDashSlowPctPerStack = 0.2f`) while preserving exact dash distances.
+- 2026-12-06 — Zenitsu combo lightning/audio cleanup, Shirou Stage 4 seal threshold (`25 → 20`), and Li Shuwen R/T cooldown reductions (`zenitsu_abilities.kv.txt`, `ZenitsuCombo.cs`, `UnitViews.Zenitsu.cs`, `shiro.kv.txt`, `MasterShiro.cs`, `AbilityVisuals.Masters.cs`, `li_shuwen_abilities.kv.txt`, `LiShuwenT.cs`, `MasterShiroTests.cs`, `LiShuwenTTests.cs`, `LiShuwenWhiteTalentTests.cs`):
+  - Cut `ZenitsuCombo` ambient lightning density from `3–4` bolts every `0.1` s to `1–2` bolts every `0.25` s (`zone_lightning_interval`, reducing simultaneous `zenitsu_lighting_strike.vpcf` precache from `42` to `14`), throttled combo lightning SFX to `>= 28` ticks (`~0.5` s) at `0.30×` volume, and lowered Zenitsu combo release (`0.50×`), 2D Q voice/SFX (`0.45×`), victim hit (`0.55×`), and combo music (`0.65×`) volumes in `UnitViews.Zenitsu.cs`.
+  - Lowered `ShiroEvolution.Stage4SpentThreshold` (`stage4_spent_seals`) from `25` to `20`, interpolated `ShiroEvolution.Stage4SpentThreshold` in `AbilityVisuals.Masters.cs`, and reduced `ShiroSwordBarrage` (F) `custom_cast_time` from `1.0` s to `0.75` s (scaling `shirou_anim` cast rate proportionally in `UnitViews.Shiro.cs` and formatting `{b.CastTime:0.##}`).
+  - Lowered `LiShuwenR` base cooldown from `35` s to `30` s and `LiShuwenT` base cooldown from `44` s to `38` s (`32` s with `LiShuwenTalents.OneInchPower`).
+- 2026-12-06 — Zenitsu combo friendly-fire lightnings, Ikki F-F `25` s CD + low-HP wall pass-through, and Li Shuwen stun/speed pass (`ZenitsuCombo.cs`, `AbilityVisuals.Zenitsu.cs`, `ikki_abilities.kv.txt`, `IkkiFF.cs`, `AbilityVisuals.Ikki.cs`, `li_shuwen_abilities.kv.txt`, `AbilityVisuals.LiShuwen.cs`, `ZenitsuComboTests.cs`, `IkkiBoostDashTests.cs`):
+  - Made `ZenitsuCombo` ambient arena lightnings damage and stun allies too (excluding Zenitsu himself, `Unit.IsProtected`, and `Unit.IsComboProtected`), keeping charge pulses and overcharge blast enemy-only.
+  - Raised `IkkiFF` cooldown from `5` s to `25` s and added serialized `IkkiFF.PassThroughTerrain` (`IkkiFF.PassThroughHealthFraction = 0.5f`): casting F-F at `<= 50%` HP switches its Strike dash to `DashTerrainMode.PassThroughAndSettle`.
+  - Trimmed Li Shuwen stuns across his kit (`li_shuwen_q` `0.25–0.90 → 0.20–0.75` s, `li_shuwen_q_recast` `0.65 → 0.50` s, wall slams `1.25 → 1.0` s, `li_shuwen_w` base `0.35 → 0.25` s / flurry `0.28 → 0.22` s / finisher `0.65 → 0.50` s, `li_shuwen_r` `0.28 → 0.23` s, `li_shuwen_f` tornado `0.35 → 0.25` s, `li_shuwen_t` `0.22/0.85 → 0.18/0.65` s, `li_shuwen_combo` `1.2 → 1.0` s), sped up talented `LiShuwenW` (`flurry_strike_windup` `0.10 → 0.085` s, `flurry_strike_interval` `0.175 → 0.14` s, `flurry_finisher_windup` `0.20 → 0.16` s), and sped up base `LiShuwenR` (`custom_cast_time` `0.5 → 0.42` s with `Rate = 1.90f`, `strike_windup` `0.10 → 0.085` s, `strike_interval` `0.175 → 0.145` s).
+  - Imported Master Shirou's `"death"` animation (`Assets/Art/Masters/Shiro/emiya_death.fbx`, `1.0` s @ `30` fps, WrapMode.ClampForever) into `Assets/Art/Masters/Shiro/shirou.vmdl` so `MasterState.Downed` plays it automatically via `UnitViews.SyncDeathAnimation`.
+  - Added gradual `ZenitsuCombo` lightning ramp during the `3` s `ThunderComboStage.Charging` cast (`ZenitsuCombo.ChargeLightningFirstDelay = 0.55` s, quadratic ease from `ZenitsuCombo.ChargeLightningStartInterval = 0.75` s single bolts down to `1–2` bolts every `0.1` s `zone_lightning_interval` in `Overcharge..Flight`, keeping `28`-tick throttled `0.30×` lightning SFX and precaching `24` bolts).

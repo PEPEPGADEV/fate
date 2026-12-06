@@ -158,6 +158,8 @@ namespace Fbt.Core
             p.Duration = Simulation.RouteLength(caster.Position, points) / speed + Simulation.TickDt;
             p.TerrainMode = close ? DashTerrainMode.PassThroughAndSettle : ZenitsuTalents.DashTerrainModeFor(caster);
             sim.StartDash(caster, this, points, speed, p);
+            if (caster.Dash == null || caster.Dash.AbilityIndex != caster.abilities.IndexOf(this))
+                Cancel(sim, caster);
         }
 
         void StartFinal(Simulation sim, Unit caster)
@@ -173,6 +175,8 @@ namespace Fbt.Core
             dash.Level = level; dash.FrontOnly = true; dash.Duration = FinalRange / speed + Simulation.TickDt;
             dash.TerrainMode = close ? DashTerrainMode.PassThroughAndSettle : ZenitsuTalents.DashTerrainModeFor(caster);
             sim.StartDash(caster, this, caster.Position + direction * FinalRange, speed, dash);
+            if (caster.Dash == null || caster.Dash.AbilityIndex != caster.abilities.IndexOf(this))
+                Cancel(sim, caster);
         }
 
         void Damage(Simulation sim, Unit caster, Unit victim, float multiplier, bool isDirect = false)

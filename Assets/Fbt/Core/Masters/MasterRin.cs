@@ -123,6 +123,7 @@ namespace Fbt.Core
         {
             StonesMode = false;
             ShotsFired = 0;
+            if (caster != null) caster.MasterCastFacingLocked = false;
             base.OnCastInterrupted(sim, caster);
         }
 
@@ -162,6 +163,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            caster.MasterCastFacingLocked = false;
             StartMasterCooldown(sim, caster, StonesMode ? StonesCastTime : CastTime);
             bool stones = StonesMode;
             StonesMode = false;

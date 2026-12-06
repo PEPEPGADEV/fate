@@ -199,7 +199,16 @@ namespace Fbt.Core
         internal void DisplaceUnit(Unit unit, Ability source = null)
         {
             if (unit != null)
-                unit.modifiers.RemoveAll(m => m.RemovedOnDisplace(source));
+            {
+                for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                {
+                    if (i >= unit.modifiers.Count) continue;
+                    var m = unit.modifiers[i];
+                    if (!m.RemovedOnDisplace(source)) continue;
+                    unit.modifiers.RemoveAt(i);
+                    m.OnDisplaced(this, unit);
+                }
+            }
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];

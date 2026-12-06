@@ -476,6 +476,7 @@ namespace Fbt.Core
             };
             caster.Knockback = null;
             sim.StartDash(caster, this, caster.Position + backDir * BackdashDistance, BackdashSpeed, dp);
+            if (caster.Dash == null) { PendingTargetId = -1; PendingDashDir = default; }
         }
 
         static void InterruptQweKnockback(Simulation sim, Unit victim)

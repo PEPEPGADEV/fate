@@ -134,7 +134,7 @@ namespace Fbt.View
                     else mv.ShiroCastFx.SetControlPoint(0, hand.position, hand.rotation);
                 }
 
-                float baseRate = castingBarrage ? 0.77f : 0.5f;
+                float baseRate = castingBarrage ? (sb.CastTime > 1e-3f ? 0.77f / sb.CastTime : 0.77f) : 0.5f;
                 float rate = baseRate * unit.TimeScale;
                 if (e.Clip != "shirou_anim") PlayFromStart(e, "shirou_anim", rate, unit.TimeScale);
                 else if (e.Animation != null && e.Animation["shirou_anim"] != null)

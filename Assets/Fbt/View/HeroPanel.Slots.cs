@@ -509,9 +509,15 @@ namespace Fbt.View
             }
         }
 
-        void UpdateBuffBar(Simulation world, Unit unit)
+        void UpdateBuffBar(Simulation world, Unit unit, bool hideWardTimer = false)
         {
             HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: hoveredBuff != null);
+            if (hideWardTimer)
+            {
+                for (int i = buffBuffer.Count - 1; i >= 0; i--)
+                    if (buffBuffer[i].Key == "ward-lifetime")
+                        buffBuffer.RemoveAt(i);
+            }
             while (buffViews.Count < buffBuffer.Count)
                 buffViews.Add(CreateBuffView());
 

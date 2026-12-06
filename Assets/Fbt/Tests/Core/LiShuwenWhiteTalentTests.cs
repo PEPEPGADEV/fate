@@ -305,20 +305,20 @@ namespace Fbt.Core.Tests
             var talEnemy = talSim.Spawn(1, new Vector2(120f, 0f), 10000f, 300f, Loadouts.Proto);
             var talT = LiShuwenT.Of(talLi);
 
-            Assert.AreEqual(44f, baseT.EffectiveCooldown(baseLi), 1e-3f);
+            Assert.AreEqual(38f, baseT.EffectiveCooldown(baseLi), 1e-3f);
             Assert.AreEqual(2.155f, baseT.EffectiveDamageMultiplier(baseLi), 1e-4f);
 
             UnlockWhite(talSim, talLi, LiShuwenTalents.OneInchPower);
             Assert.IsTrue(LiShuwenTalents.HasOneInchPower(talLi));
-            Assert.AreEqual(38f, talT.EffectiveCooldown(talLi), 1e-3f);
+            Assert.AreEqual(32f, talT.EffectiveCooldown(talLi), 1e-3f);
             Assert.AreEqual(2.875f, talT.EffectiveDamageMultiplier(talLi), 1e-4f);
 
             float baseHp = baseEnemy.Health;
             float talHp = talEnemy.Health;
             Assert.IsTrue(baseSim.Apply(baseLi, Order.Cast(7, baseEnemy.Position)));
             Assert.IsTrue(talSim.Apply(talLi, Order.Cast(7, talEnemy.Position)));
-            Assert.AreEqual(44f, baseT.CooldownRemaining, 1e-3f);
-            Assert.AreEqual(38f, talT.CooldownRemaining, 1e-3f);
+            Assert.AreEqual(38f, baseT.CooldownRemaining, 1e-3f);
+            Assert.AreEqual(32f, talT.CooldownRemaining, 1e-3f);
 
             for (int i = 0; i < TestTime.Ticks(3.0f) && (baseT.Active || talT.Active); i++)
             {

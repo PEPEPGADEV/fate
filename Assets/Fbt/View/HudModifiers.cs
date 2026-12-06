@@ -541,6 +541,27 @@ namespace Fbt.View
                         AddVespaFPhaseBuff(unit, results, includeTooltipText);
                         break;
                     }
+                    case WardModifier ward:
+                    {
+                        bool sentry = unit.Loadout == Loadouts.WardSentry || ward.TrueSightRadius > 0f;
+                        var icon = ItemVisual.IconOf(sentry ? ItemId.WardSentry : ItemId.WardObserver);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "ward-lifetime",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "В" : null,
+                            Remaining = ward.Remaining,
+                            Fraction = ward.TotalDuration > 0f ? Mathf.Clamp01(ward.Remaining / ward.TotalDuration) : -1f,
+                            Title = sentry ? "Sentry Ward" : "Observer Ward",
+                            Description = includeTooltipText
+                                ? (sentry
+                                    ? $"Оставшееся время жизни варда. Раскрывает невидимых врагов в радиусе {ward.TrueSightRadius:0} u. Пропадает в конце раунда."
+                                    : "Оставшееся время жизни варда. Даёт обзор вокруг точки установки. Пропадает в конце раунда.")
+                                : null,
+                        });
+                        break;
+                    }
                     default:
                     {
                         CollectHeroSpecificModifier(unit, mod, results, includeTooltipText);

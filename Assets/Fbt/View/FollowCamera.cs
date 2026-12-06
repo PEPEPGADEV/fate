@@ -19,6 +19,8 @@ namespace Fbt.View
         float smoothedZoom, zoomVelocity;
         bool hasSmoothedFocus;
         Quaternion normalRotation, baseRotation, cinematicRotation;
+        float normalFov = 60f;
+        internal float NormalFov => normalFov;
         Vector3 cinematicPosition;
         bool wasCinematic, wasVespaSide;
 
@@ -88,6 +90,7 @@ namespace Fbt.View
             if (units == null) units = FindFirstObjectByType<UnitViews>();
             offset = transform.position;
             normalRotation = transform.rotation;
+            if (cam != null) normalFov = cam.fieldOfView;
             baseRotation = normalRotation;
             smoothedZoom = DistancePercent / 100f;
             basePosition = offset * smoothedZoom;
@@ -127,6 +130,30 @@ namespace Fbt.View
 
         void LateUpdate()
         {
+            if (hud != null && hud.IsStageCameraActive)
+            {
+                if (Cursor.lockState == CursorLockMode.Confined)
+                    Cursor.lockState = CursorLockMode.None;
+                panDrag = false;
+                wasCinematic = false;
+                wasVespaSide = false;
+                hasSmoothedFocus = false;
+                hasInitializedFocus = false;
+                velocity = Vector3.zero;
+                zoomVelocity = 0f;
+                baseRotation = normalRotation;
+                disorientYaw = 0f;
+                disorientTargetYaw = 0f;
+                disorientWasUnwinding = false;
+                disorientUnwindStartYaw = 0f;
+                seenDisorientHitSeq = 0;
+                ClearShake();
+                return;
+            }
+            if (cam != null && cam.fieldOfView != normalFov)
+                cam.fieldOfView = normalFov;
+            if (units == null) return;
+
             var settings = GameSettings.Current;
             var mouse = Mouse.current;
             var kb = Keyboard.current;
@@ -134,7 +161,8 @@ namespace Fbt.View
             bool uiBlocking = hud != null && (hud.LobbyBlocking || hud.SuppressCombatInput);
 
             var own = units.Own;
-            if (own == null)
+            bool hasWorld = units.HasWorld;
+            if (own == null && !hasWorld)
                 hasInitializedFocus = false;
 
             bool centerHeld = false;
@@ -158,7 +186,7 @@ namespace Fbt.View
                 }
             }
 
-            var desiredLock = ShouldConfineCursor(Application.isFocused, uiBlocking, own != null, settings.CameraLock, settings.EdgePan)
+            var desiredLock = ShouldConfineCursor(Application.isFocused, uiBlocking, own != null || hasWorld, settings.CameraLock && own != null, settings.EdgePan)
                 ? CursorLockMode.Confined
                 : CursorLockMode.None;
             if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
@@ -172,7 +200,7 @@ namespace Fbt.View
                     DistancePercent = Mathf.RoundToInt(DistancePercent * Mathf.Pow(1f - ZoomPerNotch, Mathf.Sign(scroll)));
             }
 
-            bool follow = settings.CameraLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue;
+            bool follow = own != null && (settings.CameraLock || centerHeld || combo?.Active == true || units.ActiveSideCamera.Active || units.RouteCamera.HasValue);
 
             bool snapInitial = false;
             if (own != null && !hasInitializedFocus)
@@ -216,7 +244,7 @@ namespace Fbt.View
             {
                 focusPosition = units.RouteCamera ?? own.position;
             }
-            else if (own != null && !uiBlocking)
+            else if (!uiBlocking && (own != null || hasWorld))
             {
                 var pan = ReadPanInput(kb, mouse, settings, hud);
                 if (pan.sqrMagnitude > 0f)

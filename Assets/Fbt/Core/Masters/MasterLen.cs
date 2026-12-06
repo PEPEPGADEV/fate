@@ -165,6 +165,8 @@ namespace Fbt.Core
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
             caster.MasterState == MasterState.Active && caster.MasterIsLenCat && Stage == LenDashStage.None;
 
+        internal override bool BlocksActions(Unit caster) => Stage != LenDashStage.None && Stage != LenDashStage.Linger;
+
         internal override void CancelActive(Simulation sim, Unit caster) => ResetCombo();
 
         internal void ResetCombo()

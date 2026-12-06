@@ -248,7 +248,7 @@ namespace Fbt.Core
                     {
                         u.inventory[s].RefundRemaining = u.inventory[s].RefundRemaining - TickDt <= Epsilon
                             ? 0f : u.inventory[s].RefundRemaining - TickDt;
-                        if (u.inventory[s].RefundRemaining <= 0f) u.inventory[s].RefundCharges = 0;
+                        if (u.inventory[s].RefundRemaining <= 0f) { u.inventory[s].RefundCharges = 0; u.inventory[s].RefundUnitCost = 0; }
                     }
                 }
             }
@@ -319,7 +319,7 @@ namespace Fbt.Core
 
             if (ReplayBufferedOrder(unit)) return;
 
-            if (unit.Dash != null)
+            if (!knocked && unit.Dash != null)
             {
                 MoveDash(unit, unit.Dash, TickDt * unit.TimeScaleFor(TimeChannel.Dash) * unit.DashSpeedMultiplier * unit.Dash.Clock.Advance(this));
                 return;
@@ -382,6 +382,9 @@ namespace Fbt.Core
                 StepFreePathMove(unit, dt, budget);
                 return;
             }
+
+            if (!Nav.IsWalkablePoint(unit.Position.X, unit.Position.Y))
+                unit.Position = SettleOnNav(unit.Position);
 
             bool repathedThisTick = false;
             while (budget > Epsilon && unit.MoveTarget is Vector2 goal)
@@ -601,7 +604,7 @@ namespace Fbt.Core
             else if (Vector2.DistanceSquared(unit.Position, desired) > 1e-6f && Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
             {
                 int abilityIndex = k.SourceAbilityIndex;
-                unit.Position = safe;
+                unit.Position = SettleOnNav(safe);
                 unit.Knockback = null;
                 SettleUnit(unit);
                 if (abilityIndex >= 0 && owner != null && abilityIndex < owner.abilities.Count)
@@ -612,8 +615,10 @@ namespace Fbt.Core
             if (progress >= 1f - Epsilon)
             {
                 unit.Knockback = null;
-                if (k.PassThroughTerrain && Nav != null && Nav.IsLoaded)
-                    unit.Position = SettleOnNav(unit.Position, k.StartZone, k.StartComponent);
+                if (Nav != null && Nav.IsLoaded)
+                    unit.Position = k.PassThroughTerrain
+                        ? SettleOnNav(unit.Position, k.StartZone, k.StartComponent)
+                        : SettleOnNav(unit.Position);
                 SettleUnit(unit);
             }
         }

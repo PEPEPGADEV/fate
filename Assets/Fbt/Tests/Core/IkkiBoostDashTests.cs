@@ -43,7 +43,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void KvAndSwap_UsesItsOwnCooldownInBothPanels_ExpiryRestoresF()
         {
-            Assert.AreEqual((5f, 900f, 4200f, 120f, 120f, 3), (FF.Cooldown, FF.Distance, FF.Speed, FF.HitRadius, FF.ForwardRadius, FF.CombatLevel));
+            Assert.AreEqual((25f, 900f, 4200f, 120f, 120f, 3), (FF.Cooldown, FF.Distance, FF.Speed, FF.HitRadius, FF.ForwardRadius, FF.CombatLevel));
             Assert.AreEqual((6.5f, 22.75f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.MissHealthPercent, FF.MissStunDuration));
             Assert.IsFalse(sim.IssueCast(ikki, FF, CastTarget.None));
             Boost(); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
@@ -205,6 +205,70 @@ namespace Fbt.Core.Tests
             EndStrike(); Run(0.2);
             Assert.IsInstanceOf<IkkiQ>(ikki.Casting);
             Run(0.6); Assert.AreEqual(new Vector2(1600f, 0f), ikki.MoveTarget.Value);
+        }
+
+        [Test]
+        public void LowHpAtCast_PassesThroughObstacles_WhileAboveHalfHpStopsAtWall()
+        {
+            // 32x10 grid (64u cells = 2048x640): solid building obstacle at cols 8..9 (x = 512..640), rows 2..7 (same arena component).
+            int w = 32, h = 10;
+            float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++)
+            {
+                int idx = r * w + c;
+                bool wall = (c == 8 || c == 9) && r >= 2 && r <= 7;
+                flags[idx] = wall ? (byte)0 : MapNavGrid.NavWalkable;
+                zones[idx] = MapNavGrid.ZoneArena;
+            }
+            var nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w, h, cell, flags, zones, heights);
+            var navSim = new Simulation(nav: nav);
+
+            Unit SpawnIkkiAt(float x, float y)
+            {
+                var u = navSim.Spawn(0, new Vector2(x, y), 10000f, 300f, Loadouts.Ikki);
+                navSim.AddTalentCurrency(u, TalentTier.Yellow, 1);
+                Assert.IsTrue(navSim.UnlockTalent(u, IkkiTalents.ShuraMastery));
+                return u;
+            }
+
+            // 1. Cast above 50% HP (51%) -> stops before the wall at x = 512.
+            var highHp = SpawnIkkiAt(250f, 320f);
+            var target = navSim.Spawn(1, new Vector2(850f, 320f), 10000f, 300f);
+            Assert.IsTrue(navSim.Apply(highHp, Order.Cast(4, Vector2.Zero)));
+            for (int i = Ticks(IkkiF.StanceTime); i > 0; i--) navSim.Step();
+            highHp.Health = highHp.MaxHealth * 0.51f;
+            Assert.IsTrue(navSim.Apply(highHp, Order.Cast(4, target.Position)));
+            var highFf = IkkiFF.Of(highHp);
+            Assert.IsFalse(highFf.PassThroughTerrain);
+            Assert.AreEqual(25f, highFf.CooldownRemaining, 0.05f);
+            for (int i = Ticks(IkkiFF.WindupDuration + 0.6); i > 0 && highFf.Stage != BoostDashStage.Hold; i--) navSim.Step();
+            Assert.Less(highHp.Position.X, 512f, "F-F cast above 50% HP must stop at solid obstacles");
+            Assert.AreEqual(target.MaxHealth, target.Health, 1e-3f);
+
+            // 2. Cast at <= 50% HP (exact 50%) -> passes through the wall (even if healed during windup!) and hits enemy behind it.
+            var lowHp = SpawnIkkiAt(250f, 320f);
+            Assert.IsTrue(navSim.Apply(lowHp, Order.Cast(4, Vector2.Zero)));
+            for (int i = Ticks(IkkiF.StanceTime); i > 0; i--) navSim.Step();
+            lowHp.Health = lowHp.MaxHealth * 0.50f;
+            Assert.IsTrue(navSim.Apply(lowHp, Order.Cast(4, target.Position)));
+            var lowFf = IkkiFF.Of(lowHp);
+            Assert.IsTrue(lowFf.PassThroughTerrain, "F-F cast at <= 50% HP must enable terrain pass-through");
+
+            // Snapshot round-trip preserves PassThroughTerrain during Windup.
+            var snapCopy = new Simulation(isAuthority: false, nav: nav);
+            Restore(snapCopy, Snapshot(navSim));
+            Assert.IsTrue(IkkiFF.Of(snapCopy.GetUnit(lowHp.Id)).PassThroughTerrain);
+
+            // Heal back to full HP mid-windup -> cast-time condition still grants pass-through on Strike.
+            lowHp.Health = lowHp.MaxHealth;
+            for (int i = Ticks(IkkiFF.WindupDuration + 0.6); i > 0 && lowFf.Stage != BoostDashStage.Hold; i--) navSim.Step();
+            Assert.Greater(lowHp.Position.X, 640f, "F-F cast at <= 50% HP must pass cleanly through solid obstacles");
+            Assert.IsTrue(nav.IsTraversable(lowHp.Position.X, lowHp.Position.Y));
+            Assert.Less(target.Health, target.MaxHealth, "F-F passing through wall must strike enemy behind it");
         }
 
         [Test]

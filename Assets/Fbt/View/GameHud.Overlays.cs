@@ -516,9 +516,11 @@ namespace Fbt.View
                 var predicted = world.Units[i];
                 if (predicted == null) continue;
                 bool isOwn = own != null && (predicted.Id == own.Id || world.GetHero(predicted)?.Id == own.Id);
-                var unit = isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+                var remoteUnit = !isOwn && remote != null ? remote.GetUnit(predicted.Id) : null;
+                var drawnSim = remoteUnit != null ? remote : world;
+                var unit = remoteUnit ?? predicted;
                 if (unit == null || !unit.IsTargetable || unit.IsProtected
-                    || (unit.IsCamouflaged && (own == null || unit.Team == own.Team || world.IsCamouflagedFrom(unit, own.Team)))) continue;
+                    || (unit.IsCamouflaged && (own == null || unit.Team == own.Team || drawnSim.IsCamouflagedFrom(unit, own.Team)))) continue;
                 if (!views.TryGetHudAnchor(unit.Id, out var groundPos, out _)) continue;
 
                 var forward = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);

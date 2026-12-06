@@ -83,6 +83,8 @@ namespace Fbt.View
         float captureZoneRadius;
         Color captureZoneColor;
         bool dragging;
+        int capturedPointerId = -1;
+        bool canIssueMoveOrders;
         float nextRefreshTime;
 
         public VisualElement Root => container;
@@ -130,12 +132,22 @@ namespace Fbt.View
                 canvasHost.RegisterCallback<PointerDownEvent>(OnPointerDown);
                 canvasHost.RegisterCallback<PointerMoveEvent>(OnPointerMove);
                 canvasHost.RegisterCallback<PointerUpEvent>(OnPointerUp);
-                canvasHost.RegisterCallback<PointerCaptureOutEvent>(_ => dragging = false);
+                canvasHost.RegisterCallback<PointerCaptureOutEvent>(_ => { dragging = false; capturedPointerId = -1; });
             }
+        }
+
+        void ReleaseDragCapture()
+        {
+            dragging = false;
+            int ptrId = capturedPointerId;
+            capturedPointerId = -1;
+            if (canvasHost != null && ptrId >= 0 && canvasHost.HasPointerCapture(ptrId))
+                canvasHost.ReleasePointer(ptrId);
         }
 
         public void Dispose()
         {
+            ReleaseDragCapture();
             for (int i = 0; i < proceduralTextures.Count; i++)
             {
                 if (proceduralTextures[i] != null) UnityEngine.Object.Destroy(proceduralTextures[i]);
@@ -192,10 +204,12 @@ namespace Fbt.View
             container.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
             if (!show)
             {
-                dragging = false;
+                ReleaseDragCapture();
+                canIssueMoveOrders = false;
                 hasOverlayHash = false;
                 return;
             }
+            canIssueMoveOrders = own != null || (playerInput != null && playerInput.CommandHeroId >= 0);
 
             SyncMapMetadata();
 
@@ -216,14 +230,16 @@ namespace Fbt.View
             for (int i = 0; i < world.Units.Count; i++)
             {
                 var predicted = world.Units[i];
-                if (predicted == null || !predicted.IsAlive) continue;
+                if (predicted == null) continue;
                 bool isOwn = predicted.Id == ownId;
-                var u = isOwn ? predicted : (remote?.GetUnit(predicted.Id) ?? predicted);
+                var remoteUnit = !isOwn && remote != null ? remote.GetUnit(predicted.Id) : null;
+                var drawnWorld = remoteUnit != null ? remote : world;
+                var u = remoteUnit ?? predicted;
                 if (u == null || !u.IsAlive) continue;
                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active) continue;
 
                 bool isFriend = u.Team == ownTeam;
-                if (!isFriend && (u.IsHiddenByItem || world.IsCamouflagedFrom(u, own != null ? ownTeam : -1) || (own != null && !world.IsVisibleToTeam(u, ownTeam))))
+                if (!isFriend && (u.IsHiddenByItem || drawnWorld.IsCamouflagedFrom(u, own != null ? ownTeam : -1) || (own != null && !drawnWorld.IsVisibleToTeam(u, ownTeam))))
                     continue;
 
                 markers.Add(new Marker
@@ -535,13 +551,17 @@ namespace Fbt.View
             if (e.button == 0)
             {
                 e.StopPropagation();
+                ReleaseDragCapture();
                 dragging = true;
+                capturedPointerId = e.pointerId;
                 canvasHost.CapturePointer(e.pointerId);
                 PanCameraTo(simPos);
             }
             else if (e.button == 1)
             {
                 e.StopPropagation();
+                bool canMove = canIssueMoveOrders && (playerInput != null ? playerInput.CommandHeroId >= 0 : net?.Client?.OwnUnit != null);
+                if (!canMove) return;
                 if (playerInput != null)
                     playerInput.QueueCommandOrder(Order.Move(simPos).WithMaster(playerInput.IsCommandingMaster));
                 else if (net != null)
@@ -559,7 +579,7 @@ namespace Fbt.View
             if (!dragging || canvasHost == null) return;
             if ((e.pressedButtons & 1) == 0)
             {
-                dragging = false;
+                ReleaseDragCapture();
                 if (canvasHost.HasPointerCapture(e.pointerId))
                     canvasHost.ReleasePointer(e.pointerId);
                 return;
@@ -571,10 +591,14 @@ namespace Fbt.View
 
         void OnPointerUp(PointerUpEvent e)
         {
+            if (e.button == 0 || !dragging)
+            {
+                if (canvasHost != null && canvasHost.HasPointerCapture(e.pointerId))
+                    canvasHost.ReleasePointer(e.pointerId);
+                if (capturedPointerId == e.pointerId) capturedPointerId = -1;
+            }
             if (e.button != 0 || !dragging) return;
             dragging = false;
-            if (canvasHost != null && canvasHost.HasPointerCapture(e.pointerId))
-                canvasHost.ReleasePointer(e.pointerId);
             e.StopPropagation();
         }
 

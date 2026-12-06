@@ -89,7 +89,8 @@ namespace Fbt.Core
         {
             points.Clear(); hits.Clear();
             Origin = caster.Position;
-            caster.CastRemaining -= ZenitsuD.Of(caster)?.TakeCharge(EffectiveMaxCharge(caster)) ?? 0f;
+            caster.CastRemaining = Math.Max(0f, caster.CastRemaining - (ZenitsuD.Of(caster)?.TakeCharge(EffectiveMaxCharge(caster)) ?? 0f));
+            if (caster.CastRemaining <= 1e-4f) { sim.CompleteCast(caster); return; }
             ChargeCastDuration = caster.CastRemaining;
             ZenitsuD.Of(caster)?.BeginTalentChargePulse(caster, GatheredCharge(caster), EffectiveMaxCharge(caster) * 0.5f);
         }

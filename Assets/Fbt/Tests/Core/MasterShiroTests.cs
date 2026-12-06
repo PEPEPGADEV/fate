@@ -63,6 +63,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, master.MasterMaxMana, "Stage 1 starts at 3 base - 1 penalty = 2 max seals");
             Assert.AreEqual(2, master.MasterMana);
             Assert.AreEqual(20f, barrage.Cooldown, 1e-4f, "Shirou F base cooldown must be 20 s");
+            Assert.AreEqual(0.75f, barrage.CastTime, 1e-4f, "Shirou F base cast time must be 0.75 s");
             Assert.AreEqual(1, HighestStage(master));
             Assert.IsTrue(ShiroEvolution.HasStage(master, 1));
             Assert.IsFalse(ShiroEvolution.HasStage(master, 2));
@@ -82,23 +83,23 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(proj.IsUnlocked(master));
             Assert.IsFalse(proj.CanStartProjection(sim, master, ItemId.GuardCharm, out _));
 
-            // F casts 1.0 s -> launches LVL 1 pipe, lingers 0.6 s after launch
+            // F casts 0.75 s -> launches LVL 1 pipe, lingers 0.6 s after launch
             Assert.AreEqual(1, barrage.EffectiveCombatLevel(master));
             float enemyHpBefore = enemy.Health;
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, enemy.Position).WithMaster(true)));
             Assert.AreSame(barrage, master.Casting);
             Assert.AreEqual(MasterState.Active, master.MasterState);
 
-            StepSeconds(sim, 0.9f);
-            Assert.AreSame(barrage, master.Casting, "Still casting at 0.9s");
+            StepSeconds(sim, 0.65f);
+            Assert.AreSame(barrage, master.Casting, "Still casting at 0.65s");
 
-            StepSeconds(sim, 0.12f); // 1.02 s total: pipe materializing in place (0.05 s) before launch, master lingering
+            StepSeconds(sim, 0.12f); // 0.77 s total: pipe materializing in place (0.05 s) before launch, master lingering
             Assert.IsNull(master.Casting);
             Assert.AreEqual(MasterState.Active, master.MasterState, "Shirou lingers for 0.6s after launching");
             Assert.AreEqual(1, barrage.MaterializingSwords.Count, "Pipe must materialize for 0.05 s before flying");
             Assert.AreEqual(0, sim.Projectiles.Count, "Pipe must not fly while still materializing");
 
-            StepSeconds(sim, 0.06f); // 1.08 s total: pipe finished materializing and launched
+            StepSeconds(sim, 0.06f); // 0.83 s total: pipe finished materializing and launched
             Assert.GreaterOrEqual(sim.Projectiles.Count, 1);
             Assert.AreEqual(1, sim.Projectiles[0].Params.Level, "Stage 1-3 F launches LVL 1 pipe");
             Assert.AreEqual(barrage.Cooldown * 1.20f - barrage.CastTime, barrage.CooldownRemaining, 0.35f, "Master +20% CD applies to F");
@@ -136,7 +137,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ShiroEvolution.HasStage(master, 3));
             Assert.IsTrue(ShiroEvolutionModifier.Of(hero).HasMaxSealPenalty);
 
-            // R11: raw 5 -> effective 4 (Stage 5 stays locked until Stage 4's 25 spent seals are met!)
+            // R11: raw 5 -> effective 4 (Stage 5 stays locked until Stage 4's 20 spent seals are met!)
             for (int r = 7; r <= 11; r++) { sim.EndRound(-1); sim.StartRound(); }
             Assert.AreEqual(4, master.MasterMaxMana);
             Assert.IsFalse(ShiroEvolution.HasStage(master, 4));
@@ -147,9 +148,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5, master.MasterMaxMana);
             Assert.IsFalse(ShiroEvolution.HasStage(master, 6), "Stage 6 must not activate before Stage 4/5");
 
-            // Spending 25 seals at R16 sequentially unlocks Stages 4, 5, and 6 (Stage 7 & -1 penalty still await Master Upgrade)
-            master.MasterMana = 25;
-            SpendSeals(sim, master, 25);
+            // Spending 20 seals at R16 sequentially unlocks Stages 4, 5, and 6 (Stage 7 & -1 penalty still await Master Upgrade)
+            master.MasterMana = 20;
+            SpendSeals(sim, master, 20);
             Assert.IsTrue(ShiroEvolution.HasStage(master, 4));
             Assert.IsTrue(ShiroEvolution.HasStage(master, 5));
             Assert.IsTrue(ShiroEvolution.HasStage(master, 6));
@@ -265,8 +266,8 @@ namespace Fbt.Core.Tests
 
             // Projected Zelretch (one-use base version even if MasterUpgraded) survives SyncZelretchSword
             master.MasterUpgraded = true;
-            master.MasterMana = 25;
-            SpendSeals(sim, master, 25 - ShiroEvolution.TotalManaSpent(master));
+            master.MasterMana = 20;
+            SpendSeals(sim, master, 20 - ShiroEvolution.TotalManaSpent(master));
             AdvanceToEffectiveSeals(sim, master, 5);
             int zCost = proj.CostInSeals(ItemId.ZelretchSword, master); // Stage 5+ -> 15 seals
             Assert.AreEqual(15, zCost);
@@ -294,7 +295,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Stage4_UnlocksAt25SpentSeals_SwitchesFToLvl2Sword_AndAddsMr()
+        public void Stage4_UnlocksAt20SpentSeals_SwitchesFToLvl2Sword_AndAddsMr()
         {
             var simBase = new Simulation();
             var baseHero = simBase.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
@@ -302,11 +303,14 @@ namespace Fbt.Core.Tests
 
             var (sim, hero, master, barrage, _, fSlot, _) = SpawnShiro(Loadouts.Ikki);
             AdvanceToEffectiveSeals(sim, master, 3);
+            Assert.AreEqual(20, ShiroEvolution.Stage4SpentThreshold);
             Assert.IsFalse(ShiroEvolution.HasStage(master, 4));
 
-            // Spend 25 seals via MasterCore.SpendMana
+            // 19 spent seals stays locked; spending the 20th unlocks Stage 4
             master.MasterMana = 30;
-            SpendSeals(sim, master, 25);
+            SpendSeals(sim, master, 19);
+            Assert.IsFalse(ShiroEvolution.HasStage(master, 4), "Stage 4 must stay locked at 19 spent seals");
+            SpendSeals(sim, master, 1);
             Assert.IsTrue(ShiroEvolution.HasStage(master, 4));
 
             // Net MR = -10% (Stage 2) + 10% (Stage 4) = 0%
@@ -314,7 +318,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, barrage.EffectiveCombatLevel(master));
 
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(500f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.02f);
+            StepSeconds(sim, barrage.CastTime + 0.02f);
             Assert.AreEqual(1, barrage.MaterializingSwords.Count, "Stage 4 sword materializes for 0.05 s before launching");
             Assert.AreEqual(0, sim.Projectiles.Count);
             StepSeconds(sim, 0.06f);
@@ -329,12 +333,12 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(360f, 0f), 2000f, 300f, Loadouts.Ikki);
             AdvanceToEffectiveSeals(sim, master, 4);
 
-            Assert.IsFalse(ShiroEvolution.HasStage(master, 4), "Stage 4 requires 25 spent seals");
+            Assert.IsFalse(ShiroEvolution.HasStage(master, 4), "Stage 4 requires 20 spent seals");
             Assert.IsFalse(ShiroEvolution.HasStage(master, 5), "Stage 5 must not unlock before Stage 4");
 
-            // Unlock Stage 4 -> Stage 5 sequentially via 25 spent seals
-            master.MasterMana = 25;
-            SpendSeals(sim, master, 25);
+            // Unlock Stage 4 -> Stage 5 sequentially via 20 spent seals
+            master.MasterMana = 20;
+            SpendSeals(sim, master, 20);
 
             Assert.IsTrue(ShiroEvolution.HasStage(master, 4));
             Assert.IsTrue(ShiroEvolution.HasStage(master, 5));
@@ -347,7 +351,7 @@ namespace Fbt.Core.Tests
 
             // Point-cast F materializes 2 LVL 2 swords (0.05 s) then fires them
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(600f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.02f);
+            StepSeconds(sim, barrage.CastTime + 0.02f);
             Assert.AreEqual(2, barrage.MaterializingSwords.Count);
             StepSeconds(sim, 0.06f);
             Assert.AreEqual(2, sim.Projectiles.Count);
@@ -434,7 +438,7 @@ namespace Fbt.Core.Tests
 
             // 1) Clash-loss slow: materialize (0.05 s) then launch 4 LVL 2 swords into an enemy LVL 3 dash -> swords lose clash & slow dash by -30%/sword
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(220f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.08f);
+            StepSeconds(sim, barrage.CastTime + 0.08f);
             Assert.AreEqual(4, sim.Projectiles.Count);
 
             var dashP = DashParams.Default(90f);
@@ -465,7 +469,7 @@ namespace Fbt.Core.Tests
 
             // 2) Enemy-target F spawns 4 orbiting homing swords with 0.2 s stagger between launches
             Assert.IsTrue(sim.Apply(hero, Order.CastOn(fSlot, enemy.Id, enemy.Position).WithMaster(true)));
-            StepSeconds(sim, 1.05f); // cast finishes -> 4 suspended swords waiting 0.5 s
+            StepSeconds(sim, barrage.CastTime + 0.05f); // cast finishes -> 4 suspended swords waiting 0.5 s
             Assert.AreEqual(enemy.Id, barrage.PendingHomingTargetId);
             Assert.AreEqual(4, barrage.PendingHomingTotal);
             Assert.AreEqual(0, barrage.PendingHomingFired);
@@ -658,7 +662,7 @@ namespace Fbt.Core.Tests
             // 1) Enemy between Sword 2 (+22) and Sword 3 (+66): only Swords 2 & 3 hit; Sword 1 (-22, 66u away) & Sword 0 (-66) fly past!
             float hpBefore = enemy.Health;
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(600f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.08f);
+            StepSeconds(sim, barrage.CastTime + 0.08f);
             Assert.AreEqual(4, sim.Projectiles.Count);
             StepSeconds(sim, 0.42f);
             Assert.AreEqual(2, barrage.LatchedSwords.Count, "Only the 2 overlapping swords must hit and latch");
@@ -671,7 +675,7 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(450f, 22f);
             enemy.Health = enemy.MaxHealth;
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(600f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.50f);
+            StepSeconds(sim, barrage.CastTime + 0.50f);
             Assert.AreEqual(1, barrage.LatchedSwords.Count, "Only the sword aligned with the target must hit");
             Assert.AreEqual(3, sim.Projectiles.Count, "Neighboring swords 44u away must fly past");
             Assert.AreEqual(oneHit, enemy.MaxHealth - enemy.Health, 0.5f);
@@ -682,7 +686,7 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(450f, 0f);
             enemy.Health = enemy.MaxHealth;
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(600f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.50f);
+            StepSeconds(sim, barrage.CastTime + 0.50f);
             Assert.AreEqual(2, barrage.LatchedSwords.Count, "Only the 2 inner swords (±22u) must hit center target");
             Assert.AreEqual(2, sim.Projectiles.Count, "Outer swords (±66u) must fly past");
             StepSeconds(sim, 0.8f);
@@ -820,7 +824,7 @@ namespace Fbt.Core.Tests
 
             // Ground click right beside own hero (no unit target) must fire directional Point barrage, NOT SelfOrbit!
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, hero.Position + new Vector2(20f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.08f);
+            StepSeconds(sim, barrage.CastTime + 0.08f);
             Assert.IsNull(ShiroSwordOrbitModifier.Of(hero), "Ground click near own hero must NOT trigger SelfOrbit");
             Assert.AreEqual(2, sim.Projectiles.Count, "Ground click near own hero must fire linear Point swords");
 
@@ -833,7 +837,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(barrage.IsValidTarget(sim, master, CastTarget.On(enemy)));
 
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, enemy.Position).WithMaster(true)));
-            StepSeconds(sim, 1.08f);
+            StepSeconds(sim, barrage.CastTime + 0.08f);
             Assert.AreEqual(-1, barrage.PendingHomingTargetId, "Ground click on enemy position must NOT trigger EnemyHoming");
             Assert.AreEqual(4, sim.Projectiles.Count, "Ground click at enemy position must fire 4 linear Point swords");
 

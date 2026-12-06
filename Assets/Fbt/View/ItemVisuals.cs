@@ -137,9 +137,9 @@ namespace Fbt.View
                 case ItemId.Kawarimi:
                     return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и мгновенно переносит в случайную точку ({ItemCatalog.KawarimiMinRadius:0}–{ItemCatalog.KawarimiMaxRadius:0} u).";
                 case ItemId.WardObserver:
-                    return $"Устанавливает Observer Ward в точке (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardObserverLifetime:0} с, 2 удара для уничтожения). Складывается в стопку.";
+                    return $"Устанавливает Observer Ward в точке (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardObserverLifetime:0} с, 2 удара для уничтожения, пропадает в конце раунда). Складывается в стопку.";
                 case ItemId.WardSentry:
-                    return $"Устанавливает Sentry Ward (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 1 удар): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку.";
+                    return $"Устанавливает Sentry Ward (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 1 удар, пропадает в конце раунда): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку.";
                 case ItemId.FatePig:
                     return $"Чёрный рынок · всегда LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). При парировании отражается без взрыва.";
                 case ItemId.DanteClock:

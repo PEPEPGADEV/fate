@@ -16,7 +16,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void T_DirectCast_StartsChargeImmediately_HasNoArmorOrStunGuard_AndStarts44sCooldown()
+        public void T_DirectCast_StartsChargeImmediately_HasNoArmorOrStunGuard_AndStarts38sCooldown()
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
@@ -28,12 +28,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(340f, t.ConeLength, 1e-3f, "Shortened T cone length must match KV");
             Assert.AreEqual(0, t.CombatLevel, "T must have no CombatLevel");
             Assert.AreEqual(0, t.EffectiveCombatLevel(li));
-            Assert.AreEqual(44f, t.Cooldown, 1e-3f, "T cooldown must be doubled to 44s");
+            Assert.AreEqual(38f, t.Cooldown, 1e-3f, "T cooldown must match KV (38s)");
+            Assert.AreEqual(30f, LiShuwenR.Of(li).Cooldown, 1e-3f, "R cooldown must match KV (30s)");
             Assert.AreEqual(0f, t.DamageReduction, 1e-4f, "T must have no damage reduction");
 
             Assert.IsTrue(sim.Apply(li, Order.Cast(7, new Vector2(500f, 0f))));
             Assert.AreEqual(LiShuwenTStage.Charge, t.Stage, "Pressing T must immediately begin Charge without Walk stage");
-            Assert.Greater(t.CooldownRemaining, 40f, "Cooldown must start immediately on direct cast");
+            Assert.Greater(t.CooldownRemaining, 34f, "Cooldown must start immediately on direct cast");
             Assert.AreEqual(0f, li.IncomingDamageReduction, 1e-4f);
             Assert.IsNull(LiShuwenTStanceModifier.Of(li));
             Assert.AreEqual(-1f, t.ActiveWindowFraction(sim, li, out _), 1e-4f);
@@ -72,7 +73,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(li, Order.Cast(7, new Vector2(400f, 0f))));
             Assert.AreEqual(LiShuwenTStage.Charge, t.Stage, "Direct cast must enter Charge immediately");
             Assert.AreEqual(front.Id, t.PrimaryTargetId);
-            Assert.Greater(t.CooldownRemaining, 40f);
+            Assert.Greater(t.CooldownRemaining, 34f);
 
             // Step through Charge (1.16s: 0.56s charge + jab + 0.60s post-jab delay) -> Burst (4 ticks) -> Recovery.
             bool sawFlashCue = false;
@@ -740,14 +741,14 @@ namespace Fbt.Core.Tests
             var t = LiShuwenT.Of(li);
             var g = LiShuwenCombo.Of(li);
 
-            // 1. Cooldowns (F = 30s, ShadowF = 20s, R = 35s).
+            // 1. Cooldowns (F = 30s, ShadowF = 20s, R = 30s, T = 38s).
             Assert.AreEqual(18f, q.Cooldown, 1e-3f);
             Assert.AreEqual(10f, w.Cooldown, 1e-3f);
             Assert.AreEqual(14f, e.Cooldown, 1e-3f);
-            Assert.AreEqual(35f, r.Cooldown, 1e-3f);
+            Assert.AreEqual(30f, r.Cooldown, 1e-3f);
             Assert.AreEqual(30f, f.Cooldown, 1e-3f);
             Assert.AreEqual(20f, sf.Cooldown, 1e-3f);
-            Assert.AreEqual(44f, t.Cooldown, 1e-3f);
+            Assert.AreEqual(38f, t.Cooldown, 1e-3f);
             Assert.AreEqual(240f, g.Cooldown, 1e-3f);
 
             // 1b. Stat scaling multipliers (unified KV scalings across Base, Harmony, and Destruction).

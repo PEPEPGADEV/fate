@@ -26,7 +26,7 @@ namespace Fbt.Core
 
         internal bool Toggle(Unit caster)
         {
-            if (!caster.IsAlive) return false;
+            if (!caster.IsAlive || caster.HasModifierActionBlocker) return false;
             if (Open || caster.IsStunned || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster))
             {
                 Open = !Open;
@@ -64,7 +64,7 @@ namespace Fbt.Core
 
         public override bool IsToggleOn(Unit caster) => Open;
         public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
-            caster.IsAlive && (Open || caster.IsStunned || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster) || QueuedToggles < 2);
+            caster.IsAlive && !caster.HasModifierActionBlocker && (Open || caster.IsStunned || Simulation.CanAct(caster) || IkkiBookDash.IsBackward(caster) || QueuedToggles < 2);
         public override int QueuedOrderCount(Unit caster, int abilityIndex) =>
             abilityIndex >= 0 && abilityIndex < caster.abilities.Count && caster.abilities[abilityIndex] == this ? QueuedToggles : 0;
 

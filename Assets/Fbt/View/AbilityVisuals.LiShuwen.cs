@@ -240,13 +240,13 @@ namespace Fbt.View
 
         // wuerda clip (fbx frames 310..581, 30 fps, 9.033s):
         //   0.00..0.60s (frames 0..18)  = removes sunglasses
-        //   0.60..1.30s (frames 18..39) = holds glare before turning at frame 42 (1.40s) -> Rate 1.60 hits 0.80s (frame 24) at 0.50s cast end
+        //   0.60..1.30s (frames 18..39) = holds glare before turning at frame 42 (1.40s) -> Rate 1.90 hits 0.80s (frame 24) at 0.42s cast end
         static readonly AbilityVisual LiShuwenR = new AbilityVisual
         {
             Icon = "Hud/li_shuwen_r",
             Title = "Удар без второго шанса",
             Clip = "wuerda",
-            Rate = 1.60f,
+            Rate = 1.90f,
             Tail = 0f,
             PlayOutRate = -1f,
             CastSound = "LiShuwen/li_shuwen_r_voice",

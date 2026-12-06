@@ -241,36 +241,53 @@ namespace Fbt.View
                     }
                 }
 
-                var scoreBind = settings.GetActionBind(ActionBinding.Scoreboard);
-                if (scoreBind.WasPressedThisFrame(kb, mouse))
+                if (kb == null && mouse == null)
                 {
-                    if (scoreBind.UsesWheel) { consumedWheel = true; pinnedOpen = !pinnedOpen; holdOpen = false; }
-                    else if (pinnedOpen) { pinnedOpen = holdOpen = false; holdStartUnscaled = -1f; }
-                    else { holdOpen = true; holdStartUnscaled = Time.unscaledTime; }
-                }
-                else if (holdOpen && (scoreBind.BaseWasReleasedThisFrame(kb, mouse) || !scoreBind.IsHeld(kb, mouse)))
-                {
-                    bool quickTap = holdStartUnscaled >= 0f && Time.unscaledTime - holdStartUnscaled < TapThresholdSeconds;
                     holdOpen = false;
                     holdStartUnscaled = -1f;
-                    if (quickTap) pinnedOpen = true;
+                }
+                else
+                {
+                    var scoreBind = settings.GetActionBind(ActionBinding.Scoreboard);
+                    if (scoreBind.WasPressedThisFrame(kb, mouse))
+                    {
+                        if (scoreBind.UsesWheel) { consumedWheel = true; pinnedOpen = !pinnedOpen; holdOpen = false; }
+                        else if (pinnedOpen) { pinnedOpen = holdOpen = false; holdStartUnscaled = -1f; }
+                        else { holdOpen = true; holdStartUnscaled = Time.unscaledTime; }
+                    }
+                    else if (holdOpen && (scoreBind.BaseWasReleasedThisFrame(kb, mouse) || !scoreBind.IsHeld(kb, mouse)))
+                    {
+                        bool quickTap = holdStartUnscaled >= 0f && Time.unscaledTime - holdStartUnscaled < TapThresholdSeconds;
+                        holdOpen = false;
+                        holdStartUnscaled = -1f;
+                        if (quickTap) pinnedOpen = true;
+                    }
                 }
             }
             else if (IsOpen) Close();
 
+            bool roundsEnabled = world.Rounds.Enabled;
+            int curMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
+            bool isRound1Buy = roundsEnabled && world.Rounds.RoundNumber == 1 && world.Rounds.InBuyPhase;
+            bool freshMatchReset = (isRound1Buy && !wasFogRound1Buy) || (prevFogMatchSeq >= 0 && curMatchSeq != prevFogMatchSeq);
+            wasFogRound1Buy = isRound1Buy;
+            prevFogMatchSeq = curMatchSeq;
+            bool worldOrMatchReset = world != lastFogWorld || freshMatchReset;
+
             float matchDt = world.Paused ? 0f : dt;
             bool hideWorldChrome = lobbyBlocking || suppressWorldChrome;
             UpdateBanners(world, matchDt, hideWorldChrome);
-            UpdateKillFeed(world, remote, matchDt, hideWorldChrome || minimalHud);
+            UpdateKillFeed(world, remote, matchDt, hideWorldChrome || minimalHud, worldOrMatchReset);
             UpdatePauseOverlay(world, hideWorldChrome);
             UpdateDummyCard(world, hideWorldChrome || minimalHud);
-            UpdateFogCacheAndScoreboard(world, remote, own);
+            UpdateFogCacheAndScoreboard(world, remote, own, worldOrMatchReset);
         }
 
         void ResetTracking()
         {
             trackedRound = -1;
             trackedBuyPhase = trackedMatchEnded = wasFogRound1Buy = false;
+            prevFogMatchSeq = -1;
             lastFogWorld = null;
             roundEndTimer = fightTimer = 0f;
             lastEventWorldTick = lastFogWorldTick = lastSampledFogTick = -1;
@@ -352,9 +369,9 @@ namespace Fbt.View
             };
         }
 
-        void UpdateKillFeed(Simulation world, Simulation remote, float dt, bool lobbyBlocking)
+        void UpdateKillFeed(Simulation world, Simulation remote, float dt, bool lobbyBlocking, bool resetKillFeed)
         {
-            if (lastEventWorldTick >= 0 && world.Tick < lastEventWorldTick - 30)
+            if (resetKillFeed || (lastEventWorldTick >= 0 && world.Tick < lastEventWorldTick - 30))
             {
                 seenWorldEvents.Clear(); seenRemoteEvents.Clear();
                 killFeedRoot.Clear(); killRows.Clear();
@@ -472,15 +489,9 @@ namespace Fbt.View
             if (dps != shownDummyDps) { shownDummyDps = dps; dummyDps.text = $"DPS: {dps:N0}"; }
         }
 
-        void UpdateFogCacheAndScoreboard(Simulation world, Simulation remote, Unit own)
+        void UpdateFogCacheAndScoreboard(Simulation world, Simulation remote, Unit own, bool resetFog)
         {
-            bool roundsEnabled = world.Rounds.Enabled;
-            int curMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
-            bool isRound1Buy = roundsEnabled && world.Rounds.RoundNumber == 1 && world.Rounds.InBuyPhase;
-            bool freshMatchReset = (isRound1Buy && !wasFogRound1Buy) || (prevFogMatchSeq >= 0 && curMatchSeq != prevFogMatchSeq);
-            wasFogRound1Buy = isRound1Buy;
-            prevFogMatchSeq = curMatchSeq;
-            if (world != lastFogWorld || freshMatchReset || (lastFogWorldTick >= 0 && world.Tick < lastFogWorldTick - 30))
+            if (resetFog || (lastFogWorldTick >= 0 && world.Tick < lastFogWorldTick - 30))
             {
                 fogCache.Clear();
                 lastSampledFogTick = -1;
@@ -504,10 +515,10 @@ namespace Fbt.View
                 var u = world.Units[i];
                 if (u == null || u.Kind != UnitKind.Hero || string.IsNullOrEmpty(u.Loadout)) continue;
                 var unit = HudChrome.ResolveDrawnUnit(world, remote, own, u, out var drawnSim);
-                if (unit == null) continue;
+                if (unit == null || drawnSim == null) continue;
 
                 if (!fogCache.TryGetValue(unit.Id, out var snap)) fogCache[unit.Id] = snap = new FogSnapshot();
-                if (unit.Team == ownTeam || (!u.IsHiddenByItem && world.IsVisibleToTeam(u, ownTeam)))
+                if (own == null || unit.Team == ownTeam || (!unit.IsHiddenByItem && drawnSim.IsVisibleToTeam(unit, ownTeam)))
                 {
                     for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
                     var relicId = ItemCatalog.RelicForHero(unit.Loadout);
@@ -529,7 +540,7 @@ namespace Fbt.View
         void BindScoreRow(ScoreRowView row, Simulation sim, Unit unit, FogSnapshot snap, Unit own, int ownTeam)
         {
             row.Root.style.display = DisplayStyle.Flex;
-            bool isOwn = own != null && unit.Id == own.Id, isAlly = unit.Team == ownTeam, dead = !unit.IsAlive;
+            bool isOwn = own != null && unit.Id == own.Id, isAlly = own == null || unit.Team == ownTeam, dead = !unit.IsAlive;
             bool dc = net != null && net.IsUnitDisconnected(unit.Id);
             row.Root.style.backgroundColor = isOwn ? new Color(0.16f, 0.14f, 0.08f, 0.85f) : new Color(0.08f, 0.10f, 0.14f, 0.78f);
 

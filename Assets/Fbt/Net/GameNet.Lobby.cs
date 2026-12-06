@@ -243,51 +243,77 @@ namespace Fbt.Net
             return false;
         }
 
+        void ClearAllPlayerInputsForPause()
+        {
+            for (int i = 0; i < players.Count; i++)
+                players[i].Inputs.ClearPendingForPause();
+        }
+
         void OnRemoteState(NetworkConnection conn, RemoteConnectionStateArgs args)
         {
-            if (args.ConnectionState == RemoteConnectionState.Started && network != null && network.ServerManager.Clients.Count > 1)
+            try
             {
-                hadRemotePeer = true;
-                if (server != null)
+                if (args.ConnectionState == RemoteConnectionState.Started && network != null && network.ServerManager.Clients.Count > 1)
                 {
-                    server.Rounds.UniversalShop = false; server.Rounds.NoTimeLimit = false; server.Dummy.Enabled = false;
-                    server.Dummy.EnemyCombatLevel = TrainingLevelMode.Auto; server.Dummy.SyncEnemyCombatLevels(server);
+                    hadRemotePeer = true;
+                    if (server != null)
+                    {
+                        server.Rounds.UniversalShop = false; server.Rounds.NoTimeLimit = false; server.Dummy.Enabled = false;
+                        server.Dummy.EnemyCombatLevel = TrainingLevelMode.Auto; server.Dummy.SyncEnemyCombatLevels(server);
+                    }
+                    ResetSoloTestSelection();
+                    if (previewSpeed != 1f) PreviewSpeed = 1f;
+                    ShowHitboxes = false;
+                    PreviewPodium = false;
+                    foreach (var player in players)
+                        if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
                 }
-                ResetSoloTestSelection();
-                if (previewSpeed != 1f) PreviewSpeed = 1f;
-                ShowHitboxes = false;
-                PreviewPodium = false;
-                foreach (var player in players)
-                    if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
+                else if (args.ConnectionState == RemoteConnectionState.Stopped)
+                {
+                    if (CurrentLobbyPhase == LobbyPhase.PreMatch)
+                    {
+                        players.RemoveAll(p => p.Connection == conn);
+                        BroadcastLobbyState();
+                        return;
+                    }
+                    var dropped = players.Find(p => p.Connection == conn);
+                    if (dropped == null) return;
+                    if (dropped.Team > 1 || (CurrentLobbyPhase == LobbyPhase.InMatch && dropped.HomeUnit == null))
+                    {
+                        players.Remove(dropped);
+                        BroadcastLobbyState();
+                        return;
+                    }
+                    dropped.Connected = false;
+                    dropped.Connection = null;
+                    int unitId = dropped.HomeUnit?.Id ?? dropped.Unit?.Id ?? -1;
+                    if (unitId >= 0) disconnectedUnitIds.Add(unitId);
+                    if (CurrentLobbyPhase == LobbyPhase.DraftHero && AllCombatantsLocked(master: false))
+                    {
+                        AutoLockRemainingHeroes();
+                        BeginDraftMaster();
+                        return;
+                    }
+                    if (CurrentLobbyPhase == LobbyPhase.DraftMaster && AllCombatantsLocked(master: true))
+                    {
+                        AutoLockRemainingMasters();
+                        LaunchLobbyMatch(RoundState.DefaultBuyTime);
+                        return;
+                    }
+                    if (CurrentLobbyPhase == LobbyPhase.InMatch && server != null && !server.Paused
+                        && dropped.Team <= 1 && dropped.HomeUnit != null)
+                    {
+                        server.Paused = true;
+                        server.PauseTeam = (sbyte)dropped.HomeUnit.Team;
+                        ClearAllPlayerInputsForPause();
+                        BroadcastSnapshots();
+                    }
+                    BroadcastLobbyState();
+                }
             }
-            else if (args.ConnectionState == RemoteConnectionState.Stopped)
+            catch (Exception ex)
             {
-                if (CurrentLobbyPhase == LobbyPhase.PreMatch)
-                {
-                    players.RemoveAll(p => p.Connection == conn);
-                    BroadcastLobbyState();
-                    return;
-                }
-                var dropped = players.Find(p => p.Connection == conn);
-                if (dropped == null) return;
-                if (dropped.Team > 1 || (CurrentLobbyPhase == LobbyPhase.InMatch && dropped.HomeUnit == null))
-                {
-                    players.Remove(dropped);
-                    BroadcastLobbyState();
-                    return;
-                }
-                dropped.Connected = false;
-                dropped.Connection = null;
-                int unitId = dropped.HomeUnit?.Id ?? dropped.Unit?.Id ?? -1;
-                if (unitId >= 0) disconnectedUnitIds.Add(unitId);
-                if (CurrentLobbyPhase == LobbyPhase.InMatch && server != null && !server.Paused
-                    && dropped.Team <= 1 && dropped.HomeUnit != null)
-                {
-                    server.Paused = true;
-                    server.PauseTeam = (sbyte)dropped.HomeUnit.Team;
-                    BroadcastSnapshots();
-                }
-                BroadcastLobbyState();
+                Debug.LogException(ex);
             }
         }
 
@@ -310,32 +336,51 @@ namespace Fbt.Net
             HeroLoadout = hero, MasterLoadout = master, Connection = conn, Unit = unit, HomeUnit = unit,
         };
 
+        const int MaxRoomPlayers = 32;
+        const int MaxClientTokenLength = 64;
+        const double PauseToggleCooldownSeconds = 0.75;
+
         void OnClientHello(NetworkConnection conn, ClientHelloBroadcast msg, Channel channel)
         {
-            if (server == null || players.Exists(p => p.Connection == conn)) return;
-            string safeName = SanitizePlayerName(msg.PlayerName);
-            string hero = ValidHeroOrFirst(msg.PreferredHero);
-            string master = ValidMasterOrFirst(msg.PreferredMaster);
-            string clientToken = msg.ClientToken ?? "";
-            if (clientToken.Length > 0 && players.Exists(p => p.Connected && p.ClientToken == clientToken))
-                clientToken = Guid.NewGuid().ToString("N");
-
-            if (clientToken.Length > 0)
+            try
             {
-                var dropped = players.Find(p => !p.Connected && p.ClientToken == clientToken);
-                if (dropped != null)
+                if (server == null || players.Exists(p => p.Connection == conn)) return;
+                string safeName = SanitizePlayerName(msg.PlayerName);
+                string hero = ValidHeroOrFirst(msg.PreferredHero);
+                string master = ValidMasterOrFirst(msg.PreferredMaster);
+                string clientToken = msg.ClientToken ?? "";
+                if (clientToken.Length > MaxClientTokenLength) clientToken = clientToken.Substring(0, MaxClientTokenLength);
+
+                if (clientToken.Length > 0)
                 {
-                    dropped.Connection = conn;
-                    dropped.Connected = true;
-                    dropped.PlayerName = safeName;
-                    dropped.Inputs = new ServerInputQueue();
-                    int unitId = dropped.HomeUnit?.Id ?? dropped.Unit?.Id ?? -1;
-                    if (unitId >= 0) disconnectedUnitIds.Remove(unitId);
-                    BroadcastLobbyState();
-                    if (CurrentLobbyPhase == LobbyPhase.InMatch) SendSnapshotChunksToPlayer(dropped, SerializeSnapshotChunks());
+                    // Reclaim either a disconnected slot or a stale zombie remote connection in Draft/InMatch.
+                    var existing = players.Find(p => !p.Connected && p.ClientToken == clientToken);
+                    if (existing == null && CurrentLobbyPhase != LobbyPhase.PreMatch && !conn.IsLocalClient)
+                        existing = players.Find(p => p.Connected && p.ClientToken == clientToken
+                            && p.Connection != null && p.Connection != conn && !p.Connection.IsLocalClient);
+                    if (existing != null)
+                    {
+                        var staleConn = existing.Connected ? existing.Connection : null;
+                        existing.Connection = conn;
+                        existing.Connected = true;
+                        existing.PlayerName = safeName;
+                        existing.Inputs = new ServerInputQueue();
+                        int unitId = existing.HomeUnit?.Id ?? existing.Unit?.Id ?? -1;
+                        if (unitId >= 0) disconnectedUnitIds.Remove(unitId);
+                        if (staleConn != null && staleConn.IsActive) staleConn.Disconnect(immediately: false);
+                        BroadcastLobbyState();
+                        if (CurrentLobbyPhase == LobbyPhase.InMatch) SendSnapshotChunksToPlayer(existing, SerializeSnapshotChunks());
+                        return;
+                    }
+                    if (players.Exists(p => p.Connected && p.ClientToken == clientToken))
+                        clientToken = Guid.NewGuid().ToString("N");
+                }
+
+                if (players.Count >= MaxRoomPlayers && !conn.IsLocalClient)
+                {
+                    conn.Disconnect(immediately: false);
                     return;
                 }
-            }
 
             if ((msg.QuickStart || QuickStartRequested) && players.Count == 0 && conn.IsLocalClient)
             {
@@ -432,6 +477,11 @@ namespace Fbt.Net
             players.Add(CreateSlotPlayer(conn, clientToken, safeName, assignedTeam,
                 ChooseAvailableHero(hero, null), master, false, autoLockHero, false));
             BroadcastLobbyState();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
         }
 
         void UpdateLobbyAndDraft(float dt)
@@ -454,12 +504,14 @@ namespace Fbt.Net
 
         void OnLobbyCommand(NetworkConnection conn, LobbyCommandBroadcast msg, Channel channel)
         {
-            if (server == null) return;
-            var player = players.Find(p => p.Connection == conn);
-            if (player == null) return;
-            bool isHost = IsHostConnection(conn);
+            try
+            {
+                if (server == null) return;
+                var player = players.Find(p => p.Connection == conn);
+                if (player == null) return;
+                bool isHost = IsHostConnection(conn);
 
-            switch ((LobbyCommandKind)msg.Kind)
+                switch ((LobbyCommandKind)msg.Kind)
             {
                 case LobbyCommandKind.SetTeam:
                     if (CurrentLobbyPhase != LobbyPhase.PreMatch || msg.IntArg < 0 || msg.IntArg > 2) return;
@@ -513,10 +565,14 @@ namespace Fbt.Net
                     break;
                 case LobbyCommandKind.TogglePause:
                     if (CurrentLobbyPhase != LobbyPhase.InMatch || (player.Team == 2 && !isHost)) return;
+                    double now = Time.unscaledTimeAsDouble;
+                    if (now - player.LastPauseToggleTime < PauseToggleCooldownSeconds) return;
+                    player.LastPauseToggleTime = now;
                     server.Paused = !server.Paused;
                     server.PauseTeam = server.Paused
                         ? (sbyte)(player.HomeUnit != null ? player.HomeUnit.Team : (player.Team <= 1 ? player.Team : -1))
                         : (sbyte)-1;
+                    if (server.Paused) ClearAllPlayerInputsForPause();
                     BroadcastSnapshots();
                     break;
                 case LobbyCommandKind.Rematch:
@@ -553,6 +609,11 @@ namespace Fbt.Net
                     ResetClientForLobby();
                     BroadcastLobbyState();
                     break;
+            }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
             }
         }
 
@@ -752,43 +813,61 @@ namespace Fbt.Net
 
         void OnLobbyState(LobbyStateBroadcast msg, Channel channel)
         {
-            var prevPhase = CurrentLobbyPhase;
-            CurrentLobbyPhase = msg.Phase <= (byte)LobbyPhase.InMatch ? (LobbyPhase)msg.Phase : LobbyPhase.PreMatch;
-            DraftRemaining = Mathf.Max(0f, msg.DraftRemaining);
-            OwnSlotIndex = msg.OwnSlotIndex;
-
-            if (CurrentLobbyPhase != LobbyPhase.InMatch)
+            try
             {
-                bool epochAdvanced = AdvanceClientMatchEpoch((byte)msg.MatchEpoch);
-                if (prevPhase == LobbyPhase.InMatch || epochAdvanced || lastServerSnapshotTick >= 0
-                    || (Client != null && (Client.OwnUnitId >= 0 || Client.World.Units.Count > 0 || Client.World.Paused)))
-                    ResetClientForLobby();
-            }
+                bool isHost = server != null;
+                byte msgEpoch = (byte)msg.MatchEpoch;
+                if (!isHost && hasClientMatchEpoch && (sbyte)(msgEpoch - clientMatchEpoch) < 0)
+                    return;
 
-            clientLobbySlots.Clear();
-            disconnectedUnitIds.Clear();
-            if (msg.SlotsData != null && msg.SlotsData.Length >= 2)
-            {
-                try
+                OwnSlotIndex = msg.OwnSlotIndex;
+                if (!isHost)
                 {
-                    using var r = new BinaryReader(new MemoryStream(msg.SlotsData));
-                    int count = r.ReadUInt16();
-                    for (int i = 0; i < count && i < 32; i++)
+                    var prevPhase = CurrentLobbyPhase;
+                    CurrentLobbyPhase = msg.Phase <= (byte)LobbyPhase.InMatch ? (LobbyPhase)msg.Phase : LobbyPhase.PreMatch;
+                    DraftRemaining = Mathf.Max(0f, msg.DraftRemaining);
+
+                    if (CurrentLobbyPhase != LobbyPhase.InMatch)
                     {
-                        var slot = new LobbySlotInfo
-                        {
-                            SlotIndex = r.ReadInt32(), PlayerName = r.ReadString(), Team = r.ReadByte(),
-                            Ready = r.ReadBoolean(), Connected = r.ReadBoolean(), HeroLocked = r.ReadBoolean(),
-                            MasterLocked = r.ReadBoolean(), HeroLoadout = r.ReadString(), MasterLoadout = r.ReadString(),
-                            UnitId = r.ReadInt32(),
-                        };
-                        clientLobbySlots.Add(slot);
-                        if (!slot.Connected && slot.UnitId >= 0) disconnectedUnitIds.Add(slot.UnitId);
+                        bool epochAdvanced = AdvanceClientMatchEpoch(msgEpoch);
+                        if (prevPhase == LobbyPhase.InMatch || epochAdvanced || lastServerSnapshotTick >= 0
+                            || (Client != null && (Client.OwnUnitId >= 0 || Client.World.Units.Count > 0 || Client.World.Paused)))
+                            ResetClientForLobby();
                     }
                 }
-                catch (EndOfStreamException) { }
+
+                clientLobbySlots.Clear();
+                if (!isHost) disconnectedUnitIds.Clear();
+                if (msg.SlotsData != null && msg.SlotsData.Length >= 2)
+                {
+                    try
+                    {
+                        using var r = new BinaryReader(new MemoryStream(msg.SlotsData));
+                        int count = r.ReadUInt16();
+                        for (int i = 0; i < count && i < MaxRoomPlayers; i++)
+                        {
+                            var slot = new LobbySlotInfo
+                            {
+                                SlotIndex = r.ReadInt32(), PlayerName = r.ReadString(), Team = r.ReadByte(),
+                                Ready = r.ReadBoolean(), Connected = r.ReadBoolean(), HeroLocked = r.ReadBoolean(),
+                                MasterLocked = r.ReadBoolean(), HeroLoadout = r.ReadString(), MasterLoadout = r.ReadString(),
+                                UnitId = r.ReadInt32(),
+                            };
+                            clientLobbySlots.Add(slot);
+                            if (!isHost && !slot.Connected && slot.UnitId >= 0) disconnectedUnitIds.Add(slot.UnitId);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"Malformed lobby slots payload: {ex.Message}");
+                    }
+                }
+                LobbyStateChanged?.Invoke();
             }
-            LobbyStateChanged?.Invoke();
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
         }
     }
 }

@@ -78,7 +78,7 @@ namespace Fbt.View
 
             if (!cameraOverridden)
             {
-                savedCamFov = cam.fieldOfView;
+                savedCamFov = cam.TryGetComponent<FollowCamera>(out var fc) ? fc.NormalFov : cam.fieldOfView;
                 savedCamPos = cam.transform.position;
                 savedCamRot = cam.transform.rotation;
                 cameraOverridden = true;
@@ -199,7 +199,7 @@ namespace Fbt.View
             bg.ApplyAt(clip, t);
         }
 
-        void SetStageVisible(bool visible, Camera cam)
+        void SetStageVisible(bool visible, Camera cam, bool forceRestoreTransform = false)
         {
             if (!visible)
             {
@@ -208,9 +208,16 @@ namespace Fbt.View
                     stageRoot.SetActive(false);
                 if (cameraOverridden && cam != null)
                 {
-                    cam.fieldOfView = savedCamFov;
-                    cam.transform.position = savedCamPos;
-                    cam.transform.rotation = savedCamRot;
+                    FollowCamera fc = null;
+                    bool followOwnsCamera = !forceRestoreTransform
+                        && cam.TryGetComponent(out fc)
+                        && fc.isActiveAndEnabled;
+                    cam.fieldOfView = followOwnsCamera ? fc.NormalFov : savedCamFov;
+                    if (!followOwnsCamera)
+                    {
+                        cam.transform.position = savedCamPos;
+                        cam.transform.rotation = savedCamRot;
+                    }
                 }
                 cameraOverridden = false;
             }
@@ -218,7 +225,7 @@ namespace Fbt.View
 
         public void Dispose(Camera cam)
         {
-            SetStageVisible(false, cam);
+            SetStageVisible(false, cam, forceRestoreTransform: true);
             if (stageRoot != null) Object.Destroy(stageRoot);
             if (circleOuterMat != null) Object.Destroy(circleOuterMat);
             if (circleInnerMat != null) Object.Destroy(circleInnerMat);

@@ -49,14 +49,28 @@ namespace Fbt.View
             PlayerPrefs.SetString(GameNet.PlayerNamePrefKey, clean);
         }
 
+        void ReleaseStageDragCapture()
+        {
+            stageDragging = false;
+            var capturer = stageDragCapturer;
+            int ptrId = capturedPointerId;
+            stageDragCapturer = null;
+            capturedPointerId = -1;
+            if (capturer != null && ptrId >= 0 && capturer.HasPointerCapture(ptrId))
+                capturer.ReleasePointer(ptrId);
+        }
+
         void BindStageDragHit(VisualElement stageHit)
         {
             if (stageHit == null) return;
             stageHit.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button != 0) return;
+                ReleaseStageDragCapture();
                 stageDragging = true;
                 lastStageDragX = e.position.x;
+                stageDragCapturer = stageHit;
+                capturedPointerId = e.pointerId;
                 stageHit.CapturePointer(e.pointerId);
             });
             stageHit.RegisterCallback<PointerMoveEvent>(e =>
@@ -68,12 +82,28 @@ namespace Fbt.View
             });
             stageHit.RegisterCallback<PointerUpEvent>(e =>
             {
-                if (!stageDragging) return;
+                if (e.button == 0 || !stageDragging)
+                {
+                    if (stageHit.HasPointerCapture(e.pointerId))
+                        stageHit.ReleasePointer(e.pointerId);
+                    if (stageDragCapturer == stageHit && capturedPointerId == e.pointerId)
+                    {
+                        stageDragCapturer = null;
+                        capturedPointerId = -1;
+                    }
+                }
+                if (e.button != 0 || !stageDragging) return;
                 stageDragging = false;
-                if (stageHit.HasPointerCapture(e.pointerId))
-                    stageHit.ReleasePointer(e.pointerId);
             });
-            stageHit.RegisterCallback<PointerCaptureOutEvent>(_ => stageDragging = false);
+            stageHit.RegisterCallback<PointerCaptureOutEvent>(_ =>
+            {
+                if (stageDragCapturer == stageHit)
+                {
+                    stageDragCapturer = null;
+                    capturedPointerId = -1;
+                }
+                stageDragging = false;
+            });
         }
 
         internal void UpdateStage(Camera cam)
@@ -385,6 +415,7 @@ namespace Fbt.View
         void UpdateLobbyOverlay(bool connectedOrStarting)
         {
             bool showRoom = connectedOrStarting && net.CurrentLobbyPhase != LobbyPhase.InMatch;
+            if (showRoom != wasShowingRoom) ReleaseStageDragCapture();
             if (showRoom && !wasShowingRoom) SetCodexOpen(false);
             wasShowingRoom = showRoom;
 
@@ -404,6 +435,7 @@ namespace Fbt.View
             bool hasOwn = TryGetOwnLobbySlot(out var ownSlot);
             if (phase != lastShownRoomPhase)
             {
+                ReleaseStageDragCapture();
                 lastShownRoomPhase = phase;
                 if (hasOwn)
                 {

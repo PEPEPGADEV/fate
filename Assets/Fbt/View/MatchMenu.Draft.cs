@@ -527,7 +527,7 @@ namespace Fbt.View
                 row.Portrait.style.backgroundImage = hasHero && heroVis?.PortraitTexture != null
                     ? new StyleBackground(heroVis.PortraitTexture) : new StyleBackground(StyleKeyword.None);
                 row.Question.style.display = (hasHero && heroVis?.PortraitTexture != null) ? DisplayStyle.None : DisplayStyle.Flex;
-                row.Question.text = hasHero ? (heroVis?.ShortName?.Substring(0, 1) ?? "★") : "?";
+                row.Question.text = hasHero ? (!string.IsNullOrEmpty(heroVis?.ShortName) ? heroVis.ShortName.Substring(0, 1) : "★") : "?";
 
                 bool hasMaster = !isHeroPhase && !string.IsNullOrEmpty(s.MasterLoadout);
                 var mVis = hasMaster ? HeroVisual.For(s.MasterLoadout) : null;

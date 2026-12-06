@@ -86,7 +86,7 @@ namespace Fbt.Core
             TickAccum += dt;
             while (TickAccum >= TickInterval - 1e-5f)
             {
-                TickAccum -= TickInterval;
+                TickAccum = Math.Max(0f, TickAccum - TickInterval);
                 if (sim.IsAuthority && Stacks > 0 && unit.IsAlive && !unit.IsComboProtected && !unit.IsProtected)
                 {
                     float raw = Stacks * DpsPerStack * TickInterval;

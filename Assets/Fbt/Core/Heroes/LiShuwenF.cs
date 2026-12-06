@@ -214,6 +214,11 @@ namespace Fbt.Core
                 StopSequence(sim);
                 return false;
             }
+            if (Stage == LiShuwenFStage.FrozenHold && sim.IsAuthority && FrozenTargetId == victim.Id && !victim.IsStunned)
+            {
+                StopSequence(sim);
+                return false;
+            }
 
             var faceDir = Simulation.SafeDirection(caster.Position, victim.Position, StrikeDir, out _);
             Simulation.Face(caster, faceDir, instant: true);
@@ -261,12 +266,15 @@ namespace Fbt.Core
 
             if (sim.IsAuthority)
             {
-                sim.ApplyModifier<StunModifier>(victim, caster, Math.Max(BurstDelay + 0.10f, 0.25f));
-                victim.MoveTarget = null;
-                victim.Knockback = null;
-                victim.BaseTimeScale = FreezeTimeScale;
-                sim.SyncTimeScales();
-                FrozenTargetId = victim.Id;
+                var stun = sim.ApplyModifier<StunModifier>(victim, caster, Math.Max(BurstDelay + 0.10f, 0.25f));
+                if (stun != null)
+                {
+                    victim.MoveTarget = null;
+                    victim.Knockback = null;
+                    victim.BaseTimeScale = FreezeTimeScale;
+                    sim.SyncTimeScales();
+                    FrozenTargetId = victim.Id;
+                }
             }
 
             Stage = LiShuwenFStage.FrozenHold;
@@ -281,7 +289,9 @@ namespace Fbt.Core
 
             float burstScaledDur = BurstKnockbackDuration;
             tornadoBurstPeakSpeed = 0f;
-            if (victim.IsAlive && sim.CanHitEnemy(caster, victim, isDirect: true))
+            bool hitBurst = victim.IsAlive && sim.CanHitEnemy(caster, victim, isDirect: true)
+                && Vector2.Distance(caster.Position, victim.Position) <= MaxStrikeLeash;
+            if (hitBurst)
             {
                 LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * BurstDamageMultiplier);
                 if (victim.IsAlive)
@@ -299,7 +309,7 @@ namespace Fbt.Core
 
             TornadoOrigin = caster.Position + dir * TornadoOriginOffset;
             TornadoDir = dir;
-            tornadoBurstTargetId = victim != null && victim.IsAlive ? victim.Id : -1;
+            tornadoBurstTargetId = hitBurst && victim.IsAlive ? victim.Id : -1;
             tornadoBurstEaseElapsed = -1f;
             burstKbRemBeforeTick = -1f;
             tornadoBurstTick = sim.Tick;
@@ -370,6 +380,7 @@ namespace Fbt.Core
                 tornadoDamageTicksDone = 0;
                 tornadoBurstTargetId = -1;
                 tornadoBurstEaseElapsed = -1f;
+                tornadoBurstPeakSpeed = 0f;
                 burstKbRemBeforeTick = -1f;
             }
         }
@@ -492,6 +503,12 @@ namespace Fbt.Core
             TargetId = -1;
         }
 
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit unit, Ability source)
+        {
+            if (owner == unit && source != this && (Stage == LiShuwenFStage.Windup || Stage == LiShuwenFStage.FrozenHold))
+                StopSequence(sim);
+        }
+
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => StopSequence(sim);
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => StopSequence(sim);
@@ -525,12 +542,14 @@ namespace Fbt.Core
             tornadoDamageTicksDone = 0;
             tornadoBurstTargetId = -1;
             tornadoBurstEaseElapsed = -1f;
+            tornadoBurstPeakSpeed = 0f;
             burstKbRemBeforeTick = -1f;
             tornadoBurstTick = -1;
         }
 
         internal override bool HasSnapshotState =>
             Stage != LiShuwenFStage.None || FrozenTargetId >= 0 || TornadoDelayRemaining > 0f || TornadoRemaining > 0f
+            || tornadoBurstPeakSpeed != 0f
             || StanceSeq != 0 || ProcSeq != 0 || StrikeSeq != 0 || BurstSeq != 0 || TornadoSeq != 0;
 
         internal override void WriteState(BinaryWriter w)
@@ -556,6 +575,7 @@ namespace Fbt.Core
             w.Write((short)tornadoDamageTicksDone);
             w.Write(tornadoBurstTargetId);
             w.Write(tornadoBurstEaseElapsed);
+            w.Write(tornadoBurstPeakSpeed);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -578,6 +598,7 @@ namespace Fbt.Core
             short dmgTicks = r.ReadInt16();
             int burstTargetId = r.ReadInt32();
             float burstEase = r.ReadSingle();
+            float burstPeakSpeed = r.ReadSingle();
 
             if (stage > (byte)LiShuwenFStage.FrozenHold
                 || !(Timer >= 0f && Timer <= 10f)
@@ -592,7 +613,8 @@ namespace Fbt.Core
                 || !float.IsFinite(dx) || !float.IsFinite(dy)
                 || !(dmgTimer >= 0f && dmgTimer <= 10f)
                 || dmgTicks < 0 || dmgTicks > 1000
-                || !(burstEase >= -1f && burstEase <= 10f))
+                || !(burstEase >= -1f && burstEase <= 10f)
+                || !(burstPeakSpeed >= 0f && burstPeakSpeed <= 20000f))
                 throw new InvalidDataException("Bad LiShuwenF state.");
 
             Stage = (LiShuwenFStage)stage;
@@ -605,8 +627,11 @@ namespace Fbt.Core
             tornadoDamageTicksDone = dmgTicks;
             tornadoBurstTargetId = burstTargetId;
             tornadoBurstEaseElapsed = burstEase;
+            tornadoBurstPeakSpeed = burstPeakSpeed;
             burstKbRemBeforeTick = -1f;
             tornadoBurstTick = -1;
+            procTick = -1;
+            counterTargetId = -1;
         }
     }
 }

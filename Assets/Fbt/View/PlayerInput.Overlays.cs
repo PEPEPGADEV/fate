@@ -559,7 +559,7 @@ namespace Fbt.View
         void ValidateInspectedUnit(Simulation world, Unit own, Unit master)
         {
             if (inspectedUnitId < 0) return;
-            if (world == null || own == null || inspectedUnitId == own.Id || (master != null && inspectedUnitId == master.Id))
+            if (world == null || (own != null && inspectedUnitId == own.Id) || (master != null && inspectedUnitId == master.Id))
             {
                 SetInspectedUnit(-1);
                 return;

@@ -191,11 +191,11 @@ namespace Fbt.View
                 case SimEventKind.CastStart:
                 {
                     var visual = Visual(unit, ev.AbilityIndex);
+                    var castAbility = (uint)ev.AbilityIndex < (uint)unit.Abilities.Count ? unit.Abilities[ev.AbilityIndex] : null;
                     if (!hidden) { PlaySound(e, visual?.CastSound); e.LoadoutView?.OnCastStart(this, e, unit, ev.AbilityIndex, hidden); }
-                    if (!hidden && visual != null && ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
+                    if (!hidden && visual != null && castAbility is Core.IkkiF)
                         ShowIkkiFCastStart(e, unit);
-                    bool skipCastClip = ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenW lwStart && lwStart.Active;
-                    var castAbility = ev.AbilityIndex >= 0 ? unit.Abilities[ev.AbilityIndex] : null;
+                    bool skipCastClip = castAbility is Core.LiShuwenW lwStart && lwStart.Active;
                     float castRate = visual != null && castAbility != null ? visual.Rate * castAbility.CastAnimationRateScale(unit) : 1f;
                     if (!skipCastClip && unit.IsAlive && visual?.Clip != null && castAbility != null && PlayFromStart(e, visual.Clip, castRate * unit.TimeScale, unit.TimeScale))
                     {
@@ -208,6 +208,7 @@ namespace Fbt.View
                 case SimEventKind.CastExecute:
                 {
                     var visual = Visual(unit, ev.AbilityIndex);
+                    var execAbility = (uint)ev.AbilityIndex < (uint)unit.Abilities.Count ? unit.Abilities[ev.AbilityIndex] : null;
                     if (!hidden)
                     {
                         PlaySound(e, visual?.ExecuteSound);
@@ -216,17 +217,17 @@ namespace Fbt.View
                             || (unit.LastDashAbility == ev.AbilityIndex && unit.LastDashEndTick >= ev.Tick)))
                             PlaySound(e, visual.DashSoundAlt != null && Random.Range(0, 2) == 0 ? visual.DashSoundAlt : visual.DashSound);
                         if (visual?.Effect != null) Spawn(e, unit, visual.Effect, visual.EffectFollows, visual.SetControlPoints, visual.EffectAhead);
-                        if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.IkkiF)
+                        if (execAbility is Core.IkkiF)
                             ShowIkkiFExecute(e, unit);
-                        if (ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenQ or Core.LiShuwenE or Core.LiShuwenCombo)
+                        if (execAbility is Core.LiShuwenQ or Core.LiShuwenE or Core.LiShuwenCombo)
                         {
-                            bool isQ = unit.Abilities[ev.AbilityIndex] is Core.LiShuwenQ;
-                            bool isThrust = isQ || unit.Abilities[ev.AbilityIndex] is Core.LiShuwenCombo;
+                            bool isQ = execAbility is Core.LiShuwenQ;
+                            bool isThrust = isQ || execAbility is Core.LiShuwenCombo;
                             ShowLiShuwenEExecute(e, unit, isThrust ? 1.25f : 1f);
                             if (isThrust) ShowLiShuwenComboThrust(e, unit, harmonyBlue: isQ && IsLiShuwenHarmonyDominant(unit));
                         }
                     }
-                    bool skipExecShake = ev.AbilityIndex >= 0 && unit.Abilities[ev.AbilityIndex] is Core.LiShuwenW lwExec && lwExec.Active;
+                    bool skipExecShake = execAbility is Core.LiShuwenW lwExec && lwExec.Active;
                     if (own && !skipExecShake && visual != null && visual.Shake > 0f) FollowCamera.Shake(visual.Shake, visual.ShakeSeconds);
                     if (visual?.DashClip != null && unit.Dash != null)
                         StartDashClip(e, unit, visual);
@@ -250,7 +251,8 @@ namespace Fbt.View
                         if (finished && unit.IsAlive)
                         {
                             e.ActionBaseRate = visual.RecoveryRate;
-                            e.Animation[visual.DashClip].speed = visual.RecoveryRate * unit.TimeScale;
+                            if (e.Animation != null && e.Animation[visual.DashClip] is AnimationState dashState)
+                                dashState.speed = visual.RecoveryRate * unit.TimeScale;
                             e.ActionRemaining = visual.RecoveryLock;
                             e.PlayOutRate = visual.PlayOutRate;
                         }
@@ -638,8 +640,9 @@ namespace Fbt.View
             if (!(unit.Dash is DashState d) || e.Animation == null) return;
             var visual = Visual(unit, d.AbilityIndex);
             if (visual?.DashClip == null || e.Clip != visual.DashClip) return;
-            e.Animation[visual.DashClip].speed = visual.DashFreezeAt >= 0f && d.Elapsed >= visual.DashFreezeAt
-                ? 0f : visual.DashRate * unit.TimeScale * unit.DashSpeedMultiplier * d.Clock.Scale;
+            if (e.Animation[visual.DashClip] is AnimationState dashState)
+                dashState.speed = visual.DashFreezeAt >= 0f && d.Elapsed >= visual.DashFreezeAt
+                    ? 0f : visual.DashRate * unit.TimeScale * unit.DashSpeedMultiplier * d.Clock.Scale;
         }
 
         static void ClearActionClip(Entry e)

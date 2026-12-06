@@ -862,5 +862,101 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(client.IsLocalHost);
             Assert.AreEqual(enemy.Id, client.OwnUnitId);
         }
+
+        [Test]
+        public void SnapshotAssembler_StaleSameTickChunk_SetsAcceptedFalse()
+        {
+            var sim = new Simulation();
+            sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            sim.Step();
+            var oldChunks = SnapshotChunks.Split(Snapshot(sim), 80);
+            var newChunks = SnapshotChunks.Split(Snapshot(sim), 80);
+            Assert.Greater(oldChunks.Count, 1);
+
+            var asm = new SnapshotAssembler();
+            byte[] completed = null;
+            for (int i = 0; i < newChunks.Count; i++)
+            {
+                completed = asm.Add(newChunks[i], snapshotSeq: 20, out bool acc);
+                Assert.IsTrue(acc);
+            }
+            Assert.IsNotNull(completed);
+
+            // Delayed chunk from older sequence on the same tick must report accepted == false.
+            Assert.IsNull(asm.Add(oldChunks[0], snapshotSeq: 19, out bool staleAccepted));
+            Assert.IsFalse(staleAccepted, "Stale same-tick chunk must not be treated as accepted");
+        }
+
+        [Test]
+        public void RemoteInterpolation_FirstPausedSnapshot_HydratesRemoteWorldImmediately()
+        {
+            var server = new Simulation();
+            server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            server.Spawn(1, new Vector2(300f, 0f), 1000f, 300f, Loadouts.Proto);
+            server.Step();
+            server.Paused = true;
+
+            var client = new ClientPrediction();
+            Assert.IsTrue(client.OnSnapshot(Snapshot(server), ackSeq: 0, ownUnitId: -1, now: 1.0));
+            // Without calling Remote.Advance (paused match / spectator), Remote.World must already have all units.
+            Assert.AreEqual(2, client.Remote.World.Units.Count);
+        }
+
+        [Test]
+        public void Pause_ClearsPendingClientAndServerInputQueues_AndDeferredReconcileBatchesSnapshots()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var q = new ServerInputQueue();
+            var client = new ClientPrediction();
+            client.OnSnapshot(Snapshot(server), 0, u.Id, 0.0);
+
+            var f1 = client.Tick(Order.Move(new Vector2(400f, 0f)));
+            var f2 = client.Tick(Order.Cast(0, new Vector2(400f, 0f)));
+            q.Enqueue(f1);
+            q.Enqueue(f2);
+            Assert.AreEqual(2, client.PendingCount);
+
+            server.Step();
+            server.Paused = true;
+            q.ClearPendingForPause();
+            Assert.IsTrue(client.OnSnapshot(Snapshot(server), q.LastApplied, u.Id, 0.05));
+            Assert.AreEqual(0, client.PendingCount, "Authoritative paused snapshot must clear pending client inputs");
+
+            // After unpausing, stale pre-pause inputs must NOT execute on server.
+            server.Paused = false;
+            q.ApplyTick(server, u);
+            Assert.IsNull(u.MoveTarget);
+            Assert.IsNull(u.Casting);
+
+            // Deferred reconcile ingests multiple snapshots without replaying until ReconcilePending().
+            client.SetPaused(false);
+            client.Tick(Order.Move(new Vector2(200f, 0f)));
+            server.Step();
+            Assert.IsTrue(client.IngestSnapshot(Snapshot(server), q.LastApplied, u.Id, 0.1));
+            server.Step();
+            Assert.IsTrue(client.IngestSnapshot(Snapshot(server), q.LastApplied, u.Id, 0.12));
+            Assert.IsTrue(client.HasPendingReconcile);
+            client.ReconcilePending();
+            Assert.IsFalse(client.HasPendingReconcile);
+            Assert.AreEqual(server.Tick + 1, client.World.Tick);
+        }
+
+        [Test]
+        public void ServerInputQueue_OverflowBurst_DoesNotCancelCastWithFollowingMoveInSameTick()
+        {
+            var sim = new Simulation();
+            var u = sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Ikki);
+            var q = new ServerInputQueue();
+
+            // Queue > MaxQueued frames: first is Cast(0), second is Move (which cancels casts if applied same tick).
+            q.Enqueue(new InputFrame(1, Order.Cast(0, new Vector2(400f, 0f))));
+            q.Enqueue(new InputFrame(2, Order.Move(new Vector2(-400f, 0f))));
+            for (uint s = 3; s <= ServerInputQueue.MaxQueued + 4; s++)
+                q.Enqueue(new InputFrame(s, Order.None));
+
+            q.ApplyTick(sim, u);
+            Assert.IsNotNull(u.Casting, "Overflow burst must not apply Move in the same tick as Cast and cancel it");
+        }
     }
 }

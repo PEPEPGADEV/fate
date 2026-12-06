@@ -45,6 +45,7 @@ namespace Fbt.Core
                     u.SetLoadout(loadout);
                     u.MaxHealth = maxHp;
                     u.Health = maxHp;
+                    u.BaseTimeScale = 1f;
                     u.Position = pos;
                     for (int h = 0; h < u.history.Length; h++) u.history[h] = pos;
                     u.modifiers.Clear();
@@ -101,7 +102,8 @@ namespace Fbt.Core
             if (allowCancel)
             {
                 CancelDashOnOrder(hero);
-                if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned)
+                if (HasLenOrderCancel(hero) && hero.Casting != null && !hero.Casting.IsCombo && !hero.IsStunned
+                    && !hero.Casting.IgnoresStunDuringCast(hero))
                 {
                     hero.ClearBufferedOrders();
                     CancelCast(hero, startCooldown: false);

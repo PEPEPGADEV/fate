@@ -51,6 +51,8 @@ namespace Fbt.View
         readonly LobbyStagePreview stagePreview = new LobbyStagePreview();
         bool stageDragging;
         float lastStageDragX;
+        VisualElement stageDragCapturer;
+        int capturedPointerId = -1;
 
         string selectedLobbyHero;
         string selectedLobbyMaster;
@@ -61,6 +63,7 @@ namespace Fbt.View
 
         public bool IsOpen { get; private set; }
         public bool LobbyShown { get; private set; } = true;
+        internal bool StageCameraActive => LobbyShown && !codexOpen;
 
         internal VisualElement FocusedPanelElement =>
             IsOpen && menuPanel.panel?.focusController.focusedElement is VisualElement focused && menuPanel.Contains(focused)
@@ -238,6 +241,7 @@ namespace Fbt.View
         void OpenCodexForHero(string loadout)
         {
             HideShowcaseTooltip();
+            ReleaseStageDragCapture();
             codexOpen = true;
             if (codexPanel != null)
             {
@@ -251,6 +255,7 @@ namespace Fbt.View
         void OpenCodexForMaster(string loadout)
         {
             HideShowcaseTooltip();
+            ReleaseStageDragCapture();
             codexOpen = true;
             if (codexPanel != null)
             {
@@ -264,6 +269,7 @@ namespace Fbt.View
         void SetCodexOpen(bool open)
         {
             HideShowcaseTooltip();
+            if (open) ReleaseStageDragCapture();
             codexOpen = open;
             if (open && codexPanel != null)
             {
@@ -739,7 +745,11 @@ namespace Fbt.View
             if (show) InvalidateDrawerCaches();
         }
 
-        internal void DisposeStage(Camera cam) => stagePreview.Dispose(cam);
+        internal void DisposeStage(Camera cam)
+        {
+            ReleaseStageDragCapture();
+            stagePreview.Dispose(cam);
+        }
 
         public void Update(bool hideToggle = false)
         {
@@ -751,6 +761,7 @@ namespace Fbt.View
             if (lobbyDisp != shownLobbyDisplay)
             {
                 shownLobbyDisplay = lobbyDisp;
+                if (!LobbyShown) ReleaseStageDragCapture();
                 lobby.style.display = LobbyShown ? DisplayStyle.Flex : DisplayStyle.None;
             }
 

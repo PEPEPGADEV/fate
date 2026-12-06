@@ -170,7 +170,7 @@ namespace Fbt.View
             DescribeWithUnit = DescribeIkkiFF,
         };
         static string DescribeIkkiFF(Ability a, Unit u) => a is Core.IkkiFF f
-            ? $"Подготовка {Core.IkkiFF.WindupDuration:0.##} с с движением вперёд и защитой от ненаправленных эффектов; затем рывок на {f.Distance:0} к курсору со скоростью {f.Speed:0}. " +
+            ? $"Подготовка {Core.IkkiFF.WindupDuration:0.##} с с движением вперёд и защитой от ненаправленных эффектов; затем рывок на {f.Distance:0} к курсору со скоростью {f.Speed:0} (при касте с ≤ {Core.IkkiFF.PassThroughHealthFraction * 100f:0}% HP проходит сквозь препятствия). " +
               $"Каждому врагу на пути: ловкость × {f.DamageMultiplier:0.##}{Dmg(u, f.DamageMultiplier)} + {f.LostHealthPercent:0.#}% недостающего здоровья Икки. Расходует Шуру. " +
               $"Промах: потеря {f.MissHealthPercent:0}% текущего здоровья (минимум 1 HP) и оглушение {f.MissStunDuration:0.##} с."
             : null;

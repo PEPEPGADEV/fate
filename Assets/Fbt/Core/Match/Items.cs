@@ -44,6 +44,8 @@ namespace Fbt.Core
         public float RefundRemaining;
         public bool Projected;
         public ushort RefundCharges;
+        /// <summary>Unit gold price paid when purchased (used for 100% grace-window refunds regardless of later discount changes).</summary>
+        public int RefundUnitCost;
 
         public bool IsEmpty => Id == ItemId.None;
         public bool IsReady => CooldownRemaining <= 0f;
@@ -56,6 +58,7 @@ namespace Fbt.Core
             RefundRemaining = 0f;
             Projected = false;
             RefundCharges = 0;
+            RefundUnitCost = 0;
         }
     }
 

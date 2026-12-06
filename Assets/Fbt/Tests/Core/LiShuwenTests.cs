@@ -322,7 +322,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(li.Abilities[3], r);
             Assert.AreEqual(3, Loadouts.Slots(Loadouts.LiShuwen)[5]);
             Assert.IsTrue(r.RequiresUnitTarget);
-            Assert.AreEqual(0.5f, r.CastTime, 1e-4f);
+            Assert.AreEqual(0.42f, r.CastTime, 1e-4f);
             Assert.AreEqual(0, r.CombatLevel);
             Assert.AreEqual(0, r.EffectiveCombatLevel(li));
             Assert.AreEqual(1, r.GlassesCombatLevel);
@@ -332,9 +332,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
             Assert.AreSame(r, li.Casting);
 
-            int beforeTicks = TestTime.Ticks(r.CastTime) - 1;
+            int beforeTicks = (int)System.MathF.Ceiling(r.CastTime * Simulation.TickRate) - 1;
             for (int i = 0; i < beforeTicks; i++) sim.Step();
-            Assert.AreSame(r, li.Casting, "R should still be casting just before 0.5s");
+            Assert.AreSame(r, li.Casting, "R should still be casting just before cast completion");
             Assert.IsFalse(r.Active);
             Assert.AreEqual(0, r.StrikeSeq);
             Assert.AreEqual(0f, li.Position.X, 1e-3f);
@@ -403,7 +403,7 @@ namespace Fbt.Core.Tests
             // Verify windup and interval timings match KV values.
             for (int i = 0; i < 6; i++)
             {
-                Assert.AreEqual(TestTime.Ticks(r.StrikeWindup), hitTicks[i] - strikeStartTicks[i],
+                Assert.AreEqual((int)System.MathF.Ceiling(r.StrikeWindup / Simulation.TickDt - 1e-4f), hitTicks[i] - strikeStartTicks[i],
                     $"Strike {i} windup should match KV");
                 if (i > 0)
                     Assert.AreEqual((int)System.MathF.Ceiling(r.StrikeInterval / Simulation.TickDt - 1e-4f), strikeStartTicks[i] - hitTicks[i - 1],
@@ -496,7 +496,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(server.Apply(li, Order.CastOn(3, enemy.Id, enemy.Position)));
 
             // Step into strike 0 windup (WaitingHit == true).
-            for (int i = 0; i < TestTime.Ticks(r.CastTime) + 2; i++) server.Step();
+            for (int i = 0; i < TestTime.Ticks(r.CastTime) + 5 && !r.Active; i++) server.Step();
             Assert.IsTrue(r.Active);
             Assert.IsTrue(r.WaitingHit);
             Assert.AreEqual(0, r.StrikeIndex);
@@ -517,7 +517,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(r.SavedTargetFacing.Y, mR.SavedTargetFacing.Y, 1e-4f);
 
             // Step into interval after strike 0 hit (WaitingHit == false) and round-trip again.
-            for (int i = 0; i < TestTime.Ticks(r.StrikeWindup); i++) server.Step();
+            for (int i = 0; i < (int)System.MathF.Ceiling(r.StrikeWindup * Simulation.TickRate); i++) server.Step();
             Assert.IsTrue(r.Active);
             Assert.IsFalse(r.WaitingHit);
             RoundTrip(server, mirror);

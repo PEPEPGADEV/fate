@@ -170,6 +170,7 @@ namespace Fbt.View
 
         /// <summary>Drawn own unit, or null before connecting.</summary>
         public Transform Own { get; private set; }
+        public bool HasWorld => boundClient?.World != null;
         public Vector3? RouteCamera { get; private set; }
         public ZenitsuCombo OwnCombo { get; private set; }
         internal DisorientCameraState DisorientCamera { get; private set; }
@@ -355,14 +356,18 @@ namespace Fbt.View
         void OnEnable()
         {
             VfxPlayer.UnitClockResolver = ResolveUnitClock;
+            if (net == null) return;
             net.ClientTicked += OnClientTicked;
             net.SnapshotApplied += OnSnapshotApplied;
         }
 
         void OnDisable()
         {
-            net.ClientTicked -= OnClientTicked;
-            net.SnapshotApplied -= OnSnapshotApplied;
+            if (net != null)
+            {
+                net.ClientTicked -= OnClientTicked;
+                net.SnapshotApplied -= OnSnapshotApplied;
+            }
             SyncWorldPause(false);
             ClearHoveredUnit();
             ClearWorldAndOverlayFx(); HideShiroWorldVisuals(); ClearProjectilePoseTracks();
@@ -390,6 +395,7 @@ namespace Fbt.View
 
         void OnClientTicked()
         {
+            if (net == null) return;
             Bind(net.Client);
             if (net.Client != null && !net.Client.World.Paused)
                 smoothing.OnTick(net.Client.World);
@@ -397,12 +403,15 @@ namespace Fbt.View
 
         void OnSnapshotApplied()
         {
+            if (net == null) return;
             Bind(net.Client);
-            smoothing.OnCorrected(net.Client.World);
+            if (net.Client != null)
+                smoothing.OnCorrected(net.Client.World);
         }
 
         void Update()
         {
+            if (net == null) return;
             var client = net.Client;
             int activeCount = client != null ? client.World.Units.Count : 0;
             for (int i = activeCount; i < entries.Count; i++)
@@ -610,7 +619,7 @@ namespace Fbt.View
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
                 bool hidden = podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenByItem
-                    || !IsUnitVisibleInView(world, predicted, unit, ownUnit);
+                    || !IsUnitVisibleInView(drawnWorld, unit, ownUnit);
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
                 bool camo = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team));
@@ -696,7 +705,7 @@ namespace Fbt.View
                     && e.LoadoutView is ZenitsuLoadoutView zkv && zkv.ZenitsuEffect != null;
                 bool meshHidden = hidden || heraclesHidden || kiritsuguDashHidden || IsUnitBisected(unit.Id)
                     || fullZenitsuDash
-                    || (!isDead && unit.Dash?.AbilityIndex >= 0 && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
+                    || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
                     || (!isDead && ZenitsuE.Of(unit)?.Falling == true);
                 if (meshHidden != e.MeshHidden)

@@ -404,6 +404,111 @@
 						reverse = false
 						additional_anim_files = [  ]
 					},
+					{
+						_class = "AnimFile"
+						name = "death"
+						children = 
+						[
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "left_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_00"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_01"
+									value = 1
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_02"
+									value = 0
+								}
+							},
+							{
+								_class = "AnimEvent"
+								event_class = "AE_BODYGROUP_SET_VALUE"
+								event_frame = 0
+								event_end_frame = -1
+								event_keys = 
+								{
+									bodygroup = "right_hand_03"
+									value = 0
+								}
+							},
+						]
+						is_default_idle_anim = false
+						activity_name = "ACT_DOTA_DIE"
+						activity_weight = 1
+						weight_list_name = ""
+						fade_in_time = 0.2
+						fade_out_time = 0.2
+						looping = false
+						delta = false
+						worldSpace = false
+						hidden = false
+						anim_markup_ordered = false
+						disable_compression = false
+						animgraph_additive = false
+						delete_from_compiled_model = false
+						source_filename = "models/masters/shiro/emiya_death.fbx"
+						import_bone_scales = false
+						start_frame = -1
+						end_frame = -1
+						framerate = 30.0
+						reverse = false
+						additional_anim_files = [  ]
+					},
 				]
 				default_root_bone_name = ""
 			},

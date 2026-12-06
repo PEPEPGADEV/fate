@@ -10,6 +10,7 @@ namespace Fbt.Core
         {
             if (source == null || !ShiroEvolution.HasStage(source, 7)) return false;
             if (losing == null || losing.Params.Level <= 0 || latchedSwords.Count >= MaxLatchedSwords) return false;
+            if (winningDasher != null && (winningDasher.IsComboProtected || winningDasher.IsComboAnchored)) return false;
 
             int attackId = winningDasher?.Dash != null ? winningDasher.Dash.Clock.Id
                 : winningProjectile != null ? winningProjectile.Clock.Id : -1;
@@ -140,6 +141,7 @@ namespace Fbt.Core
             {
                 var u = sim.Units[i];
                 if (!u.IsAlive || u.Dash == null || u.Dash.Clock.Id != attackId || u.Dash.PendingEnd != null || u.Dash.Arrived) continue;
+                if (u.IsAnchored || u.IsComboProtected) return;
                 var toDest = u.Dash.Destination - u.Position;
                 var dashDir = toDest.LengthSquared() > 1f ? Vector2.Normalize(toDest) : Vector2.Zero;
                 var dir = ClampBrakingPush(pushDir, dashDir);

@@ -410,6 +410,8 @@ namespace Fbt.View
         /// <summary>While paused, advances every effect by one 60 Hz frame.</summary>
         public static void StepFrame() => stepOnce = true;
 
+        internal static void StopAllSounds() => instance?.soundPlayer?.StopAll();
+
         public static bool HasActiveEffects => instance != null && (instance.effects.Count > 0 || instance.HasActiveWc3Ribbons());
 
         /// <summary>Whether a live effect feathers against the scene depth or refracts the scene colour (the feature then asks URP for them).</summary>
@@ -435,6 +437,7 @@ namespace Fbt.View
         void OnDestroy()
         {
             DisposeWorkers();
+            workersDone?.Dispose();
             DisposeWc3();
             DisposeProjected();
             modelDrawer?.Dispose();

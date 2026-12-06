@@ -114,7 +114,7 @@ namespace Fbt.Core.Tests
 
             float xBefore = enemy.Position.X;
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(800f, 0f)).WithMaster(true)));
-            StepSeconds(sim, 1.38f);
+            StepSeconds(sim, barrage.CastTime + 0.38f);
             Assert.AreEqual(2, barrage.LatchedSwords.Count, "Center pair of Point F swords must latch for carry");
             for (int i = 0; i < barrage.LatchedSwords.Count; i++)
             {

@@ -155,6 +155,7 @@ namespace Fbt.Core
         public const float ThrowTime = 2.72f;
         public const float ThrowHeight = 300f;
         public const float ThrowDuration = 1.2f;
+        public const float ComboLeashRange = 450f;
 
         public readonly struct ComboStep
         {
@@ -279,7 +280,7 @@ namespace Fbt.Core
                 NextStepIndex = 0;
                 ThrowDone = false;
                 ExecuteComboStep(sim, caster, 0);
-                NextStepIndex = 1;
+                if (Stage == StrashilkaHunterStage.Combo) NextStepIndex = 1;
             }
             else
             {
@@ -295,6 +296,7 @@ namespace Fbt.Core
             while (NextStepIndex < ComboSteps.Length && ComboElapsed >= ComboSteps[NextStepIndex].Time - 1e-4f)
             {
                 ExecuteComboStep(sim, hunter, NextStepIndex);
+                if (Stage != StrashilkaHunterStage.Combo) return;
                 NextStepIndex++;
             }
 
@@ -302,6 +304,7 @@ namespace Fbt.Core
             {
                 ThrowDone = true;
                 ExecuteThrow(sim, hunter);
+                if (Stage != StrashilkaHunterStage.Combo) return;
             }
 
             if (ComboElapsed >= TotalComboDuration - 1e-4f)
@@ -310,13 +313,19 @@ namespace Fbt.Core
 
         void ExecuteComboStep(Simulation sim, Unit hunter, int stepIdx)
         {
+            var victim = VictimUnitId >= 0 ? sim.GetUnit(VictimUnitId) : null;
+            if (victim != null && victim.IsAlive && Vector2.Distance(hunter.Position, victim.Position) > ComboLeashRange)
+            {
+                Despawn(hunter);
+                return;
+            }
+
             LastStepIndex = stepIdx;
             StepEvent++;
 
             var step = ComboSteps[stepIdx];
             if (!step.Hit) return;
 
-            var victim = VictimUnitId >= 0 ? sim.GetUnit(VictimUnitId) : null;
             var owner = sim.GetHero(hunter) ?? hunter;
             if (victim != null && victim.IsAlive && victim.IsTargetable)
             {
@@ -342,6 +351,11 @@ namespace Fbt.Core
         {
             var victim = VictimUnitId >= 0 ? sim.GetUnit(VictimUnitId) : null;
             if (victim == null || !victim.IsAlive || !victim.IsTargetable) return;
+            if (Vector2.Distance(hunter.Position, victim.Position) > ComboLeashRange)
+            {
+                Despawn(hunter);
+                return;
+            }
             var owner = sim.GetHero(hunter) ?? hunter;
             var prevSource = sim.activeDamageSource;
             sim.activeDamageSource = DamageSourceKind.Item;
@@ -370,7 +384,7 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState => Stage != StrashilkaHunterStage.Idle || MineUnitId != -1
-            || VictimUnitId != -1 || ComboElapsed != 0f || NextStepIndex != 0 || ThrowDone
+            || VictimUnitId != -1 || DashDirection != Vector2.UnitX || ComboElapsed != 0f || NextStepIndex != 0 || ThrowDone
             || SpawnEvent != 0 || StepEvent != 0 || LastStepIndex != -1 || ThrowEvent != 0;
 
         internal override void WriteState(BinaryWriter w)

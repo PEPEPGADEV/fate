@@ -189,6 +189,7 @@ namespace Fbt.Net
 
         void RefreshTestControl(Player player)
         {
+            if (Client == null || server == null || player == null) return;
             queuedOrders.Clear();
             soloUnitOrders.Clear();
             stateBuffer.SetLength(0);
@@ -196,12 +197,13 @@ namespace Fbt.Net
             server.WriteState(stateWriter);
             stateWriter.Flush();
             int unitId = player.Unit != null ? player.Unit.Id : -1;
-            uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, Time.timeAsDouble);
+            uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, Time.unscaledTimeAsDouble);
             player.Inputs.DiscardThrough(discarded);
             clientMatchEpoch = serverMatchEpoch;
             hasClientMatchEpoch = true;
             lastServerSnapshotTick = server.Tick;
-            SnapshotApplied?.Invoke();
+            try { SnapshotApplied?.Invoke(); }
+            catch (Exception ex) { Debug.LogException(ex); }
         }
     }
 }

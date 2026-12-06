@@ -146,6 +146,9 @@ namespace Fbt.Core
             }
             states.Add((world.Tick, stateBytes));
             if (states.Count > HistoryLength) states.RemoveAt(0);
+            // Hydrate Remote.World immediately on the first snapshot so reconnecting players and spectators
+            // joining a paused match (where Advance is skipped) still see all units.
+            if (worldTick < 0 && world.Paused) LoadState(world.Tick, stateBytes);
 
             // Reset jitter window after an OS/alt-tab pause so a single freeze does not pin DelayTicks for seconds.
             if (!double.IsNaN(lastRecordNow) && now - lastRecordNow > 0.5) lateness.Clear();

@@ -168,6 +168,12 @@ namespace Fbt.Core
             LastRendSpaceDir = default;
         }
 
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (Stage == VespaComboStage.HarpoonFlight && Simulation.HasUndispellableStun(caster))
+                End(sim, caster);
+        }
+
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => End(sim, caster);
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
@@ -499,6 +505,7 @@ namespace Fbt.Core
         void ApplyComboHold(Simulation sim, Unit caster, Unit target)
         {
             if (!sim.IsAuthority || target == null || !target.IsAlive) return;
+            sim.ForceEndHeroCombos(target);
             if (target.Casting != null) sim.CancelCast(target, startCooldown: true);
             if (target.Dash != null) sim.EndDash(target, DashEnd.Stunned);
             target.Knockback = null;

@@ -772,7 +772,8 @@ namespace Fbt.Core
             ShadowCooldownRemaining = r.ReadSingle();
             if (!(StillTime >= 0f && StillTime <= 60f) || !float.IsFinite(px) || !float.IsFinite(py)
                 || !(Harmony >= 0f && Harmony <= 500f) || !(Destruction >= 0f && Destruction <= 500f)
-                || ShadowTargetId < -1 || !float.IsFinite(stx) || !float.IsFinite(sty)
+                || ShadowTargetId < -1 || (ShadowTargetId >= 0 && sim.GetUnit(ShadowTargetId) == null)
+                || !float.IsFinite(stx) || !float.IsFinite(sty)
                 || !(ShadowCooldownRemaining >= 0f && ShadowCooldownRemaining <= 600f))
                 throw new InvalidDataException("Bad LiShuwenD state.");
             LastPosition = new Vector2(px, py);

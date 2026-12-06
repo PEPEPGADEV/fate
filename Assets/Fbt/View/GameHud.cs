@@ -234,11 +234,8 @@ namespace Fbt.View
                 toggleScoreboard: () => scoreboard?.Toggle(),
                 returnToLobby: () =>
                 {
-                    net.Network.ClientManager.StopConnection();
-                    if (net.Network.ServerManager.Started) net.Network.ServerManager.StopConnection(true);
-                    net.PreviewSpeed = 1f;
-                    net.PreviewPodium = false;
-                    menu.Show(false);
+                    net?.Disconnect();
+                    menu?.Show(false);
                 });
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
 
@@ -263,6 +260,8 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            minimap?.Dispose();
+            minimap = null;
             podiumOverlay?.Dispose(Camera.main);
             menu?.DisposeStage(Camera.main);
             if (activeHud == this) activeHud = null;
@@ -488,6 +487,7 @@ namespace Fbt.View
         }
 
         internal bool LobbyBlocking => menu?.LobbyShown == true || settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || victoryShown;
+        internal bool IsStageCameraActive => (menu != null && menu.StageCameraActive) || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
         internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
 
@@ -525,6 +525,7 @@ namespace Fbt.View
             }
             settingsMenu.Update();
 
+            if (net == null) return;
             var nm = net.Network;
             var world = net.Client?.World;
             var remote = net.Client?.RemoteWorld;
@@ -536,6 +537,11 @@ namespace Fbt.View
             if (minimalHud && talentTree?.IsOpen == true) talentTree.Close();
             menu.Update(hideToggle: minimalHud || realMatchEnded);
             bool lobbyOpen = menu?.LobbyShown == true;
+            if (lobbyOpen)
+            {
+                if (blackMarket?.IsOpen == true) blackMarket.Close();
+                if (shiroProjection?.IsOpen == true) shiroProjection.Close();
+            }
             victoryShown = !lobbyOpen && world != null && (realMatchEnded || (net.CanPreview && net.PreviewPodium));
             if (victoryShown)
             {
@@ -547,7 +553,7 @@ namespace Fbt.View
             ApplyMinimalHud(minimalHud || victoryShown);
             if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
-            int connState = nm.IsHostStarted ? 3 : nm.ClientManager.Started ? 2 : nm.ServerManager.Started ? 1 : 0;
+            int connState = nm == null ? 0 : nm.IsHostStarted ? 3 : nm.ClientManager.Started ? 2 : nm.ServerManager.Started ? 1 : 0;
             int clientCount = connState == 3 ? nm.ServerManager.Clients.Count : 0;
             if (connState != shownConnectionState || clientCount != shownClientCount)
             {
@@ -587,14 +593,14 @@ namespace Fbt.View
             Simulation inspectedSim = world;
             bool inspectedVisible = true;
             int inspId = !minimalHud && playerInput != null ? playerInput.InspectedUnitId : -1;
-            if (inspId >= 0 && world != null && own != null)
+            if (inspId >= 0 && world != null)
             {
                 inspectedSim = remote ?? world;
                 var cand = inspectedSim.GetUnit(inspId);
                 if (cand != null)
                 {
                     inspected = cand;
-                    inspectedVisible = cand.Team == own.Team || inspectedSim.IsVisibleToTeam(cand, own.Team) || net.CanPreview;
+                    inspectedVisible = own == null || cand.Team == own.Team || inspectedSim.IsVisibleToTeam(cand, own.Team) || net.CanPreview;
                 }
             }
             bool inspecting = inspected != null;
@@ -762,10 +768,15 @@ namespace Fbt.View
         void LateUpdate()
         {
             if (root?.panel == null || bars == null) return;
-            menu?.UpdateStage(Camera.main);
-            podiumOverlay?.UpdateStage(Camera.main, views, victoryShown);
-            var world = net.Client?.World;
-            var remote = net.Client?.RemoteWorld;
+            var mainCam = Camera.main;
+            // Always release inactive 3D stages before activating another so camera FOV/pose handoffs never capture an overridden stage camera.
+            bool menuStageActive = menu != null && menu.StageCameraActive;
+            if (!victoryShown) podiumOverlay?.UpdateStage(mainCam, views, false);
+            if (!menuStageActive) menu?.UpdateStage(mainCam);
+            if (menuStageActive) menu?.UpdateStage(mainCam);
+            if (victoryShown) podiumOverlay?.UpdateStage(mainCam, views, true);
+            var world = net != null ? net.Client?.World : null;
+            var remote = net != null ? net.Client?.RemoteWorld : null;
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true || victoryShown);

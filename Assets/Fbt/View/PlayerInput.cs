@@ -17,6 +17,8 @@ namespace Fbt.View
         int aimingW = -1;
         int lastOwnId = -1;
         string lastOwnLoadout;
+        int lastRoundNumber = -1;
+        int lastFreshMatchSeq = -1;
         float comboAngle;
         int armedSlot = -1;
         int armedItemSlot = -1;
@@ -69,6 +71,7 @@ namespace Fbt.View
             aimingW = -1;
             HoveredSlot = -1;
             HoveredItemSlot = -1;
+            CancelVectorAim();
             if (hud != null)
             {
                 hud.ClearDashRoute();
@@ -204,20 +207,28 @@ namespace Fbt.View
             var own = net != null ? net.Client?.OwnUnit : null;
             int ownId = own?.Id ?? -1;
             string ownLoadout = own?.Loadout;
+            bool roundsEnabled = world != null && world.Rounds.Enabled;
+            int curRoundNumber = roundsEnabled ? world.Rounds.RoundNumber : -1;
+            int curFreshMatchSeq = roundsEnabled ? world.Rounds.FreshMatchSeq : -1;
+            bool roundReset = roundsEnabled
+                && ((lastRoundNumber >= 0 && curRoundNumber != lastRoundNumber)
+                    || (lastFreshMatchSeq >= 0 && curFreshMatchSeq != lastFreshMatchSeq));
+            lastRoundNumber = curRoundNumber;
+            lastFreshMatchSeq = curFreshMatchSeq;
+
             if (ownId != lastOwnId || ownLoadout != lastOwnLoadout)
             {
                 lastOwnId = ownId;
                 lastOwnLoadout = ownLoadout;
                 controllingMaster = false;
                 inspectedUnitId = -1;
-                attackArmed = false;
-                attackReleaseArmed = false;
-                armedSlot = -1;
-                armedItemSlot = -1;
-                releaseAimSlot = -1;
-                releaseAimItemSlot = -1;
-                aimingW = -1;
-                HoveredItemSlot = -1;
+                ClearAimAndHoverState();
+            }
+            else if (roundReset)
+            {
+                controllingMaster = false;
+                inspectedUnitId = -1;
+                ClearAimAndHoverState();
             }
 
             var master = own != null && world != null ? world.GetMaster(own) : null;
@@ -282,14 +293,23 @@ namespace Fbt.View
             var slots = Loadouts.Slots(controlled?.Loadout);
             var mousePos = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
             var point = default(System.Numerics.Vector2);
-            bool overWorld = net.Client != null && mouse != null && (hud == null || !hud.BlocksWorldInput(mousePos));
+            bool overWorld = net != null && net.Client != null && mouse != null && (hud == null || !hud.BlocksWorldInput(mousePos));
             bool worldInput = overWorld && CursorOnGround(mouse, out point);
 
-            bool comboFlight = !forMaster && ZenitsuCombo.Of(commandHero)?.InFlight == true;
-            var w = !forMaster && !comboFlight && commandHero?.Loadout == Loadouts.Zenitsu && world != null
+            bool combatActive = commandHero != null && controlled != null && world != null && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput);
+            if (!combatActive)
+            {
+                TryCancelArmedOrder();
+                if (hudAlive) hud.ClearDashRoute();
+            }
+
+            bool comboFlight = combatActive && !forMaster && ZenitsuCombo.Of(commandHero)?.InFlight == true;
+            var w = combatActive && !forMaster && !comboFlight && commandHero?.Loadout == Loadouts.Zenitsu
                 ? world.ActiveForm(commandHero, slots[1]) as ZenitsuW : null;
             int wKeySlot = skillDisorient != null ? skillDisorient.SkillKeyForSlot(1) : 1;
-            bool releaseW = comboFlight || forMaster ? false : UpdateWAim(world, commandHero, w, settings, keyboard, mouse, worldInput, point, wKeySlot);
+            bool releaseW = !combatActive || comboFlight || forMaster
+                ? false
+                : UpdateWAim(world, commandHero, w, settings, keyboard, mouse, worldInput, point, wKeySlot);
 
             if (comboFlight)
             {
@@ -319,10 +339,6 @@ namespace Fbt.View
             {
                 if (hudAlive) hud.ClearDashRoute();
             }
-
-            bool combatActive = commandHero != null && controlled != null && world != null && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput);
-            if (!combatActive)
-                TryCancelArmedOrder();
 
             bool hasAimPoint = worldInput || (combatActive && CursorOnGround(mouse, out point));
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : commandHero;
@@ -503,49 +519,52 @@ namespace Fbt.View
 
             if (!worldInput || mouse == null) return;
 
-            if (armedItemSlot >= 0 && mouse.leftButton.wasPressedThisFrame)
+            if (combatActive && armedItemSlot >= 0 && mouse.leftButton.wasPressedThisFrame)
             {
                 int slot = armedItemSlot;
                 armedItemSlot = -1;
                 ExecuteTargetedItemSlot(world, commandHero, slot, point, mousePos);
             }
-            else if (armedSlot >= 0 && mouse.leftButton.wasPressedThisFrame)
+            else if (combatActive && armedSlot >= 0 && mouse.leftButton.wasPressedThisFrame)
             {
                 int slot = armedSlot;
                 armedSlot = -1;
                 if (!TryBeginVectorMouseDrag(world, commandHero, controlled, slots, slot, point, mousePos, comboFlight, forMaster))
                     TryCastSlot(world, commandHero, controlled, slots, slot, point, mousePos, comboFlight, forMaster);
             }
-            else if (attackArmed && mouse.leftButton.wasPressedThisFrame)
+            else if (combatActive && attackArmed && mouse.leftButton.wasPressedThisFrame)
             {
                 attackArmed = false;
                 ExecuteAttackMove(world, commandHero, point, mousePos, forMaster);
             }
             else if (mouse.leftButton.wasPressedThisFrame)
             {
-                int picked = SelectUnitUnderCursor(world, own, mousePos);
-                if (picked >= 0 && own != null && picked == own.Id)
+                if (world != null && !(hudAlive && (hud.LobbyBlocking || hud.SuppressCombatInput)))
                 {
-                    SetControllingMaster(false);
-                    if (views != null) views.FlashOrderRing(picked, isEnemy: false);
-                }
-                else if (picked >= 0 && master != null && picked == master.Id)
-                {
-                    SetControllingMaster(true);
-                    if (views != null) views.FlashOrderRing(picked, isEnemy: false);
-                }
-                else if (picked >= 0)
-                {
-                    SetInspectedUnit(picked);
-                    var pickedUnit = world.GetUnit(picked);
-                    if (views != null) views.FlashOrderRing(picked, isEnemy: pickedUnit != null && own != null && pickedUnit.Team != own.Team);
-                }
-                else if (inspectedUnitId >= 0)
-                {
-                    SetInspectedUnit(-1);
+                    int picked = SelectUnitUnderCursor(world, own, mousePos);
+                    if (picked >= 0 && own != null && picked == own.Id)
+                    {
+                        SetControllingMaster(false);
+                        if (views != null) views.FlashOrderRing(picked, isEnemy: false);
+                    }
+                    else if (picked >= 0 && master != null && picked == master.Id)
+                    {
+                        SetControllingMaster(true);
+                        if (views != null) views.FlashOrderRing(picked, isEnemy: false);
+                    }
+                    else if (picked >= 0)
+                    {
+                        SetInspectedUnit(picked);
+                        var pickedUnit = world.GetUnit(picked);
+                        if (views != null) views.FlashOrderRing(picked, isEnemy: pickedUnit != null && own != null && pickedUnit.Team != own.Team);
+                    }
+                    else if (inspectedUnitId >= 0)
+                    {
+                        SetInspectedUnit(-1);
+                    }
                 }
             }
-            else
+            else if (combatActive)
             {
                 bool rmbDown = mouse.rightButton.wasPressedThisFrame;
                 bool rmbHeld = settings.AutoRepeatRightMouse && mouse.rightButton.isPressed && !suppressRmbMoveUntilRelease && !steeringCast;

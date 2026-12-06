@@ -113,11 +113,7 @@ namespace Fbt.Core
                 return;
             projectiles.Clear();
             Rounds.BlackMarket.Reset();
-            foreach (var u in units)
-            {
-                if (u.Kind == UnitKind.Ward) { u.Health = 0f; u.modifiers.Clear(); continue; }
-                if (IsRoundHero(u)) ResetHeroForFreshMatch(u, clearInventory: false);
-            }
+            ResetAllUnitsForFreshMatch();
             Rounds.RoundNumber = 0;
             unchecked { Rounds.FreshMatchSeq++; }
             StartRound();
@@ -238,6 +234,12 @@ namespace Fbt.Core
             Rounds.ZoneContested = false;
             Rounds.BlackMarket.Reset();
 
+            ResetAllUnitsForFreshMatch();
+            StartRound();
+        }
+
+        void ResetAllUnitsForFreshMatch()
+        {
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -267,6 +269,7 @@ namespace Fbt.Core
                     u.MasterMana = u.MasterMaxMana;
                     u.Health = u.MaxHealth;
                     u.BaseTimeScale = 1f;
+                    u.ClearAllChannelMultipliers();
                     u.LastDamagedTick = -1;
                     foreach (var a in u.abilities)
                     {
@@ -286,7 +289,6 @@ namespace Fbt.Core
                     ShiroEvolution.Sync(this, units[i]);
                 }
             SyncTimeScales();
-            StartRound();
         }
 
         void PrepareRoundHeroes()
@@ -305,12 +307,17 @@ namespace Fbt.Core
                     hero.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier);
                 hero.RoundRevivePending = false;
                 hero.BaseTimeScale = 1f;
+                hero.ClearAllChannelMultipliers();
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
                 hero.ClearPendingItem();
                 hero.ClearPendingCast();
+                hero.ClearBufferedOrders();
                 if (hero.Casting != null) CancelCast(hero, startCooldown: false);
                 if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
+                hero.Knockback = null;
+                hero.MoveTarget = null;
+                hero.LockRemaining = 0f;
                 for (int a = 0; a < hero.abilities.Count; a++)
                     hero.abilities[a].OnRoundReset(this, hero);
                 if (!hero.IsAlive)
@@ -333,12 +340,16 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
+                if (u.Kind == UnitKind.Ward || u.Kind == UnitKind.Summon || u.Kind == UnitKind.Decoy)
                 {
                     u.Dash = null;
                     u.MoveTarget = null;
+                    u.Knockback = null;
+                    u.Casting = null;
+                    u.LockRemaining = 0f;
                     u.Health = 0f;
-                    foreach (var a in u.abilities) a.ResetSnapshotState();
+                    u.modifiers.Clear();
+                    foreach (var a in u.abilities) { a.CooldownRemaining = 0f; a.ResetSnapshotState(); }
                     continue;
                 }
                 if (u.Kind == UnitKind.Master)
@@ -356,9 +367,9 @@ namespace Fbt.Core
                 u.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier);
                 u.RoundRevivePending = false;
                 u.BaseTimeScale = 1f;
+                u.ClearAllChannelMultipliers();
                 if (!u.IsAlive) continue;
                 ForceEndHeroCombos(u);
-                if (u.IsComboProtected || u.IsAnchored) continue;
 
                 CancelHeroActiveState(u, cancelCastWithCooldown: false);
                 SnapHeroToTeamSpawn(u);
@@ -373,9 +384,16 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
                 if (IsRoundHero(units[i]) && units[i].Team == hero.Team && units[i].Id < hero.Id) slot++;
             var basePos = Rounds.SpawnOf(hero.Team);
-            var offset = slot == 0 ? Vector2.Zero : new Vector2((slot % 3 - 1) * 90f, (slot / 3) * 90f);
+            Vector2 offset = slot switch
+            {
+                0 => Vector2.Zero,
+                1 => new Vector2(-90f, 0f),
+                2 => new Vector2(90f, 0f),
+                _ => new Vector2(((slot - 3) % 3 - 1) * 90f, ((slot - 3) / 3 + 1) * 90f),
+            };
             var dest = basePos + offset;
             if (Nav != null && Nav.IsLoaded) dest = Nav.NearestFree(dest, MapNavGrid.ZoneArena);
+            dest = FindClearSpace(hero, dest);
             MasterCore.SnapUnit(this, hero, dest);
         }
 
@@ -419,7 +437,17 @@ namespace Fbt.Core
 
         void StepRound()
         {
-            if (!IsAuthority || !Rounds.Enabled) return;
+            if (!Rounds.Enabled) return;
+            if (!IsAuthority)
+            {
+                if (Rounds.Active && Rounds.BuyTimeRemaining > 0f)
+                {
+                    float clientDt = TickDt * GlobalTimeScale;
+                    Rounds.BuyTimeRemaining = Rounds.BuyTimeRemaining - clientDt <= Epsilon
+                        ? 0f : Rounds.BuyTimeRemaining - clientDt;
+                }
+                return;
+            }
             if (Rounds.PendingNextRound)
             {
                 Rounds.PendingNextRound = false;
@@ -579,9 +607,16 @@ namespace Fbt.Core
             {
                 ushort prevGrace = slotRef.RefundRemaining > 0f ? slotRef.RefundCharges : (ushort)0;
                 slotRef.RefundCharges = (ushort)Math.Min(slotRef.Charges, prevGrace + ItemCatalog.InitialCharges(id));
+                slotRef.RefundUnitCost = prevGrace > 0 && slotRef.RefundUnitCost > 0
+                    ? Math.Min(slotRef.RefundUnitCost, cost) : cost;
+                if (prevGrace == 0) slotRef.RefundRemaining = RoundState.SellGraceDuration;
             }
-            else slotRef.RefundCharges = 1;
-            slotRef.RefundRemaining = RoundState.SellGraceDuration;
+            else
+            {
+                slotRef.RefundCharges = 1;
+                slotRef.RefundUnitCost = cost;
+                slotRef.RefundRemaining = RoundState.SellGraceDuration;
+            }
             hero.Gold -= cost;
             return true;
         }
@@ -596,6 +631,7 @@ namespace Fbt.Core
                 return 0;
             int cost = ItemCatalog.IsBaseShopItem(item.Id) ? GetBaseShopItemCost(hero, item.Id) : ItemCatalog.Cost(item.Id);
             if (cost <= 0) return 0;
+            int graceCost = item.RefundUnitCost > 0 ? item.RefundUnitCost : cost;
             if (ItemCatalog.IsStackable(item.Id))
             {
                 int charges = item.Charges;
@@ -603,14 +639,14 @@ namespace Fbt.Core
                 int grace = item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id)
                     ? Math.Min(charges, (int)item.RefundCharges) : 0;
                 int half = ItemCatalog.IsSellable(item.Id) ? cost / 2 : 0;
-                if (!wholeStack) return grace > 0 ? cost : half;
-                long total = (long)grace * cost + (long)(charges - grace) * half;
+                if (!wholeStack) return grace > 0 ? graceCost : half;
+                long total = (long)grace * graceCost + (long)(charges - grace) * half;
                 return total > int.MaxValue ? int.MaxValue : (int)total;
             }
             byte initCharges = ItemCatalog.InitialCharges(item.Id);
             if (initCharges > 0 && item.Charges == 0) return 0;
             if (item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id) && (initCharges == 0 || item.Charges == initCharges))
-                return cost;
+                return graceCost;
             if (!ItemCatalog.IsSellable(item.Id)) return 0;
             return initCharges > 1
                 ? (int)((long)cost * Math.Min(item.Charges, initCharges) / (2L * initCharges))
@@ -630,9 +666,9 @@ namespace Fbt.Core
                 if (item.RefundRemaining > 0f && item.RefundCharges > 0)
                 {
                     item.RefundCharges--;
-                    if (item.RefundCharges == 0) item.RefundRemaining = 0f;
+                    if (item.RefundCharges == 0) { item.RefundRemaining = 0f; item.RefundUnitCost = 0; }
                 }
-                else { item.RefundRemaining = 0f; item.RefundCharges = 0; }
+                else { item.RefundRemaining = 0f; item.RefundCharges = 0; item.RefundUnitCost = 0; }
             }
             else
             {
@@ -667,13 +703,46 @@ namespace Fbt.Core
             if (ItemCatalog.IsStackable(id))
             {
                 ushort maxStack = ItemCatalog.MaxStackCharges(id);
-                for (int s = 0; s < hero.inventory.Length; s++)
-                    if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
+                if (preferMain)
+                {
+                    for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                        if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
+                        {
+                            hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
+                            placedSlot = s;
+                            return true;
+                        }
+                    int mainOpen = hero.FindOpenSlot(includeStash: false);
+                    if (mainOpen >= 0)
                     {
-                        hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
-                        placedSlot = s;
+                        hero.inventory[mainOpen] = new ItemSlot
+                        {
+                            Id = id,
+                            Charges = addCharges,
+                            CooldownRemaining = SharedCooldownRemaining(hero, id),
+                            Projected = projected,
+                        };
+                        placedSlot = mainOpen;
                         return true;
                     }
+                    for (int s = ItemCatalog.MainSlotCount; s < hero.inventory.Length; s++)
+                        if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
+                        {
+                            hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
+                            placedSlot = s;
+                            return true;
+                        }
+                }
+                else
+                {
+                    for (int s = 0; s < hero.inventory.Length; s++)
+                        if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
+                        {
+                            hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
+                            placedSlot = s;
+                            return true;
+                        }
+                }
             }
             int slot = preferMain ? hero.FindOpenSlot(includeStash: true) : hero.FindOpenStashSlot();
             if (slot < 0 && !preferMain) slot = hero.FindOpenSlot(includeStash: false);
@@ -699,13 +768,13 @@ namespace Fbt.Core
             int transfer = Math.Min(source.Charges, maxStack - destination.Charges);
             destination.Charges = (ushort)(destination.Charges + transfer);
             destination.CooldownRemaining = Math.Max(destination.CooldownRemaining, source.CooldownRemaining);
-            destination.RefundRemaining = 0f; destination.RefundCharges = 0;
+            destination.RefundRemaining = 0f; destination.RefundCharges = 0; destination.RefundUnitCost = 0;
             if (source.Charges == transfer)
                 source.Clear();
             else
             {
                 source.Charges = (ushort)(source.Charges - transfer);
-                source.RefundRemaining = 0f; source.RefundCharges = 0;
+                source.RefundRemaining = 0f; source.RefundCharges = 0; source.RefundUnitCost = 0;
             }
             return true;
         }

@@ -72,8 +72,11 @@ namespace Fbt.Core
 
         public virtual bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         public virtual bool RemovedOnMasterReturn => false;
+        /// <summary>True when this modifier depends on its caster's ability loadout and must be stripped if the caster switches hero/master.</summary>
+        internal virtual bool RemovedOnCasterLoadoutChange => false;
         internal virtual void OnDispelled(Simulation sim, Unit target) { }
         internal virtual bool RemovedOnDisplace(Ability source) => false;
+        internal virtual void OnDisplaced(Simulation sim, Unit target) { }
         internal virtual bool RemovedOnDamage(Unit source, float dealtDamage) => false;
         /// <summary>Advances the modifier by <paramref name="dt"/>; returns true if the modifier should be removed from the parent.</summary>
         internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
@@ -308,7 +311,21 @@ namespace Fbt.Core
 
         public override float VerticalOffset => CurrentHeight;
         internal override bool RemovedOnDisplace(Ability source) => !(source is LenCatDash);
+        internal override void OnDispelled(Simulation sim, Unit target) => SettleTarget(sim, target);
+        internal override void OnDisplaced(Simulation sim, Unit target) => SettleTarget(sim, target);
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (!base.StepModifier(sim, unit, dt, ref syncTime)) return false;
+            SettleTarget(sim, unit);
+            return true;
+        }
         internal override void StepPostCooldown(Simulation sim, Unit unit) => Step(sim, unit);
+
+        void SettleTarget(Simulation sim, Unit unit)
+        {
+            if (unit != null && unit.IsAlive && sim?.Nav != null && sim.Nav.IsLoaded)
+                unit.Position = sim.Nav.SettleDashPosition(unit.Position, StartPosition);
+        }
 
         public float CurrentHeight
         {
@@ -344,8 +361,7 @@ namespace Fbt.Core
                 unit.Position = StartPosition + Direction * (LenCatDash.JuggleSpeed * TotalElapsed);
             if (ArcElapsed >= LenCatDash.JuggleTime - 1e-4f)
             {
-                if (sim.Nav != null && sim.Nav.IsLoaded)
-                    unit.Position = sim.Nav.SettleDashPosition(unit.Position, StartPosition);
+                SettleTarget(sim, unit);
                 unit.modifiers.Remove(this);
             }
         }

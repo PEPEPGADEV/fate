@@ -68,13 +68,19 @@ namespace Fbt.Core
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster)
         {
             CastFxActive = false;
+            if (caster != null) caster.MasterCastFacingLocked = false;
             base.OnCastInterrupted(sim, caster);
         }
 
-        internal override void CancelActive(Simulation sim, Unit caster) => CastFxActive = false;
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            CastFxActive = false;
+            if (caster != null) caster.MasterCastFacingLocked = false;
+        }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            caster.MasterCastFacingLocked = false;
             StartMasterCooldown(sim, caster, CastTime);
             CastFxActive = false;
             var hero = sim.GetHero(caster);
@@ -275,7 +281,8 @@ namespace Fbt.Core
             SummonEvent++;
         }
 
-        internal override void CancelActive(Simulation sim, Unit caster) => Despawn(sim.GetUnit(HeraclesUnitId));
+        internal override void CancelActive(Simulation sim, Unit caster) => Despawn(sim, sim.GetUnit(HeraclesUnitId));
+        internal override void OnOwnerKilled(Simulation sim, Unit caster) => Despawn(sim, sim.GetUnit(HeraclesUnitId));
 
         internal override void StepAbility(Simulation sim, Unit master, float masterDt, float heroDt)
         {
@@ -284,7 +291,7 @@ namespace Fbt.Core
             var hero = sim.GetHero(master);
             if (heracles == null || !heracles.IsAlive || hero == null || !hero.IsAlive)
             {
-                Despawn(heracles);
+                Despawn(sim, heracles);
                 return;
             }
             heracles.BaseTimeScale = master.BaseTimeScale;
@@ -348,6 +355,7 @@ namespace Fbt.Core
 
                 if (StageElapsed >= GrabDragDuration - 1e-4f)
                 {
+                    SettleGrabbedVictimIfOwned(sim, heracles);
                     GrabOwned = false;
                     BeginFollowupOrDespawn(sim, hero, heracles);
                 }
@@ -366,7 +374,7 @@ namespace Fbt.Core
                 }
 
                 if (StageElapsed >= FollowupDuration - 1e-4f)
-                    Despawn(heracles);
+                    Despawn(sim, heracles);
                 return;
             }
 
@@ -382,7 +390,7 @@ namespace Fbt.Core
                     StageElapsed = 0f;
                     StageRemaining = 0f;
                 }
-                if (LingerRemaining <= 1e-4f) Despawn(heracles);
+                if (LingerRemaining <= 1e-4f) Despawn(sim, heracles);
                 return;
             }
 
@@ -390,7 +398,7 @@ namespace Fbt.Core
             {
                 StageElapsed += masterDt;
                 LingerRemaining -= masterDt;
-                if (LingerRemaining <= 1e-4f) Despawn(heracles);
+                if (LingerRemaining <= 1e-4f) Despawn(sim, heracles);
             }
         }
 
@@ -435,11 +443,11 @@ namespace Fbt.Core
             GrabbedUnitId = victim.Id;
             EndFacing = MasterCore.SafeForward(heracles);
             Simulation.Face(heracles, EndFacing, instant: true);
-            sim.ApplyModifier<StunModifier>(victim, hero, GrabInitialStun);
-            if (!victim.IsAnchored && !victim.IsProtected && !victim.IsComboProtected && !Simulation.IgnoresActiveStun(victim))
+            bool stunned = !sim.IsAuthority || sim.ApplyModifier<StunModifier>(victim, hero, GrabInitialStun) != null;
+            if (stunned && !victim.IsAnchored && !victim.IsProtected && !victim.IsComboProtected && !Simulation.IgnoresActiveStun(victim))
             {
-                sim.DisplaceUnit(victim, this);
                 sim.EndDash(victim, DashEnd.Interrupted);
+                sim.DisplaceUnit(victim, this);
                 victim.Knockback = null;
                 victim.MoveTarget = null;
                 GrabOwned = true;
@@ -464,7 +472,7 @@ namespace Fbt.Core
 
         void StepGrabDragPair(Simulation sim, Unit heracles, float step, bool finishingMove)
         {
-            var victim = ResolveOwnedGrabVictim(sim);
+            var victim = ResolveOwnedGrabVictim(sim, heracles);
             if (victim == null)
             {
                 var desired = heracles.Position + EndFacing * step;
@@ -486,13 +494,24 @@ namespace Fbt.Core
             SyncGrabbedVictimPosition(sim, heracles, settle: finishingMove, allowHeraclesBackoff: finishingMove);
         }
 
-        Unit ResolveOwnedGrabVictim(Simulation sim)
+        void SettleGrabbedVictimIfOwned(Simulation sim, Unit heracles = null)
+        {
+            if (!GrabOwned || sim?.Nav == null || !sim.Nav.IsLoaded) return;
+            var victim = sim.GetUnit(GrabbedUnitId);
+            if (victim == null || !victim.IsAlive) return;
+            var anchor = heracles ?? sim.GetUnit(HeraclesUnitId);
+            victim.Position = sim.Nav.SettleDashPosition(victim.Position, anchor?.Position ?? victim.Position);
+        }
+
+        Unit ResolveOwnedGrabVictim(Simulation sim, Unit heracles = null)
         {
             if (!GrabOwned) return null;
             var victim = sim.GetUnit(GrabbedUnitId);
             if (victim == null || !victim.IsAlive || !victim.IsTargetable
-                || victim.IsProtected || victim.IsComboProtected || victim.IsAnchored)
+                || victim.IsProtected || victim.IsComboProtected || victim.IsAnchored
+                || (sim.IsAuthority && !victim.IsStunned))
             {
+                SettleGrabbedVictimIfOwned(sim, heracles);
                 GrabOwned = false;
                 return null;
             }
@@ -501,7 +520,7 @@ namespace Fbt.Core
 
         void SyncGrabbedVictimPosition(Simulation sim, Unit heracles, bool settle = false, bool allowHeraclesBackoff = false)
         {
-            var victim = ResolveOwnedGrabVictim(sim);
+            var victim = ResolveOwnedGrabVictim(sim, heracles);
             if (victim == null) return;
             var victimPos = MoveAlongNav(sim, heracles.Position, heracles.Position + EndFacing * GrabCarryOffset, settle);
             victim.Position = victimPos;
@@ -512,7 +531,7 @@ namespace Fbt.Core
         internal override void FollowAfterDashes(Simulation sim, Unit master)
         {
             if ((Stage != HeraclesStage.Charge && Stage != HeraclesStage.GrabDrag) || !GrabOwned) return;
-            if (Stage == HeraclesStage.GrabDrag && StageElapsed > GrabDragMoveDuration + 1e-4f) return;
+            if (Stage == HeraclesStage.GrabDrag && StageElapsed >= GrabDragMoveDuration - 1e-4f) return;
             var heracles = sim.GetUnit(HeraclesUnitId);
             if (heracles == null) return;
             SyncGrabbedVictimPosition(sim, heracles);
@@ -526,6 +545,7 @@ namespace Fbt.Core
 
         void BeginPostCharge(Simulation sim, Unit heracles)
         {
+            SettleGrabbedVictimIfOwned(sim, heracles);
             GrabOwned = false;
             EndCenter = heracles.Position;
             EndFacing = MasterCore.SafeForward(heracles);
@@ -563,7 +583,7 @@ namespace Fbt.Core
                 || victim.IsProtected || victim.IsComboProtected
                 || Vector2.Distance(heracles.Position, victim.Position) > FollowupMaxRealignRange)
             {
-                Despawn(heracles);
+                Despawn(sim, heracles);
                 return;
             }
 
@@ -622,8 +642,9 @@ namespace Fbt.Core
             }
         }
 
-        void Despawn(Unit heracles)
+        void Despawn(Simulation sim, Unit heracles)
         {
+            SettleGrabbedVictimIfOwned(sim, heracles);
             if (heracles != null)
             {
                 heracles.Dash = null;

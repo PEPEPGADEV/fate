@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using Fbt.Vfx;
 using UnityEngine;
@@ -68,6 +69,7 @@ namespace Fbt.View
         bool stopWorkers;
         ParallelJob currentJob;
         int currentWorkCount, currentWorkBatch, nextWorkIndex, pendingWorkers, currentMaxRopeSubdivisions;
+        ExceptionDispatchInfo workerException;
         readonly List<int> fillOrder = new List<int>();
 
 #if UNITY_EDITOR
@@ -133,6 +135,7 @@ namespace Fbt.View
             currentWorkCount = count;
             currentWorkBatch = batchSize;
             nextWorkIndex = 0;
+            workerException = null;
             pendingWorkers = neededBg + 1;
             workersDone.Reset();
             lock (workerLock)
@@ -141,9 +144,22 @@ namespace Fbt.View
                 wakeBudget = neededBg;
                 for (int i = 0; i < neededBg; i++) Monitor.Pulse(workerLock);
             }
-            DrainWorkItems(0);
-            if (Interlocked.Decrement(ref pendingWorkers) != 0)
-                workersDone.Wait();
+            Exception mainEx = null;
+            try
+            {
+                DrainWorkItems(0);
+            }
+            catch (Exception ex)
+            {
+                mainEx = ex;
+            }
+            finally
+            {
+                if (Interlocked.Decrement(ref pendingWorkers) != 0)
+                    workersDone.Wait();
+            }
+            if (mainEx != null) ExceptionDispatchInfo.Capture(mainEx).Throw();
+            workerException?.Throw();
         }
 
         void WorkerLoop(object boxedId)
@@ -160,9 +176,19 @@ namespace Fbt.View
                     seenGen = workGeneration;
                     wakeBudget--;
                 }
-                DrainWorkItems(workerId);
-                if (Interlocked.Decrement(ref pendingWorkers) == 0)
-                    workersDone.Set();
+                try
+                {
+                    DrainWorkItems(workerId);
+                }
+                catch (Exception ex)
+                {
+                    Interlocked.CompareExchange(ref workerException, ExceptionDispatchInfo.Capture(ex), null);
+                }
+                finally
+                {
+                    if (Interlocked.Decrement(ref pendingWorkers) == 0)
+                        workersDone.Set();
+                }
             }
         }
 

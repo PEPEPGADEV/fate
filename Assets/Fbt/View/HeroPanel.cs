@@ -344,6 +344,7 @@ namespace Fbt.View
                 Array.Clear(seenInspectInventory, 0, seenInspectInventory.Length);
                 HideTooltip();
                 CloseItemContextMenu();
+                ClearItemDragVisuals();
                 damageTrailFraction = -1f;
                 peakLockDuration = 0f;
                 shownHp = shownMaxHp = shownBarrier = -1;
@@ -352,6 +353,7 @@ namespace Fbt.View
                 shownGold = shownGrailShards = shownTalentCurrency = -1;
                 shownTalentUnlockable = false;
                 shownResTenths = shownResMaxTenths = -1;
+                shownSecResTenths = shownSecResMaxTenths = -1;
                 shownAgi = shownStr = shownInt = shownSpd = shownMr = shownTurn = -1;
                 shownAgiBonus = shownStrBonus = shownIntBonus = -999;
                 shownBadgeText = null;
@@ -430,12 +432,14 @@ namespace Fbt.View
                 {
                     resourceTrack.style.display = DisplayStyle.None;
                     shownResTenths = -1;
+                    if (secondaryResourceTrack != null) secondaryResourceTrack.style.display = DisplayStyle.None;
+                    shownSecResTenths = -1;
                     ClearBuffBar();
                 }
                 else
                 {
                     UpdateResourceBar(world, unit);
-                    UpdateBuffBar(world, unit);
+                    UpdateBuffBar(world, unit, hideWardTimer: isEnemyInspect);
                 }
                 var econHero = isInspecting
                     ? (unit.Kind == UnitKind.Hero ? unit : unit.Kind == UnitKind.Master ? world?.GetHero(unit) : null)
@@ -509,9 +513,12 @@ namespace Fbt.View
             {
                 ClosePopovers();
                 HideTooltip();
+                ClearItemDragVisuals();
                 if (statusBar != null) statusBar.style.display = DisplayStyle.None;
                 if (resourceTrack != null) resourceTrack.style.display = DisplayStyle.None;
                 shownResTenths = -1;
+                if (secondaryResourceTrack != null) secondaryResourceTrack.style.display = DisplayStyle.None;
+                shownSecResTenths = -1;
                 if (masterCard != null) masterCard.style.display = DisplayStyle.None;
             }
             deck?.EnableInClassList("minimal-hud", minimal);

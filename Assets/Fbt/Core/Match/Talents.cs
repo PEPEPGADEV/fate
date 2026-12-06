@@ -340,6 +340,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || hero.TalentMask == 0) return false;
             float oldMax = hero.MaxHealth;
+            bool hadFreePathing = hero.HasFreePathing;
             if (refundCurrency)
             {
                 var tree = TalentCatalog.TreeForHero(hero.Loadout);
@@ -354,12 +355,14 @@ namespace Fbt.Core
                 }
             }
             hero.TalentMask = 0;
+            hero.ClearBufferedOrders();
             SyncTalentMaxHealthDelta(hero, oldMax);
             VespaTalents.OnTalentsChanged(this, hero, -1);
             LiShuwenTalents.OnTalentsChanged(this, hero, -1);
             IkkiTalents.OnTalentsChanged(this, hero, -1);
             ZenitsuTalents.OnTalentsChanged(this, hero, -1);
             LeiHengTalents.OnTalentsChanged(this, hero, -1);
+            if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }
 

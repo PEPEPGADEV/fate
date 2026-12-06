@@ -92,7 +92,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(0, (int)Kv1.Float(kv, "CombatLevel", 0f)),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 44f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 38f),
                 WalkDuration = Math.Max(0.2f, Kv1.Float(values, "walk_duration", 3.0f)),
                 WalkMoveSpeed = Math.Max(40f, Kv1.Float(values, "walk_move_speed", 170f)),
                 DamageReduction = Math.Clamp(Kv1.Float(values, "damage_reduction_percent", 0f) / 100f, 0f, 0.9f),
@@ -580,6 +580,7 @@ namespace Fbt.Core
             BurstTicksDone = 0;
             PrimaryTargetId = -1;
             LockedTargetId = -1;
+            StrikeDir = default;
             RemoveStanceModifier(caster);
             ClearHarmonySlow(sim, caster);
         }

@@ -65,6 +65,7 @@ namespace Fbt.View
         readonly bool[] hasProjected = new bool[3];
 
         bool dragging;
+        int capturedPointerId = -1;
         Vector2 lastDragPos;
         bool wasVisible;
         MatchAwardSummary lastSummary;
@@ -286,12 +287,23 @@ namespace Fbt.View
             };
         }
 
+        void ReleaseOrbitCapture()
+        {
+            dragging = false;
+            int ptrId = capturedPointerId;
+            capturedPointerId = -1;
+            if (stageHit != null && ptrId >= 0 && stageHit.HasPointerCapture(ptrId))
+                stageHit.ReleasePointer(ptrId);
+        }
+
         void BindStageOrbit(VisualElement hit)
         {
             hit.RegisterCallback<PointerDownEvent>(e =>
             {
                 if (e.button != 0) return;
+                ReleaseOrbitCapture();
                 dragging = true;
+                capturedPointerId = e.pointerId;
                 lastDragPos = e.position;
                 hit.CapturePointer(e.pointerId);
             });
@@ -305,12 +317,16 @@ namespace Fbt.View
             });
             hit.RegisterCallback<PointerUpEvent>(e =>
             {
-                if (!dragging) return;
+                if (e.button == 0 || !dragging)
+                {
+                    if (hit.HasPointerCapture(e.pointerId))
+                        hit.ReleasePointer(e.pointerId);
+                    if (capturedPointerId == e.pointerId) capturedPointerId = -1;
+                }
+                if (e.button != 0 || !dragging) return;
                 dragging = false;
-                if (hit.HasPointerCapture(e.pointerId))
-                    hit.ReleasePointer(e.pointerId);
             });
-            hit.RegisterCallback<PointerCaptureOutEvent>(_ => dragging = false);
+            hit.RegisterCallback<PointerCaptureOutEvent>(_ => { dragging = false; capturedPointerId = -1; });
         }
 
         public void UpdateUi(Simulation world, Unit own, bool active, bool realMatchEnded)
@@ -320,10 +336,10 @@ namespace Fbt.View
 
             if (!active || world == null)
             {
+                ReleaseOrbitCapture();
                 if (wasVisible)
                 {
                     wasVisible = false;
-                    dragging = false;
                     container.style.display = DisplayStyle.None;
                 }
                 return;
@@ -567,7 +583,7 @@ namespace Fbt.View
 
         public void Dispose(Camera cam)
         {
-            dragging = false;
+            ReleaseOrbitCapture();
             wasVisible = false;
             IsActive = false;
             stage.Dispose(cam);

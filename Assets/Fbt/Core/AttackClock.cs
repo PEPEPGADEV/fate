@@ -26,6 +26,17 @@ namespace Fbt.Core
         public float SlowFactor { get; internal set; } = 1f;
         public float Scale => Multiplier * (SlowOwnerId >= 0 ? SlowFactor : 1f);
 
+        internal void ReleaseOwner(int ownerId)
+        {
+            capturedBy.Remove(ownerId);
+            if (SlowOwnerId == ownerId)
+            {
+                SlowOwnerId = -1;
+                SlowRemaining = 0f;
+                SlowFactor = 1f;
+            }
+        }
+
         // Split an expiry tick between slowed and ordinary time; the timer uses Ikki's clock.
         internal float Advance(Simulation sim)
         {

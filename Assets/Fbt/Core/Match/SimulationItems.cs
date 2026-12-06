@@ -36,7 +36,7 @@ namespace Fbt.Core
             if (slot >= 0 && slot < hero.inventory.Length && hero.inventory[slot].Id == id)
             {
                 hero.inventory[slot].CooldownRemaining = cd;
-                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0;
+                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0; hero.inventory[slot].RefundUnitCost = 0;
             }
 
             if (cd <= 0f) return;
@@ -60,7 +60,7 @@ namespace Fbt.Core
             else
             {
                 hero.inventory[slot].Charges = (ushort)charges;
-                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0;
+                hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0; hero.inventory[slot].RefundUnitCost = 0;
                 StartItemCooldown(hero, slot, id, cd);
             }
         }
@@ -395,7 +395,6 @@ namespace Fbt.Core
             if (hero.Casting != null) CancelCast(hero, startCooldown: true);
             if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
 
-            if (!IsAuthority) return;
             hero.modifiers.RemoveAll(m => m is VanishStepModifier);
             var mod = new VanishStepModifier
             {
@@ -571,7 +570,9 @@ namespace Fbt.Core
         {
             hero.RoundRevivePending = false;
             if (!IsAuthority) return;
-            if (!hero.IsAlive)
+            bool wasDead = !hero.IsAlive;
+            hero.Health = Math.Clamp(dante.SavedHealth, 1f, hero.MaxHealth);
+            if (wasDead)
             {
                 var pos = hero.Position;
                 if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
@@ -586,7 +587,6 @@ namespace Fbt.Core
                 hero.ClearPendingItem();
                 hero.ClearPendingCast();
             }
-            hero.Health = Math.Clamp(dante.SavedHealth, 1f, hero.MaxHealth);
             if (dante.SavedZenitsuCharge >= 0f)
                 FindRewindableResource(hero)?.RestoreClockResource(dante.SavedZenitsuCharge);
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DanteClock, position: hero.Position);

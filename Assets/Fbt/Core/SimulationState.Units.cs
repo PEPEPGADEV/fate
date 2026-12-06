@@ -71,7 +71,12 @@ namespace Fbt.Core
                 {
                     w.Write(refundMask);
                     for (int s = 0; s < u.inventory.Length; s++)
-                        if ((refundMask & (1 << s)) != 0) { w.Write(u.inventory[s].RefundRemaining); w.Write(u.inventory[s].RefundCharges); }
+                        if ((refundMask & (1 << s)) != 0)
+                        {
+                            w.Write(u.inventory[s].RefundRemaining);
+                            w.Write(u.inventory[s].RefundCharges);
+                            w.Write(u.inventory[s].RefundUnitCost);
+                        }
                 }
                 if ((ecoFlags & (1 << 5)) != 0)
                 {
@@ -250,6 +255,7 @@ namespace Fbt.Core
                 {
                     w.Write(d.Waypoints.Length);
                     w.Write(d.WaypointIndex);
+                    if (!p.HitPerPathSegment) w.Write(d.HitSegmentIndex);
                     Write(w, d.RouteEndFacing);
                     foreach (var point in d.Waypoints) Write(w, point);
                 }
@@ -327,9 +333,13 @@ namespace Fbt.Core
                         {
                             u.inventory[s].RefundRemaining = ReadFiniteNonNegative(r, "item refund");
                             ushort refundCharges = r.ReadUInt16();
+                            int refundUnitCost = r.ReadInt32();
                             if (ItemCatalog.IsStackable(u.inventory[s].Id) && refundCharges > u.inventory[s].Charges)
                                 throw new InvalidDataException("Bad item refund charges.");
+                            if (refundUnitCost < 0 || refundUnitCost > 10_000_000)
+                                throw new InvalidDataException("Bad item refund cost.");
                             u.inventory[s].RefundCharges = refundCharges;
+                            u.inventory[s].RefundUnitCost = refundUnitCost;
                         }
                 }
                 if ((ecoFlags & (1 << 5)) != 0)
@@ -636,11 +646,13 @@ namespace Fbt.Core
                     if (r.ReadBoolean())
                     {
                         int pointCount = r.ReadInt32(), index = r.ReadInt32();
+                        if (!p.HitPerPathSegment) hitSegment = r.ReadInt32();
                         var facing = ReadFiniteVector(r, "route facing");
                         if (pointCount < 1 || pointCount > 64 || index < 0 || index >= pointCount)
                             throw new InvalidDataException("Bad dash route.");
-                        if (p.HitPerPathSegment && (hitSegment < -1 || hitSegment > index))
+                        if (hitSegment < -1 || hitSegment > index)
                             throw new InvalidDataException("Bad dash hit segment.");
+                        dash.HitSegmentIndex = hitSegment;
                         if (dash.Waypoints == null || dash.Waypoints.Length != pointCount)
                             dash.Waypoints = new Vector2[pointCount];
                         dash.WaypointIndex = index;

@@ -37,6 +37,7 @@ namespace Fbt.Core
         readonly BinaryReader readReader;
         uint nextSeq = 1;
         long lastSnapshotTick = -1;
+        bool hasPendingReconcile;
 
         public ClientPrediction(MapNavGrid nav = null)
         {
@@ -69,9 +70,12 @@ namespace Fbt.Core
         /// Its render tick goes out with each input frame, for the server's lag compensation.
         /// </summary>
 
+        public bool HasPendingReconcile => hasPendingReconcile;
+
         /// <summary>Call once per client tick; send the returned frame to the server.</summary>
         public InputFrame Tick(Order order)
         {
+            if (hasPendingReconcile) ReconcilePending();
             var frame = new InputFrame(nextSeq++, order, double.IsNaN(Remote.RenderTick) ? -1 : Remote.RenderTick);
             if (pending.Count >= MaxPending) pending.RemoveAt(0);
             pending.Add(frame);
@@ -93,8 +97,10 @@ namespace Fbt.Core
                 throw new InvalidDataException("Snapshot too short.");
             IsLocalHost = true;
             pending.Clear();
-            lastSnapshotTick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
+            hasPendingReconcile = false;
+            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
             ReadWorldState(stateBuffer, stateLength);
+            lastSnapshotTick = tick;
             OwnUnitId = ownUnitId;
             LastResimMs = 0.0;
         }
@@ -107,10 +113,12 @@ namespace Fbt.Core
         {
             uint discardThrough = nextSeq - 1;
             pending.Clear();
+            hasPendingReconcile = false;
             lastSnapshotTick = -1;
             if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
-            lastSnapshotTick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
+            long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
             ReadWorldState(state, state.Length);
+            lastSnapshotTick = tick;
             OwnUnitId = ownUnitId;
             if (!IsLocalHost)
             {
@@ -140,25 +148,36 @@ namespace Fbt.Core
         /// <returns>False for a snapshot not newer than the last one (unreliable channel: late or doubled); it is ignored.</returns>
         public bool OnSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now)
         {
+            if (!IngestSnapshot(state, ackSeq, ownUnitId, now)) return false;
+            ReconcilePending();
+            return true;
+        }
+
+        /// <summary>
+        /// Restores the snapshot into <see cref="World"/> and feeds <see cref="Remote"/> without replaying
+        /// unacked inputs yet. Call <see cref="ReconcilePending"/> once after draining a socket batch so burst
+        /// arrivals after a hitch replay pending inputs once instead of N times.
+        /// </summary>
+        public bool IngestSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now)
+        {
             // Restoring an older state would replay without the frames a newer ack already dropped.
             if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
             long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
             if (tick <= lastSnapshotTick) return false;
-            lastSnapshotTick = tick;
             resimTimer.Restart();
             bool wasPaused = World.Paused;
             ReadWorldState(state, state.Length);
+            lastSnapshotTick = tick;
             bool pausedNow = World.Paused;
             sbyte pauseTeamNow = World.PauseTeam;
             OwnUnitId = ownUnitId;
             if (wasPaused && !pausedNow) Remote.NotifyPaused();
-            // World holds exactly the server's state at its tick until the replay below.
+            // World holds exactly the server's state at its tick until ReconcilePending replays below.
             Remote.Record(World, ownUnitId, now, state);
             if (pausedNow) Remote.NotifyPaused();
             Remote.World.Paused = pausedNow;
             Remote.World.PauseTeam = pauseTeamNow;
-            World.SyncHistoryFrom(Remote, ownUnitId);
-            if (OwnUnitId < 0)
+            if (OwnUnitId < 0 || pausedNow)
             {
                 pending.Clear();
             }
@@ -167,13 +186,23 @@ namespace Fbt.Core
                 int drop = 0;
                 while (drop < pending.Count && pending[drop].Seq <= ackSeq) drop++;
                 if (drop > 0) pending.RemoveRange(0, drop);
-                if (!pausedNow && pending.Count > 0)
-                {
-                    for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
-                }
+            }
+            hasPendingReconcile = true;
+            return true;
+        }
+
+        /// <summary>Hydrates rewind history and replays remaining unacked inputs once after ingesting snapshot(s).</summary>
+        public void ReconcilePending()
+        {
+            if (!hasPendingReconcile) return;
+            hasPendingReconcile = false;
+            resimTimer.Restart();
+            World.SyncHistoryFrom(Remote, OwnUnitId);
+            if (!World.Paused && OwnUnitId >= 0 && pending.Count > 0)
+            {
+                for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
             }
             LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
-            return true;
         }
 
         void ReadWorldState(byte[] state, int length)
@@ -230,6 +259,16 @@ namespace Fbt.Core
             windowMin = int.MaxValue;
         }
 
+        /// <summary>Drops queued pre-pause inputs without resetting sequence tracking.</summary>
+        public void ClearPendingForPause()
+        {
+            frames.Clear();
+            LastApplied = Math.Max(LastApplied, lastQueued);
+            maxViewTick = -1;
+            windowTicks = 0;
+            windowMin = int.MaxValue;
+        }
+
         public void Enqueue(InputFrame frame)
         {
             if (frame.Seq <= lastQueued) return;
@@ -241,17 +280,41 @@ namespace Fbt.Core
         /// <summary>Call for each player before Simulation.Step().</summary>
         public void ApplyTick(Simulation sim, Unit unit)
         {
-            while (frames.Count > MaxQueued) ApplyNext(sim, unit);
+            int appliedNonEmpty = 0;
+            while (frames.Count > MaxQueued)
+            {
+                var next = frames.Peek();
+                if (next.Order.Kind == OrderKind.None)
+                {
+                    LastApplied = frames.Dequeue().Seq;
+                    continue;
+                }
+                if (appliedNonEmpty == 0)
+                {
+                    ApplyNext(sim, unit);
+                    appliedNonEmpty++;
+                    continue;
+                }
+                // Under extreme packet flood (> 2x MaxQueued), shed excess frames without executing conflicting orders in one tick.
+                if (frames.Count > MaxQueued * 2)
+                {
+                    LastApplied = frames.Dequeue().Seq;
+                    continue;
+                }
+                break;
+            }
             windowMin = Math.Min(windowMin, frames.Count);
             if (++windowTicks >= DrainWindow)
             {
                 // A frame always waiting is one tick of added delay, not jitter cover: the jittery link dips to 0 or 1.
                 // Only collapse a drain frame when it will not collide a cast with a following move in the same tick.
-                if (windowMin >= 2 && frames.Count >= 2 && frames.Peek().Order.Kind == OrderKind.None) ApplyNext(sim, unit);
+                if (appliedNonEmpty == 0 && windowMin >= 2 && frames.Count >= 2 && frames.Peek().Order.Kind == OrderKind.None)
+                    LastApplied = frames.Dequeue().Seq;
                 windowTicks = 0;
                 windowMin = int.MaxValue;
             }
-            if (frames.Count > 0) ApplyNext(sim, unit);
+            if (frames.Count > 0 && (appliedNonEmpty == 0 || frames.Peek().Order.Kind == OrderKind.None))
+                ApplyNext(sim, unit);
         }
 
         void ApplyNext(Simulation sim, Unit unit)

@@ -144,6 +144,7 @@ namespace Fbt.Core
             EndAmbushSlow(sim);
             IsAmbush = false;
             AmbushedMasterId = -1;
+            if (caster != null) caster.MasterCastFacingLocked = false;
             base.OnCastInterrupted(sim, caster);
         }
 
@@ -153,10 +154,12 @@ namespace Fbt.Core
             IsAmbush = false;
             AmbushedMasterId = -1;
             MarkedMasterId = -1;
+            if (caster != null) caster.MasterCastFacingLocked = false;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            caster.MasterCastFacingLocked = false;
             StartMasterCooldown(sim, caster, IsAmbush ? AmbushCastTime : CastTime);
             var ambushed = AmbushedMasterId >= 0 ? sim.GetUnit(AmbushedMasterId) : null;
             bool wasAmbush = IsAmbush;

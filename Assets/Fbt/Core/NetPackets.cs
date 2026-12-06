@@ -176,8 +176,12 @@ namespace Fbt.Core
         }
 
         /// <summary>The whole snapshot when this chunk completes it, else null.</summary>
-        public byte[] Add(byte[] chunk, uint snapshotSeq = 0)
+        public byte[] Add(byte[] chunk, uint snapshotSeq = 0) => Add(chunk, snapshotSeq, out _);
+
+        /// <summary>The whole snapshot when this chunk completes it, else null. <paramref name="accepted"/> is true only if this chunk was not stale/duplicate/malformed.</summary>
+        public byte[] Add(byte[] chunk, uint snapshotSeq, out bool accepted)
         {
+            accepted = false;
             if (chunk == null || chunk.Length < SnapshotChunks.HeaderBytes) return null;
             long tick = BinaryPrimitives.ReadInt64LittleEndian(chunk);
             int index = chunk[8], count = chunk[9];
@@ -185,6 +189,7 @@ namespace Fbt.Core
             if (tick == completed && (snapshotSeq == 0 || (int)(snapshotSeq - completedSeq) <= 0)) return null;
             if (count == 1)
             {
+                accepted = true;
                 completed = tick;
                 completedSeq = snapshotSeq;
                 while (partials.Count > 0 && FirstKey() <= tick) partials.Remove(FirstKey());
@@ -209,6 +214,7 @@ namespace Fbt.Core
             }
             var parts = partial.Parts;
             if (parts.Length != count || parts[index] != null) return null;
+            accepted = true;
             parts[index] = chunk;
             if (++partial.Received < count) return null;
 

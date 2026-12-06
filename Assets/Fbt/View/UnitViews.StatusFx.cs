@@ -462,6 +462,7 @@ namespace Fbt.View
         {
             e.CurrentUnit = null;
             if (e.Audio != null) e.Audio.Stop();
+            if (e.ComboMusic != null) e.ComboMusic.Stop();
             e.LoadoutView?.Cleanup(this, e, id, dropTimed);
             e.TGhostRemaining = 0;
             e.TStage = HeavySlashStage.None;
@@ -508,6 +509,7 @@ namespace Fbt.View
             boundUnitId = client?.OwnUnitId ?? -1;
             ClearWorldAndOverlayFx();
             VfxPlayer.ClearBoundEffects();
+            VfxPlayer.StopAllSounds();
             smoothing.Clear();
             FollowCamera.ClearShake();
             FollowCamera.ClearDisorient();
@@ -656,17 +658,19 @@ namespace Fbt.View
             return e.ActionBaseRate * unit.TimeScale;
         }
 
-        internal static bool IsUnitVisibleInView(Simulation world, Unit predicted, Unit drawn, Unit viewer)
+        internal static bool IsUnitVisibleInView(Simulation drawnSim, Unit drawn, Unit viewer)
         {
-            if (predicted == null) return false;
+            if (drawnSim == null || drawn == null) return false;
             if (viewer == null) return true;
-            if (predicted.IsAlive) return world.IsVisibleToTeam(predicted, viewer.Team);
-            if (predicted.IsHiddenByItem) return false;
-            if (predicted.Team == viewer.Team) return true;
-            if (!world.HasTeamSight(predicted.Position, viewer.Team)) return false;
-            if (drawn != null && drawn.IsAlive && drawn.IsInvisible && !world.HasTrueSight(drawn, viewer.Team)) return false;
+            if (drawn.IsAlive) return drawnSim.IsVisibleToTeam(drawn, viewer.Team);
+            if (drawn.IsHiddenByItem) return false;
+            if (drawn.Team == viewer.Team) return true;
+            if (!drawnSim.HasTeamSight(drawn.Position, viewer.Team)) return false;
             return true;
         }
+
+        internal static bool IsUnitVisibleInView(Simulation world, Unit predicted, Unit drawn, Unit viewer) =>
+            IsUnitVisibleInView(world, drawn ?? predicted, viewer);
 
         internal static void SyncDeathAnimation(
             Animation anim, Bodygroups bodygroups, ClipFades fades,

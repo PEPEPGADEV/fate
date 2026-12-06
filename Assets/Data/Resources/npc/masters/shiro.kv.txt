@@ -13,7 +13,7 @@
 		"AbilityManaCost"                           "0"
 		"AbilityValues"
 		{
-			"custom_cast_time"                          "1.0"
+			"custom_cast_time"                          "0.75"
 			"linger_duration"                           "0.6"
 			"custom_cooldown"                           "20"
 			"range"                                     "1200"
@@ -53,7 +53,7 @@
 		{
 			"mana_per_round"                            "0.2"
 			"max_mana_cap"                              "6"
-			"stage4_spent_seals"                        "25"
+			"stage4_spent_seals"                        "20"
 			"stage5_projection_discount_pct"            "25"
 			"seconds_per_mana"                          "1.0"
 			"gold_per_mana"                             "1000"

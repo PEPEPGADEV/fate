@@ -111,10 +111,14 @@ namespace Fbt.Core
                 float routeLen = Simulation.RouteLength(origin, points);
                 dash.Duration = (routeLen + dash.HitRadius + Simulation.HullRadius + StopDistance) / speed + Simulation.TickDt;
                 sim.StartDash(caster, this, points, speed, dash);
-                return;
             }
-            dash.Duration = (Distance + dash.HitRadius + Simulation.HullRadius + StopDistance) / speed + Simulation.TickDt;
-            sim.StartDash(caster, this, origin + direction * Distance, speed, dash);
+            else
+            {
+                dash.Duration = (Distance + dash.HitRadius + Simulation.HullRadius + StopDistance) / speed + Simulation.TickDt;
+                sim.StartDash(caster, this, origin + direction * Distance, speed, dash);
+            }
+            if (caster.Dash == null || caster.Dash.AbilityIndex != caster.abilities.IndexOf(this))
+                Cancel(sim, caster);
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
@@ -149,7 +153,9 @@ namespace Fbt.Core
                 LockApproachOvershoot(sim, caster, target);
                 startHeight = ZenitsuE.HeightOf(sim, target);
                 ZenitsuE.Displace(sim, target);
+                sim.EndDash(target, DashEnd.Interrupted);
                 target.Knockback = null;
+                target.MoveTarget = null;
                 OwnTarget = true;
                 airDuration = AirDuration + StopDistance / ChargedSpeed;
                 AirRemaining = airDuration;
@@ -195,6 +201,7 @@ namespace Fbt.Core
             }
             if (Stage == ThunderLaunchStage.Approach && !dash.Parried && OwnTarget && sim.GetUnit(TargetId)?.IsTargetable == true)
             {
+                ZenitsuD.Of(caster)?.FinishDash(sim, caster, DashEnd.Interrupted);
                 Stage = ThunderLaunchStage.Pause;
                 StageRemaining = CircleDelay;
                 caster.LockRemaining = CircleDelay;
@@ -262,6 +269,8 @@ namespace Fbt.Core
                 p.Duration = Vector2.Distance(caster.Position, destination) / ChargedSpeed + Simulation.TickDt;
                 sim.StartDash(caster, this, destination, ChargedSpeed, p);
             }
+            if (caster.Dash == null || caster.Dash.AbilityIndex != caster.abilities.IndexOf(this))
+                Cancel(sim, caster);
         }
 
         void FaceTarget(Simulation sim, Unit caster) => Simulation.Face(caster,
@@ -327,7 +336,16 @@ namespace Fbt.Core
             AirRemaining = r.ReadSingle(); airDuration = r.ReadSingle(); startHeight = r.ReadSingle(); ChargeProgress = r.ReadSingle(); level = r.ReadInt32();
             origin = new Vector2(r.ReadSingle(), r.ReadSingle()); direction = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastAirTick = r.ReadInt64();
-            Simulation.ReadTargetIds(r, sim, hits, forbidId: caster.Id, unique: false, strictLessThanUnitCount: false, errMsg: "Bad Zenitsu R hit target.");
+            hits.Clear();
+            int hitCount = r.ReadInt32();
+            int maxHits = Math.Max(0, sim.Units.Count - 1) * 2;
+            if (hitCount < 0 || hitCount > maxHits) throw new InvalidDataException("Bad Zenitsu R hit target.");
+            for (int i = 0; i < hitCount; i++)
+            {
+                int id = r.ReadInt32();
+                if (id == caster.Id || sim.GetUnit(id) == null) throw new InvalidDataException("Bad Zenitsu R hit target.");
+                hits.Add(id);
+            }
             if (Stage > ThunderLaunchStage.Final || !(StageRemaining >= 0f && StageRemaining <= WindupDuration)
                 || !(airDuration >= 0f && airDuration <= AirDuration + StopDistance / KnockupMinSpeed)
                 || !(AirRemaining >= 0f && AirRemaining <= airDuration) || !(startHeight >= 0f) || float.IsInfinity(startHeight)

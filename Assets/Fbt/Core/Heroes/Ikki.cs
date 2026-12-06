@@ -664,7 +664,7 @@ namespace Fbt.Core
                         if (drain == null)
                             unit.modifiers.Add(new IkkiShuraDrainModifier { Parent = unit, Caster = unit, Remaining = 1f, Stacks = 1 });
                         else
-                            drain.Stacks++;
+                            drain.Stacks = Math.Min(10000, drain.Stacks + 1);
                     }
                 }
             }

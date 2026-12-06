@@ -51,6 +51,7 @@ namespace Fbt.Core
             if (!IsAuthority || target == null || !target.IsAlive) return;
             for (int i = target.modifiers.Count - 1; i >= 0; i--)
             {
+                if (i >= target.modifiers.Count) continue;
                 var m = target.modifiers[i];
                 if (!m.CanDispel(strong, buffs, debuffs)) continue;
                 target.modifiers.RemoveAt(i);
@@ -96,12 +97,16 @@ namespace Fbt.Core
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f,
             bool isDirect = true, Ability source = null, bool passThroughTerrain = false)
         {
-            if ((!IsAuthority && target != caster) || !CanAffect(caster, target, isDirect) || !(duration > 0f)) return;
+            if ((!IsAuthority && target != caster) || !CanAffect(caster, target, isDirect) || !(duration > 0f) || float.IsInfinity(duration)) return;
             if (target.IsAnchored || IsKnockbackBlocked(target, caster)) return;
+            if (target.Knockback is KnockbackState prevKb && prevKb.PassThroughTerrain && Nav != null && Nav.IsLoaded)
+                target.Position = SettleOnNav(target.Position, prevKb.StartZone, prevKb.StartComponent);
+            if (!passThroughTerrain && Nav != null && Nav.IsLoaded && !Nav.IsWalkablePoint(target.Position.X, target.Position.Y))
+                target.Position = SettleOnNav(target.Position);
             DisplaceUnit(target);
             direction = SafeForwardOr(direction, target.Facing);
-            float safeDist = distance > 0f ? distance : 0f;
-            float safeHeight = height > 0f ? height : 0f;
+            float safeDist = distance > 0f && float.IsFinite(distance) ? distance : 0f;
+            float safeHeight = height > 0f && float.IsFinite(height) ? height : 0f;
             int sourceIdx = source != null && caster != null ? caster.abilities.IndexOf(source) : -1;
             byte startZone = 0;
             ushort startComp = 0;
@@ -261,7 +266,7 @@ namespace Fbt.Core
                 resolvedDefense = first;
                 return result;
             }
-            if (second != null && (result == DefenseResult.NoDefense || result == DefenseResult.Pierced))
+            if (second != null && (result == DefenseResult.NoDefense || (result == DefenseResult.Pierced && !second.Persistent)))
             {
                 var next = ResolveSingleDefense(target, second, effectiveAttack, attacker, travel, attackPosition, canParry, isProjectile, out var nextNormal, targetPosition);
                 if (next != DefenseResult.NoDefense)
@@ -289,7 +294,7 @@ namespace Fbt.Core
             }
             if (attackLevel > BoostLevelAgainst(target, attacker, d.Level))
             {
-                if (IsAuthority && !d.Persistent) target.modifiers.Remove(d);
+                if (!d.Persistent) target.modifiers.Remove(d);
                 EmitEvent(target.Id, SimEventKind.DefensePierced);
                 if (!d.Persistent && d.SourceAbility >= 0 && d.SourceAbility < target.abilities.Count)
                     target.abilities[d.SourceAbility].OnDefensePierced(this, target);
@@ -374,12 +379,22 @@ namespace Fbt.Core
         }
 
         public static Vector2 SafeForward(Unit unit) =>
-            unit != null && unit.Facing.LengthSquared() > 1e-12f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX;
+            unit != null && IsFinite(unit.Facing) && unit.Facing.LengthSquared() > 1e-12f ? Vector2.Normalize(unit.Facing) : Vector2.UnitX;
 
-        internal static Vector2 SafeForwardOr(Vector2 primary, Vector2 fallback) =>
-            primary.LengthSquared() > 1e-12f ? Vector2.Normalize(primary)
-            : fallback.LengthSquared() > 1e-12f ? Vector2.Normalize(fallback)
-            : Vector2.UnitX;
+        internal static Vector2 SafeForwardOr(Vector2 primary, Vector2 fallback)
+        {
+            if (IsFinite(primary))
+            {
+                float lenSq = primary.LengthSquared();
+                if (float.IsFinite(lenSq) && lenSq > 1e-12f) return primary / MathF.Sqrt(lenSq);
+            }
+            if (IsFinite(fallback))
+            {
+                float lenSq = fallback.LengthSquared();
+                if (float.IsFinite(lenSq) && lenSq > 1e-12f) return fallback / MathF.Sqrt(lenSq);
+            }
+            return Vector2.UnitX;
+        }
 
         public static Vector2 SafeDirection(Vector2 from, Vector2 to, Vector2 fallback, out double distance) =>
             TryDirection(from, to, out var dir, out distance) ? dir : SafeForwardOr(fallback, Vector2.UnitX);

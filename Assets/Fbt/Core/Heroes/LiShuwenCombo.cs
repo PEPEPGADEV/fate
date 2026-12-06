@@ -260,6 +260,7 @@ namespace Fbt.Core
             caster.Knockback = null;
             EnterStage(LiShuwenComboStage.Dash, dashDur);
             sim.StartDash(caster, this, caster.Position + dir * DashDistance, DashSpeed, dp);
+            if (caster.Dash == null) { End(sim, caster); return; }
             EmitCue(sim, caster, CueDashLaunch, caster.Position);
         }
 
@@ -377,7 +378,7 @@ namespace Fbt.Core
                 }
                 KeepVictimHeld(sim, caster, victim, AttackDir);
             }
-            else if (victim != null && victim.IsAlive)
+            else if (!FinisherWasLethal && victim != null && victim.IsAlive)
             {
                 KeepVictimHeld(sim, caster, victim, AttackDir);
             }
@@ -409,7 +410,7 @@ namespace Fbt.Core
                 Simulation.Face(caster, AttackDir, instant: true);
 
                 StepStrikeTicks(sim, caster, victim, elapsed);
-                if (victim != null)
+                if (victim != null && !(FinisherWasLethal && victim.IsAlive))
                 {
                     float recoilStart = StrikeDuration * 0.60f;
                     float recoilT = StrikeDuration > recoilStart + 1e-4f ? Math.Clamp((elapsed - recoilStart) / (StrikeDuration - recoilStart), 0f, 1f) : 1f;
@@ -428,7 +429,7 @@ namespace Fbt.Core
             {
                 caster.Position = StrikePos;
                 Simulation.Face(caster, AttackDir, instant: true);
-                if (victim != null)
+                if (victim != null && !(FinisherWasLethal && victim.IsAlive))
                     victim.Position = ClampOnRay(sim, VictimAnchor, AttackDir, StrikeRecoilDistance, OriginZone);
                 if (StageRemaining <= 1e-4f)
                 {
@@ -452,7 +453,7 @@ namespace Fbt.Core
 
             // After kanji ink-shatter detonation, blow the victim visibly backward in slow-motion (even on lethal kill!)
             // so the two Sumi-E silhouettes separate dramatically away from Li Shuwen's outstretched palm (0:11.2 -> 0:12.5).
-            if (victim != null)
+            if (victim != null && !(FinisherWasLethal && victim.IsAlive))
             {
                 float dist = StrikeRecoilDistance + SumiEDriftDistance * SumiEDriftProgress;
                 victim.Position = ClampOnRay(sim, VictimAnchor, AttackDir, dist, OriginZone);
@@ -464,10 +465,11 @@ namespace Fbt.Core
                     ResolveSingleStrike(sim, caster, victim);
 
                 var blastDir = AttackDir;
+                bool wasLethal = FinisherWasLethal;
                 // End combo state first so our own BlocksTargetKnockback & LiShuwenComboHoldModifier are cleared before survivor blast.
                 End(sim, caster);
 
-                if (victim != null && IsVictimValidForCombo(victim))
+                if (!wasLethal && victim != null && IsVictimValidForCombo(victim))
                 {
                     if (SurvivorStunDuration > 0f)
                         sim.ApplyModifier<StunModifier>(victim, caster, SurvivorStunDuration, isDirect: true);
@@ -587,6 +589,7 @@ namespace Fbt.Core
         static void ApplyComboHold(Simulation sim, Unit caster, Unit target)
         {
             if (!sim.IsAuthority || target == null || !target.IsAlive) return;
+            sim.ForceEndHeroCombos(target);
             if (target.Casting != null) sim.CancelCast(target, startCooldown: true);
             if (target.Dash != null) sim.EndDash(target, DashEnd.Stunned);
             target.Knockback = null;
@@ -731,6 +734,7 @@ namespace Fbt.Core
                 || !Simulation.IsFinite(AttackDir)
                 || !Simulation.IsFinite(ApproachPos)
                 || !Simulation.IsFinite(StrikePos)
+                || OriginZone > MapNavGrid.ZoneUbw
                 || StrikeTicksDone > 16
                 || (flags & ~3) != 0)
                 throw new InvalidDataException("Bad LiShuwenCombo state.");

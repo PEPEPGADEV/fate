@@ -246,6 +246,7 @@ namespace Fbt.Core
             // Trigger flurry immediately after walking OR finishing any skill/dash (Q/Q2/W/E/E2/T)
             // whenever an enemy is within TriggerRadius with >= MinTriggerStacks.
             if (Stacks >= MinTriggerStacks && !caster.IsStunned && caster.Casting == null && caster.Dash == null
+                && caster.LockRemaining <= 0f && !caster.IsComboAnchored
                 && !caster.HasActionBlocker && !caster.IsHiddenByItem)
             {
                 Unit closest = null;
@@ -509,8 +510,13 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) => CancelFlurry();
 
         internal override bool HasSnapshotState =>
-            BuffActive || Stacks > 0 || RemainingPasses > 0 || PassPauseRemaining > 0f || FlurryTargetId >= 0
-            || flurryHitDealt || LastPassTick >= 0 || LastMoveBurstTick >= 0 || LastFinisherTick >= 0;
+            BuffRemaining > 0f || Stacks != 0 || DistanceAccum != 0f || StandTime != 0f
+            || WasMoving || HasMovedOnce || HasLastPos || LastPos != default
+            || TotalPasses != 0 || CompletedPasses != 0 || RemainingPasses != 0 || PassIndex != 0
+            || PassPauseRemaining > 0f || FlurryTargetId >= 0 || flurryTargetPos != default || flurryHitDealt
+            || LastPassStart != default || LastPassDir != default || LastPassTick >= 0
+            || LastMoveBurstTick >= 0 || MoveBurstDir != default
+            || LastFinisherTick >= 0 || LastFinisherTargetId >= 0 || LastFinisherPos != default;
 
         internal override void WriteState(BinaryWriter w)
         {

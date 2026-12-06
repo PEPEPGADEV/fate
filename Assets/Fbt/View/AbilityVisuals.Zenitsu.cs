@@ -180,7 +180,7 @@ namespace Fbt.View
             Clip = "spell9",
             Describe = a => a is Core.ZenitsuCombo g
                 ? $"Зарядка {g.CastTime:0.#} с с защитой от контроля, затем взрыв, неуязвимость, обзор врагов в тумане войны и полёт на {g.FlightDuration:0} с. " +
-                  $"Q — рывок через всю арену за {g.DashCost:0} заряда; колесо мыши поворачивает линию. Бонус от меток D продлевает полёт."
+                  $"По арене бьют молнии (наносят урон и союзникам). Q — рывок через всю арену за {g.DashCost:0} заряда; колесо мыши поворачивает линию. Бонус от меток D продлевает полёт."
                 : null,
         };
         static readonly AbilityVisual ZenitsuComboQ = new AbilityVisual

@@ -81,6 +81,7 @@ namespace Fbt.Core
         static void ApplyComboHold(Simulation sim, Unit caster, Unit target)
         {
             if (!sim.IsAuthority || target == null || !target.IsAlive) return;
+            sim.ForceEndHeroCombos(target);
             if (target.Casting != null) sim.CancelCast(target, startCooldown: true);
             if (target.Dash != null) sim.EndDash(target, DashEnd.Stunned);
             target.Knockback = null;

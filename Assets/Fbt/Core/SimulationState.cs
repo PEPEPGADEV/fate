@@ -159,6 +159,7 @@ namespace Fbt.Core
                 else
                 {
                     var existing = units[i];
+                    if (existing.Team != team) throw new InvalidDataException("Bad unit team.");
                     existing.Kind = kind;
                     existing.OwnerUnitId = ownerId;
                     existing.BaseMaxHealth = maxHealth;

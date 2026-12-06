@@ -65,6 +65,27 @@ namespace Fbt.Core
             return master;
         }
 
+        void ScrubCrossUnitLoadoutReferences(Unit swapped)
+        {
+            if (swapped == null) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Knockback is KnockbackState kb && kb.ClockOwnerId == swapped.Id && kb.SourceAbilityIndex >= 0)
+                {
+                    if (kb.PassThroughTerrain && Nav != null && Nav.IsLoaded)
+                        u.Position = SettleOnNav(u.Position, kb.StartZone, kb.StartComponent);
+                    u.Knockback = null;
+                }
+                for (int m = u.modifiers.Count - 1; m >= 0; m--)
+                    if (u.modifiers[m].Caster == swapped && u.modifiers[m].RemovedOnCasterLoadoutChange)
+                        u.modifiers.RemoveAt(m);
+                u.Dash?.Clock.ReleaseOwner(swapped.Id);
+            }
+            for (int i = 0; i < projectiles.Count; i++)
+                projectiles[i].Clock.ReleaseOwner(swapped.Id);
+        }
+
         public void SetMasterLoadout(Unit master, string masterLoadout, bool refill = true)
         {
             if (master == null || master.Kind != UnitKind.Master || !Loadouts.IsMaster(masterLoadout)) return;
@@ -72,6 +93,7 @@ namespace Fbt.Core
             if (master.Casting != null) CancelCast(master, startCooldown: false);
             MasterCore.StopMasterActions(this, master);
             master.ClearBufferedOrders();
+            ScrubCrossUnitLoadoutReferences(master);
             for (int i = 0; i < units.Count; i++)
             {
                 if (units[i].OwnerUnitId == master.Id)
@@ -104,10 +126,13 @@ namespace Fbt.Core
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || Loadouts.HeroKey(heroLoadout) == null) return;
             if (hero.Casting != null) CancelCast(hero, startCooldown: false);
             CancelHeroActiveState(hero, cancelCastWithCooldown: false);
+            ScrubCrossUnitLoadoutReferences(hero);
+            ResetTalents(hero, refundCurrency: true);
             hero.ClearBufferedOrders();
             ResetUnitTransientEventsAndProjectiles(hero);
             hero.modifiers.RemoveAll(m => !(m is BlackMarketGuardModifier));
             hero.BaseTimeScale = 1f;
+            hero.ClearAllChannelMultipliers();
             hero.RoundRevivePending = false;
             hero.WardAttackCooldown = 0f;
 
@@ -147,6 +172,7 @@ namespace Fbt.Core
                     u.Health = maxHealth;
                     u.MoveSpeed = moveSpeed;
                     u.BaseTimeScale = 1f;
+                    u.ClearAllChannelMultipliers();
                     u.modifiers.Clear();
                     u.Casting = null;
                     u.Dash = null;
@@ -199,6 +225,8 @@ namespace Fbt.Core
             hero.AttackWardId = -1;
             hero.AttackSwingRemaining = 0f;
             hero.LockRemaining = 0f;
+            if (hero.Knockback is KnockbackState kb && kb.PassThroughTerrain && Nav != null && Nav.IsLoaded)
+                hero.Position = SettleOnNav(hero.Position, kb.StartZone, kb.StartComponent);
             hero.Knockback = null;
             hero.MoveTarget = null;
             hero.ClearPendingItem();
@@ -235,6 +263,7 @@ namespace Fbt.Core
         public bool CanReceiveItem(Unit hero, ItemId id, bool projected = false)
         {
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
+            if (id == ItemId.BlackMarketGuard) return !hero.HasBlackMarketGuard;
             if (ItemCatalog.IsRelic(id) && hero.HasItem(id)) return false;
             ushort addCharges = projected && id == ItemId.ZelretchSword ? (ushort)1 : ItemCatalog.InitialCharges(id);
             if (ItemCatalog.IsStackable(id))
@@ -251,6 +280,11 @@ namespace Fbt.Core
         internal bool GrantProjectedItem(Unit hero, ItemId id)
         {
             if (!IsAuthority || !CanReceiveItem(hero, id, projected: true)) return false;
+            if (id == ItemId.BlackMarketGuard)
+            {
+                hero.modifiers.Add(new BlackMarketGuardModifier { Parent = hero, Caster = hero, Remaining = 1f });
+                return true;
+            }
             if (!TryAddItem(hero, id, preferMain: true, out _, projected: true)) return false;
             if (ItemCatalog.IsRelic(id))
             {

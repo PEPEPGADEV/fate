@@ -555,11 +555,17 @@ namespace Fbt.View.Tests
             Sync(2, ownMaster, ownMaster, new UnityEngine.Vector2(380f, 280f));
             Assert.IsTrue(bar2.ClassListContains("own"));
 
-            // Ward uses compact kind-ward without a header row.
+            // Allied ward uses compact kind-ward and shows remaining lifetime timer + micro-bar; enemies see neither.
             Sync(3, ward, ownHero, new UnityEngine.Vector2(500f, 300f));
             var bar3 = container[3];
             Assert.IsTrue(bar3.ClassListContains("kind-ward"));
+            Assert.AreEqual(DisplayStyle.Flex, bar3.Q(className: "world-bar-header").style.display.value);
+            Assert.AreEqual("6:00", bar3.Q<Label>(className: "unit-bar-hp").text);
+            Assert.AreEqual(DisplayStyle.Flex, bar3.Q(className: "world-sub-track").style.display.value);
+
+            syncMethod.Invoke(bars, new object[] { 3, sim, sim, enemyHero, enemyHero, ward, new UnityEngine.Vector2(500f, 300f), true, true, 0.016f });
             Assert.AreEqual(DisplayStyle.None, bar3.Q(className: "world-bar-header").style.display.value);
+            Assert.AreEqual(DisplayStyle.None, bar3.Q(className: "world-sub-track").style.display.value);
 
             // Seal D ProtectionModifier hides the overhead health bar, matching Dota's no-health-bar invulnerability.
             sim.ApplyModifier<ProtectionModifier>(ownHero, ownMaster, 1.5f);

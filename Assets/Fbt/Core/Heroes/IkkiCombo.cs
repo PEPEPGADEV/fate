@@ -129,7 +129,7 @@ namespace Fbt.Core
             LastCastAborted = false;
             ActivateEvent++;
 
-            float pinned = caster.BaseTimeScale;
+            float pinned = Math.Max(1f, caster.BaseTimeScale);
             var mod = sim.ApplyModifier<IkkiComboTimeSlowModifier>(caster, caster, BuffDuration);
             if (mod != null)
             {
