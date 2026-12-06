@@ -22,7 +22,7 @@ namespace Fbt.Core
 
         public const float DefaultBleedDuration = 9f;
         public const int DefaultBleedMaxStacks = 10;
-        public const float DefaultBleedAgiMultiplier = 0.2f;
+        public const float DefaultBleedAgiMultiplier = 0.15f;
         public const int DefaultBleedStackDecay = 2;
         public const float DefaultBleedTremorBurstRatio = 0.5f;
 
@@ -548,7 +548,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Vespa Beesting talent Bleed debuff: lasts 9s (refreshed on re-application, max 10 stacks).
-    /// Every skill cast by the afflicted unit deals 0.2 * Vespa Agility * Stacks magical damage
+    /// Every skill cast by the afflicted unit deals 0.15 * Vespa Agility * Stacks magical damage
     /// and reduces Stacks by 2.
     /// </summary>
     public sealed class VespaBleedModifier : Modifier
@@ -556,7 +556,7 @@ namespace Fbt.Core
         public int Stacks { get; internal set; }
         public int MaxStacks { get; internal set; } = 10;
         public float TotalDuration { get; internal set; } = 9f;
-        public float AgiMultiplier { get; internal set; } = 0.2f;
+        public float AgiMultiplier { get; internal set; } = VespaD.DefaultBleedAgiMultiplier;
         public int StackDecay { get; internal set; } = 2;
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;

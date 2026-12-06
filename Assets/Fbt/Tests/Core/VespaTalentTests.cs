@@ -263,7 +263,7 @@ namespace Fbt.Core.Tests
             // Cast W once -> 3/4 with restore timer running!
             Assert.IsTrue(sim.Apply(v, Order.Cast(2, new Vector2(200f, 0f))));
             Assert.AreEqual((3, 4), w.SlotCounter(v));
-            Assert.Greater(w.ChargeCooldown.remaining, 3.5f);
+            Assert.Greater(w.ChargeCooldown.remaining, 7.0f);
 
             // Snapshot round-trip preserves 4-charge state cleanly.
             var bytes = Snapshot(sim);
@@ -272,8 +272,8 @@ namespace Fbt.Core.Tests
             CollectionAssert.AreEqual(bytes, Snapshot(mirror));
             Assert.AreEqual((3, 4), VespaW.Of(mirror.GetUnit(0)).SlotCounter(mirror.GetUnit(0)));
 
-            // Restore back to 4/4 after 4s, then ResetTalents clamps back to 3/3.
-            Run(4.1);
+            // Restore back to 4/4 after 7.5s, then ResetTalents clamps back to 3/3.
+            Run(7.6);
             Assert.AreEqual((4, 4), w.SlotCounter(v));
             Assert.IsTrue(sim.ResetTalents(v, refundCurrency: true));
             Assert.AreEqual((3, 3), w.SlotCounter(v));
@@ -297,13 +297,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.6f, enemy.MaxStunRemaining, 0.05f, "R throw applies 1+2=3 Tremor -> 0.6s stun");
 
             // Wait stun out, stack 4 Tremor on impaled enemy, then cast R2:
-            // R2 applies +3 Tremor (1+2) -> 7 bursted stacks -> 1.4s stun AND bonus Relic damage = 0.3 * 70 * 7 = 147!
+            // R2 applies +3 Tremor (1+2) -> 7 bursted stacks -> 1.4s stun AND bonus Relic damage = 0.2 * 70 * 7 = 98!
             Run(0.7);
             enemy.Health = enemy.MaxHealth;
             VespaD.ApplyTremor(sim, v, enemy, 4);
             float expectedR2 = v.Agility * (t.ReturnDamageMultiplier + 7f * VespaTalents.RelicAgiPerTremor);
             Assert.IsTrue(sim.Apply(v, Order.Cast(6, Vector2.Zero)));
-            Assert.AreEqual(enemy.MaxHealth - expectedR2, enemy.Health, 1e-2f, "R2 must include 0.3 * AGI * 7 Relic bonus damage");
+            Assert.AreEqual(enemy.MaxHealth - expectedR2, enemy.Health, 1e-2f, "R2 must include 0.2 * AGI * 7 Relic bonus damage");
             Assert.AreEqual(1.4f, enemy.MaxStunRemaining, 0.05f, "R2 burst detonated 4+3=7 stacks -> 1.4s stun");
         }
 
@@ -447,7 +447,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(guard);
             Assert.IsNotNull(guard.Recast);
             Assert.AreEqual(0f, guard.CastTime, 1e-4f);
-            Assert.AreEqual(20f, guard.Cooldown, 1e-4f);
+            Assert.AreEqual(24f, guard.Cooldown, 1e-4f);
             Assert.AreEqual(3f, guard.StanceDuration, 1e-4f);
             Assert.AreEqual(1, guard.DefenseLevel);
             Assert.AreEqual(180f, guard.DefenseAngle, 1e-4f);
@@ -461,13 +461,13 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.IsSlotVisible(v, tIndex), "Slot T must be hidden until CautiousMovement talent is learned");
             Assert.IsFalse(sim.Apply(v, Order.Cast(tIndex, new Vector2(300f, 0f))));
 
-            // Unlock talent -> slot T becomes visible and castable immediately (castpoint 0, CD 20).
+            // Unlock talent -> slot T becomes visible and castable immediately (castpoint 0, CD 24).
             Unlock(v, VespaTalents.CautiousMovement);
             Assert.IsTrue(sim.IsSlotVisible(v, tIndex));
             Assert.IsTrue(sim.Apply(v, Order.Cast(tIndex, new Vector2(300f, 0f))));
             Assert.IsNull(v.Casting, "Castpoint must be 0 (instant activation)");
             Assert.IsTrue(guard.StanceActive);
-            Assert.AreEqual(20f, guard.CooldownRemaining, 0.05f);
+            Assert.AreEqual(24f, guard.CooldownRemaining, 0.05f);
             Assert.AreSame(guard.Recast, sim.ActiveForm(v, tIndex));
             Assert.Greater(v.Facing.X, 0.99f);
 
@@ -654,16 +654,16 @@ namespace Fbt.Core.Tests
             Unlock(v, VespaTalents.Relic);
             Unlock(v, VespaTalents.MaximizeSpeed);
 
-            Assert.AreEqual(10f, t.EffectiveCooldown(v), 1e-4f);
+            Assert.AreEqual(16f, t.EffectiveCooldown(v), 1e-4f);
             f.CooldownRemaining = 15f;
 
             // 1. Throw R along +X -> pierces e1 and e2 (both burst with 1+2=3 Tremor -> 0.6s stun),
-            //    reduces R CD from 10s by 2s (2 throw hits) and F CD by ONLY 1s, then plants in ground at x=1500.
+            //    reduces R CD from 16s by 2s (2 throw hits) and F CD by ONLY 1s, then plants in ground at x=1500.
             Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
             RunCeil(0.31);
             Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
             float cdAtLaunch = t.CooldownRemaining;
-            Assert.AreEqual(10f, cdAtLaunch, 0.1f);
+            Assert.AreEqual(16f, cdAtLaunch, 0.1f);
 
             for (int tick = 0; tick < 35 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
             Assert.AreEqual(VespaHarpoonState.Planted, t.State, "Gungnir R must plant in ground instead of impaling enemy");
@@ -715,7 +715,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.85f, e1.MaxStunRemaining, 0.08f, "e1 bursted on R2 return for 1.0s (~0.85s left after 0.18s return travel)");
             Assert.IsTrue(e2.IsStunned, "e2 bursted on R2 return");
             Assert.IsTrue(e3.IsStunned, "e3 bursted on R2 return");
-            Assert.AreEqual(4f, t.GungnirCooldownReduced, 1e-4f, "Total R CD reduction capped at 4s (min 6s total CD)");
+            Assert.AreEqual(4f, t.GungnirCooldownReduced, 1e-4f, "Total R CD reduction capped at 4s (min 12s total CD)");
             Assert.AreEqual(cdBeforeR2 - 2f - 0.32f, t.CooldownRemaining, 0.12f, "Only 2s more reduced (2 + 2 = 4s cap)");
         }
 

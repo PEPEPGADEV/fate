@@ -204,8 +204,9 @@ namespace Fbt.View
             else if (ab is LeiHengT lt && unit.Dash != null && unit.Dash.AbilityIndex == abilityIndex)
             {
                 var ammo = lt.ActiveDashAmmo;
-                SpawnLeiHengDashLaunch(unit.Id, pos, fwd, ammo, 1.15f);
-                SpawnLeiHengGunBurst(unit.Id, breechPos, -fwd, ammo, 1.0f, ammo == LeiHengAmmoKind.Savage);
+                SpawnLeiHengDashLaunch(unit.Id, pos, fwd, ammo, ammo != LeiHengAmmoKind.None ? 1.15f : 0.95f);
+                if (ammo != LeiHengAmmoKind.None)
+                    SpawnLeiHengGunBurst(unit.Id, breechPos, -fwd, ammo, 1.0f, ammo == LeiHengAmmoKind.Savage);
                 SpawnLeiHengWindStreaks(unit.Id, pos + fwd * 0.4f, fwd, ammo, 4, 1.10f);
             }
             else if (ab is LeiHengR lr)

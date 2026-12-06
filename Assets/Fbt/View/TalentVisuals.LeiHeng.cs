@@ -97,14 +97,15 @@ namespace Fbt.View
                     "Полностью стакается с другими типами Тремора (Amplitude Entanglement).",
                 LeiHengTalents.WingedTiger =>
                     "Открывает умение T (Winged Tiger): тратит 1 патрон для быстрого рывка в указанном направлении " +
-                    $"(без КД, отменяет активный рывок Q/W, до {LeiHengTalents.WingedTigerMaxUses} применений до перезарядки).",
+                    $"(без КД, отменяет активный рывок Q/W, до {LeiHengTalents.WingedTigerMaxUses} применений до перезарядки). " +
+                    $"Под Shin (心) перестаёт тратить патроны и лимит до перезарядки, получая обычный КД {LeiHengTalents.WingedTigerShinCooldown:0.#} с.",
                 LeiHengTalents.UnrelentingHunt =>
                     $"F больше не ограничено 1 разом за раунд (КД {LeiHengTalents.UnrelentingHuntCooldown:0.#} с). Цель под меткой Prey видна сквозь туман войны, " +
                     $"метка не снимается развеиванием, и её можно применить на вражеского Мастера — он не сможет сбежать из боя {LeiHengTalents.PreyMasterTrapDuration:0.#} с даже без стана.",
                 LeiHengTalents.LeiHengRed =>
-                    $"• Inner Strength [底力] становится Extreme Strength [極力] (не уменьшается, до {LeiHengTalents.ExtremeStrengthMaxStacks} стаков, даёт +{LeiHengTalents.ExtremeStrengthMrPerStack * 100f:0.#}% маг. защиты и +{LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack:0}% скорости рывков за стак). Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0.#}% HP/с.\n" +
+                    $"• Inner Strength [底力] становится Extreme Strength [極力] (не уменьшается, до {LeiHengTalents.ExtremeStrengthMaxStacks} стаков, даёт +{LeiHengTalents.ExtremeStrengthMrPerStack * 100f:0.#}% маг. защиты и +{LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack:0.#}% скорости рывков за стак). Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0.#}% HP/с.\n" +
                     $"• Перезарядка (D) пополняет патроны только 1× за раунд (с Capo IIII всё ещё можно нажимать D как контр, а старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery), но все скиллы накладывают на +{LeiHengTalents.Red1BonusTremor} больше Тремора, а Tanglecleaver (R) получает +{LeiHengTalents.Red1TanglecleaverBaseBonus:0.##}× к базовому множителю урона. Весь наносимый урон Лэй Хэна (кроме Burn) снижен на {Mathf.RoundToInt((1f - LeiHengTalents.Red1DamageFactor) * 100f)}%.\n" +
-                    $"• После траты {LeiHengTalents.ShinRequiredRoundsSpent} патронов получает Shin (心) - Tiantui Star [天退星]: −{LeiHengTalents.ShinDamageReductionPct:0}% получаемого урона, {LeiHengTalents.ShinSkillLifestealPct:0}% лечения со скиллов и несбиваемые станом удары Q, W, E (рывки всё ещё сбиваются на зарядке).",
+                    $"• После траты {LeiHengTalents.ShinRequiredRoundsSpent} патронов получает Shin (心) - Tiantui Star [天退星]: −{LeiHengTalents.ShinDamageReductionPct:0}% получаемого урона, {LeiHengTalents.ShinSkillLifestealPct:0}% лечения со скиллов, +{LeiHengTalents.ShinCombatLevelBonus} к уровням атак (не влияет на уровни защит) и несбиваемые станом удары Q, W, E и прыжок R (рывки Q/W сбиваются на зарядке, R — на подготовке).",
                 LeiHengTalents.TiantuiStar =>
                     "• Перезарядка (D) заряжает усиленные Savage Tigermark Round (+50% скорости рывков, ×2 Burn). " +
                     "Tanglecleaver (R) тратит только 1 патрон вместо всего барабана (+1× к базе и +6 Burn с Savage), сохраняя оставшиеся пули.\n" +

@@ -31,11 +31,11 @@ namespace Fbt.Core
         public float SlashAngle { get; private set; } = 190f;
         public float Hit1Interval { get; private set; } = 0.24f;
         public float Hit3Coil { get; private set; } = 0.34f;
-        public float Hit1Multiplier { get; private set; } = 0.95f;
-        public float Hit2Multiplier { get; private set; } = 1.05f;
-        public float Hit3Multiplier { get; private set; } = 1.70f;
-        public float BlastBonusPerHit { get; private set; } = 0.35f;
-        public float SavageBonusPerHit { get; private set; } = 0.60f;
+        public float Hit1Multiplier { get; private set; } = 0.85f;
+        public float Hit2Multiplier { get; private set; } = 0.95f;
+        public float Hit3Multiplier { get; private set; } = 1.45f;
+        public float BlastBonusPerHit { get; private set; } = 0.30f;
+        public float SavageBonusPerHit { get; private set; } = 0.50f;
         public float Hit1KnockbackDistance { get; private set; } = 120f;
         public float Hit1KnockbackDuration { get; private set; } = 0.13f;
         public float Hit2KnockbackDistance { get; private set; } = 130f;
@@ -62,7 +62,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.42f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 12.5f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 15.0f),
                 Hit3CombatLevel = Math.Max(1, (int)Kv1.Float(v, "hit3_combat_level", 3f)),
                 Hit1Step = Kv1.Float(v, "hit1_step", 180f),
                 Hit2Step = Kv1.Float(v, "hit2_step", 180f),
@@ -71,11 +71,11 @@ namespace Fbt.Core
                 SlashAngle = Kv1.Float(v, "slash_angle", 190f),
                 Hit1Interval = Kv1.Float(v, "hit1_interval", 0.24f),
                 Hit3Coil = Kv1.Float(v, "hit3_coil", 0.34f),
-                Hit1Multiplier = Kv1.Float(v, "hit1_multiplier", 0.95f),
-                Hit2Multiplier = Kv1.Float(v, "hit2_multiplier", 1.05f),
-                Hit3Multiplier = Kv1.Float(v, "hit3_multiplier", 1.70f),
-                BlastBonusPerHit = Kv1.Float(v, "blast_bonus_per_hit", 0.35f),
-                SavageBonusPerHit = Kv1.Float(v, "savage_bonus_per_hit", 0.60f),
+                Hit1Multiplier = Kv1.Float(v, "hit1_multiplier", 0.85f),
+                Hit2Multiplier = Kv1.Float(v, "hit2_multiplier", 0.95f),
+                Hit3Multiplier = Kv1.Float(v, "hit3_multiplier", 1.45f),
+                BlastBonusPerHit = Kv1.Float(v, "blast_bonus_per_hit", 0.30f),
+                SavageBonusPerHit = Kv1.Float(v, "savage_bonus_per_hit", 0.50f),
                 Hit1KnockbackDistance = Math.Max(0f, Kv1.Float(v, "hit1_knockback_distance", 120f)),
                 Hit1KnockbackDuration = Math.Max(0f, Kv1.Float(v, "hit1_knockback_duration", 0.13f)),
                 Hit2KnockbackDistance = Math.Max(0f, Kv1.Float(v, "hit2_knockback_distance", 130f)),

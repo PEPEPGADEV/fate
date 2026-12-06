@@ -6,7 +6,7 @@ namespace Fbt.Core
     /// <summary>
     /// Lei Heng F (lei_heng_f — Chachihu [揷翅虎]):
     /// - Passive Inner Strength [底力] (or Extreme Strength [極力] with Red 1): gains +1 stack per own-skill hit + 1 per
-    ///   10% missing HP (cap 15; cap 20, never decreases, +0.5% MR &amp; +1% dash speed/stack, plus 0.5%/s HP regen after 5 s
+    ///   10% missing HP (cap 15; cap 20, never decreases, +0.5% MR &amp; +1.5% dash speed/stack, plus 1%/s HP regen after 5 s
     ///   out of combat with Red 1). Each stack grants +7 Strength and +20 move speed. Without Red 1, earned stacks reset
     ///   after 10 s out of combat (own skills / enemy dmg).
     /// - Active (instant unit-targeted, once per round by default; repeatable with 15 s CD, fog reveal, undispellable,

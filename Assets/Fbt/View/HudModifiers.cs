@@ -37,6 +37,7 @@ namespace Fbt.View
         static readonly string[] DefenseKeys = BuildIndexedKeys("defense-", -1, 16);
         static readonly string[] ToggleKeys = BuildIndexedKeys("toggle-", 0, 16);
         static readonly string[] LvlBadges = { "ЩИТ", "LVL 1", "LVL 2", "LVL 3", "LVL 4", "LVL 5", "LVL 6" };
+        static readonly string RoundStartHasteBadge = $"+{Mathf.RoundToInt(RoundState.RoundStartMoveSpeedBonus)}";
         static readonly string[] PlusBadges = BuildPlusBadges(256);
         static readonly string[] MinusPctBadges = BuildMinusPctBadges(101);
         static readonly string[] TimesBadges = BuildTimesBadges(64);
@@ -470,6 +471,25 @@ namespace Fbt.View
                             Fraction = beer.TotalDuration > 0f ? Mathf.Clamp01(beer.Remaining / beer.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(ItemId.TeterivBeer),
                             Description = includeTooltipText ? $"Восстанавливает {beer.HealPerSecond:0} ХП/с. Эффект сбивается при получении урона." : null,
+                        });
+                        break;
+                    }
+                    case RoundStartHasteModifier haste:
+                    {
+                        int ms = Mathf.RoundToInt(haste.MoveSpeedBonus);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "round-start-haste",
+                            Kind = HudBuffKind.Buff,
+                            Glyph = "СТАРТ",
+                            Badge = RoundStartHasteBadge,
+                            Remaining = haste.Remaining,
+                            Fraction = Mathf.Clamp01(haste.Remaining / RoundState.RoundStartMoveSpeedDuration),
+                            Title = "Ускорение в начале раунда",
+                            Description = !includeTooltipText ? null
+                                : world.Rounds.InBuyPhase
+                                    ? $"+{ms} к скорости передвижения. Отсчёт {RoundState.RoundStartMoveSpeedDuration:0} с начнётся после завершения фазы закупки."
+                                    : $"+{ms} к скорости передвижения в начале раунда.",
                         });
                         break;
                     }

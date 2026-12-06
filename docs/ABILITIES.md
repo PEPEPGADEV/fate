@@ -636,41 +636,41 @@ their original playback rate.
   rendered as `1–2` volumetric glowing rings `Fbt/MangRing` via `UnitViews.VespaMang.cs` on the
   active weapon during attacks/casts). Staying out of combat for `8` s drops the 2nd Mang stack
   back to `1`, immediately refills the Shin bar to `1000`, and re-activates `ShinModifier`. Passive Break (`Unit.ArePassivesDisabled`) disables `MangModifier`/`ShinModifier` stats, barrier, shield LVL bonus, Hwando lifesteal & stun-guard, Shin charging, Bleed application, and passive Tremor Burst flavor procs.
-- **Q — Chaincleave / Double Chaincleave** (`VespaQ`, `VespaQRecast`): `0.1` s cast, `6` s
+- **Q — Chaincleave / Double Chaincleave** (`VespaQ`, `VespaQRecast`): `0.1` s cast, `10` s
   cooldown starting on Q1, weak LVL 0 `800`-unit `DashTerrainMode.Stop` dash (`3200` speed, `DashParams.ClashesAtZeroLevel`, scaling `0 → 1 → 2` via `Simulation.BoostWeakCombatLevel`) damaging all enemies
-  in line (`2.5 × AGI`) and applying `+1` Tremor; opens a `3` s recast window. Q2 is instant
+  in line (`1.65 × AGI`) and applying `+1` Tremor; opens a `3` s recast window. Q2 is instant
   and dashes `800` in the exact opposite direction (`-VespaQ.SavedDirection`) regardless of cursor (projected to allies as an electric-gold wall-clamped return arrow via `UnitViews.GroundDecals.cs`).
 - **W — High Speed Movement** (`VespaW`): instant (`0` s cast), `0.5` s cooldown, `3` base charges
-  (`4` with `VespaTalents.HigherSpeedMovement`; `4` s recharge per charge, also ticks while dead). Dashes up to `375` over `0.3` s under a
+  (`4` with `VespaTalents.HigherSpeedMovement`; `7.5` s recharge per charge, also ticks while dead). Dashes up to `375` over `0.3` s under a
   `360°` LVL 1 `DefenseModifier` (`ParryKind.None`, removed when the dash finishes), then
-  `0.1` s later thrusts the closest enemy within `450` (weak LVL 0, blocked by LVL 1+ shields, `2.0 × AGI` + `1` Tremor;
+  `0.1` s later thrusts the closest enemy within `450` (weak LVL 0, blocked by LVL 1+ shields, `1.3 × AGI` + `1` Tremor;
   no root or control lock; rapid W recasts preserve/flush the pending poke so unstunned W always
   delivers its strike, while stun or death cancels it).
 - **E — Flashburst Blade / Yellow Apic Stinger** (`VespaE`, `VespaEStinger`): `0.1` s castpoint,
-  `4` s cooldown (reset via `VespaE.ResetCooldown` whenever `VespaQ`, `VespaQRecast`,
+  `7` s cooldown (reset via `VespaE.ResetCooldown` whenever `VespaQ`, `VespaQRecast`,
   `VespaW`, or `VespaT` executes). Strikes a `220°` wide frontal arc (`360` radius, aimed as a caster-anchored frontal cone via `Ability.ConeAngleHintFor`, weak LVL 0, blocked by LVL 1+ shields,
-  `2.2 × AGI` + `1` Tremor), nudges Vespa `90` forward, and grants `1` `YellowHarpoonModifier` stack (`3` s, refreshed).
+  `1.35 × AGI` + `1` Tremor), nudges Vespa `90` forward, and grants `1` `YellowHarpoonModifier` stack (`3` s, refreshed).
   At `3` stacks, `VespaE` swaps to `VespaEStinger` (`0.5` s prep granting a `360°` LVL 1 shield,
-  then consuming stacks on dash launch into a `600`-unit LVL 1 piercing dash dealing `4.5 × AGI`,
+  then consuming stacks on dash launch into a `600`-unit LVL 1 piercing dash dealing `3.0 × AGI`,
   applying `5` Tremor, and immediately calling `VespaD.TriggerTremorBurst`).
-- **R — Harpoon Impalement / Return** (`VespaT`, `VespaTReturn`): `0.3` s cast, `20` s
-  cooldown, LVL 1 projectile up to `1500` at `4200` speed (`3.0 × AGI` + `1` Tremor + immediate
+- **R — Harpoon Impalement / Return** (`VespaT`, `VespaTReturn`): `0.3` s cast, `26` s
+  cooldown, LVL 1 projectile up to `1500` at `4200` speed (`2.0 × AGI` + `1` Tremor + immediate
   `VespaD.TriggerTremorBurst`). Missing vanishes back to `VespaHarpoonState.InHand`; hitting
   impales the target for `5` s (`VespaT.HasTargetMark`, swapping to `VespaTReturn`). Recasting
-  within `2000` rips the harpoon out (dealing `3.5 × AGI`, `+1` Tremor, and `VespaD.TriggerTremorBurst` on
+  within `2000` rips the harpoon out (dealing `2.3 × AGI`, `+1` Tremor, and `VespaD.TriggerTremorBurst` on
   the impaled victim) and homes back to Vespa at `6000` speed damaging all enemies along the return line
-  (`3.5 × AGI` + `1` Tremor). Expiring after `5` s returns harmlessly with no damage or burst. Anchored harpoons project an electric-gold tether corridor (`UnitViews.VespaFx.cs`, shifting to warning red near `1600..2000` u and dashed crimson past `2000` u) plus a shrinking countdown ring around a planted harpoon; armed `VespaF` (`>= 3` stacks) projects a `175` u electric-gold trigger ring around Vespa.
+  (`2.3 × AGI` + `1` Tremor). Expiring after `5` s returns harmlessly with no damage or burst. Anchored harpoons project an electric-gold tether corridor (`UnitViews.VespaFx.cs`, shifting to warning red near `1600..2000` u and dashed crimson past `2000` u) plus a shrinking countdown ring around a planted harpoon; armed `VespaF` (`>= 3` stacks) projects a `175` u electric-gold trigger ring around Vespa.
 - **F — Lightning Fast** (`VespaF`, `LightningFastModifier`): `1.0` s castpoint (static
-  `lancer_combo_pose` pose), `20` s cooldown. Grants a `3` s non-dispellable speed surge locked at
+  `lancer_combo_pose` pose), `32` s cooldown. Grants a `3` s non-dispellable speed surge locked at
   `1500` move speed (`Modifier.MoveSpeedAbsolute`, slow-immune), emitting a yellow start-dash burst
   on initial movement and again after standing still `≥ 0.5` s, with Ikki-style hero afterimage clones
   while running. Every `400` units traveled grants `+1` stack (max `5`). Coming within `175` of an enemy
   with `≥ 3` stacks (after walking or immediately upon finishing any skill/dash via `Ability.FollowAfterDashes`)
   consumes all stacks, ends the speed buff, and performs one ultra-fast LVL 1 piercing
   slash dash (`700` at `8400`, `DashTerrainMode.PassThroughAndSettle`, `115` hit radius, consistent clockwise orbital offset sweeping around the
-  target) per stack (`1.5 × AGI` + `1` Tremor to all enemies on line), pausing `0.1` s between consecutive
+  target) per stack (`0.95 × AGI` + `1` Tremor to all enemies on line), pausing `0.1` s between consecutive
   dashes to stand and turn toward the next pass. Completing all `5` passes uninterrupted deals an extra
-  `2.5 × AGI` magical finisher + `VespaD.TriggerTremorBurst` with a golden lightning strike (if the
+  `1.75 × AGI` magical finisher + `VespaD.TriggerTremorBurst` with a golden lightning strike (if the
   target died mid-flurry, remaining passes still orbit and the finisher lightning strikes their last
   known position).
 - **Personal Relic (`ItemId.VespaRelic`, `item_vespa_relic` — Distortion detective)**: purchased at the Base Shop for
@@ -682,7 +682,7 @@ their original playback rate.
   simultaneously (`TalentCatalog.NoExclusiveGroup` on nodes `8..11`); only Red capstones (`12..13`) remain mutually exclusive.
   - **Yellow (Left Wing) — Beesting** (`VespaTalents.Beesting`): converts Tremor to **Tremor - Hemorrhage**
     (`vespa_tremor_hemorrhage.png`); every Tremor application also applies `VespaBleedModifier` (`9` s refreshed,
-    max `10` stacks, dispellable; enemy skill casts deal `0.2 × Vespa AGI × stacks` magical damage, emit
+    max `10` stacks, dispellable; enemy skill casts deal `0.15 × Vespa AGI × stacks` magical damage, emit
     `SimEventKind.ItemEffect` with `vespa_bleed.mdx`, and decay stacks by `2`); `VespaD.TriggerTremorBurst` adds
     `floor(stacks / 2)` bonus Bleed.
   - **Yellow (Left Wing) — Waspsting** (`VespaTalents.Waspsting`): converts Tremor to **Tremor - Reverb**
@@ -695,7 +695,7 @@ their original playback rate.
     damaging skill cast/use (`VespaF.OnSkillDamageDealt`, ignoring multi-target repeats, blocked/0-damage hits, and
     status procs like Bleed).
   - **Yellow (Right Wing) — Cautious movement** (`VespaTalents.CautiousMovement`): unlocks **T — Cautious Movement**
-    (`VespaGuard`, `VespaGuardRecast`; slot hidden via `Ability.IsHiddenSlot` until unlocked): `0` s castpoint, `20` s
+    (`VespaGuard`, `VespaGuardRecast`; slot hidden via `Ability.IsHiddenSlot` until unlocked): `0` s castpoint, `24` s
     cooldown; snaps facing toward cursor and enters an up-to-`3` s defensive stance with a `180°` frontal LVL 1 shield
     (`ParryKind.ReflectProjectiles`: reflects projectiles back while blocking attacks/dashes; upgrades dynamically to
     LVL 2 whenever `ShinModifier` is active with `VespaTalents.Hwando`). Blocked/reflected damage feeds `VespaD` Shin charging without draining
@@ -705,12 +705,12 @@ their original playback rate.
     a Limbus-style vertical-katana guard pose (`UnitViews.VespaGuardPose.cs`) and a yellow-black hexagonal shield wall
     (`war3mapimported/vespa_hex_shield.mdx`).
   - **Red (Split Stinger, pick 1) — Gungnir Mastery** (`VespaTalents.GungnirMastery`): lowers `VespaT` base cooldown
-    to `10` s (`-1` s per hit down to `6` s), consumes `VespaQ` recast, and swaps D to `VespaTDash` to dash directly
+    to `16` s (`-1` s per hit down to `12` s), consumes `VespaQ` recast, and swaps D to `VespaTDash` to dash directly
     to an impaled harpoon target.
   - **Red (Split Stinger, pick 1) — Hwando** (`VespaTalents.Hwando`): unlocks active D `VespaHwandoD` (`0.15` s cast,
     `25` s CD, `0.28` s 360° LVL 2 reflect spin pushing back `420` u and stunning `0.5` s within `380` u), turns `VespaW`
-    into a multi-charge tracking katana flurry, reworks `VespaE` into a `0.45` s / `10` s CD LVL 1 melee stun/knockback
-    + `1050`-range piercing slash wave (`6.0 × AGI`, `+3` Tremor), grants `VespaEStinger` normal-stun immunity during
+    into a multi-charge tracking katana flurry, reworks `VespaE` into a `0.45` s / `14` s CD LVL 1 melee stun/knockback
+    + `1050`-range piercing slash wave (`3.8 × AGI`, `+3` Tremor), grants `VespaEStinger` normal-stun immunity during
     cast and dash (`Ability.IgnoresStunDuringCast` / `Ability.IgnoresStunDuringDash`), restores `+1` `ShinModifier.ShieldLevelBonus`,
     adds `20%` Shin lifesteal, and makes Shin activation cleanse normal dispellable stuns and block same-tick normal stuns
     (never breaking strong unpurgable combo holds like `VespaComboHoldModifier`).
@@ -718,7 +718,7 @@ their original playback rate.
     **Shin mastery** (`VespaTalents.ShinMastery`, `+10%` DR and `+30` MS during Shin),
     **Higher speed movement** (`VespaTalents.HigherSpeedMovement`, `+1` `VespaW` charge from `3` to `4`),
     **Harpoon of reverberation** (`VespaTalents.HarpoonOfReverberation`, `+2` Tremor on R and R2 before burst),
-    **Relic** (`VespaTalents.Relic`, `+0.3 × AGI` magical damage per detonated Tremor stack on R2),
+    **Relic** (`VespaTalents.Relic`, `+0.2 × AGI` magical damage per detonated Tremor stack on R2),
     **Protection of heart** (`VespaTalents.ProtectionOfHeart`, `20%` MaxHealth all-damage barrier on `ShinModifier`
     at Shin activation, displayed in `UnitBars`/`HeroPanel`, never refilling until Shin drains fully and reactivates),
     **Perfect attunement** (`VespaTalents.PerfectAttunement`, impaled `VespaT` grants vision and true sight through fog
@@ -728,7 +728,7 @@ their original playback rate.
   unlocked in rounds by `ItemId.VespaRelic`), `0.65` s anchored cast, `240` s cooldown starting on cast start.
   Automatically reclaims `VespaT` if flying/impaled, plays a global 2D audio warning across the map, and
   reveals Vespa through Fog of War to all enemies (`Unit.RevealsOwnerToEnemies`, `FogOfWarView`). Hurls a
-  LVL 2 harpoon up to `3000` units at `7500` speed (`2.0 × AGI` + `2` Tremor; can be dodged, blocked, or
+  LVL 2 harpoon up to `3000` units at `7500` speed (`1.5 × AGI` + `2` Tremor; can be dodged, blocked, or
   parried by LVL ≥ 2 defense — a parried harpoon reflects/deflects along normal `Simulation.ParryProjectile`
   rules, dealing throw damage + Tremor if reflected back into Vespa herself and executing the full **Rend Space**
   combo onto Vespa's teammate or active Master if it hits another unit!). On hit, pins and anchors the target with unpurgable `VespaComboHoldModifier`
@@ -736,11 +736,11 @@ their original playback rate.
   combo protection (`Unit.IsComboProtected`), overshoots the harpoon `480` behind the target while Vespa sprints
   at `7600` speed behind them to catch it (`VespaComboStage.Pursuit` → `VespaComboStage.CatchPause`), carves
   `4` wide back-and-forth piercing passes (`520` overshoot, `0.15` s pause between hits) through the target
-  (`1.5 × AGI` + `2` Tremor each, non-lethal floor at `1` HP so the finisher lands cleanly), pauses `0.68` s
+  (`1.1 × AGI` + `2` Tremor each, non-lethal floor at `1` HP so the finisher lands cleanly), pauses `0.68` s
   in a deep crouch (`VespaComboStage.FinisherWindup`), cuts through `580` past the target into a `0.55` s
   spatial-cleave freeze (`VespaComboStage.RendSpaceFreeze`) holding the victim frozen while space shears apart,
-  and then detonates **Rend Space** (`8.0 × AGI` lethal magical damage + `3` Tremor + `VespaD.TriggerTremorBurst`,
-  `16.0 × AGI` total) on snapback (`VespaComboStage.RendSpaceHold`, `0.50` s). Switches `FollowCamera` for Vespa
+  and then detonates **Rend Space** (`6.1 × AGI` lethal magical damage + `3` Tremor + `VespaD.TriggerTremorBurst`,
+  `12.0 × AGI` total) on snapback (`VespaComboStage.RendSpaceHold`, `0.50` s). Switches `FollowCamera` for Vespa
   and the victim from harpoon hit (`VespaComboStage.Pursuit`) through `VespaComboStage.RendSpaceHold` to a low
   cinematic side-view camera (zooming close on Vespa's crouch in `VespaComboStage.FinisherWindup`, pulling wide
   for `VespaComboStage.RendSpaceFreeze`/`VespaComboStage.RendSpaceHold`, while non-participants keep the normal
@@ -761,21 +761,21 @@ Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` S
   Every skill hit also applies `+1` `TremorModifier` stack (`LeiHengE` Hit 3 and `LeiHengR` inner slam detonate
   `LeiHengD.TriggerTremorBurst`). Active Reload: committed `1.1` s cast (`20` s CD, `reload` clip + live Cylinder_1
   blendshape in `UnitViews.LeiHeng.cs`) refilling all `6` rounds; interrupting/cancelling aborts without partial refill.
-- **Q — Double Slash - Blast [爆]** (`LeiHengQ`, `LeiHengQRecast`, `LeiHengSlashDashBase`): LVL 1, `7` s CD.
+- **Q — Double Slash - Blast [爆]** (`LeiHengQ`, `LeiHengQRecast`, `LeiHengSlashDashBase`): LVL 1, `8.5` s CD.
   Distant cast enters the `skill_3` (`f 0..17`) charge pose (`0.5` s min .. `1.0` s max, steerable): longer charge raises
-  dash speed (`1900..3400` u/s) and base damage (`0.90×..1.80×`), while bonus dash speed (`+30%` Tigermark, `+50%` Savage, `+20%` Let's Dance, Extreme Strength) grants `+10%` dash damage per `+10%` speed bonus (1:1, capped at `+100%` via `LeiHengSlashDashBase.DashSpeedDamageFactor`); cuts through all
+  dash speed (`1900..3400` u/s) and base damage (`0.80×..1.60×`), while bonus dash speed (`+30%` Tigermark, `+50%` Savage, `+20%` Let's Dance, Extreme Strength) grants `+10%` dash damage per `+10%` speed bonus (1:1, capped at `+100%` via `LeiHengSlashDashBase.DashSpeedDamageFactor`); cuts through all
   enemies (`StopOnHit = false`, `+1` Tremor) and opens `2.5` s recast `LeiHengQRecast` (1 frontal slash, `+1` Tremor). Pressing any ready skill
   (including recast) stops the dash at the current point and immediately casts that skill (`Ability.CancelsDashOnCast`).
   Close-range alt cast (`<= 280` u, shown as a dashed inner threshold ring via `Ability.InnerRangeHintFor` on Q/W hover/aim; charging a dash projects an ally-only growing directional corridor `750..1150` u; `LeiHengQRecast`/`LeiHengWRecast` aim as caster-anchored frontal cones via `Ability.ConeAngleHintFor`): skips dash and performs a 2-hit melee slash series (1 round & `+1` Tremor per hit; pushes enemies `100` u on Hit 1 and `160` u on Hit 2 so Lei Heng steps forward with them).
-- **W — Triple Slash - Blast [爆]** (`LeiHengW`, `LeiHengWRecast`, `LeiHengSlashDashBase`): LVL 1, `10` s CD.
-  Same charged piercing dash (`0.5..1.0` s, `0.95×..1.90×` scaled by `LeiHengSlashDashBase.DashSpeedDamageFactor`, `+1` Tremor) and skill-cancel mechanic as Q, but `LeiHengWRecast` performs 2 consecutive
+- **W — Triple Slash - Blast [爆]** (`LeiHengW`, `LeiHengWRecast`, `LeiHengSlashDashBase`): LVL 1, `12` s CD.
+  Same charged piercing dash (`0.5..1.0` s, `0.85×..1.65×` scaled by `LeiHengSlashDashBase.DashSpeedDamageFactor`, `+1` Tremor) and skill-cancel mechanic as Q, but `LeiHengWRecast` performs 2 consecutive
   slashes (1 round & `+1` Tremor each; `110` u / `190` u push) instead of 1; close-range alt cast (`<= 280` u) performs a 3-hit melee slash series (`100` / `100` / `160` u push) instead of dashing.
-- **E — Blasting Shatterslash [爆碎斬]** (`LeiHengE`): steerable `0.42` s ignition crouch into 3 advancing slashes (`180` /
-  `180` / `260` u, spending up to `3` rounds, `+1` Tremor per hit, pushing enemies `120` / `130` / `130` u); Hits 1–2 strike at LVL 2 (`0.95×` / `1.05×`), followed by a `0.34` s coil
-  into an LVL 3 upward propellant cleave (`1.70×` + `140` u knockup + `LeiHengD.TriggerTremorBurst`).
-- **R — Tanglecleaver [快刀亂麻]** (`LeiHengR`, `LeiHengSlowModifier`): `1.0` s cast, `18` s CD, LVL 2 parabolic leap
+- **E — Blasting Shatterslash [爆碎斬]** (`LeiHengE`): steerable `0.42` s ignition crouch (`15` s CD) into 3 advancing slashes (`180` /
+  `180` / `260` u, spending up to `3` rounds, `+1` Tremor per hit, pushing enemies `120` / `130` / `130` u); Hits 1–2 strike at LVL 2 (`0.85×` / `0.95×`), followed by a `0.34` s coil
+  into an LVL 3 upward propellant cleave (`1.45×` + `140` u knockup + `LeiHengD.TriggerTremorBurst`).
+- **R — Tanglecleaver [快刀亂麻]** (`LeiHengR`, `LeiHengSlowModifier`): `1.0` s cast, `22` s CD, LVL 2 parabolic leap
   (`180..1400` u, `2150` u/s base leap speed scaled by `LeiHengD.ComputeDashSpeedMultiplier`, `300` u arc height, `DashTerrainMode.PassThroughAndSettle` leaping over buildings and walls). Spends all
-  remaining Tigermark Rounds on launch (or `1` round under `LeiHengTalents.TiantuiStar`, deferring `LeiHengOverheatModifier` via `LeiHengR.DeferredOverheatRounds` until after the landing slam completes), slamming `290` u (`1.75×` + `0.27×`/round Tigermark or `+1.00×` + `6` Burn Savage, scaled by `LeiHengSlashDashBase.DashSpeedDamageFactor` via `LeiHengR.LeapSpeedMult` — `+10%` damage per `+10%` bonus dash speed, cap `+100%`, keeping 6-Tigermark R at `~4.38×`, `0.30` s vertical knockup `155` u + `0.30` s stun independent of Tremor, `+1` Tremor, `35%` slow, `LeiHengD.TriggerTremorBurst`)
+  remaining Tigermark Rounds on launch (or `1` round under `LeiHengTalents.TiantuiStar`, deferring `LeiHengOverheatModifier` via `LeiHengR.DeferredOverheatRounds` until after the landing slam completes), slamming `290` u (`1.55×` + `0.24×`/round Tigermark or `+0.90×` + `6` Burn Savage, scaled by `LeiHengSlashDashBase.DashSpeedDamageFactor` via `LeiHengR.LeapSpeedMult` — `+10%` damage per `+10%` bonus dash speed, cap `+100%`, keeping 6-Tigermark R at `~3.89×`, `0.30` s vertical knockup `155` u + `0.30` s stun independent of Tremor, `+1` Tremor, `35%` slow, `LeiHengD.TriggerTremorBurst`)
   plus a `290..420` u outer shockwave (`50%` damage, `+1` Tremor, no burst) when rounds were spent. Aiming clamps and nav-settles the cursor AoE ring (`Ability.ClampAreaCenter`, `Ability.OuterAreaHintFor`) to `[180..1400]` u with a dashed `420` u outer ring when loaded; casts preview the settled landing spot to allies and leaps project a terrain-conforming landing circle + expanding countdown wave (`UnitViews.GroundDecals.cs`) visible to both teams (subject to fog).
 - **F — Chachihu [揷翅虎]** (`LeiHengF`, `LeiHengInnerStrengthModifier`, `LeiHengPreyModifier`):
   - **Passive (`LeiHengInnerStrengthModifier`)**: gains `+1` earned stack on every own-skill hit (excluding Burn DoT,
@@ -789,6 +789,8 @@ Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` S
 - **T — Winged Tiger** (`LeiHengT`): unlocked by Yellow 3 (`LeiHengTalents.WingedTiger`). Spends `1` round to perform a
   directional `520` u slide dash (`2400` base speed scaled by `LeiHengD.ComputeDashSpeedMultiplier`), `0` s CD, up to `3`
   uses before reloading (`LeiHengD` reload restores uses), cancels active Q/W dashes on cast (`Ability.CancelsDashOnCast`).
+  While Red 1 **Shin** (`LeiHengShinModifier`) is active (`LeiHengT.UsesShinCooldownMode`), switches to a bullet-free dash
+  on an `8` s cooldown (`LeiHengTalents.WingedTigerShinCooldown`) ignoring the pre-reload cap so it stays usable after Red 1's single reload runs dry.
 - **Talents & Relic** (`TalentCatalog.LeiHengTree`, `LeiHengTalents`, `TalentVisuals.LeiHeng.cs`, `ItemId.LeiHengRelic`,
   `item_lei_heng_relic` — Tributary Cigars):
   8 custom White talents + 4 unrestricted Yellow talents + 2 mutually exclusive Red capstones (`ItemId.LeiHengRelic` unlocks
@@ -814,18 +816,18 @@ Hybrid STR/AGI melee gunblade duelist (`npc_dota_hero_lei_heng_template`: `68` S
     reveals marked Prey through fog of war (`Simulation.HasTeamTargetReveal`), makes `LeiHengPreyModifier` undispellable (cleared when a Master returns to holding via `Modifier.RemovedOnMasterReturn`),
     and allows targeting active enemy Masters to block their battle escape for `3` s even while unstunned (`Modifier.PreventsMasterReturn`).
   - **Red 1 — Lei Heng** (`LeiHengTalents.LeiHengRed`): upgrades `LeiHengInnerStrengthModifier` to **Extreme Strength [極力]**
-    (monotonic/never decreases, cap `20`, `+0.5%` MR and `+1%` dash speed per stack), regenerates `0.5%` max HP/s after `5` s out
+    (monotonic/never decreases, cap `20`, `+0.5%` MR and `+1.5%` dash speed per stack), regenerates `1%` max HP/s after `5` s out
     of combat, restricts `LeiHengD` ammo refills to `1×` per round (with `LeiHengTalents.CapoIIII`, Reload can still cast as
-    counter-only and full-ammo Reload casts do not consume the 1×/round refill) while adding `+1` Tremor to all skills and `+0.75×` to `LeiHengR` base multiplier (`LeiHengTalents.Red1TanglecleaverBaseBonus`, `1.75× → 2.50×`), reduces all outgoing damage except Burn DoT by `20%` (`Modifier.OutgoingDamageFactor`, `Modifier.AffectsDamageOverTime`),
-    and after spending `10` rounds grants `LeiHengShinModifier` (**Shin (心) - Tiantui Star [天退星]**: `-10%` incoming damage,
-    `12%` skill lifesteal, and stun-unstoppable Q/W/E strikes via `Ability.IgnoresStunDuringActive`; Q/W charge windups stay stun-interruptible).
+    counter-only and full-ammo Reload casts do not consume the 1×/round refill) while adding `+1` Tremor to all skills and `+0.75×` to `LeiHengR` base multiplier (`LeiHengTalents.Red1TanglecleaverBaseBonus`, `1.55× → 2.30×`), reduces all outgoing damage except Burn DoT by `15%` (`Modifier.OutgoingDamageFactor`, `Modifier.AffectsDamageOverTime`),
+    and after spending `6` rounds grants `LeiHengShinModifier` (**Shin (心) - Tiantui Star [天退星]**: `-15%` incoming damage,
+    `20%` skill lifesteal, `+1` attack LVL via `LeiHengTalents.ShinCombatLevelBonus` without affecting defense levels, and stun-unstoppable Q/W/E strikes and `LeiHengR` mid-air leap via `Ability.IgnoresStunDuringActive` / `Ability.IgnoresStunDuringDash`; Q/W charge windups and R ground preparation stay stun-interruptible).
   - **Red 2 — Tiantui Star [天退星]** (`LeiHengTalents.TiantuiStar`): `LeiHengD` reloads **Savage Tigermark Rounds**
     (`+50%` dash speed, `2×` Burn stacks = `4`); each spent bullet grants `+1` `LeiHengOverheatModifier` (`-3%` outgoing /
     `+3%` incoming damage per stack, clears after `15` s out of combat; `LeiHengR` spends `1` round and defers Overheat until after landing slam, and bullets spent during `LeiHengCombo` defer Overheat until after Coin 6 Finisher) and reduces Q/W/E/R/F cooldowns by `2` s (excluding D and G); while loaded
     all attack combat levels gain `+1`, while empty all attack levels suffer `-1` (clamped `[1, 5]`; defense levels unaffected).
 - **G — Savage Tigerslayer's Perfected Flurry of Blades** (`LeiHengCombo`, `LeiHengComboHoldModifier`): once-per-round relic combo
-  (`0.72` s uninterruptible order/item-locked sprinter crouch windup loading full Savage Tigermark Rounds via `LeiHengD.LoadFullCylinder` and igniting `1` `MangModifier` ring on the blade, `350` s CD) -> `1400` u LVL 3 rush -> marks the primary enemy Hero or active Master with `LeiHengPreyModifier` (`+1` LVL, `6.5` s, `0%` damage amp) and dynamically pulls any enemy Heroes/Masters touched along each pass dash corridor (`LeiHengCombo.TryGetActivePassLine`, half-width `LeiHengCombo.ComboLineHalfWidth` = `150` u, total width `300` u) into `LeiHengComboHoldModifier` through `5` non-lethal (`>= 1` HP / `>= 2` HP on Masters) linear Savage passes (`1` round spent & `+1` Tremor per pass, `1.10×`, `±540` u pass-through dashes, culminating in a wide-sweeping `Coin 5` `skill_2` cleave straight to `820` u away) -> `1.20` s deep `tanglecleaver` re-ignition charge crouch ->
-  6th-coin `tanglecleaver` diagonal-launch / steep-plunge guillotine blitz (`0.34` s, `340` u peak at `p = 0.62`, landing `195` u in front of `LeiHengCombo.VictimAnchor`, spending all remaining Savage rounds and cleaving every pinned victim from Coins 1–5 as a guaranteed hit plus any enemy inside `LeiHengCombo.FinisherAoeRadius` `280` u for `4.60×` + `+1` Tremor + **Tremor - Scorch** (`20` raw/Burn); non-lethal knocks survivors upward & back `520` u / `200` u height with a `0.30` s stun independent of Tremor, lethal kills or `MasterState.Downed` emit `SimEventKind.AbilityCue` per slain Hero/Master for 3D vertical half-body bisection in `UnitViews.Bisection.cs` / `MeshBisector.cs` / `MeshBisector.Caps.cs` / `Assets/Fbt/View/Resources/BisectionCut.shader`) -> `1.15` s `tanglecleaver` crater hang & pull-out rise. Projects a crimson-magenta pass corridor on the ground during Coins 1–5 (`UnitViews.GroundDecals.cs`), a dashed `280` u crater preview during ReIgnite, and a blazing `280` u crater + expanding countdown wave during AerialBlitz. Plays unmuffled 2D boss combo music (`Assets/Fbt/View/Resources/Audio/LeiHeng/lei_heng_G_ost.mp3`, `UnitViews.LeiHengAudio.cs`, suppressing match BGM via `GameAudioManager.SuppressMatchMusic`) starting on combo cast start and continuing to the clip's natural end (`22.2` s) after the combo finishes (fading out over `0.45` s only on round change, match end, podium, or death mid-cast).
+  (`0.72` s uninterruptible order/item-locked sprinter crouch windup loading full Savage Tigermark Rounds via `LeiHengD.LoadFullCylinder` and igniting `1` `MangModifier` ring on the blade, `350` s CD) -> `1400` u LVL 3 rush -> marks the primary enemy Hero or active Master with `LeiHengPreyModifier` (`+1` LVL, `6.5` s, `0%` damage amp) and dynamically pulls any enemy Heroes/Masters touched along each pass dash corridor (`LeiHengCombo.TryGetActivePassLine`, half-width `LeiHengCombo.ComboLineHalfWidth` = `150` u, total width `300` u) into `LeiHengComboHoldModifier` through `5` non-lethal (`>= 1` HP / `>= 2` HP on Masters) linear Savage passes (`1` round spent & `+1` Tremor per pass, `0.95×`, `±540` u pass-through dashes, culminating in a wide-sweeping `Coin 5` `skill_2` cleave straight to `820` u away) -> `1.20` s deep `tanglecleaver` re-ignition charge crouch ->
+  6th-coin `tanglecleaver` diagonal-launch / steep-plunge guillotine blitz (`0.34` s, `340` u peak at `p = 0.62`, landing `195` u in front of `LeiHengCombo.VictimAnchor`, spending all remaining Savage rounds and cleaving every pinned victim from Coins 1–5 as a guaranteed hit plus any enemy inside `LeiHengCombo.FinisherAoeRadius` `280` u for `4.05×` + `+1` Tremor + **Tremor - Scorch** (`20` raw/Burn); non-lethal knocks survivors upward & back `520` u / `200` u height with a `0.30` s stun independent of Tremor, lethal kills or `MasterState.Downed` emit `SimEventKind.AbilityCue` per slain Hero/Master for 3D vertical half-body bisection in `UnitViews.Bisection.cs` / `MeshBisector.cs` / `MeshBisector.Caps.cs` / `Assets/Fbt/View/Resources/BisectionCut.shader`) -> `1.15` s `tanglecleaver` crater hang & pull-out rise. Projects a crimson-magenta pass corridor on the ground during Coins 1–5 (`UnitViews.GroundDecals.cs`), a dashed `280` u crater preview during ReIgnite, and a blazing `280` u crater + expanding countdown wave during AerialBlitz. Plays unmuffled 2D boss combo music (`Assets/Fbt/View/Resources/Audio/LeiHeng/lei_heng_G_ost.mp3`, `UnitViews.LeiHengAudio.cs`, suppressing match BGM via `GameAudioManager.SuppressMatchMusic`) starting on combo cast start and continuing to the clip's natural end (`22.2` s) after the combo finishes (fading out over `0.45` s only on round change, match end, podium, or death mid-cast).
 
 ## Masters and Command Seals
 

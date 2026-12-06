@@ -30,13 +30,13 @@ namespace Fbt.Core
         public const int CapoIIII = 8;
         /// <summary>Tiantui Star's Blade [天退星刀]: converts Tremor to Tremor - Scorch (bonus Burn-scaled damage + 1 Burn on burst), fully entangling with other Tremor types.</summary>
         public const int TiantuiStarsBlade = 9;
-        /// <summary>Winged Tiger: unlocks T directional bullet-spend dash (0 CD, up to 3 uses before reload).</summary>
+        /// <summary>Winged Tiger: unlocks T directional bullet-spend dash (0 CD, up to 3 uses before reload; under Shin becomes bullet-free on 8 s CD).</summary>
         public const int WingedTiger = 10;
         /// <summary>Chachihu's Hunt [揷翅虎]: F becomes repeatable with 15 s CD, reveals Prey through fog, Prey is undispellable, and can target enemy Masters trapping them in battle for 3 s.</summary>
         public const int UnrelentingHunt = 11;
 
         // Red talents (12..13, pick 1 of 2)
-        /// <summary>Lei Heng: Extreme Strength [極力] (never decreases, max 20, +0.5% MR &amp; +1% dash speed/stack), 0.5%/s HP regen after 5 s OOC, 1×/round reload (+1 Tremor on all skills), -20% all dmg (except Burn), +0.75× base multiplier on R, Shin after 10 rounds spent.</summary>
+        /// <summary>Lei Heng: Extreme Strength [極力] (never decreases, max 20, +0.5% MR &amp; +1.5% dash speed/stack), 1%/s HP regen after 5 s OOC, 1×/round reload (+1 Tremor on all skills), -15% all dmg (except Burn), +0.75× base multiplier on R, Shin after 6 rounds spent (-15% dmg taken, 20% skill lifesteal, +1 attack LVL, unstoppable Q/W/E &amp; R leap).</summary>
         public const int LeiHengRed = 12;
         /// <summary>Tiantui Star [天退星]: reload activates Savage Tigermark Rounds (faster dashes, 2× Burn), R spends 1 bullet instead of the whole cylinder, +1 Overheat per round spent (-3% out / +3% in, clears 15 s OOC, deferred until after R slam / G finisher), -2 s CD on Q/W/E/R/F per round spent, +1 attack LVL loaded / -1 attack LVL empty.</summary>
         public const int TiantuiStar = 13;
@@ -44,15 +44,16 @@ namespace Fbt.Core
         // Red 1 tuning
         public const int ExtremeStrengthMaxStacks = 20;
         public const float ExtremeStrengthMrPerStack = 0.005f;
-        public const float ExtremeStrengthDashSpeedPctPerStack = 1f;
+        public const float ExtremeStrengthDashSpeedPctPerStack = 1.5f;
         public const float OutOfCombatRegenDelay = 5f;
-        public const float OutOfCombatRegenPctPerSec = 0.5f;
+        public const float OutOfCombatRegenPctPerSec = 1.0f;
         public const int Red1BonusTremor = 1;
-        public const float Red1DamageFactor = 0.80f;
+        public const float Red1DamageFactor = 0.85f;
         public const float Red1TanglecleaverBaseBonus = 0.75f;
-        public const int ShinRequiredRoundsSpent = 10;
-        public const float ShinDamageReductionPct = 10f;
-        public const float ShinSkillLifestealPct = 12f;
+        public const int ShinRequiredRoundsSpent = 6;
+        public const float ShinDamageReductionPct = 15f;
+        public const float ShinSkillLifestealPct = 20f;
+        public const int ShinCombatLevelBonus = 1;
 
         // Red 2 tuning
         public const float OverheatOutgoingPctPerStack = 3f;
@@ -69,6 +70,7 @@ namespace Fbt.Core
         public const float CapoCounterStunHit2 = 0.45f;
         public const int ScorchBonusBurnStacks = 1;
         public const int WingedTigerMaxUses = 3;
+        public const float WingedTigerShinCooldown = 8f;
         public const float UnrelentingHuntCooldown = 15f;
         public const float PreyMasterTrapDuration = 3f;
 

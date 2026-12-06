@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Vespa W (vespa_w — High Speed Movement): 0 castpoint, 0.5s cooldown, 4 charges (4s restore each).
+    /// Vespa W (vespa_w — High Speed Movement): 0 castpoint, 0.5s cooldown, 3 charges (4 with Higher speed movement; 7.5s restore each).
     /// Dashes up to 375 units over 0.3s with a LVL 1 shield, then after 0.1s thrusts the closest enemy within 450
     /// for magical damage + Tremor (no root, no lock, no sequence 3).
     /// </summary>
@@ -15,14 +15,14 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 0;
         public int MaxCharges { get; private set; } = 3;
-        public float ChargeRestoreTime { get; private set; } = 4f;
+        public float ChargeRestoreTime { get; private set; } = 7.5f;
         public float DashDistance { get; private set; } = 375f;
         public float DashDuration { get; private set; } = 0.3f;
         public int DefenseLevel { get; private set; } = 1;
         public float DefenseAngle { get; private set; } = 360f;
         public float StrikeSearchRadius { get; private set; } = 450f;
         public float StrikeDelay { get; private set; } = 0.1f;
-        public float DamageMultiplier { get; private set; } = 2f;
+        public float DamageMultiplier { get; private set; } = 1.3f;
         public int TremorStacks { get; private set; } = 1;
         public float HwandoSlashStartDelay { get; private set; } = VespaTalents.HwandoWSlashStartDelay;
         public float HwandoSlashInterval { get; private set; } = VespaTalents.HwandoWSlashInterval;
@@ -70,14 +70,14 @@ namespace Fbt.Core
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 MaxCharges = maxCharges,
                 Charges = maxCharges,
-                ChargeRestoreTime = Kv1.Float(values, "charge_restore_time", 4f),
+                ChargeRestoreTime = Kv1.Float(values, "charge_restore_time", 7.5f),
                 DashDistance = Kv1.Float(values, "dash_distance", 375f),
                 DashDuration = Kv1.Float(values, "dash_duration", 0.3f),
                 DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 1f)),
                 DefenseAngle = Kv1.Float(values, "defense_angle", 360f),
                 StrikeSearchRadius = Kv1.Float(values, "strike_search_radius", 450f),
                 StrikeDelay = Kv1.Float(values, "strike_delay", 0.1f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 2f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.3f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
                 HwandoSlashStartDelay = Math.Max(0.01f, Kv1.Float(values, "hwando_slash_start_delay", VespaTalents.HwandoWSlashStartDelay)),
                 HwandoSlashInterval = Math.Max(0.02f, Kv1.Float(values, "hwando_slash_interval", VespaTalents.HwandoWSlashInterval)),
@@ -378,8 +378,13 @@ namespace Fbt.Core
 
         public float RefillCharges(Unit caster = null)
         {
-            float restored = ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : 0f;
-            Charges = EffectiveMaxCharges(caster);
+            int max = EffectiveMaxCharges(caster);
+            int missing = Math.Max(0, max - Charges);
+            float restored = missing > 0
+                ? (ChargeRestoreRemaining > 0f ? ChargeRestoreRemaining : ChargeRestoreTime)
+                  + Math.Max(0, missing - 1) * ChargeRestoreTime
+                : 0f;
+            Charges = max;
             ChargeRestoreRemaining = 0f;
             return restored;
         }

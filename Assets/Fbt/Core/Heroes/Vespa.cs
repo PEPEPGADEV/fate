@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Vespa Q (vespa_q — Chaincleave): 0.1s cast, 6s cooldown, LVL 0 piercing dash up to 800 units
+    /// Vespa Q (vespa_q — Chaincleave): 0.1s cast, 10s cooldown, LVL 0 piercing dash up to 800 units
     /// (stops at walls), dealing magical damage and applying Tremor; opens a 3s Double Chaincleave recast.
     /// </summary>
     public sealed class VespaQ : Ability

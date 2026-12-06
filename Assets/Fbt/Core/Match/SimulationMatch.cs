@@ -62,7 +62,7 @@ namespace Fbt.Core
             return basePos + new Vector2((slot % 5) * 64f, (slot / 5) * 64f);
         }
 
-        /// <summary>Begins the next round: +2500 gold, reset once-per-round skills, revive dead heroes, reset Masters, Grail shards at round 6.</summary>
+        /// <summary>Begins the next round: +2500 gold, reset once-per-round skills, restore full HP &amp; grant round-start haste, reset Masters, Grail shards at round 6.</summary>
         public void StartRound()
         {
             if (!IsAuthority || !Rounds.Enabled || Rounds.MatchEnded) return;
@@ -99,7 +99,6 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u.Kind == UnitKind.Ward) { u.Health = 0f; u.modifiers.Clear(); }
-                else if (IsRoundHero(u) && u.IsAlive) u.Health = u.MaxHealth;
             }
             if (Rounds.RoundNumber > 0) Rounds.RoundNumber--;
             unchecked { Rounds.FreshMatchSeq++; }
@@ -320,9 +319,10 @@ namespace Fbt.Core
                 hero.LockRemaining = 0f;
                 for (int a = 0; a < hero.abilities.Count; a++)
                     hero.abilities[a].OnRoundReset(this, hero);
-                if (!hero.IsAlive)
+                bool wasDead = !hero.IsAlive;
+                hero.Health = hero.MaxHealth;
+                if (wasDead)
                 {
-                    hero.Health = hero.MaxHealth;
                     hero.Casting = null;
                     hero.Dash = null;
                     hero.Knockback = null;
@@ -332,6 +332,7 @@ namespace Fbt.Core
                     hero.ClearPendingCast();
                     SnapHeroToTeamSpawn(hero);
                 }
+                ApplyModifier<RoundStartHasteModifier>(hero, hero, RoundState.RoundStartMoveSpeedDuration);
             }
         }
 
@@ -373,7 +374,7 @@ namespace Fbt.Core
 
                 CancelHeroActiveState(u, cancelCastWithCooldown: false);
                 SnapHeroToTeamSpawn(u);
-                u.Health = Math.Min(u.MaxHealth, u.Health + u.MaxHealth * 0.5f);
+                u.Health = u.MaxHealth;
             }
             SyncTimeScales();
         }
@@ -636,11 +637,15 @@ namespace Fbt.Core
             {
                 int charges = item.Charges;
                 if (charges <= 0) return 0;
+                int pack = Math.Max(1, (int)ItemCatalog.InitialCharges(item.Id));
                 int grace = item.RefundRemaining > 0f && ItemCatalog.IsBaseShopItem(item.Id)
                     ? Math.Min(charges, (int)item.RefundCharges) : 0;
-                int half = ItemCatalog.IsSellable(item.Id) ? cost / 2 : 0;
-                if (!wholeStack) return grace > 0 ? graceCost : half;
-                long total = (long)grace * graceCost + (long)(charges - grace) * half;
+                int sellCharges = wholeStack ? charges : Math.Min(charges, pack);
+                int graceSold = Math.Min(sellCharges, grace);
+                int normalSold = sellCharges - graceSold;
+                long total = (long)(graceSold / pack) * graceCost + (long)(graceSold % pack) * graceCost / pack;
+                if (ItemCatalog.IsSellable(item.Id))
+                    total += (long)(normalSold / pack) * (cost / 2) + (long)(normalSold % pack) * cost / (2L * pack);
                 return total > int.MaxValue ? int.MaxValue : (int)total;
             }
             byte initCharges = ItemCatalog.InitialCharges(item.Id);
@@ -660,12 +665,13 @@ namespace Fbt.Core
             int refund = GetSellRefund(hero, slot, wholeStack);
             if (refund <= 0) return false;
             ref var item = ref hero.inventory[slot];
-            if (!wholeStack && ItemCatalog.IsStackable(item.Id) && item.Charges > 1)
+            int pack = Math.Max(1, (int)ItemCatalog.InitialCharges(item.Id));
+            if (!wholeStack && ItemCatalog.IsStackable(item.Id) && item.Charges > pack)
             {
-                item.Charges--;
+                item.Charges = (ushort)(item.Charges - pack);
                 if (item.RefundRemaining > 0f && item.RefundCharges > 0)
                 {
-                    item.RefundCharges--;
+                    item.RefundCharges = item.RefundCharges > pack ? (ushort)(item.RefundCharges - pack) : (ushort)0;
                     if (item.RefundCharges == 0) { item.RefundRemaining = 0f; item.RefundUnitCost = 0; }
                 }
                 else { item.RefundRemaining = 0f; item.RefundCharges = 0; item.RefundUnitCost = 0; }

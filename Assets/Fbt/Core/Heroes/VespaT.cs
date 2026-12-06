@@ -16,8 +16,8 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Vespa R (vespa_t — Harpoon Impalement): 0.3s cast, 20s cooldown (10s with Gungnir mastery, -1s per target hit
-    /// down to 6s total), LVL 1 fast projectile up to 1500. Without Gungnir mastery, hitting an enemy impales them
+    /// Vespa R (vespa_t — Harpoon Impalement): 0.3s cast, 26s cooldown (16s with Gungnir mastery, -1s per target hit
+    /// down to 12s total), LVL 1 fast projectile up to 1500. Without Gungnir mastery, hitting an enemy impales them
     /// for up to 5s (R2 rips it back). With Gungnir mastery, ground casts pierce all enemies and plant into the ground
     /// while unit-targeted casts home onto and impale the chosen enemy; both unlock R2 (piercing Tremor Burst return)
     /// and D (high-speed Tremor Burst dash to the harpoon, including mid-flight chase).
@@ -34,8 +34,8 @@ namespace Fbt.Core
         public float ReturnMaxRange { get; private set; } = 2000f;
         public float ReturnSpeed { get; private set; } = 6000f;
         public float ReturnRadius { get; private set; } = 100f;
-        public float ThrowDamageMultiplier { get; private set; } = 3f;
-        public float ReturnDamageMultiplier { get; private set; } = 3.5f;
+        public float ThrowDamageMultiplier { get; private set; } = 2f;
+        public float ReturnDamageMultiplier { get; private set; } = 2.3f;
         public int TremorStacks { get; private set; } = 1;
         public float GungnirCooldown { get; private set; } = VespaTalents.GungnirBaseCooldown;
         public float GungnirHitCooldownReduction { get; private set; } = VespaTalents.GungnirHitCooldownReduction;
@@ -73,7 +73,7 @@ namespace Fbt.Core
             {
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0.3f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 26f),
                 ProjectileRange = Kv1.Float(values, "projectile_range", 1500f),
                 ProjectileSpeed = Kv1.Float(values, "projectile_speed", 4200f),
                 ProjectileRadius = Kv1.Float(values, "projectile_radius", 90f),
@@ -81,8 +81,8 @@ namespace Fbt.Core
                 ReturnMaxRange = Kv1.Float(values, "return_max_range", 2000f),
                 ReturnSpeed = Kv1.Float(values, "return_speed", 6000f),
                 ReturnRadius = Kv1.Float(values, "return_radius", 100f),
-                ThrowDamageMultiplier = Kv1.Float(values, "throw_damage_multiplier", 3f),
-                ReturnDamageMultiplier = Kv1.Float(values, "return_damage_multiplier", 3.5f),
+                ThrowDamageMultiplier = Kv1.Float(values, "throw_damage_multiplier", 2f),
+                ReturnDamageMultiplier = Kv1.Float(values, "return_damage_multiplier", 2.3f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
                 GungnirCooldown = Kv1.Float(values, "gungnir_cooldown", VespaTalents.GungnirBaseCooldown),
                 GungnirHitCooldownReduction = Kv1.Float(values, "gungnir_hit_cd_reduction", VespaTalents.GungnirHitCooldownReduction),

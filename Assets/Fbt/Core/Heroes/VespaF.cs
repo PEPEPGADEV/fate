@@ -5,13 +5,13 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Vespa F (vespa_f — Lightning Fast): 1.0s castpoint (static pose), 20s cooldown.
+    /// Vespa F (vespa_f — Lightning Fast): 1.0s castpoint (static pose), 32s cooldown.
     /// Grants a 3s non-dispellable speed surge locked at 1500 move speed (immune to slows).
     /// Every 400 units traveled grants +1 Lightning Fast stack (max 5). Coming within 175 units of
     /// an enemy with at least 3 stacks (after movement or after finishing a skill/dash) consumes all
     /// stacks (ending the speed buff) and performs one ultra-fast LVL 1 piercing slash dash through
     /// the target per stack (with a brief 0.1s stand-and-turn pause between consecutive dashes),
-    /// dealing 1.5x AGI + 1 Tremor to every enemy along each narrow line.
+    /// dealing 0.95x AGI + 1 Tremor to every enemy along each narrow line.
     /// </summary>
     public sealed class VespaF : Ability
     {
@@ -32,8 +32,8 @@ namespace Fbt.Core
         public float PassPauseDuration { get; private set; } = 0.1f;
         public float HitRadius { get; private set; } = 115f;
         public float CollisionRadius { get; private set; } = 95f;
-        public float DamageMultiplier { get; private set; } = 1.5f;
-        public float FinisherDamageMultiplier { get; private set; } = 2.5f;
+        public float DamageMultiplier { get; private set; } = 0.95f;
+        public float FinisherDamageMultiplier { get; private set; } = 1.75f;
         public int TremorStacks { get; private set; } = 1;
 
         public float BuffRemaining { get; private set; }
@@ -100,7 +100,7 @@ namespace Fbt.Core
             {
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 1f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 32f),
                 BuffDuration = Kv1.Float(values, "buff_duration", 3f),
                 FixedMoveSpeed = Kv1.Float(values, "fixed_move_speed", 1500f),
                 DistancePerStack = Kv1.Float(values, "distance_per_stack", 400f),
@@ -113,8 +113,8 @@ namespace Fbt.Core
                 PassPauseDuration = Kv1.Float(values, "pass_pause_duration", 0.1f),
                 HitRadius = Kv1.Float(values, "hit_radius", 115f),
                 CollisionRadius = Kv1.Float(values, "collision_radius", 95f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.5f),
-                FinisherDamageMultiplier = Kv1.Float(values, "finisher_damage_multiplier", 2.5f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 0.95f),
+                FinisherDamageMultiplier = Kv1.Float(values, "finisher_damage_multiplier", 1.75f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
             };
         }

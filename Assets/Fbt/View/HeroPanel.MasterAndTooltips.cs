@@ -530,12 +530,14 @@ namespace Fbt.View
                 {
                     bool grace = IsSlotInSellGrace(item);
                     int graceSec = grace ? Mathf.Max(1, Mathf.CeilToInt(item.RefundRemaining)) : 0;
-                    if (ItemCatalog.IsStackable(item.Id) && item.Charges > 1)
+                    int pack = Mathf.Max(1, ItemCatalog.InitialCharges(item.Id));
+                    if (ItemCatalog.IsStackable(item.Id) && item.Charges > pack)
                     {
                         int stackRefund = world.GetSellRefund(economyHero, slotIndex, wholeStack: true);
+                        string unitSuffix = pack > 1 ? $"/{pack} зар." : "/шт.";
                         hint = grace
                             ? $"ПКМ: продать (+{refund:N0} зол., 100% · {graceSec} с · стак +{stackRefund:N0} зол.)"
-                            : $"ПКМ: продать (+{refund:N0} зол./шт. · стак +{stackRefund:N0} зол.)";
+                            : $"ПКМ: продать (+{refund:N0} зол.{unitSuffix} · стак +{stackRefund:N0} зол.)";
                     }
                     else
                     {

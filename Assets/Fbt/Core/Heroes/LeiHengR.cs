@@ -23,9 +23,9 @@ namespace Fbt.Core
         public float LeapArcHeight { get; private set; } = 300f;
         public float SlamRadius { get; private set; } = 290f;
         public float BlastOuterRadius { get; private set; } = 420f;
-        public float DamageMultiplier { get; private set; } = 1.75f;
-        public float TigermarkBonusMultiplier { get; private set; } = 0.27f;
-        public float SavageBonusMultiplier { get; private set; } = 1.00f;
+        public float DamageMultiplier { get; private set; } = 1.55f;
+        public float TigermarkBonusMultiplier { get; private set; } = 0.24f;
+        public float SavageBonusMultiplier { get; private set; } = 0.90f;
         public float SlowPercent { get; private set; } = 35f;
         public float SlowDuration { get; private set; } = 2.0f;
         public float SlamStunDuration { get; private set; } = 0.30f;
@@ -55,16 +55,16 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 1.0f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 18.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 22.0f),
                 LeapRange = Kv1.Float(v, "leap_range", 1400f),
                 MinLeapRange = Kv1.Float(v, "min_leap_range", 180f),
                 LeapSpeed = Kv1.Float(v, "leap_speed", 2150f),
                 LeapArcHeight = Kv1.Float(v, "leap_arc_height", 300f),
                 SlamRadius = Kv1.Float(v, "slam_radius", 290f),
                 BlastOuterRadius = Kv1.Float(v, "blast_outer_radius", 420f),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.75f),
-                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.27f),
-                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 1.00f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.55f),
+                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.24f),
+                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.90f),
                 SlowPercent = Kv1.Float(v, "slow_percent", 35f),
                 SlowDuration = Kv1.Float(v, "slow_duration", 2.0f),
                 SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.30f)),
@@ -87,6 +87,7 @@ namespace Fbt.Core
             ComputeLandingPosition(sim, caster, point);
         public override bool AimOnHudClick => true;
         internal override bool AffectsUnitHeight => true;
+        internal override bool IgnoresStunDuringDash(Unit caster, DashState dash) => LeiHengShinModifier.Of(caster) != null;
 
         public Vector2 ComputeRawDestination(Unit caster, Vector2 aimPoint)
         {

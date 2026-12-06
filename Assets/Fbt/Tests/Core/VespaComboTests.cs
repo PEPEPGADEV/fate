@@ -176,7 +176,7 @@ namespace Fbt.Core.Tests
             var f = VespaF.Of(v);
             f.CooldownRemaining = 10f;
 
-            var ally = SpawnTarget(0, 750f, 650f, hp: 400f, mr: 0.25f);
+            var ally = SpawnTarget(0, 750f, 650f, hp: 250f, mr: 0.25f);
             var ikki = sim.Spawn(1, new Vector2(800f, -5f), 2200f, 320f, Loadouts.Ikki);
             Simulation.Face(ikki, -Vector2.UnitX, instant: true);
             sim.ApplyDefense(ikki, ikki, level: 3, duration: 2f, angle: 180f, ParryKind.Deflect);
@@ -221,7 +221,7 @@ namespace Fbt.Core.Tests
             float expectedPassiveFRemaining = System.Math.Max(0f, 10f - steppedTicks * Simulation.TickDt);
             Assert.AreEqual(expectedPassiveFRemaining, f.CooldownRemaining, 0.05f, "Friendly-fire combo must not proc Maximize Speed -1s F CDR");
 
-            // Now verify a high-HP teammate survives with full 16x AGI damage, Tremor Burst stun, and Beesting bleed!
+            // Now verify a high-HP teammate survives with full 12x AGI damage, Tremor Burst stun, and Beesting bleed!
             StepSeconds(sim, combo.RendHoldDuration + 0.05f);
             v.Position = Vector2.Zero;
             combo.CooldownRemaining = 0f;
@@ -233,7 +233,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(VespaComboStage.None, combo.Stage);
             Assert.IsTrue(tankyAlly.IsAlive);
             Assert.IsFalse(combo.LastRendSpaceLethal);
-            Assert.AreEqual(840f, 5000f - tankyAlly.Health, 2f, "Surviving teammate takes full 16x AGI magical combo damage");
+            Assert.AreEqual(630f, 5000f - tankyAlly.Health, 2f, "Surviving teammate takes full 12x AGI magical combo damage");
             Assert.AreEqual(tankyAlly.Id, VespaD.Of(v).LastBurstTargetId, "Surviving teammate must take Tremor Burst detonation");
             Assert.IsNotNull(VespaBleedModifier.Of(tankyAlly), "Beesting should apply bleed stacks on surviving teammate");
         }
@@ -279,7 +279,7 @@ namespace Fbt.Core.Tests
             Simulation.Face(enemyDeflector, -Vector2.UnitX, instant: true);
             sim.ApplyDefense(enemyDeflector, enemyDeflector, level: 3, duration: 3f, angle: 180f, ParryKind.Deflect);
 
-            var enemyVictim = SpawnTarget(1, 1350f, 500f, hp: 750f);
+            var enemyVictim = SpawnTarget(1, 1350f, 500f, hp: 550f);
             var combo = VespaCombo.Of(v);
             sim.Apply(v, Order.Cast(9, new Vector2(800f, 0f)));
             StepSeconds(sim, 5.2f);
@@ -291,7 +291,7 @@ namespace Fbt.Core.Tests
             // Part 2: Parried harpoon hits ally, then ally receives ProtectionModifier before Rend Space -> survives!
             sim = new Simulation();
             v = SpawnVespa(0, 0f, 0f);
-            var savedAlly = SpawnTarget(0, 750f, 650f, hp: 750f);
+            var savedAlly = SpawnTarget(0, 750f, 650f, hp: 550f);
             var enemy = SpawnTarget(1, 800f, -5f, hp: 3000f);
             Simulation.Face(enemy, -Vector2.UnitX, instant: true);
             sim.ApplyDefense(enemy, enemy, level: 3, duration: 3f, angle: 180f, ParryKind.Deflect);
@@ -320,7 +320,7 @@ namespace Fbt.Core.Tests
             Unit serverAlly = null;
             var link = new SyncTests.Link(3, (srv, enemy) =>
             {
-                serverAlly = srv.Spawn(0, new Vector2(750f, 650f), 750f, 320f, Loadouts.Proto);
+                serverAlly = srv.Spawn(0, new Vector2(750f, 650f), 550f, 320f, Loadouts.Proto);
                 serverAlly.MagicResistance = 0.25f;
                 Simulation.Face(enemy, -Vector2.UnitX, instant: true);
                 srv.ApplyDefense(enemy, enemy, level: 3, duration: 4f, angle: 180f, ParryKind.Deflect);
@@ -348,8 +348,8 @@ namespace Fbt.Core.Tests
         public void FullCombo_LongRangeHit_ExecutesAllStagesAndDecapitatesOnKill()
         {
             var v = SpawnVespa(0, 0f, 0f);
-            // Enemy at 1800 units with 400 HP: setup hits (420 net) would kill if lethal, so verify non-lethal floor keeps enemy alive for Rend Space!
-            var enemy = SpawnTarget(1, 1800f, 0f, hp: 400f, mr: 0.25f);
+            // Enemy at 1800 units with 250 HP: setup hits (310 net) would kill if lethal, so verify non-lethal floor keeps enemy alive for Rend Space!
+            var enemy = SpawnTarget(1, 1800f, 0f, hp: 250f, mr: 0.25f);
             var combo = VespaCombo.Of(v);
 
             sim.Apply(v, Order.Cast(9, enemy.Position));
@@ -425,8 +425,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(enemy.IsAlive);
             Assert.IsFalse(combo.LastRendSpaceLethal);
             Assert.IsNull(VespaComboHoldModifier.Of(enemy), "Combo hold must be removed when combo ends");
-            // Expected raw = (2.0 + 4 * 1.5 + 8.0) * 70 = 16 * 70 = 1120; after 25% MR = 840.
-            Assert.AreEqual(840f, 5000f - enemy.Health, 2f, "Full combo should deal 16x base AGI magical damage");
+            // Expected raw = (1.5 + 4 * 1.1 + 6.1) * 70 = 12 * 70 = 840; after 25% MR = 630.
+            Assert.AreEqual(630f, 5000f - enemy.Health, 2f, "Full combo should deal 12x base AGI magical damage");
             Assert.Greater(VespaD.Of(v).LastBurstTick, 0, "Rend Space finisher should detonate Tremor Burst on surviving target");
         }
 
@@ -434,7 +434,7 @@ namespace Fbt.Core.Tests
         public void TrainingDummy_InfiniteHpOrSurviving_DoesNotDecapitateLivingTarget()
         {
             var v = SpawnVespa(0, 0f, 0f);
-            var dummy = SpawnTarget(1, 800f, 0f, hp: 750f, mr: 0.25f);
+            var dummy = SpawnTarget(1, 800f, 0f, hp: 550f, mr: 0.25f);
             sim.Dummy.Enabled = true;
             sim.Dummy.ControlledUnitId = v.Id;
             sim.Dummy.InfiniteHp = true;
@@ -449,7 +449,7 @@ namespace Fbt.Core.Tests
             // Turning InfiniteHp off lets a lethal combo kill and decapitate normally.
             sim.Dummy.InfiniteHp = false;
             combo.CooldownRemaining = 0f;
-            dummy.Health = 750f;
+            dummy.Health = 550f;
             sim.Apply(v, Order.Cast(9, dummy.Position));
             StepSeconds(sim, 5.2f);
 
@@ -583,24 +583,24 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void SoloCombo_DealsNerfed16xAgiDamage_DoesNotOneShot2000HpEnemy_EvenWithWaspstingAndMang()
+        public void SoloCombo_DealsNerfed12xAgiDamage_DoesNotOneShot2000HpEnemy_EvenWithWaspstingAndMang()
         {
-            // 1. Base Vespa (70 AGI, 0 Mang) vs 2000 HP / 25% MR enemy -> ~840 net damage, enemy survives.
+            // 1. Base Vespa (70 AGI, 0 Mang) vs 2000 HP / 25% MR enemy -> ~630 net damage, enemy survives.
             var v = SpawnVespa(0, 0f, 0f);
             var enemy = SpawnTarget(1, 800f, 0f, hp: 2000f, mr: 0.25f);
             var combo = VespaCombo.Of(v);
-            Assert.AreEqual(2.0f, combo.ThrowDamageMultiplier, 1e-4f);
-            Assert.AreEqual(1.5f, combo.SlashDamageMultiplier, 1e-4f);
-            Assert.AreEqual(8.0f, combo.FinisherDamageMultiplier, 1e-4f);
+            Assert.AreEqual(1.5f, combo.ThrowDamageMultiplier, 1e-4f);
+            Assert.AreEqual(1.1f, combo.SlashDamageMultiplier, 1e-4f);
+            Assert.AreEqual(6.1f, combo.FinisherDamageMultiplier, 1e-4f);
 
             sim.Apply(v, Order.Cast(9, enemy.Position));
             StepSeconds(sim, 5.2f);
             float baseDamage = 2000f - enemy.Health;
             Assert.IsTrue(enemy.IsAlive, "Base solo G must NOT one-shot a 2000 HP enemy");
             Assert.IsFalse(combo.LastRendSpaceLethal);
-            Assert.AreEqual(840f, baseDamage, 2f, "Base 70 AGI solo G deals 16 * 70 * 0.75 = 840 net damage");
+            Assert.AreEqual(630f, baseDamage, 2f, "Base 70 AGI solo G deals 12 * 70 * 0.75 = 630 net damage");
 
-            // 2. Empowered Vespa (Waspsting + MangMastery + 1 Mang = 80 AGI) vs 2000 HP / 25% MR enemy -> ~1092 net, still survives!
+            // 2. Empowered Vespa (Waspsting + MangMastery + 1 Mang = 80 AGI) vs 2000 HP / 25% MR enemy -> ~820 net, still survives!
             sim = new Simulation();
             v = SpawnVespa(0, 0f, 0f);
             enemy = SpawnTarget(1, 800f, 0f, hp: 2000f, mr: 0.25f);
@@ -616,7 +616,7 @@ namespace Fbt.Core.Tests
             float empoweredDamage = 2000f - enemy.Health;
             Assert.IsTrue(enemy.IsAlive, "Empowered solo G (1 Mang + Waspsting) must still NOT one-shot a 2000 HP enemy");
             Assert.IsFalse(combo.LastRendSpaceLethal);
-            Assert.AreEqual(1092f, empoweredDamage, 3f, "80 AGI + Waspsting solo G deals ~1092 net damage");
+            Assert.AreEqual(819.6f, empoweredDamage, 3f, "80 AGI + Waspsting solo G deals ~820 net damage");
         }
     }
 }

@@ -229,8 +229,8 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(1, e.EffectiveCombatLevel(v));
             Assert.AreEqual(0.45f, e.CastTimeFor(v), 1e-4f);
-            Assert.AreEqual(10f, e.EffectiveCooldown(v), 1e-4f);
-            Assert.AreEqual(6.0f, e.HwandoDamageMultiplier, 1e-4f);
+            Assert.AreEqual(14f, e.EffectiveCooldown(v), 1e-4f);
+            Assert.AreEqual(3.8f, e.HwandoDamageMultiplier, 1e-4f);
             Assert.AreEqual(320f, e.HwandoWaveRadius, 1e-4f);
             Assert.AreEqual(2850f, e.HwandoWaveSpeed, 1e-4f);
 
@@ -245,7 +245,7 @@ namespace Fbt.Core.Tests
             Assert.AreSame(e, v.Casting, "Hwando E has 0.45s slow castpoint");
             RunCeil(0.16);
 
-            Assert.AreEqual(10f, e.CooldownRemaining, 0.1f);
+            Assert.AreEqual(14f, e.CooldownRemaining, 0.1f);
             Assert.AreEqual(e.HarpoonMaxStacks, e.HarpoonStacks, "Hwando E immediately opens E2 recast");
             Assert.AreSame(e2, sim.ActiveForm(v, 3));
             Assert.AreEqual(1, sim.Projectiles.Count, "Hwando E launches slash wave projectile");
@@ -261,20 +261,20 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(closeTarget.IsStunned, "Close enemy must be stunned by Hwando E melee cleave");
             Assert.IsFalse(farTarget.IsStunned, "Far enemy not yet hit");
 
-            // Wave travels through closeTarget and farTarget -> closeTarget takes BOTH melee + wave (8.2*AGI, 4 Tremor),
-            // meleeOnlyTarget takes melee only (2.2*AGI, 1 Tremor) + knockback, farTarget takes wave only (6.0*AGI, 3 Tremor) with NO stun and NO knockback!
+            // Wave travels through closeTarget and farTarget -> closeTarget takes BOTH melee + wave (5.15*AGI, 4 Tremor),
+            // meleeOnlyTarget takes melee only (1.35*AGI, 1 Tremor) + knockback, farTarget takes wave only (3.8*AGI, 3 Tremor) with NO stun and NO knockback!
             Run(0.35);
             Assert.AreEqual(meleeOnlyTarget.MaxHealth - v.Agility * e.DamageMultiplier, meleeOnlyTarget.Health, 1e-2f,
                 "Side-close enemy takes direct Hwando E melee cleave only");
             Assert.AreEqual(1, TremorModifier.Of(meleeOnlyTarget)?.Stacks);
             Assert.Greater(Vector2.Distance(meleeOnlyStart, meleeOnlyTarget.Position), 120f,
                 "Hwando E melee cleave must knock hit enemies back slightly");
-            Assert.AreEqual(closeTarget.MaxHealth - v.Agility * (e.DamageMultiplier + 6.0f), closeTarget.Health, 1e-2f,
+            Assert.AreEqual(closeTarget.MaxHealth - v.Agility * (e.DamageMultiplier + 3.8f), closeTarget.Health, 1e-2f,
                 "Close front enemy must be hit by BOTH melee slash AND separate wave projectile");
             Assert.AreEqual(4, TremorModifier.Of(closeTarget)?.Stacks);
             Assert.Greater(Vector2.Distance(closeStart, closeTarget.Position), 120f,
                 "Close enemy must be knocked back by Hwando E melee cleave");
-            Assert.AreEqual(farTarget.MaxHealth - v.Agility * 6.0f, farTarget.Health, 1e-2f,
+            Assert.AreEqual(farTarget.MaxHealth - v.Agility * 3.8f, farTarget.Health, 1e-2f,
                 "Far enemy takes wave projectile damage");
             Assert.AreEqual(3, TremorModifier.Of(farTarget)?.Stacks);
             Assert.IsFalse(farTarget.IsStunned, "Wave projectile itself must NOT stun");
@@ -282,10 +282,10 @@ namespace Fbt.Core.Tests
 
             // Casting Q/W/R must NOT reset Hwando E cooldown!
             float cdBefore = e.CooldownRemaining;
-            Assert.Greater(cdBefore, 8f);
+            Assert.Greater(cdBefore, 12f);
             Assert.IsTrue(sim.Apply(v, Order.Cast(0, new Vector2(0f, 300f))));
             RunCeil(0.15);
-            Assert.Greater(e.CooldownRemaining, 7f, "Q must NOT reset Hwando E cooldown");
+            Assert.Greater(e.CooldownRemaining, 11f, "Q must NOT reset Hwando E cooldown");
         }
 
         [Test]

@@ -720,59 +720,41 @@ namespace Fbt.Core.Tests
             SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
             sim.StartMatch(s0, s1, Vector2.Zero);
 
+            // Adding PigBrick twice auto-stacks unbounded in one slot (6 + 6 = 12).
             Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrick));
             Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrick));
-            ikki.inventory[0].Charges = 4;
-            ikki.inventory[0].CooldownRemaining = 3f;
-            ikki.inventory[0].RefundRemaining = 5f;
-            ikki.inventory[1].Charges = 2;
-            ikki.inventory[1].CooldownRemaining = 8f;
-            ikki.inventory[1].RefundRemaining = 4f;
+            Assert.AreEqual(ItemId.PigBrick, ikki.Inventory[0].Id);
+            Assert.AreEqual(12, ikki.Inventory[0].Charges);
+            Assert.IsTrue(ikki.Inventory[1].IsEmpty);
 
-            // Partial stacks merge cleanly: 4 + 2 -> 6 and clears source slot, keeping max cooldown and clearing refund grace.
+            // Separate stacks merge cleanly past 6: 4 + 5 -> 9, clearing source slot, keeping max cooldown and clearing refund grace.
+            ikki.inventory[0] = new ItemSlot { Id = ItemId.PigBrick, Charges = 4, CooldownRemaining = 3f, RefundRemaining = 5f, RefundCharges = 4 };
+            ikki.inventory[1] = new ItemSlot { Id = ItemId.PigBrick, Charges = 5, CooldownRemaining = 8f, RefundRemaining = 4f, RefundCharges = 5 };
             Assert.IsTrue(sim.SwapItemSlots(ikki, 1, 0));
             Assert.AreEqual(ItemId.PigBrick, ikki.Inventory[0].Id);
-            Assert.AreEqual(6, ikki.Inventory[0].Charges);
+            Assert.AreEqual(9, ikki.Inventory[0].Charges);
             Assert.AreEqual(8f, ikki.Inventory[0].CooldownRemaining, 0.01f);
             Assert.AreEqual(0f, ikki.Inventory[0].RefundRemaining);
             Assert.IsTrue(ikki.Inventory[1].IsEmpty);
 
-            // Overflow merge: 4 + 5 -> 6 + 3.
-            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrick));
-            ikki.inventory[0].Charges = 4;
-            ikki.inventory[1].Charges = 5;
-            Assert.IsTrue(sim.SwapItemSlots(ikki, 0, 1));
-            Assert.AreEqual(6, ikki.Inventory[1].Charges);
-            Assert.AreEqual(3, ikki.Inventory[0].Charges);
-
-            // Full stack + partial stack swaps instead of merging and keeps refund grace on the full stack.
-            ikki.inventory[1].RefundRemaining = 9f;
-            Assert.IsTrue(sim.SwapItemSlots(ikki, 1, 0));
-            Assert.AreEqual(6, ikki.Inventory[0].Charges);
-            Assert.AreEqual(9f, ikki.Inventory[0].RefundRemaining, 0.01f);
-            Assert.AreEqual(3, ikki.Inventory[1].Charges);
-
-            // Point variant merges with itself (3 + 2 -> 5), not with unit-target PigBrick.
-            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrickPoint)); // slot 2
-            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrickPoint)); // slot 3
-            ikki.inventory[2].Charges = 3;
-            ikki.inventory[3].Charges = 2;
-            Assert.IsTrue(sim.SwapItemSlots(ikki, 2, 3));
-            Assert.AreEqual(5, ikki.Inventory[3].Charges);
+            // Point variant stacks with itself (6 + 6 -> 12), not with unit-target PigBrick.
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrickPoint)); // slot 1
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.PigBrickPoint)); // stacks into slot 1 -> 12
+            Assert.AreEqual(12, ikki.Inventory[1].Charges);
             Assert.IsTrue(ikki.Inventory[2].IsEmpty);
 
-            Assert.IsTrue(sim.SwapItemSlots(ikki, 1, 3));
-            Assert.AreEqual(ItemId.PigBrickPoint, ikki.Inventory[1].Id);
-            Assert.AreEqual(ItemId.PigBrick, ikki.Inventory[3].Id);
+            Assert.IsTrue(sim.SwapItemSlots(ikki, 0, 1));
+            Assert.AreEqual(ItemId.PigBrickPoint, ikki.Inventory[0].Id);
+            Assert.AreEqual(ItemId.PigBrick, ikki.Inventory[1].Id);
 
-            // Stash transfer merges partial stack into full main inventory.
+            // Stash transfer merges PigBrick stack into full main inventory even above 6 charges (9 + 6 -> 15).
             ikki.inventory[2] = new ItemSlot { Id = ItemId.GuardCharm };
+            ikki.inventory[3] = new ItemSlot { Id = ItemId.GuardCharm };
             ikki.inventory[4] = new ItemSlot { Id = ItemId.GuardCharm };
             ikki.inventory[5] = new ItemSlot { Id = ItemId.GuardCharm };
-            ikki.inventory[3].Charges = 2;
-            ikki.inventory[ItemCatalog.MainSlotCount] = new ItemSlot { Id = ItemId.PigBrick, Charges = 3 };
+            ikki.inventory[ItemCatalog.MainSlotCount] = new ItemSlot { Id = ItemId.PigBrick, Charges = 6 };
             Assert.IsTrue(sim.TransferStashToInventory(ikki));
-            Assert.AreEqual(5, ikki.Inventory[3].Charges);
+            Assert.AreEqual(15, ikki.Inventory[1].Charges);
             Assert.IsTrue(ikki.Inventory[ItemCatalog.MainSlotCount].IsEmpty);
         }
 

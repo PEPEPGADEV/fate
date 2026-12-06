@@ -436,6 +436,12 @@ namespace Fbt.Core
             Used = false;
             retaliationCooldown = 0f;
         }
+        internal override float ResetRoundUsageCooldown()
+        {
+            float rem = retaliationCooldown;
+            ResetRoundUsage();
+            return rem;
+        }
         internal override void OnEnemyDispelled(Unit owner, Unit dispelledTarget, bool strong)
         {
             if (strong) RemoveMark(owner, dispelledTarget.Id);

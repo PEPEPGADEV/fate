@@ -396,9 +396,10 @@ namespace Fbt.View
                     selectedDraftMaster = loadout;
                     net.RequestPickMaster(loadout, false);
                 }
-                else if (net.CurrentLobbyPhase == LobbyPhase.DraftHero)
+                else if (net.CurrentLobbyPhase == LobbyPhase.DraftHero && !ownSlot.MasterLocked)
                 {
                     selectedDraftMaster = loadout;
+                    net.RequestPickMaster(loadout, false);
                 }
             }
             SyncDraftInspectorCurrent();

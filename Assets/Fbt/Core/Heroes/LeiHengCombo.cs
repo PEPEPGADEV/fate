@@ -51,11 +51,11 @@ namespace Fbt.Core
         public float PassOvershoot { get; private set; } = 540f;
         public float ComboLineHalfWidth { get; private set; } = 150f;
         public float FinisherAoeRadius { get; private set; } = 280f;
-        public float PassDamageMultiplier { get; private set; } = 1.10f;
+        public float PassDamageMultiplier { get; private set; } = 0.95f;
         public float ReIgniteDuration { get; private set; } = 1.20f;
         public float BlitzDuration { get; private set; } = 0.34f;
         public float BlitzOvershoot { get; private set; } = 195f;
-        public float FinisherDamageMultiplier { get; private set; } = 4.60f;
+        public float FinisherDamageMultiplier { get; private set; } = 4.05f;
         public float FinisherHoldDuration { get; private set; } = 1.15f;
         public float FinisherKnockbackDistance { get; private set; } = 520f;
         public float FinisherKnockbackDuration { get; private set; } = 0.42f;
@@ -108,11 +108,11 @@ namespace Fbt.Core
                 PassOvershoot = Kv1.Float(v, "pass_overshoot", 540f),
                 ComboLineHalfWidth = Kv1.Float(v, "combo_line_half_width", Kv1.Float(v, "combo_aoe_radius", 150f)),
                 FinisherAoeRadius = Kv1.Float(v, "finisher_aoe_radius", 280f),
-                PassDamageMultiplier = Kv1.Float(v, "pass_damage_multiplier", 1.10f),
+                PassDamageMultiplier = Kv1.Float(v, "pass_damage_multiplier", 0.95f),
                 ReIgniteDuration = Kv1.Float(v, "reignite_duration", 1.20f),
                 BlitzDuration = Kv1.Float(v, "blitz_duration", 0.34f),
                 BlitzOvershoot = Kv1.Float(v, "blitz_overshoot", 195f),
-                FinisherDamageMultiplier = Kv1.Float(v, "finisher_damage_multiplier", 4.60f),
+                FinisherDamageMultiplier = Kv1.Float(v, "finisher_damage_multiplier", 4.05f),
                 FinisherHoldDuration = Kv1.Float(v, "finisher_hold_duration", 1.15f),
                 FinisherKnockbackDistance = Kv1.Float(v, "finisher_knockback_distance", 520f),
                 FinisherKnockbackDuration = Kv1.Float(v, "finisher_knockback_duration", 0.42f),

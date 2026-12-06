@@ -276,7 +276,7 @@ namespace Fbt.View
                 case LeiHengT lt:
                     if (hidden) return;
                     PlaySound(e, PickLeiHengRandom(LhSfxRush, ref st.LastRushIdx), 0.85f);
-                    PlaySound(e, LhSfx10, 0.82f);
+                    if (lt.ActiveDashAmmo != LeiHengAmmoKind.None) PlaySound(e, LhSfx10, 0.82f);
                     if (lt.ActiveDashAmmo == LeiHengAmmoKind.Savage) PlaySound(e, LhSfx13, 0.68f);
                     break;
                 case LeiHengCombo:

@@ -8,7 +8,7 @@ namespace Fbt.Core
     /// Lei Heng D (lei_heng_d — Reloading Tiantui Star's Blade / Tigermark Rounds):
     /// - Starts each round with 6 Tigermark Rounds (+30% dash speed, Burn DoT, 1 round/hit, R spends all).
     /// - Active (committed 1.1 s Reload cast, 20 s cooldown): refills cylinder (Savage rounds with Red 2).
-    /// - Talents: Red 1 limits refills to 1x/round (+1 Tremor on all skills, Shin at 10 rounds spent);
+    /// - Talents: Red 1 limits refills to 1x/round (+1 Tremor on all skills, Shin at 6 rounds spent);
     ///   Red 2 grants Savage rounds on reload (+50% dash speed, 2x Burn), Overheat + -2 s CD per bullet, +1/-1 LVL;
     ///   Yellow 1 (Capo IIII) grants LVL 2 projectile defense &amp; Double Slash stun counter during reload;
     ///   Yellow 2 (Tiantui Star's Blade) paints Tremor into Tremor - Scorch (Amplitude Entanglement).
@@ -338,8 +338,8 @@ namespace Fbt.Core
             float stepDist = q?.CloseStepDistance ?? 125f;
             float slashRadius = q?.CloseSlashRadius ?? 275f;
             float slashAngle = q?.CloseSlashAngle ?? 200f;
-            float closeMult = q?.CloseDamageMultiplier ?? 1.25f;
-            float blastBonus = q?.CloseBlastBonusMultiplier ?? 0.30f;
+            float closeMult = q?.CloseDamageMultiplier ?? 1.10f;
+            float blastBonus = q?.CloseBlastBonusMultiplier ?? 0.25f;
             int burnBase = q?.BurnStacks ?? 2;
             int savageBurn = q?.SavageBurnStacks ?? 4;
             int tremorBase = q?.TremorStacks ?? 1;

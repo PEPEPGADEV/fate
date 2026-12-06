@@ -32,6 +32,7 @@ namespace Fbt.View
         readonly List<VisualElement>[] preMatchEmptyPlaceholders = { new(), new() };
 
         LobbyPhase lastShownRoomPhase = (LobbyPhase)255;
+        bool hadOwnSlotInRoom;
 
         bool IsLobbyTextFieldFocused()
         {
@@ -179,21 +180,36 @@ namespace Fbt.View
             SetStartMode(hostMode);
         }
 
+        void PrepareLobbySelectionFromMainMenu()
+        {
+            SyncPlayerNameToNet();
+            if (net != null)
+            {
+                net.SelectedHero = selectedLobbyHero;
+                net.SelectedMaster = selectedLobbyMaster;
+            }
+            selectedDraftHero = selectedLobbyHero;
+            selectedDraftMaster = selectedLobbyMaster;
+            inspectedDraftHero = selectedLobbyHero;
+            inspectedDraftMaster = selectedLobbyMaster;
+            ResetRoomSessionState();
+        }
+
+        void ResetRoomSessionState()
+        {
+            lastShownRoomPhase = (LobbyPhase)255;
+            hadOwnSlotInRoom = false;
+            lastSyncedOwnHero = "";
+            lastSyncedOwnMaster = "";
+        }
+
         void OnCreateLobbyRoomClicked()
         {
             GameAudioManager.PlayUiClick();
             HideShowcaseTooltip();
             if (lobbyStatus != null) lobbyStatus.text = "";
             if (net == null) return;
-            SyncPlayerNameToNet();
-            net.SelectedHero = selectedLobbyHero;
-            net.SelectedMaster = selectedLobbyMaster;
-            selectedDraftHero = selectedLobbyHero;
-            selectedDraftMaster = selectedLobbyMaster;
-            inspectedDraftHero = selectedLobbyHero;
-            inspectedDraftMaster = selectedLobbyMaster;
-            lastSyncedOwnHero = "";
-            lastSyncedOwnMaster = "";
+            PrepareLobbySelectionFromMainMenu();
             if (!net.StartLobbyRoom() && lobbyStatus != null) lobbyStatus.text = "Не удалось создать лобби.";
         }
 
@@ -417,6 +433,7 @@ namespace Fbt.View
             bool showRoom = connectedOrStarting && net.CurrentLobbyPhase != LobbyPhase.InMatch;
             if (showRoom != wasShowingRoom) ReleaseStageDragCapture();
             if (showRoom && !wasShowingRoom) SetCodexOpen(false);
+            if (!showRoom && wasShowingRoom) ResetRoomSessionState();
             wasShowingRoom = showRoom;
 
             bool fullScreenRoom = showRoom && !codexOpen;
@@ -429,25 +446,43 @@ namespace Fbt.View
             if (lobbyRoomPanel != null) lobbyRoomPanel.style.display = fullScreenRoom ? DisplayStyle.Flex : DisplayStyle.None;
             if (!fullScreenRoom || lobbyRoomPanel == null) return;
 
-            bool isHost = net.Network.IsHostStarted;
+            bool isHost = net.Network != null && net.Network.IsHostStarted;
             var phase = net.CurrentLobbyPhase;
 
             bool hasOwn = TryGetOwnLobbySlot(out var ownSlot);
-            if (phase != lastShownRoomPhase)
+            bool phaseChanged = phase != lastShownRoomPhase;
+            bool ownArrived = hasOwn && !hadOwnSlotInRoom;
+            if (phaseChanged || ownArrived)
             {
                 ReleaseStageDragCapture();
                 lastShownRoomPhase = phase;
+                hadOwnSlotInRoom = hasOwn;
                 if (hasOwn)
                 {
-                    if (!string.IsNullOrEmpty(ownSlot.HeroLoadout)) selectedDraftHero = ownSlot.HeroLoadout;
-                    if (!string.IsNullOrEmpty(ownSlot.MasterLoadout)) selectedDraftMaster = ownSlot.MasterLoadout;
+                    if (!string.IsNullOrEmpty(ownSlot.HeroLoadout))
+                    {
+                        selectedDraftHero = ownSlot.HeroLoadout;
+                        lastSyncedOwnHero = ownSlot.HeroLoadout;
+                    }
+                    if (!string.IsNullOrEmpty(ownSlot.MasterLoadout))
+                    {
+                        selectedDraftMaster = ownSlot.MasterLoadout;
+                        lastSyncedOwnMaster = ownSlot.MasterLoadout;
+                    }
                 }
                 inspectedDraftHero = selectedDraftHero;
                 inspectedDraftMaster = selectedDraftMaster;
-                draftInspectingMasterTab = phase == LobbyPhase.DraftMaster;
-                shownDraftInspectLoadout = "";
-                shownDraftQuickHero = "";
-                shownDraftQuickMaster = "";
+                if (phaseChanged)
+                {
+                    draftInspectingMasterTab = phase == LobbyPhase.DraftMaster;
+                    shownDraftInspectLoadout = "";
+                    shownDraftQuickHero = "";
+                    shownDraftQuickMaster = "";
+                }
+            }
+            else if (!hasOwn)
+            {
+                hadOwnSlotInRoom = false;
             }
 
             bool inPreMatch = phase == LobbyPhase.PreMatch;
@@ -460,7 +495,13 @@ namespace Fbt.View
         void UpdatePreMatchRoom(bool isHost, bool hasOwn, LobbySlotInfo ownSlot)
         {
             roomPhaseTitle.text = "КОМНАТА КОМАНД";
-            roomSubtitle.text = $"{activeMapLabel}  ·  {(isHost ? "Хост комнаты" : "Подключён к хосту")}  ·  Участников: {net.LobbySlots.Count}";
+            bool hidePrePick = hasOwn && ownSlot.Team == 2;
+            string ownHeroId = hasOwn && !string.IsNullOrEmpty(ownSlot.HeroLoadout) ? ownSlot.HeroLoadout : selectedLobbyHero;
+            string ownMasterId = hasOwn && !string.IsNullOrEmpty(ownSlot.MasterLoadout) ? ownSlot.MasterLoadout : selectedLobbyMaster;
+            string prePick = !hidePrePick && !string.IsNullOrEmpty(ownHeroId) && !string.IsNullOrEmpty(ownMasterId)
+                ? $"  ·  Предвыбор: {HeroVisual.For(ownHeroId).ShortName} + {HeroVisual.For(ownMasterId).ShortName}"
+                : "";
+            roomSubtitle.text = $"{activeMapLabel}  ·  {(isHost ? "Хост комнаты" : "Подключён к хосту")}  ·  Участников: {net.LobbySlots.Count}{prePick}";
 
             var slots = net.LobbySlots;
             int[] counts = { 0, 0, 0 };

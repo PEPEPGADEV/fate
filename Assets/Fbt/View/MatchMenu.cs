@@ -431,6 +431,7 @@ namespace Fbt.View
         void ChooseLobbyHero(string loadout)
         {
             selectedLobbyHero = loadout;
+            if (net != null) net.SelectedHero = loadout;
             for (int i = 0; i < lobbyHeroCards.Count; i++)
                 lobbyHeroCards[i].Card.EnableInClassList("active", lobbyHeroCards[i].Loadout == loadout);
             RefreshHeroShowcase();
@@ -440,6 +441,7 @@ namespace Fbt.View
         void ChooseLobbyMaster(string loadout)
         {
             selectedLobbyMaster = loadout;
+            if (net != null) net.SelectedMaster = loadout;
             for (int i = 0; i < lobbyMasterCards.Count; i++)
                 lobbyMasterCards[i].Card.EnableInClassList("active", lobbyMasterCards[i].Loadout == loadout);
             RefreshHeroShowcase();
@@ -669,16 +671,16 @@ namespace Fbt.View
         void RefreshLobbySummary()
         {
             if (lobbySummary == null) return;
+            string heroName = !string.IsNullOrEmpty(selectedLobbyHero) ? HeroVisual.For(selectedLobbyHero).ShortName : "—";
+            string masterName = !string.IsNullOrEmpty(selectedLobbyMaster) ? HeroVisual.For(selectedLobbyMaster).ShortName : "—";
             if (hostMode)
             {
-                string heroName = !string.IsNullOrEmpty(selectedLobbyHero) ? HeroVisual.For(selectedLobbyHero).ShortName : "—";
-                string masterName = !string.IsNullOrEmpty(selectedLobbyMaster) ? HeroVisual.For(selectedLobbyMaster).ShortName : "—";
-                lobbySummary.text = $"Лобби — команды и драфт  ·  Полигон: {heroName} + {masterName}";
+                lobbySummary.text = $"Предвыбор: {heroName} + {masterName}  ·  Лобби с драфтом или полигон";
             }
             else
             {
                 string where = address != null ? address.value.Trim() : "localhost";
-                lobbySummary.text = $"Вход в комнату драфта или активный матч: {where}";
+                lobbySummary.text = $"Предвыбор: {heroName} + {masterName}  ·  Подключение: {where}";
             }
         }
 
@@ -688,12 +690,10 @@ namespace Fbt.View
             HideShowcaseTooltip();
             if (lobbyStatus != null) lobbyStatus.text = "";
             if (net == null) return;
-            SyncPlayerNameToNet();
-            net.SelectedHero = selectedLobbyHero;
-            net.SelectedMaster = selectedLobbyMaster;
 
             if (hostMode)
             {
+                PrepareLobbySelectionFromMainMenu();
                 if (!net.StartQuickPlay() && lobbyStatus != null)
                     lobbyStatus.text = "Не удалось запустить локальный сервер.";
             }
@@ -705,6 +705,7 @@ namespace Fbt.View
                     if (lobbyStatus != null) lobbyStatus.text = "Укажите адрес хоста.";
                     return;
                 }
+                PrepareLobbySelectionFromMainMenu();
                 if (!net.Join(target) && lobbyStatus != null)
                     lobbyStatus.text = "Не удалось начать подключение.";
             }
@@ -782,6 +783,7 @@ namespace Fbt.View
             }
 
             HideShowcaseTooltip();
+            if (wasShowingRoom) ResetRoomSessionState();
             wasShowingRoom = false;
             lobby?.EnableInClassList("room-fullscreen", false);
             if (lobbySidebar != null) lobbySidebar.style.display = DisplayStyle.Flex;

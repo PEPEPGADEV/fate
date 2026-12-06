@@ -261,19 +261,19 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(10, mBleed.Stacks);
             Assert.AreEqual(bleed.Remaining, mBleed.Remaining, 1e-3f);
 
-            // Enemy presses Ikki Q (slot 0): takes 0.2 * Vespa.Agility * 10 magical damage (with 25% magic resistance) and stacks drop 10 -> 8.
+            // Enemy presses Ikki Q (slot 0): takes 0.15 * Vespa.Agility * 10 magical damage (with 25% magic resistance) and stacks drop 10 -> 8.
             float hpBefore = enemy.Health;
-            float expectedDmg1 = v.Agility * 0.2f * 10f * (1f - enemy.MagicResistance);
+            float expectedDmg1 = v.Agility * VespaD.DefaultBleedAgiMultiplier * 10f * (1f - enemy.MagicResistance);
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, Vector2.Zero)));
             Assert.AreEqual(hpBefore - expectedDmg1, enemy.Health, 1e-2f);
             Assert.AreEqual(8, bleed.Stacks);
             Assert.IsTrue(sim.Events.Any(ev => ev.UnitId == enemy.Id && ev.Kind == SimEventKind.ItemEffect && ev.AbilityIndex == (int)ItemId.VespaRelic));
 
-            // Wait for cast to finish, drop stacks to 2, then press Ikki E -> deals 0.2 * AGI * 2 magical damage and removes Bleed.
+            // Wait for cast to finish, drop stacks to 2, then press Ikki E -> deals 0.15 * AGI * 2 magical damage and removes Bleed.
             Run(0.7);
             bleed.Stacks = 2;
             float hpBefore2 = enemy.Health;
-            float expectedDmg2 = v.Agility * 0.2f * 2f * (1f - enemy.MagicResistance);
+            float expectedDmg2 = v.Agility * VespaD.DefaultBleedAgiMultiplier * 2f * (1f - enemy.MagicResistance);
             Assert.IsTrue(sim.Apply(enemy, Order.Cast(2, new Vector2(400f, 0f))));
             Assert.AreEqual(hpBefore2 - expectedDmg2, enemy.Health, 1e-2f);
             Assert.IsNull(VespaBleedModifier.Of(enemy), "Bleed must be removed when counter reaches 0");

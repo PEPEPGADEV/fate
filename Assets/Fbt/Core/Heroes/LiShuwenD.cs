@@ -717,6 +717,12 @@ namespace Fbt.Core
         }
 
         internal override void ResetRoundUsage() => ShadowCooldownRemaining = 0f;
+        internal override float ResetRoundUsageCooldown()
+        {
+            float rem = ShadowCooldownRemaining;
+            ResetRoundUsage();
+            return rem;
+        }
 
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {

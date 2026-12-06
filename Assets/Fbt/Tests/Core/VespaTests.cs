@@ -98,7 +98,7 @@ namespace Fbt.Core.Tests
             RunCeil(0.06);
 
             Assert.IsNotNull(v.Dash, "Q1 dash should launch after 0.1s castpoint");
-            Assert.AreEqual(6f, q.CooldownRemaining, 0.1f, "Q1 cooldown starts on Q1 execute");
+            Assert.AreEqual(10f, q.CooldownRemaining, 0.1f, "Q1 cooldown starts on Q1 execute");
             Assert.IsTrue(q.RecastOpen);
             Assert.AreSame(v.Abilities[1], sim.ActiveForm(v, 0));
 
@@ -186,7 +186,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(enemy.IsStunned, "W does not stun/root");
             Assert.AreEqual(0f, v.LockRemaining, 1e-5f);
 
-            // Drain remaining 2 charges respecting 0.5s cast cooldown and verify charge restore over 4s.
+            // Drain remaining 2 charges respecting 0.5s cast cooldown and verify charge restore over 7.5s.
             for (int c = 0; c < 2; c++)
             {
                 Run(0.55);
@@ -199,8 +199,8 @@ namespace Fbt.Core.Tests
             Run(0.6);
             Assert.IsFalse(sim.Apply(v, Order.Cast(2, v.Position + new Vector2(100f, 0f))), "cannot cast W at 0 charges");
 
-            Run(4.1);
-            Assert.GreaterOrEqual(w.Charges, 1, "at least 1 charge restored after 4s");
+            Run(7.6);
+            Assert.GreaterOrEqual(w.Charges, 1, "at least 1 charge restored after 7.5s");
         }
 
         [Test]
@@ -291,7 +291,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f - expectedE, front.Health, 1e-2f);
             Assert.AreEqual(2000f - expectedE, side.Health, 1e-2f);
             Assert.AreEqual(2000f, behind.Health, 1e-2f);
-            Assert.Greater(e.CooldownRemaining, 3.8f);
+            Assert.Greater(e.CooldownRemaining, 6.8f);
             Assert.AreEqual(1, e.HarpoonStacks);
             Assert.AreEqual(1, YellowHarpoonModifier.Of(v)?.Stacks);
             Assert.AreEqual(1, TremorModifier.Of(front)?.Stacks);
@@ -381,7 +381,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f - 70f * stinger.DamageMultiplier, target.Health, 1e-2f);
 
             // Also verify stun interrupts prep and removes LVL 1 shield.
-            Run(4.1);
+            Run(7.6);
             for (int s = 0; s < 3; s++)
             {
                 Run(0.55);
@@ -485,7 +485,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
             RunCeil(0.31);
             Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
-            Assert.AreEqual(20f, t.CooldownRemaining, 0.2f);
+            Assert.AreEqual(26f, t.CooldownRemaining, 0.2f);
             Run(0.5);
             Assert.AreEqual(VespaHarpoonState.InHand, t.State);
 
@@ -614,7 +614,7 @@ namespace Fbt.Core.Tests
             var f = VespaF.Of(v);
             Assert.IsNotNull(f);
 
-            // 1.0s castpoint, 20s cooldown.
+            // 1.0s castpoint, 32s cooldown.
             Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
             Assert.AreSame(f, v.Casting);
             Run(0.5);
@@ -622,7 +622,7 @@ namespace Fbt.Core.Tests
             RunCeil(0.52);
 
             Assert.IsTrue(f.BuffActive);
-            Assert.AreEqual(20f, f.CooldownRemaining, 0.1f);
+            Assert.AreEqual(32f, f.CooldownRemaining, 0.1f);
             Assert.AreEqual(1500f, v.CurrentMoveSpeed, 1e-3f);
 
             // Non-dispellable and immune to slows.
@@ -761,9 +761,9 @@ namespace Fbt.Core.Tests
             Run(1.45);
             Assert.AreEqual(5, f.Stacks);
 
-            // Low-HP target dies on pass 2 (each pass deals 105 dmg), well before pass 5 completes.
+            // Low-HP target dies on pass 3 (each pass deals 66.5 dmg), well before pass 5 completes.
             var deathPos = new Vector2(v.Position.X + 70f, 0f);
-            var target = sim.Spawn(1, deathPos, 200f, 300f);
+            var target = sim.Spawn(1, deathPos, 150f, 300f);
 
             int passes = 0;
             long seenPass = -1;
