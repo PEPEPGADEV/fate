@@ -61,11 +61,11 @@ Shader "Fbt/ShinAura"
                 float3 viewDirWS : TEXCOORD2;
             };
 
-            float Hash31(float3 p)
+            float4 Hash4(float4 n)
             {
-                p = frac(p * 0.1031);
-                p += dot(p, p.yzx + 33.33);
-                return frac((p.x + p.y) * p.z);
+                n = frac(n * 0.1031);
+                n *= n + 33.33;
+                return frac(n * (n + n));
             }
 
             float Noise3D(float3 x)
@@ -73,21 +73,17 @@ Shader "Fbt/ShinAura"
                 float3 i = floor(x);
                 float3 f = frac(x);
                 f = f * f * (3.0 - 2.0 * f);
-                return lerp(
-                    lerp(lerp(Hash31(i + float3(0,0,0)), Hash31(i + float3(1,0,0)), f.x),
-                         lerp(Hash31(i + float3(0,1,0)), Hash31(i + float3(1,1,0)), f.x), f.y),
-                    lerp(lerp(Hash31(i + float3(0,0,1)), Hash31(i + float3(1,0,1)), f.x),
-                         lerp(Hash31(i + float3(0,1,1)), Hash31(i + float3(1,1,1)), f.x), f.y),
-                    f.z);
+                float n = dot(i, float3(1.0, 57.0, 113.0)) + 19.19;
+                float4 a = Hash4(n + float4(0.0, 1.0, 57.0, 58.0));
+                float4 b = Hash4(n + float4(113.0, 114.0, 170.0, 171.0));
+                float4 c = lerp(a, b, f.z);
+                float2 d = lerp(c.xz, c.yw, f.x);
+                return lerp(d.x, d.y, f.y);
             }
 
             float Fbm3D(float3 p)
             {
-                float v = 0.0;
-                v += 0.55 * Noise3D(p);
-                v += 0.30 * Noise3D(p * 2.07 + float3(3.1, 1.7, 5.3));
-                v += 0.15 * Noise3D(p * 4.13 + float3(7.4, 2.9, 1.2));
-                return v;
+                return 0.65 * Noise3D(p) + 0.35 * Noise3D(p * 2.13 + float3(3.1, 1.7, 5.3));
             }
 
             Varyings vert(Attributes IN)
@@ -185,11 +181,11 @@ Shader "Fbt/ShinAura"
                 float2 uv : TEXCOORD3;
             };
 
-            float Hash31(float3 p)
+            float4 Hash4(float4 n)
             {
-                p = frac(p * 0.1031);
-                p += dot(p, p.yzx + 33.33);
-                return frac((p.x + p.y) * p.z);
+                n = frac(n * 0.1031);
+                n *= n + 33.33;
+                return frac(n * (n + n));
             }
 
             float Noise3D(float3 x)
@@ -197,21 +193,17 @@ Shader "Fbt/ShinAura"
                 float3 i = floor(x);
                 float3 f = frac(x);
                 f = f * f * (3.0 - 2.0 * f);
-                return lerp(
-                    lerp(lerp(Hash31(i + float3(0,0,0)), Hash31(i + float3(1,0,0)), f.x),
-                         lerp(Hash31(i + float3(0,1,0)), Hash31(i + float3(1,1,0)), f.x), f.y),
-                    lerp(lerp(Hash31(i + float3(0,0,1)), Hash31(i + float3(1,0,1)), f.x),
-                         lerp(Hash31(i + float3(0,1,1)), Hash31(i + float3(1,1,1)), f.x), f.y),
-                    f.z);
+                float n = dot(i, float3(1.0, 57.0, 113.0)) + 19.19;
+                float4 a = Hash4(n + float4(0.0, 1.0, 57.0, 58.0));
+                float4 b = Hash4(n + float4(113.0, 114.0, 170.0, 171.0));
+                float4 c = lerp(a, b, f.z);
+                float2 d = lerp(c.xz, c.yw, f.x);
+                return lerp(d.x, d.y, f.y);
             }
 
             float Fbm3D(float3 p)
             {
-                float v = 0.0;
-                v += 0.55 * Noise3D(p);
-                v += 0.30 * Noise3D(p * 2.07 + float3(3.1, 1.7, 5.3));
-                v += 0.15 * Noise3D(p * 4.13 + float3(7.4, 2.9, 1.2));
-                return v;
+                return 0.65 * Noise3D(p) + 0.35 * Noise3D(p * 2.13 + float3(3.1, 1.7, 5.3));
             }
 
             Varyings vert(Attributes IN)
@@ -239,11 +231,13 @@ Shader "Fbt/ShinAura"
                 {
                     float2 c = IN.uv * 2.0 - 1.0;
                     float r = length(c);
-                    float ang = atan2(c.y, c.x);
-                    float3 np = float3(cos(ang) * 2.4, sin(ang) * 2.4, r * 3.5 - _Phase * 0.85);
+                    float2 dir = c / max(r, 1e-4);
+                    float3 np = float3(dir * 2.4, r * 3.5 - _Phase * 0.85);
                     float f = Fbm3D(np);
-                    float ring = exp(-pow((r - 0.52) * 4.4, 2.0));
-                    float ring2 = exp(-pow((r - 0.30) * 5.2, 2.0)) * 0.50;
+                    float d1 = (r - 0.52) * 4.4;
+                    float d2 = (r - 0.30) * 5.2;
+                    float ring = exp(-(d1 * d1));
+                    float ring2 = exp(-(d2 * d2)) * 0.50;
                     float inner = smoothstep(0.88, 0.05, r) * 0.25;
                     float pulse = 0.90 + 0.10 * sin(_Phase * 2.0);
                     float a = saturate((ring * 0.88 + ring2 + inner) * (0.65 + 0.55 * f) * pulse)

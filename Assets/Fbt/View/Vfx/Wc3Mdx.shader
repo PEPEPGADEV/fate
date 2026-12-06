@@ -68,16 +68,17 @@ Shader "Fbt/Wc3Mdx"
 
             float3 SrgbGammaToLinear(float3 c)
             {
-                float3 lin = c / 12.92;
-                float3 ex = pow(max(c / 1.055 + 0.0521327, 0.0), 2.4);
-                return float3(c.r > 0.04045 ? ex.r : lin.r, c.g > 0.04045 ? ex.g : lin.g, c.b > 0.04045 ? ex.b : lin.b);
+                c = max(c, 0.0);
+                return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
             }
 
             float3 LinearToSrgbGamma(float3 c)
             {
-                float3 lin = c * 12.92;
-                float3 ex = 1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055;
-                return float3(c.r <= 0.0031308 ? lin.r : ex.r, c.g <= 0.0031308 ? lin.g : ex.g, c.b <= 0.0031308 ? lin.b : ex.b);
+                c = max(c, 0.0);
+                float3 s1 = sqrt(c);
+                float3 s2 = sqrt(s1);
+                float3 s3 = sqrt(s2);
+                return max(0.662002687 * s1 + 0.684122060 * s2 - 0.323583601 * s3 - 0.0225411470 * c, 0.0);
             }
 
             float3 ShiftHueLinear(float3 linRgb, float shift)
@@ -145,6 +146,8 @@ Shader "Fbt/Wc3Mdx"
             float4 frag(Varyings i, bool isFrontFace : SV_IsFrontFace) : SV_Target
             {
                 float4 tex = SampleMainTex(i.uv, (int)round(_WrapMode));
+                float3 worldDdx = ddx(i.worldPos);
+                float3 worldDdy = ddy(i.worldPos);
                 int filterMode = (int)round(_FilterMode);
                 float outAlpha = (_IgnoreTexAlpha > 0.5 ? 1.0 : tex.a) * i.color.a;
                 if (_AlphaClip > 0.0) clip(outAlpha - _AlphaClip);
@@ -153,7 +156,7 @@ Shader "Fbt/Wc3Mdx"
 
                 if (_SoftFade > 0.001 && filterMode > 1)
                 {
-                    float3 cr = cross(ddx(i.worldPos), ddy(i.worldPos));
+                    float3 cr = cross(worldDdx, worldDdy);
                     float crLen = length(cr);
                     float horizFlatness = crLen > 1e-8 ? abs(cr.y) / crLen : 0.0;
                     // Keep flat ground-hugging WC3 decals crisp; feather vertical rings, cones, and angled billboards into scene depth.

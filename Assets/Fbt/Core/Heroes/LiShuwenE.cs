@@ -368,7 +368,7 @@ namespace Fbt.Core
             }
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * DamageMultiplier,
-                isDirect: true, attackOrigin: ClonePos, multiTickOnRed2: true);
+                isDirect: true, attackOrigin: ClonePos, multiTickOnRed2: true, sourceAbility: this);
             if (sim.WasHitCountered(caster, target, dealt))
                 return;
             CloneHitTargetId = target.Id;
@@ -395,7 +395,7 @@ namespace Fbt.Core
                 return;
             }
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * DamageMultiplier,
-                multiTickOnRed2: true);
+                multiTickOnRed2: true, sourceAbility: this);
             if (sim.WasHitCountered(caster, target, dealt))
                 return;
             HitTargetId = target.Id;
@@ -422,7 +422,7 @@ namespace Fbt.Core
             float wallDmg = EffectiveWallDamageMultiplier(caster);
             if (wallDmg > 0f)
                 LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDmg,
-                    isDirect: false, attackOrigin: attackOrigin);
+                    isDirect: false, attackOrigin: attackOrigin, sourceAbility: this);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)

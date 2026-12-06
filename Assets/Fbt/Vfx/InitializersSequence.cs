@@ -52,12 +52,15 @@ namespace Fbt.Vfx
             var values = b.Vectors(attribute);
             var prev = attribute == Field.Position ? b.Vectors(Field.PositionPrevious) : null;
             var normals = setNormal && Fields.IsVector(normalAttribute) ? b.Vectors(normalAttribute) : null;
-            float preservedHeight = preserveOffsetCp > -1 ? s.ControlPoint(preserveOffsetCp).Position.Z : 0f;
+            float preservedHeight = preserveOffsetCp > -1 ? s.ControlPointRef(preserveOffsetCp).Position.Z : 0f;
+            bool offPer = offset.IsPerParticle, lenPer = maxTraceLength.IsPerParticle;
+            float constOff = offPer ? 0f : offset.Eval(s);
+            float constLen = lenPer ? 0f : maxTraceLength.Eval(s);
             for (int i = first; i < b.Count; i++)
             {
                 var value = values[i];
-                float pullBack = offset.Eval(s, i);
-                float length = maxTraceLength.Eval(s, i);
+                float pullBack = offPer ? offset.Eval(s, i) : constOff;
+                float length = lenPer ? maxTraceLength.Eval(s, i) : constLen;
                 var start = value - direction * StartBackoff;
                 var end = start + direction * length;
                 bool hit = PMath.TraceGround(lookup, start, end, out float fraction, liftSubmerged: true);
@@ -121,17 +124,39 @@ namespace Fbt.Vfx
             var prev = b.Vectors(Field.PositionPrevious);
             var created = b.Floats(Field.CreationTime);
             bool anyInverted = absValInv != Vector3.Zero;
+            bool offLocPer = offsetLoc.IsPerParticle, scaleLocPer = noiseScaleLoc.IsPerParticle;
+            bool offPer = offset.IsPerParticle, scalePer = noiseScale.IsPerParticle;
+            bool minPer = outputMin.IsPerParticle, maxPer = outputMax.IsPerParticle;
+            var constOffLoc = offLocPer ? Vector3.Zero : offsetLoc.Eval(s);
+            float constScaleLoc = scaleLocPer ? 0f : noiseScaleLoc.Eval(s);
+            float constOff = offPer ? 0f : offset.Eval(s);
+            float constScale = scalePer ? 0f : noiseScale.Eval(s);
+            var constMin = minPer ? Vector3.Zero : outputMin.Eval(s);
+            var constMax = maxPer ? Vector3.Zero : outputMax.Eval(s);
+            bool canCacheTransform = !transform.IsRange, hasLastTransform = false;
+            float lastTime = 0f;
+            Matrix4x4 lastTransform = default;
+            float prevStep = s.PreviousStep;
             for (int i = first; i < b.Count; i++)
             {
-                var sample = (pos[i] + offsetLoc.Eval(s, i)) * noiseScaleLoc.Eval(s, i) + new Vector3((created[i] + offset.Eval(s, i)) * noiseScale.Eval(s, i));
+                var sample = (pos[i] + (offLocPer ? offsetLoc.Eval(s, i) : constOffLoc)) * (scaleLocPer ? noiseScaleLoc.Eval(s, i) : constScaleLoc)
+                    + new Vector3((created[i] + (offPer ? offset.Eval(s, i) : constOff)) * (scalePer ? noiseScale.Eval(s, i) : constScale));
                 var noise = Noise.Value3DVector(sample);
-                Vector3 min = outputMin.Eval(s, i), max = outputMax.Eval(s, i);
+                Vector3 min = minPer ? outputMin.Eval(s, i) : constMin, max = maxPer ? outputMax.Eval(s, i) : constMax;
                 var v = new Vector3(
                     Map(noise.X, absVal.X != 0f, absValInv.X != 0f, anyInverted, min.X, max.X),
                     Map(noise.Y, absVal.Y != 0f, absValInv.Y != 0f, anyInverted, min.Y, max.Y),
                     Map(noise.Z, absVal.Z != 0f, absValInv.Z != 0f, anyInverted, min.Z, max.Z));
-                v = Vector3.TransformNormal(v, transform.AtTime(s, created[i]));
-                prev[i] -= ignoreDt ? v : v * s.PreviousStep;
+                Matrix4x4 xform;
+                if (canCacheTransform)
+                {
+                    float ct = created[i];
+                    if (!hasLastTransform || ct != lastTime) { lastTime = ct; lastTransform = transform.AtTime(s, ct); hasLastTransform = true; }
+                    xform = lastTransform;
+                }
+                else xform = transform.AtTime(s, created[i]);
+                v = Vector3.TransformNormal(v, xform);
+                prev[i] -= ignoreDt ? v : v * prevStep;
             }
         }
 
@@ -245,6 +270,7 @@ namespace Fbt.Vfx
 
         public InitRemapParticleCountToScalar(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             output = kv.Field("m_nFieldOutput", Field.Radius);
             inputMin = kv.Int("m_nInputMin");
             inputMax = kv.Int("m_nInputMax", 10);
@@ -271,7 +297,7 @@ namespace Fbt.Vfx
             if (invert) { min = b.Count - inputMax - 1; max = b.Count - inputMin - 1; }
             if (scaleCp >= 0 && scaleCpField != -1)
             {
-                var p = s.ControlPoint(scaleCp).Position;
+                var p = s.ControlPointRef(scaleCp).Position;
                 float scale = scaleCpField == 0 ? p.X : scaleCpField == 1 ? p.Y : p.Z;
                 min = (long)(min * scale);
                 max = (long)(max * scale);
@@ -307,6 +333,7 @@ namespace Fbt.Vfx
 
         public CreateFromParentParticles(Kv kv, int behaviorVersion) : base(kv)
         {
+            AllocateStateSlot();
             velocityScale = kv.Float("m_flVelocityScale");
             increment = kv.Float("m_flIncrement", 1f);
             randomDistribution = kv.Bool("m_bRandomDistribution");
@@ -317,6 +344,7 @@ namespace Fbt.Vfx
             fractionalIncrement = increment != MathF.Floor(increment);
         }
 
+        internal override bool ReadsParentParticles => true;
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.LifeDuration) | Mask(Field.PositionPrevious)
             | Mask(Field.ParentParticleIndex) | Mask(Field.ParentParticleId) | (setRopeSegmentId ? Mask(Field.RopeSegmentId) : 0);
 
@@ -343,8 +371,10 @@ namespace Fbt.Vfx
             var parentIds = writeParentIndex ? b.Floats(Field.ParentParticleId) : null;
             var ropeIds = writeParentIndex && setRopeSegmentId ? b.Floats(Field.RopeSegmentId) : null;
             var pb = parent.Particles;
-            var parentPos = pb.Vectors(Field.Position);
-            var parentPrev = pb.Vectors(Field.PositionPrevious);
+            var parentPos = pb.TryVectors(Field.Position);
+            var parentPrev = pb.TryVectors(Field.PositionPrevious);
+            var constPos = pb.ConstantVectors[(int)Field.Position];
+            var constPrev = pb.ConstantVectors[(int)Field.PositionPrevious];
             int last = pb.Count - 1;
 
             for (int i = first; i < b.Count; i++)
@@ -359,14 +389,14 @@ namespace Fbt.Vfx
                     if (ropeIds != null) ropeIds[i] = pid;
                 }
 
-                var p = parentPos[index];
-                var pp = parentPrev[index];
+                var p = parentPos != null ? parentPos[index] : constPos;
+                var pp = parentPrev != null ? parentPrev[index] : constPrev;
                 if (fractionalIncrement)
                 {
                     int next = Math.Clamp((int)MathF.Ceiling(at), 0, last);
                     float blend = at - MathF.Floor(at);
-                    p = Vector3.Lerp(p, parentPos[next], blend);
-                    pp = Vector3.Lerp(pp, parentPrev[next], blend);
+                    p = Vector3.Lerp(p, parentPos != null ? parentPos[next] : constPos, blend);
+                    pp = Vector3.Lerp(pp, parentPrev != null ? parentPrev[next] : constPrev, blend);
                 }
 
                 float birth = subFrame ? PMath.RemapValClamped(created[i], s.Age - s.FrameTime, s.Age, 0f, 1f) : 1f;
@@ -400,6 +430,7 @@ namespace Fbt.Vfx
 
         public InheritParentInitializer(Kv kv, int version) : base(kv)
         {
+            AllocateStateSlot();
             field = kv.Field("m_nFieldOutput", Field.Radius);
             scale = kv.Float("m_flScale", 1f);
             increment = kv.Int("m_nIncrement", 1);
@@ -408,6 +439,7 @@ namespace Fbt.Vfx
             writeParent = version >= 9;
         }
 
+        internal override bool ReadsParentParticles => true;
         public override ulong WrittenFields => Mask(field) | Mask(Field.ParentParticleIndex) | Mask(Field.ParentParticleId);
 
         public override void Initialize(ParticleSystem s, int first)
@@ -416,6 +448,10 @@ namespace Fbt.Vfx
             if (parent == null || parent.Count == 0) return;
             var b = s.Particles;
             var state = s.State<State>(this);
+            var parentIds = writeParent ? parent.TryFloats(Field.ParticleId) : null;
+            float constParentId = writeParent ? parent.ConstantFloats[(int)Field.ParticleId] : 0f;
+            var dstIndices = writeParent ? b.Floats(Field.ParentParticleIndex) : null;
+            var dstIds = writeParent ? b.Floats(Field.ParentParticleId) : null;
             for (int i = first; i < b.Count; i++)
             {
                 if (random) state.Index = (int)(parent.Count * s.Random.NextOrSeeded(seed, ref state.Counter));
@@ -424,8 +460,8 @@ namespace Fbt.Vfx
                 Copy(parent, b, field, index, i, scale);
                 if (writeParent)
                 {
-                    b.Floats(Field.ParentParticleIndex)[i] = index;
-                    b.Floats(Field.ParentParticleId)[i] = parent.Floats(Field.ParticleId)[index];
+                    dstIndices[i] = index;
+                    dstIds[i] = parentIds != null ? parentIds[index] : constParentId;
                 }
                 state.Index += increment;
             }
@@ -435,17 +471,19 @@ namespace Fbt.Vfx
         {
             if (Fields.IsVector(field))
             {
-                var value = parent.Vectors(field)[from] * scale;
+                var pv = parent.TryVectors(field);
+                var value = (pv != null ? pv[from] : parent.ConstantVectors[(int)field]) * scale;
                 child.Vectors(field)[to] = field == Field.Color || field == Field.GlowRgb ? Vector3.Clamp(value, Vector3.Zero, Vector3.One) : value;
             }
             else if (Fields.IsScalar(field))
             {
-                float value = parent.Floats(field)[from] * (Fields.IsInteger(field) ? 1f : scale);
+                var pf = parent.TryFloats(field);
+                float value = (pf != null ? pf[from] : parent.ConstantFloats[(int)field]) * (Fields.IsInteger(field) ? 1f : scale);
                 child.Floats(field)[to] = Fields.IsAlpha(field) ? Math.Clamp(value, 0f, 1f) : value;
             }
             else if (field == Field.BoneIndices)
             {
-                child.BoneIndices[to] = parent.BoneIndices[from];
+                child.BoneIndices[to] = parent.HasBoneIndices ? parent.BoneIndices[from] : ulong.MaxValue;
             }
         }
     }
@@ -462,6 +500,8 @@ namespace Fbt.Vfx
             // shortcut: only PARTICLE_EVENT_TYPE_KILLED parent events are emitted by ParticleSystem; upgrade if collision events are added.
             handlesKilledEvent = eventType == "PARTICLE_EVENT_TYPE_KILLED" || eventType == "PARTICLE_EVENT_TYPE_MASK_KILLED";
         }
+
+        internal override bool ReadsParentParticles => handlesKilledEvent;
 
         public override ulong WrittenFields => Mask(attribute) | (attribute == Field.Position ? Mask(Field.PositionPrevious) : 0UL);
 
@@ -504,6 +544,7 @@ namespace Fbt.Vfx
 
         public CreateSpiralSphere(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             if (kv.Has("m_TransformInput"))
                 transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
             else
@@ -528,14 +569,24 @@ namespace Fbt.Vfx
             var st = s.State<SpiralState>(this);
             int runLen = b.Count - first;
             float densityScale = useParticleCount ? runLen : 1f;
-            var ov = overrideCp != -1 ? s.ControlPoint(overrideCp).Position : Vector3.One;
+            var ov = overrideCp != -1 ? s.ControlPointRef(overrideCp).Position : Vector3.One;
             var created = b.Floats(Field.CreationTime);
             var pos = b.Vectors(Field.Position);
             var prev = s.IsUnwritten(Field.PositionPrevious) ? b.Vectors(Field.PositionPrevious) : null;
+            bool densPer = density.IsPerParticle, radPer = initialRadius.IsPerParticle;
+            bool sMinPer = initialSpeedMin.IsPerParticle, sMaxPer = initialSpeedMax.IsPerParticle;
+            float constDens = densPer ? 0f : density.Eval(s) * ov.Y * densityScale;
+            float constRad = radPer ? 0f : initialRadius.Eval(s) * ov.X;
+            float constSMin = sMinPer ? 0f : initialSpeedMin.Eval(s) * ov.Z;
+            float constSMax = sMaxPer ? 0f : initialSpeedMax.Eval(s) * ov.Z;
+            bool canCacheTransform = !transform.IsRange, hasLastTransform = false;
+            float lastTime = 0f;
+            Matrix4x4 lastTransform = default;
+            float prevStep = s.PreviousStep;
 
             for (int i = first; i < b.Count; i++)
             {
-                float pointCount = density.Eval(s, i) * ov.Y * densityScale;
+                float pointCount = densPer ? density.Eval(s, i) * ov.Y * densityScale : constDens;
                 float heightStep = 2f / MathF.Max(1f, pointCount);
                 if (st.Index > pointCount || st.Index == 0)
                 {
@@ -544,15 +595,22 @@ namespace Fbt.Vfx
                     st.Height = 1f - heightStep * 0.5f;
                 }
 
-                var xform = transform.AtTime(s, created[i]);
+                Matrix4x4 xform;
+                if (canCacheTransform)
+                {
+                    float ct = created[i];
+                    if (!hasLastTransform || ct != lastTime) { lastTime = ct; lastTransform = transform.AtTime(s, ct); hasLastTransform = true; }
+                    xform = lastTransform;
+                }
+                else xform = transform.AtTime(s, created[i]);
                 float ring = MathF.Sqrt(MathF.Max(0f, 1f - st.Height * st.Height));
-                var local = new Vector3(MathF.Cos(st.Azimuth) * ring, MathF.Sin(st.Azimuth) * ring, st.Height) * (initialRadius.Eval(s, i) * ov.X);
+                var local = new Vector3(MathF.Cos(st.Azimuth) * ring, MathF.Sin(st.Azimuth) * ring, st.Height) * (radPer ? initialRadius.Eval(s, i) * ov.X : constRad);
                 var position = Vector3.Transform(local, xform);
-                float speed = s.Random.Between(initialSpeedMin.Eval(s, i) * ov.Z, initialSpeedMax.Eval(s, i) * ov.Z);
+                float speed = s.Random.Between(sMinPer ? initialSpeedMin.Eval(s, i) * ov.Z : constSMin, sMaxPer ? initialSpeedMax.Eval(s, i) * ov.Z : constSMax);
                 var direction = PMath.SafeNormalize(position - xform.Translation);
 
                 pos[i] = position;
-                if (prev != null) prev[i] = position - direction * (speed * s.PreviousStep);
+                if (prev != null) prev[i] = position - direction * (speed * prevStep);
 
                 st.Height -= heightStep;
                 st.Azimuth += GoldenAngle;
@@ -580,6 +638,7 @@ namespace Fbt.Vfx
             radius1 = kv.FloatInput("m_flRadius1", 40f);
             radius2 = kv.FloatInput("m_flRadius2", 24f);
             useCount = kv.Bool("m_bUseCount");
+            if (useCount) AllocateStateSlot();
             local = kv.Bool("m_bUseLocalCoords");
             add = kv.Bool("m_bOffsetExistingPos");
         }
@@ -589,15 +648,23 @@ namespace Fbt.Vfx
         public override void Initialize(ParticleSystem s, int first)
         {
             var matrix = transform.Next(s);
-            var state = s.State<State>(this);
+            var state = useCount ? s.State<State>(this) : null;
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
-            var times = b.Floats(Field.CreationTime);
+            var times = useCount ? null : b.Floats(Field.CreationTime);
+            bool r1Per = radius1.IsPerParticle, r2Per = radius2.IsPerParticle, offPer = offset.IsPerParticle, densPer = density.IsPerParticle;
+            float constR1 = r1Per ? 0f : radius1.Eval(s);
+            float constR2 = r2Per ? 0f : radius2.Eval(s) + PMath.FloatEpsilon;
+            float constOff = offPer ? 0f : offset.Eval(s);
+            float constDens = densPer ? 0f : density.Eval(s);
             for (int i = first; i < b.Count; i++)
             {
-                float rolling = radius2.Eval(s, i) + PMath.FloatEpsilon, outer = radius1.Eval(s, i) + rolling;
-                float pen = offset.Eval(s, i), t = density.Eval(s, i) * (useCount ? state.Count++ : times[i]), angle = t / rolling * outer;
+                float rolling = r2Per ? radius2.Eval(s, i) + PMath.FloatEpsilon : constR2;
+                float outer = (r1Per ? radius1.Eval(s, i) : constR1) + rolling;
+                float pen = offPer ? offset.Eval(s, i) : constOff;
+                float t = (densPer ? density.Eval(s, i) : constDens) * (useCount ? state.Count++ : times[i]);
+                float angle = t / rolling * outer;
                 var curve = Vector3.Zero;
                 if (x >= 0) curve = Component(curve, x, MathF.Cos(t) * outer + MathF.Cos(angle) * pen);
                 if (y >= 0) curve = Component(curve, y, MathF.Sin(t) * outer + MathF.Sin(angle) * pen);

@@ -2,7 +2,7 @@
 {
 	_class = "CParticleSystemDefinition"
 	m_bShouldHitboxesFallbackToRenderBounds = false
-	m_nMaxParticles = 56
+	m_nMaxParticles = 20
 	m_ConstantColor = [ 48, 42, 36, 210 ]
 	m_controlPointConfigurations = 
 	[
@@ -161,7 +161,7 @@
 			m_flEmitRate = 
 			{
 				m_nType = "PF_TYPE_LITERAL"
-				m_flLiteralValue = 72.0
+				m_flLiteralValue = 36.0
 			}
 		},
 	]

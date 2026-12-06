@@ -1,0 +1,28 @@
+"DOTAAbilities"
+{
+	"item_contract"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/contract"
+		"AbilityTextureName" "item_contract"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "180"
+		"AbilityManaCost" "0"
+		"ItemCost" "6000"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "0"
+		"ItemStackable" "0"
+		"ItemRequiresCharges" "1"
+		"ItemInitialCharges" "1"
+		"AbilityValues"
+		{
+			"custom_cooldown" "180"
+			"ally_damage_multiplier" "2.0"
+			"mirror_damage_percent" "150"
+		}
+	}
+}

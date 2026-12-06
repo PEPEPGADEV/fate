@@ -106,11 +106,12 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   spawned hero's `HeroVisual.Effects` once via `VfxPlayer.Precache` (with multi-instance prewarm for
   burst effects), and snapshotting CP-bound model poses on the main thread via
   `VfxPlayer.SnapshotBoundModels` (`SceneModelObject.BeginFrame` / `SceneModelObject.EndFrame`,
-  gated by `ParticleSystemDefinition.UsesControlPointModel` & `ParticleSystemDefinition.NeedsBonePose`)
+  gated by `ParticleSystemDefinition.UsesControlPointModel` & `ParticleSystem.NeedsBonePoseNow`)
   so model/bone functions step on the zero-allocation persistent worker pool (`ParticleSystemDefinition.NeedsMainThreadStep`
-  is now only for `SetControlPointsToModelParticles`). Workers fill per-worker buffers, share
-  identical sibling `RenderRopes` vertex slices (`RenderRopes.TryShareGeometry`), compute tree
-  bounds for frustum culling, and pack per-camera records into a shared quad index buffer plus 5
+  is now only for `SetControlPointsToModelParticles`, and heavy roots with `ParticleSystemDefinition.CanStepChildrenInParallel`
+  fan out independent child subtrees across workers via `ParticleSystem.BeginParallelChildStep` / `ParticleSystem.StepAsChild`). Workers fill per-worker buffers, share
+  identical or scaled sibling `RenderRopes` vertex slices (`RenderRopes.TryShareGeometry` / `RenderRopes.TryCopyScaledGeometry`), compute tree
+  bounds for frustum culling (including parallel per-child bounds on split multi-child roots), cache per-camera frustum planes & `VfxPlayer.CameraWantsSceneColor` once per frame, and upload per-camera records directly from per-worker slices via `GraphicsBuffer.UsageFlags.LockBufferForWrite` (zero intermediate per-camera CPU `FastList` copies) into a shared quad index buffer plus 5
   streaming buffers (`VfxPlayer.CameraBatch.CardBuffer`, `VfxPlayer.CameraBatch.TrailBuffer`,
   `VfxPlayer.CameraBatch.RopeBuffer`, `VfxPlayer.CameraBatch.Wc3Buffer`,
   `VfxPlayer.CameraBatch.DecalBuffer`) in `VfxPlayer.Collect`.
@@ -122,7 +123,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
     WC3 MDX sorted back-to-front by distance + `m_flDepthSortBias` (parents before children);
     `SpriteCard.CanBatch` (ADD / LIGHTEN with static uniforms, excluding `VfxPlayer.Effect.DisableDepthTest`)
     defers to Phase 2, crossing ALPHA / MOD2X to merge interleaved effects.
-  - Phase 2: WC3 blade ribbons (`Wc3RibbonTrail`, `VfxPlayer.CollectWc3Ribbons`) + batched
+  - Phase 2: WC3 blade ribbons (`Wc3RibbonTrail`, `VfxPlayer.FillWc3Ribbons`) + batched
     ADD / LIGHTEN draws.
   - Phase 3: screen-space effects last.
   Renderers with `SpriteCard.HasStaticUniforms` share cached `MaterialPropertyBlock`s, while
@@ -133,11 +134,12 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   depth when `VfxPlayer.WantsSceneDepth` is active (including live `RenderProjected` decals) and
   scene color per camera via `VfxPlayer.CameraWantsSceneColor` (gated by `VfxPlayer.WantsSceneColor`).
   `Assets/Fbt/View/Vfx/ParticleSpritecard.shader` (`Fbt/ParticleSpritecard`) ports
-  `particle_spritecard` using 4× anisotropic samplers with mip LOD clamped to ≤ 2 on sprite-sheet
+  `particle_spritecard` (compiling the simple fast-path variant via multi_compile_local so standalone builds keep it,
+  with a uniform single-layer fold fast path and perspective eye-depth feathering) using 4× anisotropic samplers with mip LOD clamped to ≤ 2 on sprite-sheet
   layers only (`Assets/Fbt/View/Vfx/Wc3Mdx.shader` also uses 4× aniso with mip LOD ≤ 2).
 - **Lights & Sounds (`VfxLightPlayer`, `VfxSoundPlayer`)**: `VfxLightPlayer` collects
-  `RenderDeferredLight` instances and drives a pool of up to 24 shadowless URP Forward+ Point/Spot
-  `Light`s sorted by range × intensity. `VfxSoundPlayer` collects `RenderSound` slots onto a pool
+  `RenderDeferredLight` instances and drives a prewarmed pool of up to 24 shadowless URP Forward+ Point/Spot
+  `Light`s sorted by range × intensity. `VfxSoundPlayer` collects `RenderSound` slots onto a prewarmed pool
   of up to 24 3D `AudioSource` + `AudioLowPassFilter` voices, mapping soundevents through
   `VfxSoundPlayer.SoundEventMap` to Resources/Audio clips and applying bullet-time pitch/muffling
   via `ViewClock.ApplyBulletTimeAudio`.
@@ -145,11 +147,13 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   sets CP0 only and returns `VfxPlayer.Effect`; `VfxPlayer.SetControlPointValue` writes raw
   numeric CPs. Attached effects sample animated transforms in `LateUpdate` before stepping
   (`VfxPlayer.ToBoneAttachmentControlPoint`), while `Effect.BindClock` + `VfxPlayer.UnitClockResolver`
-  keep one-shots, looping effects, and `Effect.Stop` endcaps / `.mdx` Death sequences synced to
+  keep one-shots, looping effects, and `Effect.Stop` endcaps (guarded by a 15 s EndCap leak cap and
+  suppressed continuous/initial re-emission) / `.mdx` Death sequences synced to
   unit/global/dash/projectile clocks (`SceneModelObject.UnitTimeScale` strips `Unit.TimeScale` from
   `SceneModelObject.SequenceRate` so `RenderModels` never double-scales) and `UnitViews` routes parent
   `ParticleSystemDefinition.GroupId` children (`ParticleSystem.ChildrenInGroup`).
-- **Model Renderer & Preview**: `VfxModelDrawer` pools scene model copies per system/renderer,
+- **Model Renderer & Preview**: `VfxModelDrawer` pools scene model copies cross-renderer by `UnityParticleModel`
+  (prewarming `UnityParticleModel.PrewarmSampler` on precache),
   converts Source space via `UnityParticleModel.ToSourceLocal`, poses legacy clips and applies
   `Bodygroups` (`Bodygroups.ApplyAt`), binds CPs emitted by `SetControlPointsToModelParticles`
   (`IParticleModel.TryAttachment` via `SceneModelObject`), and renders with `Fbt/ParticleModel` and
@@ -236,7 +240,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s with
   `MdxInstance.UnitScale` set to `VfxPlayer.Wc3UnitScale` (`0.65f`; `VfxPlayer.Effect.SetUniformScale`
   when uniformly resizing pure-particle effects), seeds initial camera orientation via `MdxInstance.SetCamera`,
-  steps them on the worker pool, streams `Wc3Vertex` triangles into `VfxPlayer.CameraBatch.Wc3Buffer`,
+  steps and fills them in parallel on the worker pool (`MdxInstance.Fill`, emitting 4-vertex indexed quads via `Wc3DrawCommand.IsIndexedQuads` and the shared quad index buffer for emitters/ribbons, and precaching materials deterministically via `MdxDefinition.CollectMaterialKeys`), streams `Wc3Vertex` slices directly into `VfxPlayer.CameraBatch.Wc3Buffer`,
   and issues procedural draws in `VfxRenderFeature` sorted by `Wc3DrawCommand.CompareSortOrder`
   (opaque `MdxFilterMode.None`/`MdxFilterMode.Transparent` 1-bit cutout with `ZWrite = 1` first, then
   `Wc3DrawCommand.PriorityPlane`, with translucent geoset layers sorted by `Wc3DrawCommand.FilterMode`

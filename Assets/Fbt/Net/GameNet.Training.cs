@@ -100,7 +100,7 @@ namespace Fbt.Net
             }
             string master = Loadouts.IsMaster(masterLoadout) ? masterLoadout : SelectedMaster;
             var enemy = SpawnHero(home.Team == 0 ? 1 : 0, position, loadout, master);
-            if (server.Rounds.Enabled) enemy.Gold = RoundState.RoundGold;
+            if (server.Rounds.Enabled) enemy.Gold = server.ComputeGoldGain(enemy, RoundState.RoundGold);
             Simulation.Face(enemy, home.Position - position, instant: true);
             if (server.Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)
                 server.Dummy.SyncEnemyCombatLevels(server);

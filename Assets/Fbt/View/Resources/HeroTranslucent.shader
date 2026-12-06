@@ -83,8 +83,7 @@ Shader "Fbt/HeroTranslucent"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
@@ -157,30 +156,52 @@ Shader "Fbt/HeroTranslucent"
                 half chameleon = (half)saturate(UNITY_ACCESS_INSTANCED_PROP(Props, _Chameleon));
                 float3 sidedNormal = IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS);
 
-                SurfaceData surfaceData = (SurfaceData)0;
-                surfaceData.albedo = baseRgb * tint;
-                surfaceData.metallic = 0.0h;
-                surfaceData.specular = half3(0.0h, 0.0h, 0.0h);
-                surfaceData.smoothness = 0.0h;
-                surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
-                surfaceData.emission = half3(0.0h, 0.0h, 0.0h);
-                surfaceData.occlusion = 1.0h;
-                surfaceData.alpha = alpha;
+                half3 albedo = baseRgb * tint;
+                float3 normalWS = NormalizeNormalPerPixel(sidedNormal);
+                float3 viewDirectionWS = GetWorldSpaceNormalizeViewDir(input.positionWS);
+                float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
+                half3 bakedGI = SampleSH(normalWS);
 
-                InputData inputData = (InputData)0;
-                inputData.positionWS = input.positionWS;
-                inputData.normalWS = NormalizeNormalPerPixel(sidedNormal);
-                inputData.viewDirectionWS = GetWorldSpaceNormalizeViewDir(input.positionWS);
-                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.positionCS);
-                inputData.shadowCoord = TransformWorldToShadowCoord(input.positionWS);
-                inputData.fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
-                inputData.bakedGI = SampleSH(inputData.normalWS);
-                inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
+                bool pureEnemyChameleon = (chameleon > 0.99h) && (stealth < 0.01h);
+                half3 baseLitRgb = half3(0.0h, 0.0h, 0.0h);
+                half fogCoord = 0.0h;
+                if (pureEnemyChameleon)
+                {
+                    // Pure enemy Chameleon cloak only uses hero luminance for +-2% ambient relief; skip full PBR & shadows.
+                    Light mainLight = GetMainLight();
+                    half3 nHalf = (half3)normalWS;
+                    baseLitRgb = albedo * (bakedGI + LightingLambert(mainLight.color, mainLight.direction, nHalf));
+                }
+                else
+                {
+                    SurfaceData surfaceData = (SurfaceData)0;
+                    surfaceData.albedo = albedo;
+                    surfaceData.metallic = 0.0h;
+                    surfaceData.specular = half3(0.0h, 0.0h, 0.0h);
+                    surfaceData.smoothness = 0.0h;
+                    surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
+                    surfaceData.emission = half3(0.0h, 0.0h, 0.0h);
+                    surfaceData.occlusion = 1.0h;
+                    surfaceData.alpha = alpha;
 
-                half4 col = UniversalFragmentPBR(inputData, surfaceData);
+                    InputData inputData = (InputData)0;
+                    inputData.positionWS = input.positionWS;
+                    inputData.normalWS = normalWS;
+                    inputData.viewDirectionWS = viewDirectionWS;
+                    inputData.normalizedScreenSpaceUV = screenUV;
+                    inputData.shadowCoord = TransformWorldToShadowCoord(input.positionWS);
+                    inputData.fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
+                    inputData.bakedGI = bakedGI;
+                    inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
+
+                    baseLitRgb = UniversalFragmentPBR(inputData, surfaceData).rgb;
+                    fogCoord = inputData.fogCoord;
+                }
+
+                half3 outRgb = baseLitRgb;
                 if (chameleon > 0.001h)
                 {
-                    half ndv = saturate(dot(inputData.normalWS, inputData.viewDirectionWS));
+                    half ndv = saturate(dot(normalWS, viewDirectionWS));
                     half fresnel = 1.0h - ndv;
                     half rimSharp = pow(fresnel, 3.6h);
                     half rimSoft = pow(fresnel, 2.0h);
@@ -188,12 +209,11 @@ Shader "Fbt/HeroTranslucent"
                     // (0 for enemies = near-seamless environmental blend; 1 for owner/ally = soft trackable contour).
                     half ownerHint = stealth;
 
-                    float3 normalVS = TransformWorldToViewDir(inputData.normalWS, true);
+                    float3 normalVS = TransformWorldToViewDir(normalWS, true);
                     #if UNITY_UV_STARTS_AT_TOP
                         normalVS.y = -normalVS.y;
                     #endif
                     float2 bgScale = _FbtChameleonBgScale.x > 0.001 ? _FbtChameleonBgScale.xy : float2(1.0, 1.0);
-                    float2 screenUV = inputData.normalizedScreenSpaceUV;
                     float wave = 0.90 + 0.10 * sin(input.positionWS.y * 8.5 - _Time.y * 1.9 + input.positionWS.x * 2.0);
 
                     // Enemy view: micro-refraction (~1.5-3 px at 1080p), zero chromatic aberration, zero additive rim
@@ -226,7 +246,7 @@ Shader "Fbt/HeroTranslucent"
                     }
 
                     half3 envPigment = (half3)SAMPLE_TEXTURE2D_X_LOD(_FbtChameleonBgTex, sampler_FbtChameleonBgTex, baseUV, 0).rgb;
-                    half heroLuma = dot(col.rgb, half3(0.299h, 0.587h, 0.114h));
+                    half heroLuma = dot(baseLitRgb, half3(0.299h, 0.587h, 0.114h));
 
                     // Purely multiplicative ambient relief (enemy: ±2%, zero dark blob or bright outline in shadows).
                     half shadeLo = lerp(0.978h, 0.86h, ownerHint);
@@ -238,7 +258,7 @@ Shader "Fbt/HeroTranslucent"
                     half3 cloakRgb = lerp(refractedBg, adaptedSkin, skinMix);
 
                     // Owner gets a very faint cloth fold hint + delicate pearl rim; enemies see pure environment color only.
-                    half3 ownerCloth = lerp(heroLuma.xxx * envPigment * 1.30h, col.rgb, 0.16h);
+                    half3 ownerCloth = lerp(heroLuma.xxx * envPigment * 1.30h, baseLitRgb, 0.16h);
                     cloakRgb = lerp(cloakRgb, ownerCloth, 0.06h * ownerHint);
 
                     half3 envEdge = envPigment * 1.05h;
@@ -247,37 +267,44 @@ Shader "Fbt/HeroTranslucent"
                     half edgeStrength = lerp(0.035h, 0.22h, ownerHint) * rimSharp + lerp(0.0h, 0.035h, ownerHint) * rimSoft;
                     cloakRgb += edgeGlint * (edgeStrength * (half)wave);
 
-                    half3 foggedBase = MixFog(col.rgb, inputData.fogCoord);
-                    col.rgb = lerp(foggedBase, cloakRgb, chameleon);
-                    // Full opacity on the composited refracted scene prevents double-image ghosts of the background.
-                    alpha = lerp(alpha, 1.0h, chameleon);
+                    if (pureEnemyChameleon)
+                    {
+                        outRgb = cloakRgb;
+                        alpha = 1.0h;
+                    }
+                    else
+                    {
+                        half3 foggedBase = MixFog(baseLitRgb, fogCoord);
+                        outRgb = lerp(foggedBase, cloakRgb, chameleon);
+                        // Full opacity on the composited refracted scene prevents double-image ghosts of the background.
+                        alpha = lerp(alpha, 1.0h, chameleon);
+                    }
                 }
                 else if (stealth > 0.001h)
                 {
-                    half ndv = saturate(dot(inputData.normalWS, inputData.viewDirectionWS));
+                    half ndv = saturate(dot(normalWS, viewDirectionWS));
                     half fresnel = 1.0h - ndv;
                     half rimSharp = pow(fresnel, 3.0h);
                     half rimSoft = pow(fresnel, 1.8h);
 
                     // Keep real PBR texture/folds readable while shifting into a sleek cool-silver optical cloak.
-                    half luma = dot(col.rgb, half3(0.299h, 0.587h, 0.114h));
-                    half3 cloakBody = lerp(col.rgb, luma.xxx, 0.34h);
+                    half luma = dot(baseLitRgb, half3(0.299h, 0.587h, 0.114h));
+                    half3 cloakBody = lerp(baseLitRgb, luma.xxx, 0.34h);
                     cloakBody = cloakBody * half3(0.76h, 0.88h, 1.08h) + half3(0.008h, 0.016h, 0.030h);
 
                     // Subtle upward optical-camo shimmer wave along world height so stealth feels alive.
                     half wave = (half)(0.86 + 0.14 * sin(input.positionWS.y * 9.5 - _Time.y * 3.0));
                     half3 rimLight = half3(0.62h, 0.86h, 1.12h) * ((rimSharp * 0.60h + rimSoft * 0.08h) * wave);
 
-                    col.rgb = MixFog(lerp(col.rgb, cloakBody + rimLight, stealth), inputData.fogCoord);
+                    outRgb = MixFog(lerp(baseLitRgb, cloakBody + rimLight, stealth), fogCoord);
                     // Transparent interior lets ground/water read clearly; crisp Fresnel rim holds the silhouette.
                     alpha = lerp(alpha, saturate(alpha + 0.44h * rimSharp + 0.08h * rimSoft), stealth);
                 }
                 else
                 {
-                    col.rgb = MixFog(col.rgb, inputData.fogCoord);
+                    outRgb = MixFog(baseLitRgb, fogCoord);
                 }
-                col.a = alpha;
-                return col;
+                return half4(outRgb, alpha);
             }
             ENDHLSL
         }

@@ -67,7 +67,7 @@ namespace Fbt.Core.Tests
             Run(0.3);
             Assert.IsTrue(boost.BlinkReady);
 
-            // Shura Stride + Cursed Shura: 765 MS -> 750 after 3 drain stacks -> clamped to 0 at extreme stacks (undispellable).
+            // Shura Stride + Cursed Shura: 765 MS -> 765 - 3*2.96875 = 756.09375 after 3 drain stacks -> clamped to 0 at extreme stacks (undispellable).
             Assert.IsTrue(sim.ResetTalents(ikki, refundCurrency: true));
             Unlock(ikki, IkkiTalents.ShuraStride);
             Unlock(ikki, IkkiTalents.CursedShura);
@@ -77,8 +77,8 @@ namespace Fbt.Core.Tests
             Run(3.05);
             var drain = IkkiShuraDrainModifier.Of(ikki);
             Assert.AreEqual(3, drain.Stacks);
-            Assert.AreEqual(750f, ikki.CurrentMoveSpeed, 1e-3f);
-            drain.Stacks = 200;
+            Assert.AreEqual(765f - 3f * IkkiTalents.CursedShuraMoveSpeedDrainPerStack, ikki.CurrentMoveSpeed, 1e-3f);
+            drain.Stacks = 400;
             Assert.AreEqual(0f, ikki.CurrentMoveSpeed, 1e-3f, "MoveSpeedAbsolute must clamp at 0 instead of falling back");
             sim.Dispel(ikki, strong: true, buffs: false, debuffs: true);
             Assert.AreEqual(0f, ikki.CurrentMoveSpeed, 1e-3f, "Drain debuff must not be dispelled");
@@ -104,10 +104,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3.0f, q.EffectiveCooldown(ikki), 1e-3f);
             Assert.AreEqual(290f, q.RangeHintFor(ikki), 1e-3f);
 
-            // 280u hits expanded 290u Q radius for 1.95x Agi and 3.0 s CD.
+            // 280u hits expanded 290u Q radius for 2.2425x Agi and 3.0 s CD.
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
             Run(q.CastTime + 0.05);
-            float expected = 65f * 1.95f * (1f - enemy.MagicResistance);
+            float expected = 65f * 2.2425f * (1f - enemy.MagicResistance);
             Assert.AreEqual(4000f - expected, enemy.Health, 1e-2f);
             Assert.That(q.CooldownRemaining, Is.InRange(2.7f, 3.0f));
         }
@@ -124,7 +124,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(15f, w.EffectiveCooldown(ikki), 1e-3f);
             Assert.AreEqual(775f, w.RangeHintFor(ikki), 1e-3f);
 
-            float expected = 65f * 2.25875f * (1f - enemy.MagicResistance);
+            float expected = 65f * 2.5975625f * (1f - enemy.MagicResistance);
             Assert.AreEqual(expected, w.EstimateDashHitDamage(sim, ikki, null, enemy), 1e-2f);
 
             // Enemy at 950u is beyond dash travel (775u) but inside end strike (775 + 260 = 1035u).
@@ -132,10 +132,10 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
             Run(IkkiW.StanceTime + 775f / w.DashSpeed + 0.05);
             Assert.AreEqual(775f, ikki.Position.X, 2f);
-            Assert.AreEqual(4000f - expected, enemy.Health, 1e-2f, "W end strike deals 2.25875x Agi");
+            Assert.AreEqual(4000f - expected, enemy.Health, 1e-2f, "W end strike deals 2.5975625x Agi");
             Assert.That(w.CooldownRemaining, Is.InRange(14.0f, 15.0f));
 
-            // Direct dash hit also deals 2.25875x Agi.
+            // Direct dash hit also deals 2.5975625x Agi.
             Run(0.3);
             w.CooldownRemaining = 0f;
             ikki.Position = Vector2.Zero;
@@ -143,7 +143,7 @@ namespace Fbt.Core.Tests
             enemy.Health = 4000f;
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
             Run(IkkiW.StanceTime + 0.25);
-            Assert.AreEqual(4000f - expected, enemy.Health, 1e-2f, "W dash hit deals 2.25875x Agi");
+            Assert.AreEqual(4000f - expected, enemy.Health, 1e-2f, "W dash hit deals 2.5975625x Agi");
         }
 
         [Test]
@@ -154,12 +154,12 @@ namespace Fbt.Core.Tests
             var ee = (IkkiEE)ikki.Abilities[3];
             Assert.AreEqual(22f, e.EffectiveCooldown(ikki), 1e-3f);
             Assert.AreEqual(1.0f, e.EffectiveInvisibilityDuration(ikki), 1e-3f);
-            Assert.AreEqual(2.7625f, ee.EffectiveDamageMultiplier(ikki), 1e-3f);
+            Assert.AreEqual(3.176875f, ee.EffectiveDamageMultiplier(ikki), 1e-3f);
 
             Unlock(ikki, IkkiTalents.ElusiveShadow);
             Assert.AreEqual(19f, e.EffectiveCooldown(ikki), 1e-3f);
             Assert.AreEqual(1.5f, e.EffectiveInvisibilityDuration(ikki), 1e-3f);
-            Assert.AreEqual(3.2175f, ee.EffectiveDamageMultiplier(ikki), 1e-3f);
+            Assert.AreEqual(3.700125f, ee.EffectiveDamageMultiplier(ikki), 1e-3f);
 
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(600f, 0f))));
             Assert.AreEqual(19f, e.CooldownRemaining, 1e-3f);
@@ -169,14 +169,14 @@ namespace Fbt.Core.Tests
             Run(0.4);
             Assert.IsFalse(ikki.IsInvisible);
 
-            // E2 deals 3.2175x Agi.
+            // E2 deals 3.700125x Agi.
             e.CooldownRemaining = 0f;
             enemy.Position = new Vector2(300f, 0f);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, enemy.Position)));
             Run(0.18);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
             Run(IkkiEE.StrikeTime + 0.05);
-            float expected = 65f * 3.2175f * (1f - enemy.MagicResistance);
+            float expected = 65f * 3.700125f * (1f - enemy.MagicResistance);
             Assert.AreEqual(4000f - expected, enemy.Health, 1e-2f);
         }
 

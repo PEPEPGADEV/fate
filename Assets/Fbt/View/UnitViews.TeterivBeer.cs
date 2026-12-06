@@ -41,12 +41,7 @@ namespace Fbt.View
                 && beerGroundRingTex != null)
                 return true;
 
-            var shader = Shader.Find("Fbt/ShinParticle");
-            if (shader == null)
-            {
-                var refMat = Resources.Load<Material>("Vfx/ShinParticleRef");
-                if (refMat != null) shader = refMat.shader;
-            }
+            var shader = ResolveShinParticleShader();
             if (shader == null) return false;
 
             if (beerBubbleTex == null) beerBubbleTex = BuildBeerBubbleTexture(64);

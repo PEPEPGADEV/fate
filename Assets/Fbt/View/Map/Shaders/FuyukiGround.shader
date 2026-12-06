@@ -30,8 +30,7 @@ Shader "Fbt/Map/FuyukiGround"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
@@ -78,6 +77,12 @@ Shader "Fbt/Map/FuyukiGround"
                 float fogFactor : TEXCOORD6;
             };
 
+            half3 SrgbToLin(half3 c)
+            {
+                c = max(c, 0.0h);
+                return c * (c * (c * 0.305306011h + 0.682171111h) + 0.012522878h);
+            }
+
             Varyings Vert(Attributes v)
             {
                 Varyings o;
@@ -88,7 +93,7 @@ Shader "Fbt/Map/FuyukiGround"
                 o.amounts = float3(v.uv0.x, v.uv0.y, v.uv1.x);
                 float softMin = min(0.06, _SoftCap);
                 o.softness = clamp(float3(v.uv1.y, v.custom0.x, v.custom0.y) * 0.5, float3(softMin, softMin, softMin), float3(_SoftCap, _SoftCap, _SoftCap));
-                o.painted = lerp(float3(1.0, 1.0, 1.0), pow(max(v.color.rgb, 0.0), 2.2), _PaintedShare);
+                o.painted = lerp(float3(1.0, 1.0, 1.0), (float3)SrgbToLin((half3)v.color.rgb), _PaintedShare);
                 o.fogFactor = ComputeFogFactor(o.positionCS.z);
                 return o;
             }
@@ -112,11 +117,6 @@ Shader "Fbt/Map/FuyukiGround"
                 float seam = 1.0 - smoothstep(width - aa, width + aa, edge);
                 float far = smoothstep(0.08, 0.25, max(fwidth(g.x), fwidth(g.y)));
                 return lerp(seam, width * 3.0, far);
-            }
-
-            float3 SrgbToLin(float3 c)
-            {
-                return pow(max(c, 0.0), 2.2);
             }
 
             float4 GroundLayer(int kind, float2 p)
@@ -264,7 +264,7 @@ Shader "Fbt/Map/FuyukiGround"
                 return lerp(lerp(c00, c10, w.x), lerp(c01, c11, w.x), w.y);
             }
 
-            float3 MapColor(float4 g, float2 p, float2 uv, float aa, float wobble, float fine, float3 painted)
+            float3 MapColor(float4 g, float2 p, float2 uv, float aa, float2 ddxP, float2 ddyP, float3 painted)
             {
                 float dPave = MapDistance(g.r);
                 float dDirt = MapDistance(g.b);
@@ -272,18 +272,26 @@ Shader "Fbt/Map/FuyukiGround"
 
                 float w = smoothstep(-aa, aa, dPave);
                 float3 c = float3(0.0, 0.0, 0.0);
+                float fine = 0.0;
+                bool hasFine = false;
                 if (w < 1.0)
                 {
                     c = GroundLayer(0, p).rgb * painted;
-                    float pe = dPeb + wobble * 0.9 + fine * 0.2;
-                    if (pe > -0.22)
+                    if (dPeb > -0.78 || dDirt > -0.93)
                     {
-                        c = lerp(c, GroundLayer(6, p).rgb, smoothstep(-0.22, 0.22, pe));
-                    }
-                    float de = dDirt + wobble * 1.1 + fine * 0.22;
-                    if (de > -0.26)
-                    {
-                        c = lerp(c, GroundLayer(2, p).rgb, smoothstep(-0.26, 0.26, de));
+                        float wobble = SAMPLE_TEXTURE2D_GRAD(_NoiseSoft, sampler_NoiseSoft, p / 3.1, ddxP / 3.1, ddyP / 3.1).r - 0.5;
+                        fine = SAMPLE_TEXTURE2D_GRAD(_NoiseFine, sampler_NoiseFine, p / 0.9, ddxP / 0.9, ddyP / 0.9).r - 0.5;
+                        hasFine = true;
+                        float pe = dPeb + wobble * 0.9 + fine * 0.2;
+                        if (pe > -0.22)
+                        {
+                            c = lerp(c, GroundLayer(6, p).rgb, smoothstep(-0.22, 0.22, pe));
+                        }
+                        float de = dDirt + wobble * 1.1 + fine * 0.22;
+                        if (de > -0.26)
+                        {
+                            c = lerp(c, GroundLayer(2, p).rgb, smoothstep(-0.26, 0.26, de));
+                        }
                     }
                     c *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 0.14, -dPave)) * (1.0 - w);
                 }
@@ -293,7 +301,8 @@ Shader "Fbt/Map/FuyukiGround"
                     float kerb = 1.0 - smoothstep(0.14 - aa, 0.14 + aa, dPave);
                     if (kerb > 0.0)
                     {
-                        float3 kerbColor = float3(0.75, 0.74, 0.71) * (0.96 + 0.06 * fine);
+                        float kerbFine = hasFine ? fine : (SAMPLE_TEXTURE2D_GRAD(_NoiseFine, sampler_NoiseFine, p / 0.9, ddxP / 0.9, ddyP / 0.9).r - 0.5);
+                        float3 kerbColor = float3(0.75, 0.74, 0.71) * (0.96 + 0.06 * kerbFine);
                         kerbColor = lerp(kerbColor, kerbColor * 0.86, 1.0 - smoothstep(0.0, 0.035, dPave - 0.105));
                         pave = lerp(pave, kerbColor, kerb);
                     }
@@ -304,27 +313,28 @@ Shader "Fbt/Map/FuyukiGround"
 
             half4 Frag(Varyings i) : SV_Target
             {
-                float2 src = float2(i.worldXZ.x, -i.worldXZ.y) / 0.0254;
-                float2 uv = (src - _MapOrigin) / _MapExtent;
-                bool inside = uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0;
-                float4 g = inside ? SAMPLE_TEXTURE2D(_GroundMap, sampler_GroundMap, uv) : float4(0.0, 0.0, 0.0, 0.0);
-                float dPave = MapDistance(g.r);
-                float aa = fwidth(dPave) * 0.75 + 0.004;
-                float wobble = SAMPLE_TEXTURE2D(_NoiseSoft, sampler_NoiseSoft, i.worldXZ / 3.1).r - 0.5;
-                float fine = SAMPLE_TEXTURE2D(_NoiseFine, sampler_NoiseFine, i.worldXZ / 0.9).r - 0.5;
-
                 int k0 = (int)round(_Kinds.x);
-                int k1 = (int)round(_Kinds.y);
-                int k2 = (int)round(_Kinds.z);
-                int k3 = (int)round(_Kinds.w);
 
-                float3 albedo;
+                half3 albedo;
                 if (_UseMap > 0.5 && k0 != 5)
                 {
-                    albedo = SrgbToLin(MapColor(g, i.worldXZ, uv, aa, wobble, fine, i.painted));
+                    float2 src = float2(i.worldXZ.x, -i.worldXZ.y) / 0.0254;
+                    float2 uv = (src - _MapOrigin) / _MapExtent;
+                    float2 ddxUv = ddx(uv);
+                    float2 ddyUv = ddy(uv);
+                    float2 ddxP = ddx(i.worldXZ);
+                    float2 ddyP = ddy(i.worldXZ);
+                    bool inside = uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0;
+                    float4 g = inside ? SAMPLE_TEXTURE2D_GRAD(_GroundMap, sampler_GroundMap, uv, ddxUv, ddyUv) : float4(0.0, 0.0, 0.0, 0.0);
+                    float dPave = MapDistance(g.r);
+                    float aa = fwidth(dPave) * 0.75 + 0.004;
+                    albedo = SrgbToLin((half3)MapColor(g, i.worldXZ, uv, aa, ddxP, ddyP, i.painted));
                 }
                 else
                 {
+                    int k1 = (int)round(_Kinds.y);
+                    int k2 = (int)round(_Kinds.z);
+                    int k3 = (int)round(_Kinds.w);
                     float3 blended = float3(0.0, 0.0, 0.0);
                     float left = 1.0;
                     if (i.amounts.x > 0.0001)
@@ -352,10 +362,10 @@ Shader "Fbt/Map/FuyukiGround"
                     {
                         blended += left * GroundLayer(k0, Turn2(i.worldXZ, _Rotations.x)).rgb;
                     }
-                    albedo = SrgbToLin(blended) * i.painted;
+                    albedo = SrgbToLin((half3)blended) * (half3)i.painted;
                 }
 
-                return FbtLitPBR(i.positionCS, i.positionWS, i.normalWS, (half3)albedo, 0.0h, 0.05h, half3(0.0h, 0.0h, 0.0h), 1.0h, i.fogFactor);
+                return FbtLitMatte(i.positionWS, i.normalWS, i.positionCS, albedo, half3(0.0h, 0.0h, 0.0h), i.fogFactor);
             }
             ENDHLSL
         }

@@ -29,6 +29,7 @@ namespace Fbt.Core
 
         public int CombatLevel { get; private set; }
         public float StanceDuration { get; private set; }
+        public float ProcHarmonyRestore { get; private set; } = 50f;
         public float BehindOffset { get; private set; }
         public float StrikeDelay { get; private set; }
         public float BurstDelay { get; private set; }
@@ -85,6 +86,7 @@ namespace Fbt.Core
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
                 StanceDuration = Kv1.Float(values, "stance_duration"),
+                ProcHarmonyRestore = Math.Max(0f, Kv1.Float(values, "proc_harmony_restore", 50f)),
                 BehindOffset = Kv1.Float(values, "behind_offset"),
                 StrikeDelay = Kv1.Float(values, "strike_delay"),
                 BurstDelay = Kv1.Float(values, "burst_delay"),
@@ -189,6 +191,8 @@ namespace Fbt.Core
             procTick = sim.Tick;
             counterTargetId = attacker.Id;
             ProcSeq++;
+            if (sim.IsAuthority && ProcHarmonyRestore > 0f)
+                LiShuwenD.Of(owner)?.AddHarmony(owner, ProcHarmonyRestore);
             return true;
         }
 
@@ -257,7 +261,7 @@ namespace Fbt.Core
 
             StrikeSeq++;
             StrikeDir = dir;
-            LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier);
+            LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * StrikeDamageMultiplier, sourceAbility: this);
             if (!victim.IsAlive)
             {
                 StopSequence(sim);
@@ -293,7 +297,7 @@ namespace Fbt.Core
                 && Vector2.Distance(caster.Position, victim.Position) <= MaxStrikeLeash;
             if (hitBurst)
             {
-                LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * BurstDamageMultiplier);
+                LiShuwenTalents.DealSkillDamage(sim, caster, victim, caster.Agility * BurstDamageMultiplier, sourceAbility: this);
                 if (victim.IsAlive)
                 {
                     if (TornadoStunDuration > 0f)
@@ -430,7 +434,7 @@ namespace Fbt.Core
                 if (tickDmg > 0f)
                 {
                     LiShuwenTalents.DealSkillDamage(sim, caster, enemy, tickDmg, out bool landed,
-                        isDirect: false, attackOrigin: TornadoOrigin);
+                        isDirect: false, attackOrigin: TornadoOrigin, sourceAbility: this);
                     if (landed)
                         EmitTornadoHitCue(sim, caster, enemy, tickIndex);
                 }

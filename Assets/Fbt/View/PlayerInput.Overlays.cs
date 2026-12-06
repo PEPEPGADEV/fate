@@ -432,6 +432,7 @@ namespace Fbt.View
                 if (worldInput && slotBind.WasPressedThisFrame(keyboard, mouse) && !charging
                     && ValidateSlotBeforeAim(world, own, own, Loadouts.Slots(own.Loadout)[1], ability, 1))
                 {
+                    ClearReadOnlyInspect();
                     aimingW = own.Id;
                     armedSlot = -1;
                     armedItemSlot = -1;
@@ -478,12 +479,14 @@ namespace Fbt.View
         bool TryOpenProjectionPicker(Unit hero, Unit caster, int abilityIndex, Ability active)
         {
             if (!(active is IItemProjectionAbility)) return false;
+            ClearReadOnlyInspect();
             OpenProjectionPicker(hero, caster, abilityIndex);
             return true;
         }
 
         internal void OpenProjectionPicker(Unit hero, Unit caster, int abilityIndex)
         {
+            ClearReadOnlyInspect();
             armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
             attackArmed = attackReleaseArmed = false;
             hud?.ToggleItemProjection(hero, caster, abilityIndex);
@@ -493,6 +496,21 @@ namespace Fbt.View
         {
             if (item == ItemId.None) return;
             QueueCommandOrder(Order.CastLine(abilityIndex, default, (int)item).WithMaster(true));
+        }
+
+        internal void OpenContractPicker(Unit hero, int slot)
+        {
+            ClearReadOnlyInspect();
+            armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
+            attackArmed = attackReleaseArmed = false;
+            CancelVectorAim();
+            hud?.ToggleContractPicker(hero, slot);
+        }
+
+        internal void QueueContractTarget(int slot, int targetUnitId)
+        {
+            if (slot < 0 || slot >= ItemCatalog.MainSlotCount || targetUnitId < 0) return;
+            QueueCommandOrder(Order.UseItem(slot, default, targetUnitId));
         }
 
         void NotifyRejected(int slot, string reason)

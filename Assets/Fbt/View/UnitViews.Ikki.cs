@@ -30,9 +30,20 @@ namespace Fbt.View
             public readonly HashSet<int> HeardFFVictims = new HashSet<int>();
 
             public VfxPlayer.Effect IkkiComboRings, IkkiComboOverlay;
+            public AudioSource IkkiComboCastAudio;
             public int SeenIkkiComboCast, SeenIkkiComboActivate;
             public bool IkkiComboCasting, IkkiComboMusicStarted;
             public bool IsComboMusicActive => IkkiComboMusicStarted;
+
+            public void OnCastStart(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden)
+            {
+                if (!hidden && unit.IsAlive && (uint)abilityIndex < (uint)unit.Abilities.Count
+                    && unit.Abilities[abilityIndex] is IkkiCombo)
+                    owner.PlayIkkiComboCastSound(e, this, unit);
+            }
+
+            public void OnPauseChanged(UnitViews owner, Entry e, bool paused) =>
+                PauseSource(IkkiComboCastAudio, paused);
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {
@@ -54,7 +65,11 @@ namespace Fbt.View
                 var ikkiG = IkkiCombo.Of(unit);
                 SeenIkkiComboCast = ikkiG?.CastEvent ?? 0;
                 SeenIkkiComboActivate = ikkiG?.ActivateEvent ?? 0;
-                if (resetActive) IkkiComboCasting = false;
+                if (resetActive)
+                {
+                    IkkiComboCasting = false;
+                    if (IkkiComboCastAudio != null) IkkiComboCastAudio.Stop();
+                }
                 if (resetActive) HeardFFVictims.Clear();
                 if (ff != null) HeardFFVictims.UnionWith(ff.HitTargetIds);
             }
@@ -73,6 +88,12 @@ namespace Fbt.View
                 BoostDashSword?.Destroy(); BoostDashSword = null;
                 IkkiComboRings?.Destroy(); IkkiComboRings = null;
                 IkkiComboOverlay?.Destroy(); IkkiComboOverlay = null;
+                if (IkkiComboCastAudio != null)
+                {
+                    IkkiComboCastAudio.Stop();
+                    Destroy(IkkiComboCastAudio);
+                    IkkiComboCastAudio = null;
+                }
                 IkkiComboCasting = false;
                 if (IkkiComboMusicStarted)
                 {
@@ -88,6 +109,27 @@ namespace Fbt.View
             ik = new IkkiLoadoutView();
             e.LoadoutView = ik;
             return ik;
+        }
+
+        void PlayIkkiComboCastSound(Entry e, IkkiLoadoutView ik, Unit unit)
+        {
+            if (e == null || e.Audio == null || !e.Audio.isActiveAndEnabled) return;
+            var clip = LoadClip("YH-G", defaultIkkiFolder: true);
+            if (clip == null) return;
+            if (ik.IkkiComboCastAudio == null)
+            {
+                ik.IkkiComboCastAudio = e.VoiceAudio != null
+                    ? ConfigureAudioSource(e.VoiceAudio, e.Audio.spatialBlend > 0.5f, e.Audio.minDistance, e.Audio.maxDistance)
+                    : AddAudioSource(e.Transform.gameObject, e.Audio.spatialBlend > 0.5f, e.Audio.minDistance, e.Audio.maxDistance);
+                ik.IkkiComboCastAudio.rolloffMode = e.Audio.rolloffMode;
+                ik.IkkiComboCastAudio.spatialBlend = e.Audio.spatialBlend;
+            }
+            ik.IkkiComboCastAudio.Stop();
+            ik.IkkiComboCastAudio.clip = clip;
+            ik.IkkiComboCastAudio.volume = GameSettings.Current.SfxVolume;
+            ik.IkkiComboCastAudio.pitch = ViewClock.EffectiveAudioPitch(unit.TimeScale);
+            ik.IkkiComboCastAudio.Play();
+            if (wasWorldPaused) ik.IkkiComboCastAudio.Pause();
         }
 
         void ShowIkkiCombo(Entry e, Unit unit, bool hidden, bool own, bool localMusic = false)
@@ -119,15 +161,25 @@ namespace Fbt.View
             else if (ik.IkkiComboRings != null)
             {
                 bool abort = g.LastCastAborted || !unit.IsAlive || hidden;
-                if (abort)
-                {
-                    ik.IkkiComboRings.Destroy();
-                    if (ik.IkkiComboCasting && e.Audio != null) e.Audio.Stop();
-                }
+                if (abort) ik.IkkiComboRings.Destroy();
                 else ik.IkkiComboRings.Stop();
                 ik.IkkiComboRings = null;
             }
             ik.IkkiComboCasting = casting;
+
+            if (ik.IkkiComboCastAudio != null)
+            {
+                if (!unit.IsAlive || hidden || g.LastCastAborted)
+                {
+                    if (ik.IkkiComboCastAudio.isPlaying || ik.IkkiComboCastAudio.time > 0f)
+                        ik.IkkiComboCastAudio.Stop();
+                }
+                else if (ik.IkkiComboCastAudio.isPlaying)
+                {
+                    ik.IkkiComboCastAudio.pitch = ViewClock.EffectiveAudioPitch(unit.TimeScale);
+                    ik.IkkiComboCastAudio.volume = GameSettings.Current.SfxVolume;
+                }
+            }
 
             var slow = unit.IsAlive ? IkkiComboTimeSlowModifier.Of(unit) : null;
             bool music = GameSettings.Current.MusicEnabled && slow != null && !hidden;

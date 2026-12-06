@@ -732,13 +732,8 @@ namespace Fbt.View
             var mat = CreateRendAdditiveMat(shader, hdrColor);
             if (mat != null)
             {
-                mat.SetOverrideTag("RenderType", "Transparent");
                 mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-                if (tex != null)
-                {
-                    mat.mainTexture = tex;
-                    if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-                }
+                if (tex != null) mat.SetTexture("_MainTex", tex);
             }
             return mat;
         }
@@ -749,7 +744,7 @@ namespace Fbt.View
                 && liGPierceLanceTex != null && liGGoldCoreMat != null && liGCrimsonCoreMat != null && liGBackWakeMat != null)
                 return true;
 
-            var addShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            var addShader = ResolveShinParticleShader();
             if (addShader == null) return false;
 
             if (liGQuadMesh == null) liGQuadMesh = BuildLiShuwenUvQuadMesh();

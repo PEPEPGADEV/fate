@@ -66,7 +66,10 @@ namespace Fbt.View
 
         readonly GameSettings settings;
         readonly Camera cam;
+        readonly Func<bool> isInMatch;
+        readonly Action leaveMatch;
         readonly VisualElement overlay, content;
+        readonly Button leaveMatchButton;
         readonly ScrollView body;
         readonly Label tabTitle, note;
         readonly Dictionary<string, Button> tabButtons = new Dictionary<string, Button>(StringComparer.Ordinal);
@@ -89,16 +92,28 @@ namespace Fbt.View
         public bool IsCapturingKey => captureKind != CaptureKind.None;
         public bool EditingText => IsOpen && currentTab == "music" && musicPanel != null && musicPanel.EditingText;
 
-        public SettingsMenu(VisualElement root, GameSettings settings, Camera cam)
+        public SettingsMenu(VisualElement root, GameSettings settings, Camera cam, Func<bool> isInMatch = null, Action leaveMatch = null)
         {
             this.settings = settings;
             this.cam = cam;
+            this.isInMatch = isInMatch;
+            this.leaveMatch = leaveMatch;
 
             overlay = root.Q("settings-overlay");
             body = root.Q<ScrollView>("settings-body");
             content = root.Q("settings-content");
             tabTitle = root.Q<Label>("settings-tab-title");
             note = root.Q<Label>("settings-note");
+            leaveMatchButton = root.Q<Button>("settings-leave-match");
+            if (leaveMatchButton != null)
+            {
+                leaveMatchButton.clicked += () =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    this.leaveMatch?.Invoke();
+                };
+                leaveMatchButton.style.display = DisplayStyle.None;
+            }
 
             for (int i = 0; i < Tabs.Length; i++)
             {
@@ -175,12 +190,21 @@ namespace Fbt.View
             IsOpen = true;
             RefreshResolutions();
             SelectTab(currentTab);
+            SyncLeaveMatchButton();
             overlay.style.display = DisplayStyle.Flex;
+        }
+
+        void SyncLeaveMatchButton()
+        {
+            if (leaveMatchButton == null) return;
+            bool showLeave = leaveMatch != null && isInMatch != null && isInMatch();
+            leaveMatchButton.style.display = showLeave ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         public void Update()
         {
             if (!IsOpen) return;
+            SyncLeaveMatchButton();
 
             if (currentTab == "music")
                 musicPanel?.Update();

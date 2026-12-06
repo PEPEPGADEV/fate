@@ -59,7 +59,9 @@ namespace Fbt.Core
 
         void RecordHistory()
         {
-            foreach (var u in units) u.history[HistorySlot(Tick)] = u.Position;
+            int slot = HistorySlot(Tick);
+            for (int i = 0; i < units.Count; i++)
+                units[i].history[slot] = units[i].Position;
         }
     }
 }

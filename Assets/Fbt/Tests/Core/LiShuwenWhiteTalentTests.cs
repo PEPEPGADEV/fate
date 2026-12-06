@@ -305,20 +305,20 @@ namespace Fbt.Core.Tests
             var talEnemy = talSim.Spawn(1, new Vector2(120f, 0f), 10000f, 300f, Loadouts.Proto);
             var talT = LiShuwenT.Of(talLi);
 
-            Assert.AreEqual(38f, baseT.EffectiveCooldown(baseLi), 1e-3f);
+            Assert.AreEqual(32.3f, baseT.EffectiveCooldown(baseLi), 1e-3f);
             Assert.AreEqual(2.155f, baseT.EffectiveDamageMultiplier(baseLi), 1e-4f);
 
             UnlockWhite(talSim, talLi, LiShuwenTalents.OneInchPower);
             Assert.IsTrue(LiShuwenTalents.HasOneInchPower(talLi));
-            Assert.AreEqual(32f, talT.EffectiveCooldown(talLi), 1e-3f);
+            Assert.AreEqual(26.3f, talT.EffectiveCooldown(talLi), 1e-3f);
             Assert.AreEqual(2.875f, talT.EffectiveDamageMultiplier(talLi), 1e-4f);
 
             float baseHp = baseEnemy.Health;
             float talHp = talEnemy.Health;
             Assert.IsTrue(baseSim.Apply(baseLi, Order.Cast(7, baseEnemy.Position)));
             Assert.IsTrue(talSim.Apply(talLi, Order.Cast(7, talEnemy.Position)));
-            Assert.AreEqual(38f, baseT.CooldownRemaining, 1e-3f);
-            Assert.AreEqual(32f, talT.CooldownRemaining, 1e-3f);
+            Assert.AreEqual(32.3f, baseT.CooldownRemaining, 1e-3f);
+            Assert.AreEqual(26.3f, talT.CooldownRemaining, 1e-3f);
 
             for (int i = 0; i < TestTime.Ticks(3.0f) && (baseT.Active || talT.Active); i++)
             {
@@ -346,21 +346,21 @@ namespace Fbt.Core.Tests
             var q = LiShuwenQ.Of(li);
             var e = LiShuwenE.Of(li);
 
-            Assert.AreEqual(18f, q.EffectiveCooldown(li), 1e-3f);
+            Assert.AreEqual(15.3f, q.EffectiveCooldown(li), 1e-3f);
             Assert.AreEqual(14f, e.EffectiveCooldown(li), 1e-3f);
             Assert.AreEqual(550f, e.RangeHintFor(li), 1e-3f);
 
             UnlockWhite(sim, li, LiShuwenTalents.RelentlessAdvance);
             Assert.IsTrue(LiShuwenTalents.HasRelentlessAdvance(li));
-            Assert.AreEqual(15.5f, q.EffectiveCooldown(li), 1e-3f);
+            Assert.AreEqual(12.8f, q.EffectiveCooldown(li), 1e-3f);
             Assert.AreEqual(11.5f, e.EffectiveCooldown(li), 1e-3f);
             Assert.AreEqual(650f, e.RangeHintFor(li), 1e-3f);
 
-            // Q uses reduced 15.5s cooldown.
+            // Q uses reduced 12.8s cooldown.
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))));
             sim.Step();
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1000f, 0f))));
-            Assert.AreEqual(15.5f, q.CooldownRemaining, 0.05f);
+            Assert.AreEqual(12.8f, q.CooldownRemaining, 0.05f);
             for (int i = 0; i < TestTime.Ticks(0.6f) && li.Dash != null; i++) sim.Step();
 
             // E uses reduced 11.5s cooldown and dashes 650u (+100u).
@@ -509,11 +509,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(10f, baseD.EffectiveShredDuration(baseLi), 1e-4f);
             Assert.AreEqual(12f, talD.EffectiveShredDuration(talLi), 1e-4f);
 
-            // 2. Destruction gain from skill damage dealt: +15% (2.5 -> 2.875 per 100 damage).
+            // 2. Destruction gain from skill damage dealt: +15% (3.75 -> 4.3125 per 100 damage).
             Assert.AreEqual(400f, LiShuwenTalents.DealSkillDamage(baseSim, baseLi, baseEnemy, 400f / (1f - baseEnemy.MagicResistance)), 1e-2f);
             Assert.AreEqual(400f, LiShuwenTalents.DealSkillDamage(talSim, talLi, talEnemy, 400f / (1f - talEnemy.MagicResistance)), 1e-2f);
-            Assert.AreEqual(10.0f, baseD.Destruction, 1e-3f);
-            Assert.AreEqual(11.5f, talD.Destruction, 1e-3f, "YinYangFlow must boost Destruction gain by +15%");
+            Assert.AreEqual(15.0f, baseD.Destruction, 1e-3f);
+            Assert.AreEqual(15.0f * 1.15f, talD.Destruction, 1e-3f, "YinYangFlow must boost Destruction gain by +15%");
 
             var baseShred = LiShuwenShredModifier.Of(baseEnemy);
             var talShred = LiShuwenShredModifier.Of(talEnemy);
@@ -541,9 +541,9 @@ namespace Fbt.Core.Tests
             var redShred = LiShuwenShredModifier.Of(redEnemy);
             Assert.IsNotNull(redShred);
             Assert.AreEqual(12f, redShred.Remaining, 1e-3f);
-            Assert.AreEqual(2f * 2.5f * 1.15f, LiShuwenD.Of(redLi).Destruction, 1e-3f);
+            Assert.AreEqual(2f * 3.75f * 1.15f, LiShuwenD.Of(redLi).Destruction, 1e-3f);
 
-            // 3. Harmony gain in Meditation: +15% (10/s -> 11.5/s).
+            // 3. Harmony gain in Meditation: +15% (12.5/s -> 14.375/s).
             var hBaseSim = new Simulation();
             var hBaseLi = SpawnLiShuwen(hBaseSim, 0, 0f, 0f);
             var hBaseD = LiShuwenD.Of(hBaseLi);
@@ -571,8 +571,8 @@ namespace Fbt.Core.Tests
             }
             float baseGain = hBaseD.Harmony - hBaseStart;
             float talGain = hTalD.Harmony - hTalStart;
-            Assert.AreEqual(10.0f, baseGain, 0.2f);
-            Assert.AreEqual(11.5f, talGain, 0.2f, "YinYangFlow must boost Meditation Harmony gain by +15%");
+            Assert.AreEqual(12.5f, baseGain, 0.2f);
+            Assert.AreEqual(14.375f, talGain, 0.2f, "YinYangFlow must boost Meditation Harmony gain by +15%");
 
             // 4. YinYangFlow must NOT boost Meditation healing (verify at capped 100 Harmony where both have identical HealingMultiplier).
             for (int i = 0; i < TestTime.Ticks(12.0f); i++)
@@ -594,7 +594,7 @@ namespace Fbt.Core.Tests
             }
             Assert.AreEqual(hBaseLi.Health, hTalLi.Health, 1e-3f,
                 "YinYangFlow must NOT grant any Meditation heal bonus");
-            Assert.AreEqual(1100f, hTalLi.Health, 0.5f);
+            Assert.AreEqual(1135f, hTalLi.Health, 0.5f);
         }
 
         [Test]
@@ -603,7 +603,7 @@ namespace Fbt.Core.Tests
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
             var ilya = sim.SpawnMaster(li, Loadouts.Ilyasviel);
-            var enemy = sim.Spawn(1, new Vector2(200f, 0f), 10000f, 300f, Loadouts.Proto);
+            var enemy = sim.Spawn(1, new Vector2(2200f, 0f), 10000f, 300f, Loadouts.Proto);
             enemy.BaseMagicResistance = 0f;
             enemy.MagicResistance = 0f;
             var d = LiShuwenD.Of(li);
@@ -615,19 +615,19 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.15f, li.OutgoingDamageMultiplier, 1e-4f);
             Assert.AreEqual(1.25f, li.ResourceGainMultiplier, 1e-4f);
 
-            // Wait until meditating, then measure 1.0 s of Harmony gain: 10/s * 1.25 = 12.5/s.
+            // Wait until meditating, then measure 1.0 s of Harmony gain: 12.5/s * 1.25 = 15.625/s.
             for (int i = 0; i < TestTime.Ticks(1.0f) && !d.IsMeditating; i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
             float harmBefore = d.Harmony;
             for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
-            Assert.AreEqual(12.5f, d.Harmony - harmBefore, 0.25f, "Base Ilyasviel F must boost Harmony gain by +25%");
+            Assert.AreEqual(15.625f, d.Harmony - harmBefore, 0.25f, "Base Ilyasviel F must boost Harmony gain by +25%");
 
-            // Destruction gain from skill damage dealt: 200 raw * 1.15 = 230 dealt -> 2.3 * 2.5 * 1.25 = 7.1875 Destruction;
+            // Destruction gain from skill damage dealt: 200 raw * 1.15 = 230 dealt -> 2.3 * 3.75 * 1.25 = 10.78125 Destruction;
             // Harmony loss must NOT scale with ResourceGainMultiplier: 2.3 * 8 = 18.4 loss (not * 1.25).
             float harmBeforeHit = d.Harmony;
             float dealt = LiShuwenTalents.DealSkillDamage(sim, li, enemy, 200f);
             Assert.AreEqual(230f, dealt, 1e-2f);
-            Assert.AreEqual(2.3f * 2.5f * 1.25f, d.Destruction, 1e-3f, "Base Ilyasviel F must boost Destruction gain by +25%");
+            Assert.AreEqual(2.3f * 3.75f * 1.25f, d.Destruction, 1e-3f, "Base Ilyasviel F must boost Destruction gain by +25%");
             Assert.AreEqual(Math.Max(0f, harmBeforeHit - 2.3f * 8f), d.Harmony, 1e-2f, "Harmony loss must not scale with ResourceGainMultiplier");
 
             // Upgraded Ilyasviel F (+25% outgoing damage, +35% resource gain) + YinYangFlow (+15%).
@@ -642,23 +642,23 @@ namespace Fbt.Core.Tests
             float destBeforeUp = d.Destruction;
             float dealtUp = LiShuwenTalents.DealSkillDamage(sim, li, enemy, 200f);
             Assert.AreEqual(250f, dealtUp, 1e-2f);
-            Assert.AreEqual(destBeforeUp + 2.5f * 2.5f * 1.15f * 1.35f, d.Destruction, 1e-3f,
+            Assert.AreEqual(destBeforeUp + 2.5f * 3.75f * 1.15f * 1.35f, d.Destruction, 1e-3f,
                 "Upgraded Ilyasviel F (+35%) must stack multiplicatively with YinYangFlow (+15%) for Destruction gain");
 
-            // Taking damage reduces Destruction at unscaled rate (2.5 per 100 damage taken).
+            // Taking damage reduces Destruction at unscaled rate (1.25 per 100 damage taken).
             float destBeforeTaken = d.Destruction;
             float taken = sim.ApplyDamage(enemy, li, 200f);
             Assert.AreEqual(destBeforeTaken - (taken / 100f) * d.DestructionLossPer100DamageTaken, d.Destruction, 1e-2f,
                 "Destruction loss from damage taken must not scale with ResourceGainMultiplier");
 
-            // Upgraded Ilyasviel F (+35%) + YinYangFlow (+15%) Harmony gain: 10 * 1.15 * 1.35 = 15.525/s,
+            // Upgraded Ilyasviel F (+35%) + YinYangFlow (+15%) Harmony gain: 12.5 * 1.15 * 1.35 = 19.40625/s,
             // while Destruction decay during Meditation stays unscaled at 12/s.
             for (int i = 0; i < TestTime.Ticks(1.0f) && !d.IsMeditating; i++) sim.Step();
             Assert.IsTrue(d.IsMeditating);
             float harmUpStart = d.Harmony;
             float destMedStart = d.Destruction;
             for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
-            Assert.AreEqual(10f * 1.15f * 1.35f, d.Harmony - harmUpStart, 0.3f,
+            Assert.AreEqual(12.5f * 1.15f * 1.35f, d.Harmony - harmUpStart, 0.3f,
                 "Upgraded Ilyasviel F (+35%) must stack multiplicatively with YinYangFlow (+15%) for Harmony gain");
             Assert.AreEqual(Math.Max(0f, destMedStart - 12f), d.Destruction, 0.3f,
                 "Meditation Destruction decay must not scale with ResourceGainMultiplier");

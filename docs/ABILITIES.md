@@ -50,7 +50,7 @@ their original playback rate.
 
 - Cast 1.2 seconds, also under F; cooldown 50 seconds from completion (KV, overriding
   stale addon documentation). The cast plays spell_channel_one at 0.75. Enemies in
-  the forward 270-degree sector within 350 receive 80% movement and 98% turn slow
+  the forward 270-degree sector within 385 receive 80% movement and 98% turn slow
   (`HeavySlashSlowModifier`, tagged with cast id) for 1.5 seconds on their own clocks.
   Leaving the area keeps the slow. Interrupting before the first strike removes only this
   cast's slows. Slow percentages feed movement and `Unit.CurrentTurnRate`; absolute
@@ -221,13 +221,14 @@ their original playback rate.
   passive and always active (undispellable and not consumed by `IkkiFF`/`IkkiCombo`) and
   turns Q, W, T, and Book Q into click-aimed skills; `IkkiTalents.CursedShura` auto-casts
   an uncancelable F stance at every round start (after buy time), lasts until round end,
-  adds +17.5 to all stats from Shura (+47.5 AGI total), reduces all cast times by 0.1 s
+  adds +21 to all stats from Shura (+51 AGI total), adds an extra +1 combat & defense LVL
+  (`IkkiTalents.CursedShuraLevelBonus` via `CombatBoostModifier.CombatLevelBonus`), reduces all cast times by 0.1 s
   (scaling cast animation speed via `Ability.CastAnimationRateScale`), raises speed by
-  +75 (725), disables healing, drains 1% current HP/s (non-lethal), and stacks an
-  undispellable `IkkiShuraDrainModifier` (-0.5 STR/AGI/INT, -5 move speed, and -0.2% dash
+  +75 (725), disables healing, drains 0.625% current HP/s (non-lethal), and stacks an
+  undispellable `IkkiShuraDrainModifier` (-0.3125 STR/AGI/INT, -3.125 move speed, and -0.125% dash
   speed per second via `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier`,
   applied inside `IkkiF.EffectiveMoveSpeed` as well as `Modifier.MoveSpeedBonus`, plus
-  `+0.05` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s on non-combo abilities with
+  `+0.03125` s `IkkiShuraDrainModifier.CastTimePenalty` every `10` s on non-combo abilities with
   non-zero base cast time, keeping cast animation timing synchronized via
   `Ability.CastAnimationRateScale` and leaving `IkkiCombo` G and instant skills untouched).
 - White talents (`IkkiTalents`): `IkkiTalents.HonedTechnique` (+12 AGI),
@@ -595,16 +596,16 @@ their original playback rate.
   with missing HP at `100` HP/s (floor `0.4` s, capped at `1000` HP = `10` s), gradually heals `100` HP/s and adds `1`
   charge/s (`100` HP = `1` charge), and on cast completion additionally grants D's base charge (`3`, or `4` with `ZenitsuTalents.ThunderCapacity`, capped at max charge; unlocks self-cancel on D, whereas base D cannot be self-canceled), with burst-free continuous
   `zen_breath.vpcf` via `ParticleSystem.SuppressInstantaneousEmitters` and `ParticleSystem.RestartContinuousEmitters`; Yellow 4 (`ZenitsuTalents.RicochetFlash`)
-  unlocks `ZenitsuF`, adds hold-to-vector obstacle ricochet (`IVectorBounceAbility`, `Order.CastVector`) on Q/E/R (up to `2×`
-  dash length off a building, working alongside Yellow 2), and triggers T-style half-charge lightning pulses (`50%` charge on Q/W/E/R/F, `4261000_seal.vpcf`);
+  unlocks `ZenitsuF` and adds hold-to-vector obstacle ricochet (`IVectorBounceAbility`, `Order.CastVector`) on Q/E/R (up to `2×`
+  dash length off a building, working alongside Yellow 2);
   Red 1 (`ZenitsuTalents.ThunderRetaliation`) grants `+1` charge per `100` damage taken and on taking damage at/reaching max
   charge (`30` s CD) applies a strong debuff dispel on Zenitsu (blocking the triggering hit's dispellable stun via `ISameTickStunGuardAbility`)
-  and spawns `6` non-overlapping Combo-style lightning strikes (`360` u ring, `SimEventKind.AbilityCue`, no knockback); Red 2 (`ZenitsuTalents.EndlessThunder`) grants max charge (`10`, or `12` with `ZenitsuTalents.ThunderCapacity`) on every round start and
+  and spawns `6` non-overlapping Combo-style lightning strikes (`360` u ring, `SimEventKind.AbilityCue`, no knockback, `ZenitsuTalents.RetaliationStunDuration` `0.455` s stun); Red 2 (`ZenitsuTalents.EndlessThunder`) grants max charge (`10`, or `12` with `ZenitsuTalents.ThunderCapacity`) on every round start and
   passively restores `0.1` charge/s. White talents (`ZenitsuTalents`, no MR): `ZenitsuTalents.LightningAgility` (+12 AGI),
   `ZenitsuTalents.StormFortitude` (+300 max HP), `ZenitsuTalents.GaleStep` (+35 MS, +15% manual charge speed),
-  `ZenitsuTalents.ThunderclapFinisher` (+0.8 × AGI D burst, +0.25 s stun), `ZenitsuTalents.ThunderCapacity` (+2 max charge, +1 D gain),
-  `ZenitsuTalents.FirstFormFlash` (-2.5 s Q/E CD, +200 Q/E range), `ZenitsuTalents.ZigzagSurge` (-2.5 s W CD, +250 W range, +0.4 × AGI/jump),
-  and `ZenitsuTalents.TempestWrath` (-5 s R/T CD, -10 s F CD, +0.75 × AGI final R/T dashes).
+  `ZenitsuTalents.ThunderclapFinisher` (+0.6 × AGI D burst, +0.1625 s stun), `ZenitsuTalents.ThunderCapacity` (+2 max charge, +1 D gain),
+  `ZenitsuTalents.FirstFormFlash` (-2.5 s Q/E CD, +200 Q/E range), `ZenitsuTalents.ZigzagSurge` (-2.5 s W CD, +250 W range, +0.255 × AGI/jump),
+  and `ZenitsuTalents.TempestWrath` (-5 s R/T CD, -10 s F CD, +0.5625 × AGI final R/T dashes).
 - `ZenitsuD` keeps reserve, active mark targets and finisher events in snapshots; the view uses
   the drawn caster's marks above health bars and the controlled hero's reserve + active charge
   for the lower HUD. D's icon shows when spent; the cast uses spell7, breath at attach_breath

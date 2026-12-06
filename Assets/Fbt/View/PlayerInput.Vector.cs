@@ -55,6 +55,7 @@ namespace Fbt.View
             if (!(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled)) return false;
             if (!ValidateSlotBeforeAim(world, commandHero, controlled, abilityIndex, active, slot)) return true;
 
+            ClearReadOnlyInspect();
             StartVectorHold(world, controlled, slot, keySlot, abilityIndex, mouseDrag: false, castPoint, mousePos, vb);
             return true;
         }
@@ -74,6 +75,7 @@ namespace Fbt.View
                 armedSlot = -1;
                 return true;
             }
+            ClearReadOnlyInspect();
             StartVectorHold(world, controlled, slot, slot, index, mouseDrag: true, point, mousePos, vb);
             return true;
         }

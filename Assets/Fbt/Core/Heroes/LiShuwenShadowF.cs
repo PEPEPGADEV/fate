@@ -15,8 +15,8 @@ namespace Fbt.Core
     /// Li Shuwen Red #1 (<see cref="LiShuwenTalents.LethalShadow"/>) active F:
     /// Instantly grants Li Shuwen 3 s invisibility while launching a shadow clone to the clicked point.
     /// On hitting an enemy, the clone strikes (Pure, LVL 1, x2 backstab, never breaking Li Shuwen's invisibility),
-    /// severely shrinks the enemy's vision radius (3 s), slows them by 90% decaying back to normal over 1 s,
-    /// and scrambles their active skill/item keybinds for 1.5 s.
+    /// completely blinds the enemy (-100% vision radius for a fixed 2.5 s), slows them by up to 90% decaying back
+    /// to normal over 1 s (scaled by travel distance), and scrambles their active skill/item keybinds for 1.5 s.
     /// </summary>
     public sealed class LiShuwenShadowF : Ability
     {
@@ -27,15 +27,15 @@ namespace Fbt.Core
         public const short CueHitBase = 100; // 100 + (victimId & 63)
 
         public int CombatLevel { get; private set; } = 1;
-        public float CloneRange { get; private set; } = 850f;
-        public float CloneSpeed { get; private set; } = 1560f;
+        public float CloneRange { get; private set; } = 950f;
+        public float CloneSpeed { get; private set; } = 2028f;
         public float CloneHitRadius { get; private set; } = 65f;
         public float CloneForwardHitRadius { get; private set; } = 115f;
         public float StrikeDuration { get; private set; } = 0.24f;
         public float DamageMultiplier { get; private set; } = 2.0f;
         public float InvisDuration { get; private set; } = 3.0f;
-        public float VisionReductionPercent { get; private set; } = 75f;
-        public float VisionDuration { get; private set; } = 3.0f;
+        public float VisionReductionPercent { get; private set; } = 100f;
+        public float VisionDuration { get; private set; } = 2.5f;
         public float SlowPercent { get; private set; } = 90f;
         public float SlowDuration { get; private set; } = 1.0f;
         public float ScrambleDuration { get; private set; } = 1.5f;
@@ -59,15 +59,15 @@ namespace Fbt.Core
                 CastTime = Kv1.Float(values, "custom_cast_time", 0f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 18f),
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
-                CloneRange = Math.Max(100f, Kv1.Float(values, "clone_range", 850f)),
-                CloneSpeed = Math.Max(400f, Kv1.Float(values, "clone_speed", 1560f)),
+                CloneRange = Math.Max(100f, Kv1.Float(values, "clone_range", 950f)),
+                CloneSpeed = Math.Max(400f, Kv1.Float(values, "clone_speed", 2028f)),
                 CloneHitRadius = Math.Max(30f, Kv1.Float(values, "clone_hit_radius", 65f)),
                 CloneForwardHitRadius = Math.Max(40f, Kv1.Float(values, "clone_forward_hit_radius", 115f)),
                 StrikeDuration = Math.Max(0.05f, Kv1.Float(values, "strike_duration", 0.24f)),
                 DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 2.0f)),
                 InvisDuration = Math.Max(0.1f, Kv1.Float(values, "invis_duration", 3.0f)),
-                VisionReductionPercent = Math.Clamp(Kv1.Float(values, "vision_reduction_percent", 75f), 0f, 95f),
-                VisionDuration = Math.Max(0.1f, Kv1.Float(values, "vision_duration", 3.0f)),
+                VisionReductionPercent = Math.Clamp(Kv1.Float(values, "vision_reduction_percent", 100f), 0f, 100f),
+                VisionDuration = Math.Max(0.1f, Kv1.Float(values, "vision_duration", 2.5f)),
                 SlowPercent = Math.Clamp(Kv1.Float(values, "slow_percent", 90f), 0f, 99f),
                 SlowDuration = Math.Max(0.1f, Kv1.Float(values, "slow_duration", 1.0f)),
                 ScrambleDuration = Math.Max(0.1f, Kv1.Float(values, "scramble_duration", 1.5f)),
@@ -152,21 +152,13 @@ namespace Fbt.Core
                 return;
             }
 
-            // Stage == Dashing
+            // Stage == Dashing (passes straight through obstacles/walls).
             var prevPos = ClonePos;
             var toDest = CloneTarget - prevPos;
             float remDist = toDest.Length();
             float stepDist = EffectiveCloneSpeed(caster) * dt;
             bool arrived = remDist <= stepDist + 1e-3f;
-            var desired = arrived ? CloneTarget : prevPos + CloneDir * stepDist;
-
-            bool hitWall = false;
-            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(prevPos, desired, out var safe))
-            {
-                desired = safe;
-                hitWall = true;
-            }
-            ClonePos = desired;
+            ClonePos = arrived ? CloneTarget : prevPos + CloneDir * stepDist;
 
             var hit = FindClosestEnemyOnSegment(sim, caster, prevPos, ClonePos, out var hitSeen);
             if (hit != null)
@@ -178,7 +170,7 @@ namespace Fbt.Core
                 return;
             }
 
-            if (arrived || hitWall)
+            if (arrived)
             {
                 EmitCue(sim, caster, CueDissolve, ClonePos);
                 ClearClone();
@@ -229,7 +221,7 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, enemy, rawDmg,
-                isDirect: false, attackOrigin: ClonePos, breaksInvisibility: false);
+                isDirect: false, attackOrigin: ClonePos, breaksInvisibility: false, sourceAbility: this);
             bool countered = sim.WasHitCountered(caster, enemy, dealt);
             if (countered) return;
 
@@ -240,17 +232,14 @@ namespace Fbt.Core
                 float effectScale = rangeFrac < MinEffectRangeFraction
                     ? 0f
                     : Math.Clamp(rangeFrac, MinEffectRangeFraction, 1f);
-                if (effectScale > 0f)
+                var blind = sim.ApplyModifier<LiShuwenShadowBlindModifier>(enemy, caster, VisionDuration, isDirect: false);
+                if (blind != null)
                 {
-                    var blind = sim.ApplyModifier<LiShuwenShadowBlindModifier>(enemy, caster, VisionDuration, isDirect: false);
-                    if (blind != null)
-                    {
-                        blind.TotalDuration = Math.Max(blind.TotalDuration, VisionDuration);
-                        blind.VisionReductionPercent = VisionReductionPercent * effectScale;
-                        blind.SlowDuration = SlowDuration;
-                        blind.SlowRemaining = SlowDuration;
-                        blind.MaxSlowPercent = SlowPercent * effectScale;
-                    }
+                    blind.TotalDuration = Math.Max(blind.TotalDuration, VisionDuration);
+                    blind.VisionReductionPercent = VisionReductionPercent;
+                    blind.SlowDuration = SlowDuration;
+                    blind.SlowRemaining = effectScale > 0f ? SlowDuration : 0f;
+                    blind.MaxSlowPercent = SlowPercent * effectScale;
                 }
                 LiShuwenDisorientModifier.ApplyScramble(sim, caster, enemy, ScrambleDuration);
             }
@@ -342,8 +331,8 @@ namespace Fbt.Core
     /// </summary>
     public sealed class LiShuwenShadowBlindModifier : Modifier
     {
-        public float TotalDuration { get; internal set; } = 3.0f;
-        public float VisionReductionPercent { get; internal set; } = 75f;
+        public float TotalDuration { get; internal set; } = 2.5f;
+        public float VisionReductionPercent { get; internal set; } = 100f;
         public float SlowRemaining { get; internal set; } = 1.0f;
         public float SlowDuration { get; internal set; } = 1.0f;
         public float MaxSlowPercent { get; internal set; } = 90f;
@@ -389,7 +378,7 @@ namespace Fbt.Core
             SlowDuration = r.ReadSingle();
             MaxSlowPercent = r.ReadSingle();
             if (!(TotalDuration > 0f && TotalDuration <= 60f)
-                || !(VisionReductionPercent >= 0f && VisionReductionPercent <= 99f)
+                || !(VisionReductionPercent >= 0f && VisionReductionPercent <= 100f)
                 || !(SlowRemaining >= 0f && SlowRemaining <= 60f)
                 || !(SlowDuration >= 0f && SlowDuration <= 60f)
                 || !(MaxSlowPercent >= 0f && MaxSlowPercent <= 100f))

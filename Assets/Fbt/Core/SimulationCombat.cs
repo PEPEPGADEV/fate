@@ -152,7 +152,9 @@ namespace Fbt.Core
         public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false)
         {
             if (!IsAuthority || !target.IsAlive || !(duration > 0f) || level <= 0 || !(angle > 0f && angle <= 360f)) return null;
-            target.modifiers.RemoveAll(m => m is DefenseModifier dm && dm.Persistent == persistent);
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                if (target.modifiers[i] is DefenseModifier dm && dm.Persistent == persistent)
+                    target.modifiers.RemoveAt(i);
             var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry, SourceAbility = source == null ? -1 : target.abilities.IndexOf(source), Persistent = persistent, ProjectilesOnly = projectilesOnly };
             target.modifiers.Add(d);
             return d;
@@ -335,7 +337,8 @@ namespace Fbt.Core
             amount *= source != null ? source.OutgoingDamageMultiplierFor(target) : 1f;
             float dr = target.IncomingDamageReduction;
             if (dr > 0f) amount *= 1f - dr;
-            float amp = target.IncomingDamageMultiplier;
+            var sourceHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
+            float amp = target.IncomingDamageMultiplierFor(source, sourceHero);
             if (amp != 1f) amount *= amp;
             return Math.Max(0f, amount);
         }
@@ -361,7 +364,9 @@ namespace Fbt.Core
         public void RemoveDefense(Unit target, Ability source)
         {
             int index = target.abilities.IndexOf(source);
-            target.modifiers.RemoveAll(m => m is DefenseModifier d && d.SourceAbility == index);
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                if (target.modifiers[i] is DefenseModifier d && d.SourceAbility == index)
+                    target.modifiers.RemoveAt(i);
         }
 
         /// <summary>Double-precision direction between two finite points so extreme coordinates never overflow to NaN.</summary>
@@ -462,6 +467,7 @@ namespace Fbt.Core
         /// <summary>Turns Facing toward FacingGoal by the Dota turn rate (radians per 0.03 s).</summary>
         static void Turn(Unit unit, float dt)
         {
+            if (unit.Facing == unit.FacingGoal) return;
             float step = unit.CurrentTurnRate / 0.03f * dt;
             float current = MathF.Atan2(unit.Facing.Y, unit.Facing.X);
             float goal = MathF.Atan2(unit.FacingGoal.Y, unit.FacingGoal.X);
@@ -491,40 +497,58 @@ namespace Fbt.Core
             unit.FacingGoal = unit.Facing;
         }
 
+        bool IsStunBlocked(Unit target, Unit caster, Modifier stunModifier)
+        {
+            if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target))
+                return true;
+            for (int i = 0; i < target.abilities.Count; i++)
+            {
+                var a = target.abilities[i];
+                if (a.BlocksSameTickCounterHit(this, target, caster)) return true;
+                if (a is ISameTickStunGuardAbility guard && guard.BlocksSameTickStun(this, target, stunModifier)) return true;
+            }
+            return false;
+        }
+
+        static void RemoveVisibleVanishStep(Unit target)
+        {
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                if (target.modifiers[i] is VanishStepModifier v && !v.Hidden)
+                    target.modifiers.RemoveAt(i);
+        }
+
         // Refreshing the same modifier type from the same caster keeps the later deadline.
         public T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true) where T : Modifier, new()
         {
             if (!IsAuthority || !(duration > 0f) || !CanAffect(caster, target, isDirect)) return null;
             if (caster != null && target != null && caster.Team != target.Team && IsCounterBlocked(caster, target))
                 return null;
+            T existing = null;
+            for (int i = 0; i < target.modifiers.Count; i++)
+            {
+                if (target.modifiers[i] is T match && match.Caster == caster)
+                {
+                    existing = match;
+                    break;
+                }
+            }
+            if (existing != null)
+            {
+                if (existing.Stuns && IsStunBlocked(target, caster, existing))
+                    return null;
+                existing.Remaining = Math.Max(existing.Remaining, duration);
+                if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
+                if (existing.Stuns) RemoveVisibleVanishStep(target);
+                return existing;
+            }
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
             if (modifier is StunModifier stun) stun.CreatedTick = Tick;
-            if (modifier.Stuns)
-            {
-                if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target))
-                    return null;
-                for (int i = 0; i < target.abilities.Count; i++)
-                {
-                    var a = target.abilities[i];
-                    if (a.BlocksSameTickCounterHit(this, target, caster)) return null;
-                    if (a is ISameTickStunGuardAbility guard && guard.BlocksSameTickStun(this, target, modifier)) return null;
-                }
-            }
-            foreach (var m in target.modifiers)
-            {
-                if (m is T existing && existing.Caster == caster)
-                {
-                    existing.Remaining = Math.Max(existing.Remaining, duration);
-                    if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
-                    if (modifier.Stuns)
-                        target.modifiers.RemoveAll(mod => mod is VanishStepModifier v && !v.Hidden);
-                    return existing;
-                }
-            }
+            if (modifier.Stuns && IsStunBlocked(target, caster, modifier))
+                return null;
             target.modifiers.Add(modifier);
             if (modifier.Stuns)
             {
-                target.modifiers.RemoveAll(m => m is VanishStepModifier v && !v.Hidden);
+                RemoveVisibleVanishStep(target);
                 for (int i = 0; i < target.abilities.Count; i++)
                     target.abilities[i].OnOwnerStunned(this, target, subTick: true);
             }
@@ -543,6 +567,8 @@ namespace Fbt.Core
             return false;
         }
 
+        bool inContractMirrorDamage;
+
         /// <summary>Applies magical damage (reduced by target <see cref="Unit.MagicResistance"/>) while passing raw pre-resistance damage to reaction charms.</summary>
         public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true) =>
             ApplyDamage(source, target, rawAmount * (1f - (target?.MagicResistance ?? 0f)), bypassInvulnerability, rawAmount, isDirect, breaksInvisibility);
@@ -557,16 +583,24 @@ namespace Fbt.Core
                     if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
             }
             bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
-            float mult = source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
+            var sourceHeroForMult = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
+            float mult = !inContractMirrorDamage && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;
-            float dr = target.IncomingDamageReduction;
-            if (dr > 0f) amount *= 1f - dr;
-            float amp = target.IncomingDamageMultiplier;
-            if (amp != 1f) amount *= amp;
+            if (!inContractMirrorDamage)
+            {
+                float dr = target.IncomingDamageReduction;
+                if (dr > 0f) amount *= 1f - dr;
+                float amp = target.IncomingDamageMultiplierFor(source, sourceHeroForMult);
+                if (amp != 1f) amount *= amp;
+            }
             // Lua modifier_custom_invisible: dealing damage breaks invisibility (except independent clone hits).
-            if (breaksInvisibility)
-                source?.modifiers.RemoveAll(m => m is InvisibleModifier);
+            if (breaksInvisibility && source != null)
+            {
+                for (int i = source.modifiers.Count - 1; i >= 0; i--)
+                    if (source.modifiers[i] is InvisibleModifier)
+                        source.modifiers.RemoveAt(i);
+            }
             if (target.Kind == UnitKind.Master)
             {
                 float before = target.Health;
@@ -629,7 +663,25 @@ namespace Fbt.Core
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);
             }
             if (!target.IsAlive) Kill(target);
-            else if (dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime) OnReactionCharmDamage(source, target, charmAmount);
+            else if (!inContractMirrorDamage && dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime) OnReactionCharmDamage(source, target, charmAmount);
+            if (!inContractMirrorDamage && dealt > 0f && target.Kind == UnitKind.Hero && sourceHeroForMult != null
+                && sourceHeroForMult != target && sourceHeroForMult.IsAlive
+                && ContractModifier.FindPartnerLink(target, sourceHeroForMult.Id) != null)
+            {
+                var prevKind = activeDamageSource;
+                inContractMirrorDamage = true;
+                activeDamageSource = DamageSourceKind.Proc;
+                try
+                {
+                    float mirrorAmount = dealt * (ItemCatalog.ContractMirrorDamagePercent / 100f);
+                    ApplyDamage(target, sourceHeroForMult, mirrorAmount, bypassInvulnerability: true, preResistanceAmount: 0f, isDirect: false, breaksInvisibility: false);
+                }
+                finally
+                {
+                    inContractMirrorDamage = false;
+                    activeDamageSource = prevKind;
+                }
+            }
             return dealt;
         }
 

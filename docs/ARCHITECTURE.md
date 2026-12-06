@@ -150,6 +150,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   live 3-style switcher, pre-match room & draft with live `KitInspectorView` skill reader, F10 smart dummy & hitbox toggles),
   `CodexPanel` (`CodexPanel.cs`, `CodexPanel.Items.cs`,
   `CodexCatalog`: Main Menu encyclopedia for Servant/Master skill & recast trees, Base Shop, Black Market, and Relics/Grail),
+  `PatchNotesPanel` (`PatchNotesPanel.cs`: Main Menu balance changelog tab),
   `ScoreboardPanel` (buy/fight/round-end
   banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal with K/D/A & zone time, dummy DPS card),
   3D end-of-match championship podium (`MatchPodiumStage`, `MatchPodiumMeshes`, `MatchPodiumOverlay`: Fuyuki bridge

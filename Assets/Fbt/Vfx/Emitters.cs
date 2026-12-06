@@ -9,6 +9,7 @@ namespace Fbt.Vfx
         readonly FloatInput count, startTime, parentParticleScale;
         readonly int maxPerFrame;
         readonly float initFromKilledParent;
+        readonly bool readsParent;
         sealed class State : IReusableState
         {
             public int Remaining;
@@ -25,15 +26,18 @@ namespace Fbt.Vfx
 
         public InstantaneousEmitter(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             count = kv.FloatInput("m_nParticlesToEmit", 100f);
             startTime = kv.FloatInput("m_flStartTime", 0f);
             parentParticleScale = kv.FloatInput("m_flParentParticleScale", -1f);
             maxPerFrame = kv.Int("m_nMaxEmittedPerFrame", -1);
             initFromKilledParent = kv.Float("m_flInitFromKilledParentParticles");
+            readsParent = initFromKilledParent > 0f || !parentParticleScale.IsLiteral || parentParticleScale.Eval(null) != -1f;
             // shortcut: snapshot emission (m_nSnapshotControlPoint) and m_nEventType other than killed are not ported; both stay in the field audit when set.
         }
 
         public override bool EmitsOnParentKill => initFromKilledParent > 0f;
+        internal override bool ReadsParentParticles => readsParent;
 
         public override bool MayCreateMoreParticles(ParticleSystem s)
         {
@@ -119,6 +123,7 @@ namespace Fbt.Vfx
 
         public ContinuousEmitter(Kv kv, int behaviorVersion) : base(kv)
         {
+            AllocateStateSlot();
             rate = kv.FloatInput("m_flEmitRate", 100f);
             startTime = kv.FloatInput("m_flStartTime", 0f);
             duration = kv.FloatInput("m_flEmissionDuration", 0f);
@@ -133,6 +138,7 @@ namespace Fbt.Vfx
         }
 
         public override bool EmitsOnParentKill => initFromKilledParent;
+        internal override bool ReadsParentParticles => initFromKilledParent || scalePerParentParticle > 0f;
 
         bool IsFinite(State st) => st.Duration != 0f || !steadyRateCanBePositive;
 
@@ -162,9 +168,14 @@ namespace Fbt.Vfx
             st.TimeBase = timeBase;
         }
 
+        internal void ClearPendingEndCapEmit(ParticleSystem s) => Get(s).ForcePending = false;
+
         public override bool MayCreateMoreParticles(ParticleSystem s)
         {
             var st = Get(s);
+            if (st.ForcePending && s.InEndCap
+                && (!RunsInCurrentPhase(s) || IsPastFadeOut(s) || (st.Duration != 0f && s.Age - s.FrameTime > st.WindowStart + st.Duration)))
+                st.ForcePending = false;
             if (st.Stopped && !st.ForcePending) return false;
             if (st.WindowStart == -1f) return !s.InEndCap || s.Age <= 2f;
             if (initFromKilledParent || IsPastFadeOut(s)) return false;
@@ -179,16 +190,16 @@ namespace Fbt.Vfx
             float start = st.TimeBase + startTime.Eval(s);
             st.WindowStart = start;
             float time = s.Age, step = s.FrameTime;
-            if (start > time) return;
+            if (start > time) { if (s.InEndCap) st.ForcePending = false; return; }
             // A rate driven by the collection age is read at the age since the window started.
             float r = Math.Max(0f, strength * (rate.IsCollectionAge ? rate.AtAge(s.Age - start) : rate.Eval(s)));
-            if (r <= 0f) return;
+            if (r <= 0f) { if (s.InEndCap) st.ForcePending = false; return; }
 
             double previous, current = time, span, budget;
             if (initFromKilledParent)
             {
                 int events = s.EmitterEventCount;
-                if (events == 0) return;
+                if (events == 0) { if (s.InEndCap) st.ForcePending = false; return; }
                 if (IsFinite(st)) current = Math.Min(Math.Max(current, start), start + EmitSpan(st));
                 previous = current;
                 span = 0d;
@@ -200,8 +211,8 @@ namespace Fbt.Vfx
                     r *= s.Parent != null ? s.Parent.Particles.Count * scalePerParentParticle : scalePerParentParticle;
                 else if (emissionScale > 0f)
                     r *= (s.HighestControlPoint + 1) * emissionScale;
-                if (r <= 0f || (st.Stopped && !st.ForcePending) || IsPastFadeOut(s)) return;
-                if (st.Duration != 0f && time - step > start + st.Duration) return;
+                if (r <= 0f || (st.Stopped && !st.ForcePending) || IsPastFadeOut(s)) { if (s.InEndCap) st.ForcePending = false; return; }
+                if (st.Duration != 0f && time - step > start + st.Duration) { if (s.InEndCap) st.ForcePending = false; return; }
                 previous = s.StepStartAge;
                 if (IsFinite(st))
                 {
@@ -258,6 +269,7 @@ namespace Fbt.Vfx
 
         public MaintainEmitter(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             count = kv.FloatInput("m_nParticlesToMaintain", 100f);
             duration = kv.FloatInput("m_flEmissionDuration", 0f);
             scale = kv.FloatInput("m_flScale", 1f);
@@ -283,9 +295,22 @@ namespace Fbt.Vfx
             if (final) state.FinalPending = true; else state.Stopped = true;
         }
 
+        internal void ClearPendingEndCapEmit(ParticleSystem s)
+        {
+            var state = s.State<State>(this);
+            if (!state.FinalPending) return;
+            state.FinalPending = false;
+            state.Stopped = true;
+        }
+
         public override bool MayCreateMoreParticles(ParticleSystem s)
         {
             var state = s.State<State>(this);
+            if (state.FinalPending && s.InEndCap && !RunsInCurrentPhase(s))
+            {
+                state.FinalPending = false;
+                state.Stopped = true;
+            }
             float d = duration.Eval(s);
             return !state.Stopped && !IsPastFadeOut(s) && (d == 0f || s.Age - s.FrameTime <= d + state.TimeBase + start);
         }
@@ -335,6 +360,7 @@ namespace Fbt.Vfx
 
         public NoiseEmitter(Kv kv, int version) : base(kv)
         {
+            AllocateStateSlot();
             duration = kv.FloatInput("m_flEmissionDuration", 0f);
             start = kv.FloatInput("m_flStartTime", 0f);
             noiseScale = kv.FloatInput("m_flNoiseScale", 0.1f);
@@ -372,7 +398,7 @@ namespace Fbt.Vfx
         {
             var state = s.State<State>(this);
             float amplitude = absolute ? 1f : 0.5f;
-            var position = worldCP < 0 ? Vector3.Zero : (s.ControlPoint(worldCP).Position + locationOffset) * worldScale;
+            var position = worldCP < 0 ? Vector3.Zero : (s.ControlPointRef(worldCP).Position + locationOffset) * worldScale;
             // shortcut: collection age substitutes world time; upgrade with a shared VFX world clock.
             float time = (offset + s.Age) * noiseScale.Eval(s) + (int)(s.Age * 1000f) * worldTimeScale;
             float noise = Noise.Value3D(position + new Vector3(time));
@@ -382,7 +408,7 @@ namespace Fbt.Vfx
             float rate = Math.Clamp(span * amplitude * noise + (1f - amplitude) * span + low, 0f, 2147483600f) * strength;
             if (scaleCP >= 0 && scaleField != -1)
             {
-                var p = s.ControlPoint(scaleCP).Position;
+                var p = s.ControlPointRef(scaleCP).Position;
                 rate *= Math.Max(0f, scaleField == 0 ? p.X : scaleField == 1 ? p.Y : scaleField == 2 ? p.Z : 0f);
             }
             float indexScale = s.HighestControlPoint * emissionScale;

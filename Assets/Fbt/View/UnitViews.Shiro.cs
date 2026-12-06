@@ -96,8 +96,9 @@ namespace Fbt.View
             var sb = ShiroSwordBarrage.Of(unit);
             if (sp == null && sb == null) return false;
 
-            if (mv.Hand == null && e.Transform != null)
+            if (!mv.HandSearched && mv.Hand == null && e.Transform != null)
             {
+                mv.HandSearched = true;
                 foreach (var at in e.Transform.GetComponentsInChildren<Transform>(true))
                     if (at.name == "attach_hand") { mv.Hand = at; break; }
             }
@@ -250,7 +251,8 @@ namespace Fbt.View
             {
                 var m = list[k];
                 shiroLiveMatSeqs.Add(m.SeqId);
-                if (ownTeam >= 0 && master.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(m.Position, ownTeam))
+                if (ownTeam >= 0 && master.Team != ownTeam && visionWorld != null
+                    && !(FogOfWarView.TrySampleSimPointVisible(m.Position, out bool matVis) ? matVis : visionWorld.HasTeamSight(m.Position, ownTeam)))
                     continue;
 
                 var dir = new Vector3(m.Direction.X, 0f, m.Direction.Y);
@@ -583,7 +585,8 @@ namespace Fbt.View
 
                 shiroLiveProjIds.Add(p.Id);
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
-                if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(simPos, ownTeam))
+                if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis) ? projVis : visionWorld.HasTeamSight(simPos, ownTeam)))
                     continue;
 
                 EnsureShiroWeaponAssets();
@@ -670,7 +673,8 @@ namespace Fbt.View
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
-                if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(simPos, ownTeam))
+                if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool poseVis) ? poseVis : visionWorld.HasTeamSight(simPos, ownTeam)))
                     return false;
                 float visualH = source != null ? (Visual(source, p.AbilityIndex)?.ProjectileHeight ?? 0f) * WorldScale.MetersPerUnit : 0f;
                 float h = p.SourceItem != ItemId.None ? 1.60f : (visualH > 0.05f ? visualH : ShiroWeaponHeight);

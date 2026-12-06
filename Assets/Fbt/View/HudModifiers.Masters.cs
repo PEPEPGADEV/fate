@@ -7,9 +7,21 @@ namespace Fbt.View
     public static partial class HudModifiers
     {
         static Texture2D shiroPassiveIcon, shiroPassiveCompleteIcon, shiroFIcon;
+        static bool shiroPassiveTried, shiroPassiveCompleteTried, shiroFTried;
+        static readonly string[] ShiroStageBadges = { "ЭТ.0", "ЭТ.1", "ЭТ.2", "ЭТ.3", "ЭТ.4", "ЭТ.5", "ЭТ.6", "ЭТ.7" };
+        static readonly string[] ShiroStageTitles =
+        {
+            "Путь Проекции · Этап 0", "Путь Проекции · Этап 1", "Путь Проекции · Этап 2", "Путь Проекции · Этап 3",
+            "Путь Проекции · Этап 4", "Путь Проекции · Этап 5", "Путь Проекции · Этап 6", "Путь Проекции · Этап 7",
+        };
 
-        static Texture2D LoadShiroIcon(ref Texture2D cache, string path) =>
-            cache != null ? cache : (cache = Resources.Load<Texture2D>(path));
+        static Texture2D LoadShiroIcon(ref Texture2D cache, ref bool tried, string path)
+        {
+            if (cache != null) return cache;
+            if (tried && ReferenceEquals(cache, null)) return null;
+            tried = true;
+            return cache = Resources.Load<Texture2D>(path);
+        }
 
         static void CollectMasterModifiers(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
         {
@@ -17,20 +29,33 @@ namespace Fbt.View
             {
                 bool netDebuff = evo.AllStatsPercent < 0f || evo.CooldownPercent > 0f || evo.MagicResistanceBonus < 0f;
                 int stage = evo.HighestStage;
-                string badge = $"ЭТ.{stage}";
+                string badge = (uint)stage < (uint)ShiroStageBadges.Length ? ShiroStageBadges[stage] : $"ЭТ.{stage}";
+                string title = (uint)stage < (uint)ShiroStageTitles.Length ? ShiroStageTitles[stage] : $"Путь Проекции · Этап {stage}";
                 string desc = null;
                 if (includeTooltipText)
                 {
                     int statsPct = Mathf.RoundToInt(evo.AllStatsPercent);
                     int mrPct = Mathf.RoundToInt(evo.MagicResistanceBonus * 100f);
                     int cdPct = Mathf.RoundToInt(evo.CooldownPercent);
+                    var proj = ShiroProjection.Of(evo.Caster);
+                    int discountPct = proj != null
+                        ? proj.DiscountPercent(evo.Caster)
+                        : Mathf.Clamp(stage * ShiroEvolution.StageDiscountPercent + (evo.HasStage(5) ? ShiroEvolution.Stage5DiscountPercent : 0), 0, 90);
+                    int bmBonus = proj?.BlackMarketCostBonusPercent ?? 50;
                     desc = $"Этап {stage}/7 · Потрачено печатей: {evo.TotalManaSpent}/{ShiroEvolution.Stage4SpentThreshold}\n" +
-                           $"Статы: {(statsPct >= 0 ? "+" : "")}{statsPct}% · Маг. резист: {(mrPct >= 0 ? "+" : "")}{mrPct}% · КД: {(cdPct >= 0 ? "+" : "")}{cdPct}%";
+                           $"Статы: {(statsPct >= 0 ? "+" : "")}{statsPct}% · Маг. резист: {(mrPct >= 0 ? "+" : "")}{mrPct}% · КД: {(cdPct >= 0 ? "+" : "")}{cdPct}%\n" +
+                           $"Проекция: скидка −{discountPct}% (−{ShiroEvolution.StageDiscountPercent}%/этап{(evo.HasStage(5) ? $" + −{ShiroEvolution.Stage5DiscountPercent}% за 5 этап" : "")}) · ЧР +{bmBonus}%";
+                    if (evo.HasStage(1))
+                    {
+                        int freeCur = proj?.FreeProjections ?? 0;
+                        int freeMax = proj?.MaxFreeProjections ?? 3;
+                        desc += $"\nБеспл. проекции: {freeCur}/{freeMax} (+1/раунд с 1 раунда)";
+                    }
                     if (evo.HasMaxSealPenalty) desc += "\nМакс. печати Широ: −1 (снимается улучшением мастера)";
                 }
                 var icon = evo.HasAllStages
-                    ? LoadShiroIcon(ref shiroPassiveCompleteIcon, "Hud/shiro_passive_complete")
-                    : LoadShiroIcon(ref shiroPassiveIcon, "Hud/shiro_passive");
+                    ? LoadShiroIcon(ref shiroPassiveCompleteIcon, ref shiroPassiveCompleteTried, "Hud/shiro_passive_complete")
+                    : LoadShiroIcon(ref shiroPassiveIcon, ref shiroPassiveTried, "Hud/shiro_passive");
                 results.Add(new HudBuffInfo
                 {
                     Key = "shiro_evo",
@@ -40,21 +65,21 @@ namespace Fbt.View
                     Badge = badge,
                     Remaining = 0f,
                     Fraction = -1f,
-                    Title = $"Путь Проекции · Этап {stage}",
+                    Title = title,
                     Description = desc,
                 });
             }
 
             if (ShiroSwordOrbitModifier.Of(unit) is ShiroSwordOrbitModifier orbit)
             {
-                var icon = LoadShiroIcon(ref shiroFIcon, "Hud/shiro_f");
+                var icon = LoadShiroIcon(ref shiroFIcon, ref shiroFTried, "Hud/shiro_f");
                 results.Add(new HudBuffInfo
                 {
                     Key = "shiro_orbit",
                     Kind = HudBuffKind.Buff,
                     Icon = icon,
                     Glyph = icon == null ? "МЕЧИ" : null,
-                    Badge = $"{orbit.Swords}/{orbit.MaxSwords}",
+                    Badge = FormatStackRatio(orbit.Swords, orbit.MaxSwords),
                     Remaining = orbit.Remaining,
                     Fraction = orbit.TotalDuration > 0f ? Mathf.Clamp01(orbit.Remaining / orbit.TotalDuration) : -1f,
                     CombatLevel = orbit.SwordLevel,

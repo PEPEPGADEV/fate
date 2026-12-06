@@ -71,7 +71,11 @@ namespace Fbt.View
             if (!(a is Core.LiShuwenQ q)) return null;
             bool ghost = u != null && LiShuwenTalents.HasGhostLunge(u);
             bool harmony = u != null && LiShuwenTalents.HasGrandmasterFlow(u);
+            bool destruction = u != null && LiShuwenTalents.HasLethalShadow(u);
             string walls = ghost ? "рывок проходит сквозь здания" : "останавливается о стены";
+            string visionNote = destruction
+                ? "даёт обзор сквозь препятствия — вокруг сужается, а впереди сильно растёт; враги не видят конус обзора"
+                : "даёт обзор сквозь препятствия — вокруг сужается, а впереди сильно растёт";
             string aoeGuard = harmony ? " С талантом «Путь гармонии» во время Q защищён от AoE (попадают только таргетные способности)." : "";
             string stunPart = ghost
                 ? $"оглушение {q.MinStunDuration:0.##}–{q.MaxStunDuration:0.##} с и отбрасывание на {q.MinKnockbackDistance:0}–{q.MaxKnockbackDistance:0}"
@@ -84,9 +88,9 @@ namespace Fbt.View
                 ? $" При попадании открывает неразвеиваемый рекаст Q2 на {recastWin:0.##} с с обзором на цель."
                 : $" При попадании открывает рекаст Q2 на {recastWin:0.##} с для бекдеша и телепорта к цели.";
             int fullLvl = q.EffectiveCombatLevel(u);
-            string lvlText = fullLvl > 1 ? $"LVL 1 → {fullLvl} на полном заряде" : $"LVL {fullLvl}";
+            string lvlText = $"LVL {fullLvl}";
             return $"Заряжаемая стойка до {q.CastTime:0.##} с (повторное Q отпускает раньше; можно доводить направление; " +
-                   $"даёт обзор сквозь препятствия — вокруг сужается, а впереди сильно растёт).{aoeGuard} " +
+                   $"{visionNote}).{aoeGuard} " +
                    $"Рывок на {q.MinDashDistance:0}–{q.MaxDashDistance:0} ({walls}), {lvlText}: " +
                    $"{q.MinDamageMultiplier:0.###}–{q.MaxDamageMultiplier:0.###} × СИЛ{DmgStr(u, q.MaxDamageMultiplier)} {DmgWord(u)} урона, " +
                    $"{stunPart}.{wallSlam}{recastSuffix}";
@@ -143,21 +147,21 @@ namespace Fbt.View
             float destGain = d.EffectiveDestructionGainPer100Damage(u) * resourceMult;
             int kbBaseCutPct = (int)System.MathF.Round((1f - d.KnockbackBaseMultiplier) * 100f);
             string kbNote = $"Сила и скорость отбрасывания Ли Шувэня растут от стаков на цели (база -{kbBaseCutPct}%, +{d.KnockbackDistancePerStack * 100f:0.#}% дальности и +{d.KnockbackSpeedPerStack * 100f:0.#}% скорости за стак).";
-            string harmonyText = $"Гармония (0–{d.HarmonyMax:0}, копится в медитации по {harmGain:0.##}/с, падает от урона способностей): до +{d.HarmonyMax * d.HarmonyMagicResistPerPoint * 100f:0.#}% маг. защиты и +{d.HarmonyHealPercentPerPoint:0.#}% эффективности лечения за очко.";
-            string destructionText = $"Разрушение (0–{d.DestructionMax:0}, копится от урона способностей по {destGain:0.##} за 100 урона, падает от медитации и получения урона): до +{d.DestructionMax * d.DestructionStatsPerPoint:0.#} ко всем статам, +{d.DestructionIncomingDamagePercentPerPoint:0.#}% входящего урона по Ли Шувэню за очко и +1% скорости рывков и клона F (при 100% — ×2 скорость и проход рывков сквозь здания).";
+            string harmonyText = $"Гармония (0–{d.HarmonyMax:0}, копится в медитации по {harmGain:0.##}/с, падает от урона способностей и слегка от получения урона): до +{d.HarmonyMax * d.HarmonyMagicResistPerPoint * 100f:0.#}% маг. защиты и +{d.HarmonyHealPercentPerPoint:0.#}% эффективности лечения за очко.";
+            string destructionText = $"Разрушение (0–{d.DestructionMax:0}, копится от урона способностей по {destGain:0.##} за 100 урона, падает от медитации и получения урона): до +{d.DestructionMax * d.DestructionStatsPerPoint:0.#} ко всем статам, +{d.DestructionMoveSpeedPerPoint:0.#} скорости бега за очко (до +{d.DestructionMax * d.DestructionMoveSpeedPerPoint:0}), +{d.DestructionIncomingDamagePercentPerPoint:0.#}% входящего урона по Ли Шувэню за очко и +1% скорости рывков и клона F (при 100% — ×2 скорость и проход рывков сквозь здания).";
             if (u != null && LiShuwenTalents.HasLethalShadow(u))
             {
-                string red1Shred = $"Каждый тик урона способностей замедляет врага на {d.Red1ShredMoveSpeedPercentPerTick:0.#}% бега и {d.Red1ShredTurnRatePercentPerTick:0.#}% скорости поворота ({shredDur:0.##} с, до {d.Red1ShredMaxStacks} стаков, вместо снижения статов и маг. защиты). {kbNote}";
-                return $"Путь разрушения: магрезист Ли Шувэня равен 0%, шкала Гармонии убрана ({destructionText}) Регенерация HP заменена на рывок с послеобразами по атаке-перемещению за {d.RedBlinkDestructionCost:0} Разрушения (дальность {d.RedBlinkRange:0}; на 100% Разрушения проходит сквозь здания). " +
+                string red1Shred = $"Урон способностей накладывает стаки по % от макс. HP врага ({shredDur:0.##} с, до {d.Red1ShredMaxStacks} стаков; не усиливают отталкивание): каждый стак даёт +{d.Red1ShredDamageAmpPerStack:0.#}% входящего урона по цели и замедляет бег на {d.Red1ShredMoveSpeedPercentPerTick:0.#}% (макс. {d.Red1ShredMaxMoveSpeedSlowPercent:0}%) и поворот на {d.Red1ShredTurnRatePercentPerTick:0.#}% (макс. {d.Red1ShredMaxTurnRateSlowPercent:0}%), вместо снижения статов и маг. защиты.";
+                return $"Путь разрушения: магрезист Ли Шувэня равен 0%, шкала Гармонии убрана ({destructionText}) Регенерация HP заменена на рывок с послеобразами по атаке-перемещению после попадания способностью (кроме комбо) или после применения F даже без попадания (дальность {d.RedBlinkRange:0}; на 100% Разрушения проходит сквозь здания). " +
                        $"Все скиллы становятся LVL 1, наносят чистый урон и удваивают урон в спину (кроме комбо G). {red1Shred}";
             }
             string shred = $"Каждый тик урона способностей снижает все характеристики врага на {statShred:0.##} и маг. защиту на {mrShredPct:0.##}% ({shredDur:0.##} с, до {d.ShredMaxStacks} стаков). {kbNote}";
             if (u != null && LiShuwenTalents.HasGrandmasterFlow(u))
             {
-                return $"Путь гармонии (шкала Разрушения убрана): стоя неподвижно {d.StandDelay:0.##} с, Ли Шувэнь входит в усиленную медитацию, восстанавливая {d.HealPerSecond:0} HP/с " +
-                       $"и {d.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо). Клик автоатакой по вражескому герою в радиусе {d.ShadowStartRange:0} из медитации или пока враг не видит Ли Шувэня (КД {d.ShadowCooldown:0.#} с) мгновенно переносит Ли Шувэня за его спину, где он неслышно следует с любой его скоростью (включая быстрые рывки), сливаясь с окружением (не невидимость, отбрасывает тень, полоска HP скрыта, нельзя выделить и выбрать целью, защищён от AoE; сбивается получением урона и раскрывается истинным зрением — становится доступен для выделения, таргетных и AoE-атак, а также заметно медленнее следует за врагом и копирует его поворот), сохраняя лечение, набор Гармонии и откат скиллов от медитации. При достижении {d.HarmonyMax:0} Гармонии даёт невидимость (не сбивается способностями, сбрасывается на {d.HarmonyStealthDropThreshold:0} Гармонии или при попадании комбо). {harmonyText} Базовая W, E, Q и Q2 наносят урон в {d.Red2MultiHitTicks} тика. {shred}";
+                return $"Путь гармонии (шкала Разрушения убрана): стоя неподвижно вне обзора врагов {d.StandDelay:0.##} с, Ли Шувэнь входит в усиленную медитацию, восстанавливая {d.HealPerSecond:0.#} HP/с " +
+                       $"и {d.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо). Попадание любой способностью (кроме комбо) сокращает её перезарядку на 1% от максимума за каждый стак дебаффа на цели (1 раз за каст). Клик автоатакой по вражескому герою в радиусе {d.ShadowStartRange:0} из медитации или пока враг не видит Ли Шувэня (до {d.ShadowMaxDuration:0.#} с, КД {d.ShadowCooldown:0.#} с) мгновенно переносит Ли Шувэня за его спину, где он неслышно следует с любой его скоростью (включая быстрые рывки), сливаясь с окружением (не невидимость, отбрасывает тень, полоска HP скрыта от врагов, нельзя выделить и выбрать целью, защищён от AoE; сбивается получением урона и раскрывается истинным зрением — становится виден с полоской HP, доступен для выделения, таргетных и AoE-атак, а также заметно медленнее следует за врагом и копирует его поворот), сохраняя лечение, набор Гармонии и откат скиллов от медитации. При достижении {d.HarmonyMax:0} Гармонии даёт невидимость и +{d.HarmonyStealthMoveSpeedBonus:0} к скорости бега (не сбивается способностями, временно раскрывается на {d.HarmonyStealthBreakDuration:0.##} с при нанесении или получении урона; сбрасывается на {d.HarmonyStealthDropThreshold:0} Гармонии или при попадании комбо). {harmonyText} Базовая W, E, Q и Q2 наносят урон в {d.Red2MultiHitTicks} тика. {shred}";
             }
-            return $"Пассивная способность: стоя неподвижно {d.StandDelay:0.##} с, Ли Шувэнь входит в медитацию и восстанавливает {d.HealPerSecond:0} HP/с. {harmonyText} {destructionText} {shred}";
+            return $"Пассивная способность: стоя неподвижно вне обзора врагов {d.StandDelay:0.##} с, Ли Шувэнь входит в медитацию и восстанавливает {d.HealPerSecond:0.#} HP/с. {harmonyText} {destructionText} {shred}";
         }
 
         // attack_3 clip (fbx frames 920..961, 30 fps, 1.367s):
@@ -262,12 +266,12 @@ namespace Fbt.View
             int effLvl = r.EffectiveCombatLevel(u);
             string lvlText = effLvl > 0 ? $"LVL {effLvl}" : "без LVL";
             string baseDesc =
-                $"Подготовка ({r.CastTime:0.##} с, дальность {castRange:0}), затем телепорт за цель по направлению каста и {r.StrikesPerPhase} удара " +
+                $"Подготовка ({r.CastTime:0.##} с, дальность {castRange:0}; не сбивается обычными оглушениями), затем телепорт за цель по направлению каста и {r.StrikesPerPhase} удара " +
                 $"(интервал {r.StrikeInterval:0.##} с), после чего телепорт на противоположную сторону и ещё {r.StrikesPerPhase} удара " +
-                $"({lvlText}): каждый удар наносит {strikeMult:0.###} × ЛОВ{Dmg(u, strikeMult)} {DmgWord(u)} урона " +
+                $"({lvlText}, без оглушения): каждый удар наносит {strikeMult:0.###} × ЛОВ{Dmg(u, strikeMult)} {DmgWord(u)} урона " +
                 $"и отбрасывает на {r.StrikeKnockbackDistance:0}.";
             if (u != null && LiShuwenTalents.HasPhantomAssault(u))
-                baseDesc += $" Фантомный натиск: можно применять и не в цель — Ли Шувэнь бросает очки (LVL {r.EffectiveGlassesCombatLevel(u)}) на дальность до {r.GlassesRange:0} (каст и серия ударов через очки быстрее на {r.GlassesSpeedBonusPercent:0}%), и при попадании сразу начинает серию ударов. Во время ударов в Ли Шувэня попадают только таргетные способности, а каждый удар переворачивает экран врага (на 90° / 180°) и перемешивает раскладку скиллов и предметов на {r.DisorientDuration:0.##} с.";
+                baseDesc += $" Фантомный натиск: можно применять и не в цель — Ли Шувэнь бросает очки (LVL {r.EffectiveGlassesCombatLevel(u)}) на дальность до {r.GlassesRange:0} (каст и серия ударов через очки быстрее на {r.GlassesSpeedBonusPercent:0}%), и при попадании сразу начинает серию ударов. Во время ударов в Ли Шувэня попадают только таргетные способности, а каждый удар снижает личный обзор врага на {r.VisionReductionPercentPerHit:0}% на {r.VisionReductionDuration:0.##} с (складывается вплоть до полной слепоты).";
             return baseDesc;
         }
 
@@ -287,7 +291,7 @@ namespace Fbt.View
         static string DescribeLiShuwenF(Ability a, Unit u)
         {
             if (!(a is Core.LiShuwenF f)) return null;
-            return $"Контрстойка на {f.StanceDuration:0.##} с. При получении вражеского урона гасит удар, телепортируется за спину атакующему " +
+            return $"Контрстойка на {f.StanceDuration:0.##} с. При получении вражеского урона гасит удар, восстанавливает +{f.ProcHarmonyRestore:0} Гармонии, телепортируется за спину атакующему " +
                    $"и через {f.StrikeDelay:0.##} с наносит удар LVL {f.EffectiveCombatLevel(u)} на {f.StrikeDamageMultiplier:0.###} × ЛОВ{Dmg(u, f.StrikeDamageMultiplier)} " +
                    $"маг. урона, замораживая цель на {f.BurstDelay:0.##} с. Затем отталкивает цель ({f.BurstDamageMultiplier:0.###} × ЛОВ{Dmg(u, f.BurstDamageMultiplier)}) " +
                    $"и выпускает перед собой вихревое торнадо на {f.TornadoDuration:0.##} с, толкающее всех врагов ({f.TornadoDamageMultiplier:0.###} × ЛОВ{Dmg(u, f.TornadoDamageMultiplier)}).";
@@ -305,10 +309,10 @@ namespace Fbt.View
         static string DescribeLiShuwenShadowF(Ability a, Unit u)
         {
             if (!(a is Core.LiShuwenShadowF sf)) return null;
-            return $"Ли Шувэнь получает невидимость на {sf.InvisDuration:0.##} с и запускает в точку клика клона (до {sf.CloneRange:0}). " +
+            return $"Ли Шувэнь получает невидимость на {sf.InvisDuration:0.##} с и запускает в точку клика клона сквозь препятствия (до {sf.CloneRange:0}). " +
                    $"При попадании клон наносит удар LVL {sf.EffectiveCombatLevel(u)} на {sf.DamageMultiplier:0.###} × ЛОВ{Dmg(u, sf.DamageMultiplier)} {DmgWord(u)} урона " +
-                   $"(не снимает невидимость), перемешивает раскладку скиллов и предметов на {sf.ScrambleDuration:0.##} с, а при пробеге от {sf.MinEffectRangeFraction * 100f:0}% до 100% дальности " +
-                   $"снижает радиус обзора цели до -{sf.VisionReductionPercent:0}% ({sf.VisionDuration:0.##} с) и замедляет до {sf.SlowPercent:0}% с плавным восстановлением за {sf.SlowDuration:0.##} с.";
+                   $"(не снимает невидимость), перемешивает раскладку скиллов и предметов на {sf.ScrambleDuration:0.##} с, полностью отключает обзор цели на {sf.VisionDuration:0.##} с (−{sf.VisionReductionPercent:0}%), " +
+                   $"а при пробеге от {sf.MinEffectRangeFraction * 100f:0}% до 100% дальности замедляет до {sf.SlowPercent:0}% с плавным восстановлением за {sf.SlowDuration:0.##} с.";
         }
 
         // FGO Old Li Shuwen 3rd Ascension NP ("No Second Strike — Zesshou: Mouko Kouhaizan"):
@@ -346,13 +350,18 @@ namespace Fbt.View
         {
             if (!(a is Core.LiShuwenT t)) return null;
             float dmgMult = t.EffectiveDamageMultiplier(u);
+            bool harmony = u != null && LiShuwenTalents.HasGrandmasterFlow(u);
+            bool destruction = u != null && LiShuwenTalents.HasLethalShadow(u);
+            string guardText = harmony
+                ? "иммунитет к обычным оглушениям и отбрасыванию"
+                : "иммунитет к отбрасыванию, но прерывается оглушением";
             string extra = "";
-            if (u != null && LiShuwenTalents.HasGrandmasterFlow(u))
+            if (harmony)
                 extra = $" Путь гармонии: всю фазу подготовки создаёт перед собой поле, замедляющее самих врагов (бег, рывки, касты, повороты) на {t.HarmonySlowBasePercent:0}% + Гармония (сейчас {t.HarmonySlowPercentFor(u):0}%, лимит {t.HarmonySlowMaxPercent:0}%); снимается при выходе из зоны или начале ударов.";
-            else if (u != null && LiShuwenTalents.HasLethalShadow(u))
-                extra = " Путь разрушения: если первая тычка задевает врага перед собой, все последующие удары идут прямо по этой цели независимо от расстояния.";
-            return $"Входит в стойку удара (иммунитет к отбрасыванию, но прерывается оглушением) и останавливает отбрасывание пойманного врага, " +
-                   $"упирает кулак в сторону цели ({t.ChargeDuration:0.##} с) и выпускает конус ударной волны без LVL на {t.ConeLength:0}: " +
+            else if (destruction)
+                extra = $" Путь разрушения: применяется в цель (дальность {t.ManualSnapRadius:0}) или просто в точку; если первая тычка задевает цель, все последующие удары идут прямо по ней независимо от расстояния.";
+            return $"Входит в стойку удара ({guardText}) и останавливает отбрасывание пойманного врага, " +
+                   $"упирает кулак в сторону цели ({t.ChargeDuration:0.##} с; первая тычка оглушает на {t.FirstHitStunDuration:0.##} с) и выпускает конус ударной волны без LVL на {t.ConeLength:0}: " +
                    $"{t.BurstTicks} нарастающих тика на суммарные " +
                    $"{dmgMult:0.###} × (ЛОВ + СИЛ){DmgStrAgi(u, dmgMult)} {DmgWord(u)} урона, оглушение на {t.FinalStunDuration:0.##} с и отбрасывание на {t.KnockbackDistance:0}.{extra}";
         }

@@ -19,11 +19,10 @@ namespace Fbt.View
         bool HasHoveredTooltip =>
             hoveredSlot != null || hoveredMasterSlot != null || hoveredBuff != null
             || hoveredItemSlot >= 0 || hoveredGrailBoon > 0 || hoveredRelicOffer
-            || hoveredShopItem != ItemId.None;
+            || hoveredShopItem != ItemId.None || hoveredMasterService;
 
-        public void HideTooltip()
+        void ClearTooltipHoverState()
         {
-            bool owned = HasHoveredTooltip;
             hoveredSlot = null;
             hoveredMasterSlot = null;
             hoveredBuff = null;
@@ -32,7 +31,44 @@ namespace Fbt.View
             hoveredRelicOffer = false;
             hoveredShopItem = ItemId.None;
             hoveredShopAnchor = null;
-            if (owned && tooltip != null) tooltip.style.display = DisplayStyle.None;
+            hoveredMasterService = false;
+            hoveredMasterServiceAnchor = null;
+        }
+
+        void ResetTooltipPosition()
+        {
+            lastTooltipLeft = float.NaN;
+            lastTooltipBottom = float.NaN;
+            tooltipWidthMeasured = false;
+            positionedTooltipAnchor = null;
+        }
+
+        static void SetLabelText(Label label, string next)
+        {
+            if (label != null && label.text != next)
+                label.text = next;
+        }
+
+        static void SetDisplay(VisualElement el, DisplayStyle next)
+        {
+            if (el != null && el.style.display != next)
+                el.style.display = next;
+        }
+
+        static Rect GetUnscaledWorldBound(VisualElement el)
+        {
+            if (el == null) return default;
+            if (el.parent != null && el.layout.width > 0f)
+                return el.parent.LocalToWorld(el.layout);
+            return el.worldBound;
+        }
+
+        public void HideTooltip()
+        {
+            bool owned = HasHoveredTooltip;
+            ClearTooltipHoverState();
+            ResetTooltipPosition();
+            if (owned && tooltip != null) SetDisplay(tooltip, DisplayStyle.None);
         }
 
         public void NotifySlotRejected(int slotIndex, string reason)
@@ -338,14 +374,12 @@ namespace Fbt.View
         void OpenSlotTooltip(Slot slot, VisualElement anchor)
         {
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredSlot == slot;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
             hoveredSlot = slot;
-            hoveredMasterSlot = null;
-            hoveredBuff = null;
-            hoveredItemSlot = -1;
-            hoveredGrailBoon = 0;
-            hoveredRelicOffer = false;
             RefreshSlotTooltipContent(slot);
-            tooltip.style.display = DisplayStyle.Flex;
+            SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
@@ -355,14 +389,12 @@ namespace Fbt.View
             var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
             var master = world != null && cardHero != null ? world.GetMaster(cardHero) : null;
             if (master == null || ms.AbilityIndex >= master.Abilities.Count) return;
+            bool sameAnchor = ms.Root == positionedTooltipAnchor && hoveredMasterSlot == ms;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
             hoveredMasterSlot = ms;
-            hoveredSlot = null;
-            hoveredBuff = null;
-            hoveredItemSlot = -1;
-            hoveredGrailBoon = 0;
-            hoveredRelicOffer = false;
             RefreshMasterSlotTooltipContent(ms);
-            tooltip.style.display = DisplayStyle.Flex;
+            SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(ms.Root);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
@@ -397,17 +429,17 @@ namespace Fbt.View
                 look = AbilityVisual.ForSlot(world, targetUnit, abilityIndex, out ability);
             }
             bool hideEnemyCd = foreign && ownHero != null && targetUnit.Team != ownHero.Team && !(net != null && net.CanPreview);
-            tooltipTitle.text = look?.Title ?? "Способность";
+            SetLabelText(tooltipTitle, look?.Title ?? "Способность");
             bool passive = ability.IsPassiveFor(fogged ? null : targetUnit);
-            tooltipKey.text = passive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText;
+            SetLabelText(tooltipKey, passive ? "ПАССИВ" : (foreign && !isCommandingInspected) ? "ОСМОТР" : keyText);
             ApplyLvlBadge(fogged ? ability.BaseCombatLevel : ability.EffectiveCombatLevel(targetUnit), ability.HasCombatLevel);
 
             var dmg = fogged ? ability.DamageKind : ability.DamageKindFor(targetUnit);
-            tooltipType.text = passive ? "Пассивная"
+            SetLabelText(tooltipType, passive ? "Пассивная"
                 : dmg == DamageKind.Pure ? "Чистый урон"
                 : dmg == DamageKind.Magical ? "Магический урон"
                 : dmg == DamageKind.Adaptive ? "Маг. → Чистый"
-                : "Тактическая";
+                : "Тактическая");
             tooltipType.EnableInClassList("dmg-magical", dmg == DamageKind.Magical);
             tooltipType.EnableInClassList("dmg-pure", dmg == DamageKind.Pure);
             tooltipType.EnableInClassList("dmg-adaptive", dmg == DamageKind.Adaptive);
@@ -419,8 +451,8 @@ namespace Fbt.View
                 : castTime > 0f
                     ? (ability.CastCountsUpFor(fogged ? null : targetUnit) ? $"Заряд: до {castTime:0.##} с" : $"Каст: {castTime:0.##} с")
                     : "";
-            tooltipCast.text = castMeta;
-            tooltipCast.style.display = !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None;
+            SetLabelText(tooltipCast, castMeta);
+            SetDisplay(tooltipCast, !string.IsNullOrEmpty(castMeta) ? DisplayStyle.Flex : DisplayStyle.None);
 
             float cd = ability.EffectiveCooldown(fogged ? null : targetUnit);
             bool lockedByRelic = !fogged && ability.IsLocked(world, targetUnit);
@@ -431,23 +463,19 @@ namespace Fbt.View
                     ? $"КД: {cd:0.#} с ({FormatTenths(ability.CooldownRemaining)} с)"
                     : $"КД: {cd:0.#} с")
                 : "";
-            tooltipCd.text = cdText;
-            tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
-            tooltipMeta.style.display = DisplayStyle.Flex;
+            SetLabelText(tooltipCd, cdText);
+            SetDisplay(tooltipCd, string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex);
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
 
-            tooltipBody.text = look?.GetDescription(ability, fogged ? null : targetUnit) ?? "";
+            SetLabelText(tooltipBody, look?.GetDescription(ability, fogged ? null : targetUnit) ?? "");
         }
 
         void OpenBuffTooltip(BuffView view)
         {
+            bool sameAnchor = view.Root == positionedTooltipAnchor && hoveredBuff == view;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
             hoveredBuff = view;
-            hoveredSlot = null;
-            hoveredMasterSlot = null;
-            hoveredItemSlot = -1;
-            hoveredGrailBoon = 0;
-            hoveredRelicOffer = false;
-            hoveredShopItem = ItemId.None;
-            hoveredShopAnchor = null;
             if (view.Info.Description == null && world != null && unit != null && !inspectedFogged)
             {
                 HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: true);
@@ -460,7 +488,7 @@ namespace Fbt.View
                 }
             }
             RefreshBuffTooltipContent(view.Info);
-            tooltip.style.display = DisplayStyle.Flex;
+            SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(view.Root);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
@@ -476,14 +504,12 @@ namespace Fbt.View
             var itemHero = economyHero ?? ownHero;
             if (itemHero == null || world == null || slotIndex < 0 || slotIndex >= ItemCatalog.TotalSlotCount) return;
             if (DisplayedItemSlot(itemHero, slotIndex).IsEmpty) return;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredItemSlot == slotIndex;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
             hoveredItemSlot = slotIndex;
-            hoveredSlot = null;
-            hoveredMasterSlot = null;
-            hoveredBuff = null;
-            hoveredGrailBoon = 0;
-            hoveredRelicOffer = false;
             RefreshItemTooltipContent(slotIndex);
-            tooltip.style.display = DisplayStyle.Flex;
+            SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
@@ -497,25 +523,25 @@ namespace Fbt.View
 
             bool isStash = slotIndex >= ItemCatalog.MainSlotCount;
             bool hideEnemyCd = isInspecting && ownHero != null && itemHero.Team != ownHero.Team && !(net != null && net.CanPreview);
-            tooltipTitle.text = ItemVisual.TitleOf(item.Id);
-            tooltipKey.text = IsReadOnlyInspect ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ";
+            SetLabelText(tooltipTitle, ItemVisual.TitleOf(item.Id));
+            SetLabelText(tooltipKey, IsReadOnlyInspect ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ");
             ApplyLvlBadge(0);
 
-            tooltipMeta.style.display = DisplayStyle.Flex;
-            tooltipType.text = ItemCatalog.IsActive(item.Id) ? "Активный предмет" : "Реликвия";
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
+            SetLabelText(tooltipType, ItemCatalog.IsActive(item.Id) ? "Активный предмет" : "Реликвия");
             tooltipType.EnableInClassList("dmg-magical", false);
             tooltipType.EnableInClassList("dmg-pure", ItemCatalog.IsRelic(item.Id));
             tooltipType.EnableInClassList("dmg-adaptive", false);
 
-            tooltipCast.text = item.Charges > 0 ? $"Заряды: {item.Charges}" : "";
-            tooltipCast.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            SetLabelText(tooltipCast, item.Charges > 0 ? $"Заряды: {item.Charges}" : "");
+            SetDisplay(tooltipCast, item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None);
 
             float baseCd = ItemCatalog.BaseCooldown(item.Id);
             string cdText = !hideEnemyCd && item.CooldownRemaining > 0f
                 ? $"КД: {FormatTenths(item.CooldownRemaining)} с"
                 : baseCd > 0f ? $"КД: {baseCd:0.#} с" : "";
-            tooltipCd.text = cdText;
-            tooltipCd.style.display = string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex;
+            SetLabelText(tooltipCd, cdText);
+            SetDisplay(tooltipCd, string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex);
 
             string body = item.Projected && item.Id == ItemId.ZelretchSword
                 ? "Воссозданная копия (1 зар., базовый эффект): сбрасывает КД всех способностей и предметов героя, кроме комбо. Исчезает после использования. Нельзя продать."
@@ -557,21 +583,19 @@ namespace Fbt.View
                 if (hint != null)
                     body = string.IsNullOrEmpty(body) ? hint : $"{body}\n{hint}";
             }
-            tooltipBody.text = body;
+            SetLabelText(tooltipBody, body);
         }
 
         void OpenGrailTooltip(int boon, VisualElement anchor)
         {
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredGrailBoon == boon;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
             hoveredGrailBoon = boon;
-            hoveredSlot = null;
-            hoveredMasterSlot = null;
-            hoveredBuff = null;
-            hoveredItemSlot = -1;
-            hoveredRelicOffer = false;
             RefreshGrailTooltipContent(boon);
-            tooltip.style.display = DisplayStyle.Flex;
+            SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
@@ -580,25 +604,23 @@ namespace Fbt.View
         {
             var hero = economyHero ?? ownHero;
             if (hero == null) return;
-            tooltipTitle.text = ItemVisual.GrailBoonTitle(boon);
-            tooltipKey.text = hero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК";
+            SetLabelText(tooltipTitle, ItemVisual.GrailBoonTitle(boon));
+            SetLabelText(tooltipKey, hero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК");
             ApplyLvlBadge(0);
-            tooltipMeta.style.display = DisplayStyle.None;
-            tooltipBody.text = ItemVisual.GrailBoonDescription(boon);
+            SetDisplay(tooltipMeta, DisplayStyle.None);
+            SetLabelText(tooltipBody, ItemVisual.GrailBoonDescription(boon));
         }
 
         void OpenRelicOfferTooltip(VisualElement anchor)
         {
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredRelicOffer;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
             hoveredRelicOffer = true;
-            hoveredSlot = null;
-            hoveredMasterSlot = null;
-            hoveredBuff = null;
-            hoveredItemSlot = -1;
-            hoveredGrailBoon = 0;
             RefreshRelicOfferTooltipContent();
-            tooltip.style.display = DisplayStyle.Flex;
+            SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
@@ -607,16 +629,13 @@ namespace Fbt.View
         {
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredShopItem == itemId;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
             hoveredShopItem = itemId;
             hoveredShopAnchor = anchor;
-            hoveredSlot = null;
-            hoveredMasterSlot = null;
-            hoveredBuff = null;
-            hoveredItemSlot = -1;
-            hoveredGrailBoon = 0;
-            hoveredRelicOffer = false;
             RefreshShopItemTooltipContent(itemId);
-            tooltip.style.display = DisplayStyle.Flex;
+            SetDisplay(tooltip, DisplayStyle.Flex);
             PositionTooltipAbove(anchor);
             nextTooltipRefresh = Time.unscaledTime + 0.1f;
         }
@@ -625,22 +644,63 @@ namespace Fbt.View
         {
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
-            tooltipTitle.text = ItemVisual.TitleOf(itemId);
+            SetLabelText(tooltipTitle, ItemVisual.TitleOf(itemId));
             int shownCost = ItemCatalog.IsBaseShopItem(itemId) ? world.GetBaseShopItemCost(hero, itemId) : ItemCatalog.Cost(itemId);
-            tooltipKey.text = $"{shownCost:N0} з.";
+            SetLabelText(tooltipKey, $"{shownCost:N0} з.");
             ApplyLvlBadge(ItemCatalog.CombatLevelOf(itemId));
-            tooltipMeta.style.display = DisplayStyle.Flex;
-            tooltipType.text = ItemCatalog.IsBaseShopItem(itemId) ? "Лавка базы" : "Чёрный рынок";
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
+            string shopKind = ItemCatalog.IsBuyableAnywhere(itemId) ? "Лавка (везде)"
+                : ItemCatalog.IsBaseShopItem(itemId) ? "Лавка базы"
+                : "Чёрный рынок";
+            SetLabelText(tooltipType, shopKind);
             tooltipType.EnableInClassList("dmg-magical", false);
             tooltipType.EnableInClassList("dmg-pure", false);
             tooltipType.EnableInClassList("dmg-adaptive", false);
             byte initCharges = ItemCatalog.InitialCharges(itemId);
-            tooltipCast.text = initCharges > 0 ? $"Заряды: {initCharges}" : "";
-            tooltipCast.style.display = initCharges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            SetLabelText(tooltipCast, initCharges > 0 ? $"Заряды: {initCharges}" : "");
+            SetDisplay(tooltipCast, initCharges > 0 ? DisplayStyle.Flex : DisplayStyle.None);
             float baseCd = ItemCatalog.BaseCooldown(itemId);
-            tooltipCd.text = baseCd > 0f ? $"КД: {baseCd:0.#} с" : "";
-            tooltipCd.style.display = baseCd > 0f ? DisplayStyle.Flex : DisplayStyle.None;
-            tooltipBody.text = ItemVisual.DescribeItem(itemId, world, hero);
+            SetLabelText(tooltipCd, baseCd > 0f ? $"КД: {baseCd:0.#} с" : "");
+            SetDisplay(tooltipCd, baseCd > 0f ? DisplayStyle.Flex : DisplayStyle.None);
+            SetLabelText(tooltipBody, ItemVisual.DescribeItem(itemId, world, hero));
+        }
+
+        internal void OpenMasterServiceTooltip(VisualElement anchor, bool isRefresh)
+        {
+            var hero = economyHero ?? ownHero;
+            if (hero == null || world == null) return;
+            bool sameAnchor = anchor == positionedTooltipAnchor && hoveredMasterService && hoveredMasterServiceIsRefresh == isRefresh;
+            ClearTooltipHoverState();
+            if (!sameAnchor) ResetTooltipPosition();
+            hoveredMasterService = true;
+            hoveredMasterServiceIsRefresh = isRefresh;
+            hoveredMasterServiceAnchor = anchor;
+            RefreshMasterServiceTooltipContent(isRefresh);
+            SetDisplay(tooltip, DisplayStyle.Flex);
+            PositionTooltipAbove(anchor);
+            nextTooltipRefresh = Time.unscaledTime + 0.1f;
+        }
+
+        void RefreshMasterServiceTooltipContent(bool isRefresh)
+        {
+            var hero = economyHero ?? ownHero;
+            if (hero == null || world == null) return;
+            int cost = isRefresh ? world.GetMasterRefreshSealsCost(hero) : world.GetMasterSealShopCost(hero);
+            SetLabelText(tooltipTitle, isRefresh ? "Сброс КД печатей" : "Командное заклинание");
+            SetLabelText(tooltipKey, $"{cost:N0} з.");
+            ApplyLvlBadge(0);
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
+            SetLabelText(tooltipType, "Лавка базы");
+            tooltipType.EnableInClassList("dmg-magical", false);
+            tooltipType.EnableInClassList("dmg-pure", false);
+            tooltipType.EnableInClassList("dmg-adaptive", false);
+            SetLabelText(tooltipCast, "");
+            SetDisplay(tooltipCast, DisplayStyle.None);
+            SetLabelText(tooltipCd, "");
+            SetDisplay(tooltipCd, DisplayStyle.None);
+            SetLabelText(tooltipBody, isRefresh
+                ? "Мгновенно сбрасывает перезарядку всех печатей и способностей мастера (кроме пассивной регенерации)."
+                : "+1 Командное заклинание мастера (не выше максимума).");
         }
 
         void RefreshRelicOfferTooltipContent()
@@ -648,70 +708,95 @@ namespace Fbt.View
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
             var relicId = ItemCatalog.RelicForHero(hero.Loadout);
-            tooltipTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
-            tooltipKey.text = $"{world.GetHeroRelicCost(hero):N0} з.";
+            SetLabelText(tooltipTitle, relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя");
+            SetLabelText(tooltipKey, $"{world.GetHeroRelicCost(hero):N0} з.");
             ApplyLvlBadge(0);
-            tooltipMeta.style.display = DisplayStyle.None;
-            tooltipBody.text = relicId != ItemId.None
+            SetDisplay(tooltipMeta, DisplayStyle.None);
+            SetLabelText(tooltipBody, relicId != ItemId.None
                 ? ItemVisual.DescribeItem(relicId, world, hero)
-                : "Персональная реликвия героя (10 000 золота в лавке на базе).";
+                : "Персональная реликвия героя (10 000 золота в лавке на базе).");
         }
 
         void RefreshBuffTooltipContent(HudBuffInfo info)
         {
-            tooltipTitle.text = info.Title ?? "Эффект";
-            tooltipKey.text = info.Kind == HudBuffKind.Debuff ? "ДЕБАФФ" : "ЭФФЕКТ";
+            SetLabelText(tooltipTitle, info.Title ?? "Эффект");
+            SetLabelText(tooltipKey, info.Kind == HudBuffKind.Debuff ? "ДЕБАФФ" : "ЭФФЕКТ");
             ApplyLvlBadge(info.CombatLevel);
 
             if (info.Remaining > 0.05f)
             {
-                tooltipMeta.style.display = DisplayStyle.Flex;
-                tooltipType.text = info.Kind == HudBuffKind.Debuff ? "Отрицательный" : "Положительный";
+                SetDisplay(tooltipMeta, DisplayStyle.Flex);
+                SetLabelText(tooltipType, info.Kind == HudBuffKind.Debuff ? "Отрицательный" : "Положительный");
                 tooltipType.EnableInClassList("dmg-magical", false);
                 tooltipType.EnableInClassList("dmg-pure", info.Kind == HudBuffKind.Parry);
                 tooltipType.EnableInClassList("dmg-adaptive", false);
-                tooltipCast.style.display = DisplayStyle.None;
-                tooltipCd.style.display = DisplayStyle.Flex;
-                tooltipCd.text = $"Осталось: {FormatTenths(info.Remaining)} с";
+                SetDisplay(tooltipCast, DisplayStyle.None);
+                SetDisplay(tooltipCd, DisplayStyle.Flex);
+                SetLabelText(tooltipCd, $"Осталось: {FormatTenths(info.Remaining)} с");
             }
             else
             {
-                tooltipMeta.style.display = DisplayStyle.None;
+                SetDisplay(tooltipMeta, DisplayStyle.None);
             }
-            tooltipBody.text = info.Description ?? "";
+            SetLabelText(tooltipBody, info.Description ?? "");
         }
 
         void ApplyLvlBadge(int level, bool showZero = false)
         {
-            for (int i = 0; i < LvlClasses.Length; i++)
-                tooltipLvl.EnableInClassList(LvlClasses[i], false);
-
-            if (level < 0 || (level == 0 && !showZero))
+            bool hidden = level < 0 || (level == 0 && !showZero);
+            int nextIdx = hidden ? -1 : Mathf.Clamp(level, 0, 6);
+            bool needsClassSync = nextIdx != appliedTooltipLvlIdx
+                || (nextIdx >= 0 && !tooltipLvl.ClassListContains(LvlClasses[nextIdx]));
+            if (needsClassSync)
             {
-                tooltipLvl.style.display = DisplayStyle.None;
+                for (int i = 0; i < LvlClasses.Length; i++)
+                    tooltipLvl.EnableInClassList(LvlClasses[i], i == nextIdx);
+                appliedTooltipLvlIdx = nextIdx;
+            }
+
+            if (hidden)
+            {
+                SetDisplay(tooltipLvl, DisplayStyle.None);
                 return;
             }
-            int idx = Mathf.Clamp(level, 0, 6);
-            tooltipLvl.EnableInClassList(LvlClasses[idx], true);
-            tooltipLvl.text = level >= 6 ? "LVL ∞" : $"LVL {level}";
-            tooltipLvl.style.display = DisplayStyle.Flex;
+            SetLabelText(tooltipLvl, level >= 6 ? "LVL ∞" : $"LVL {level}");
+            SetDisplay(tooltipLvl, DisplayStyle.Flex);
         }
 
-        void PositionTooltipAbove(VisualElement anchor)
+        void PositionTooltipAbove(VisualElement anchor, bool isRefresh = false)
         {
             if (anchor == null || hudRoot == null || tooltip == null) return;
+            if (isRefresh && positionedTooltipAnchor == anchor && !float.IsNaN(lastTooltipLeft) && tooltipWidthMeasured)
+                return;
+
             var rootBounds = hudRoot.worldBound;
-            var anchorBounds = anchor.worldBound;
+            var anchorBounds = GetUnscaledWorldBound(anchor);
             if (rootBounds.width <= 0f || anchorBounds.width <= 0f) return;
 
-            float tooltipWidth = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 352f;
+            bool measured = tooltip.resolvedStyle.width > 10f;
+            float tooltipWidth = measured ? tooltip.resolvedStyle.width : 368f;
             float centerX = anchorBounds.center.x - rootBounds.xMin;
-            float left = Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f));
-            float bottomFromRoot = rootBounds.yMax - anchorBounds.yMin + 8f;
+            float left = Mathf.Round(Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f)));
+            float bottom = Mathf.Round(Mathf.Max(140f, rootBounds.yMax - anchorBounds.yMin + 8f));
+
+            positionedTooltipAnchor = anchor;
+            tooltipWidthMeasured = measured;
+
+            bool writeLeft = float.IsNaN(lastTooltipLeft) || Mathf.Abs(left - lastTooltipLeft) > 1.5f;
+            bool writeBottom = float.IsNaN(lastTooltipBottom) || Mathf.Abs(bottom - lastTooltipBottom) > 1.5f;
+            if (!writeLeft && !writeBottom) return;
 
             tooltip.style.top = StyleKeyword.Auto;
-            tooltip.style.left = left;
-            tooltip.style.bottom = Mathf.Max(140f, bottomFromRoot);
+            if (writeLeft)
+            {
+                lastTooltipLeft = left;
+                tooltip.style.left = left;
+            }
+            if (writeBottom)
+            {
+                lastTooltipBottom = bottom;
+                tooltip.style.bottom = bottom;
+            }
         }
 
         static readonly string[] CachedTenths = BuildCachedTenths();

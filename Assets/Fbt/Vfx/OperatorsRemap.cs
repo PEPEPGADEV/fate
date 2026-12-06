@@ -101,16 +101,26 @@ namespace Fbt.Vfx
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
             float dt = s.FrameTime;
+            bool minPerParticle = minSpeed.IsPerParticle, maxPerParticle = maxSpeed.IsPerParticle;
+            float constMin = minPerParticle ? 0f : minSpeed.Eval(s);
+            float constMax = maxPerParticle ? 0f : maxSpeed.Eval(s);
+            float constMinStep = constMin * dt, constMaxStep = constMax * dt;
             Span<Vector3> steps = stackalloc Vector3[4];
+            Span<float> mins = stackalloc float[4];
             for (int offset = 0; offset < b.Count; offset += 4)
             {
                 int length = Math.Min(4, b.Count - offset);
-                bool anyMinimum = false, anyAtRest = false;
+                bool anyMinimum = !minPerParticle && constMin > 0f, anyAtRest = false;
                 for (int lane = 0; lane < length; lane++)
                 {
                     int i = offset + lane;
                     steps[lane] = pos[i] - prev[i];
-                    anyMinimum |= minSpeed.Eval(s, i) > 0f;
+                    if (minPerParticle)
+                    {
+                        float mv = minSpeed.Eval(s, i);
+                        mins[lane] = mv;
+                        anyMinimum |= mv > 0f;
+                    }
                     anyAtRest |= steps[lane].LengthSquared() <= 0f;
                 }
                 if (anyMinimum && anyAtRest)
@@ -127,7 +137,10 @@ namespace Fbt.Vfx
                 {
                     int i = offset + lane;
                     var step = steps[lane];
-                    float len = step.Length(), maxStep = maxSpeed.Eval(s, i) * dt, minStep = minSpeed.Eval(s, i) * dt, k = 1f;
+                    float len = step.Length();
+                    float maxStep = maxPerParticle ? maxSpeed.Eval(s, i) * dt : constMaxStep;
+                    float minStep = minPerParticle ? mins[lane] * dt : constMinStep;
+                    float k = 1f;
                     if (maxStep < len && len > 0f) k = maxStep / len;
                     if (len < minStep) k = minStep / len;
                     pos[i] = BlendByStrength(pos[i], step * k + prev[i], strength);
@@ -162,11 +175,15 @@ namespace Fbt.Vfx
             var o = b.Vectors(output);
             var initial = PMath.ReadsInitial(method) ? b.InitialVectors(output) : null;
             bool unit = output == Field.Color || output == Field.GlowRgb;
+            bool valuePerParticle = value.IsPerParticle, lerpPerParticle = lerp.IsPerParticle;
+            var constVal = valuePerParticle ? Vector3.Zero : value.Eval(s);
+            float constLerp = lerpPerParticle ? 0f : PMath.Saturate(lerp.Eval(s) * strength);
+            float dt = s.FrameTime;
             for (int i = 0; i < b.Count; i++)
             {
-                var v = value.Eval(s, i);
-                float l = PMath.Saturate(lerp.Eval(s, i) * strength);
-                var target = PMath.Apply(method, v, initial != null ? initial[i] : Vector3.Zero, o[i], s.FrameTime);
+                var v = valuePerParticle ? value.Eval(s, i) : constVal;
+                float l = lerpPerParticle ? PMath.Saturate(lerp.Eval(s, i) * strength) : constLerp;
+                var target = PMath.Apply(method, v, initial != null ? initial[i] : Vector3.Zero, o[i], dt);
                 if (unit) target = Vector3.Clamp(target, Vector3.Zero, Vector3.One);
                 var r = Vector3.Lerp(o[i], target, l);
                 if (normalize && r != Vector3.Zero) r = PMath.SafeNormalize(r);
@@ -219,11 +236,18 @@ namespace Fbt.Vfx
             var initial = PMath.ReadsInitial(method) ? b.InitialVectors(outputField) : null;
             float dt = s.FrameTime;
             bool clampUnit = outputField == Field.Color;
+            bool uses1 = expression != Expression.Invalid;
+            bool uses2 = uses1 && expression != Expression.Input1;
+            bool usesLerp = expression == Expression.Lerp;
+            bool p1 = uses1 && input1.IsPerParticle, p2 = uses2 && input2.IsPerParticle, pL = usesLerp && lerp.IsPerParticle;
+            var c1 = uses1 && !p1 ? input1.Eval(s) : Vector3.Zero;
+            var c2 = uses2 && !p2 ? input2.Eval(s) : Vector3.Zero;
+            float cL = usesLerp && !pL ? lerp.Eval(s) : 0f;
             for (int i = 0; i < b.Count; i++)
             {
-                var a = input1.Eval(s, i);
-                var c = input2.Eval(s, i);
-                float t = lerp.Eval(s, i);
+                var a = p1 ? input1.Eval(s, i) : c1;
+                var c = p2 ? input2.Eval(s, i) : c2;
+                float t = pL ? lerp.Eval(s, i) : cL;
                 var evaluated = Evaluate(a, c, t);
                 var result = evaluated.HasValue ? evaluated.Value * strength : (i >= 4 ? outputs[i - 4] : Vector3.Zero);
                 var value = PMath.Apply(method, result, initial != null ? initial[i] : Vector3.Zero, outputs[i], dt);
@@ -355,6 +379,10 @@ namespace Fbt.Vfx
             var created = b.Floats(Field.CreationTime);
             var ids = b.Floats(Field.ParticleId);
             float sysAge = s.Age, dt = s.FrameTime;
+            bool multPerParticle = multiplier.IsPerParticle, offsetPerParticle = offset.IsPerParticle, scalePerParticle = rateScale.IsPerParticle;
+            float constMult = multPerParticle ? 0f : multiplier.Eval(s);
+            float constAdd = offsetPerParticle ? 0f : offset.Eval(s);
+            float constScale = scalePerParticle ? 0f : rateScale.Eval(s);
             for (int i = 0; i < b.Count; i++)
             {
                 float life = lives[i];
@@ -369,9 +397,11 @@ namespace Fbt.Vfx
                     s.Random.ForParticleBetween(id, 7, rateMin.Y, rateMax.Y), s.Random.ForParticleBetween(id, 9, rateMin.Z, rateMax.Z));
                 var frequency = new Vector3(s.Random.ForParticleBetween(id, 8, frequencyMin.X, frequencyMax.X),
                     s.Random.ForParticleBetween(id, 12, frequencyMin.Y, frequencyMax.Y), s.Random.ForParticleBetween(id, 15, frequencyMin.Z, frequencyMax.Z));
-                float mult = multiplier.Eval(s, i), add = offset.Eval(s, i);
+                float mult = multPerParticle ? multiplier.Eval(s, i) : constMult;
+                float add = offsetPerParticle ? offset.Eval(s, i) : constAdd;
                 var phase = proportional ? normalized * frequency * mult + new Vector3(add) : frequency * (mult * sysAge + add);
-                var delta = rate * (strength * dt * rateScale.Eval(s, i))
+                float rs = scalePerParticle ? rateScale.Eval(s, i) : constScale;
+                var delta = rate * (strength * dt * rs)
                     * new Vector3(PMath.SinPi(phase.X), PMath.SinPi(phase.Y), PMath.SinPi(phase.Z));
                 var value = values[i] + delta;
                 values[i] = output == Field.Color || output == Field.GlowRgb ? Vector3.Clamp(value, Vector3.Zero, Vector3.One) : value;
@@ -405,6 +435,18 @@ namespace Fbt.Vfx
             var life = b.Floats(Field.LifeDuration);
             var created = b.Floats(Field.CreationTime);
             float sysAge = s.Age;
+            if (!target.IsPerParticle)
+            {
+                float goal = target.Eval(s);
+                for (int i = 0; i < b.Count; i++)
+                {
+                    float t = (sysAge - created[i]) / (life[i] + PMath.FloatEpsilon);
+                    if (!(t >= start && t <= end)) continue;
+                    float v = start == end ? (t - end < 0f ? initial[i] : goal) : PMath.Lerp(initial[i], goal, PMath.Saturate((t - start) / (end - start)));
+                    o[i] = PMath.Lerp(o[i], v, strength);
+                }
+                return;
+            }
             var targets = PMath.FloatScratch(b.Count);
             for (int i = 0; i < b.Count; i++) targets[i] = target.Eval(s, i);
             int inWindow = 0;
@@ -427,11 +469,13 @@ namespace Fbt.Vfx
 
         public LerpEndCapScalar(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             field = kv.Field("m_nFieldOutput", Field.Radius);
             output = kv.Float("m_flOutput", 1f);
             time = kv.Float("m_flLerpTime", 1f);
         }
 
+        public override ulong RequiredInitialFields => Fields.IsScalar(field) ? Mask(field) : 0UL;
         public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public override void Operate(ParticleSystem s, float strength)
@@ -467,9 +511,14 @@ namespace Fbt.Vfx
         {
             if (!Fields.IsScalar(output)) return;
             var o = s.Particles.Floats(output);
+            bool minPerParticle = min.IsPerParticle, maxPerParticle = max.IsPerParticle;
+            float constMin = minPerParticle ? 0f : min.Eval(s);
+            float constMax = maxPerParticle ? 0f : max.Eval(s);
             for (int i = 0; i < s.Particles.Count; i++)
             {
-                float c = Math.Min(Math.Max(o[i], min.Eval(s, i)), max.Eval(s, i));
+                float lo = minPerParticle ? min.Eval(s, i) : constMin;
+                float hi = maxPerParticle ? max.Eval(s, i) : constMax;
+                float c = Math.Min(Math.Max(o[i], lo), hi);
                 o[i] = strength >= 1f ? c : PMath.Lerp(o[i], c, strength);
             }
         }
@@ -610,6 +659,7 @@ namespace Fbt.Vfx
         {
             remapTime = kv.Float("m_flRemapTime", 1f);
             proportional = kv.Bool("m_bProportional");
+            if (!proportional) AllocateStateSlot();
             fieldIn = kv.Field("m_nFieldInput", Field.Alpha);
             fieldOut = kv.Field("m_nFieldOutput", Field.Radius);
             inputMin = kv.Float("m_flInputMin");
@@ -711,8 +761,15 @@ namespace Fbt.Vfx
             var b = s.Particles;
             int count = b.Count;
             if (count == 0) return;
-            var scales = PMath.FloatScratch(count);
-            for (int i = 0; i < count; i++) scales[i] = scale.Eval(s, i);
+            bool scalePerParticle = scale.IsPerParticle;
+            float[] scales = null;
+            float constScale = 0f;
+            if (scalePerParticle)
+            {
+                scales = PMath.FloatScratch(count);
+                for (int i = 0; i < count; i++) scales[i] = scale.Eval(s, i);
+            }
+            else constScale = scale.Eval(s);
             if (!Fields.IsVector(outputField)) return;
             var output = b.Vectors(outputField);
             var ids = b.Floats(Field.ParticleId);
@@ -725,7 +782,8 @@ namespace Fbt.Vfx
                 var axis = PMath.SafeNormalize(Vector3.Lerp(rotAxisMin, rotAxisMax, random), Vector3.Zero, 0f);
                 float rate = PMath.Deg(PMath.Lerp(rotRateMin, rotRateMax, random));
                 var current = output[i];
-                var rotated = Vector3.TransformNormal(current, Matrix4x4.CreateFromAxisAngle(axis, rate * scales[i] * dt));
+                float sc = scalePerParticle ? scales[i] : constScale;
+                var rotated = Vector3.TransformNormal(current, Matrix4x4.CreateFromAxisAngle(axis, rate * sc * dt));
                 if (normalize) rotated = PMath.SafeNormalize(rotated, Vector3.Zero, 0f);
                 output[i] = Vector3.Lerp(current, rotated, strength);
             }

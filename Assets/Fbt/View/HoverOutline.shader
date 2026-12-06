@@ -457,12 +457,15 @@ Shader "Fbt/HoverOutline"
 
         // Pass 6: Mark visible opaque unit silhouettes in stencil bit 6 (0x40) so projected ground decals
         // conform over curbs/stairs/slopes while heroes stay crisply on top of them.
+        // Uses hardware ZTest LEqual + small depth bias against activeDepthTexture (early-Z / stencil-only,
+        // no manual scene-depth fetch or discard).
         Pass
         {
             Name "GroundDecalHeroStencil"
             ColorMask 0
             ZWrite Off
-            ZTest Always
+            ZTest LEqual
+            Offset -1, -1
             Cull Off
             Stencil
             {
@@ -477,9 +480,6 @@ Shader "Fbt/HoverOutline"
             #pragma vertex VertGroundDecalMask
             #pragma fragment FragGroundDecalMask
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
-
-            float _HoverUseDepth;
 
             struct AttributesGroundMask
             {
@@ -504,15 +504,6 @@ Shader "Fbt/HoverOutline"
 
             half4 FragGroundDecalMask(VaryingsGroundMask input) : SV_Target
             {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                if (_HoverUseDepth > 0.5)
-                {
-                    float2 uv = GetNormalizedScreenSpaceUV(input.positionCS);
-                    float sceneDepth = SampleSceneDepth(uv);
-                    float sceneEye = LinearEyeDepth(sceneDepth, _ZBufferParams);
-                    float fragEye = LinearEyeDepth(input.positionCS.z, _ZBufferParams);
-                    if (fragEye > sceneEye + 0.04) discard;
-                }
                 return 0;
             }
             ENDHLSL
@@ -601,17 +592,16 @@ Shader "Fbt/HoverOutline"
                 return output;
             }
 
-            bool TryReconstructGroundPos(float2 screenUV, out float3 posWS)
+            bool TrySampleGroundNdcDepth(float2 screenUV, float fallbackNdc, out float ndcDepth)
             {
                 float rawDepth = SampleSceneDepth(screenUV);
                 #if UNITY_REVERSED_Z
-                    if (rawDepth <= 0.00001) { posWS = 0.0; return false; }
-                    float ndcDepth = rawDepth;
+                    if (rawDepth <= 0.00001) { ndcDepth = fallbackNdc; return false; }
+                    ndcDepth = rawDepth;
                 #else
-                    if (rawDepth >= 0.99999) { posWS = 0.0; return false; }
-                    float ndcDepth = lerp(UNITY_NEAR_CLIP_VALUE, 1.0, rawDepth);
+                    if (rawDepth >= 0.99999) { ndcDepth = fallbackNdc; return false; }
+                    ndcDepth = lerp(UNITY_NEAR_CLIP_VALUE, 1.0, rawDepth);
                 #endif
-                posWS = ComputeWorldSpacePosition(screenUV, ndcDepth, UNITY_MATRIX_I_VP);
                 return true;
             }
 
@@ -619,8 +609,13 @@ Shader "Fbt/HoverOutline"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 screenUV = GetNormalizedScreenSpaceUV(input.positionCS);
-                float3 posWS;
-                if (!TryReconstructGroundPos(screenUV, posWS)) discard;
+                float ndcDepthC;
+                if (!TrySampleGroundNdcDepth(screenUV, 0.0, ndcDepthC)) discard;
+
+                float4x4 invVP = UNITY_MATRIX_I_VP;
+                float4 posCSC = ComputeClipSpacePosition(screenUV, ndcDepthC);
+                float4 hposC = mul(invVP, posCSC);
+                float3 posWS = hposC.xyz / hposC.w;
 
                 float3 d = posWS - _GroundDecalCenter.xyz;
                 float invWidth = rcp(max(1e-4, _GroundDecalCenter.w));
@@ -634,23 +629,42 @@ Shader "Fbt/HoverOutline"
                 float ly = d.y * invHeight;
                 clip(0.5 - max(max(abs(lx), abs(lz)), abs(ly)));
 
+                float verticalFade = saturate((0.5 - abs(ly)) * 6.0);
+                if (verticalFade <= 0.002) discard;
+
                 // Min-difference depth derivatives keep edges razor-sharp across curb steps and unit silhouettes.
+                // Reconstruct the 4 neighbors linearly from hposC via UNITY_MATRIX_I_VP columns (saves 4 full 4x4 muls).
                 float2 texel = rcp(max(_ScaledScreenParams.xy, float2(1.0, 1.0)));
-                float3 posL, posR, posD, posU;
-                bool okL = TryReconstructGroundPos(screenUV - float2(texel.x, 0.0), posL);
-                bool okR = TryReconstructGroundPos(screenUV + float2(texel.x, 0.0), posR);
-                bool okD = TryReconstructGroundPos(screenUV - float2(0.0, texel.y), posD);
-                bool okU = TryReconstructGroundPos(screenUV + float2(0.0, texel.y), posU);
-                float3 dL = okL ? (posWS - posL) : float3(1e3, 1e3, 1e3);
-                float3 dR = okR ? (posR - posWS) : float3(1e3, 1e3, 1e3);
-                float3 dD = okD ? (posWS - posD) : float3(1e3, 1e3, 1e3);
-                float3 dU = okU ? (posU - posWS) : float3(1e3, 1e3, 1e3);
+                float depthL, depthR, depthD, depthU;
+                bool okL = TrySampleGroundNdcDepth(screenUV - float2(texel.x, 0.0), ndcDepthC, depthL);
+                bool okR = TrySampleGroundNdcDepth(screenUV + float2(texel.x, 0.0), ndcDepthC, depthR);
+                bool okD = TrySampleGroundNdcDepth(screenUV - float2(0.0, texel.y), ndcDepthC, depthD);
+                bool okU = TrySampleGroundNdcDepth(screenUV + float2(0.0, texel.y), ndcDepthC, depthU);
+
+                float4 col0 = float4(invVP._m00, invVP._m10, invVP._m20, invVP._m30);
+                float4 col1 = float4(invVP._m01, invVP._m11, invVP._m21, invVP._m31);
+                float4 col2 = float4(invVP._m02, invVP._m12, invVP._m22, invVP._m32);
+                float4 stepX = col0 * (2.0 * texel.x);
+                #if UNITY_UV_STARTS_AT_TOP
+                    float4 stepY = col1 * (-2.0 * texel.y);
+                #else
+                    float4 stepY = col1 * ( 2.0 * texel.y);
+                #endif
+
+                float4 hposL = hposC - stepX + col2 * (depthL - ndcDepthC);
+                float4 hposR = hposC + stepX + col2 * (depthR - ndcDepthC);
+                float4 hposD = hposC - stepY + col2 * (depthD - ndcDepthC);
+                float4 hposU = hposC + stepY + col2 * (depthU - ndcDepthC);
+
+                float3 dL = okL ? (posWS - hposL.xyz / hposL.w) : float3(1e3, 1e3, 1e3);
+                float3 dR = okR ? (hposR.xyz / hposR.w - posWS) : float3(1e3, 1e3, 1e3);
+                float3 dD = okD ? (posWS - hposD.xyz / hposD.w) : float3(1e3, 1e3, 1e3);
+                float3 dU = okU ? (hposU.xyz / hposU.w - posWS) : float3(1e3, 1e3, 1e3);
                 float3 dx = dot(dR, dR) < dot(dL, dL) ? dR : dL;
                 float3 dy = dot(dU, dU) < dot(dD, dD) ? dU : dD;
                 float3 surfNormal = normalize(cross(dy, dx) + float3(0.0, 1e-6, 0.0));
 
                 float slopeFade = smoothstep(0.45, 0.72, abs(surfNormal.y));
-                float verticalFade = saturate((0.5 - abs(ly)) * 6.0);
                 float fade = slopeFade * verticalFade;
                 if (fade <= 0.002) discard;
 

@@ -469,15 +469,18 @@
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike_light.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike_modglow.vpcf"
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike_highlight.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_f/zenitsu/zenitsu_strike_impact.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_flDelay = 0.04
@@ -496,10 +499,12 @@
 		{
 			m_flDelay = 0.035
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike_arc_a.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_flDelay = 0.07
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike_arc_a.vpcf"
+			m_bDisableChild = true
 		},
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_f/impact_circle_version/zenitsu_strike_impact.vpcf"

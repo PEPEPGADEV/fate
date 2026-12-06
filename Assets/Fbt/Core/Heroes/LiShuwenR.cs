@@ -27,6 +27,8 @@ namespace Fbt.Core
         public float StrikeKnockbackDistance { get; private set; }
         public float StrikeKnockbackDuration { get; private set; }
         public float StrikeStunDuration { get; private set; }
+        public float VisionReductionPercentPerHit { get; private set; } = 30f;
+        public float VisionReductionDuration { get; private set; } = 2.0f;
         public float DisorientDuration { get; private set; } = 0.7f;
         public float DisorientStepDegrees { get; private set; } = 85f;
         public float DisorientMinOffset { get; private set; } = 70f;
@@ -64,7 +66,7 @@ namespace Fbt.Core
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
                 GlassesCombatLevel = (int)Kv1.Float(values, "glasses_combat_level", 1f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
-                Cooldown = Kv1.Float(values, "custom_cooldown"),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 25.5f),
                 CastRange = Kv1.Float(values, "cast_range"),
                 LeashRange = Kv1.Float(values, "leash_range"),
                 TeleportOffset = Kv1.Float(values, "teleport_offset"),
@@ -75,6 +77,8 @@ namespace Fbt.Core
                 StrikeKnockbackDistance = Kv1.Float(values, "strike_knockback_distance"),
                 StrikeKnockbackDuration = Kv1.Float(values, "strike_knockback_duration"),
                 StrikeStunDuration = Kv1.Float(values, "strike_stun_duration"),
+                VisionReductionPercentPerHit = Math.Clamp(Kv1.Float(values, "vision_reduction_percent_per_hit", 30f), 0f, 100f),
+                VisionReductionDuration = Math.Max(0.1f, Kv1.Float(values, "vision_reduction_duration", 2.0f)),
                 DisorientDuration = Kv1.Float(values, "disorient_duration", 0.7f),
                 DisorientStepDegrees = Kv1.Float(values, "disorient_step_degrees", 85f),
                 DisorientMinOffset = Kv1.Float(values, "disorient_min_offset", 70f),
@@ -139,6 +143,8 @@ namespace Fbt.Core
 
         internal override bool BlocksActions(Unit caster) => Active;
         internal override bool IsDirectOnlyActive(Unit caster) => Active && LiShuwenTalents.HasPhantomAssault(caster);
+        internal override bool IgnoresStunDuringCast(Unit caster) => true;
+        internal override bool IgnoresStunDuringActive(Unit caster) => Active;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -205,7 +211,7 @@ namespace Fbt.Core
             if (projectile != null && ActiveProjectileId == projectile.Id)
                 ActiveProjectileId = -1;
             if (projectile == null || projectile.Parried || source == null || target == null || target.Id == source.Id) return;
-            if (Active || !source.IsAlive || source.IsStunned
+            if (Active || !source.IsAlive || Simulation.HasUndispellableStun(source)
                 || source.IsComboAnchored || source.HasActionBlocker || source.HasModifierActionBlocker)
                 return;
             if (!sim.CanHitEnemy(source, target, isDirect: true)) return;
@@ -225,7 +231,7 @@ namespace Fbt.Core
         {
             if (!Active) return false;
             var victim = sim.GetUnit(TargetId);
-            if (!caster.IsAlive || caster.IsStunned || victim == null || !victim.IsAlive || !victim.IsTargetable || victim.IsHiddenByItem)
+            if (!caster.IsAlive || Simulation.HasUndispellableStun(caster) || victim == null || !victim.IsAlive || !victim.IsTargetable || victim.IsHiddenByItem)
             {
                 StopSequence();
                 return false;
@@ -276,7 +282,7 @@ namespace Fbt.Core
                     blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, strikeDmg), attacker: caster);
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
-                    float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, strikeDmg);
+                    float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, strikeDmg, sourceAbility: this);
                     bool countered = sim.WasHitCountered(caster, victim, dealt);
                     if (!countered)
                     {
@@ -288,7 +294,7 @@ namespace Fbt.Core
                             if (StrikeKnockbackDistance > 0f && StrikeKnockbackDuration > 0f)
                                 LiShuwenTalents.ApplyScaledKnockback(sim, victim, caster, strikeDir, StrikeKnockbackDistance, StrikeKnockbackDuration);
                             if (LiShuwenTalents.HasPhantomAssault(caster))
-                                ApplyDisorient(sim, caster, victim, StrikeIndex);
+                                ApplyVisionBlind(sim, caster, victim);
                         }
                     }
                 }
@@ -389,7 +395,11 @@ namespace Fbt.Core
             SavedTargetFacing = default;
         }
 
-        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => StopSequence();
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (Simulation.HasUndispellableStun(caster))
+                StopSequence();
+        }
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             StopSequence();
@@ -462,35 +472,30 @@ namespace Fbt.Core
             SavedTargetFacing = f.LengthSquared() > 1e-6f ? Vector2.Normalize(f) : default;
         }
 
-        void ApplyDisorient(Simulation sim, Unit caster, Unit victim, int strikeIndex)
+        void ApplyVisionBlind(Simulation sim, Unit caster, Unit victim)
         {
-            if (!sim.IsAuthority || !(DisorientDuration > 0f) || !sim.CanAffect(caster, victim, isDirect: true)) return;
-            var mod = LiShuwenDisorientModifier.Of(victim);
-            float currentYaw = mod != null ? mod.YawDegrees : 0f;
-            float nextYaw = ComputeNextDisorientYaw(currentYaw, strikeIndex, StrikesPerPhase, DisorientStepDegrees, DisorientMinOffset, out float step);
+            if (!sim.IsAuthority || !(VisionReductionDuration > 0f) || !(VisionReductionPercentPerHit > 0f)
+                || !sim.CanAffect(caster, victim, isDirect: true))
+                return;
+            var mod = LiShuwenRVisionModifier.Of(victim);
             if (mod == null)
             {
-                mod = new LiShuwenDisorientModifier
+                victim.modifiers.Add(new LiShuwenRVisionModifier
                 {
                     Parent = victim,
                     Caster = caster,
-                    Remaining = DisorientDuration,
-                    TotalDuration = DisorientDuration,
-                    YawDegrees = nextYaw,
-                    LastStepDegrees = step,
-                    HitSeq = 1,
-                };
-                mod.ScrambleLayout(sim, caster, victim, 1);
-                victim.modifiers.Add(mod);
+                    Remaining = VisionReductionDuration,
+                    TotalDuration = VisionReductionDuration,
+                    Stacks = 1,
+                    VisionReductionPercentPerStack = VisionReductionPercentPerHit,
+                });
                 return;
             }
             mod.Caster = caster;
-            mod.Remaining = Math.Max(mod.Remaining, DisorientDuration);
-            mod.TotalDuration = Math.Max(mod.TotalDuration, DisorientDuration);
-            mod.YawDegrees = nextYaw;
-            mod.LastStepDegrees = step;
-            mod.HitSeq++;
-            mod.ScrambleLayout(sim, caster, victim, mod.HitSeq);
+            mod.Remaining = Math.Max(mod.Remaining, VisionReductionDuration);
+            mod.TotalDuration = Math.Max(mod.TotalDuration, VisionReductionDuration);
+            mod.VisionReductionPercentPerStack = VisionReductionPercentPerHit;
+            mod.Stacks = Math.Min(mod.Stacks + 1, 20);
         }
 
         internal static float NormalizeYaw(float degrees)
@@ -748,6 +753,48 @@ namespace Fbt.Core
                 || skillMask != (1 << SkillSlotCount) - 1
                 || itemMask != (1 << ItemSlotCount) - 1)
                 throw new InvalidDataException("Bad LiShuwenDisorient modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Stacking personal vision reduction debuff applied on each landed strike of talented Li Shuwen R
+    /// (<see cref="LiShuwenTalents.PhantomAssault"/>): reduces the victim's vision radius by 30% per hit
+    /// (reaching 0 vision at 4+ hits). Dispellable.
+    /// </summary>
+    public sealed class LiShuwenRVisionModifier : Modifier
+    {
+        public int Stacks { get; internal set; }
+        public float VisionReductionPercentPerStack { get; internal set; } = 30f;
+        public float TotalDuration { get; internal set; } = 3.0f;
+
+        public float TotalVisionReductionPercent => Math.Min(100f, Stacks * VisionReductionPercentPerStack);
+        public override float VisionRadiusPercent => -(VisionReductionPercentPerStack * Stacks);
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+
+        public static LiShuwenRVisionModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is LiShuwenRVisionModifier m) return m;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(Stacks);
+            w.Write(VisionReductionPercentPerStack);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            Stacks = r.ReadInt32();
+            VisionReductionPercentPerStack = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (Stacks < 0 || Stacks > 100
+                || !(VisionReductionPercentPerStack >= 0f && VisionReductionPercentPerStack <= 100f)
+                || !(TotalDuration > 0f && TotalDuration <= 60f))
+                throw new InvalidDataException("Bad LiShuwenRVision modifier.");
         }
     }
 }

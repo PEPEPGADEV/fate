@@ -109,6 +109,19 @@ namespace Fbt.Core
             var clampedStart = grid.NearestFree(startPos, zone);
             ushort startComp = grid.ComponentId(clampedStart.X, clampedStart.Y);
             var clampedGoal = grid.ResolveMoveGoal(clampedStart, goalPos, startComp, zone, out bool isExterior);
+            return FindPathResolved(grid, startPos, goalPos, clampedStart, clampedGoal, startComp, isExterior, outFollowingWaypoints, out firstTarget);
+        }
+
+        internal bool FindPathResolved(MapNavGrid grid, Vector2 startPos, Vector2 goalPos,
+            Vector2 clampedStart, Vector2 clampedGoal, ushort startComp, bool isExterior,
+            List<Vector2> outFollowingWaypoints, out Vector2 firstTarget)
+        {
+            outFollowingWaypoints.Clear();
+            if (grid == null || !grid.IsLoaded)
+            {
+                firstTarget = goalPos;
+                return Vector2.DistanceSquared(startPos, firstTarget) > 1e-4f;
+            }
 
             if (grid.IsWalkablePoint(startPos.X, startPos.Y) && grid.LineFreeForPath(startPos, clampedGoal))
             {

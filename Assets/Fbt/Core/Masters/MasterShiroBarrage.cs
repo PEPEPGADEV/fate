@@ -286,7 +286,7 @@ namespace Fbt.Core
                     if (mod != null)
                     {
                         mod.InitSlots((byte)swordCount);
-                        mod.SwordLevel = 1;
+                        mod.SwordLevel = 2;
                         mod.RegenInterval = OrbitRegenInterval;
                         mod.RegenTimer = OrbitRegenInterval;
                         mod.TotalDuration = OrbitDuration;
@@ -440,7 +440,7 @@ namespace Fbt.Core
             {
                 float angle = PendingHomingBaseAngle + (PendingHomingFired * TwoPi / Math.Max(1, (int)PendingHomingTotal));
                 var origin = enemy.Position + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * EnemySwordRingRadius;
-                var p = ProjectileParams.Tracking(enemy.Id, SwordForwardRadius, level: 1);
+                var p = ProjectileParams.Tracking(enemy.Id, SwordForwardRadius, level: 2);
                 p.CollisionRadius = SwordCollisionRadius;
                 sim.LaunchTrackingProjectile(master, this, enemy, EnemySwordSpeed, 2.5f, p, distance: 3000f, origin: origin);
                 PendingHomingFired++;

@@ -175,6 +175,7 @@ namespace Fbt.View
             master.MasterUpgraded = withUpgrade;
             master.MasterEmpowered = withEmpowered;
             if (masterLoadout == Loadouts.Shiro) ShiroEvolution.Sync(sim, master);
+            else if (masterLoadout == Loadouts.Len) LenPassive.Sync(sim, master);
 
             var kit = new CodexUnitKit
             {
@@ -203,10 +204,17 @@ namespace Fbt.View
                     var pNode = CreateNode(ab, master, slot);
                     pNode.Tags.Add(new CodexTag($"Макс. печатей: {master.MasterMaxMana}", CodexTagKind.Passive));
                     pNode.Tags.Add(new CodexTag($"Регенерация: 1 / {kit.SealRegenInterval:0} с", CodexTagKind.Passive));
-                    if (masterLoadout == Loadouts.Ilyasviel)
+                    if (masterLoadout == Loadouts.Kiritsugu)
+                    {
+                        pNode.Tags.Add(new CodexTag("+25% получаемого золота", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("2 осколка Грааля в 6-м раунде", CodexTagKind.Synergy));
+                    }
+                    else if (masterLoadout == Loadouts.Ilyasviel)
                         pNode.Tags.Add(new CodexTag("−50% КД общих печатей", CodexTagKind.Synergy));
                     else if (masterLoadout == Loadouts.Len)
                     {
+                        pNode.Tags.Add(new CodexTag("+50 (+100 улучш.) к скорости · предел 750", CodexTagKind.Synergy));
+                        pNode.Tags.Add(new CodexTag("Улучш.: скрыт от Обсервов и зоны, ½ Сентри и Даста", CodexTagKind.Upgrade));
                         pNode.Tags.Add(new CodexTag("Скрывает предупреждения, подсветку и глобал. звуки", CodexTagKind.Synergy));
                         pNode.Tags.Add(new CodexTag("Последний сон (1.5 с): защита от AoE, шанс вернуться в запас", CodexTagKind.Synergy));
                     }
@@ -217,8 +225,8 @@ namespace Fbt.View
                         if (ab is MasterProvisionPassive mp && mp.ActiveProjection != null)
                         {
                             var projNode = CreateNode(mp.ActiveProjection, master, -1, "R (этап 3)", "ПРОЕКЦИЯ · 3 макс. печати", CodexLinkKind.MasterAction);
-                            projNode.Tags.Add(new CodexTag("1000 з. = 1 печать · −25% на 5 этапе", CodexTagKind.Synergy));
-                            projNode.Tags.Add(new CodexTag("Зельретч: одноразовый базовый", CodexTagKind.Relic));
+                            projNode.Tags.Add(new CodexTag("1000 з. = 1 п. · −5%/этап (+25% на 5) · ЧР +50%", CodexTagKind.Synergy));
+                            projNode.Tags.Add(new CodexTag("+1 беспл. проекция/раунд (до 3) · Зельретч: 1 заряд", CodexTagKind.Relic));
                             pNode.Children.Add(projNode);
                         }
                     }
@@ -464,8 +472,8 @@ namespace Fbt.View
                     }
                     break;
                 case LiShuwenT lt:
-                    node.Tags.Add(new CodexTag("Неудержимая походка", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag($"{lt.BurstTicks} тика · пробивает LVL ≤ {lt.EffectiveCombatLevel(unit)}", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("1-й удар: оглуш. 0.3 с · ускорен на 25%", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"{lt.BurstTicks} тика · Гармония: антистан · Разрушение: таргет", CodexTagKind.Synergy));
                     break;
                 case LiShuwenCombo:
                     node.RequiresRelic = true;
@@ -573,9 +581,9 @@ namespace Fbt.View
                     break;
                 }
                 case ShiroSwordBarrage:
-                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4: мечи LVL 2", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Этап 5 + Апгрейд: на себя/союзника (орбита 15 с)", CodexTagKind.Upgrade));
-                    node.Tags.Add(new CodexTag("Этап 7: на врага (4 самонавод.) + −30% слоу", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: все мечи LVL 2", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Этап 5 + Апгрейд: орбита 25 с (LVL 2)", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Этап 7: 4 самонавод. меча LVL 2 + −30% слоу", CodexTagKind.Upgrade));
                     break;
             }
         }
@@ -629,7 +637,7 @@ namespace Fbt.View
                     Items =
                     {
                         CreateItemEntry(ItemId.GuardCharm),
-                        CreateItemEntry(ItemId.VanishStep, extraTag: new CodexTag("Улучш. Иллия: мгновенный каст", CodexTagKind.Upgrade)),
+                        CreateItemEntry(ItemId.VanishStep),
                     },
                 },
                 new CodexItemGroup
@@ -646,12 +654,13 @@ namespace Fbt.View
                 new CodexItemGroup
                 {
                     Title = "Расходники и обзор",
-                    Subtitle = "Складываются в одну ячейку",
+                    Subtitle = "Складываются в одну ячейку · покупка в любой точке карты",
                     Items =
                     {
                         CreateItemEntry(ItemId.TeterivBeer),
-                        CreateItemEntry(ItemId.WardObserver),
-                        CreateItemEntry(ItemId.WardSentry),
+                        CreateItemEntry(ItemId.WardObserver, extraTag: new CodexTag($"Пул лавки: {ItemCatalog.ObserverWardMaxStock} (+1/мин)", CodexTagKind.Neutral)),
+                        CreateItemEntry(ItemId.WardSentry, extraTag: new CodexTag($"Пул лавки: {ItemCatalog.SentryWardMaxStock} (+1/мин)", CodexTagKind.Neutral)),
+                        CreateItemEntry(ItemId.DustOfAppearance),
                     },
                 },
             };
@@ -701,6 +710,13 @@ namespace Fbt.View
                     }
                     groups.Add(grp);
                 }
+            }
+
+            if (!exclusives.Items.Exists(e => e.Id == ItemId.Contract))
+            {
+                var contractEntry = CreateItemEntry(ItemId.Contract, tier: BlackMarketTier.Purple, chance: 25, priceScale: 1f);
+                contractEntry.Tags.Add(new CodexTag("Эпический · 25%", CodexTagKind.Combo));
+                exclusives.Items.Add(contractEntry);
             }
 
             groups.Insert(0, exclusives);
@@ -778,6 +794,12 @@ namespace Fbt.View
                 entry.Tags.Add(new CodexTag(sharedCd, CodexTagKind.SharedCooldown));
             if (entry.IsStackable)
                 entry.Tags.Add(new CodexTag("Складывается в стопку", CodexTagKind.Neutral));
+            if (ItemCatalog.IsBuyableAnywhere(id))
+                entry.Tags.Add(new CodexTag("Покупка в любой точке карты", CodexTagKind.Synergy));
+            if (ItemCatalog.UsableInBuyPhase(id))
+                entry.Tags.Add(new CodexTag("Применяется в фазе закупки", CodexTagKind.Synergy));
+            if (ItemCatalog.IsProjectionForbidden(id))
+                entry.Tags.Add(new CodexTag("Нельзя спроецировать (Широ)", CodexTagKind.OncePerRound));
             if (!entry.IsActive && !entry.IsRelic)
                 entry.Tags.Add(new CodexTag("Пассивный эффект", CodexTagKind.Passive));
             if (extraTag.HasValue)

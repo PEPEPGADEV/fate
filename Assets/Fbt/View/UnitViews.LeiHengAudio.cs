@@ -61,9 +61,9 @@ namespace Fbt.View
 
         static LeiHengAudioState EnsureLeiHengAudio(LeiHengLoadoutView lv) => lv.Audio ??= new LeiHengAudioState();
 
-        // Voice3D attaches to child "Audio" to inherit AudioLowPassFilter; 2D combo sources attach to root to stay unmuffled.
+        // Voice3D reuses the pre-created child "Audio" voice source to inherit AudioLowPassFilter without runtime AddComponent warnings.
         static AudioSource EnsureLeiHengVoice3D(Entry e, LeiHengAudioState st) =>
-            st.Voice3D != null ? st.Voice3D : (e?.Audio != null ? st.Voice3D = AddAudioSource(e.Audio.gameObject, spatial: true) : null);
+            st.Voice3D != null ? st.Voice3D : (e?.VoiceAudio != null ? st.Voice3D = ConfigureAudioSource(e.VoiceAudio, spatial: true) : null);
 
         static AudioSource EnsureLeiHengComboVoice2D(Entry e, LeiHengAudioState st) =>
             st.ComboVoice2D != null ? st.ComboVoice2D : (e?.Transform != null ? st.ComboVoice2D = AddAudioSource(e.Transform.gameObject, spatial: false) : null);

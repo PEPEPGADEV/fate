@@ -15,7 +15,7 @@ namespace Fbt.Core
         public const string Name = "li_shuwen_d_passive";
 
         public float StandDelay { get; private set; } = 0.5f;
-        public float HealPerSecond { get; private set; } = 50f;
+        public float HealPerSecond { get; private set; } = 67.5f;
         public float ShredStatPerTick { get; private set; } = 1f;
         public float ShredMagicResistPerTick { get; private set; } = 0.0025f;
         public float ShredDuration { get; private set; } = 10f;
@@ -26,31 +26,37 @@ namespace Fbt.Core
         public float RedBlinkDestructionCost { get; private set; } = 25f;
         public float RedBlinkRange { get; private set; } = 500f;
         public float RedBlinkSpeed { get; private set; } = 1900f;
-        public float Red1ShredMoveSpeedPercentPerTick { get; private set; } = 2.5f;
-        public float Red1ShredTurnRatePercentPerTick { get; private set; } = 3.0f;
+        public float Red1ShredMoveSpeedPercentPerTick { get; private set; } = 1.0f;
+        public float Red1ShredTurnRatePercentPerTick { get; private set; } = 1.0f;
         public float Red1ShredMaxMoveSpeedSlowPercent { get; private set; } = 75f;
         public float Red1ShredMaxTurnRateSlowPercent { get; private set; } = 80f;
-        public int Red1ShredMaxStacks { get; private set; } = 25;
+        public int Red1ShredMaxStacks { get; private set; } = 50;
+        public float Red1ShredDamageAmpPerStack { get; private set; } = 1.0f;
         public float Red2MeditationCdPerSecond { get; private set; } = 0.5f;
         public float Red2ShredStatPerTick { get; private set; } = 1.5f;
         public float Red2ShredMagicResistPerTick { get; private set; } = 0.005f;
         public int Red2MultiHitTicks { get; private set; } = 3;
         public float HarmonyMax { get; private set; } = 100f;
-        public float HarmonyGainPerSecond { get; private set; } = 10f;
+        public float HarmonyGainPerSecond { get; private set; } = 12.5f;
         public float HarmonyLossPer100Damage { get; private set; } = 8f;
+        public float HarmonyLossPer100DamageTaken { get; private set; } = 2.5f;
         public float HarmonyMagicResistPerPoint { get; private set; } = 0.001f;
         public float HarmonyStatsPerPoint { get; private set; } = 0f;
         public float HarmonyHealPercentPerPoint { get; private set; } = 1.0f;
         public float HarmonyStealthDropThreshold { get; private set; } = 50f;
+        public float HarmonyStealthBreakDuration { get; private set; } = 0.25f;
+        public float HarmonyStealthMoveSpeedBonus { get; private set; } = 50f;
         public float ShadowStartRange { get; private set; } = 450f;
+        public float ShadowMaxDuration { get; private set; } = 5.0f;
         public float ShadowCooldown { get; private set; } = 15f;
         public float ShadowTrueSightSpeedMultiplier { get; private set; } = 0.55f;
         public float ShadowTrueSightTurnMultiplier { get; private set; } = 0.18f;
         public float DestructionMax { get; private set; } = 100f;
-        public float DestructionGainPer100Damage { get; private set; } = 2.5f;
+        public float DestructionGainPer100Damage { get; private set; } = 3.75f;
         public float DestructionLossPerSecondMeditation { get; private set; } = 12f;
-        public float DestructionLossPer100DamageTaken { get; private set; } = 2.5f;
-        public float DestructionStatsPerPoint { get; private set; } = 0.1f;
+        public float DestructionLossPer100DamageTaken { get; private set; } = 1.25f;
+        public float DestructionStatsPerPoint { get; private set; } = 0.2f;
+        public float DestructionMoveSpeedPerPoint { get; private set; } = 2.0f;
         public float DestructionIncomingDamagePercentPerPoint { get; private set; } = 1.0f;
 
         const float ShadowFollowDistance = 108f;
@@ -60,11 +66,19 @@ namespace Fbt.Core
         public float Harmony { get; private set; }
         public float Destruction { get; private set; }
         public bool HarmonyStealthActive { get; private set; }
+        public float HarmonyStealthBreakRemaining { get; private set; }
+        public bool RedBlinkReady { get; private set; }
+        ushort harmonyCdrAppliedMask;
         public int ShadowTargetId { get; private set; } = -1;
         public bool HasShadowTargetPos { get; private set; }
         public Vector2 ShadowLastTargetPos { get; private set; }
+        public float ShadowDurationRemaining { get; private set; }
         public float ShadowCooldownRemaining { get; internal set; }
         public bool IsShadowWalking => ShadowTargetId >= 0;
+        bool hasShadowWaypoint;
+        Vector2 shadowWaypoint;
+        Vector2 shadowWaypointGoal;
+        byte shadowRepathTicks;
 
         public float EffectiveShadowCooldown(Unit caster) =>
             caster != null ? ShadowCooldown * caster.CooldownMultiplier : ShadowCooldown;
@@ -115,7 +129,15 @@ namespace Fbt.Core
             LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepAgilityBonus : 0f;
 
         float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
-            LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepMoveSpeedBonus : 0f;
+            (LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepMoveSpeedBonus : 0f)
+            + (owner != null && !owner.ArePassivesDisabled && HasDestructionBar(owner)
+                ? Destruction * DestructionMoveSpeedPerPoint
+                : 0f)
+            + (owner != null && !owner.ArePassivesDisabled
+               && LiShuwenTalents.HasGrandmasterFlow(owner) && HarmonyStealthActive
+               && HarmonyStealthBreakRemaining <= 1e-4f && !IsShadowWalking
+                ? HarmonyStealthMoveSpeedBonus
+                : 0f);
 
         float IPassiveStatsAbility.MagicResistanceBonus(Unit owner) =>
             owner != null && !owner.ArePassivesDisabled && HasHarmonyBar(owner)
@@ -137,7 +159,8 @@ namespace Fbt.Core
 
         bool IPassiveStatsAbility.GrantsPersistentInvisibility(Unit owner) =>
             owner != null && !owner.ArePassivesDisabled
-            && LiShuwenTalents.HasGrandmasterFlow(owner) && HarmonyStealthActive && !IsShadowWalking;
+            && LiShuwenTalents.HasGrandmasterFlow(owner) && HarmonyStealthActive
+            && HarmonyStealthBreakRemaining <= 1e-4f && !IsShadowWalking;
 
         bool IPassiveStatsAbility.GrantsCamouflage(Unit owner) =>
             owner != null && !owner.ArePassivesDisabled
@@ -187,6 +210,9 @@ namespace Fbt.Core
         public int EffectiveShredMaxStacks(Unit caster) =>
             LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredMaxStacks : ShredMaxStacks;
 
+        public float EffectiveShredDamageAmpPerStack(Unit caster) =>
+            LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredDamageAmpPerStack : 0f;
+
         public float EffectiveShredDuration(Unit caster) =>
             ShredDuration + (LiShuwenTalents.HasYinYangFlow(caster) ? LiShuwenTalents.YinYangFlowShredDurationBonus : 0f);
 
@@ -219,7 +245,7 @@ namespace Fbt.Core
 
         public bool HasBlinkReady(Unit caster) =>
             caster != null && caster.IsAlive && !caster.ArePassivesDisabled
-            && LiShuwenTalents.HasLethalShadow(caster) && Destruction >= RedBlinkDestructionCost - 1e-3f;
+            && LiShuwenTalents.HasLethalShadow(caster) && RedBlinkReady;
 
         public static LiShuwenD FromData()
         {
@@ -227,7 +253,7 @@ namespace Fbt.Core
             return new LiShuwenD
             {
                 StandDelay = Math.Max(0f, Kv1.Float(values, "stand_delay", 0.5f)),
-                HealPerSecond = Math.Max(0f, Kv1.Float(values, "heal_per_second", 50f)),
+                HealPerSecond = Math.Max(0f, Kv1.Float(values, "heal_per_second", 67.5f)),
                 ShredStatPerTick = Math.Max(0f, Kv1.Float(values, "shred_stat_per_tick", 1f)),
                 ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "shred_mr_percent_per_tick", 0.25f)) / 100f,
                 ShredDuration = Math.Max(0.1f, Kv1.Float(values, "shred_duration", 10f)),
@@ -238,31 +264,37 @@ namespace Fbt.Core
                 RedBlinkDestructionCost = Math.Max(0f, Kv1.Float(values, "red_blink_destruction_cost", 25f)),
                 RedBlinkRange = Math.Max(50f, Kv1.Float(values, "red_blink_range", 500f)),
                 RedBlinkSpeed = Math.Max(400f, Kv1.Float(values, "red_blink_speed", 1900f)),
-                Red1ShredMoveSpeedPercentPerTick = Math.Max(0f, Kv1.Float(values, "red1_shred_ms_percent_per_tick", 2.5f)),
-                Red1ShredTurnRatePercentPerTick = Math.Max(0f, Kv1.Float(values, "red1_shred_turn_percent_per_tick", 3.0f)),
+                Red1ShredMoveSpeedPercentPerTick = Math.Max(0f, Kv1.Float(values, "red1_shred_ms_percent_per_tick", 1.0f)),
+                Red1ShredTurnRatePercentPerTick = Math.Max(0f, Kv1.Float(values, "red1_shred_turn_percent_per_tick", 1.0f)),
                 Red1ShredMaxMoveSpeedSlowPercent = Math.Clamp(Kv1.Float(values, "red1_shred_max_ms_slow_percent", 75f), 0f, 95f),
                 Red1ShredMaxTurnRateSlowPercent = Math.Clamp(Kv1.Float(values, "red1_shred_max_turn_slow_percent", 80f), 0f, 95f),
-                Red1ShredMaxStacks = Math.Max(1, (int)Kv1.Float(values, "red1_shred_max_stacks", 25f)),
+                Red1ShredMaxStacks = Math.Max(1, (int)Kv1.Float(values, "red1_shred_max_stacks", 50f)),
+                Red1ShredDamageAmpPerStack = Math.Max(0f, Kv1.Float(values, "red1_shred_damage_amp_percent_per_stack", 1.0f)),
                 Red2MeditationCdPerSecond = Math.Max(0f, Kv1.Float(values, "red2_meditation_cd_per_second", 0.5f)),
                 Red2ShredStatPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_stat_per_tick", 1.5f)),
                 Red2ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_mr_percent_per_tick", 0.5f)) / 100f,
                 Red2MultiHitTicks = Math.Max(1, (int)Kv1.Float(values, "red2_multi_hit_ticks", 3f)),
                 HarmonyMax = Math.Max(1f, Kv1.Float(values, "harmony_max", 100f)),
-                HarmonyGainPerSecond = Math.Max(0f, Kv1.Float(values, "harmony_gain_per_second", 10f)),
+                HarmonyGainPerSecond = Math.Max(0f, Kv1.Float(values, "harmony_gain_per_second", 12.5f)),
                 HarmonyLossPer100Damage = Math.Max(0f, Kv1.Float(values, "harmony_loss_per_100_damage", 8f)),
+                HarmonyLossPer100DamageTaken = Math.Max(0f, Kv1.Float(values, "harmony_loss_per_100_damage_taken", 2.5f)),
                 HarmonyMagicResistPerPoint = Math.Max(0f, Kv1.Float(values, "harmony_mr_percent_per_point", 0.1f)) / 100f,
                 HarmonyStatsPerPoint = Math.Max(0f, Kv1.Float(values, "harmony_stats_per_point", 0f)),
                 HarmonyHealPercentPerPoint = Math.Max(0f, Kv1.Float(values, "harmony_heal_percent_per_point", 1.0f)),
                 HarmonyStealthDropThreshold = Math.Max(0f, Kv1.Float(values, "harmony_stealth_drop_threshold", 50f)),
+                HarmonyStealthBreakDuration = Math.Max(0f, Kv1.Float(values, "harmony_stealth_break_duration", 0.25f)),
+                HarmonyStealthMoveSpeedBonus = Math.Max(0f, Kv1.Float(values, "harmony_stealth_ms_bonus", 50f)),
                 ShadowStartRange = Math.Max(50f, Kv1.Float(values, "shadow_start_range", 450f)),
+                ShadowMaxDuration = Math.Max(0.1f, Kv1.Float(values, "shadow_duration", 5.0f)),
                 ShadowCooldown = Math.Max(0f, Kv1.Float(values, "shadow_cooldown", 15f)),
                 ShadowTrueSightSpeedMultiplier = Math.Clamp(Kv1.Float(values, "shadow_truesight_speed_multiplier", 0.55f), 0.1f, 1f),
                 ShadowTrueSightTurnMultiplier = Math.Clamp(Kv1.Float(values, "shadow_truesight_turn_multiplier", 0.18f), 0.05f, 1f),
                 DestructionMax = Math.Max(1f, Kv1.Float(values, "destruction_max", 100f)),
-                DestructionGainPer100Damage = Math.Max(0f, Kv1.Float(values, "destruction_gain_per_100_damage", 2.5f)),
+                DestructionGainPer100Damage = Math.Max(0f, Kv1.Float(values, "destruction_gain_per_100_damage", 3.75f)),
                 DestructionLossPerSecondMeditation = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_second_meditation", 12f)),
-                DestructionLossPer100DamageTaken = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_100_damage_taken", 2.5f)),
-                DestructionStatsPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_stats_per_point", 0.1f)),
+                DestructionLossPer100DamageTaken = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_100_damage_taken", 1.25f)),
+                DestructionStatsPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_stats_per_point", 0.2f)),
+                DestructionMoveSpeedPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_ms_per_point", 2.0f)),
                 DestructionIncomingDamagePercentPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_incoming_damage_percent_per_point", 1.0f)),
             };
         }
@@ -288,13 +320,18 @@ namespace Fbt.Core
                 ClearShadow();
                 Harmony = 0f;
                 HarmonyStealthActive = false;
+                HarmonyStealthBreakRemaining = 0f;
+                harmonyCdrAppliedMask = 0;
             }
             else
             {
+                RedBlinkReady = false;
                 if (!LiShuwenTalents.HasGrandmasterFlow(caster))
                 {
                     HarmonyStealthActive = false;
+                    HarmonyStealthBreakRemaining = 0f;
                     ShadowCooldownRemaining = 0f;
+                    harmonyCdrAppliedMask = 0;
                     ClearShadow();
                 }
                 if (!HasDestructionBar(caster))
@@ -302,10 +339,41 @@ namespace Fbt.Core
             }
         }
 
+        internal override void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed)
+        {
+            if (caster == null || executed == null || executed.IsPassive || executed.IsCombo)
+                return;
+            // Path of Destruction: F (Shadow Clone) always arms the dash even without hitting;
+            // all other skills arm it only on landing damage (OnSkillDamageDealt).
+            if (executed is LiShuwenShadowF && LiShuwenTalents.HasLethalShadow(caster) && !caster.ArePassivesDisabled)
+                RedBlinkReady = true;
+            int idx = caster.abilities.IndexOf(executed);
+            if ((uint)idx < 16u)
+                harmonyCdrAppliedMask &= (ushort)~(1 << idx);
+        }
+
+        internal void AddHarmony(Unit caster, float amount)
+        {
+            if (caster == null || caster.ArePassivesDisabled || !HasHarmonyBar(caster) || !(amount > 0f))
+                return;
+            Harmony = Math.Min(HarmonyMax, Harmony + amount * caster.ResourceGainMultiplier);
+            if (LiShuwenTalents.HasGrandmasterFlow(caster) && Harmony >= HarmonyMax - 1e-3f)
+                HarmonyStealthActive = true;
+        }
+
         internal void BreakHarmonyStealth()
         {
             HarmonyStealthActive = false;
+            HarmonyStealthBreakRemaining = 0f;
             ClearShadow();
+        }
+
+        void ClearShadowWaypoint()
+        {
+            hasShadowWaypoint = false;
+            shadowWaypoint = default;
+            shadowWaypointGoal = default;
+            shadowRepathTicks = 0;
         }
 
         void ClearShadow()
@@ -313,6 +381,53 @@ namespace Fbt.Core
             ShadowTargetId = -1;
             HasShadowTargetPos = false;
             ShadowLastTargetPos = default;
+            ShadowDurationRemaining = 0f;
+            ClearShadowWaypoint();
+        }
+
+        internal static bool IsVisibleToAnyEnemy(Simulation sim, Unit caster)
+        {
+            if (sim == null || caster == null || !caster.IsAlive || caster.IsHiddenByItem)
+                return false;
+            var units = sim.Units;
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                uint checkedTeams = 0u;
+                if (sim.Rounds.Enabled && (caster.Team == 0 || caster.Team == 1))
+                {
+                    int opp = 1 - caster.Team;
+                    checkedTeams |= 1u << opp;
+                    if (sim.IsVisibleToTeam(caster, opp))
+                        return true;
+                }
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!u.IsAlive || u.Team == caster.Team) continue;
+                    int team = u.Team;
+                    if ((uint)team < 32u)
+                    {
+                        uint bit = 1u << team;
+                        if ((checkedTeams & bit) != 0) continue;
+                        checkedTeams |= bit;
+                    }
+                    if (sim.IsVisibleToTeam(caster, team))
+                        return true;
+                }
+                return false;
+            }
+
+            bool selfRevealed = caster.RevealsOwnerToEnemies && !sim.HasLenStealth(caster);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team == caster.Team || u.IsHiddenByItem) continue;
+                var vision = sim.GetUnitVision(u);
+                if (vision.MaxRadius > 0f && vision.Contains(u.Position, caster.Position)
+                    && (selfRevealed || !caster.IsInvisible || sim.HasTrueSight(caster, u.Team)))
+                    return true;
+            }
+            return false;
         }
 
         bool IAttackUnitShadowAbility.TryStartAttackUnitShadow(Simulation sim, Unit caster, Unit target)
@@ -342,6 +457,8 @@ namespace Fbt.Core
                 Simulation.Face(caster, targetFwd, instant: true);
                 caster.LastTeleportTick = sim.Tick;
                 ShadowCooldownRemaining = sim.Wtf ? 0f : EffectiveShadowCooldown(caster);
+                ShadowDurationRemaining = ShadowMaxDuration;
+                ClearShadowWaypoint();
             }
             ShadowTargetId = target.Id;
             ShadowLastTargetPos = target.Position;
@@ -451,22 +568,54 @@ namespace Fbt.Core
             };
             sim.RecordBlink(caster, caster.Position);
             sim.StartDash(caster, this, dest, speed, dp);
-            Destruction = Math.Max(0f, Destruction - RedBlinkDestructionCost);
+            RedBlinkReady = false;
             return true;
         }
 
-        internal void OnSkillDamageDealt(Simulation sim, Unit owner, Unit target, float damage)
+        internal void OnSkillDamageDealt(Simulation sim, Unit owner, Unit target, float damage, Ability sourceAbility = null)
         {
             if (!sim.IsAuthority || owner == null || target == null || target == owner || target.Team == owner.Team
                 || !target.IsAlive || !(damage > 0f) || owner.ArePassivesDisabled)
                 return;
+
+            var mod = LiShuwenShredModifier.Of(target);
+
+            // Path of Destruction (Red #1): hitting an enemy with any non-passive/non-combo skill arms the blink dash.
+            if (LiShuwenTalents.HasLethalShadow(owner)
+                && (sourceAbility == null || (!sourceAbility.IsPassive && !sourceAbility.IsCombo)))
+                RedBlinkReady = true;
+
+            // Path of Harmony (Red #2): hitting an enemy with a non-combo skill reduces that skill's cooldown
+            // by 1% of its max cooldown per existing passive stack on the target (once per skill cast).
+            if (LiShuwenTalents.HasGrandmasterFlow(owner) && sourceAbility != null
+                && !sourceAbility.IsPassive && !sourceAbility.IsCombo)
+            {
+                int srcIdx = owner.abilities.IndexOf(sourceAbility);
+                if ((uint)srcIdx < 16u && (harmonyCdrAppliedMask & (ushort)(1 << srcIdx)) == 0)
+                {
+                    harmonyCdrAppliedMask |= (ushort)(1 << srcIdx);
+                    int existingStacks = mod?.Stacks ?? 0;
+                    if (existingStacks > 0)
+                    {
+                        var cdAbility = sourceAbility.CastFrom ?? sourceAbility;
+                        if (cdAbility.CooldownRemaining > 0f)
+                        {
+                            float reduction = cdAbility.EffectiveCooldown(owner) * Math.Min(1f, existingStacks / 100f);
+                            cdAbility.CooldownRemaining = Math.Max(0f, cdAbility.CooldownRemaining - reduction);
+                        }
+                    }
+                }
+            }
 
             float unitsOf100 = damage / 100f;
             if (HasHarmonyBar(owner) && HarmonyLossPer100Damage > 0f)
             {
                 Harmony = Math.Max(0f, Harmony - unitsOf100 * HarmonyLossPer100Damage);
                 if (HarmonyStealthActive && Harmony <= HarmonyStealthDropThreshold + 1e-3f)
+                {
                     HarmonyStealthActive = false;
+                    HarmonyStealthBreakRemaining = 0f;
+                }
             }
             float destructionGain = EffectiveDestructionGainPer100Damage(owner);
             if (HasDestructionBar(owner) && destructionGain > 0f)
@@ -476,20 +625,33 @@ namespace Fbt.Core
             float mrPerTick = EffectiveShredMagicResistPerTick(owner);
             float msSlowPerTick = EffectiveShredMoveSpeedSlowPerTick(owner);
             float turnSlowPerTick = EffectiveShredTurnRateSlowPerTick(owner);
-            if (statPerTick <= 0f && mrPerTick <= 0f && msSlowPerTick <= 0f && turnSlowPerTick <= 0f) return;
+            float dmgAmpPerStack = EffectiveShredDamageAmpPerStack(owner);
+            if (statPerTick <= 0f && mrPerTick <= 0f && msSlowPerTick <= 0f && turnSlowPerTick <= 0f && dmgAmpPerStack <= 0f) return;
 
             float shredDur = EffectiveShredDuration(owner);
             int maxStacks = EffectiveShredMaxStacks(owner);
-            var mod = LiShuwenShredModifier.Of(target);
+            bool red1 = LiShuwenTalents.HasLethalShadow(owner);
+            int gainedStacks = 1;
+            float nextRemainder = 0f;
+            if (red1)
+            {
+                float pct = target.MaxHealth > 1e-3f ? (damage / target.MaxHealth) * 100f : 0f;
+                float total = (mod?.StackRemainder ?? 0f) + pct;
+                gainedStacks = (int)MathF.Floor(total + 1e-4f);
+                nextRemainder = Math.Max(0f, total - gainedStacks);
+                if (gainedStacks <= 0 && nextRemainder <= 1e-4f && mod == null) return;
+            }
+
             if (mod == null)
             {
+                int initialStacks = Math.Min(gainedStacks, maxStacks);
                 target.modifiers.Add(new LiShuwenShredModifier
                 {
                     Parent = target,
                     Caster = owner,
                     Remaining = shredDur,
                     TotalDuration = shredDur,
-                    Stacks = 1,
+                    Stacks = initialStacks,
                     MaxStacks = maxStacks,
                     StatReductionPerStack = statPerTick,
                     MagicResistReductionPerStack = mrPerTick,
@@ -497,6 +659,8 @@ namespace Fbt.Core
                     TurnRateSlowPercentPerStack = turnSlowPerTick,
                     MaxMoveSpeedSlowPercent = Red1ShredMaxMoveSpeedSlowPercent,
                     MaxTurnRateSlowPercent = Red1ShredMaxTurnRateSlowPercent,
+                    DamageAmpPercentPerStack = dmgAmpPerStack,
+                    StackRemainder = initialStacks >= maxStacks ? 0f : nextRemainder,
                 });
                 return;
             }
@@ -510,7 +674,17 @@ namespace Fbt.Core
             mod.TurnRateSlowPercentPerStack = turnSlowPerTick;
             mod.MaxMoveSpeedSlowPercent = Red1ShredMaxMoveSpeedSlowPercent;
             mod.MaxTurnRateSlowPercent = Red1ShredMaxTurnRateSlowPercent;
-            mod.Stacks = Math.Min(mod.Stacks + 1, mod.MaxStacks);
+            mod.DamageAmpPercentPerStack = dmgAmpPerStack;
+            int updatedStacks = Math.Min(mod.Stacks + gainedStacks, mod.MaxStacks);
+            mod.Stacks = updatedStacks;
+            mod.StackRemainder = red1 && updatedStacks < mod.MaxStacks ? nextRemainder : 0f;
+        }
+
+        internal override void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
+        {
+            if (sim.IsAuthority && owner != null && target != null && target != owner && target.Team != owner.Team
+                && damage > 0f && HarmonyStealthActive && HarmonyStealthBreakDuration > 0f)
+                HarmonyStealthBreakRemaining = Math.Max(HarmonyStealthBreakRemaining, HarmonyStealthBreakDuration);
         }
 
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
@@ -519,8 +693,21 @@ namespace Fbt.Core
                 return;
             if (source != owner && IsShadowWalking)
                 ClearShadow();
-            if (source == owner || owner.ArePassivesDisabled)
+            if (source == owner)
                 return;
+            if (HarmonyStealthActive && HarmonyStealthBreakDuration > 0f)
+                HarmonyStealthBreakRemaining = Math.Max(HarmonyStealthBreakRemaining, HarmonyStealthBreakDuration);
+            if (owner.ArePassivesDisabled)
+                return;
+            if (HasHarmonyBar(owner) && HarmonyLossPer100DamageTaken > 0f)
+            {
+                Harmony = Math.Max(0f, Harmony - (damage / 100f) * HarmonyLossPer100DamageTaken);
+                if (HarmonyStealthActive && Harmony <= HarmonyStealthDropThreshold + 1e-3f)
+                {
+                    HarmonyStealthActive = false;
+                    HarmonyStealthBreakRemaining = 0f;
+                }
+            }
             if (HasDestructionBar(owner) && DestructionLossPer100DamageTaken > 0f)
                 Destruction = Math.Max(0f, Destruction - (damage / 100f) * DestructionLossPer100DamageTaken);
         }
@@ -535,22 +722,29 @@ namespace Fbt.Core
         {
             if (ShadowCooldownRemaining > 0f)
                 ShadowCooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, ShadowCooldownRemaining - cdDt);
+            if (HarmonyStealthBreakRemaining > 0f)
+                HarmonyStealthBreakRemaining = Math.Max(0f, HarmonyStealthBreakRemaining - dt);
 
             if (caster == null || !caster.IsAlive)
             {
                 ClearState();
                 HarmonyStealthActive = false;
+                HarmonyStealthBreakRemaining = 0f;
                 return;
             }
 
             if (HarmonyStealthActive && (!LiShuwenTalents.HasGrandmasterFlow(caster) || Harmony <= HarmonyStealthDropThreshold + 1e-3f))
+            {
                 HarmonyStealthActive = false;
+                HarmonyStealthBreakRemaining = 0f;
+            }
 
             if (LiShuwenTalents.HasLethalShadow(caster))
             {
                 StillTime = 0f;
                 IsMeditating = false;
                 HarmonyStealthActive = false;
+                HarmonyStealthBreakRemaining = 0f;
                 LastPosition = caster.Position;
                 HasLastPosition = true;
                 return;
@@ -558,7 +752,8 @@ namespace Fbt.Core
 
             if (IsShadowWalking)
             {
-                if (CanContinueShadow(sim, caster, out _))
+                ShadowDurationRemaining = Math.Max(0f, ShadowDurationRemaining - dt);
+                if (ShadowDurationRemaining > 1e-4f && CanContinueShadow(sim, caster, out _))
                 {
                     StillTime = 0f;
                     IsMeditating = false;
@@ -590,7 +785,8 @@ namespace Fbt.Core
                 && caster.AttackSwingRemaining <= 0f
                 && caster.AttackWardId < 0
                 && !caster.HasActionBlocker
-                && !moved;
+                && !moved
+                && !IsVisibleToAnyEnemy(sim, caster);
 
             if (!canMeditate)
             {
@@ -655,6 +851,7 @@ namespace Fbt.Core
 
             if (distToSpot <= ShadowStopRadius && targetActualSpeed < 15f)
             {
+                ClearShadowWaypoint();
                 if (spottedByTrueSight)
                     Simulation.StepFacingToward(caster, targetFwd, ShadowTrueSightTurnMultiplier, stepDt);
                 else
@@ -680,7 +877,9 @@ namespace Fbt.Core
                 followSpeed = baseSpeed + orbitGlue;
             }
 
-            bool stepped = sim.StepFollowToward(caster, backSpot, followSpeed, stepDt, out var stepDir, updateFacing: !spottedByTrueSight);
+            bool stepped = sim.StepFollowToward(caster, backSpot, followSpeed, stepDt, out var stepDir,
+                ref hasShadowWaypoint, ref shadowWaypoint, ref shadowWaypointGoal, ref shadowRepathTicks,
+                updateFacing: !spottedByTrueSight);
             if (spottedByTrueSight)
             {
                 var desiredFacing = (!stepped || Vector2.DistanceSquared(caster.Position, backSpot) <= 60f * 60f) ? targetFwd : stepDir;
@@ -714,6 +913,7 @@ namespace Fbt.Core
         {
             ClearState();
             HarmonyStealthActive = false;
+            HarmonyStealthBreakRemaining = 0f;
         }
 
         internal override void ResetRoundUsage() => ShadowCooldownRemaining = 0f;
@@ -730,6 +930,9 @@ namespace Fbt.Core
             Harmony = 0f;
             Destruction = 0f;
             HarmonyStealthActive = false;
+            HarmonyStealthBreakRemaining = 0f;
+            RedBlinkReady = false;
+            harmonyCdrAppliedMask = 0;
             ShadowCooldownRemaining = 0f;
         }
 
@@ -739,12 +942,17 @@ namespace Fbt.Core
             Harmony = 0f;
             Destruction = 0f;
             HarmonyStealthActive = false;
+            HarmonyStealthBreakRemaining = 0f;
+            RedBlinkReady = false;
+            harmonyCdrAppliedMask = 0;
             ShadowCooldownRemaining = 0f;
         }
 
         internal override bool HasSnapshotState =>
             StillTime > 0f || IsMeditating || HasLastPosition || Harmony > 0f || Destruction > 0f
-            || HarmonyStealthActive || IsShadowWalking || HasShadowTargetPos || ShadowCooldownRemaining > 0f;
+            || HarmonyStealthActive || HarmonyStealthBreakRemaining > 0f || RedBlinkReady || harmonyCdrAppliedMask != 0
+            || IsShadowWalking || HasShadowTargetPos || ShadowDurationRemaining > 0f || ShadowCooldownRemaining > 0f
+            || hasShadowWaypoint || shadowRepathTicks != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -756,11 +964,24 @@ namespace Fbt.Core
             w.Write(Harmony);
             w.Write(Destruction);
             w.Write(HarmonyStealthActive);
+            w.Write(HarmonyStealthBreakRemaining);
+            w.Write(RedBlinkReady);
+            w.Write(harmonyCdrAppliedMask);
             w.Write((short)Math.Clamp(ShadowTargetId, -1, short.MaxValue));
             w.Write(HasShadowTargetPos);
             w.Write(ShadowLastTargetPos.X);
             w.Write(ShadowLastTargetPos.Y);
+            w.Write(ShadowDurationRemaining);
             w.Write(ShadowCooldownRemaining);
+            w.Write(hasShadowWaypoint);
+            if (hasShadowWaypoint)
+            {
+                w.Write(shadowWaypoint.X);
+                w.Write(shadowWaypoint.Y);
+                w.Write(shadowWaypointGoal.X);
+                w.Write(shadowWaypointGoal.Y);
+                w.Write(shadowRepathTicks);
+            }
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -772,18 +993,41 @@ namespace Fbt.Core
             Harmony = r.ReadSingle();
             Destruction = r.ReadSingle();
             HarmonyStealthActive = r.ReadBoolean();
+            HarmonyStealthBreakRemaining = r.ReadSingle();
+            RedBlinkReady = r.ReadBoolean();
+            harmonyCdrAppliedMask = r.ReadUInt16();
             ShadowTargetId = r.ReadInt16();
             HasShadowTargetPos = r.ReadBoolean();
             float stx = r.ReadSingle(), sty = r.ReadSingle();
+            ShadowDurationRemaining = r.ReadSingle();
             ShadowCooldownRemaining = r.ReadSingle();
+            bool readHasWp = r.ReadBoolean();
+            float wx = 0f, wy = 0f, gx = 0f, gy = 0f;
+            byte readRepathTicks = 0;
+            if (readHasWp)
+            {
+                wx = r.ReadSingle();
+                wy = r.ReadSingle();
+                gx = r.ReadSingle();
+                gy = r.ReadSingle();
+                readRepathTicks = r.ReadByte();
+            }
             if (!(StillTime >= 0f && StillTime <= 60f) || !float.IsFinite(px) || !float.IsFinite(py)
                 || !(Harmony >= 0f && Harmony <= 500f) || !(Destruction >= 0f && Destruction <= 500f)
+                || !(HarmonyStealthBreakRemaining >= 0f && HarmonyStealthBreakRemaining <= 60f)
                 || ShadowTargetId < -1 || (ShadowTargetId >= 0 && sim.GetUnit(ShadowTargetId) == null)
                 || !float.IsFinite(stx) || !float.IsFinite(sty)
-                || !(ShadowCooldownRemaining >= 0f && ShadowCooldownRemaining <= 600f))
+                || !(ShadowDurationRemaining >= 0f && ShadowDurationRemaining <= 60f)
+                || !(ShadowCooldownRemaining >= 0f && ShadowCooldownRemaining <= 600f)
+                || (readHasWp && (ShadowTargetId < 0 || !float.IsFinite(wx) || !float.IsFinite(wy)
+                    || !float.IsFinite(gx) || !float.IsFinite(gy) || readRepathTicks > 4)))
                 throw new InvalidDataException("Bad LiShuwenD state.");
             LastPosition = new Vector2(px, py);
             ShadowLastTargetPos = new Vector2(stx, sty);
+            hasShadowWaypoint = readHasWp;
+            shadowWaypoint = readHasWp ? new Vector2(wx, wy) : default;
+            shadowWaypointGoal = readHasWp ? new Vector2(gx, gy) : default;
+            shadowRepathTicks = readRepathTicks;
         }
     }
 }

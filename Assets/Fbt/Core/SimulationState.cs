@@ -171,6 +171,7 @@ namespace Fbt.Core
                     }
                 }
             }
+            RefreshCachedFlags();
             for (int i = 0; i < units.Count; i++)
             {
                 int owner = units[i].OwnerUnitId;
@@ -381,18 +382,16 @@ namespace Fbt.Core
         /// <summary>Hydrates omitted unit position history on the client mirror from recorded server snapshots.</summary>
         internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)
         {
-            foreach (var u in units)
+            int headSlot = HistorySlot(Tick);
+            for (int i = 0; i < units.Count; i++)
             {
+                var u = units[i];
                 if (u.Id == ownUnitId || (ownUnitId >= 0 && GetHero(u)?.Id == ownUnitId))
                 {
-                    u.history[HistorySlot(Tick)] = u.Position;
+                    u.history[headSlot] = u.Position;
                     continue;
                 }
-                for (int back = 0; back < HistoryLength; back++)
-                {
-                    long t = Tick - back;
-                    u.history[HistorySlot(t)] = remote.SamplePositionAtTick(u.Id, t, out var p) ? p : u.Position;
-                }
+                remote.FillUnitHistory(u.Id, Tick, u.history, headSlot, u.Position);
             }
         }
 

@@ -51,7 +51,7 @@ namespace Fbt.Core
         readonly List<(long tick, byte[] state)> states = new List<(long, byte[])>();
         // Arrival time minus the tick's nominal time; its spread is the jitter.
         readonly Queue<double> lateness = new Queue<double>();
-        readonly MemoryStream readStream = new MemoryStream(2048);
+        readonly ByteArrayReadStream readStream = new ByteArrayReadStream();
         readonly BinaryReader readReader;
         double minLateness;
         double lastNow = double.NaN;
@@ -114,11 +114,13 @@ namespace Fbt.Core
         void RecordCore(Simulation world, int ownUnitId, double now, byte[] rawState)
         {
             latestTick = world.Tick;
-            foreach (var u in world.Units)
+            var worldUnits = world.Units;
+            for (int uIdx = 0; uIdx < worldUnits.Count; uIdx++)
             {
+                var u = worldUnits[uIdx];
                 if (u.Id == ownUnitId) continue;
                 if (!history.TryGetValue(u.Id, out var samples))
-                    history[u.Id] = samples = new List<SamplePoint>();
+                    history[u.Id] = samples = new List<SamplePoint>(HistoryLength + 1);
                 float height = world.UnitHeight(u);
                 int comboBlink = u.VisualSnapCount;
                 bool teleported = false;
@@ -219,11 +221,15 @@ namespace Fbt.Core
 
         void LoadState(long tick, byte[] state)
         {
-            readStream.Position = 0;
-            readStream.SetLength(0);
-            readStream.Write(state, 0, state.Length);
-            readStream.Position = 0;
-            World.ReadState(readReader);
+            readStream.Reset(state, 0, state.Length);
+            try
+            {
+                World.ReadState(readReader);
+            }
+            finally
+            {
+                readStream.ClearReference();
+            }
             worldTick = tick;
         }
 
@@ -235,6 +241,56 @@ namespace Fbt.Core
         internal bool SamplePositionAtTick(int unitId, long tick, out Vector2 position) =>
             Sample(unitId, tick, out position, out _);
 
+        /// <summary>Fills a unit's circular rewind history buffer backwards from <paramref name="latestTick"/> in one lookup.</summary>
+        internal void FillUnitHistory(int unitId, long latestTick, Vector2[] dst, int headSlot, Vector2 fallback)
+        {
+            int count = dst.Length;
+            if (!history.TryGetValue(unitId, out var samples) || samples.Count == 0)
+            {
+                for (int k = 0; k < count; k++) dst[k] = fallback;
+                return;
+            }
+
+            int lastIdx = samples.Count - 1;
+            long firstTick = samples[0].Tick;
+            long lastTick = samples[lastIdx].Tick;
+            var firstPos = samples[0].Position;
+            var lastPos = samples[lastIdx].Position;
+
+            int i = lastIdx;
+            int slot = headSlot;
+            for (int back = 0; back < count; back++)
+            {
+                long t = latestTick - back;
+                Vector2 pos;
+                if (t <= firstTick)
+                {
+                    pos = firstPos;
+                }
+                else if (t >= lastTick)
+                {
+                    pos = lastPos;
+                }
+                else
+                {
+                    while (i > 1 && samples[i - 1].Tick >= t) i--;
+                    var s0 = samples[i - 1];
+                    var s1 = samples[i];
+                    if (s1.Teleported)
+                    {
+                        pos = t >= s1.Tick ? s1.Position : s0.Position;
+                    }
+                    else
+                    {
+                        float alpha = (float)(((double)t - s0.Tick) / (s1.Tick - s0.Tick));
+                        pos = Vector2.Lerp(s0.Position, s1.Position, alpha);
+                    }
+                }
+                dst[slot] = pos;
+                if (--slot < 0) slot = count - 1;
+            }
+        }
+
         bool Sample(int unitId, double sampleTick, out Vector2 position, out float height)
         {
             position = default;
@@ -242,18 +298,35 @@ namespace Fbt.Core
             if (double.IsNaN(sampleTick) || !history.TryGetValue(unitId, out var samples) || samples.Count == 0)
                 return false;
 
+            int lastIdx = samples.Count - 1;
             // No extrapolation: past the newest sample the unit waits there.
             if (sampleTick <= samples[0].Tick) { position = samples[0].Position; height = samples[0].Height; }
-            else if (sampleTick >= samples[samples.Count - 1].Tick)
+            else if (sampleTick >= samples[lastIdx].Tick)
             {
-                var last = samples[samples.Count - 1];
+                var last = samples[lastIdx];
                 position = last.Position;
                 height = last.Height;
             }
             else
             {
-                int i = 1;
-                while (samples[i].Tick < sampleTick) i++;
+                int i;
+                // Fast path: RenderTick and SyncHistoryFrom almost always query near the tail.
+                if (samples[lastIdx - 1].Tick < sampleTick)
+                {
+                    i = lastIdx;
+                }
+                else
+                {
+                    int lo = 1;
+                    int hi = lastIdx - 1;
+                    while (lo < hi)
+                    {
+                        int mid = lo + ((hi - lo) >> 1);
+                        if (samples[mid].Tick < sampleTick) lo = mid + 1;
+                        else hi = mid;
+                    }
+                    i = lo;
+                }
                 var s0 = samples[i - 1];
                 var s1 = samples[i];
                 if (s1.Teleported)

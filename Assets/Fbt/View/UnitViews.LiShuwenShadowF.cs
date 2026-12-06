@@ -106,7 +106,7 @@ namespace Fbt.View
                     }
                 }
 
-                bool cloneVisible = own || viewer == null || drawnWorld.HasTeamSight(sf.ClonePos, viewer.Team);
+                bool cloneVisible = own || viewer == null || IsPointVisible(sf.ClonePos);
                 if (!cloneVisible)
                 {
                     st.LastStage = sf.Stage;
@@ -182,7 +182,7 @@ namespace Fbt.View
                 return;
             }
 
-            bool posVisible = own || viewer == null || drawnWorld == null || drawnWorld.HasTeamSight(ev.Position, viewer.Team);
+            bool posVisible = own || viewer == null || drawnWorld == null || IsPointVisible(ev.Position);
             if (!posVisible) return;
 
             var worldPos = WorldScale.ToWorld(ev.Position);

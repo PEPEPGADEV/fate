@@ -415,6 +415,21 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void BookE_AlreadyAtContact_FacesTargetAndAppliesBookMasteryInvisibility()
+        {
+            Assert.IsTrue(TalentCatalog.TryGetNode(ikki.Loadout, IkkiTalents.BookMastery, out var node));
+            Assert.IsTrue(sim.AddTalentCurrency(ikki, node.Tier, node.Cost));
+            Assert.IsTrue(sim.UnlockTalent(ikki, IkkiTalents.BookMastery));
+            var ally = Target(0, -100f);
+            Toggle();
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, ally.Id, ally.Position)));
+            Assert.IsFalse(Book.Open);
+            Assert.IsNull(ikki.Dash);
+            Assert.Less(ikki.Facing.X, -0.99f, "Point-blank Book E turns toward target");
+            Assert.IsTrue(ikki.IsInvisible, "Point-blank Book E grants BookMastery invisibility");
+        }
+
+        [Test]
         public void Snapshot_PreservesBookQueueDashRampAndCooldown_AndContinuesIdentically()
         {
             Toggle();

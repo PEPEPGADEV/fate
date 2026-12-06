@@ -226,7 +226,7 @@ namespace Fbt.Vfx
             float visibility = 1f;
             if (controlPoint >= 0)
             {
-                var point = s.ControlPoint(controlPoint);
+                ref readonly var point = ref s.ControlPointRef(controlPoint);
                 var toPoint = point.Position - camera.Location;
                 // VRF: the query result counts as fully visible; the proxy radius remap still applies.
                 if (inputMin != inputMax) visibility = PMath.RemapValClamped(proxyRadius, inputMin, inputMax, 0f, 1f);
@@ -383,7 +383,8 @@ namespace Fbt.Vfx
         public readonly ParticleOrientation Orientation;
         readonly Vector4 outlineColor = Vector4.One, outlineRanges = new Vector4(0.5f, 0.7f, 0.6f, 0.8f);
 
-        public RenderSprites(Kv kv, int behaviorVersion) : base(kv, "materials/particle/base_sprite.vtex")
+        public RenderSprites(Kv kv, int behaviorVersion)
+            : base(kv, "materials/particle/base_sprite.vtex", kv.Bool("m_bOutline") || (kv.Bool("m_bDistanceAlpha") && kv.Bool("m_bSoftEdges")))
         {
             if (behaviorVersion < 10) AgeAnimationType = ParticleAnimationType.ANIMATION_TYPE_FIXED_RATE;
             Orientation = (ParticleOrientation)Math.Clamp((int)kv.Enum("m_nOrientationType", ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_ALIGNED), 0, 5);
@@ -422,8 +423,6 @@ namespace Fbt.Vfx
         }
 
         static float SrgbToLinear(float c) => c > 0.04045f ? MathF.Pow((c + 0.055f) / 1.055f, 2.4f) : c / 12.92f;
-
-        protected override bool UsesOutlineOrSoftEdges => outline || (distanceAlpha && softEdges);
 
         bool NormalAligned => Orientation is ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL
             or ParticleOrientation.PARTICLE_ORIENTATION_SCREENALIGN_TO_PARTICLE_NORMAL;
@@ -551,16 +550,21 @@ namespace Fbt.Vfx
             var extra1 = b.TryFloats(Field.ShaderExtraData1); float cExtra1 = b.ConstantFloats[(int)Field.ShaderExtraData1];
             var extra2 = b.TryFloats(Field.ShaderExtraData2); float cExtra2 = b.ConstantFloats[(int)Field.ShaderExtraData2];
             var seq = b.TryFloats(Field.SequenceNumber); float cSeq = b.ConstantFloats[(int)Field.SequenceNumber];
-            var seq2 = b.TryFloats(Field.SecondSequenceNumber); float cSeq2 = b.ConstantFloats[(int)Field.SecondSequenceNumber];
+            bool anyLaterLayerSheet = false;
+            for (int l = 1; l < Layers.Length; l++) if (Layers[l].HasSheet(ctx)) { anyLaterLayerSheet = true; break; }
+            var seq2 = anyLaterLayerSheet ? b.TryFloats(Field.SecondSequenceNumber) : null;
+            float cSeq2 = anyLaterLayerSheet ? b.ConstantFloats[(int)Field.SecondSequenceNumber] : 0f;
             var created = b.TryFloats(Field.CreationTime); float cCreated = b.ConstantFloats[(int)Field.CreationTime];
             var life = AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_FIT_LIFETIME ? b.TryFloats(Field.LifeDuration) : null;
             float cLife = b.ConstantFloats[(int)Field.LifeDuration];
             var manualFrame = AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES ? b.TryFloats(Field.ManualAnimationFrame) : null;
             float cManual = b.ConstantFloats[(int)Field.ManualAnimationFrame];
-            var ids = b.TryFloats(Field.ParticleId); float cId = b.ConstantFloats[(int)Field.ParticleId];
+            bool needsRandom = NeedsParticleRandom;
+            var ids = needsRandom ? b.TryFloats(Field.ParticleId) : null; float cId = b.ConstantFloats[(int)Field.ParticleId];
             bool hasAlpha2 = Alpha2Field != Field.NoneDisabled && (int)Alpha2Field >= 0 && Fields.IsScalar(Alpha2Field);
             var alpha2Arr = hasAlpha2 ? b.TryFloats(Alpha2Field) : null;
             float cAlpha2 = hasAlpha2 ? b.ConstantFloats[(int)Alpha2Field] : 1f;
+            bool cullZeroRadius = screenSpace || minSize.Eval(s) <= 0f;
             float sysAge = s.Age;
             bool constQuadBasis = false;
             float brX = 0f, brY = 0f, brZ = 0f, buX = 0f, buY = 0f, buZ = 0f;
@@ -598,7 +602,8 @@ namespace Fbt.Vfx
             float camBias = CameraBias;
             float camX = view.Location.X, camY = view.Location.Y, camZ = view.Location.Z;
             var constSequences = overrideSequence >= 0 ? new Vector2(overrideSequence)
-                : seq == null && seq2 == null ? new Vector2(SequenceLane(cSeq, sequenceNumbersAreRawIndices, baseSheet), SequenceLane(cSeq2, sequenceNumbersAreRawIndices, baseSheet))
+                : seq == null && seq2 == null
+                    ? new Vector2(SequenceLane(cSeq, sequenceNumbersAreRawIndices, baseSheet), anyLaterLayerSheet ? SequenceLane(cSeq2, sequenceNumbersAreRawIndices, baseSheet) : 0f)
                 : default;
             bool useConstSeq = overrideSequence >= 0 || (seq == null && seq2 == null);
             // shortcut: drawn at the step's end; VRF blends back when m_flMinimumTimeStep overshoots, and no effect here sets it.
@@ -607,6 +612,8 @@ namespace Fbt.Vfx
                 int i = sorted ? order[n] : count - 1 - n;
                 var color = BlendColor(colors != null ? colors[i] : cColor, alphas != null ? alphas[i] : cAlpha, alpha2Arr != null ? alpha2Arr[i] : cAlpha2, scales);
                 if (color.W < 1f / 255f) continue;
+                float finalRadius = (radii != null ? radii[i] : cRadius) * scales.Radius;
+                if (cullZeroRadius && finalRadius <= 0f) continue;
                 float roll = (rolls != null ? rolls[i] : cRoll) * scales.Roll;
                 float yaw = zeroYaw ? 0f : (yaws != null ? yaws[i] : cYaw);
                 float pitch = pitches != null ? pitches[i] : cPitch;
@@ -640,7 +647,7 @@ namespace Fbt.Vfx
                 }
                 var sequences = useConstSeq ? constSequences
                     : new Vector2(SequenceLane(seq != null ? seq[i] : cSeq, sequenceNumbersAreRawIndices, baseSheet),
-                        SequenceLane(seq2 != null ? seq2[i] : cSeq2, sequenceNumbersAreRawIndices, baseSheet));
+                        anyLaterLayerSheet ? SequenceLane(seq2 != null ? seq2[i] : cSeq2, sequenceNumbersAreRawIndices, baseSheet) : 0f);
                 var p = pos != null ? pos[i] : cPos;
                 if (camBias != 0f)
                 {
@@ -658,15 +665,15 @@ namespace Fbt.Vfx
                 else if (AgeAnimationType == ParticleAnimationType.ANIMATION_TYPE_MANUAL_FRAMES)
                     sheetAge = manualFrame != null ? manualFrame[i] : cManual;
                 else sheetAge = pAge;
-                int pid = (int)(ids != null ? ids[i] : cId);
+                float pRand = needsRandom ? s.Random.ForParticle((int)(ids != null ? ids[i] : cId), 235) : 0f;
                 ref var dst = ref items[outCount++];
                 dst.Position = p;
                 dst.AxisU = axisU;
                 dst.AxisV = axisV;
                 dst.Color = color;
-                dst.SheetInputs = new Vector4(s.Random.ForParticle(pid, 235), extra1 != null ? extra1[i] : cExtra1, sheetAge, extra2 != null ? extra2[i] : cExtra2);
+                dst.SheetInputs = new Vector4(pRand, extra1 != null ? extra1[i] : cExtra1, sheetAge, extra2 != null ? extra2[i] : cExtra2);
                 dst.Sequences = sequences;
-                dst.RotationRadius = new Vector4(roll, yaw, pitch, (radii != null ? radii[i] : cRadius) * scales.Radius);
+                dst.RotationRadius = new Vector4(roll, yaw, pitch, finalRadius);
                 dst.FacingAxis = normal;
             }
         }

@@ -521,14 +521,14 @@ namespace Fbt.View
                     $"Увеличивает скорость бега на +{IkkiTalents.ShuraStrideMoveSpeedBonus:0} (включая Шуру (F): 650 → 690 / 725 → 765 с «Итто Расэцу»), " +
                     $"дальность блинка Шуры на +{IkkiTalents.ShuraStrideBlinkRangeBonus:0} (500 → 625) и сокращает его КД на {IkkiTalents.ShuraStrideBlinkCdReduction:0.#} с (8 → 6 с).",
                 IkkiTalents.KeenEdge =>
-                    $"Усиливает Удар (Q): +{IkkiTalents.KeenEdgeQDamageBonus:0.###} × ЛОВ урона (1.625 → 1.95 × ЛОВ), " +
+                    $"Усиливает Удар (Q): +{IkkiTalents.KeenEdgeQDamageBonus:0.###} × ЛОВ урона (1.869 → 2.243 × ЛОВ), " +
                     $"−{IkkiTalents.KeenEdgeQCooldownReduction:0.#} с КД (3.5 → 3.0 с) и +{IkkiTalents.KeenEdgeQRadiusBonus:0} к радиусу (260 → 290).",
                 IkkiTalents.PiercingLunge =>
                     $"Усиливает Рывок (W): −{IkkiTalents.PiercingLungeWCooldownReduction:0.#} с КД (18 → 15 с), " +
-                    $"+{IkkiTalents.PiercingLungeWDashBonus:0} к дальности (650 → 775) и +{IkkiTalents.PiercingLungeWDamageBonus:0.###} × ЛОВ урона (1.934 → 2.259 × ЛОВ).",
+                    $"+{IkkiTalents.PiercingLungeWDashBonus:0} к дальности (650 → 775) и +{IkkiTalents.PiercingLungeWDamageBonus:0.###} × ЛОВ урона (2.224 → 2.598 × ЛОВ).",
                 IkkiTalents.ElusiveShadow =>
                     $"Усиливает Метку и Прыжок (E / E2): −{IkkiTalents.ElusiveShadowECooldownReduction:0.#} с КД E (22 → 19 с), " +
-                    $"+{IkkiTalents.ElusiveShadowEInvisBonus:0.#} с невидимости E (1.0 → 1.5 с) и +{IkkiTalents.ElusiveShadowE2DamageBonus:0.###} × ЛОВ урона E2 (2.763 → 3.218 × ЛОВ).",
+                    $"+{IkkiTalents.ElusiveShadowEInvisBonus:0.#} с невидимости E (1.0 → 1.5 с) и +{IkkiTalents.ElusiveShadowE2DamageBonus:0.###} × ЛОВ урона E2 (3.177 → 3.7 × ЛОВ).",
                 IkkiTalents.MasterPages =>
                     $"Усиливает все приёмы Книги (R): −{IkkiTalents.MasterPagesBookCdReduction:0.#} с КД (10 → 7.5 с) " +
                     $"и +{IkkiTalents.MasterPagesBookRangeBonus:0} к дальности (Q/W: 550 → 650, E: 800 → 900).",
@@ -551,9 +551,9 @@ namespace Fbt.View
                     "• F (Шура): становится пассивной и действует постоянно (не расходуется при F-F и Итто Шура (G), не снимается развеиванием).\n" +
                     "• Q / W / T / R → Q (Удар, Рывок, Тяжёлый удар, Вперёд): применяются по направлению к клику (Икки мгновенно разворачивается к курсору вместо удара по взгляду).",
                 IkkiTalents.CursedShura =>
-                    $"• F (Шура): автоматически и неотменяемо кастуется в начале каждого раунда и длится до его конца. Даёт +{IkkiTalents.CursedShuraAllStatsBonus:0.#} ко всем характеристикам (+{30f + IkkiTalents.CursedShuraAllStatsBonus:0.#} ЛОВ суммарно), +{IkkiTalents.CursedShuraMoveSpeedBonus:0} скорости бега (725) и −{IkkiTalents.CursedShuraCastReduction:0.#} с времени каста всех способностей.\n" +
+                    $"• F (Шура): автоматически и неотменяемо кастуется в начале каждого раунда и длится до его конца. Даёт +{IkkiTalents.CursedShuraAllStatsBonus:0.#} ко всем характеристикам (+{30f + IkkiTalents.CursedShuraAllStatsBonus:0.#} ЛОВ суммарно), +{IkkiTalents.CursedShuraMoveSpeedBonus:0} скорости бега (725), дополнительно +{IkkiTalents.CursedShuraLevelBonus} к LVL всех способностей и защит и −{IkkiTalents.CursedShuraCastReduction:0.#} с времени каста всех способностей.\n" +
                     $"• G (Итто Шура): поднимает лимит замедления времени с {IkkiCombo.BaseSlowCap:0}% до {IkkiCombo.CursedShuraSlowCap:0}%.\n" +
-                    $"• Проклятие: запрещает лечение, отнимает {IkkiTalents.CursedShuraHpDrainPct * 100f:0}% тек. ХП/с (не убивает) и каждую секунду накладывает неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.#} ко всем статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0} скорости бега, −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.#}% скорости всех рывков и +{IkkiTalents.CursedShuraCastPenaltyStep:0.##} с к времени каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (не затрагивает комбо G и мгновенные скиллы).",
+                    $"• Проклятие: запрещает лечение, отнимает {IkkiTalents.CursedShuraHpDrainPct * 100f:0.###}% тек. ХП/с (не убивает) и каждую секунду накладывает неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.####} ко всем статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0.###} скорости бега, −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.###}% скорости всех рывков и +{IkkiTalents.CursedShuraCastPenaltyStep:0.#####} с к времени каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (не затрагивает комбо G и мгновенные скиллы).",
                 _ => null,
             };
             return desc != null;

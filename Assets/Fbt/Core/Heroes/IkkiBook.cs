@@ -190,7 +190,13 @@ namespace Fbt.Core
                 float stopDist = 2f * Simulation.HullRadius + StopMargin;
                 direction = target.Unit.Position - caster.Position;
                 float initialGap = Math.Max(0f, direction.Length() - stopDist);
-                if (initialGap <= 0.001f) return;
+                if (initialGap <= 0.001f)
+                {
+                    if (direction.LengthSquared() > 1e-6f) Simulation.Face(caster, direction, instant: true);
+                    if (IkkiTalents.HasBookMastery(caster) && InvisibilityDuration > 0f)
+                        sim.ApplyModifier<InvisibleModifier>(caster, caster, InvisibilityDuration);
+                    return;
+                }
                 var dest = caster.Position + Vector2.Normalize(direction) * initialGap;
                 var pe = new DashParams
                 {

@@ -6,8 +6,8 @@ namespace Fbt.Core
 {
     public sealed class ZenitsuE : ZenitsuChargedDash, IVectorBounceAbility
     {
-        public const float AirDuration = 1.35f, RiseDuration = 0.25f, FallDuration = 0.2f;
-        public const float FallEffectLead = 0.075f, CasterHeightOffset = 200f;
+        public const float AirDuration = 1.35f / 1.3f, RiseDuration = 0.25f / 1.3f, FallDuration = 0.20f / 1.3f;
+        public const float FallEffectLead = 0.075f / 1.3f, CasterHeightOffset = 200f;
         public float AirHeight { get; }
         public float LandingDamageMultiplier { get; }
         public int TargetId { get; private set; } = -1;

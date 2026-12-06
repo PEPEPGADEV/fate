@@ -77,7 +77,7 @@ namespace Fbt.Vfx
         {
             if (!Fields.IsVector(attribute)) return;
             float r = distance.Eval(s), r2 = r * r;
-            var center = s.ControlPoint(cp).Position + pointOffset;
+            var center = s.ControlPointRef(cp).Position + pointOffset;
             var b = s.Particles;
             var vals = b.Vectors(attribute);
             for (int i = 0; i < b.Count; i++)
@@ -217,18 +217,30 @@ namespace Fbt.Vfx
             var radius = b.Floats(Field.Radius); var initial = b.InitialFloats(Field.Radius);
             var life = b.Floats(Field.LifeDuration); var created = b.Floats(Field.CreationTime);
             float dt = s.FrameTime, age = s.Age;
+            bool startPerParticle = startScale.IsPerParticle, endPerParticle = endScale.IsPerParticle;
+            float constStart = startPerParticle ? 0f : startScale.Eval(s);
+            float constEnd = endPerParticle ? 0f : endScale.Eval(s);
+            float constMin = Math.Min(constStart, constEnd), constMax = Math.Max(constStart, constEnd);
+            bool bothConst = !startPerParticle && !endPerParticle;
+            float span = end - start;
             for (int i = 0; i < b.Count; i++)
             {
                 float t = PMath.NormalizedAge(age - created[i], life[i]);
                 float frameFraction = dt / life[i];
-                bool shortWindow = life[i] * (end - start) <= dt;
+                bool shortWindow = life[i] * span <= dt;
                 float windowEnd = shortWindow ? start + frameFraction : end;
                 if (!(life[i] > 0f && t >= start && t <= frameFraction + windowEnd)) continue;
-                float k = (t - start) / (end - start);
+                float k = (t - start) / span;
                 if (ease) k = k * k * (3f - 2f * k);
                 else if (bias != 0.5f) k = PMath.Bias(k, bias);
-                float a = startScale.Eval(s, i), c = endScale.Eval(s, i);
-                radius[i] = initial[i] * Math.Clamp(PMath.Lerp(a, c, k), Math.Min(a, c), Math.Max(a, c));
+                if (bothConst)
+                    radius[i] = initial[i] * Math.Clamp(PMath.Lerp(constStart, constEnd, k), constMin, constMax);
+                else
+                {
+                    float a = startPerParticle ? startScale.Eval(s, i) : constStart;
+                    float c = endPerParticle ? endScale.Eval(s, i) : constEnd;
+                    radius[i] = initial[i] * Math.Clamp(PMath.Lerp(a, c, k), Math.Min(a, c), Math.Max(a, c));
+                }
             }
         }
     }
@@ -331,6 +343,7 @@ namespace Fbt.Vfx
 
         public PositionLock(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(Math.Max(0, kv.Int("m_nControlPointNumber")), true));
             startMin = kv.Float("m_flStartTime_min", 1f);
             startMax = kv.Float("m_flStartTime_max", 1f);
@@ -349,7 +362,7 @@ namespace Fbt.Vfx
             outputPrev = kv.Field("m_nFieldOutputPrev", Field.PositionPrevious);
         }
 
-        public override void Restart(ParticleSystem s) => s.State<State>(this).Reset();
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
 
         public override void Operate(ParticleSystem s, float strength)
         {
@@ -515,14 +528,17 @@ namespace Fbt.Vfx
             bool readsInitial = PMath.ReadsInitial(method);
             var initial = readsInitial ? b.InitialFloats(output) : null;
             bool toRadians = Fields.IsAngle(output) && method != SetMethodKind.ScaleInitial && method != SetMethodKind.ScaleCurrent;
+            bool lerpPerParticle = lerp.IsPerParticle, valuePerParticle = value.IsPerParticle;
+            float constLerp = lerpPerParticle ? 0f : Math.Clamp(lerp.Eval(s), 0f, 1f);
+            float constVal = valuePerParticle ? 0f : (toRadians ? PMath.Deg(value.Eval(s)) : value.Eval(s));
+            float dt = s.FrameTime;
             for (int i = 0; i < b.Count; i++)
             {
-                float l = Math.Clamp(lerp.Eval(s, i), 0f, 1f);
-                float v = value.Eval(s, i);
-                if (toRadians) v = PMath.Deg(v);
-                if (method == SetMethodKind.RampCurrent) { o[i] = Fields.ClampSet(output, o[i] + l * (strength * s.FrameTime) * v); continue; }
+                float l = lerpPerParticle ? Math.Clamp(lerp.Eval(s, i), 0f, 1f) : constLerp;
+                float v = valuePerParticle ? (toRadians ? PMath.Deg(value.Eval(s, i)) : value.Eval(s, i)) : constVal;
+                if (method == SetMethodKind.RampCurrent) { o[i] = Fields.ClampSet(output, o[i] + l * (strength * dt) * v); continue; }
                 float initVal = initial != null ? initial[i] : 0f;
-                float target = PMath.Apply(method, v, initVal, o[i], s.FrameTime);
+                float target = PMath.Apply(method, v, initVal, o[i], dt);
                 float result = Fields.ClampSet(output, PMath.Lerp(o[i], target, l));
                 o[i] = strength >= 1f ? result : PMath.Lerp(readsInitial ? initVal : o[i], result, strength);
             }

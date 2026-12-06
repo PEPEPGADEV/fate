@@ -116,6 +116,7 @@ internal virtual void OnEnemyStrongDispelled(Unit dispelledTarget)
 protected internal virtual void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target)
 internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage)
 internal virtual void OnOwnerKilled(Simulation sim, Unit caster)
+internal virtual void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed)
 internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other)
 internal virtual void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
 internal virtual void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
@@ -132,6 +133,7 @@ protected internal virtual void PrepareCast(Simulation sim, Unit caster, CastTar
 virtual int QueuedOrderCount(Unit caster, int abilityIndex)
 virtual float RangeHintFor(Unit caster)
 internal virtual void ReadState(BinaryReader r, Simulation sim, Unit caster)
+virtual bool RequiresUnitTargetFor(Unit caster)
 internal virtual void ResetRoundUsage()
 internal virtual float ResetRoundUsageCooldown()
 internal virtual void ResetSnapshotState()
@@ -224,31 +226,45 @@ static float Value(string ability, string key)
 ### ItemCatalog
 ```csharp
 static readonly ItemId[] BaseShopItems
+const float BatGuardMicroStunDuration = 0.35f
+const float BatGuardRecastLockout = 1f
+const float BatGuardVisionDuration = 5f
 const string BatKey = "item_bat"
 static readonly ItemId[] BlackMarketExclusives
 const string BlackMarketGuardKey = "item_black_market_guard"
 const string BlinkDaggerKey = "item_blink_dagger"
+const string ContractKey = "item_contract"
 const string DanteClockKey = "item_dante_clock"
+const string DustOfAppearanceKey = "item_dust_of_appearance"
 const string FatePigKey = "item_fate_pig"
 const string GuardCharmKey = "item_guard_charm"
 const string IkkiRelicKey = "item_ikki_relic"
+const float KawarimiGuardDuration = 3.5f
+const float KawarimiGuardMoveSpeedPercent = 30f
+const float KawarimiGuardVisionPercent = 30f
 const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.BlinkDagger
+const ItemId MaxItemId = ItemId.DustOfAppearance
+const int ObserverWardMaxStock = 5
 const string PigBrickKey = "item_pig_brick"
 const string PigBrickPointKey = "item_pig_brick_point"
 static readonly ItemId[] ProjectionSpecialItems
 const string RelicTokenKey = "item_hero_relic"
+const int SentryWardMaxStock = 10
 const int StashSlotCount = 6
 const string StrashilkaKey = "item_strashilka"
 const string TeterivBeerKey = "item_teteriv_beer"
+const float TohsakaGuardDuration = 10f
+const float TohsakaGuardHealFraction = 0.25f
+const float TohsakaGuardMagicResist = 0.15f
 const string TohsakaTokiomiKey = "item_tohsaka_tokiomi"
 const int TotalSlotCount = 12
 const string VanishStepKey = "item_vanish_step"
 const string VespaRelicKey = "item_vespa_relic"
 const string WardObserverKey = "item_fate_ward_observer"
+const float WardRestockInterval = 60f
 const string WardSentryKey = "item_fate_ward_sentry"
 const string ZelretchSwordKey = "item_zelretch_sword"
 const string ZenitsuRelicKey = "item_zenitsu_relic"
@@ -256,8 +272,14 @@ static float BatBehindDistance { get; }
 static float BlinkDaggerCooldown { get; }
 static float BlinkDaggerInvisDuration { get; }
 static float BlinkDaggerRange { get; }
+static float ContractAllyDamageMultiplier { get; }
+static float ContractCooldown { get; }
+static float ContractMirrorDamagePercent { get; }
 static float DanteClockCooldown { get; }
 static float DanteClockDuration { get; }
+static float DustCooldown { get; }
+static float DustDuration { get; }
+static float DustRadius { get; }
 static float FatePigChargeTime { get; }
 static float FatePigCooldown { get; }
 static float FatePigMaxDamage { get; }
@@ -312,18 +334,24 @@ static float CastRange(ItemId id)
 static int CombatLevelOf(ItemId id)
 static int Cost(ItemId id)
 static bool GrantsTalentCurrencyOnAcquire(ItemId id)
+static bool HasShopStock(ItemId id)
 static byte InitialCharges(ItemId id)
 static bool IsActive(ItemId id)
 static bool IsBaseShopItem(ItemId id)
+static bool IsBlackMarketExclusive(ItemId id)
+static bool IsBuyableAnywhere(ItemId id)
 static bool IsDroppable(ItemId id)
-static bool IsImmediate(ItemId id, bool hasUpgradedIlya = false)
+static bool IsImmediate(ItemId id)
+static bool IsProjectionForbidden(ItemId id)
 static bool IsRelic(ItemId id)
 static bool IsSellable(ItemId id)
 static bool IsStackable(ItemId id)
+static int MaxShopStock(ItemId id)
 static ushort MaxStackCharges(ItemId id)
 static ItemId RelicForHero(string loadout)
 static string SharedCooldownGroup(ItemId id)
 static ItemTargetKind TargetKindOf(ItemId id)
+static bool UsableInBuyPhase(ItemId id)
 ```
 
 ### Loadouts
@@ -435,6 +463,7 @@ virtual int DefenseLevelBonus { get; }
 virtual bool DisablesHealing { get; }
 virtual bool DisablesPassives { get; }
 virtual bool Disarms { get; }
+virtual bool GrantsUncancelableInvisibility { get; }
 virtual float IncomingDamageAmpPercent { get; }
 virtual float IncomingDamageReductionPercent { get; }
 virtual float IncomingHealingReductionPercent { get; }
@@ -443,6 +472,7 @@ virtual float IntelligenceBonus { get; }
 virtual float MagicResistanceBonus { get; }
 virtual float MoveSpeedAbsolute { get; }
 virtual float MoveSpeedBonus { get; }
+virtual float MoveSpeedCap { get; }
 virtual float MoveSpeedPercent { get; }
 virtual float OutgoingDamageFactor { get; }
 virtual float OutgoingDamagePercent { get; }
@@ -460,6 +490,7 @@ virtual float VerticalOffset { get; }
 virtual float VisionRadiusPercent { get; }
 internal virtual float AbsorbBarrier(float amount)
 virtual bool CanDispel(bool strong, bool buffs, bool debuffs)
+virtual float IncomingDamageFactorFrom(Unit source, Unit sourceHero)
 internal virtual void OnDispelled(Simulation sim, Unit target)
 internal virtual void OnDisplaced(Simulation sim, Unit target)
 internal virtual void OnParentSkillCast(Simulation sim, Unit parent)
@@ -467,6 +498,8 @@ virtual float OutgoingDamageFactorAgainst(Unit target)
 internal virtual void Read(BinaryReader r)
 internal virtual bool RemovedOnDamage(Unit source, float dealtDamage)
 internal virtual bool RemovedOnDisplace(Ability source)
+virtual bool RevealsParentThroughFogToTeam(int viewerTeam)
+virtual bool RevealsParentWithTrueSightToTeam(int viewerTeam)
 internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
 internal virtual void StepPostCooldown(Simulation sim, Unit unit)
 virtual bool TryGetOverheadBadge(out string prefix, out int count, out int max)
@@ -476,6 +509,7 @@ internal virtual void Write(BinaryWriter w)
 ### NavPathfinder
 ```csharp
 bool FindPath(MapNavGrid grid, Vector2 startPos, Vector2 goalPos, List<Vector2> outFollowingWaypoints, out Vector2 firstTarget)
+internal bool FindPathResolved(MapNavGrid grid, Vector2 startPos, Vector2 goalPos, Vector2 clampedStart, Vector2 clampedGoal, ushort startComp, bool isExterior, List<Vector2> outFollowingWaypoints, out Vector2 firstTarget)
 ```
 
 ### Order
@@ -516,6 +550,9 @@ const float DefeatConfirmDuration = 7f
 const int GrailBoonCount = 3
 const int GrailGrantRound = 6
 const float GrailStatBonus = 25f
+const int MasterRefreshSealsCost = 5000
+const int MasterSealShopCost = 3000
+const int MaxPendingContracts = 16
 const float RoundDuration = 120f
 const int RoundGold = 2500
 const float RoundStartMoveSpeedBonus = 300f
@@ -532,8 +569,12 @@ static int ZoneSlotIndex(int column, int row)
 bool InBuyPhase { get; }
 bool IsCaptureZoneActive { get; }
 bool MatchEnded { get; }
+IReadOnlyList<PendingContract> PendingContracts { get; }
 ReadOnlySpan<Vector2> ZoneSlots { get; }
+int GetShopStock(int team, ItemId id)
+int GetShopStock(int team, ItemId id, out int maxStock, out float restockRemaining)
 Vector2 GetZoneSlot(int column, int row)
+void ResetWardStock()
 int ScoreOf(int team)
 Vector2 SpawnOf(int team)
 bool TryGetActiveDefeatCountdown(out int team, out float remaining)
@@ -575,7 +616,7 @@ const int MaxRewindTicks = 12
 const float ObserverWardVisionRange = 1600f
 const float TickDt = 0.017f
 const int TickRate = 60
-const float WardAttackInterval = 0.6f
+const float WardAttackInterval = 1.5f
 const float WardAttackRange = 200f
 static int BoostCombatLevel(Unit caster, int level)
 static int BoostCombatLevel(Unit caster, int level, out int clampDelta)
@@ -633,6 +674,7 @@ float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassI
 T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true)
 internal void BreakFragileItemsOnDamage(Unit hero)
 bool BuyHeroRelic(Unit hero)
+bool BuyMasterSeal(Unit hero)
 bool BuyShopItem(Unit hero, ItemId id)
 bool CanAffect(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
 internal bool CanDisplaceAfterHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
@@ -643,6 +685,7 @@ void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
 void CompleteCast(Unit unit)
+int ComputeGoldGain(Unit hero, int baseAmount)
 void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
 internal float DetonateTremorBurst(Unit burster, Unit target, bool allowFriendly, bool forceScorch, float maxStunDuration, out bool triggeredScorch)
 bool DiscardItem(Unit hero, int slot)
@@ -662,7 +705,10 @@ int GetBaseShopItemCost(Unit hero, ItemId id)
 Unit GetHero(Unit unit)
 int GetHeroRelicCost(Unit hero)
 Unit GetMaster(Unit unit)
+int GetMasterRefreshSealsCost(Unit hero)
+int GetMasterSealShopCost(Unit hero)
 int GetSellRefund(Unit hero, int slot, bool wholeStack = false)
+int GetShopItemStock(int team, ItemId id, out int maxStock, out float restockRemaining)
 Unit GetUnit(int id)
 VisionProfile GetUnitVision(Unit unit)
 bool GiveBlackMarketLot(Unit hero, ItemId item)
@@ -670,11 +716,14 @@ bool GiveHeroRelic(Unit hero)
 internal bool GrantProjectedItem(Unit hero, ItemId id)
 bool HasLenOrderCancel(Unit unit)
 bool HasLenStealth(Unit unit)
+bool HasModifierFogReveal(Unit target, int viewerTeam)
+bool HasModifierTrueSightReveal(Unit target, int viewerTeam)
 bool HasTeamEnemyFogVision(int viewerTeam)
-bool HasTeamSight(Vector2 point, int viewerTeam)
+bool HasTeamSight(Vector2 point, int viewerTeam, bool ignoreWardsAndZone = false)
 bool HasTeamTargetReveal(Unit target, int viewerTeam)
 bool HasTrueSight(Unit target, int viewerTeam)
 bool HasUnitCollision(Unit unit)
+bool HasUpgradedLenStealth(Unit unit)
 float Heal(Unit target, float amount)
 bool HidesHud(Unit unit)
 internal void InterruptHeroForSupportTeleport(Unit hero)
@@ -710,6 +759,7 @@ internal void RecordCastStart(Unit unit, int abilityIndex)
 internal void RecordDashEnd(Unit unit, int abilityIndex, DashEnd reason)
 internal void RecordParry(Unit unit)
 internal int ReflectProjectilesInArc(Unit parrier, Vector2 direction, float radius, float angle, int maxLevel)
+bool RefreshMasterSeals(Unit hero)
 void Rematch()
 void RemoveDefense(Unit target, Ability source)
 internal void RemoveHeavySlashSlows(Unit caster, int castId)
@@ -741,6 +791,7 @@ void StartRound()
 void Step()
 internal bool StepChaseMove(Unit unit, Vector2 goal)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
+internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, ref bool hasCachedWaypoint, ref Vector2 cachedWaypoint, ref Vector2 cachedGoal, ref byte repathTicks, bool updateFacing = true)
 internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
 internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
@@ -807,6 +858,7 @@ void SyncEnemyCombatLevels(Simulation sim)
 
 ### Unit
 ```csharp
+const float DefaultMoveSpeedCap = 550f
 const int MaxBufferedOrders = 2
 const int TimeChannelCount = 5
 IReadOnlyList<Ability> Abilities { get; }
@@ -879,6 +931,7 @@ bool HasAbility(Ability ability)
 bool HasGrailBoon(int boon)
 bool HasItem(ItemId id)
 bool HasTalent(int index)
+float IncomingDamageMultiplierFor(Unit source, Unit sourceHero = null)
 float OutgoingDamageMultiplierFor(Unit target)
 void SetChannelMultiplier(TimeChannel channel, float multiplier)
 float TimeScaleFor(TimeChannel channel)
@@ -906,11 +959,13 @@ bool IsUnitDisconnected(int unitId)
 bool Join(string address = "localhost")
 void QueueOrder(Order order, bool continuous = false, int commandUnitId = -1)
 void RequestBlackMarketBid(int lotIndex, int amount)
+void RequestBuyMasterSeal()
 void RequestBuyRelic()
 void RequestBuyShopItem(ItemId item)
 void RequestDiscardItem(int slot)
 void RequestPickHero(string heroLoadout, bool lockIn)
 void RequestPickMaster(string masterLoadout, bool lockIn)
+void RequestRefreshMasterSeals()
 void RequestRematch()
 void RequestReturnToDraft()
 void RequestSellItem(int slot, bool wholeStack = false)
@@ -1018,6 +1073,7 @@ void Update(Simulation world, Simulation remote, Unit own)
 internal static void Clear()
 internal static void Dispose()
 internal static void SampleMinimapRect(Rect mapBounds, int width, int height, byte[] rgbaOut)
+internal static bool TrySampleSimPointVisible(Vector2 simPos, out bool visible)
 internal static void Update(Simulation world, Unit ownUnit, UnitViews views = null, bool active = true)
 ```
 
@@ -1184,6 +1240,7 @@ void Update(Simulation world, Simulation remote, Unit own, bool visible)
 
 ### HudModifiers
 ```csharp
+internal static void AddLiShuwenRVisionBuff(List<HudBuffInfo> results, LiShuwenRVisionModifier vision, bool includeTooltipText)
 static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true)
 internal static void GetOverheadStacks(Unit unit, out int tremorStacks, out Texture2D tremorIcon, out int bleedStacks, out Texture2D bleedIcon, out int burnStacks, out Texture2D burnIcon)
 ```
@@ -1384,6 +1441,7 @@ static MdxDefinition Parse(string path, byte[] data)
 int GeosetCount { get; }
 int ParticleEmitter2Count { get; }
 int RibbonEmitterCount { get; }
+void CollectMaterialKeys(List<ValueTuple<MdxFilterMode, MdxShadingFlags>> into)
 ```
 
 ### MdxInstance
@@ -1394,7 +1452,7 @@ float Scale { get; set; }
 float UnitScale { get; set; }
 void BreakRibbons()
 void EndCap()
-void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws)
+void Fill(in RenderView camera, float effectAlpha, ref Wc3Vertex[] vertices, ref int vertexCount, List<Wc3DrawCommand> draws, bool indexedQuads = false)
 void Reset(int seed)
 void SetCamera(in RenderView camera)
 void SetPosition(Vector3 sourcePosition)
@@ -1419,6 +1477,7 @@ int FreeSlots { get; }
 bool IsFinished { get; }
 ParticleSystem Root { get; }
 void AddParticle(float creationTime)
+bool BeginParallelChildStep(float frameTime, out float childFrameTime)
 IEnumerable<ParticleSystem> ChildrenInGroup(int groupId)
 void ClearControlPointModels()
 ControlPoint ControlPoint(int index)
@@ -1429,6 +1488,7 @@ void EndCap()
 bool HasFinishedEmitting(bool emissionEndIsEnough, bool includeChildren)
 bool IsControlPointSet(int index)
 bool IsUnwritten(Field f)
+bool NeedsBonePoseNow()
 float NormalizedAge(int i)
 float ParticleAge(int i)
 int ParticleId(int i)
@@ -1446,6 +1506,7 @@ void SetGroundHeight(Func<float, float, float> lookup)
 int SpawnIndex(int index)
 T State<T>(object owner)
 void Step(float frameTime)
+void StepAsChild(float frameTime)
 float StepFraction(float time)
 void SuppressInstantaneousEmitters()
 ```

@@ -6,26 +6,55 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
+        static int lastLiMedHeal = int.MinValue;
+        static string lastLiMedEmpoweredBadge;
+
+        static string FormatLiMedEmpowered(int heal)
+        {
+            if (heal == lastLiMedHeal) return lastLiMedEmpoweredBadge;
+            lastLiMedHeal = heal;
+            return lastLiMedEmpoweredBadge = $"+{heal}/-КД";
+        }
+
         static void AddLiShuwenShredBuff(List<HudBuffInfo> results, LiShuwenShredModifier shred, bool includeTooltipText)
         {
             float msSlow = shred.TotalMoveSpeedSlowPercent;
             float turnSlow = shred.TotalTurnRateSlowPercent;
-            bool slowMode = msSlow > 0.01f || turnSlow > 0.01f;
+            float dmgAmp = shred.TotalDamageAmpPercent;
+            bool destructionMode = msSlow > 0.01f || turnSlow > 0.01f || dmgAmp > 0.01f;
             float statLoss = shred.TotalStatReduction;
             float mrLossPct = shred.TotalMagicResistReduction * 100f;
             results.Add(new HudBuffInfo
             {
                 Key = "li-shuwen-shred",
                 Kind = HudBuffKind.Debuff,
-                Glyph = slowMode ? "ТЕНЬ" : "ИСТОЩ",
-                Badge = $"×{shred.Stacks}",
+                Glyph = destructionMode ? "ТЕНЬ" : "ИСТОЩ",
+                Badge = FormatTimes(shred.Stacks),
                 Remaining = shred.Remaining,
                 Fraction = shred.TotalDuration > 0.001f ? Mathf.Clamp01(shred.Remaining / shred.TotalDuration) : -1f,
-                Title = slowMode ? "Сковывание тени" : "Истощение ци",
+                Title = destructionMode ? "Сковывание тени" : "Истощение ци",
                 Description = includeTooltipText
-                    ? (slowMode
-                        ? $"Пассивка Ли Шувэня (Смертельная тень): -{msSlow:0.#}% скорости бега и -{turnSlow:0.#}% скорости поворота ({shred.Stacks} стак.)."
+                    ? (destructionMode
+                        ? $"Пассивка Ли Шувэня (Смертельная тень): +{dmgAmp:0.#}% входящего урона, -{msSlow:0.#}% скорости бега и -{turnSlow:0.#}% скорости поворота ({shred.Stacks} стак.)."
                         : $"Пассивка Ли Шувэня (D): -{statLoss:0.##} ко всем характеристикам и -{mrLossPct:0.#}% маг. защиты ({shred.Stacks} стак.).")
+                    : null,
+            });
+        }
+
+        internal static void AddLiShuwenRVisionBuff(List<HudBuffInfo> results, LiShuwenRVisionModifier vision, bool includeTooltipText)
+        {
+            int visPct = Mathf.RoundToInt(vision.TotalVisionReductionPercent);
+            results.Add(new HudBuffInfo
+            {
+                Key = "li-shuwen-r-vision",
+                Kind = HudBuffKind.Debuff,
+                Glyph = "СЛЕП",
+                Badge = FormatMinusPct(visPct),
+                Remaining = vision.Remaining,
+                Fraction = vision.TotalDuration > 0.001f ? Mathf.Clamp01(vision.Remaining / vision.TotalDuration) : -1f,
+                Title = "Фантомный натиск",
+                Description = includeTooltipText
+                    ? $"Личный обзор снижен на {visPct}% ({vision.Stacks} стак. по -{vision.VisionReductionPercentPerStack:0.#}%)."
                     : null,
             });
         }
@@ -44,9 +73,13 @@ namespace Fbt.View
                 Fraction = blind.TotalDuration > 0.001f ? Mathf.Clamp01(blind.Remaining / blind.TotalDuration) : -1f,
                 Title = "Удар двойника",
                 Description = includeTooltipText
-                    ? (slowPct > 0
-                        ? $"Радиус обзора снижен на {visPct}%, скорость бега снижена на {slowPct}% (плавно восстанавливается)."
-                        : $"Радиус обзора снижен на {visPct}%.")
+                    ? (visPct >= 100
+                        ? (slowPct > 0
+                            ? $"Полная слепота (обзор отключён), скорость бега снижена на {slowPct}% (плавно восстанавливается)."
+                            : "Полная слепота (обзор отключён).")
+                        : (slowPct > 0
+                            ? $"Радиус обзора снижен на {visPct}%, скорость бега снижена на {slowPct}% (плавно восстанавливается)."
+                            : $"Радиус обзора снижен на {visPct}%."))
                     : null,
             });
         }
@@ -59,12 +92,14 @@ namespace Fbt.View
                 Key = "li-shuwen-t-stance",
                 Kind = HudBuffKind.Buff,
                 Glyph = "СТОЙКА",
-                Badge = FormatMinusPct(drPct),
+                Badge = drPct > 0 ? FormatMinusPct(drPct) : "АНТИСТАН",
                 Remaining = stance.Remaining,
                 Fraction = stance.TotalDuration > 0.001f ? Mathf.Clamp01(stance.Remaining / stance.TotalDuration) : -1f,
                 Title = "Цунь Цзинь",
                 Description = includeTooltipText
-                    ? $"Неудержимая стойка удара: входящий урон снижен на {drPct}%, иммунитет к обычным оглушениям и отбрасыванию."
+                    ? (drPct > 0
+                        ? $"Неудержимая стойка удара: входящий урон снижен на {drPct}%, иммунитет к обычным оглушениям и отбрасыванию."
+                        : "Стойка гармонии: иммунитет к обычным оглушениям и отбрасыванию.")
                     : null,
             });
         }
@@ -100,12 +135,12 @@ namespace Fbt.View
                     Kind = HudBuffKind.Buff,
                     Icon = icon,
                     Glyph = "ИНВИЗ",
-                    Badge = $"{Mathf.CeilToInt(liD.Harmony)}",
+                    Badge = FormatInt(Mathf.CeilToInt(liD.Harmony)),
                     Remaining = 0f,
                     Fraction = Mathf.Clamp01((liD.Harmony - liD.HarmonyStealthDropThreshold) / span),
                     Title = "Скрытность гармонии",
                     Description = includeTooltipText
-                        ? $"Ли Шувэнь невидим даже при применении способностей. Сбрасывается при падении Гармонии до {liD.HarmonyStealthDropThreshold:0} или при попадании комбо."
+                        ? $"Ли Шувэнь невидим даже при применении способностей (временно раскрывается на {liD.HarmonyStealthBreakDuration:0.##} с при нанесении или получении урона). Сбрасывается при падении Гармонии до {liD.HarmonyStealthDropThreshold:0} или при попадании комбо."
                         : null,
                 });
             }
@@ -117,12 +152,12 @@ namespace Fbt.View
                     Kind = HudBuffKind.Buff,
                     Icon = icon,
                     Glyph = "ШАГ",
-                    Badge = $"+{Mathf.RoundToInt(liD.HealPerSecond)}/-КД",
-                    Remaining = 0f,
-                    Fraction = -1f,
+                    Badge = FormatLiMedEmpowered(Mathf.RoundToInt(liD.HealPerSecond)),
+                    Remaining = liD.ShadowDurationRemaining,
+                    Fraction = liD.ShadowMaxDuration > 0f ? Mathf.Clamp01(liD.ShadowDurationRemaining / liD.ShadowMaxDuration) : -1f,
                     Title = "Слияние с шагом",
                     Description = includeTooltipText
-                        ? $"Ли Шувэнь точно следует за спиной врага с его реальной скоростью (даже при быстром беге и рывках), сливаясь с окружением (нельзя прокликать, защита от AoE), и получает бонусы медитации ({liD.HealPerSecond:0} HP/с, Гармония и -{liD.Red2MeditationCdPerSecond:0.##} с КД/с). True Sight снимает защиту от кликов и AoE, а также сильно замедляет следование и копирование поворота; любой полученный урон прерывает состояние."
+                        ? $"Ли Шувэнь до {liD.ShadowMaxDuration:0.#} с точно следует за спиной врага с его реальной скоростью (даже при быстром беге и рывках), сливаясь с окружением (нельзя прокликать, защита от AoE), и получает бонусы медитации ({liD.HealPerSecond:0} HP/с, Гармония и -{liD.Red2MeditationCdPerSecond:0.##} с КД/с). True Sight снимает защиту от кликов и AoE, показывает полоску HP, а также сильно замедляет следование и копирование поворота; любой полученный урон прерывает состояние."
                         : null,
                 });
             }
@@ -136,37 +171,33 @@ namespace Fbt.View
                     Icon = icon,
                     Glyph = icon == null ? "МЕД" : null,
                     Badge = empoweredMed
-                        ? $"+{Mathf.RoundToInt(liD.HealPerSecond)}/-КД"
-                        : (Mathf.Approximately(liD.HealPerSecond, 50f) ? "+50/с" : $"+{Mathf.RoundToInt(liD.HealPerSecond)}/с"),
+                        ? FormatLiMedEmpowered(Mathf.RoundToInt(liD.HealPerSecond))
+                        : FormatPlusPerSec(Mathf.RoundToInt(liD.HealPerSecond)),
                     Remaining = 0f,
                     Fraction = -1f,
                     Title = dVis?.Title ?? "Медитация",
                     Description = includeTooltipText
                         ? (empoweredMed
-                            ? $"Ли Шувэнь неподвижен: восстанавливает {liD.HealPerSecond:0} HP/с и {liD.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо). На {liD.HarmonyMax:0} Гармонии даёт невидимость до {liD.HarmonyStealthDropThreshold:0} Гармонии."
-                            : $"Ли Шувэнь неподвижен и восстанавливает {liD.HealPerSecond:0} HP/с.")
+                            ? $"Ли Шувэнь неподвижен вне обзора врагов: восстанавливает {liD.HealPerSecond:0} HP/с и {liD.Red2MeditationCdPerSecond:0.##} с перезарядки в секунду всем скиллам (кроме комбо). На {liD.HarmonyMax:0} Гармонии даёт невидимость до {liD.HarmonyStealthDropThreshold:0} Гармонии (раскрывается на {liD.HarmonyStealthBreakDuration:0.##} с при нанесении или получении урона)."
+                            : $"Ли Шувэнь неподвижен вне обзора врагов и восстанавливает {liD.HealPerSecond:0} HP/с.")
                         : null,
                 });
             }
             else if (LiShuwenTalents.HasLethalShadow(unit))
             {
                 bool canDash = liD.HasBlinkReady(unit);
-                int cost = Mathf.RoundToInt(liD.RedBlinkDestructionCost);
-                int dashes = liD.RedBlinkDestructionCost > 1e-4f
-                    ? Mathf.FloorToInt((liD.Destruction + 1e-3f) / liD.RedBlinkDestructionCost)
-                    : 0;
                 results.Add(new HudBuffInfo
                 {
                     Key = "li-shuwen-red-blink",
                     Kind = canDash ? HudBuffKind.Ready : HudBuffKind.Cooldown,
                     Icon = icon,
                     Glyph = icon == null ? "РЫВОК" : null,
-                    Badge = canDash ? $"×{dashes}" : $"{Mathf.FloorToInt(liD.Destruction)}/{cost}",
+                    Badge = canDash ? "ГОТОВ" : "КАСТ",
                     Remaining = 0f,
-                    Fraction = canDash ? 1f : (liD.RedBlinkDestructionCost > 1e-4f ? Mathf.Clamp01(liD.Destruction / liD.RedBlinkDestructionCost) : 0f),
+                    Fraction = canDash ? 1f : 0f,
                     Title = "Смертельная тень",
                     Description = includeTooltipText
-                        ? $"Рывок по атаке-перемещению стоит {liD.RedBlinkDestructionCost:0} Разрушения (дальность {liD.RedBlinkRange:0}; доступно: {dashes}). Все скиллы LVL 1, чистый урон, ×2 в спину."
+                        ? $"Применение любой способности (кроме комбо) заряжает рывок по атаке-перемещению (дальность {liD.RedBlinkRange:0}; на 100% Разрушения проходит сквозь здания). Все скиллы LVL 1, чистый урон, ×2 в спину."
                         : null,
                 });
             }

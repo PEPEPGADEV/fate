@@ -4,6 +4,64 @@ using System.Numerics;
 
 namespace Fbt.Core
 {
+    /// <summary>
+    /// Permanent Master Len passive on the paired Hero: raises move speed cap to 750
+    /// and grants +50 move speed (+100 with Master Upgrade).
+    /// </summary>
+    public sealed class LenPassiveModifier : Modifier
+    {
+        public const float BaseMoveSpeedBonus = 50f;
+        public const float UpgradedMoveSpeedBonus = 100f;
+        public const float HeroMoveSpeedCap = 750f;
+
+        public bool MasterUpgraded { get; internal set; }
+
+        public override bool InfiniteDuration => true;
+        public override bool SurvivesDeath => true;
+        public override float MoveSpeedBonus => MasterUpgraded ? UpgradedMoveSpeedBonus : BaseMoveSpeedBonus;
+        public override float MoveSpeedCap => HeroMoveSpeedCap;
+
+        public static LenPassiveModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is LenPassiveModifier m) return m;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w) => w.Write(MasterUpgraded);
+        internal override void Read(BinaryReader r) => MasterUpgraded = r.ReadBoolean();
+    }
+
+    /// <summary>Synchronizes Master Len's permanent move-speed and speed-cap passive on the paired Hero.</summary>
+    public static class LenPassive
+    {
+        public static void Sync(Simulation sim, Unit master)
+        {
+            if (sim == null || !sim.IsAuthority || master == null || master.Kind != UnitKind.Master) return;
+            var hero = sim.GetHero(master);
+            if (hero == null) return;
+            if (master.Loadout != Loadouts.Len)
+            {
+                hero.modifiers.RemoveAll(m => m is LenPassiveModifier);
+                return;
+            }
+            var mod = LenPassiveModifier.Of(hero);
+            if (mod == null)
+            {
+                mod = new LenPassiveModifier
+                {
+                    Parent = hero,
+                    Caster = master,
+                    Remaining = 1f,
+                };
+                hero.modifiers.Add(mod);
+            }
+            mod.Caster = master;
+            mod.MasterUpgraded = master.MasterUpgraded;
+        }
+    }
+
     public enum LenDashStage : byte
     {
         None,

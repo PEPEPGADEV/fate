@@ -17,12 +17,6 @@ namespace Fbt.View
     /// </summary>
     sealed class VfxModelDrawer
     {
-        sealed class Pool
-        {
-            public readonly Dictionary<UnityParticleModel, List<Copy>> Copies = new Dictionary<UnityParticleModel, List<Copy>>();
-            public readonly Dictionary<UnityParticleModel, int> Used = new Dictionary<UnityParticleModel, int>();
-        }
-
         sealed class Copy
         {
             public GameObject Root;
@@ -30,11 +24,19 @@ namespace Fbt.View
             public AnimationState[] States;
             public Bodygroups Bodygroups;
             public Renderer[] Renderers;
+            public ShadowCastingMode[] DefaultShadowModes;
+            public bool ShadowsDisabled;
+            public string ActiveOverride;
             public int Skin = -1;
             public Material[][] DefaultMaterials;
             public Dictionary<int, Material[][]> SkinMaterials;
+            public Dictionary<string, Material[][]> OverrideMaterials;
             public int LastSequence = -2;
             public float LastTime = float.NaN;
+            public int LastBodygroupSequence = -2;
+            public float LastBodygroupTime = float.NaN;
+            public bool HasMeshHidden;
+            public bool MeshHidden;
             public Num.Matrix4x4 LastTransform;
             public bool HasLastTransform;
             public readonly Dictionary<int, SceneModelObject> Objects = new Dictionary<int, SceneModelObject>();
@@ -57,7 +59,8 @@ namespace Fbt.View
 
         readonly Transform parent;
         readonly Shader shader;
-        readonly Dictionary<RenderModels, Pool> pools = new Dictionary<RenderModels, Pool>();
+        readonly Dictionary<UnityParticleModel, List<Copy>> copiesByModel = new Dictionary<UnityParticleModel, List<Copy>>();
+        readonly Dictionary<UnityParticleModel, int> usedByModel = new Dictionary<UnityParticleModel, int>();
         readonly Dictionary<string, OverrideMaterial> overrides = new Dictionary<string, OverrideMaterial>();
         readonly Dictionary<Material, Material> own = new Dictionary<Material, Material>();
         readonly Dictionary<ParticleSystemDefinition, bool> hasBindings = new Dictionary<ParticleSystemDefinition, bool>();
@@ -85,33 +88,26 @@ namespace Fbt.View
                     string skinVmat = upm.MaterialForSkin(skin);
                     if (skinVmat != null) Override(skinVmat);
                 }
-                if (!pools.TryGetValue(renderer, out var pool)) pools[renderer] = pool = new Pool();
-                if (!pool.Copies.TryGetValue(upm, out var copies) || copies.Count == 0)
+                if (!copiesByModel.TryGetValue(upm, out var copies) || copies.Count == 0)
                 {
-                    if (copies == null) pool.Copies[upm] = copies = new List<Copy>();
-                    var c = Create(upm, renderer);
-                    c.Root.SetActive(false);
+                    if (copies == null) copiesByModel[upm] = copies = new List<Copy>();
+                    var c = Create(upm);
+                    if (c.Root.activeSelf) c.Root.SetActive(false);
                     copies.Add(c);
                 }
             }
         }
 
-        public void BeginFrame()
-        {
-            foreach (var pool in pools.Values) pool.Used.Clear();
-        }
+        public void BeginFrame() => usedByModel.Clear();
 
         public void EndFrame()
         {
-            foreach (var pool in pools.Values)
+            foreach (var kv in copiesByModel)
             {
-                foreach (var kv in pool.Copies)
-                {
-                    pool.Used.TryGetValue(kv.Key, out int used);
-                    var list = kv.Value;
-                    for (int i = used; i < list.Count; i++)
-                        if (list[i].Root != null && list[i].Root.activeSelf) list[i].Root.SetActive(false);
-                }
+                usedByModel.TryGetValue(kv.Key, out int used);
+                var list = kv.Value;
+                for (int i = used; i < list.Count; i++)
+                    if (list[i].Root != null && list[i].Root.activeSelf) list[i].Root.SetActive(false);
             }
         }
 
@@ -123,11 +119,18 @@ namespace Fbt.View
             for (int rIdx = 0; rIdx < renderers.Count; rIdx++)
             {
                 if (!(renderers[rIdx] is RenderModels renderer)) continue;
-                if (!pools.TryGetValue(renderer, out var pool)) pools[renderer] = pool = new Pool();
                 ClearBoundControlPoints(s);
                 if (visible && !s.Disabled && renderer.Draws(s)) renderer.Fill(s, context, instances, materialVarValues);
                 else { instances.Clear(); materialVarValues.Clear(); }
-                for (int i = 0; i < instances.Count; i++) BindControlPoints(s, instances[i], Place(pool, renderer, s, instances[i]));
+                bool hasBind = HasBindings(s.Definition);
+                for (int i = 0; i < instances.Count; i++)
+                {
+                    var inst = instances[i];
+                    bool draw = inst.Visible && inst.Alpha > 0.001f;
+                    if (!draw && !hasBind) continue;
+                    var copy = Place(renderer, s, in inst, draw);
+                    if (hasBind) BindControlPoints(s, in inst, copy);
+                }
             }
             var children = s.Children;
             for (int i = 0; i < children.Count; i++) Draw(children[i], context, visible);
@@ -178,13 +181,13 @@ namespace Fbt.View
             }
         }
 
-        Copy Place(Pool pool, RenderModels renderer, ParticleSystem s, in ModelInstance instance)
+        Copy Place(RenderModels renderer, ParticleSystem s, in ModelInstance instance, bool draw)
         {
             if (!(instance.Model is UnityParticleModel model)) return null;
-            if (!pool.Copies.TryGetValue(model, out var copies)) pool.Copies[model] = copies = new List<Copy>();
-            pool.Used.TryGetValue(model, out int used);
-            if (used == copies.Count) copies.Add(Create(model, renderer));
-            pool.Used[model] = used + 1;
+            if (!copiesByModel.TryGetValue(model, out var copies)) copiesByModel[model] = copies = new List<Copy>();
+            usedByModel.TryGetValue(model, out int used);
+            if (used == copies.Count) copies.Add(Create(model));
+            usedByModel[model] = used + 1;
             var copy = copies[used];
             if (!copy.Root.activeSelf) copy.Root.SetActive(true);
             if (!copy.HasLastTransform || copy.LastTransform != instance.Transform)
@@ -193,8 +196,71 @@ namespace Fbt.View
                 copy.LastTransform = instance.Transform;
                 copy.HasLastTransform = true;
             }
-            string skinPath = renderer.OverrideMaterial == null ? model.MaterialForSkin(instance.Skin) : null;
-            if (renderer.OverrideMaterial == null && copy.Skin != instance.Skin)
+
+            if (instance.Sequence >= 0 && copy.Animation != null && copy.States != null
+                && (uint)instance.Sequence < (uint)copy.States.Length
+                && (copy.LastSequence != instance.Sequence || copy.LastTime != instance.Time))
+            {
+                var state = copy.States[instance.Sequence];
+                if (state != null)
+                {
+                    state.enabled = true;
+                    state.weight = 1f;
+                    state.time = instance.Time;
+                    copy.Animation.Sample();
+                    state.enabled = false;
+                }
+                copy.LastSequence = instance.Sequence;
+                copy.LastTime = instance.Time;
+            }
+
+            bool hide = !draw;
+            if (!copy.HasMeshHidden || copy.MeshHidden != hide)
+            {
+                if (copy.Bodygroups != null) copy.Bodygroups.SetMeshHidden(hide, copy.Renderers);
+                else for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].enabled = draw;
+                copy.MeshHidden = hide;
+                copy.HasMeshHidden = true;
+            }
+            if (!draw) return copy;
+
+            if (copy.ShadowsDisabled != renderer.DisableShadows)
+            {
+                copy.ShadowsDisabled = renderer.DisableShadows;
+                for (int i = 0; i < copy.Renderers.Length; i++)
+                    copy.Renderers[i].shadowCastingMode = renderer.DisableShadows ? ShadowCastingMode.Off : copy.DefaultShadowModes[i];
+            }
+
+            if (instance.Sequence >= 0 && copy.Bodygroups != null && copy.Animation != null && copy.States != null
+                && (uint)instance.Sequence < (uint)copy.States.Length && copy.States[instance.Sequence] != null
+                && (copy.LastBodygroupSequence != instance.Sequence || copy.LastBodygroupTime != instance.Time))
+            {
+                copy.Bodygroups.ApplyAt(model.Clip(instance.Sequence), instance.Time);
+                copy.LastBodygroupSequence = instance.Sequence;
+                copy.LastBodygroupTime = instance.Time;
+            }
+
+            string overridePath = renderer.OverrideMaterial;
+            bool overrideChanged = !string.Equals(copy.ActiveOverride, overridePath, System.StringComparison.Ordinal);
+            if (overrideChanged)
+            {
+                copy.ActiveOverride = overridePath;
+                copy.Skin = -1;
+                if (overridePath != null)
+                {
+                    if (copy.OverrideMaterials == null) copy.OverrideMaterials = new Dictionary<string, Material[][]>();
+                    if (!copy.OverrideMaterials.TryGetValue(overridePath, out var ovMats))
+                    {
+                        ovMats = BuildUniformMaterials(copy, Override(overridePath).Material);
+                        copy.OverrideMaterials[overridePath] = ovMats;
+                    }
+                    for (int i = 0; i < copy.Renderers.Length; i++)
+                        copy.Renderers[i].sharedMaterials = ovMats[i];
+                }
+            }
+
+            string skinPath = overridePath == null ? model.MaterialForSkin(instance.Skin) : null;
+            if (overridePath == null && (overrideChanged || copy.Skin != instance.Skin))
             {
                 copy.Skin = instance.Skin;
                 if (skinPath != null)
@@ -202,15 +268,7 @@ namespace Fbt.View
                     if (copy.SkinMaterials == null) copy.SkinMaterials = new Dictionary<int, Material[][]>();
                     if (!copy.SkinMaterials.TryGetValue(instance.Skin, out var skinMats))
                     {
-                        var skinMat = Override(skinPath).Material;
-                        skinMats = new Material[copy.Renderers.Length][];
-                        for (int i = 0; i < copy.Renderers.Length; i++)
-                        {
-                            int count = copy.DefaultMaterials[i].Length;
-                            var arr = new Material[count];
-                            for (int m = 0; m < count; m++) arr[m] = skinMat;
-                            skinMats[i] = arr;
-                        }
+                        skinMats = BuildUniformMaterials(copy, Override(skinPath).Material);
                         copy.SkinMaterials[instance.Skin] = skinMats;
                     }
                     for (int i = 0; i < copy.Renderers.Length; i++)
@@ -223,30 +281,7 @@ namespace Fbt.View
                 }
             }
 
-            if (instance.Sequence >= 0 && copy.Animation != null && copy.States != null
-                && (uint)instance.Sequence < (uint)copy.States.Length
-                && (copy.LastSequence != instance.Sequence || copy.LastTime != instance.Time))
-            {
-                var state = copy.States[instance.Sequence];
-                if (state != null)
-                {
-                    if (copy.Bodygroups != null) copy.Bodygroups.ApplyAt(model.Clip(instance.Sequence), instance.Time);
-                    state.enabled = true;
-                    state.weight = 1f;
-                    state.time = instance.Time;
-                    copy.Animation.Sample();
-                    state.enabled = false;
-                }
-                copy.LastSequence = instance.Sequence;
-                copy.LastTime = instance.Time;
-            }
-
-            bool draw = instance.Visible && instance.Alpha > 0.001f;
-            if (copy.Bodygroups != null) copy.Bodygroups.SetMeshHidden(!draw, copy.Renderers);
-            else for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].enabled = draw;
-            if (!draw) return copy;
-
-            string activeOverride = renderer.OverrideMaterial ?? skinPath;
+            string activeOverride = overridePath ?? skinPath;
             var material = activeOverride != null ? Override(activeOverride) : null;
             block.Clear();
             block.SetColor(TintId, new Color(instance.Tint.X, instance.Tint.Y, instance.Tint.Z, 1f));
@@ -268,7 +303,20 @@ namespace Fbt.View
             return copy;
         }
 
-        Copy Create(UnityParticleModel model, RenderModels renderer)
+        static Material[][] BuildUniformMaterials(Copy copy, Material mat)
+        {
+            var result = new Material[copy.Renderers.Length][];
+            for (int i = 0; i < copy.Renderers.Length; i++)
+            {
+                int count = copy.DefaultMaterials[i].Length;
+                var arr = new Material[count];
+                for (int m = 0; m < count; m++) arr[m] = mat;
+                result[i] = arr;
+            }
+            return result;
+        }
+
+        Copy Create(UnityParticleModel model)
         {
             var root = Object.Instantiate(model.Prefab, parent);
             root.name = "VFX model " + model.Prefab.name;
@@ -290,22 +338,20 @@ namespace Fbt.View
             if (bg == null) bg = root.AddComponent<Bodygroups>();
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             bg.Init(renderers);
-            var material = renderer.OverrideMaterial != null ? Override(renderer.OverrideMaterial) : null;
             var defaults = new Material[renderers.Length][];
+            var shadowModes = new ShadowCastingMode[renderers.Length];
             for (int i = 0; i < renderers.Length; i++)
             {
                 var r = renderers[i];
-                // The imported materials are never translucent, so an override replaces them all
-                // whatever m_bOverrideTranslucentMaterials says. Without one, each own material gets
-                // a copy that fades with the particle alpha (VRF keeps them opaque; Dota fades them).
+                shadowModes[i] = r.shadowCastingMode;
+                // Each own material gets a copy that fades with particle alpha (override materials swap lazily per renderer).
                 var mats = r.sharedMaterials;
-                for (int m = 0; m < mats.Length; m++) mats[m] = material != null ? material.Material : Own(mats[m]);
+                for (int m = 0; m < mats.Length; m++) mats[m] = Own(mats[m]);
                 r.sharedMaterials = mats;
                 defaults[i] = mats;
-                if (renderer.DisableShadows) r.shadowCastingMode = ShadowCastingMode.Off;
             }
             // shortcut: m_nLOD and m_szRenderAttribute are not applied: imported models have one LOD and no Source shader combos.
-            return new Copy { Root = root, Animation = anim, States = states, Bodygroups = bg, Renderers = renderers, DefaultMaterials = defaults };
+            return new Copy { Root = root, Animation = anim, States = states, Bodygroups = bg, Renderers = renderers, DefaultShadowModes = shadowModes, DefaultMaterials = defaults };
         }
 
         /// <summary>
@@ -447,10 +493,10 @@ namespace Fbt.View
         /// <summary>Destroys all pooled model copies and dynamically created materials.</summary>
         public void Dispose()
         {
-            foreach (var pool in pools.Values)
-                foreach (var list in pool.Copies.Values)
-                    foreach (var c in list) if (c.Root != null) Object.Destroy(c.Root);
-            pools.Clear();
+            foreach (var list in copiesByModel.Values)
+                foreach (var c in list) if (c.Root != null) Object.Destroy(c.Root);
+            copiesByModel.Clear();
+            usedByModel.Clear();
             foreach (var o in overrides.Values) if (o.Material != null) Object.Destroy(o.Material);
             overrides.Clear();
             foreach (var m in own.Values) if (m != null) Object.Destroy(m);

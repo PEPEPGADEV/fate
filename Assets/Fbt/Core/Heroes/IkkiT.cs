@@ -391,8 +391,14 @@ namespace Fbt.Core
         }
         internal void RemoveHeavySlashSlows(Unit caster, int castId)
         {
-            if (IsAuthority) foreach (var u in units)
-                u.modifiers.RemoveAll(m => m is HeavySlashSlowModifier slow && slow.Caster == caster && slow.CastId == castId);
+            if (!IsAuthority) return;
+            for (int uIdx = 0; uIdx < units.Count; uIdx++)
+            {
+                var mods = units[uIdx].modifiers;
+                for (int i = mods.Count - 1; i >= 0; i--)
+                    if (mods[i] is HeavySlashSlowModifier slow && slow.Caster == caster && slow.CastId == castId)
+                        mods.RemoveAt(i);
+            }
         }
         internal void NotifyCastStarted(Unit caster)
         {

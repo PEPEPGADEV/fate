@@ -49,6 +49,7 @@ namespace Fbt.Vfx
 
         public RenderDeferredLight(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             LightDistance = kv.Float("m_flLightDistance", 0f);
             StartFalloff = kv.Float("m_flStartFalloff", 0.25f);
             SpotFoV = kv.Float("m_flSpotFoV", 60f);
@@ -63,13 +64,14 @@ namespace Fbt.Vfx
         {
             var st = s.State<SystemState>(this);
             Array.Clear(st.Used, 0, MaxLights);
+            int usedCount = 0;
 
             if (!OnlyRenderInEffectsBloomPass && !OnlyRenderInEffectsWaterPass
                 && !s.Disabled && Strength(s) > 0f && s.Particles.Count > 0)
             {
                 var scales = EvaluateScales(s, ctx, false);
                 var colorScale = new Vector4(scales.Color.X, scales.Color.Y, scales.Color.Z, 1f);
-                var hsvShift = HsvShiftControlPoint >= 0 ? s.ControlPoint(HsvShiftControlPoint).Position : Vector3.Zero;
+                var hsvShift = HsvShiftControlPoint >= 0 ? s.ControlPointRef(HsvShiftControlPoint).Position : Vector3.Zero;
                 bool isSpot = LightDistance != 0f;
 
                 var b = s.Particles;
@@ -89,37 +91,42 @@ namespace Fbt.Vfx
                     int pid = (int)ids[i];
                     int slot = ClaimSlot(st, pid);
                     if (slot < 0) continue;
-                    st.Used[slot] = true;
+                    if (!st.Used[slot]) { st.Used[slot] = true; usedCount++; }
 
                     float range = (rads != null ? rads[i] : cRad) * scales.Radius;
                     float alpha = (alphas != null ? alphas[i] : cAlpha) * (hasAlpha2 ? (alpha2Arr != null ? alpha2Arr[i] : cAlpha2) : 1f);
                     float intensity = range > 0f ? MathF.Max(0f, alpha * scales.Alpha) : 0f;
-                    if (range <= 0f || intensity <= 0f) continue;
-
-                    var pCol = cols != null ? cols[i] : cCol;
-                    var blended = ColorBlend.Apply(ColorBlendType, ColorBlend.ToWrappedBytes(pCol, 255f), colorScale);
-                    var rgb = new Vector3(blended.X, blended.Y, blended.Z) / 255f;
-                    if (HsvShiftControlPoint >= 0) rgb = ShiftHsv(rgb, hsvShift);
-
-                    var dir = isSpot ? PMath.SafeNormalize(norms != null ? norms[i] : cNorm, Vector3.UnitX) : Vector3.UnitZ;
-                    into.Add(new LightInstance
+                    if (range > 0f && intensity > 0f)
                     {
-                        ParticleId = pid,
-                        Position = pos != null ? pos[i] : cPos,
-                        Direction = dir,
-                        Color = rgb,
-                        Range = range,
-                        Intensity = intensity,
-                        SpotAngle = SpotFoV,
-                        StartFalloff = StartFalloff,
-                        IsSpot = isSpot,
-                    });
+                        var pCol = cols != null ? cols[i] : cCol;
+                        var blended = ColorBlend.Apply(ColorBlendType, ColorBlend.ToWrappedBytes(pCol, 255f), colorScale);
+                        var rgb = new Vector3(blended.X, blended.Y, blended.Z) / 255f;
+                        if (HsvShiftControlPoint >= 0) rgb = ShiftHsv(rgb, hsvShift);
+
+                        var dir = isSpot ? PMath.SafeNormalize(norms != null ? norms[i] : cNorm, Vector3.UnitX) : Vector3.UnitZ;
+                        into.Add(new LightInstance
+                        {
+                            ParticleId = pid,
+                            Position = pos != null ? pos[i] : cPos,
+                            Direction = dir,
+                            Color = rgb,
+                            Range = range,
+                            Intensity = intensity,
+                            SpotAngle = SpotFoV,
+                            StartFalloff = StartFalloff,
+                            IsSpot = isSpot,
+                        });
+                    }
+                    if (usedCount == MaxLights) break;
                 }
             }
 
-            for (int i = 0; i < MaxLights; i++)
-                if (st.Allocated[i] && !st.Used[i])
-                    st.Allocated[i] = false;
+            if (usedCount < MaxLights)
+            {
+                for (int i = 0; i < MaxLights; i++)
+                    if (st.Allocated[i] && !st.Used[i])
+                        st.Allocated[i] = false;
+            }
         }
 
         static int ClaimSlot(SystemState st, int particleId)
@@ -325,7 +332,7 @@ namespace Fbt.Vfx
             for (int i = 0; i < lightCount; i++)
             {
                 var light = lights[i];
-                controlPoints[i] = s.ControlPoint(light.ControlPoint).Position;
+                controlPoints[i] = s.ControlPointRef(light.ControlPoint).Position;
                 positions[i] = controlPoints[i] + light.Offset;
                 // shortcut: m_bLightDynamic uses neutral ambient white because Fbt.Vfx has no scene light probe sampler.
                 colors[i] = light.Dynamic ? Vector3.One : light.Color;

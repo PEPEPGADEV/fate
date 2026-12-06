@@ -137,6 +137,8 @@ namespace Fbt.Core.Tests
             float expectedDmg = zen.Agility * ZenitsuCombo.Of(zen).LightningDamage * (1f - enemy.MagicResistance);
             Assert.AreEqual(4000f - expectedDmg, enemy.Health, 0.05f, "Enemy takes lightning damage once.");
             Assert.IsTrue(enemy.IsStunned);
+            Assert.AreEqual(ZenitsuTalents.RetaliationStunDuration, enemy.MaxStunRemaining, 0.02f,
+                "Retaliation stun uses RetaliationStunDuration independently of Combo's 0 stun.");
             Assert.IsNull(enemy.Knockback, "Retaliation must no longer knock enemies back.");
             Assert.AreEqual(ZenitsuTalents.RetaliationCooldown, d.RetaliationCooldownRemaining, 1e-4f);
 
@@ -224,7 +226,7 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(1.5f, d.EffectiveMarkChargeGain(zen), 0.001f);
             Assert.AreEqual(2.25f, q.CastTimeFor(zen), 0.001f);
-            Assert.AreEqual(4.5f, r.CastTimeFor(zen), 0.001f);
+            Assert.AreEqual(3.6f, r.CastTimeFor(zen), 0.001f);
             Assert.AreEqual(7.5f, f.EffectiveMaxCharge(zen), 0.001f);
 
             // 3.0 reserve -> casting Q consumes only 2.25 (leaving 0.75) and immediately launches a full LVL 3 dash.
@@ -268,7 +270,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(zenBase.IsDirectOnly, "Baseline full Q must NOT grant AoE immunity without Yellow 2.");
             for (int i = Ticks(1); i > 0 && zenBase.Dash != null; i--) sim.Step();
             Assert.Less(zenBase.Position.X, 5f * nav.Cell, "Baseline Zenitsu Q must stop at building wall.");
-            float expectedMag = zenBase.Agility * 3.5f * (1f - enemyBase.MagicResistance);
+            float expectedMag = zenBase.Agility * 2.625f * (1f - enemyBase.MagicResistance);
             Assert.AreEqual(2000f - expectedMag, enemyBase.Health, 0.05f, "Baseline full Q deals Magical damage.");
 
             // With Yellow 2 (LightningForm): full Q passes straight through wall and deals Pure damage.
@@ -281,7 +283,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(zenLight.IsDirectOnly, "Yellow 2 full Q must grant AoE immunity.");
             for (int i = Ticks(1); i > 0 && zenLight.Dash != null; i--) sim.Step();
             Assert.Greater(zenLight.Position.X, 8f * nav.Cell, "Yellow 2 Q must pass through the building.");
-            float expectedPure = zenLight.Agility * 3.5f;
+            float expectedPure = zenLight.Agility * 2.625f;
             Assert.AreEqual(2000f - expectedPure, enemyLight.Health, 0.05f, "Yellow 2 full Q deals Pure damage.");
 
             // Close T passes through obstacles by default even WITHOUT Yellow 2.
@@ -451,12 +453,12 @@ namespace Fbt.Core.Tests
             Run(sim, 3.5);
             Assert.AreEqual(ThunderLaunchStage.None, ZenitsuR.Of(zenR).Stage);
             Assert.GreaterOrEqual(ZenitsuR.Of(zenR).HitTargets.Count, 2, "Vector R must land approach and final dash on leg 2 target.");
-            Assert.Less(rTarget.Health, 3600f);
+            Assert.Less(rTarget.Health, 3750f);
 
             // Vector E hitting an enemy on Leg 1 drags them around the wall bounce to end of Leg 2 and lifts them!
             var zenE = sim.Spawn(0, nav.CellCenter(14, 16), 2000f, 350f, Loadouts.Zenitsu);
             Unlock(sim, zenE, ZenitsuTalents.RicochetFlash);
-            ZenitsuD.Of(zenE).StoredCharge = 3f;
+            ZenitsuD.Of(zenE).StoredCharge = 3.9f;
             var eTarget = sim.Spawn(1, nav.CellCenter(18, 16), 4000f, 0f, Loadouts.Zenitsu);
             Assert.IsTrue(sim.Apply(zenE, Order.CastVector(3, wallAim, bounceAngle)));
             Assert.AreEqual(2, zenE.Dash.Waypoints.Length);
@@ -467,7 +469,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Yellow4_HalfChargeLightningPulses_TriggerOnQWERF_AndWStaysPlainZigzag()
+        public void Yellow4_NoChargeLightningPulses_AndWStaysPlainZigzag()
         {
             // Narrow corridor: verify W no longer adds wall-ricochet bounces even with RicochetFlash.
             var nav = BuildGrid(32, 12, flags =>
@@ -489,51 +491,26 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(w.MaxJumps, route.Count, "W must use plain zigzag without wall-ricochet waypoints.");
             Assert.AreEqual(w.DamagePerJump, w.EffectiveDamagePerJump(zenW), 1e-4f);
 
-            // Half-charge lightning pulses on Q (3.0s cast -> starts at 1.5s, every 0.25s, 256u radius, 0.5x AGI dmg + 0.3s stun).
+            // Charging Q past 50% with RicochetFlash must NOT emit charge lightning pulses.
             var sim = new Simulation();
             var zen = sim.Spawn(0, Vector2.Zero, 4000f, 350f, Loadouts.Zenitsu);
             var nearEnemy = sim.Spawn(1, new Vector2(200f, 0f), 4000f, 350f, Loadouts.Ikki);
-            var farEnemy = sim.Spawn(1, new Vector2(500f, 0f), 4000f, 350f, Loadouts.Ikki);
-            var d = ZenitsuD.Of(zen);
             Unlock(sim, zen, ZenitsuTalents.RicochetFlash);
 
             Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(0f, 1000f))));
-            Run(sim, 1.40);
-            Assert.AreEqual(-1, d.LastChargePulseTick, "No half-charge lightning pulse before 50% cast progress.");
-            Assert.AreEqual(4000f, nearEnemy.Health, 0.01f);
+            Run(sim, 2.5);
+            Assert.AreEqual(4000f, nearEnemy.Health, 0.01f, "Yellow 4 must not deal charge lightning pulse damage on Q.");
+            Assert.IsFalse(nearEnemy.IsStunned, "Yellow 4 must not stun nearby enemies while charging Q.");
 
-            Run(sim, 0.20); // 1.60 s -> crossed 1.50 s midpoint!
-            Assert.GreaterOrEqual(d.LastChargePulseTick, 0, "Lightning pulse must trigger at 50% Q charge.");
-            Assert.Less(nearEnemy.Health, 4000f, "Nearby enemy within 256u must take pulse damage.");
-            Assert.IsTrue(nearEnemy.IsStunned, "Nearby enemy must be stunned by pulse.");
-            Assert.AreEqual(4000f, farEnemy.Health, 0.01f, "Enemy outside 256u must not be hit by charge pulse.");
-
-            // Snapshot round-trip mid-pulse preserves LastChargePulseTick & pulse schedule.
-            var snap = Snapshot(sim);
-            var mirror = Restore(snap, authority: true);
-            CollectionAssert.AreEqual(snap, Snapshot(mirror));
-            Assert.AreEqual(d.LastChargePulseTick, ZenitsuD.Of(mirror.GetUnit(zen.Id)).LastChargePulseTick);
-
-            float hpAfterFirst = nearEnemy.Health;
-            Run(sim, 0.30); // crosses 1.75 s -> second pulse!
-            Assert.Less(nearEnemy.Health, hpAfterFirst, "Pulses must keep firing every 0.25 s while charging.");
-
-            // Releasing Q clears the active charge pulse state.
-            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(0f, 1000f))));
-            sim.Step();
-            Assert.AreEqual(-1, d.LastChargePulseTick);
-
-            // Half-charge lightning pulses also fire on F (10.0s max charge -> starts at 5.0s).
+            // Charging F past 50% with RicochetFlash must NOT emit charge lightning pulses either.
             var simF = new Simulation();
             var zenF = simF.Spawn(0, Vector2.Zero, 4000f, 350f, Loadouts.Zenitsu);
             var fEnemy = simF.Spawn(1, new Vector2(180f, 0f), 4000f, 350f, Loadouts.Ikki);
             Unlock(simF, zenF, ZenitsuTalents.RicochetFlash);
             Assert.IsTrue(simF.Apply(zenF, Order.Cast(4, Vector2.Zero)));
-            Run(simF, 4.8);
-            Assert.AreEqual(4000f, fEnemy.Health, 0.01f, "No F charge pulse before 50% (5.0 s).");
-            Run(simF, 0.35);
-            Assert.GreaterOrEqual(ZenitsuD.Of(zenF).LastChargePulseTick, 0, "F must pulse at 50% charge.");
-            Assert.Less(fEnemy.Health, 4000f);
+            Run(simF, 7.0);
+            Assert.AreEqual(4000f, fEnemy.Health, 0.01f, "Yellow 4 must not deal charge lightning pulse damage on F.");
+            Assert.IsFalse(fEnemy.IsStunned, "Yellow 4 must not stun nearby enemies while charging F.");
         }
     }
 }

@@ -372,6 +372,7 @@
 	[
 		{
 			_class = "C_OP_RenderDeferredLight"
+			m_bDisableOperator = true
 			m_flAlphaScale = 10.0
 			m_hTexture = resource:"materials/particle/particle_flares/particle_flare_006.vtex"
 			m_flRadiusScale = 2.0

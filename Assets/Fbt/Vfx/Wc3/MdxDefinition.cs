@@ -74,6 +74,7 @@ namespace Fbt.Vfx
         public MdxFilterMode FilterMode;
         public MdxShadingFlags Shading;
         public bool IsEmitter;              // True for PRE2/RIBB draws (never treated as opaque)
+        public bool IsIndexedQuads;         // True when vertices hold 4-vertex indexed quads [TL, TR, BL, BR]
         public int PriorityPlane;
         public int VertexStart;
         public int VertexCount;
@@ -141,6 +142,7 @@ namespace Fbt.Vfx
         internal readonly MdxNode[] NodesById;
         internal readonly int[] NodeEvalOrder;
         public bool HasBillboardedNodes { get; }
+        public readonly bool HasSoftFadeMaterial;
         internal readonly MdxParticleEmitter2[] ParticleEmitters2;
         internal readonly MdxRibbonEmitter[] RibbonEmitters;
         internal readonly int BirthSequenceIndex;
@@ -195,6 +197,88 @@ namespace Fbt.Vfx
             BirthSequenceIndex = birthSeq;
             StandSequenceIndex = standSeq;
             DeathSequenceIndex = deathSeq;
+            HasSoftFadeMaterial = ComputeHasSoftFadeMaterial(geosets, materials, particleEmitters2, ribbonEmitters);
+        }
+
+        static bool LayerTriggersSoftFade(MdxFilterMode filterMode, MdxShadingFlags shading) =>
+            (shading & MdxShadingFlags.NoDepthTest) == 0
+            && filterMode != MdxFilterMode.None
+            && filterMode != MdxFilterMode.Transparent
+            && filterMode != MdxFilterMode.AlphaKey;
+
+        static bool ComputeHasSoftFadeMaterial(
+            MdxGeoset[] geosets, MdxMaterial[] materials, MdxParticleEmitter2[] particleEmitters2, MdxRibbonEmitter[] ribbonEmitters)
+        {
+            for (int i = 0; i < geosets.Length; i++)
+            {
+                int matId = geosets[i].MaterialId;
+                if ((uint)matId >= (uint)materials.Length) continue;
+                var layers = materials[matId].Layers;
+                for (int l = 0; l < layers.Length; l++)
+                    if (LayerTriggersSoftFade(layers[l].FilterMode, layers[l].Shading)) return true;
+            }
+            for (int i = 0; i < particleEmitters2.Length; i++)
+                if (particleEmitters2[i].FilterMode != 4) return true;
+            for (int i = 0; i < ribbonEmitters.Length; i++)
+            {
+                int matId = ribbonEmitters[i].MaterialId;
+                if ((uint)matId >= (uint)materials.Length) continue;
+                var layers = materials[matId].Layers;
+                for (int l = 0; l < layers.Length; l++)
+                    if (LayerTriggersSoftFade(layers[l].FilterMode, layers[l].Shading)) return true;
+            }
+            return false;
+        }
+
+        internal static MdxFilterMode MapPre2FilterMode(int filterMode) => filterMode switch
+        {
+            0 => MdxFilterMode.Blend,
+            1 => MdxFilterMode.AddAlpha, // WC3 PRE2 Additive uses SRC_ALPHA, ONE so Alpha[0..2] fades particles out.
+            2 => MdxFilterMode.Modulate,
+            3 => MdxFilterMode.Modulate2x,
+            4 => MdxFilterMode.AlphaKey,
+            _ => MdxFilterMode.Blend,
+        };
+
+        internal static MdxShadingFlags MapPre2Shading(MdxNodeFlags nodeFlags)
+        {
+            MdxShadingFlags shading = MdxShadingFlags.TwoSided | MdxShadingFlags.Unshaded | MdxShadingFlags.NoDepthSet;
+            if ((nodeFlags & MdxNodeFlags.Unfogged) != 0) shading |= MdxShadingFlags.Unfogged;
+            return shading;
+        }
+
+        /// <summary>Appends every distinct (FilterMode, Shading) material pair authored across geosets and emitters.</summary>
+        public void CollectMaterialKeys(List<(MdxFilterMode FilterMode, MdxShadingFlags Shading)> into)
+        {
+            if (into == null) return;
+            static void AddUnique(List<(MdxFilterMode FilterMode, MdxShadingFlags Shading)> list, MdxFilterMode fm, MdxShadingFlags sh)
+            {
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].FilterMode == fm && list[i].Shading == sh) return;
+                list.Add((fm, sh));
+            }
+            for (int i = 0; i < Geosets.Length; i++)
+            {
+                var g = Geosets[i];
+                if (g.Faces.Length < 3 || g.Vertices.Length == 0 || (uint)g.MaterialId >= (uint)Materials.Length) continue;
+                var layers = Materials[g.MaterialId].Layers;
+                for (int l = 0; l < layers.Length; l++)
+                    AddUnique(into, layers[l].FilterMode, layers[l].Shading);
+            }
+            for (int i = 0; i < ParticleEmitters2.Length; i++)
+            {
+                var pe = ParticleEmitters2[i];
+                if (!pe.EmitsHead && !pe.EmitsTail) continue;
+                AddUnique(into, MapPre2FilterMode(pe.FilterMode), MapPre2Shading(pe.Node.Flags));
+            }
+            for (int i = 0; i < RibbonEmitters.Length; i++)
+            {
+                int matId = RibbonEmitters[i].MaterialId;
+                if ((uint)matId >= (uint)Materials.Length) continue;
+                var layers = Materials[matId].Layers;
+                for (int l = 0; l < layers.Length; l++)
+                    AddUnique(into, layers[l].FilterMode, layers[l].Shading | MdxShadingFlags.TwoSided);
+            }
         }
 
         public static MdxDefinition Parse(string path, byte[] data) => MdxParser.Parse(path, data);

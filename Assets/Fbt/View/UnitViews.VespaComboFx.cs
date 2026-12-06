@@ -493,21 +493,20 @@ namespace Fbt.View
             if (rendGoldMat != null && rendHotMat != null && rendVoidMat != null && rendLaserMesh != null)
                 return true;
 
-            var addShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
-            var unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? addShader;
-            if (addShader == null) return false;
+            var partShader = ResolveShinParticleShader();
+            if (partShader == null) return false;
 
             if (rendGoldMat == null)
-                rendGoldMat = CreateRendAdditiveMat(addShader, new Color(1.0f, 0.86f, 0.14f, 0.92f));
+                rendGoldMat = CreateRendAdditiveMat(partShader, new Color(1.0f, 0.86f, 0.14f, 0.92f));
             if (rendHotMat == null)
-                rendHotMat = CreateRendAdditiveMat(addShader, new Color(1.0f, 0.98f, 0.72f, 1.0f));
+                rendHotMat = CreateRendAdditiveMat(partShader, new Color(1.0f, 0.98f, 0.72f, 1.0f));
             if (rendVoidMat == null)
             {
-                rendVoidMat = new Material(unlitShader) { hideFlags = HideFlags.HideAndDontSave };
-                if (rendVoidMat.HasProperty("_BaseColor")) rendVoidMat.SetColor("_BaseColor", new Color(0.015f, 0.015f, 0.02f, 0.96f));
-                if (rendVoidMat.HasProperty("_Color")) rendVoidMat.SetColor("_Color", new Color(0.015f, 0.015f, 0.02f, 0.96f));
-                if (rendVoidMat.HasProperty("_Cull")) rendVoidMat.SetFloat("_Cull", 0f);
-                rendVoidMat.renderQueue = 3010;
+                rendVoidMat = new Material(partShader) { hideFlags = HideFlags.HideAndDontSave, renderQueue = 3010 };
+                rendVoidMat.SetTexture("_MainTex", Texture2D.whiteTexture);
+                rendVoidMat.SetColor("_Tint", new Color(0.015f, 0.015f, 0.02f, 0.96f));
+                rendVoidMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                rendVoidMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             }
 
             if (rendLaserMesh == null) rendLaserMesh = BuildUnitQuadMesh();
@@ -519,18 +518,11 @@ namespace Fbt.View
 
         static Material CreateRendAdditiveMat(Shader shader, Color color)
         {
-            var mat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
-            mat.SetFloat("_Surface", 1f);
-            mat.SetFloat("_Blend", 2f);
+            var mat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave, renderQueue = 3020 };
+            mat.SetTexture("_MainTex", Texture2D.whiteTexture);
+            mat.SetColor("_Tint", color);
             mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
             mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
-            mat.SetFloat("_ZWrite", 0f);
-            mat.SetFloat("_Cull", 0f);
-            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.EnableKeyword("_BLENDMODE_ADD");
-            mat.renderQueue = 3020;
             return mat;
         }
 
@@ -544,6 +536,8 @@ namespace Fbt.View
                 new Vector3(0.5f, 0.5f, 0f),
                 new Vector3(-0.5f, 0.5f, 0f),
             };
+            m.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
+            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
             m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
             m.RecalculateNormals();
             m.RecalculateBounds();
@@ -560,6 +554,8 @@ namespace Fbt.View
                 new Vector3(0f, 0f, 0.5f),
                 new Vector3(-0.5f, 0f, 0.05f),
             };
+            m.uv = new[] { new Vector2(0.5f, 0f), new Vector2(1f, 0.45f), new Vector2(0.5f, 1f), new Vector2(0f, 0.55f) };
+            m.colors = new[] { Color.white, Color.white, Color.white, Color.white };
             m.triangles = new[] { 0, 1, 2, 0, 2, 3 };
             m.RecalculateNormals();
             m.RecalculateBounds();
@@ -578,12 +574,18 @@ namespace Fbt.View
                 new Vector3(-0.5f, 0.004f, 0.05f),
             };
             var verts = new Vector3[8];
+            var uvs = new Vector2[8];
+            var cols = new Color[8];
             for (int i = 0; i < 4; i++)
             {
                 verts[i] = outer[i];
                 verts[i + 4] = new Vector3(outer[i].x * inner, outer[i].y, outer[i].z * inner);
+                uvs[i] = uvs[i + 4] = new Vector2(0.5f, 0.5f);
+                cols[i] = cols[i + 4] = Color.white;
             }
             m.vertices = verts;
+            m.uv = uvs;
+            m.colors = cols;
             m.triangles = new[]
             {
                 0, 1, 5, 0, 5, 4,
@@ -599,7 +601,7 @@ namespace Fbt.View
         static Mesh BuildStarGlintMesh()
         {
             var m = new Mesh { name = "RendSpaceStarGlint", hideFlags = HideFlags.HideAndDontSave };
-            m.vertices = new[]
+            var verts = new[]
             {
                 Vector3.zero,
                 new Vector3(0f, 0.95f, 0f),
@@ -611,6 +613,12 @@ namespace Fbt.View
                 new Vector3(-1.15f, 0f, 0f),
                 new Vector3(-0.11f, 0.11f, 0f),
             };
+            var uvs = new Vector2[verts.Length];
+            var cols = new Color[verts.Length];
+            for (int i = 0; i < verts.Length; i++) { uvs[i] = new Vector2(0.5f, 0.5f); cols[i] = Color.white; }
+            m.vertices = verts;
+            m.uv = uvs;
+            m.colors = cols;
             m.triangles = new[]
             {
                 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5,

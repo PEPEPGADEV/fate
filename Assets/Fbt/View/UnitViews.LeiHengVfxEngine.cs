@@ -51,9 +51,10 @@ namespace Fbt.View
         const int MaxLeiHengFlashLights = 4;
 
         readonly List<LeiHengWorldElem> lhWorldFx = new List<LeiHengWorldElem>(96);
-        readonly Stack<MeshRenderer> lhRendererPool = new Stack<MeshRenderer>(96);
+        readonly Stack<(MeshRenderer Renderer, MeshFilter Filter)> lhRendererPool = new Stack<(MeshRenderer, MeshFilter)>(96);
         readonly Stack<LeiHengWorldElem> lhElemPool = new Stack<LeiHengWorldElem>(96);
         readonly List<LeiHengFlashLight> lhFlashLights = new List<LeiHengFlashLight>(MaxLeiHengFlashLights);
+        int lhActiveFlashLightCount;
         Transform lhFxRoot;
 
         static readonly Dictionary<string, Texture2D> lhTexCache = new Dictionary<string, Texture2D>();
@@ -94,20 +95,47 @@ namespace Fbt.View
 
         static Shader ResolveLeiHengShader(string shaderName, string refMatPath)
         {
-            var sh = Shader.Find(shaderName);
-            if (sh != null) return sh;
             var refMat = Resources.Load<Material>(refMatPath);
             if (refMat != null && refMat.shader != null) return refMat.shader;
-            return Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            var sh = Shader.Find(shaderName);
+            if (sh != null) return sh;
+            return ResolveShinParticleShader();
         }
 
-        static Material MakeLeiHengMat(Shader sh, string name, int queue) =>
+        static void EnableLeiHengVfxModeKeyword(Material m, float mode)
+        {
+            if (m == null) return;
+            if (mode < 0.5f) m.EnableKeyword("_LH_MODE_FIRE");
+            else if (mode < 1.5f) m.EnableKeyword("_LH_MODE_CRATER");
+            else if (mode < 2.5f) m.EnableKeyword("_LH_MODE_RING");
+            else if (mode < 3.5f) m.EnableKeyword("_LH_MODE_SPRITE");
+            else if (mode < 4.5f) m.EnableKeyword("_LH_MODE_JET");
+            else m.EnableKeyword("_LH_MODE_TRAIL");
+        }
+
+        static Material CreateLeiHengRawMat(Shader sh, string name, int queue) =>
             new Material(sh) { name = name, hideFlags = HideFlags.HideAndDontSave, renderQueue = queue };
+
+        static Material MakeLeiHengMat(Shader sh, string name, int queue)
+        {
+            var m = CreateLeiHengRawMat(sh, name, queue);
+            if (sh != null && sh.name == "Fbt/LeiHengVfx")
+            {
+                if (name == "LeiHengThrusterBack" || name == "LeiHengThrusterAdd")
+                    m.EnableKeyword("_LH_MODE_JET");
+                else if (name == "LeiHengSwordTrailBack" || name == "LeiHengSwordTrailAdd")
+                    m.EnableKeyword("_LH_MODE_TRAIL");
+                else
+                    m.EnableKeyword("_LH_MODE_SPRITE");
+            }
+            return m;
+        }
 
         static Material MakeLhVfxMat(Shader sh, string name, int queue, float mode, bool additive, float zOffset = 0f)
         {
-            var m = MakeLeiHengMat(sh, name, queue);
+            var m = CreateLeiHengRawMat(sh, name, queue);
             m.SetFloat("_Mode", mode);
+            EnableLeiHengVfxModeKeyword(m, mode);
             m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
             m.SetFloat("_DstBlend", (float)(additive ? BlendMode.One : BlendMode.OneMinusSrcAlpha));
             if (zOffset != 0f) m.SetFloat("_ZOffset", zOffset);
@@ -126,13 +154,15 @@ namespace Fbt.View
             if (lhSlashAddMat == null)
             {
                 var sh = ResolveLeiHengShader("Fbt/LeiHengSlash", "Vfx/LeiHengSlashRef");
-                lhSlashAddMat = MakeLeiHengMat(sh, "LeiHengSlashAdd", 3055);
+                lhSlashAddMat = CreateLeiHengRawMat(sh, "LeiHengSlashAdd", 3055);
                 lhSlashAddMat.SetFloat("_PassMode", 0f);
+                lhSlashAddMat.EnableKeyword("_LH_SLASH_ADD");
                 lhSlashAddMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
                 lhSlashAddMat.SetFloat("_DstBlend", (float)BlendMode.One);
 
-                lhSlashDarkMat = MakeLeiHengMat(sh, "LeiHengSlashDark", 3053);
+                lhSlashDarkMat = CreateLeiHengRawMat(sh, "LeiHengSlashDark", 3053);
                 lhSlashDarkMat.SetFloat("_PassMode", 1f);
+                lhSlashDarkMat.EnableKeyword("_LH_SLASH_DARK");
                 lhSlashDarkMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
                 lhSlashDarkMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
             }
@@ -339,10 +369,10 @@ namespace Fbt.View
                 ReturnLeiHengElemAt(0);
 
             MeshRenderer mr = null;
+            MeshFilter mf = null;
             while (lhRendererPool.Count > 0 && mr == null)
-                mr = lhRendererPool.Pop();
+                (mr, mf) = lhRendererPool.Pop();
 
-            MeshFilter mf;
             if (mr == null)
             {
                 var go = new GameObject("LhFx");
@@ -357,7 +387,7 @@ namespace Fbt.View
             }
             else
             {
-                mf = mr.GetComponent<MeshFilter>();
+                if (mf == null) mf = mr.GetComponent<MeshFilter>();
                 // Keep renderer disabled until first StepLeiHengWorldFx writes fresh transform & MPB (prevents 1-frame LateUpdate glitch).
                 mr.enabled = false;
                 mr.gameObject.SetActive(true);
@@ -393,7 +423,7 @@ namespace Fbt.View
             {
                 el.Renderer.enabled = false;
                 el.Renderer.gameObject.SetActive(false);
-                lhRendererPool.Push(el.Renderer);
+                lhRendererPool.Push((el.Renderer, el.Filter));
             }
             el.Renderer = null;
             el.Filter = null;
@@ -401,10 +431,36 @@ namespace Fbt.View
             lhElemPool.Push(el);
         }
 
+        int ResolveLeiHengViewerTeam()
+        {
+            var visionWorld = boundClient?.World;
+            return visionWorld != null && boundClient.OwnUnitId >= 0
+                ? (visionWorld.GetUnit(boundClient.OwnUnitId)?.Team ?? -1)
+                : -1;
+        }
+
+        bool IsLeiHengUnitAllied(int clockUnitId, int viewerTeam)
+        {
+            if (viewerTeam < 0) return true;
+            if ((uint)clockUnitId < (uint)entries.Count)
+            {
+                var u = entries[clockUnitId]?.CurrentUnit;
+                if (u != null) return u.Team == viewerTeam;
+            }
+            return false;
+        }
+
+        bool IsLeiHengWorldPosVisible(int clockUnitId, Vector3 worldPos, int viewerTeam)
+        {
+            if (IsLeiHengUnitAllied(clockUnitId, viewerTeam)) return true;
+            if ((uint)clockUnitId < (uint)entries.Count && entries[clockUnitId]?.HiddenByFog == true) return false;
+            var simPos = WorldScale.ToSim(worldPos);
+            return FogOfWarView.TrySampleSimPointVisible(simPos, out bool fowVis) ? fowVis : IsPointVisible(simPos);
+        }
+
         internal void SpawnLeiHengFlashLight(int clockUnitId, Vector3 pos, Color color, float intensity, float range, float duration)
         {
-            if (!IsPointVisible(WorldScale.ToSim(pos))) return;
-            if ((uint)clockUnitId < (uint)entries.Count && entries[clockUnitId]?.HiddenByFog == true) return;
+            if (!IsLeiHengWorldPosVisible(clockUnitId, pos, ResolveLeiHengViewerTeam())) return;
 
             LeiHengFlashLight slot = null;
             for (int i = 0; i < lhFlashLights.Count; i++)
@@ -434,6 +490,7 @@ namespace Fbt.View
                 }
             }
             if (slot == null || slot.Light == null) return;
+            if (!slot.Active) lhActiveFlashLightCount++;
             slot.Active = true;
             slot.ClockUnitId = clockUnitId;
             slot.Elapsed = 0f;
@@ -449,110 +506,124 @@ namespace Fbt.View
 
         void StepLeiHengWorldFx(bool worldPaused)
         {
-            var cam = Camera.main;
-            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
-            block ??= new MaterialPropertyBlock();
+            if (lhWorldFx.Count == 0 && lhActiveFlashLightCount == 0) return;
 
-            for (int i = lhWorldFx.Count - 1; i >= 0; i--)
+            int viewerTeam = ResolveLeiHengViewerTeam();
+
+            if (lhWorldFx.Count > 0)
             {
-                var el = lhWorldFx[i];
-                if (el.Renderer == null) { lhWorldFx.RemoveAt(i); continue; }
+                var cam = Camera.main;
+                Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.identity;
+                block ??= new MaterialPropertyBlock();
 
-                float dt = worldPaused ? 0f : frameDt * ResolveUnitClock(el.ClockUnitId);
-                el.Elapsed += dt;
-                if (el.Elapsed >= el.Duration) { ReturnLeiHengElemAt(i); continue; }
-
-                float p = Mathf.Clamp01(el.Elapsed / Mathf.Max(0.001f, el.Duration));
-                el.Phase += dt * el.PhaseSpeed;
-
-                if (el.Follow != null)
+                for (int i = lhWorldFx.Count - 1; i >= 0; i--)
                 {
-                    el.Position = el.Follow.TransformPoint(el.FollowLocalOffset);
-                }
-                else if (dt > 0f)
-                {
-                    if (el.Gravity != 0f) el.Velocity.y -= el.Gravity * dt;
-                    if (el.Drag > 0f) el.Velocity *= Mathf.Exp(-el.Drag * dt);
-                    el.Position += el.Velocity * dt;
-                    if (el.GroundBounce)
+                    var el = lhWorldFx[i];
+                    if (el.Renderer == null) { lhWorldFx.RemoveAt(i); continue; }
+
+                    float dt = worldPaused ? 0f : frameDt * ResolveUnitClock(el.ClockUnitId);
+                    el.Elapsed += dt;
+                    if (el.Elapsed >= el.Duration) { ReturnLeiHengElemAt(i); continue; }
+
+                    float p = Mathf.Clamp01(el.Elapsed / Mathf.Max(0.001f, el.Duration));
+                    el.Phase += dt * el.PhaseSpeed;
+
+                    if (el.Follow != null)
                     {
-                        float floorY = WorldScale.GroundY(el.Position.x, el.Position.z) + 0.03f;
-                        if (el.Position.y < floorY)
+                        el.Position = el.Follow.TransformPoint(el.FollowLocalOffset);
+                    }
+                    else if (dt > 0f)
+                    {
+                        if (el.Gravity != 0f) el.Velocity.y -= el.Gravity * dt;
+                        if (el.Drag > 0f) el.Velocity *= Mathf.Exp(-el.Drag * dt);
+                        el.Position += el.Velocity * dt;
+                        if (el.GroundBounce)
                         {
-                            el.Position.y = floorY;
-                            if (el.Velocity.y < -0.35f)
+                            float floorY = WorldScale.GroundY(el.Position.x, el.Position.z) + 0.03f;
+                            if (el.Position.y < floorY)
                             {
-                                el.Velocity.y = -el.Velocity.y * 0.42f;
-                                el.Velocity.x *= 0.65f;
-                                el.Velocity.z *= 0.65f;
-                                el.SpinEuler *= 0.55f;
+                                el.Position.y = floorY;
+                                if (el.Velocity.y < -0.35f)
+                                {
+                                    el.Velocity.y = -el.Velocity.y * 0.42f;
+                                    el.Velocity.x *= 0.65f;
+                                    el.Velocity.z *= 0.65f;
+                                    el.SpinEuler *= 0.55f;
+                                }
+                                else { el.Velocity = Vector3.zero; el.SpinEuler = Vector3.zero; }
                             }
-                            else { el.Velocity = Vector3.zero; el.SpinEuler = Vector3.zero; }
                         }
                     }
-                }
 
-                bool vis = IsPointVisible(WorldScale.ToSim(el.Position));
-                if ((uint)el.ClockUnitId < (uint)entries.Count && entries[el.ClockUnitId]?.HiddenByFog == true) vis = false;
-                if (el.Follow != null && !el.Follow.gameObject.activeInHierarchy) vis = false;
-                if (!vis)
-                {
-                    if (el.Renderer.enabled) el.Renderer.enabled = false;
-                    continue;
-                }
+                    bool vis = (el.Follow == null || el.Follow.gameObject.activeInHierarchy)
+                        && IsLeiHengWorldPosVisible(el.ClockUnitId, el.Position, viewerTeam);
+                    if (!vis)
+                    {
+                        if (el.Renderer.enabled) el.Renderer.enabled = false;
+                        continue;
+                    }
 
-                var tr = el.Renderer.transform;
-                tr.position = el.Position;
-                if (el.Billboard)
-                {
-                    tr.rotation = camRot * Quaternion.Euler(0f, 0f, el.SpinEuler.z * el.Elapsed + el.Seed);
-                }
-                else if (el.Kind == LeiHengElemKind.Spark && el.Velocity.sqrMagnitude > 0.04f && cam != null)
-                {
-                    Vector3 velDir = el.Velocity.normalized;
-                    Vector3 toCam = (cam.transform.position - el.Position).normalized;
-                    Vector3 side = Vector3.Cross(toCam, velDir);
-                    if (side.sqrMagnitude > 1e-5f)
-                        tr.rotation = Quaternion.LookRotation(Vector3.Cross(velDir, side.normalized), velDir);
-                }
-                else
-                {
-                    if (el.YawSpeedDeg != 0f && dt > 0f)
-                        el.Rotation *= Quaternion.Euler(0f, el.YawSpeedDeg * dt, 0f);
-                    else if (el.SpinEuler.sqrMagnitude > 1e-5f && dt > 0f)
-                        el.Rotation *= Quaternion.Euler(el.SpinEuler * dt);
-                    tr.rotation = el.Rotation;
-                }
+                    var tr = el.Renderer.transform;
+                    tr.position = el.Position;
+                    if (el.Billboard)
+                    {
+                        tr.rotation = camRot * Quaternion.Euler(0f, 0f, el.SpinEuler.z * el.Elapsed + el.Seed);
+                    }
+                    else if (el.Kind == LeiHengElemKind.Spark && el.Velocity.sqrMagnitude > 0.04f && cam != null)
+                    {
+                        Vector3 velDir = el.Velocity.normalized;
+                        Vector3 toCam = (cam.transform.position - el.Position).normalized;
+                        Vector3 side = Vector3.Cross(toCam, velDir);
+                        if (side.sqrMagnitude > 1e-5f)
+                            tr.rotation = Quaternion.LookRotation(Vector3.Cross(velDir, side.normalized), velDir);
+                    }
+                    else
+                    {
+                        if (el.YawSpeedDeg != 0f && dt > 0f)
+                            el.Rotation *= Quaternion.Euler(0f, el.YawSpeedDeg * dt, 0f);
+                        else if (el.SpinEuler.sqrMagnitude > 1e-5f && dt > 0f)
+                            el.Rotation *= Quaternion.Euler(el.SpinEuler * dt);
+                        tr.rotation = el.Rotation;
+                    }
 
-                float scaleMult = 1f;
-                if (el.PeakScaleT > 0.001f)
-                {
-                    scaleMult = p < el.PeakScaleT
-                        ? Mathf.Lerp(1f, el.PeakScaleMult, Mathf.SmoothStep(0f, 1f, p / el.PeakScaleT))
-                        : Mathf.Lerp(el.PeakScaleMult, 1f, Mathf.SmoothStep(0f, 1f, (p - el.PeakScaleT) / Mathf.Max(0.01f, 1f - el.PeakScaleT)));
-                }
-                tr.localScale = Vector3.Lerp(el.StartScale, el.EndScale, p) * scaleMult;
+                    float scaleMult = 1f;
+                    if (el.PeakScaleT > 0.001f)
+                    {
+                        scaleMult = p < el.PeakScaleT
+                            ? Mathf.Lerp(1f, el.PeakScaleMult, Mathf.SmoothStep(0f, 1f, p / el.PeakScaleT))
+                            : Mathf.Lerp(el.PeakScaleMult, 1f, Mathf.SmoothStep(0f, 1f, (p - el.PeakScaleT) / Mathf.Max(0.01f, 1f - el.PeakScaleT)));
+                    }
+                    tr.localScale = Vector3.Lerp(el.StartScale, el.EndScale, p) * scaleMult;
 
-                ApplyLeiHengElemProps(el, p, block);
-                el.Renderer.SetPropertyBlock(block);
-                if (!el.Renderer.enabled) el.Renderer.enabled = true;
+                    ApplyLeiHengElemProps(el, p, block);
+                    el.Renderer.SetPropertyBlock(block);
+                    if (!el.Renderer.enabled) el.Renderer.enabled = true;
+                }
             }
+
+            if (lhActiveFlashLightCount == 0) return;
 
             for (int i = 0; i < lhFlashLights.Count; i++)
             {
                 var fl = lhFlashLights[i];
-                if (!fl.Active || fl.Light == null) continue;
+                if (!fl.Active) continue;
+                if (fl.Light == null)
+                {
+                    fl.Active = false;
+                    lhActiveFlashLightCount = Mathf.Max(0, lhActiveFlashLightCount - 1);
+                    continue;
+                }
                 float dt = worldPaused ? 0f : frameDt * ResolveUnitClock(fl.ClockUnitId);
                 fl.Elapsed += dt;
                 if (fl.Elapsed >= fl.Duration)
                 {
                     fl.Active = false;
+                    lhActiveFlashLightCount = Mathf.Max(0, lhActiveFlashLightCount - 1);
                     fl.Light.intensity = 0f;
                     fl.Light.enabled = false;
                     continue;
                 }
-                bool vis = IsPointVisible(WorldScale.ToSim(fl.Light.transform.position));
-                if ((uint)fl.ClockUnitId < (uint)entries.Count && entries[fl.ClockUnitId]?.HiddenByFog == true) vis = false;
+                bool vis = IsLeiHengWorldPosVisible(fl.ClockUnitId, fl.Light.transform.position, viewerTeam);
                 fl.Light.enabled = vis;
                 if (!vis) continue;
                 float p = Mathf.Clamp01(fl.Elapsed / fl.Duration);
@@ -636,6 +707,7 @@ namespace Fbt.View
         {
             for (int i = lhWorldFx.Count - 1; i >= 0; i--)
                 ReturnLeiHengElemAt(i);
+            lhActiveFlashLightCount = 0;
             for (int i = 0; i < lhFlashLights.Count; i++)
             {
                 var fl = lhFlashLights[i];

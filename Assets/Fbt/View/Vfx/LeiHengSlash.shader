@@ -36,6 +36,7 @@ Shader "Fbt/LeiHengSlash"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_local _ _LH_SLASH_ADD _LH_SLASH_DARK
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             TEXTURE2D(_ShapeTex);    SAMPLER(sampler_ShapeTex);
@@ -143,14 +144,19 @@ Shader "Fbt/LeiHengSlash"
 
                 float lifeFade = (1.0 - smoothstep(0.66, 1.0, p)) * IN.color.a;
 
+                #if !defined(_LH_SLASH_ADD)
+                #if !defined(_LH_SLASH_DARK)
                 if (_PassMode > 0.5)
+                #endif
                 {
                     // Pass 1: Deep charcoal-crimson ink/soot silhouette backing (creates razor daytime contrast!)
                     float sootAlpha = saturate(eroded * (0.78 + 0.30 * flow) + razorEdge * 0.55) * _DarkColor.a * lifeFade;
                     float3 sootCol = lerp(_DarkColor.rgb, _EdgeColor.rgb * 0.32, saturate(flow * 0.5 + glyphMask * 0.6));
                     return half4(sootCol, sootAlpha);
                 }
+                #endif
 
+                #if !defined(_LH_SLASH_DARK)
                 // Pass 0: Blazing additive Limbus white-gold razor -> molten orange -> deep crimson fire
                 float heat = saturate(razorEdge * 1.45 + eroded * (0.35 + 0.70 * flow) * pow(v, 0.75));
                 float3 col = lerp(_EdgeColor.rgb, _MidColor.rgb, smoothstep(0.18, 0.56, heat));
@@ -162,6 +168,7 @@ Shader "Fbt/LeiHengSlash"
                 float alpha = saturate((eroded * (0.44 + 0.42 * flow) + razorEdge * 0.88) * lifeFade);
                 col *= _Intensity * IN.color.rgb;
                 return half4(_SrcBlend < 1.5 ? col * alpha : col, alpha);
+                #endif
             }
             ENDHLSL
         }

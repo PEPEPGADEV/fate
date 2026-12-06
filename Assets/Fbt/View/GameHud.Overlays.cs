@@ -24,6 +24,16 @@ namespace Fbt.View
         System.Numerics.Vector2 cachedCapCenter;
         float cachedCapRadius;
         Color32 cachedCapColor;
+        readonly List<ProjectedArc> cachedWardArcs = new List<ProjectedArc>(8);
+        readonly List<Vector2> cachedWardPoints = new List<Vector2>(256);
+        bool wardCacheValid;
+        Matrix4x4 cachedWardWorldToCam, cachedWardProj;
+        Vector2 cachedWardOverlaySize;
+        int cachedWardScreenW, cachedWardScreenH;
+        MapWorld cachedWardMapWorld;
+        ulong cachedWardSig;
+        int cachedWardCount;
+        static readonly Color SentryWardRingColor = new Color(0.32f, 0.82f, 1f, 0.42f);
         VisualElement hashedOverlayElement;
         ulong lastOverlayHash;
 
@@ -76,6 +86,7 @@ namespace Fbt.View
                 hadProjectedOverlay = false;
                 lastOverlayHash = 0UL;
                 staticZonesValid = false;
+                wardCacheValid = false;
             }
             var cam = Camera.main;
             projectedRoutePoints.Clear();
@@ -108,17 +119,7 @@ namespace Fbt.View
                 if (world != null && world.Rounds.Enabled)
                     AppendCachedStaticZones(cam, world, own);
                 if (world != null && own != null)
-                {
-                    for (int i = 0; i < world.Units.Count; i++)
-                    {
-                        var u = world.Units[i];
-                        if (u.Kind != UnitKind.Ward || !u.IsAlive || u.Team != own.Team) continue;
-                        var wm = WardModifier.Of(u);
-                        if (wm != null && wm.TrueSightRadius > 0f)
-                            ProjectClippedCircle(cam, u.Position, wm.TrueSightRadius, 48,
-                                new Color(0.32f, 0.82f, 1f, 0.42f), 1.6f);
-                    }
-                }
+                    AppendCachedSentryWards(cam, world, own);
 
                 if (world != null && views != null)
                     ProjectUnitGroundCues(cam, world, remote, own);
@@ -232,6 +233,87 @@ namespace Fbt.View
                 projectedZonePoints.Add(cachedStaticZonePoints[i]);
             for (int i = 0; i < cachedStaticZoneArcs.Count; i++)
                 projectedZoneArcs.Add(cachedStaticZoneArcs[i]);
+        }
+
+        void AppendCachedSentryWards(Camera cam, Simulation world, Unit own)
+        {
+            const ulong fnvOffset = 14695981039346656037UL;
+            const ulong fnvPrime = 1099511628211UL;
+            ulong sig = fnvOffset;
+            int count = 0;
+            var units = world.Units;
+            int ownTeam = own.Team;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Ward || !u.IsAlive || u.Team != ownTeam) continue;
+                var wm = WardModifier.Of(u);
+                if (wm == null || wm.TrueSightRadius <= 0f) continue;
+                count++;
+                unchecked
+                {
+                    sig = (sig ^ (uint)u.Id) * fnvPrime;
+                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.X * 16f)) * fnvPrime;
+                    sig = (sig ^ (uint)Mathf.RoundToInt(u.Position.Y * 16f)) * fnvPrime;
+                    sig = (sig ^ (uint)Mathf.RoundToInt(wm.TrueSightRadius * 16f)) * fnvPrime;
+                }
+            }
+            if (count == 0)
+            {
+                if (cachedWardCount != 0)
+                {
+                    cachedWardCount = 0;
+                    cachedWardArcs.Clear();
+                    cachedWardPoints.Clear();
+                    wardCacheValid = false;
+                }
+                return;
+            }
+
+            var worldToCam = cam.worldToCameraMatrix;
+            var proj = cam.projectionMatrix;
+            var overlaySize = worldOverlay.contentRect.size;
+            int sw = Screen.width, sh = Screen.height;
+            var mw = MapWorld.Current;
+
+            if (!wardCacheValid
+                || cachedWardCount != count || cachedWardSig != sig
+                || cachedWardWorldToCam != worldToCam || cachedWardProj != proj
+                || cachedWardOverlaySize != overlaySize || cachedWardScreenW != sw || cachedWardScreenH != sh
+                || cachedWardMapWorld != mw)
+            {
+                wardCacheValid = true;
+                cachedWardCount = count;
+                cachedWardSig = sig;
+                cachedWardWorldToCam = worldToCam;
+                cachedWardProj = proj;
+                cachedWardOverlaySize = overlaySize;
+                cachedWardScreenW = sw;
+                cachedWardScreenH = sh;
+                cachedWardMapWorld = mw;
+
+                cachedWardArcs.Clear();
+                cachedWardPoints.Clear();
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.Kind != UnitKind.Ward || !u.IsAlive || u.Team != ownTeam) continue;
+                    var wm = WardModifier.Of(u);
+                    if (wm != null && wm.TrueSightRadius > 0f)
+                        ProjectClippedCircleInto(cam, u.Position, wm.TrueSightRadius, 48,
+                            SentryWardRingColor, 1.6f, cachedWardArcs, cachedWardPoints);
+                }
+            }
+
+            int basePointOffset = projectedZonePoints.Count;
+            for (int i = 0; i < cachedWardPoints.Count; i++)
+                projectedZonePoints.Add(cachedWardPoints[i]);
+            for (int i = 0; i < cachedWardArcs.Count; i++)
+            {
+                var arc = cachedWardArcs[i];
+                arc.StartIndex += basePointOffset;
+                projectedZoneArcs.Add(arc);
+            }
         }
 
         ulong ComputeWorldOverlayHash()

@@ -308,15 +308,15 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < TestTime.Ticks(11.0f) && combo0.Active; i++) sim0.Step();
             float baseDealt = 10000f - target0.Health;
 
-            // Same setup with Red #1 (pure damage, zero MR/stat shred) and 20 passive stacks -> exact +20% bonus damage!
+            // Same setup with Red #1 (pure damage, zero MR/stat shred) and 20 passive stacks (20% MaxHP dealt):
+            // 20 stacks grant both +20% G bonus damage AND +20% Destruction incoming damage amp (1.20 * 1.20 = 1.44x).
             var sim20 = new Simulation();
             var li20 = SpawnLiShuwen(sim20, 0, 0f, 0f);
             Assert.IsTrue(sim20.AddTalentCurrency(li20, TalentTier.Red, 1));
             Assert.IsTrue(sim20.UnlockTalent(li20, LiShuwenTalents.LethalShadow));
             var target20 = sim20.Spawn(1, new Vector2(360f, 0f), 10000f, 300f, Loadouts.Proto);
             Simulation.Face(target20, -Vector2.UnitX, instant: true); // frontal so no x2 backstab
-            for (int i = 0; i < 20; i++)
-                LiShuwenTalents.DealSkillDamage(sim20, li20, target20, 1f, out _);
+            LiShuwenTalents.DealSkillDamage(sim20, li20, target20, 2000f, out _); // 20% of 10000 MaxHP -> 20 stacks
             Assert.AreEqual(20, LiShuwenShredModifier.Of(target20).Stacks);
             float hpBeforeG = target20.Health;
 
@@ -326,8 +326,9 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < TestTime.Ticks(11.0f) && combo20.Active; i++) sim20.Step();
             float stackedDealt = hpBeforeG - target20.Health;
 
-            Assert.AreEqual(agiBeforeG * combo20.TotalDamageMultiplier * 1.20f, stackedDealt, 1.5f, "20 passive stacks must grant exact +20% bonus G combo damage");
-            Assert.Greater(stackedDealt, baseDealt * 1.19f);
+            Assert.AreEqual(agiBeforeG * combo20.TotalDamageMultiplier * 1.20f * 1.20f, stackedDealt, 1.5f,
+                "20 Destruction stacks must grant +20% G stack bonus and +20% incoming damage amp");
+            Assert.Greater(stackedDealt, baseDealt * 1.40f);
         }
 
         [Test]
@@ -335,15 +336,16 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
-            var target = sim.Spawn(1, new Vector2(360f, 0f), 10000f, 300f, Loadouts.Proto);
+            var target = sim.Spawn(1, new Vector2(2200f, 0f), 10000f, 300f, Loadouts.Proto);
             Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.GrandmasterFlow));
 
             var d = LiShuwenD.Of(li);
-            // Meditate until 100 Harmony activates persistent Harmony stealth.
+            // Meditate unseen until 100 Harmony activates persistent Harmony stealth.
             for (int i = 0; i < TestTime.Ticks(12.0f) && !d.HarmonyStealthActive; i++) sim.Step();
             Assert.IsTrue(d.HarmonyStealthActive, "GrandmasterFlow meditation must activate Harmony stealth at 100 Harmony");
             Assert.IsTrue(li.IsInvisible);
+            target.Position = new Vector2(360f, 0f);
 
             var combo = LiShuwenCombo.Of(li);
             Assert.IsTrue(sim.Apply(li, Order.Cast(LiShuwenCombo.AbilitySlotIndex, new Vector2(800f, 0f))));
@@ -413,8 +415,8 @@ namespace Fbt.Core.Tests
             var (frontEst, frontCombo) = RunCombo(-Vector2.UnitX, expectBackstabGeometry: false);
             var (backEst, backCombo) = RunCombo(Vector2.UnitX, expectBackstabGeometry: true);
 
-            float expectedPureG = 70f * 11.0f; // 70 * 11.0 = 770 Pure (ignores 40% MR), never x2
-            Assert.AreEqual(770f, expectedPureG, 1e-2f);
+            float expectedPureG = 70f * 7.15f; // 70 * 7.15 = 500.5 Pure (-35% base G nerf, ignores 40% MR), never x2
+            Assert.AreEqual(500.5f, expectedPureG, 1e-2f);
             Assert.AreEqual(expectedPureG, frontEst, 0.5f);
             Assert.AreEqual(frontEst, backEst, 1e-3f, "G combo EstimateDashHitDamage must not double from behind under LethalShadow");
             Assert.AreEqual(expectedPureG, frontCombo, 0.5f, "Frontal G combo under LethalShadow must deal 1x Pure damage");

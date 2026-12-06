@@ -77,6 +77,7 @@ namespace Fbt.Vfx
 
         public RenderRopes(Kv kv, int behaviorVersion) : base(kv, "materials/particle/base_trail.vtex")
         {
+            AllocateStateSlot();
             orientation = (ParticleOrientation)Math.Clamp((int)kv.Enum("m_nOrientationType", ParticleOrientation.PARTICLE_ORIENTATION_SCREEN_ALIGNED), 0, 5);
             orientationField = kv.Field("m_nVectorFieldForOrientation", Field.Normal);
             if (!Fields.IsVector(orientationField)) orientationField = Field.Normal;
@@ -107,7 +108,7 @@ namespace Fbt.Vfx
             startFadeSize = kv.FloatInput("m_flStartFadeSize", 1000f);
             endFadeSize = kv.FloatInput("m_flEndFadeSize", 2000f);
             appliesVisibility = behaviorVersion >= 11;
-            if (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral)
+            if (enableFadingAndClamping && (!startFadeSize.IsLiteral || !endFadeSize.IsLiteral))
                 DynamicUniforms |= DynamicUniformFlags.SizeBounds;
             if (textureVParamsCp >= 0 || scaleVSizeByDist != 0f || scaleVOffsetByDist != 0f || !vWorldSize.IsLiteral || !vOffset.IsLiteral)
                 DynamicUniforms |= DynamicUniformFlags.RopeVMapping;
@@ -224,6 +225,7 @@ namespace Fbt.Vfx
             int sub = Math.Min(raw, maxTessellation);
             // Distant cameras (e.g. arena-wide top-down view) relax authored minTessellation so dense ropes drop to 1.
             int minSub = minTessellation > 1 && d2 > 2600f * 2600f ? 1 : minTessellation;
+            minSub = Math.Min(minSub, maxTessellation);
             if (minSub > sub) sub = minSub;
             if (maxSubdivisions > 0 && sub > maxSubdivisions) sub = maxSubdivisions;
             sub = Math.Clamp(sub, 1, MaxSubdivisions);
@@ -237,12 +239,12 @@ namespace Fbt.Vfx
             float scroll = vScrollRate.Eval(s), offset = vOffset.Eval(s), size = vWorldSize.Eval(s);
             if (textureVParamsCp >= 0)
             {
-                var p = s.ControlPoint(textureVParamsCp).Position;
+                var p = s.ControlPointRef(textureVParamsCp).Position;
                 return (p.Y, p.Z, 1f / MathF.Max(1.1920929e-7f, p.X));
             }
             if ((scaleVSizeByDist > 0f || scaleVScrollByDist > 0f || scaleVOffsetByDist > 0f) && scaleCp1 > -1 && scaleCp2 > -1)
             {
-                float d = Vector3.Distance(s.ControlPoint(scaleCp1).Position, s.ControlPoint(scaleCp2).Position);
+                float d = Vector3.Distance(s.ControlPointRef(scaleCp1).Position, s.ControlPointRef(scaleCp2).Position);
                 if (scaleVSizeByDist > 0f) size = scaleVSizeByDist * d + size;
                 if (scaleVScrollByDist > 0f) scroll = scaleVScrollByDist * d + scroll;
                 if (scaleVOffsetByDist > 0f) offset = scaleVOffsetByDist * d + offset;
@@ -331,23 +333,111 @@ namespace Fbt.Vfx
         [ThreadStatic] static RopeVertex[] ropeScratch;
         [ThreadStatic] static Node[] ropeNodeScratch;
 
-        public bool TryShareGeometry(RenderRopes source, ParticleSystem s, RenderContext ctx)
+        bool MatchesGeometryLayout(RenderRopes source, ParticleSystem s, RenderContext ctx,
+            bool allowColorScale, out Scales aScale, out Scales bScale, out float dstVOff, out float dstInvSize)
         {
+            aScale = default; bScale = default; dstVOff = 0f; dstInvSize = 1f;
             if (source == null || orientation != source.orientation || orientationField != source.orientationField
                 || minTessellation != source.minTessellation || maxTessellation != source.maxTessellation || tessScale != source.tessScale
                 || useScalar != source.useScalar || (useScalar && (scalarField != source.scalarField || scalarScale != source.scalarScale))
                 || reverse != source.reverse || closedLoop != source.closedLoop || splitField != source.splitField || sortBySegmentId != source.sortBySegmentId
                 || DrawAsOpaque != source.DrawAsOpaque || UsesOpaqueVertexAlpha != source.UsesOpaqueVertexAlpha
-                || ColorBlendType != source.ColorBlendType || Alpha2Field != source.Alpha2Field || appliesVisibility != source.appliesVisibility
-                || Layers[0].HasSheet(ctx) != source.Layers[0].HasSheet(ctx))
+                || ColorBlendType != source.ColorBlendType || Alpha2Field != source.Alpha2Field || appliesVisibility != source.appliesVisibility)
                 return false;
-            var aScale = EvaluateScales(s, ctx, appliesVisibility);
-            var bScale = source.EvaluateScales(s, ctx, source.appliesVisibility);
-            if (aScale.Radius != bScale.Radius || aScale.Alpha != bScale.Alpha || aScale.VisibleAlpha != bScale.VisibleAlpha || aScale.Color != bScale.Color)
+            bool hasSheet = Layers[0].HasSheet(ctx);
+            if (hasSheet != source.Layers[0].HasSheet(ctx)) return false;
+            aScale = EvaluateScales(s, ctx, appliesVisibility);
+            bScale = source.EvaluateScales(s, ctx, source.appliesVisibility);
+            if (aScale.Alpha != bScale.Alpha || aScale.VisibleAlpha != bScale.VisibleAlpha)
                 return false;
-            if (TextureV(s) != source.TextureV(s)) return false;
-            if (s.TryState<State>(this, out var dstSt) && s.TryState<State>(source, out var srcSt))
-                dstSt.VMapping = srcSt.VMapping;
+            if (aScale.Color != bScale.Color)
+            {
+                if (!allowColorScale || ColorBlendType != ParticleColorBlendType.PARTICLE_COLOR_BLEND_MULTIPLY)
+                    return false;
+                if (bScale.Color.X <= 0f || bScale.Color.Y <= 0f || bScale.Color.Z <= 0f
+                    || bScale.Color.X > 1f || bScale.Color.Y > 1f || bScale.Color.Z > 1f
+                    || aScale.Color.X < 0f || aScale.Color.Y < 0f || aScale.Color.Z < 0f
+                    || aScale.Color.X > 1f || aScale.Color.Y > 1f || aScale.Color.Z > 1f)
+                    return false;
+            }
+            var (aScroll, aOff, aInvSize) = TextureV(s);
+            var (bScroll, _, bInvSize) = source.TextureV(s);
+            if (!hasSheet && !useScalar && (aScroll != bScroll || aInvSize != bInvSize))
+                return false;
+            dstVOff = aOff;
+            dstInvSize = aInvSize;
+            return true;
+        }
+
+        void SyncSharedState(RenderRopes source, ParticleSystem s, float dstVOff, float dstInvSize)
+        {
+            if (!s.TryState<State>(this, out var dstSt)) dstSt = s.State<State>(this);
+            dstSt.VMapping = new Vector2(dstVOff, dstInvSize);
+            if (s.TryState<State>(source, out var srcSt))
+            {
+                dstSt.FirstParticleId = srcSt.FirstParticleId;
+                dstSt.FirstSegmentLength = srcSt.FirstSegmentLength;
+                dstSt.VOffsetAccumulator = srcSt.VOffsetAccumulator;
+            }
+        }
+
+        public bool TryShareGeometry(RenderRopes source, ParticleSystem s, RenderContext ctx)
+        {
+            if (!MatchesGeometryLayout(source, s, ctx, allowColorScale: false, out var aScale, out var bScale, out float dstVOff, out float dstInvSize))
+                return false;
+            if (aScale.Radius != bScale.Radius)
+                return false;
+            SyncSharedState(source, s, dstVOff, dstInvSize);
+            return true;
+        }
+
+        /// <summary>
+        /// Copies centerline rope samples from <paramref name="source"/> when only RadiusScale (both > 0), linear Multiply ColorScale (in [0, 1]),
+        /// and/or V offset differ, scaling radius and color without recomputing Catmull-Rom splines.
+        /// </summary>
+        public bool TryCopyScaledGeometry(RenderRopes source, ParticleSystem s, RenderContext ctx,
+            RopeVertex[] srcItems, int srcStart, int srcCount, ref RopeVertex[] dstItems, ref int dstCount)
+        {
+            if (!MatchesGeometryLayout(source, s, ctx, allowColorScale: true, out var aScale, out var bScale, out float dstVOff, out float dstInvSize))
+                return false;
+            if (aScale.Radius <= 0f || bScale.Radius <= 0f)
+                return false;
+            if (srcCount > 0)
+            {
+                if (srcItems == null || srcStart < 0 || srcStart + srcCount > srcItems.Length) return false;
+                float ratio = aScale.Radius / bScale.Radius;
+                bool scaleColor = aScale.Color != bScale.Color;
+                GrowArrayPreserve(ref dstItems, dstCount + srcCount);
+                int dstBase = dstCount;
+                if (scaleColor)
+                {
+                    float cr = aScale.Color.X / bScale.Color.X;
+                    float cg = aScale.Color.Y / bScale.Color.Y;
+                    float cb = aScale.Color.Z / bScale.Color.Z;
+                    for (int i = 0; i < srcCount; i++)
+                    {
+                        var v = srcItems[srcStart + i];
+                        v.RotationRadius.W *= ratio;
+                        v.SegmentAlphaRadius.Y *= ratio;
+                        v.Color.X *= cr;
+                        v.Color.Y *= cg;
+                        v.Color.Z *= cb;
+                        dstItems[dstBase + i] = v;
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < srcCount; i++)
+                    {
+                        var v = srcItems[srcStart + i];
+                        v.RotationRadius.W *= ratio;
+                        v.SegmentAlphaRadius.Y *= ratio;
+                        dstItems[dstBase + i] = v;
+                    }
+                }
+                dstCount = dstBase + srcCount;
+            }
+            SyncSharedState(source, s, dstVOff, dstInvSize);
             return true;
         }
 
@@ -389,9 +479,13 @@ namespace Fbt.Vfx
             st.VMapping = new Vector2(vOff, invSize);
             bool lengthV = !Layers[0].HasSheet(ctx);
             int maxQuads = Math.Min(MaxQuads, segmentCount * subdivisions);
+            int vertPerQuad = samplesOnly ? 2 : 4;
+            GrowArrayPreserve(ref items, outCount + maxQuads * vertPerQuad);
             int quads = 0;
             float arc = scrollRate * s.Age + st.VOffsetAccumulator;
             float stripX = 0f, stripY = 0f, stripZ = 0f;
+            bool hasPrevSample = false;
+            float carryWx = 0f, carryWy = 0f, carryWz = 0f, carryFx = 0f, carryFy = 0f, carryFz = 0f;
             float camX = camera.Location.X, camY = camera.Location.Y, camZ = camera.Location.Z;
             bool normalAligned = orientation == ParticleOrientation.PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL;
             bool worldZAligned = orientation == ParticleOrientation.PARTICLE_ORIENTATION_WORLD_Z_ALIGNED;
@@ -412,19 +506,16 @@ namespace Fbt.Vfx
                 if (seg < SegmentBatchSize) st.FirstSegmentLength = segLength;
                 float vStart = arc, vEnd = endsAtFirst ? 0f : arc + segLength;
                 arc += segLength;
-                if (n1.SegmentBits != n2.SegmentBits || segLength == 0f) { stripX = stripY = stripZ = 0f; continue; }
-                if (skipAlpha && n1.Alpha < minAlpha && n2.Alpha < minAlpha) { stripX = stripY = stripZ = 0f; continue; }
+                if (n1.SegmentBits != n2.SegmentBits || segLength == 0f) { stripX = stripY = stripZ = 0f; hasPrevSample = false; continue; }
+                if (skipAlpha && n1.Alpha < minAlpha && n2.Alpha < minAlpha) { stripX = stripY = stripZ = 0f; hasPrevSample = false; continue; }
                 ref readonly var before = ref nodes[ResolveIndex(seg - 1, nodeCount)];
                 ref readonly var after = ref nodes[ResolveIndex(seg + 2, nodeCount)];
                 ref readonly var n0 = ref (before.SegmentBits == n1.SegmentBits ? ref before : ref n1);
                 ref readonly var n3 = ref (after.SegmentBits == n2.SegmentBits ? ref after : ref n2);
                 float r0 = n0.Radius, r1 = n1.Radius, r2 = n2.Radius, r3 = n3.Radius;
-                if (r1 <= 0f && r2 <= 0f && r0 <= 0f && r3 <= 0f) { stripX = stripY = stripZ = 0f; continue; }
+                if (r1 <= 0f && r2 <= 0f && r0 <= 0f && r3 <= 0f) { stripX = stripY = stripZ = 0f; hasPrevSample = false; continue; }
                 if (!lengthV) { vStart = 0f; vEnd = 0f; }
                 else if (useScalar) { vStart = n1.Scalar; vEnd = n2.ParticleIndex == 0 ? n1.Scalar : n2.Scalar; }
-
-                int segQuads = Math.Min(subdivisions, maxQuads - quads);
-                GrowArrayPreserve(ref items, outCount + segQuads * (samplesOnly ? 2 : 4));
 
                 // Scalar Catmull-Rom polynomial coefficients precomputed once per segment (avoids Mono Vector3 call overhead).
                 float p0x = n0.Position.X, p0y = n0.Position.Y, p0z = n0.Position.Z;
@@ -450,12 +541,21 @@ namespace Fbt.Vfx
                 var segAlphaRadius = new Vector2(al1, r1);
                 var segRot = n1.Rotation;
 
-                // Evaluate start sample (t = 0)
-                EvalSampleScalar(p1x, p1y, p1z, 0.5f * c1x, 0.5f * c1y, 0.5f * c1z,
-                    o1x, o1y, o1z, camX, camY, camZ, normalAligned, worldZAligned,
-                    ref stripX, ref stripY, ref stripZ,
-                    out float prevWx, out float prevWy, out float prevWz,
-                    out float prevFx, out float prevFy, out float prevFz);
+                // Evaluate start sample (t = 0), reusing previous continuous segment's t = 1 sample when valid.
+                float prevWx, prevWy, prevWz, prevFx, prevFy, prevFz;
+                if (hasPrevSample)
+                {
+                    prevWx = carryWx; prevWy = carryWy; prevWz = carryWz;
+                    prevFx = carryFx; prevFy = carryFy; prevFz = carryFz;
+                }
+                else
+                {
+                    EvalSampleScalar(p1x, p1y, p1z, 0.5f * c1x, 0.5f * c1y, 0.5f * c1z,
+                        o1x, o1y, o1z, camX, camY, camZ, normalAligned, worldZAligned,
+                        ref stripX, ref stripY, ref stripZ,
+                        out prevWx, out prevWy, out prevWz,
+                        out prevFx, out prevFy, out prevFz);
+                }
                 float prevPx = p1x, prevPy = p1y, prevPz = p1z, prevR = r1;
                 var prevColor = new Vector4(cl1x, cl1y, cl1z, al1);
                 var prevRotRad = new Vector4(segRot.X, segRot.Y, segRot.Z, prevR);
@@ -464,16 +564,27 @@ namespace Fbt.Vfx
 
                 for (int step = 1; step <= subdivisions && quads < maxQuads; step++)
                 {
-                    float t1 = step * invSub;
-                    float t1_2 = t1 * t1, t1_3 = t1_2 * t1;
-                    float curPx = 0.5f * (c0x + c1x * t1 + c2x * t1_2 + c3x * t1_3);
-                    float curPy = 0.5f * (c0y + c1y * t1 + c2y * t1_2 + c3y * t1_3);
-                    float curPz = 0.5f * (c0z + c1z * t1 + c2z * t1_2 + c3z * t1_3);
-                    float curR = 0.5f * (rc0 + rc1 * t1 + rc2 * t1_2 + rc3 * t1_3);
-                    float tanX = 0.5f * (c1x + 2f * c2x * t1 + 3f * c3x * t1_2);
-                    float tanY = 0.5f * (c1y + 2f * c2y * t1 + 3f * c3y * t1_2);
-                    float tanZ = 0.5f * (c1z + 2f * c2z * t1 + 3f * c3z * t1_2);
-                    float ox = o1x + dox * t1, oy = o1y + doy * t1, oz = o1z + doz * t1;
+                    float t1, curPx, curPy, curPz, curR, tanX, tanY, tanZ, ox, oy, oz;
+                    if (step == subdivisions)
+                    {
+                        t1 = 1f;
+                        curPx = p2x; curPy = p2y; curPz = p2z; curR = r2;
+                        tanX = 0.5f * (p3x - p1x); tanY = 0.5f * (p3y - p1y); tanZ = 0.5f * (p3z - p1z);
+                        ox = n2.Orientation.X; oy = n2.Orientation.Y; oz = n2.Orientation.Z;
+                    }
+                    else
+                    {
+                        t1 = step * invSub;
+                        float t1_2 = t1 * t1, t1_3 = t1_2 * t1;
+                        curPx = 0.5f * (c0x + c1x * t1 + c2x * t1_2 + c3x * t1_3);
+                        curPy = 0.5f * (c0y + c1y * t1 + c2y * t1_2 + c3y * t1_3);
+                        curPz = 0.5f * (c0z + c1z * t1 + c2z * t1_2 + c3z * t1_3);
+                        curR = 0.5f * (rc0 + rc1 * t1 + rc2 * t1_2 + rc3 * t1_3);
+                        tanX = 0.5f * (c1x + 2f * c2x * t1 + 3f * c3x * t1_2);
+                        tanY = 0.5f * (c1y + 2f * c2y * t1 + 3f * c3y * t1_2);
+                        tanZ = 0.5f * (c1z + 2f * c2z * t1 + 3f * c3z * t1_2);
+                        ox = o1x + dox * t1; oy = o1y + doy * t1; oz = o1z + doz * t1;
+                    }
                     EvalSampleScalar(curPx, curPy, curPz, tanX, tanY, tanZ,
                         ox, oy, oz, camX, camY, camZ, normalAligned, worldZAligned,
                         ref stripX, ref stripY, ref stripZ,
@@ -533,9 +644,18 @@ namespace Fbt.Vfx
                     quads++;
                     prevPx = curPx; prevPy = curPy; prevPz = curPz; prevR = curR;
                     prevWx = curWx; prevWy = curWy; prevWz = curWz;
+                    prevFx = curFx; prevFy = curFy; prevFz = curFz;
                     prevColor = curColor; prevRotRad = curRotRad; prevFacing = curFacing;
                     t0 = t1; v0 = v1;
                 }
+
+                if (!endsAtFirst && !useScalar && after.SegmentBits == n2.SegmentBits)
+                {
+                    carryWx = prevWx; carryWy = prevWy; carryWz = prevWz;
+                    carryFx = prevFx; carryFy = prevFy; carryFz = prevFz;
+                    hasPrevSample = true;
+                }
+                else hasPrevSample = false;
             }
         }
 

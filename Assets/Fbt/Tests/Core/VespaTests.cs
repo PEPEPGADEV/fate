@@ -1210,5 +1210,45 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(e.HwandoWaveRange, e.RangeHintFor(v), 1e-3f, "Hwando E must expose wave range as outer range hint.");
             Assert.AreEqual(e.HitAngle, e.ConeAngleHintFor(v), 1e-3f, "Hwando E must still aim melee cleave as a frontal cone.");
         }
+
+        [Test]
+        public void F_LightningFast_FlurryAbortsCleanly_WhenTargetUsesWSeal()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var f = VespaF.Of(v);
+
+            Assert.IsTrue(sim.Apply(v, Order.Cast(8, Vector2.Zero)));
+            RunCeil(1.02);
+            Assert.IsTrue(sim.Apply(v, Order.Move(new Vector2(2200f, 0f))));
+            Run(1.45);
+            Assert.AreEqual(5, f.Stacks);
+
+            var target = sim.Spawn(1, new Vector2(v.Position.X + 70f, 0f), 4000f, 300f, Loadouts.Ikki);
+            var targetMaster = sim.SpawnMaster(target, Loadouts.Kiritsugu);
+            targetMaster.MasterMana = 5;
+
+            // Trigger flurry and wait until pass 1 finishes into the inter-pass pause.
+            for (int tick = 0; tick < 30 && f.PassPauseRemaining <= 1e-4f; tick++) sim.Step();
+            Assert.IsTrue(f.FlurryActive);
+            Assert.AreEqual(1, f.CompletedPasses);
+
+            // Snapshot round-trip preserves flurry teleport/blink tracking cleanly.
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+
+            // Target presses W Seal (even a short 250u teleport!) -> flurry aborts immediately, no further passes or finisher!
+            float hpAfterPass1 = target.Health;
+            Assert.IsTrue(sim.Apply(target, Order.Cast(1, target.Position + new Vector2(250f, 0f)).WithMaster(true)));
+            Assert.IsFalse(f.FlurryActive, "Vespa F flurry must abort immediately when target uses W Seal");
+            Assert.IsNull(v.Dash);
+            Assert.AreEqual(-1, f.FlurryTargetId);
+
+            Run(0.9);
+            Assert.IsFalse(f.FlurryActive);
+            Assert.AreEqual(-1, f.LastFinisherTick, "Aborted flurry must not trigger 5-hit finisher");
+            Assert.AreEqual(hpAfterPass1, target.Health, 1e-3f, "No additional flurry damage may land after target used W Seal");
+        }
     }
 }

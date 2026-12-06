@@ -52,12 +52,12 @@ namespace Fbt.View
         //   2.32..3.30s  = looking down + coat flares open (0 -> 27.6 deg at 2.48s) right on Burst tick 0..3
         const float LiShuwenTCqqHoldTime = 0.90f;
         const float LiShuwenTCqqBurstStart = 2.32f;
-        const float LiShuwenTCqqChargeCrossFade = 0.14f;
-        const float LiShuwenTCqqBurstRate = 1.65f;
-        const float LiShuwenTCqqRecoveryRate = 1.15f;
+        const float LiShuwenTCqqChargeCrossFade = 0.112f;
+        const float LiShuwenTCqqBurstRate = 2.0625f;
+        const float LiShuwenTCqqRecoveryRate = 1.4375f;
         const float LiShuwenTCrimsonArcStartScale = 0.56f;
         const float LiShuwenTCrimsonArcEndScale = 0.04f;
-        const float LiShuwenTCrimsonArcShrinkDuration = 0.48f;
+        const float LiShuwenTCrimsonArcShrinkDuration = 0.384f;
         const float LiShuwenTBurstOriginForward = 0.94f;
 
         static readonly Color LiShuwenTCrimsonArcTint = new Color(1.00f, 0.14f, 0.12f, 1.0f);
@@ -294,7 +294,7 @@ namespace Fbt.View
                     ? hand.position + dir * 0.04f
                     : e.Transform.position + Vector3.up * 1.40f + dir * 0.52f;
 
-                var charge = SpawnTimed(AbilityVisual.LiShuwenTCrimsonChargeEffect, unit, unit.Id, hand, 0.58f, fistPos, rot, positionOnly: true);
+                var charge = SpawnTimed(AbilityVisual.LiShuwenTCrimsonChargeEffect, unit, unit.Id, hand, 0.464f, fistPos, rot, positionOnly: true);
                 if (charge != null)
                     lv.TState.CrimsonChargeFx = charge;
 

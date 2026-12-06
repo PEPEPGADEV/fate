@@ -93,31 +93,55 @@ namespace Fbt.Vfx
             var outputs = Fields.IsVector(output) ? b.Vectors(output) : null;
             var velocities = writesVelocity && Fields.IsVector(velocity) ? b.Vectors(velocity) : null;
             var previous = writesVelocity && output == Field.Position ? b.Vectors(Field.PositionPrevious) : null;
-            var scale = scaleCp >= 0 ? s.ControlPoint(scaleCp).Position : Vector3.One;
+            var scale = scaleCp >= 0 ? s.ControlPointRef(scaleCp).Position : Vector3.One;
+            bool biasPer = distanceBias.IsPerParticle, rMinPer = radiusMin.IsPerParticle, rMaxPer = radiusMax.IsPerParticle;
+            bool sMinPer = writesVelocity && speedMin.IsPerParticle, sMaxPer = writesVelocity && speedMax.IsPerParticle;
+            bool lMinPer = writesVelocity && localSpeedMin.IsPerParticle, lMaxPer = writesVelocity && localSpeedMax.IsPerParticle;
+            var constBias = biasPer ? Vector3.One : distanceBias.Eval(s);
+            float constRMin = rMinPer ? 0f : radiusMin.Eval(s);
+            float constRMax = rMaxPer ? 0f : radiusMax.Eval(s);
+            float constSMin = writesVelocity && !sMinPer ? speedMin.Eval(s) : 0f;
+            float constSMax = writesVelocity && !sMaxPer ? speedMax.Eval(s) : 0f;
+            var constLMin = writesVelocity && !lMinPer ? localSpeedMin.Eval(s) : Vector3.Zero;
+            var constLMax = writesVelocity && !lMaxPer ? localSpeedMax.Eval(s) : Vector3.Zero;
+            bool canCacheTransform = !transform.IsRange, hasLastTransform = false;
+            float lastTime = 0f;
+            Matrix4x4 lastTransform = default;
+            bool flipLocalY = legacy || s.Definition.FormatVersion <= 61;
+            float prevStep = s.PreviousStep;
             for (int i = first; i < b.Count; i++)
             {
                 var random = s.Random.InUnitBall(out float radiusFraction);
                 if (biasAbs.X != 0f) random.X = MathF.Abs(random.X);
                 if (biasAbs.Y != 0f) random.Y = MathF.Abs(random.Y);
                 if (biasAbs.Z != 0f) random.Z = MathF.Abs(random.Z);
-                var bias = distanceBias.Eval(s, i);
+                var bias = biasPer ? distanceBias.Eval(s, i) : constBias;
                 var direction = PMath.SafeNormalize(random * bias);
-                var t = transform.AtTime(s, created[i]);
+                Matrix4x4 t;
+                if (canCacheTransform)
+                {
+                    float ct = created[i];
+                    if (!hasLastTransform || ct != lastTime) { lastTime = ct; lastTransform = transform.AtTime(s, ct); hasLastTransform = true; }
+                    t = lastTransform;
+                }
+                else t = transform.AtTime(s, created[i]);
                 if (localCoords && (bias != Vector3.One || biasAbs != Vector3.Zero))
                     direction = Vector3.TransformNormal(direction, t);
-                float distance = PMath.Lerp(radiusMin.Eval(s, i), radiusMax.Eval(s, i), radiusFraction) * scale.X;
+                float r0 = rMinPer ? radiusMin.Eval(s, i) : constRMin;
+                float r1 = rMaxPer ? radiusMax.Eval(s, i) : constRMax;
+                float distance = PMath.Lerp(r0, r1, radiusFraction) * scale.X;
                 var world = t.Translation + direction * distance;
                 if (outputs != null) outputs[i] = world;
                 if (!writesVelocity) continue;
 
                 float u = s.Random.Next01();
                 float exp = u > 0f || speedRandExp >= 0f ? MathF.Pow(u, speedRandExp) : 1f;
-                float speed = PMath.Lerp(speedMin.Eval(s, i), speedMax.Eval(s, i), exp) * scale.Y;
-                Vector3 lmin = localSpeedMin.Eval(s, i), lmax = localSpeedMax.Eval(s, i);
+                float speed = PMath.Lerp(sMinPer ? speedMin.Eval(s, i) : constSMin, sMaxPer ? speedMax.Eval(s, i) : constSMax, exp) * scale.Y;
+                Vector3 lmin = lMinPer ? localSpeedMin.Eval(s, i) : constLMin, lmax = lMaxPer ? localSpeedMax.Eval(s, i) : constLMax;
                 var local = new Vector3(s.Random.Between(lmin.X, lmax.X), s.Random.Between(lmin.Y, lmax.Y), s.Random.Between(lmin.Z, lmax.Z)) * scale.Z;
-                if (legacy || s.Definition.FormatVersion <= 61) local.Y = -local.Y;
+                if (flipLocalY) local.Y = -local.Y;
                 var v = -(direction * speed) - Vector3.TransformNormal(local, t);
-                if (velocity == Field.PositionPrevious) v *= s.PreviousStep;
+                if (velocity == Field.PositionPrevious) v *= prevStep;
                 else if (previous != null) previous[i] = world;
                 if (velocities != null) velocities[i] = world + v;
             }
@@ -149,10 +173,13 @@ namespace Fbt.Vfx
             var rotation = localCoords ? transform.Next(s) : Matrix4x4.Identity;
             var pos = b.Vectors(Field.Position);
             var prev = b.Vectors(Field.PositionPrevious);
-            var radius = b.Floats(Field.Radius);
+            var radius = proportional ? b.Floats(Field.Radius) : null;
+            bool minPer = min.IsPerParticle, maxPer = max.IsPerParticle;
+            var constMin = minPer ? Vector3.Zero : min.Eval(s);
+            var constMax = maxPer ? Vector3.Zero : max.Eval(s);
             for (int i = first; i < b.Count; i++)
             {
-                var offset = sampler.Between(s, s.SpawnIndex(i), min.Eval(s, i), max.Eval(s, i));
+                var offset = sampler.Between(s, s.SpawnIndex(i), minPer ? min.Eval(s, i) : constMin, maxPer ? max.Eval(s, i) : constMax);
                 if (proportional) offset *= radius[i];
                 if (localCoords) offset = Vector3.TransformNormal(offset, rotation);
                 pos[i] += offset;
@@ -165,14 +192,14 @@ namespace Fbt.Vfx
     {
         readonly Field output;
         readonly FloatInput value, strength;
-        readonly string method;
+        readonly SetMethodKind method;
 
         public InitFloat(Kv kv) : base(kv)
         {
             output = kv.Field("m_nOutputField", Field.Radius);
             value = kv.FloatInput("m_InputValue", 0f);
             strength = kv.FloatInput("m_InputStrength", 1f);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
 
         public override ulong WrittenFields => Mask(output);
@@ -180,26 +207,32 @@ namespace Fbt.Vfx
         public override void Initialize(ParticleSystem s, int first)
         {
             var b = s.Particles;
+            bool valPer = value.IsPerParticle, strPer = strength.IsPerParticle;
+            float dt = s.FrameTime;
             if (Fields.IsVector(output))
             {
                 var vs = b.Vectors(output);
+                float constVal = valPer ? 0f : value.Eval(s);
+                float constStr = strPer ? 0f : strength.Eval(s);
                 for (int i = first; i < b.Count; i++)
                 {
                     float current = vs[i].X;
-                    vs[i].X = PMath.Lerp(current, PMath.SetMethod(method, value.Eval(s, i), current, current, s.FrameTime), strength.Eval(s, i));
+                    vs[i].X = PMath.Lerp(current, PMath.Apply(method, valPer ? value.Eval(s, i) : constVal, current, current, dt), strPer ? strength.Eval(s, i) : constStr);
                 }
                 return;
             }
             if (!Fields.IsScalar(output)) return;
-            bool angle = Fields.IsAngle(output) && method != "PARTICLE_SET_SCALE_INITIAL_VALUE" && method != "PARTICLE_SET_SCALE_CURRENT_VALUE";
+            bool angle = Fields.IsAngle(output) && method != SetMethodKind.ScaleInitial && method != SetMethodKind.ScaleCurrent;
+            bool isInt = Fields.IsInteger(output);
+            float cVal = valPer ? 0f : (angle ? PMath.Deg(value.Eval(s)) : value.Eval(s));
+            float cStr = strPer ? 0f : strength.Eval(s);
             var o = b.Floats(output);
             for (int i = first; i < b.Count; i++)
             {
-                float v = value.Eval(s, i);
-                if (angle) v = PMath.Deg(v);
+                float v = valPer ? (angle ? PMath.Deg(value.Eval(s, i)) : value.Eval(s, i)) : cVal;
                 float current = o[i];
-                float result = PMath.Lerp(current, PMath.SetMethod(method, v, current, current, s.FrameTime), strength.Eval(s, i));
-                o[i] = Fields.IsInteger(output) ? (int)result : result;
+                float result = PMath.Lerp(current, PMath.Apply(method, v, current, current, dt), strPer ? strength.Eval(s, i) : cStr);
+                o[i] = isInt ? (int)result : result;
             }
         }
     }
@@ -208,14 +241,14 @@ namespace Fbt.Vfx
     {
         readonly Field output;
         readonly VectorInput value;
-        readonly string method;
+        readonly SetMethodKind method;
         readonly bool normalize, writePrevious;
 
         public InitVec(Kv kv) : base(kv)
         {
             output = kv.Field("m_nOutputField", Field.Color);
             value = kv.VectorInput("m_InputValue", Vector3.Zero);
-            method = kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE");
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
             normalize = kv.Bool("m_bNormalizedOutput");
             writePrevious = kv.Bool("m_bWritePreviousPosition");
         }
@@ -229,11 +262,14 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var vs = b.Vectors(output);
             bool writesPrevious = writePrevious && output == Field.Position;
-            var prev = b.Vectors(Field.PositionPrevious);
+            var prev = writesPrevious ? b.Vectors(Field.PositionPrevious) : null;
+            bool valPer = value.IsPerParticle;
+            var constVal = valPer ? Vector3.Zero : value.Eval(s);
+            float dt = s.FrameTime;
             for (int i = first; i < b.Count; i++)
             {
                 var current = vs[i];
-                var v = PMath.ApplyVec(method, value.Eval(s, i), current, current, s.FrameTime);
+                var v = PMath.Apply(method, valPer ? value.Eval(s, i) : constVal, current, current, dt);
                 if (normalize) v = PMath.SafeNormalize(v);
                 vs[i] = v;
                 if (writesPrevious) prev[i] = v;
@@ -243,9 +279,11 @@ namespace Fbt.Vfx
 
     sealed class RandomColor : Initializer
     {
+        enum TintBlend : byte { Default, Overlay, Darken, Lighten, Multiply }
+
         readonly Vector3 min, max, tint;
         readonly float tintPerc;
-        readonly string tintBlend;
+        readonly TintBlend tintBlend;
         readonly Field output;
 
         public RandomColor(Kv kv) : base(kv)
@@ -256,7 +294,14 @@ namespace Fbt.Vfx
             var tintMax = kv.Color("m_TintMax", Vector3.One);
             tintPerc = kv.Float("m_flTintPerc");
             float amplification = kv.Float("m_flLightAmplification", 1f);
-            tintBlend = kv.Str("m_nTintBlendMode", "PARTICLEBLEND_DEFAULT");
+            tintBlend = kv.Str("m_nTintBlendMode", "PARTICLEBLEND_DEFAULT") switch
+            {
+                "PARTICLEBLEND_OVERLAY" => TintBlend.Overlay,
+                "PARTICLEBLEND_DARKEN" => TintBlend.Darken,
+                "PARTICLEBLEND_LIGHTEN" => TintBlend.Lighten,
+                "PARTICLEBLEND_MULTIPLY" => TintBlend.Multiply,
+                _ => TintBlend.Default,
+            };
             output = kv.Field("m_nFieldOutput", Field.Color);
             kv.Ignore("m_nTintCP", "where the ambient light is sampled; it is uniform here");
             kv.Ignore("m_flUpdateThreshold", "re-sample distance for the ambient light; it is uniform here");
@@ -281,10 +326,10 @@ namespace Fbt.Vfx
 
         Vector3 Blend(Vector3 color, Vector3 t) => tintBlend switch
         {
-            "PARTICLEBLEND_OVERLAY" => new Vector3(Overlay(color.X, t.X), Overlay(color.Y, t.Y), Overlay(color.Z, t.Z)),
-            "PARTICLEBLEND_DARKEN" => Vector3.Min(color, t),
-            "PARTICLEBLEND_LIGHTEN" => Vector3.Max(color, t),
-            "PARTICLEBLEND_MULTIPLY" => color * t,
+            TintBlend.Overlay => new Vector3(Overlay(color.X, t.X), Overlay(color.Y, t.Y), Overlay(color.Z, t.Z)),
+            TintBlend.Darken => Vector3.Min(color, t),
+            TintBlend.Lighten => Vector3.Max(color, t),
+            TintBlend.Multiply => color * t,
             _ => t,
         };
 
@@ -344,6 +389,7 @@ namespace Fbt.Vfx
                 }
                 initialWeightedCursor = shuffle || linear ? min : 0;
             }
+            if (weighted.Length > 0 || shuffle || linear) AllocateStateSlot();
         }
 
         public override ulong WrittenFields => Mask(Field.SequenceNumber);
@@ -363,12 +409,19 @@ namespace Fbt.Vfx
 
         public override void Initialize(ParticleSystem s, int first)
         {
-            var st = Get(s);
             var seqs = s.Particles.Floats(Field.SequenceNumber);
+            if (weighted.Length == 0 && !shuffle && !linear)
+            {
+                int span = max - min + 1;
+                for (int i = first; i < s.Particles.Count; i++)
+                    seqs[i] = max >= min ? min + s.Random.NextIndex(span) : min;
+                return;
+            }
+            var st = Get(s);
             for (int i = first; i < s.Particles.Count; i++)
             {
                 if (weighted.Length > 0) seqs[i] = NextWeighted(s, st);
-                else if (shuffle || linear)
+                else
                 {
                     if (st.Next > max)
                     {
@@ -378,7 +431,6 @@ namespace Fbt.Vfx
                     seqs[i] = GetEntry(st, st.Next);
                     st.Next++;
                 }
-                else seqs[i] = max >= min ? min + s.Random.NextIndex(max - min + 1) : min;
             }
         }
 
@@ -430,13 +482,15 @@ namespace Fbt.Vfx
 
     sealed class RingWave : Initializer
     {
-        readonly bool even, xyOnly;
+        readonly bool even, xyOnly, allAnglesLiteral;
         readonly FloatInput radius, thickness, perOrbit, speedMin, speedMax, roll, pitch, yaw;
+        readonly Matrix4x4 literalEuler;
         readonly TransformInput transform;
         sealed class State : IReusableState { public uint Orbit; public void Reset() => Orbit = 0; }
 
         public RingWave(Kv kv) : base(kv)
         {
+            AllocateStateSlot();
             even = kv.Bool("m_bEvenDistribution");
             perOrbit = kv.FloatInput("m_flParticlesPerOrbit", -1f);
             radius = kv.FloatInput("m_flInitialRadius", 0f);
@@ -449,6 +503,8 @@ namespace Fbt.Vfx
             roll = kv.FloatInput("m_flRoll", 0f);
             pitch = kv.FloatInput("m_flPitch", 0f);
             yaw = kv.FloatInput("m_flYaw", 0f);
+            allAnglesLiteral = pitch.IsLiteral && yaw.IsLiteral && roll.IsLiteral;
+            if (allAnglesLiteral) literalEuler = PMath.EulerMatrix(new Vector3(pitch.Eval(null), yaw.Eval(null), roll.Eval(null)));
         }
 
         public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious);
@@ -462,21 +518,39 @@ namespace Fbt.Vfx
             var pos = b.Vectors(Field.Position);
             var prev = s.IsUnwritten(Field.PositionPrevious) ? b.Vectors(Field.PositionPrevious) : null;
             int active = b.Count;
+            bool thickPer = thickness.IsPerParticle, radPer = radius.IsPerParticle;
+            bool sMinPer = speedMin.IsPerParticle, sMaxPer = speedMax.IsPerParticle;
+            bool anglesPer = pitch.IsPerParticle || yaw.IsPerParticle || roll.IsPerParticle;
+            float constThick = thickPer ? 0f : thickness.Eval(s);
+            float constRad = radPer ? 0f : radius.Eval(s);
+            float constSMin = sMinPer ? 0f : speedMin.Eval(s);
+            float constSMax = sMaxPer ? 0f : speedMax.Eval(s);
+            Matrix4x4 constEuler = anglesPer ? default : (allAnglesLiteral ? literalEuler : PMath.EulerMatrix(new Vector3(pitch.Eval(s), yaw.Eval(s), roll.Eval(s))));
+            bool canCacheTransform = !transform.IsRange, hasLastTransform = false;
+            float lastTime = 0f;
+            Matrix4x4 lastTransform = default;
+            float evenStep = PMath.Tau / Math.Max(1f, orbit == -1f ? active : orbit);
+            float prevStep = s.PreviousStep;
             for (int i = first; i < b.Count; i++)
             {
-                var thicknessOffset = s.Random.InUnitBall(out _) * thickness.Eval(s, i);
-                float r = radius.Eval(s, i);
-                var t = transform.AtTime(s, created[i]);
+                var thicknessOffset = s.Random.InUnitBall(out _) * (thickPer ? thickness.Eval(s, i) : constThick);
+                float r = radPer ? radius.Eval(s, i) : constRad;
+                Matrix4x4 t;
+                if (canCacheTransform)
+                {
+                    float ct = created[i];
+                    if (!hasLastTransform || ct != lastTime) { lastTime = ct; lastTransform = transform.AtTime(s, ct); hasLastTransform = true; }
+                    t = lastTransform;
+                }
+                else t = transform.AtTime(s, created[i]);
                 st.Orbit++;
-                float angle = even
-                    ? st.Orbit * (PMath.Tau / Math.Max(1f, orbit == -1f ? active : orbit))
-                    : st.Orbit * (s.Random.Next01() * PMath.Tau);
-                var ring = Vector3.TransformNormal(new Vector3(r * MathF.Cos(angle), r * MathF.Sin(angle), 0f),
-                    PMath.EulerMatrix(new Vector3(pitch.Eval(s, i), yaw.Eval(s, i), roll.Eval(s, i))));
+                float angle = even ? st.Orbit * evenStep : st.Orbit * (s.Random.Next01() * PMath.Tau);
+                var euler = anglesPer ? PMath.EulerMatrix(new Vector3(pitch.Eval(s, i), yaw.Eval(s, i), roll.Eval(s, i))) : constEuler;
+                var ring = Vector3.TransformNormal(new Vector3(r * MathF.Cos(angle), r * MathF.Sin(angle), 0f), euler);
                 var p = Vector3.Transform(ring + thicknessOffset, t);
                 var outward = PMath.SafeNormalize(p - t.Translation);
-                float speed = s.Random.Between(speedMin.Eval(s, i), speedMax.Eval(s, i));
-                var before = p - outward * (speed * s.PreviousStep);
+                float speed = s.Random.Between(sMinPer ? speedMin.Eval(s, i) : constSMin, sMaxPer ? speedMax.Eval(s, i) : constSMax);
+                var before = p - outward * (speed * prevStep);
                 if (xyOnly) before.Z = p.Z;
                 pos[i] = p;
                 if (prev != null) prev[i] = before;
@@ -510,20 +584,32 @@ namespace Fbt.Vfx
             var b = s.Particles;
             var created = b.Floats(Field.CreationTime);
             var prev = b.Vectors(Field.PositionPrevious);
+            bool lMinPer = localMin.IsPerParticle, lMaxPer = localMax.IsPerParticle;
+            bool sMinPer = speedMin.IsPerParticle, sMaxPer = speedMax.IsPerParticle;
+            var constLMin = lMinPer ? Vector3.Zero : localMin.Eval(s);
+            var constLMax = lMaxPer ? Vector3.Zero : localMax.Eval(s);
+            float constSMin = sMinPer ? 0f : speedMin.Eval(s);
+            float constSMax = sMaxPer ? 0f : speedMax.Eval(s);
+            bool hasLastTransform = false;
+            float lastTime = 0f;
+            Matrix4x4 lastTransform = default;
+            float prevStep = s.PreviousStep;
             int sampleIndex = first;
             for (int i = first; i < b.Count; i++)
             {
-                Vector3 vmin = localMin.Eval(s, i), vmax = localMax.Eval(s, i);
+                Vector3 vmin = lMinPer ? localMin.Eval(s, i) : constLMin, vmax = lMaxPer ? localMax.Eval(s, i) : constLMax;
                 var v = Vector3.Zero;
                 if (vmin != Vector3.Zero || vmax != Vector3.Zero)
                 {
                     var local = sampler.Between(s, s.SpawnIndex(sampleIndex++), vmin, vmax);
-                    v = Vector3.TransformNormal(local, s.ControlPointTransformAt(cp, created[i]));
+                    float ct = created[i];
+                    if (!hasLastTransform || ct != lastTime) { lastTime = ct; lastTransform = s.ControlPointTransformAt(cp, ct); hasLastTransform = true; }
+                    v = Vector3.TransformNormal(local, lastTransform);
                 }
-                float smin = speedMin.Eval(s, i), smax = speedMax.Eval(s, i);
+                float smin = sMinPer ? speedMin.Eval(s, i) : constSMin, smax = sMaxPer ? speedMax.Eval(s, i) : constSMax;
                 if (smin != 0f || smax != 0f)
                     v += PMath.SafeNormalize(s.Random.InUnitBall(out _)) * s.Random.Between(smin, smax);
-                prev[i] -= ignoreDt ? v : v * s.PreviousStep;
+                prev[i] -= ignoreDt ? v : v * prevStep;
             }
         }
     }
@@ -544,7 +630,7 @@ namespace Fbt.Vfx
         public override void Initialize(ParticleSystem s, int first)
         {
             if (s.FrameTime <= 0f) return;
-            var step = (s.ControlPoint(cp).Position - s.PreviousControlPoint(cp).Position) * (s.PreviousStep / s.FrameTime);
+            var step = (s.ControlPointRef(cp).Position - s.PreviousControlPointRef(cp).Position) * (s.PreviousStep / s.FrameTime);
             if (step.LengthSquared() >= 10000f) return;
             var scaled = step * velocityScale;
             var prev = s.Particles.Vectors(Field.PositionPrevious);

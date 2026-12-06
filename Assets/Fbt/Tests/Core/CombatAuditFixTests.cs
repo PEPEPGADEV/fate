@@ -275,7 +275,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void VanishStep_UpgradedIlya_CancelsCastAndDash_DuplicateItemsShareCd_AndFatePigRespectsAllyProtection()
+        public void VanishStep_UpgradedIlya_IsNotImmediate_DuplicateItemsShareCd_AndFatePigRespectsAllyProtection()
         {
             var hero = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
             var ilya = sim.SpawnMaster(hero, Loadouts.Ilyasviel);
@@ -283,13 +283,17 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.TryAddItem(hero, ItemId.VanishStep));
             Assert.IsTrue(sim.TryAddItem(hero, ItemId.VanishStep));
 
-            // Start long Ikki T cast (index 10), pop immediate Upgraded Ilya VanishStep -> cast must cancel and BOTH slots share CD.
+            // Upgraded Ilyasviel no longer makes VanishStep immediate: cannot cancel active cast, still uses 0.5s fade delay, and shares CD across duplicate slots.
             Assert.IsTrue(sim.Apply(hero, Order.Cast(10, Vector2.Zero)));
             Assert.IsNotNull(hero.Casting);
+            Assert.IsFalse(sim.UseItem(hero, 0, new Vector2(400f, 0f)), "Non-immediate VanishStep must not cast mid-cast even with Upgraded Ilyasviel.");
+            sim.CancelCast(hero, startCooldown: false);
             Assert.IsTrue(sim.UseItem(hero, 0, new Vector2(400f, 0f)));
-            Assert.IsNull(hero.Casting, "Immediate VanishStep must cancel active cast.");
+            Assert.IsFalse(hero.IsHiddenByItem, "VanishStep uses 0.5s fade delay even with Upgraded Ilyasviel.");
             Assert.Greater(hero.Inventory[0].CooldownRemaining, 0f);
             Assert.Greater(hero.Inventory[1].CooldownRemaining, 0f, "Duplicate VanishStep slots must share cooldown.");
+            Run(0.55);
+            Assert.IsTrue(hero.IsHiddenByItem);
 
             // FatePig explosion must respect D-Seal ProtectionModifier on the caster.
             var caster = sim.Spawn(1, new Vector2(1000f, 0f), 2000f, 300f, Loadouts.Ikki);

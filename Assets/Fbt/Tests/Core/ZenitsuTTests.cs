@@ -64,9 +64,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(8, Loadouts.Slots(Loadouts.Zenitsu)[6]);
         }
 
-        [TestCase(0d, 4, 1, 41.68125f)]
-        [TestCase(3d, 6, 2, 41.68125f)]
-        [TestCase(6d, 8, 3, 55.575f)]
+        [TestCase(0d, 4, 1, 31.2609375f)]
+        [TestCase(3d, 6, 2, 31.2609375f)]
+        [TestCase(6d, 8, 3, 41.68125f)]
         public void CloseSeries_HitsPrimaryAndCollateralOnceEveryPass(double charge, int passes, int level, float hit)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
@@ -87,8 +87,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, caster));
         }
 
-        [TestCase(3d, 3600f, 83.3625f)]
-        [TestCase(6d, 6000f, 111.15f)]
+        [TestCase(3d, 3600f, 62.521875f)]
+        [TestCase(6d, 6000f, 83.3625f)]
         public void ChargedClose_HoldsThenUsesFixedFinisherDamageAndD(double charge, float speed, float damage)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
@@ -106,7 +106,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(before - damage, target.Health, 0.03f);
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             Run(0.6);
-            Assert.AreEqual(before - damage - 128.25f, target.Health, 0.03f);
+            Assert.AreEqual(before - damage - 96.1875f, target.Health, 0.03f);
         }
 
         [TestCase(299f, false)]
@@ -119,9 +119,9 @@ namespace Fbt.Core.Tests
             if (breaks) { Assert.IsNull(caster.Dash); Run(2); Assert.IsFalse(T.Sequencing); }
         }
 
-        [TestCase(0d, 1200f, 41.68125f)]
-        [TestCase(3d, 3600f, 104.203125f)]
-        [TestCase(6d, 6000f, 222.3f)]
+        [TestCase(0d, 1200f, 31.2609375f)]
+        [TestCase(3d, 3600f, 78.15234375f)]
+        [TestCase(6d, 6000f, 166.725f)]
         public void DistantInReach_SkipsApproach_HitsAllAndTravelsFullRange(double charge, float speed, float damage)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
@@ -138,7 +138,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void LongApproach_IsHarmless_WaitsHalfSecond_ThenAimsAtCurrentPosition()
+        public void LongApproach_IsHarmless_WaitsHalfSecond_ThenAimsAtLockedCenterWithoutFollowing()
         {
             var target = Enemy(2500f); var other = Enemy(1000f, 420f);
             Start(target, 3d);
@@ -152,9 +152,27 @@ namespace Fbt.Core.Tests
             Position(target, new Vector2(2400f, 500f));
             Run(0.4); Assert.AreEqual(ThunderDanceStage.DistantWindup, T.Stage);
             Until(ThunderDanceStage.Final);
-            Assert.Greater(caster.Dash.Destination.Y, 1000f);
+            Assert.AreEqual(0f, caster.Dash.Destination.Y, 0.05f, "Zenitsu T must not re-aim toward a displaced enemy.");
+            Assert.AreEqual(2250f + T.FinalRange, caster.Dash.Destination.X, 0.5f);
             Until(ThunderDanceStage.None);
-            Assert.AreEqual(9895.796875f, target.Health, 0.02f);
+            Assert.AreEqual(10000f, target.Health, 0.02f, "Enemy who blinked off the locked line must not be hit.");
+        }
+
+        [Test]
+        public void CloseWindup_DoesNotFollowEnemyWhoTeleportsAway()
+        {
+            var target = Enemy(300f);
+            Start(target, 3d);
+            Until(ThunderDanceStage.CloseWindup);
+            float hpBefore = target.Health;
+            var expectedFacing = Vector2.Normalize(new Vector2(300f, 0f) - caster.Position);
+
+            Position(target, new Vector2(2500f, 1200f));
+            Until(ThunderDanceStage.Final);
+            var dashDir = Vector2.Normalize(caster.Dash.Destination - caster.Position);
+            Assert.Greater(Vector2.Dot(dashDir, expectedFacing), 0.99f, "Close T Final must dash through locked center, not follow teleported enemy.");
+            Until(ThunderDanceStage.None);
+            Assert.AreEqual(hpBefore, target.Health, 0.02f, "Teleported enemy must take no Close T Final damage.");
         }
 
         [Test]
@@ -173,13 +191,13 @@ namespace Fbt.Core.Tests
             var target = Enemy(200f); var outside = Enemy(257f);
             sim.Apply(caster, Order.CastOn(8, target.Id, target.Position));
             Run(2.9); Assert.AreEqual(10000f, target.Health);
-            Run(0.1); Assert.AreEqual(9986.10625f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
+            Run(0.1); Assert.AreEqual(9989.5796875f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
             Assert.AreEqual(10000f, outside.Health);
-            Run(0.25); Assert.AreEqual(9972.2125f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
+            Run(0.25); Assert.AreEqual(9979.159375f, target.Health, 0.02f); Assert.IsTrue(target.IsStunned);
             Assert.GreaterOrEqual(T.LastPulseTick, 0);
             sim.Apply(caster, Order.Cast(8, -East));
             Position(target, new Vector2(3000f, 0f)); Run(0.1);
-            Assert.AreEqual(9972.2125f - 41.68125f, target.Health, 0.02f); // Only the close opening preceded the escape.
+            Assert.AreEqual(9979.159375f - 31.2609375f, target.Health, 0.02f); // Only the close opening preceded the escape.
         }
 
         [Test]
@@ -213,7 +231,7 @@ namespace Fbt.Core.Tests
             var other = Enemy(300f);
             sim.ApplyDamage(caster, target, 20000f);
             Until(ThunderDanceStage.None);
-            Assert.AreEqual(9916.6375f, other.Health, 0.02f);
+            Assert.AreEqual(9937.478125f, other.Health, 0.02f);
         }
 
         static byte[] Snapshot(Simulation world)
@@ -319,7 +337,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void LethalOpening_DoesNotLaunchPasses_AndDeadCasterLeavesNoLock()
         {
-            var target = sim.Spawn(1, new Vector2(300f, 0f), 50f, 350f);
+            var target = sim.Spawn(1, new Vector2(300f, 0f), 40f, 350f);
             Start(target, 0d);
             Assert.IsFalse(target.IsAlive); Assert.IsNull(caster.Dash); Assert.IsFalse(T.Sequencing);
             sim.Wtf = true; target = Enemy(300f); Start(target, 3d); Until(ThunderDanceStage.CloseWindup);
@@ -346,6 +364,53 @@ namespace Fbt.Core.Tests
                     .Invoke(T, new object[] { new BinaryReader(new MemoryStream(bytes)), sim, caster }));
                 Assert.IsInstanceOf<InvalidDataException>(error.InnerException);
             }
+        }
+
+        [Test]
+        public void CloseSeries_PassesThroughWallWithoutCancellingOnLineOfSightOcclusion()
+        {
+            // Sight-blocking wall right behind target (col 20) so Zenitsu's 500u passes fly behind the wall and lose LOS.
+            const int w = 40, h = 40;
+            const float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[(w * 2) * (h * 2)];
+            for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++)
+            {
+                int idx = r * w + c;
+                bool border = c == 0 || r == 0 || c == w - 1 || r == h - 1;
+                if (border || c == 20)
+                {
+                    flags[idx] = c == 20 ? MapNavGrid.NavSightBlocked : (byte)0;
+                    zones[idx] = MapNavGrid.ZoneOutside;
+                }
+                else
+                {
+                    flags[idx] = MapNavGrid.NavWalkable;
+                    zones[idx] = MapNavGrid.ZoneArena;
+                }
+            }
+            var grid = MapNavGrid.Create(w, h, cell, 0f, 0f, w * 2, h * 2, cell * 0.5f, flags, zones, heights);
+
+            sim = new Simulation(isAuthority: true, nav: grid);
+            caster = sim.Spawn(0, grid.CellCenter(16, 20), 10000f, 350f, Loadouts.Zenitsu);
+            var target = sim.Spawn(1, grid.CellCenter(18, 20), 10000f, 350f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.IsVisibleToTeam(target, caster.Team));
+
+            Start(target, 3d);
+            Assert.AreEqual(ThunderDanceStage.Passes, T.Stage);
+            bool sawWallOcclusion = false;
+            for (int i = Ticks(4); i > 0 && T.Stage == ThunderDanceStage.Passes; i--)
+            {
+                sim.Step();
+                if (!sim.IsVisibleToTeam(target, caster.Team)) sawWallOcclusion = true;
+            }
+            Assert.IsTrue(sawWallOcclusion, "Passes should fly behind the sight-blocking wall");
+            Assert.AreEqual(ThunderDanceStage.CloseWindup, T.Stage, "Wall LOS break during close passes must not cancel close T");
+            Until(ThunderDanceStage.Final);
+            Until(ThunderDanceStage.None);
+            Assert.Less(target.Health, 9800f);
         }
     }
 }

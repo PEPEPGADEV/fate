@@ -18,7 +18,7 @@ namespace Fbt.Core
     /// and unleashes a 4-tick escalating no-LVL shockwave cone (340 u) scaling with Agility + Strength, applying
     /// 4 shred stacks via <see cref="LiShuwenD"/> and blasting enemies backward.
     /// </summary>
-    public sealed class LiShuwenT : Ability
+    public sealed class LiShuwenT : Ability, ISameTickStunGuardAbility
     {
         public const string Name = "li_shuwen_t";
 
@@ -40,17 +40,18 @@ namespace Fbt.Core
         public float DamageReduction { get; private set; } = 0f;
         public float TriggerRadius { get; private set; } = 105f;
         public float ManualSnapRadius { get; private set; } = 200f;
-        public float ChargeDuration { get; private set; } = 1.16f;
-        public float ChargeFlashDelay { get; private set; } = 0.08f;
-        public float PostJabDelay { get; private set; } = 0.60f;
+        public float ChargeDuration { get; private set; } = 0.928f;
+        public float ChargeFlashDelay { get; private set; } = 0.064f;
+        public float PostJabDelay { get; private set; } = 0.48f;
         public float ChargeLeashRange { get; private set; } = 280f;
         public int BurstTicks { get; private set; } = 4;
-        public float BurstTickInterval { get; private set; } = 0.085f;
-        public float RecoveryDuration { get; private set; } = 0.26f;
+        public float BurstTickInterval { get; private set; } = 0.068f;
+        public float RecoveryDuration { get; private set; } = 0.208f;
         public float ConeLength { get; private set; } = 340f;
         public float ConeNearWidth { get; private set; } = 135f;
         public float ConeFarWidth { get; private set; } = 220f;
         public float DamageMultiplier { get; private set; } = 6.0f;
+        public float FirstHitStunDuration { get; private set; } = 0.3f;
         public float TickStunDuration { get; private set; } = 0.22f;
         public float FinalStunDuration { get; private set; } = 0.85f;
         public float KnockbackDistance { get; private set; } = 580f;
@@ -92,23 +93,24 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(0, (int)Kv1.Float(kv, "CombatLevel", 0f)),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 38f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 32.3f),
                 WalkDuration = Math.Max(0.2f, Kv1.Float(values, "walk_duration", 3.0f)),
                 WalkMoveSpeed = Math.Max(40f, Kv1.Float(values, "walk_move_speed", 170f)),
                 DamageReduction = Math.Clamp(Kv1.Float(values, "damage_reduction_percent", 0f) / 100f, 0f, 0.9f),
                 TriggerRadius = Math.Max(40f, Kv1.Float(values, "trigger_radius", 105f)),
                 ManualSnapRadius = Math.Max(60f, Kv1.Float(values, "manual_snap_radius", 200f)),
-                ChargeDuration = Math.Max(0.1f, Kv1.Float(values, "charge_duration", 1.16f)),
-                ChargeFlashDelay = Math.Max(0.05f, Kv1.Float(values, "charge_flash_delay", 0.08f)),
-                PostJabDelay = Math.Max(0.05f, Kv1.Float(values, "post_jab_delay", 0.60f)),
+                ChargeDuration = Math.Max(0.1f, Kv1.Float(values, "charge_duration", 0.928f)),
+                ChargeFlashDelay = Math.Max(0.04f, Kv1.Float(values, "charge_flash_delay", 0.064f)),
+                PostJabDelay = Math.Max(0.05f, Kv1.Float(values, "post_jab_delay", 0.48f)),
                 ChargeLeashRange = Math.Max(80f, Kv1.Float(values, "charge_leash_range", 280f)),
                 BurstTicks = Math.Clamp((int)Kv1.Float(values, "burst_ticks", 4f), 1, 8),
-                BurstTickInterval = Math.Max(0.03f, Kv1.Float(values, "burst_tick_interval", 0.085f)),
-                RecoveryDuration = Math.Max(0f, Kv1.Float(values, "recovery_duration", 0.26f)),
+                BurstTickInterval = Math.Max(0.03f, Kv1.Float(values, "burst_tick_interval", 0.068f)),
+                RecoveryDuration = Math.Max(0f, Kv1.Float(values, "recovery_duration", 0.208f)),
                 ConeLength = Math.Max(120f, Kv1.Float(values, "cone_length", 340f)),
                 ConeNearWidth = Math.Max(60f, Kv1.Float(values, "cone_near_width", 135f)),
                 ConeFarWidth = Math.Max(80f, Kv1.Float(values, "cone_far_width", 220f)),
                 DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 6.0f)),
+                FirstHitStunDuration = Math.Max(0f, Kv1.Float(values, "first_hit_stun_duration", 0.3f)),
                 TickStunDuration = Math.Max(0f, Kv1.Float(values, "tick_stun_duration", 0.22f)),
                 FinalStunDuration = Math.Max(0f, Kv1.Float(values, "final_stun_duration", 0.85f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(values, "knockback_distance", 580f)),
@@ -128,12 +130,27 @@ namespace Fbt.Core
         public override float EffectiveCooldown(Unit caster) =>
             LiShuwenTalents.EffectiveReducedCooldown(caster, Cooldown,
                 LiShuwenTalents.HasOneInchPower(caster) ? LiShuwenTalents.OneInchCooldownReduction : 0f);
+        public override bool RequiresUnitTarget => true;
+        public override bool RequiresUnitTargetFor(Unit caster) => true;
+        public override bool AllowsPointTarget(Unit caster) => true;
+        public override float UnitCastRangeFor(Unit caster) => ManualSnapRadius;
         public override float RangeHint => ConeLength;
+        public override float RangeHintFor(Unit caster) => ConeLength;
         public override bool AimOnHudClick => true;
+
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
+        {
+            if (target.Unit == null) return true;
+            return sim.CanHitEnemy(caster, target.Unit, isDirect: true)
+                && sim.IsVisibleToTeam(target.Unit, caster.Team);
+        }
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => Stage == LiShuwenTStage.None;
         internal override bool BlocksActions(Unit caster) => Stage == LiShuwenTStage.Charge || Stage == LiShuwenTStage.Burst;
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) => owner != null && owner == target && Active;
+        internal override bool IgnoresStunDuringActive(Unit caster) => Active && LiShuwenTalents.HasGrandmasterFlow(caster);
+        bool ISameTickStunGuardAbility.BlocksSameTickStun(Simulation sim, Unit target, Modifier stun) =>
+            Active && LiShuwenTalents.HasGrandmasterFlow(target);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -144,7 +161,7 @@ namespace Fbt.Core
             {
                 snap = target.Unit;
             }
-            else
+            else if (target.Unit == null)
             {
                 snap = FindNearestEnemy(sim, caster, ManualSnapRadius);
             }
@@ -183,9 +200,9 @@ namespace Fbt.Core
                             StrikeDir = dir;
                             Simulation.Face(caster, dir, instant: true);
                             const float ChestContactDistance = 86f;
-                            if (elapsed < 0.22f && dist > ChestContactDistance)
+                            if (elapsed < 0.176f && dist > ChestContactDistance)
                             {
-                                float step = Math.Min((float)dist - ChestContactDistance, WalkMoveSpeed * 1.60f * dt);
+                                float step = Math.Min((float)dist - ChestContactDistance, WalkMoveSpeed * 2.00f * dt);
                                 if (step > 1e-3f)
                                 {
                                     var desired = caster.Position + dir * step;
@@ -211,7 +228,7 @@ namespace Fbt.Core
                     FlashEmitted = true;
                     EmitCue(sim, caster, CueCrimsonFlash, caster.Position + StrikeDir * 58f);
                 }
-                float jabTime = Math.Max(ChargeFlashDelay + 0.05f, ChargeDuration - PostJabDelay);
+                float jabTime = Math.Max(ChargeFlashDelay + 0.04f, ChargeDuration - PostJabDelay);
                 if (!JabEmitted && newElapsed >= jabTime - 1e-4f && elapsed < ChargeDuration)
                 {
                     JabEmitted = true;
@@ -222,6 +239,24 @@ namespace Fbt.Core
                         {
                             LockedTargetId = locked.Id;
                             StopCaughtKnockback(sim, locked);
+                            if (FirstHitStunDuration > 0f)
+                                sim.ApplyModifier<StunModifier>(locked, caster, FirstHitStunDuration, isDirect: true);
+                        }
+                    }
+                    else if (FirstHitStunDuration > 0f)
+                    {
+                        var dir = Simulation.SafeForwardOr(StrikeDir, Simulation.SafeForward(caster));
+                        var right = new Vector2(-dir.Y, dir.X);
+                        var units = sim.Units;
+                        for (int i = 0; i < units.Count; i++)
+                        {
+                            var enemy = units[i];
+                            if (!enemy.IsAlive) continue;
+                            if (!IsInCone(sim, caster, enemy, dir, right, out float along)) continue;
+                            bool isDirect = enemy.Id == PrimaryTargetId || along <= TriggerRadius + 45f;
+                            if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirect)) continue;
+                            StopCaughtKnockback(sim, enemy);
+                            sim.ApplyModifier<StunModifier>(enemy, caster, FirstHitStunDuration, isDirect: isDirect);
                         }
                     }
                     EmitCue(sim, caster, CuePunchJab, caster.Position + StrikeDir * 58f);
@@ -278,7 +313,7 @@ namespace Fbt.Core
             LockedTargetId = -1;
             StrikeDir = dir;
 
-            if (sim.IsAuthority && DamageReduction > 1e-4f)
+            if (sim.IsAuthority && (DamageReduction > 1e-4f || LiShuwenTalents.HasGrandmasterFlow(caster)))
             {
                 float punchDur = ChargeDuration + Math.Max(0, BurstTicks - 1) * BurstTickInterval + RecoveryDuration + 0.05f;
                 var mod = sim.ApplyModifier<LiShuwenTStanceModifier>(caster, caster, punchDur, isDirect: true);
@@ -331,7 +366,7 @@ namespace Fbt.Core
                     if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                     {
                         float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, locked, tickRaw,
-                            isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false);
+                            isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false, sourceAbility: this);
                         bool countered = sim.WasHitCountered(caster, locked, dealt);
                         if (!countered)
                         {
@@ -371,7 +406,7 @@ namespace Fbt.Core
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, enemy, tickRaw,
-                    isDirect: isDirect, attackOrigin: caster.Position, multiTickOnRed2: false);
+                    isDirect: isDirect, attackOrigin: caster.Position, multiTickOnRed2: false, sourceAbility: this);
                 bool countered = sim.WasHitCountered(caster, enemy, dealt);
                 if (countered) continue;
 
@@ -515,7 +550,7 @@ namespace Fbt.Core
                             syncTime = true;
                     }
                 }
-                else if (enemy.modifiers.RemoveAll(m => m is LiShuwenTSlowModifier && m.Caster == caster) > 0)
+                else if (RemoveHarmonySlowFrom(enemy, caster))
                 {
                     syncTime = true;
                 }
@@ -529,9 +564,24 @@ namespace Fbt.Core
             bool removed = false;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
-                if (units[i].modifiers.RemoveAll(m => m is LiShuwenTSlowModifier && m.Caster == caster) > 0)
+                if (RemoveHarmonySlowFrom(units[i], caster))
                     removed = true;
             if (removed) sim.SyncTimeScales();
+        }
+
+        static bool RemoveHarmonySlowFrom(Unit unit, Unit caster)
+        {
+            var mods = unit.modifiers;
+            bool removed = false;
+            for (int j = mods.Count - 1; j >= 0; j--)
+            {
+                if (mods[j] is LiShuwenTSlowModifier && mods[j].Caster == caster)
+                {
+                    mods.RemoveAt(j);
+                    removed = true;
+                }
+            }
+            return removed;
         }
 
         static float ResolveTickWeight(int tickIndex, int totalTicks)
@@ -587,7 +637,7 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            if (Active && caster.IsStunned)
+            if (Active && caster.IsStunned && (!LiShuwenTalents.HasGrandmasterFlow(caster) || Simulation.HasUndispellableStun(caster)))
                 StopAll(sim, caster);
         }
 
@@ -705,7 +755,7 @@ namespace Fbt.Core
     public sealed class LiShuwenTSlowModifier : Modifier
     {
         public float SlowPercent { get; internal set; } = 25f;
-        public float TotalDuration { get; internal set; } = 1.16f;
+        public float TotalDuration { get; internal set; } = 0.928f;
 
         public override float UnitTimeScaleFactor => Math.Max(0.0001f, 1f - Math.Clamp(SlowPercent, 0f, 99.9f) / 100f);
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;

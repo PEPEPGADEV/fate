@@ -15,6 +15,7 @@ namespace Fbt.View
         Pierce,
         Clash,
         TremorBurst,
+        WardDestroyed,
     }
 
     public readonly struct CombatCallout
@@ -61,7 +62,7 @@ namespace Fbt.View
             public Renderer[] Renderers;
             public GameObject ModelPrefab;
             public SceneModelObject ParticleModel;
-            public AudioSource Audio, ComboMusic, StrashilkaWaitAudio;
+            public AudioSource Audio, VoiceAudio, ComboMusic, StrashilkaWaitAudio;
             public AudioLowPassFilter AudioLowPass;
 
             public string Loadout, Clip, ScaledAnimClip;
@@ -86,6 +87,7 @@ namespace Fbt.View
             public Color RenderedTint = Color.white;
             public bool UsingTranslucentMaterials, RenderedStealth, RenderedChameleon;
             public Material[][] DefaultMaterials;
+            public Material[][] TranslucentMaterials;
             public UnityEngine.Rendering.ShadowCastingMode[] DefaultShadowModes;
 
             public int SeenTCastId, TGhostRemaining;
@@ -263,7 +265,10 @@ namespace Fbt.View
             var world = boundClient?.World;
             if (world == null || boundClient.OwnUnitId < 0) return true;
             var ownUnit = world.GetUnit(boundClient.OwnUnitId);
-            return ownUnit == null || world.HasTeamSight(simPos, ownUnit.Team);
+            if (ownUnit == null) return true;
+            return FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis)
+                ? vis
+                : world.HasTeamSight(simPos, ownUnit.Team);
         }
 
         GameObject FindTableModel(string sourcePath)
@@ -338,6 +343,7 @@ namespace Fbt.View
                 if (e == null) continue;
                 if (e.Animation != null) e.Animation.enabled = !paused;
                 PauseSource(e.Audio, paused);
+                PauseSource(e.VoiceAudio, paused);
                 PauseSource(e.StrashilkaWaitAudio, paused);
                 PauseSource(e.ComboMusic, paused);
                 e.LoadoutView?.OnPauseChanged(this, e, paused);
@@ -349,8 +355,14 @@ namespace Fbt.View
         static void PauseSource(AudioSource src, bool paused)
         {
             if (src == null) return;
-            if (paused) src.Pause();
-            else src.UnPause();
+            if (paused)
+            {
+                if (src.isPlaying) src.Pause();
+            }
+            else if (src.clip != null)
+            {
+                src.UnPause();
+            }
         }
 
         void OnEnable()
@@ -454,7 +466,9 @@ namespace Fbt.View
             ViewClock.GlobalTimeScale = world.GlobalTimeScale;
             ViewClock.StepMapShaderClock(frameDt, ViewClock.GlobalTimeScale, VfxPlayer.Paused);
             var ownUnit = world.GetUnit(client.OwnUnitId);
-            if (ownUnit != null && ownUnit.IsAlive && LiShuwenDisorientModifier.Of(ownUnit) is LiShuwenDisorientModifier disorient)
+            if (ownUnit != null && ownUnit.IsAlive
+                && LiShuwenDisorientModifier.Of(ownUnit) is LiShuwenDisorientModifier disorient
+                && Mathf.Abs(disorient.YawDegrees) > 0.01f)
             {
                 DisorientCamera = new DisorientCameraState
                 {
@@ -622,10 +636,11 @@ namespace Fbt.View
                     || !IsUnitVisibleInView(drawnWorld, unit, ownUnit);
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
-                bool camo = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team));
+                bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team));
+                bool hideCamoChrome = unit.IsCamouflaged && (ownUnit == null || (!sameTeam && drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team)));
                 e.HiddenByFog = hidden;
                 e.HiddenInSky = ZenitsuCombo.Of(unit)?.Hidden == true;
-                e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || camo || unit.Kind == UnitKind.Summon || downedMaster;
+                e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || hideCamoChrome || unit.Kind == UnitKind.Summon || downedMaster;
 
                 if (!worldPaused) RestoreAnimationChannelScale(e);
                 ShowCastEvents(e, drawnWorld, unit, rollbackEvents, localOwned, hidden);
@@ -651,8 +666,8 @@ namespace Fbt.View
                 if (unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
                     && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
-                if (camo) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
-                ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camo);
+                if (hideCamoChrome) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
+                ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camoShader);
                 bool strashilkaActing = ShowStrashilka(e, drawnWorld, unit, hidden);
                 ShowHeavySlash(e, i, unit, hidden, ownHeroUnit);
                 ShowBoostDash(e, unit, hidden, ownHeroUnit);
@@ -716,7 +731,7 @@ namespace Fbt.View
                 }
                 SyncVespaHandHarpoon(e, unit);
                 SyncLiShuwenGlassesRenderers(e, unit);
-                bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !camo;
+                bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !hideCamoChrome;
                 bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;

@@ -267,7 +267,15 @@ namespace Fbt.View
             if (st.HandRig != null) return st.HandRig;
             if (e?.Transform == null || !EnsureRendSpaceAssets()) return null;
             if (harpoonHandRingMesh == null)
+            {
                 harpoonHandRingMesh = BuildMangTorusMesh(1f, 0.09f, 24, 8);
+                if (harpoonHandRingMesh != null && (harpoonHandRingMesh.colors == null || harpoonHandRingMesh.colors.Length == 0))
+                {
+                    var cols = new Color[harpoonHandRingMesh.vertexCount];
+                    for (int i = 0; i < cols.Length; i++) cols[i] = Color.white;
+                    harpoonHandRingMesh.colors = cols;
+                }
+            }
 
             var root = new GameObject("VespaHarpoonHandFx");
             root.transform.SetParent(e.Transform, false);
@@ -438,19 +446,14 @@ namespace Fbt.View
                         new GradientAlphaKey(0f, 1f),
                     });
                 tr.colorGradient = grad;
-                var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+                var shader = ResolveShinParticleShader();
                 if (shader != null)
                 {
-                    var mat = new Material(shader);
-                    mat.SetFloat("_Surface", 1f);
-                    mat.SetFloat("_Blend", 2f);
+                    var mat = new Material(shader) { renderQueue = 3000 };
+                    mat.SetTexture("_MainTex", Texture2D.whiteTexture);
+                    mat.SetColor("_Tint", Color.white);
                     mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
                     mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
-                    mat.SetFloat("_ZWrite", 0f);
-                    mat.SetFloat("_Cull", 0f);
-                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                    mat.EnableKeyword("_BLENDMODE_ADD");
-                    mat.renderQueue = 3000;
                     tr.sharedMaterial = mat;
                     vv.FSpeedLineMaterial = mat;
                 }

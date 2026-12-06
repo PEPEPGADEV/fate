@@ -86,7 +86,8 @@ namespace Fbt.Core
             if (target.Dash != null) sim.EndDash(target, DashEnd.Stunned);
             target.Knockback = null;
             target.MoveTarget = null;
-            target.modifiers.RemoveAll(m => m is VanishStepModifier v && !v.Hidden);
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                if (target.modifiers[i] is VanishStepModifier v && !v.Hidden) target.modifiers.RemoveAt(i);
 
             var existing = LeiHengComboHoldModifier.Of(target);
             if (existing != null) { existing.Caster = caster; existing.Remaining = 10f; }
@@ -110,7 +111,10 @@ namespace Fbt.Core
         static void ClearComboHold(Simulation sim, Unit caster, Unit target)
         {
             if (sim == null || !sim.IsAuthority || target == null) return;
-            target.modifiers.RemoveAll(m => m is LeiHengComboHoldModifier h && (caster == null || h.Caster == null || h.Caster == caster));
+            var mods = target.modifiers;
+            for (int i = mods.Count - 1; i >= 0; i--)
+                if (mods[i] is LeiHengComboHoldModifier h && (caster == null || h.Caster == null || h.Caster == caster))
+                    mods.RemoveAt(i);
         }
 
         static void ClearAllComboHolds(Simulation sim, Unit caster)

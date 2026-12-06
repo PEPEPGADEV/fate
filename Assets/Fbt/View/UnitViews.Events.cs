@@ -348,6 +348,10 @@ namespace Fbt.View
                             PlaySound(e, "Items/teteriv_beer");
                             TriggerTeterivBeerUse(e, unit);
                         }
+                        else if (itemId == ItemId.Contract)
+                        {
+                            PlaySound(e, "Items/contract");
+                        }
                     }
                     break;
                 case SimEventKind.RelicAcquired:
@@ -399,8 +403,48 @@ namespace Fbt.View
                                 PlayPositionalSound("Items/kawarimi", worldPos, unit.TimeScale, unit.Id);
                             }
                             break;
+                        case ItemId.DustOfAppearance:
+                            if (posVisible)
+                            {
+                                float dustRadius = ItemCatalog.DustRadius;
+                                SpawnTimedAoeRingFlash(
+                                    unit.Id, worldPos, 90f, 0.50f,
+                                    new Color(0.45f, 0.85f, 1.00f, 0.72f),
+                                    new Color(0.70f, 0.95f, 1.00f, 0.90f),
+                                    dashed: false, endScale: dustRadius / 90f);
+                                SpawnTimedAoeRingFlash(
+                                    unit.Id, worldPos, 140f, 0.78f,
+                                    new Color(0.76f, 0.56f, 1.00f, 0.60f),
+                                    new Color(0.95f, 0.82f, 1.00f, 0.82f),
+                                    dashed: true, endScale: dustRadius / 140f);
+                                SpawnTimedAoeRingFlash(
+                                    unit.Id, worldPos, dustRadius, 0.65f,
+                                    new Color(0.55f, 0.82f, 1.00f, 0.36f),
+                                    new Color(0.84f, 0.72f, 1.00f, 0.55f),
+                                    dashed: true, endScale: 1.02f);
+                                PlayPositionalSound("Items/dust_of_appearance", worldPos, unit.TimeScale, unit.Id);
+                            }
+                            break;
+                        case ItemId.Contract:
+                            if (!hidden)
+                            {
+                                var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
+                                SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 2f, HitPos(e, 1f), e.Transform.rotation, positionOnly: true);
+                                PlaySound(e, "Items/contract");
+                            }
+                            break;
                         case ItemId.VespaRelic:
                             TriggerBleedBurstFx(e, unit, hidden, playSound: true);
+                            break;
+                        case ItemId.WardObserver:
+                        case ItemId.WardSentry:
+                            if (ev.SecondaryId == 1)
+                            {
+                                var viewerUnit = boundClient?.World?.GetUnit(boundUnitId);
+                                bool ownTeamWard = viewerUnit != null && viewerUnit.Team == unit.Team;
+                                if (ownTeamWard || posVisible)
+                                    AddCallout(unit.Id, worldPos + Vector3.up * 1.65f, CombatCalloutKind.WardDestroyed);
+                            }
                             break;
                     }
                     break;
@@ -560,7 +604,9 @@ namespace Fbt.View
                         fx.Scale = visual.ProjectileScale;
                     fx?.BindClock(p.SourceId, p.Clock.Scale);
                     if (fx != null && ownTeam >= 0 && p.Team != ownTeam && visionWorld != null)
-                        fx.Hidden = !visionWorld.HasTeamSight(p.Position, ownTeam);
+                        fx.Hidden = !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis)
+                            ? spawnVis
+                            : visionWorld.HasTeamSight(p.Position, ownTeam));
                     view = new ProjectileView
                     {
                         Effect = fx,
@@ -582,7 +628,10 @@ namespace Fbt.View
                 if (view.Effect == null || !view.Effect.IsAlive) continue;
                 view.Effect.ClockMultiplier = p.Clock.Scale;
                 view.Effect.TimeScale = scale;
-                view.Effect.Hidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !visionWorld.HasTeamSight(simPos, ownTeam);
+                view.Effect.Hidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis)
+                        ? projVis
+                        : visionWorld.HasTeamSight(simPos, ownTeam));
                 EvaluateProjectileSlopeLookAhead(
                     simPos, p.Direction, p.CurrentSpeed,
                     static (sx, sy) => WorldScale.GroundY(sx * WorldScale.MetersPerUnit, sy * WorldScale.MetersPerUnit) / WorldScale.MetersPerUnit,
@@ -756,7 +805,7 @@ namespace Fbt.View
 
         static void BindParticleModel(VfxPlayer.Effect effect, Entry entry)
         {
-            if (effect == null || !effect.IsAlive || effect.System == null || entry.ModelPrefab == null) return;
+            if (effect == null || !effect.IsAlive || effect.System?.Definition?.UsesControlPointModel != true || entry.ModelPrefab == null) return;
             if (entry.ParticleModel == null) entry.ParticleModel = new SceneModelObject(VfxLibrary.ModelOf(entry.ModelPrefab), entry.Transform.gameObject);
             entry.ParticleModel.UnitTimeScale = entry.CurrentTimeScale;
             effect.System.SetControlPointModel(0, entry.ParticleModel.Model, entry.ParticleModel);

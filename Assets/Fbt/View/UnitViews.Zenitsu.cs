@@ -114,7 +114,7 @@ namespace Fbt.View
                 if (ev.SecondaryId >= ZenitsuD.CueRetaliationLightningBase
                     && ev.SecondaryId < ZenitsuD.CueRetaliationLightningBase + ZenitsuTalents.RetaliationLightningCount)
                 {
-                    if (!own && !owner.IsPointVisible(ev.Position)) return;
+                    if (!own && !(FogOfWarView.TrySampleSimPointVisible(ev.Position, out bool cueVis) ? cueVis : owner.IsPointVisible(ev.Position))) return;
                     var at = WorldScale.ToWorld(ev.Position);
                     var fx = owner.SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null,
                         ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
@@ -144,9 +144,15 @@ namespace Fbt.View
             return zk;
         }
 
+        static readonly string[] LightningSfxClips =
+        {
+            "Zenitsu/harpystorm_transfer_01", "Zenitsu/harpystorm_transfer_02",
+            "Zenitsu/harpystorm_transfer_03", "Zenitsu/harpystorm_transfer_04",
+        };
+
         void PrewarmZenitsuCombo()
         {
-            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zenitsu_lighting_strike.vpcf", 24);
+            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zenitsu_lighting_strike.vpcf", 14);
             VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zen_blinkv2.vpcf", 4);
             VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf", 4);
             string[] clips =
@@ -161,7 +167,7 @@ namespace Fbt.View
         }
 
         void PlayLightningSound(Vector3 position, float unitTimeScale, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f) =>
-            PlayPositionalSound("Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5), position, unitTimeScale, unitId, volumeScale, minDist, maxDist);
+            PlayPositionalSound(LightningSfxClips[Random.Range(0, LightningSfxClips.Length)], position, unitTimeScale, unitId, volumeScale, minDist, maxDist);
 
         void PlayImpact(int victimId)
         {
@@ -266,11 +272,12 @@ namespace Fbt.View
             }
             if (!air.Airborne) return false;
             const string clip = "1";
-            float rate = 0.7f * unit.TimeScale;
+            float baseRate = 0.7f * (1.35f / ZenitsuE.AirDuration);
+            float rate = baseRate * unit.TimeScale;
             if (e.Animation != null && e.Animation[clip] is AnimationState state)
             {
                 if (e.Clip != clip && PlayFromStart(e, clip, rate, unit.TimeScale))
-                    state.time = (ZenitsuE.AirDuration - air.AirRemaining) * 0.7f;
+                    state.time = (ZenitsuE.AirDuration - air.AirRemaining) * baseRate;
                 state.speed = rate;
             }
             return true;
@@ -409,11 +416,7 @@ namespace Fbt.View
                     shock.SetControlPoint(3, ground, Quaternion.identity);
                 }
             }
-            var zd = ZenitsuD.Of(unit);
-            bool pulsing = !hidden && unit.IsAlive
-                && ((unit.Casting == t && t.LastPulseTick >= 0)
-                    || (zd != null && zd.LastChargePulseTick >= 0
-                        && (unit.Casting is ZenitsuChargedDash || unit.Casting is ZenitsuF)));
+            bool pulsing = !hidden && unit.IsAlive && unit.Casting == t && t.LastPulseTick >= 0;
             SyncLoopEffect(ref zk.TPulse, pulsing, "particles/main/heroes/zenitsu/zenitsu_shared/4261000_seal.vpcf",
                 unit.Id, e.Transform.position, e.Transform.rotation);
             if (t.HitTargets.Count < zk.DanceHitCount) zk.DanceHitCount = t.HitTargets.Count;
@@ -468,7 +471,7 @@ namespace Fbt.View
                 for (int i = 0; i < lightningPositions.Count; i++)
                 {
                     var position = lightningPositions[i];
-                    if (!own && !IsPointVisible(position)) continue;
+                    if (!own && !(FogOfWarView.TrySampleSimPointVisible(position, out bool boltVis) ? boltVis : IsPointVisible(position))) continue;
                     var at = WorldScale.ToWorld(position);
                     var fx = SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null, ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
                     if (fx != null)

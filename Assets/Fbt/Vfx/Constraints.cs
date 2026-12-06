@@ -61,21 +61,47 @@ namespace Fbt.Vfx
             var stick = stickField != Field.NoneDisabled && Fields.IsVector(stickField) ? b.Vectors(stickField) : null;
             var lookup = s.GroundHeight;
             float dt = s.FrameTime;
-            bool hitAny = false, blockBounces = false, blockScatters = false, scatterDrawn = false;
+            bool bouncePer = bounceAmount.IsPerParticle, slidePer = slideAmount.IsPerParticle, scatterPer = randomDirScale.IsPerParticle;
+            bool radScalePer = radiusScale.IsPerParticle, stopSpeedPer = stickField != Field.NoneDisabled && stopSpeed.IsPerParticle;
+            float constBounce = bouncePer ? 0f : bounceAmount.Eval(s);
+            float constSlide = slidePer ? 0f : slideAmount.Eval(s);
+            float constScatter = scatterPer ? 0f : randomDirScale.Eval(s);
+            float constRadScale = radScalePer ? 0f : radiusScale.Eval(s);
+            float constStopStep = stickField != Field.NoneDisabled && !stopSpeedPer ? stopSpeed.Eval(s) * dt : 0f;
+            bool anyBlockPer = bouncePer || slidePer || scatterPer;
+            bool hitAny = false, blockBounces = !anyBlockPer && (constBounce > 0f || constSlide > 0f), blockScatters = !anyBlockPer && constScatter > 0f, scatterDrawn = false;
             Span<Vector3> scatterPoints = stackalloc Vector3[BlockSize];
+            Span<float> blockB = stackalloc float[BlockSize];
+            Span<float> blockSl = stackalloc float[BlockSize];
+            Span<float> blockSc = stackalloc float[BlockSize];
             for (int i = 0; i < b.Count; i++)
             {
-                if (i % BlockSize == 0)
+                int lane = i & (BlockSize - 1);
+                if (lane == 0)
                 {
-                    int end = Math.Min(i + BlockSize, b.Count);
-                    blockBounces = blockScatters = scatterDrawn = false;
-                    for (int j = i; j < end; j++)
+                    scatterDrawn = false;
+                    if (anyBlockPer)
                     {
-                        blockBounces |= bounceAmount.Eval(s, j) > 0f || slideAmount.Eval(s, j) > 0f;
-                        blockScatters |= randomDirScale.Eval(s, j) > 0f;
+                        int end = Math.Min(i + BlockSize, b.Count);
+                        blockBounces = (!bouncePer && constBounce > 0f) || (!slidePer && constSlide > 0f);
+                        blockScatters = !scatterPer && constScatter > 0f;
+                        for (int j = i; j < end; j++)
+                        {
+                            int jl = j - i;
+                            float bv = bouncePer ? bounceAmount.Eval(s, j) : constBounce;
+                            float slv = slidePer ? slideAmount.Eval(s, j) : constSlide;
+                            float scv = scatterPer ? randomDirScale.Eval(s, j) : constScatter;
+                            if (bouncePer) blockB[jl] = bv;
+                            if (slidePer) blockSl[jl] = slv;
+                            if (scatterPer) blockSc[jl] = scv;
+                            blockBounces |= bv > 0f || slv > 0f;
+                            blockScatters |= scv > 0f;
+                        }
                     }
                 }
-                float bounce = bounceAmount.Eval(s, i), slide = slideAmount.Eval(s, i), scatter = randomDirScale.Eval(s, i);
+                float bounce = bouncePer ? blockB[lane] : constBounce;
+                float slide = slidePer ? blockSl[lane] : constSlide;
+                float scatter = scatterPer ? blockSc[lane] : constScatter;
                 var stuckAt = stick != null ? stick[i] : Vector3.Zero;
                 if (stuckAt.LengthSquared() > 0f) { pos[i] = stuckAt; prev[i] = stuckAt; continue; }
                 var previous = prev[i];
@@ -84,7 +110,7 @@ namespace Fbt.Vfx
                 if (stepLengthSq <= PMath.FloatEpsilon) continue;
                 float stepLength = MathF.Sqrt(stepLengthSq);
                 var direction = step / stepLength;
-                float halfRadius = (radius != null ? radius[i] : cRadius) * radiusScale.Eval(s, i) * 0.5f;
+                float halfRadius = (radius != null ? radius[i] : cRadius) * (radScalePer ? radiusScale.Eval(s, i) : constRadScale) * 0.5f;
                 if (!PMath.TraceGround(lookup, previous, pos[i] + direction * halfRadius, out float fraction)) continue;
                 hitAny = true;
                 float remaining = Math.Max(0f, 1f - fraction);
@@ -111,7 +137,7 @@ namespace Fbt.Vfx
                     if (blockBounces)
                     {
                         var reflected = Vector3.Reflect(direction, normal);
-                        if (blockScatters) reflected = PMath.SafeNormalize(reflected + scatterPoints[i % BlockSize] * scatter);
+                        if (blockScatters) reflected = PMath.SafeNormalize(reflected + scatterPoints[lane] * scatter);
                         if (decayBounce) reflected *= stepLength;
                         var outgoing = reflected * bounce + (step - Vector3.Dot(step, normal) * normal) * slide;
                         pos[i] = contact + outgoing * remaining;
@@ -120,7 +146,7 @@ namespace Fbt.Vfx
                     else pos[i] = contact;
                     if (stickField != Field.NoneDisabled)
                     {
-                        float stop = stopSpeed.Eval(s, i) * dt;
+                        float stop = stopSpeedPer ? stopSpeed.Eval(s, i) * dt : constStopStep;
                         bool stopped = !(stop >= 0f && Vector3.DistanceSquared(pos[i], prev[i]) >= stop * stop);
                         if (stopped && stick != null) stick[i] = pos[i];
                         writeNormal = stopped && setNormal;
@@ -153,12 +179,15 @@ namespace Fbt.Vfx
 
         public override bool Apply(ParticleSystem s, float strength)
         {
-            var c = s.ControlPoint(cp);
+            ref readonly var c = ref s.ControlPointRef(cp);
             var origin = globalOrigin ? pointOnPlane : Vector3.Transform(pointOnPlane, c.Transform);
             var normal = globalNormal ? planeNormal : Vector3.TransformNormal(planeNormal, c.Rotation);
             if (normal.LengthSquared() <= 1e-12f) return false;
             normal = Vector3.Normalize(normal);
             float maxDistance = maximumDistance.Eval(s);
+            float maxDistanceSq = maxDistance * maxDistance;
+            bool radScalePer = radiusScale.IsPerParticle;
+            float constRadScale = radScalePer ? 0f : radiusScale.Eval(s);
             bool moved = false;
             var b = s.Particles;
             var pos = b.Vectors(Field.Position);
@@ -171,8 +200,8 @@ namespace Fbt.Vfx
                 for (int lane = 0; lane < length; lane++)
                 {
                     int i = blockStart + lane;
-                    depths[lane] = Vector3.Dot(pos[i] - origin, normal) - radius[i] * radiusScale.Eval(s, i);
-                    bool withinReach = maxDistance <= 0f || Vector3.DistanceSquared(pos[i], origin) < maxDistance * maxDistance;
+                    depths[lane] = Vector3.Dot(pos[i] - origin, normal) - radius[i] * (radScalePer ? radiusScale.Eval(s, i) : constRadScale);
+                    bool withinReach = maxDistance <= 0f || Vector3.DistanceSquared(pos[i], origin) < maxDistanceSq;
                     if (!useOldCode && !withinReach) depths[lane] = 0f;
                     anyHeld |= depths[lane] < 0f && withinReach;
                 }

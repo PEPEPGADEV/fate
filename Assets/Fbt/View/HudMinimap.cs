@@ -71,6 +71,7 @@ namespace Fbt.View
         Vector3 lastCamPos = new Vector3(float.NaN, 0f, 0f);
         Quaternion lastCamRot;
         float lastCamFov;
+        float lastCamAspect;
         string activeZone = MapWorld.ArenaZone;
         string styledZone = "";
         string shownTexZone = "";
@@ -357,16 +358,19 @@ namespace Fbt.View
             var pos = cam.transform.position;
             var rot = cam.transform.rotation;
             float fov = cam.fieldOfView;
+            float aspect = cam.aspect;
             if (!float.IsNaN(lastCamPos.x)
                 && (pos - lastCamPos).sqrMagnitude < 0.0004f
                 && Quaternion.Angle(rot, lastCamRot) < 0.05f
-                && Mathf.Abs(fov - lastCamFov) < 0.01f)
+                && Mathf.Abs(fov - lastCamFov) < 0.01f
+                && Mathf.Abs(aspect - lastCamAspect) < 0.001f)
             {
                 return;
             }
             lastCamPos = pos;
             lastCamRot = rot;
             lastCamFov = fov;
+            lastCamAspect = aspect;
 
             var centerRay = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
             if (TryRayGround(centerRay, out var center))
@@ -531,7 +535,7 @@ namespace Fbt.View
             if (fogLayer.style.display != DisplayStyle.Flex)
                 fogLayer.style.display = DisplayStyle.Flex;
 
-            int texVer = FogOfWarView.TextureVersion;
+            int texVer = FogOfWarView.MinimapVersion;
             if (shownFogVersion == texVer && shownFogBounds == bounds)
                 return;
 

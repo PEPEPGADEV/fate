@@ -510,7 +510,8 @@ namespace Fbt.Core
             if (target.Dash != null) sim.EndDash(target, DashEnd.Stunned);
             target.Knockback = null;
             target.MoveTarget = null;
-            target.modifiers.RemoveAll(m => m is VanishStepModifier v && !v.Hidden);
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                if (target.modifiers[i] is VanishStepModifier v && !v.Hidden) target.modifiers.RemoveAt(i);
 
             var existing = VespaComboHoldModifier.Of(target, caster.Id);
             if (existing != null)
@@ -544,7 +545,10 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || target == null) return;
             int id = caster.Id;
-            target.modifiers.RemoveAll(m => m is VespaComboHoldModifier h && h.SourceUnitId == id);
+            var mods = target.modifiers;
+            for (int i = mods.Count - 1; i >= 0; i--)
+                if (mods[i] is VespaComboHoldModifier h && h.SourceUnitId == id)
+                    mods.RemoveAt(i);
         }
 
         internal void End(Simulation sim, Unit caster)

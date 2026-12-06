@@ -303,14 +303,20 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(missCheckHp, enemy.Health, 1e-3f);
             for (int i = 0; i < TestTime.Ticks(sf.Cooldown + 0.2f); i++) sim.Step();
 
-            // 1. Short-range hit (< 25% of CloneRange = < 212.5 u): deals damage + 1.5 s scramble, NO slow and NO vision blind!
+            // 1. Short-range hit (< 25% of CloneRange = < 212.5 u): deals damage + 1.5 s scramble + fixed 2.5 s full -100% blind (0 vision), NO slow!
             enemy.Position = new Vector2(180f, 0f);
             float baseVision = sim.GetUnitVision(enemy).Radius;
+            Assert.AreEqual(2.5f, sf.VisionDuration, 1e-4f);
+            Assert.AreEqual(100f, sf.VisionReductionPercent, 1e-4f);
             Assert.IsTrue(sim.Apply(li, Order.Cast(4, new Vector2(180f, 0f))));
             for (int i = 0; i < TestTime.Ticks(0.3f) && sf.Stage == LiShuwenShadowFStage.Dashing; i++) sim.Step();
             Assert.AreEqual(LiShuwenShadowFStage.Striking, sf.Stage);
-            Assert.IsNull(LiShuwenShadowBlindModifier.Of(enemy), "Clone traveling < 25% of max range must NOT apply slow or vision blind");
-            Assert.AreEqual(baseVision, sim.GetUnitVision(enemy).Radius, 1e-2f);
+            var shortBlind = LiShuwenShadowBlindModifier.Of(enemy);
+            Assert.IsNotNull(shortBlind, "Shadow Clone F must always apply fixed 2.5 s full vision blind even at short distance");
+            Assert.AreEqual(2.5f, shortBlind.Remaining, 0.08f, "Blind duration must be fixed 2.5 s regardless of travel distance");
+            Assert.AreEqual(100f, shortBlind.VisionReductionPercent, 1e-3f, "Blind must disable vision by 100%");
+            Assert.AreEqual(0f, sim.GetUnitVision(enemy).Radius, 1e-3f, "Short-range clone hit must completely disable enemy vision (0 radius)");
+            Assert.AreEqual(0f, shortBlind.CurrentSlowPercent, 1e-3f, "Clone traveling < 25% of max range must still apply no movement slow");
             Assert.IsNotNull(LiShuwenDisorientModifier.Of(enemy), "Clone strike still scrambles layout for 1.5 s");
 
             // Reset cooldown and debuffs for full-range test.
@@ -343,13 +349,14 @@ namespace Fbt.Core.Tests
             Assert.Less(enemy.Health, enemyStartHp, "Clone strike must deal Pure damage");
             Assert.IsTrue(li.IsInvisible, "Clone's hit must NOT break Li Shuwen's 3 s invisibility!");
 
-            // Verify full-distance vision blind (~75%), initial ~90% slow, and 1.5 s hotkey scramble (with 0 camera yaw!).
+            // Verify full-distance full vision blind (-100% -> 0 vision for fixed 2.5 s), initial ~90% slow, and 1.5 s hotkey scramble (with 0 camera yaw!).
             var blind = LiShuwenShadowBlindModifier.Of(enemy);
             Assert.IsNotNull(blind);
-            Assert.AreEqual(sf.VisionDuration, blind.Remaining, 0.1f);
+            Assert.AreEqual(2.5f, blind.Remaining, 0.1f);
+            Assert.AreEqual(100f, blind.VisionReductionPercent, 1e-3f);
             Assert.AreEqual(sf.SlowPercent, blind.CurrentSlowPercent, 3.0f);
             float blindedVision = sim.GetUnitVision(enemy).Radius;
-            Assert.Less(blindedVision, enemyBaseVision * 0.35f, "Full-range clone must severely reduce enemy vision radius");
+            Assert.AreEqual(0f, blindedVision, 1e-3f, "Shadow Clone F must completely disable enemy vision radius (0)");
             Assert.Less(enemy.CurrentMoveSpeed, enemyBaseMs * 0.15f, "Full-range clone must slow enemy by ~90% on hit");
 
             var disorient = LiShuwenDisorientModifier.Of(enemy);
@@ -365,30 +372,71 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(blind.SlowRemaining, mBlind.SlowRemaining, 1e-3f);
 
             // After 0.5 s: slow has decayed to ~45% (halfway back to normal), vision blind & scramble still active.
+            // Note: Destruction % max HP shred also adds MS slow from the Shadow F hit itself.
             for (int i = 0; i < TestTime.Ticks(0.50f); i++) sim.Step();
             Assert.IsNotNull(LiShuwenShadowBlindModifier.Of(enemy));
             Assert.AreEqual(sf.SlowPercent * 0.5f, blind.CurrentSlowPercent, 6f, "Slow must decay linearly over 1.0 s");
-            Assert.Greater(enemy.CurrentMoveSpeed, enemyBaseMs * 0.40f);
-            Assert.Less(enemy.CurrentMoveSpeed, enemyBaseMs * 0.65f);
+            float shredSlowPct = LiShuwenShredModifier.Of(enemy) is LiShuwenShredModifier sh ? -sh.MoveSpeedPercent : 0f;
+            float expectedMs = enemyBaseMs * System.Math.Max(0f, 1f - (blind.CurrentSlowPercent + shredSlowPct) / 100f);
+            Assert.AreEqual(expectedMs, enemy.CurrentMoveSpeed, 2.0f);
 
             // After another 0.6 s (1.1 s total since hit): slow is 0%, vision blind & scramble still active!
             for (int i = 0; i < TestTime.Ticks(0.60f); i++) sim.Step();
             Assert.AreEqual(0f, blind.CurrentSlowPercent, 1e-3f, "Slow must fully recover after 1.0 s");
-            Assert.Less(sim.GetUnitVision(enemy).Radius, enemyBaseVision * 0.35f, "Vision blind must last full 3.0 s");
+            Assert.AreEqual(0f, sim.GetUnitVision(enemy).Radius, 1e-3f, "Full vision blind must last fixed 2.5 s");
             Assert.IsNotNull(LiShuwenDisorientModifier.Of(enemy), "Layout scramble must still be active at 1.1 s");
 
-            // After another 0.5 s (1.6 s total since hit): 1.5 s scramble has expired while 3.0 s vision blind & invis remain active.
+            // After another 0.5 s (1.6 s total since hit): 1.5 s scramble has expired while 2.5 s vision blind & invis remain active.
             for (int i = 0; i < TestTime.Ticks(0.50f); i++) sim.Step();
             Assert.IsNull(LiShuwenDisorientModifier.Of(enemy), "Layout scramble must expire after 1.5 s");
             Assert.IsNotNull(LiShuwenShadowBlindModifier.Of(enemy), "Vision blind must remain active past 1.5 s");
-            Assert.Less(sim.GetUnitVision(enemy).Radius, enemyBaseVision * 0.35f, "Vision blind must still be active at 1.6 s");
+            Assert.AreEqual(0f, sim.GetUnitVision(enemy).Radius, 1e-3f, "Vision blind must still disable vision at 1.6 s");
 
-            // After another 1.6 s (3.2 s total since hit): blind and invisibility expire cleanly.
-            for (int i = 0; i < TestTime.Ticks(1.6f); i++) sim.Step();
-            Assert.IsNull(LiShuwenShadowBlindModifier.Of(enemy));
+            // After another 1.0 s (2.6 s total since hit): 2.5 s blind has expired cleanly and vision is restored.
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++) sim.Step();
+            Assert.IsNull(LiShuwenShadowBlindModifier.Of(enemy), "2.5 s vision blind must expire cleanly");
             Assert.IsNull(LiShuwenDisorientModifier.Of(enemy));
-            Assert.IsFalse(li.IsInvisible);
             Assert.AreEqual(enemyBaseVision, sim.GetUnitVision(enemy).Radius, 1e-2f);
+
+            // After another 0.6 s (3.2 s total since hit): 3.0 s invisibility expires cleanly.
+            for (int i = 0; i < TestTime.Ticks(0.6f); i++) sim.Step();
+            Assert.IsFalse(li.IsInvisible);
+        }
+
+        [Test]
+        public void Red1_ShadowCloneF_PassesThroughSolidObstacles()
+        {
+            // 24x12 grid with a solid building wall across cols 6..8 (x = 384..576).
+            int w = 24, h = 12;
+            float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++)
+            {
+                int idx = r * w + c;
+                bool wall = c >= 6 && c <= 8;
+                flags[idx] = wall ? MapNavGrid.NavSightBlocked : MapNavGrid.NavWalkable;
+                zones[idx] = MapNavGrid.ZoneArena;
+            }
+            var nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w, h, cell, flags, zones, heights);
+            var sim = new Simulation(nav: nav);
+
+            var li = SpawnLiShuwen(sim, 0, 224f, 384f, unlockF: false);
+            var enemy = SpawnLiShuwen(sim, 1, 720f, 384f, unlockF: false);
+            Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.LethalShadow));
+
+            var sf = LiShuwenShadowF.Of(li);
+            float startHp = enemy.Health;
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, new Vector2(900f, 384f))));
+            Assert.AreEqual(LiShuwenShadowFStage.Dashing, sf.Stage);
+
+            for (int i = 0; i < TestTime.Ticks(0.8f) && sf.Stage == LiShuwenShadowFStage.Dashing; i++) sim.Step();
+            Assert.AreEqual(LiShuwenShadowFStage.Striking, sf.Stage, "Shadow Clone F must fly through solid walls to hit enemy behind obstacle");
+            Assert.Greater(sf.ClonePos.X, 576f, "Shadow Clone F must pass past the solid wall");
+            Assert.Less(enemy.Health, startHp, "Shadow Clone F must damage enemy on far side of obstacle");
         }
 
         static void RoundTrip(Simulation src, Simulation dst)

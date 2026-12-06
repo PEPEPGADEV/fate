@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 
@@ -6,6 +7,8 @@ namespace Fbt.View
     public sealed partial class UnitViews
     {
         static readonly string[] StrashilkaHitSounds = { "Items/Strashilka/BS-Hit2", "Items/Strashilka/BS-Hit3" };
+        static readonly int IdBaseColor = Shader.PropertyToID("_BaseColor");
+        readonly Dictionary<int, (Renderer[] renderers, Color color)> appliedWardColors = new Dictionary<int, (Renderer[], Color)>();
 
         void ShowItemVisuals(Entry e, Simulation world, Unit unit, bool hidden, bool friendly, bool camoHidden)
         {
@@ -44,13 +47,18 @@ namespace Fbt.View
             {
                 var wardColor = unit.Loadout == Loadouts.WardSentry
                     ? new Color(0.45f, 0.85f, 1f, 1f) : new Color(1f, 0.92f, 0.58f, 1f);
-                for (int i = 0; i < e.Renderers.Length; i++)
+                if (!appliedWardColors.TryGetValue(unit.Id, out var prev) || prev.renderers != e.Renderers || prev.color != wardColor)
                 {
-                    var r = e.Renderers[i];
-                    if (r == null) continue;
-                    r.GetPropertyBlock(block);
-                    block.SetColor("_BaseColor", wardColor);
-                    r.SetPropertyBlock(block);
+                    appliedWardColors[unit.Id] = (e.Renderers, wardColor);
+                    block ??= new MaterialPropertyBlock();
+                    for (int i = 0; i < e.Renderers.Length; i++)
+                    {
+                        var r = e.Renderers[i];
+                        if (r == null) continue;
+                        r.GetPropertyBlock(block);
+                        block.SetColor(IdBaseColor, wardColor);
+                        r.SetPropertyBlock(block);
+                    }
                 }
             }
         }
@@ -115,8 +123,9 @@ namespace Fbt.View
                         SpawnTimed("particles/main/emoji/bo_sinn.vpcf", unit, unit.Id, e.Transform, 5f, e.Transform.position, e.Transform.rotation);
                         if (e.StrashilkaWaitAudio == null)
                         {
-                            var audioHost = e.Audio != null ? e.Audio.gameObject : e.Transform.gameObject;
-                            e.StrashilkaWaitAudio = AddAudioSource(audioHost, spatial: true, minDist: 8f, maxDist: 42f);
+                            e.StrashilkaWaitAudio = e.VoiceAudio != null
+                                ? ConfigureAudioSource(e.VoiceAudio, spatial: true, minDist: 8f, maxDist: 42f)
+                                : AddAudioSource(e.Transform.gameObject, spatial: true, minDist: 8f, maxDist: 42f);
                         }
                         ViewClock.ApplyBulletTimeAudio(e.Audio, e.StrashilkaWaitAudio, e.AudioLowPass, unit.TimeScale);
                         PlayOneShotOn(e.StrashilkaWaitAudio, "Items/Strashilka/freddy_laugh");

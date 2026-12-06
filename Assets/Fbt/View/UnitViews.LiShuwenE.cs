@@ -333,9 +333,11 @@ namespace Fbt.View
                                 lv.ECloneRenderPos, lv.ECloneRenderRot, lv.ECloneClipTime, lv.ECloneAlpha);
                     }
                 }
-                else if (lv.ECloneRig?.Root != null && lv.ECloneRig.Root.activeSelf)
+                else
                 {
-                    lv.ECloneRig.Root.SetActive(false);
+                    lv.ECloneHasPos = false;
+                    if (lv.ECloneRig?.Root != null && lv.ECloneRig.Root.activeSelf)
+                        lv.ECloneRig.Root.SetActive(false);
                 }
             }
             lv.ECloneLastStage = stage;

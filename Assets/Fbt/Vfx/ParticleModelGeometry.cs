@@ -115,7 +115,7 @@ namespace Fbt.Vfx
     readonly struct ParticleHitbox
     {
         public readonly Vector3 Min, Max, Position;
-        public readonly Quaternion Rotation;
+        readonly Vector3 axisX, axisY, axisZ;
         public readonly float Scale, Volume;
         public ParticleHitbox(Matrix4x4 transform, Vector3 min, Vector3 max, float volume)
         {
@@ -123,20 +123,33 @@ namespace Fbt.Vfx
             var x = new Vector3(transform.M11, transform.M12, transform.M13);
             var y = new Vector3(transform.M21, transform.M22, transform.M23);
             var z = new Vector3(transform.M31, transform.M32, transform.M33);
-            Scale = MathF.Max(x.Length(), MathF.Max(y.Length(), z.Length()));
-            x = SafeNormal(x); y = SafeNormal(y); z = SafeNormal(z);
-            var rotation = new Matrix4x4(x.X,x.Y,x.Z,0, y.X,y.Y,y.Z,0, z.X,z.Y,z.Z,0, 0,0,0,1);
-            Rotation = Scale > 0f ? Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(rotation)) : Quaternion.Identity;
+            float lx = x.Length(), ly = y.Length(), lz = z.Length();
+            Scale = MathF.Max(lx, MathF.Max(ly, lz));
+            axisX = lx > 0f ? x / lx : Vector3.Zero;
+            axisY = ly > 0f ? y / ly : Vector3.Zero;
+            axisZ = lz > 0f ? z / lz : Vector3.Zero;
         }
-        public Vector3 PointAt(Vector3 fraction) => Position + Vector3.Transform(Min + (Max - Min) * fraction, Rotation) * Scale;
-        static Vector3 SafeNormal(Vector3 v) => v.LengthSquared() > 0f ? Vector3.Normalize(v) : Vector3.Zero;
+        public Vector3 PointAt(Vector3 fraction)
+        {
+            if (Scale <= 0f) return Position;
+            var local = Min + (Max - Min) * fraction;
+            return Position + (axisX * local.X + axisY * local.Y + axisZ * local.Z) * Scale;
+        }
+        public Quaternion GetRotation()
+        {
+            if (Scale <= 0f) return Quaternion.Identity;
+            var rotation = new Matrix4x4(
+                axisX.X, axisX.Y, axisX.Z, 0f,
+                axisY.X, axisY.Y, axisY.Z, 0f,
+                axisZ.X, axisZ.Y, axisZ.Z, 0f,
+                0f, 0f, 0f, 1f);
+            return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(rotation));
+        }
     }
 
     // Shared per control point: the first function at an age chooses the set, as HitBoxCache does in VRF.
     sealed class ModelHitboxCache : IReusableState
     {
-        static readonly object[] keys = Keys();
-        static object[] Keys() { var k = new object[ParticleSystem.MaxControlPoints]; for (int i = 0; i < k.Length; i++) k[i] = new object(); return k; }
         public ParticleHitbox[] Current = Array.Empty<ParticleHitbox>(), Previous = Array.Empty<ParticleHitbox>();
         public int Count, PreviousCount, RestartGeneration;
         public float Time = -1f, PreviousTime = -1f, TotalVolume;
@@ -147,7 +160,9 @@ namespace Fbt.Vfx
         public static ModelHitboxCache Refresh(ParticleSystem s, int cp, string set, bool bones, bool volumes = false)
         {
             if ((uint)cp >= ParticleSystem.MaxControlPoints) return null;
-            var cache = s.State<ModelHitboxCache>(keys[cp]);
+            ref readonly var control = ref s.ControlPointRef(cp);
+            if (control.Model == null && control.ModelObject == null) return null;
+            var cache = s.GetOrCreateHitboxCache(cp);
             if (cache.Time != s.Age || cache.RestartGeneration != s.RestartGeneration) cache.Update(s, cp, set, bones, volumes);
             return cache;
         }
@@ -157,7 +172,7 @@ namespace Fbt.Vfx
             if (RestartGeneration != s.RestartGeneration) { RestartGeneration = s.RestartGeneration; Count = 0; Time = -1f; }
             PreviousCount = Count; PreviousTime = Time; Time = s.Age; Count = 0; TotalVolume = 0f;
             (Current, Previous) = (Previous, Current);
-            var cp = s.ControlPoint(index);
+            ref readonly var cp = ref s.ControlPointRef(index);
             var model = cp.ModelObject?.Model ?? cp.Model;
             var geometry = model?.Geometry;
             var transform = cp.ModelObject?.Transform ?? cp.Transform;

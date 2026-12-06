@@ -22,8 +22,19 @@ namespace Fbt.View
         static Material shinBodyMat, shinGroundMat, shinStreamMat;
         static Material shinOuterWispMat, shinInnerWispMat, shinSparkMat;
         static Texture2D shinWispTex, shinSparkTex, shinStreamTex;
+        static Shader sharedShinParticleShader;
         static readonly int ShinPhaseId = Shader.PropertyToID("_Phase");
         static readonly Vector3[] ShinStreamBuf = new Vector3[ShinStreamSegments];
+
+        static Shader ResolveShinParticleShader()
+        {
+            if (sharedShinParticleShader != null) return sharedShinParticleShader;
+            var refPart = Resources.Load<Material>("Vfx/ShinParticleRef");
+            sharedShinParticleShader = (refPart != null && refPart.shader != null)
+                ? refPart.shader
+                : Shader.Find("Fbt/ShinParticle");
+            return sharedShinParticleShader;
+        }
 
         sealed class ShinAuraRig
         {
@@ -44,18 +55,9 @@ namespace Fbt.View
         static bool EnsureShinAssets()
         {
             if (shinBodyMat != null && shinOuterWispMat != null && shinStreamMat != null) return true;
-            var auraShader = Shader.Find("Fbt/ShinAura");
-            if (auraShader == null)
-            {
-                var refMat = Resources.Load<Material>("Vfx/ShinAuraRef");
-                if (refMat != null) auraShader = refMat.shader;
-            }
-            var partShader = Shader.Find("Fbt/ShinParticle");
-            if (partShader == null)
-            {
-                var refPart = Resources.Load<Material>("Vfx/ShinParticleRef");
-                if (refPart != null) partShader = refPart.shader;
-            }
+            var refMat = Resources.Load<Material>("Vfx/ShinAuraRef");
+            var auraShader = (refMat != null && refMat.shader != null) ? refMat.shader : Shader.Find("Fbt/ShinAura");
+            var partShader = ResolveShinParticleShader();
             if (auraShader == null || partShader == null) return false;
 
             if (shinGroundMesh == null) shinGroundMesh = BuildShinGroundMesh(radius: 1.0f);
@@ -85,6 +87,7 @@ namespace Fbt.View
                 shinGroundMat.SetColor("_OuterColor", new Color(2.1f, 0.55f, 0.01f, 1f));
                 shinGroundMat.SetFloat("_Intensity", 0.72f);
                 shinGroundMat.SetFloat("_Mode", 1f);
+                shinGroundMat.SetShaderPassEnabled("ShinBodyOuter", false);
             }
 
             if (shinStreamMat == null)
@@ -279,7 +282,6 @@ namespace Fbt.View
                 dst.bones = src.bones;
                 dst.rootBone = src.rootBone;
                 dst.localBounds = src.localBounds;
-                dst.updateWhenOffscreen = true;
                 int subCount = Mathf.Max(1, src.sharedMesh.subMeshCount);
                 var mats = new Material[subCount];
                 for (int m = 0; m < subCount; m++) mats[m] = shinBodyMat;

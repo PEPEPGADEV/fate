@@ -41,24 +41,29 @@ namespace Fbt.View
                 && !(hideEnemySeals && secRes.Style == ResourceBarStyle.Seals);
 
             ApplyResourceTrack(resourceTrack, resourceBar, resourceLabel, hasPrimary, res,
-                ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, compact: hasSecondary);
+                ref shownResStyle, ref shownResTenths, ref shownResMaxTenths, ref shownResCompact, compact: hasSecondary);
             ApplyResourceTrack(secondaryResourceTrack, secondaryResourceBar, secondaryResourceLabel, hasSecondary, secRes,
-                ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, compact: hasSecondary);
+                ref shownSecResStyle, ref shownSecResTenths, ref shownSecResMaxTenths, ref shownSecResCompact, compact: hasSecondary);
         }
 
         static void ApplyResourceTrack(VisualElement track, GradientBar bar, Label label, bool visible, in ResourceBarState res,
-            ref ResourceBarStyle shownStyle, ref int shownTenths, ref int shownMaxTenths, bool compact)
+            ref ResourceBarStyle shownStyle, ref int shownTenths, ref int shownMaxTenths, ref int shownCompact, bool compact)
         {
             if (track == null || bar == null || label == null) return;
             if (!visible)
             {
-                track.style.display = DisplayStyle.None;
+                SetDisplay(track, DisplayStyle.None);
                 shownTenths = -1;
                 return;
             }
 
-            track.style.display = DisplayStyle.Flex;
-            track.style.height = compact ? 14f : StyleKeyword.Null;
+            SetDisplay(track, DisplayStyle.Flex);
+            int compactKey = compact ? 1 : 0;
+            if (compactKey != shownCompact)
+            {
+                shownCompact = compactKey;
+                track.style.height = compact ? 14f : StyleKeyword.Null;
+            }
 
             bool styleChanged = res.Style != shownStyle;
             if (styleChanged)

@@ -3125,6 +3125,7 @@
 		},
 		{
 			_class = "C_OP_RenderRopes"
+			m_bDisableOperator = true
 			m_nMaxTesselation = 1
 			m_flTessScale = 2.0
 			m_bUseScalarForTextureCoordinate = true
@@ -6126,6 +6127,7 @@
 	[
 		{
 			m_ChildRef = resource:"particles/main/heroes/zenitsu/zenitsu_shared/kez_katana_impale_glow.vpcf"
+			m_bDisableChild = true
 		},
 	]
 }

@@ -177,11 +177,14 @@ namespace Fbt.Core
         {
             if (unit == null) return 0f;
             float h = unit.Knockback?.CurrentHeight ?? 0f;
+            if (!anyUnitHasHeightAbility && unit.modifiers.Count == 0)
+                return h;
             for (int i = 0; i < unit.modifiers.Count; i++)
             {
                 float mh = unit.modifiers[i].VerticalOffset;
                 if (mh > h) h = mh;
             }
+            if (!anyUnitHasHeightAbility) return h;
             for (int i = 0; i < units.Count; i++)
             {
                 var owner = units[i];
@@ -280,17 +283,18 @@ namespace Fbt.Core
             }
             if (Nav != null && Nav.IsLoaded)
             {
+                byte zone = Nav.ZoneId(unit.Position.X, unit.Position.Y);
+                if (zone == MapNavGrid.ZoneOutside)
+                {
+                    var free = Nav.NearestFree(unit.Position, MapNavGrid.ZoneOutside);
+                    zone = Nav.ZoneId(free.X, free.Y);
+                }
+                var clampedStart = Nav.NearestFree(unit.Position, zone);
+                ushort startComp = Nav.ComponentId(clampedStart.X, clampedStart.Y);
+                var clampedGoal = Nav.ResolveMoveGoal(clampedStart, point, startComp, zone, out bool isExterior);
+
                 if (unit.MoveTarget is Vector2 curTarget)
                 {
-                    byte zone = Nav.ZoneId(unit.Position.X, unit.Position.Y);
-                    if (zone == MapNavGrid.ZoneOutside)
-                    {
-                        var free = Nav.NearestFree(unit.Position, MapNavGrid.ZoneOutside);
-                        zone = Nav.ZoneId(free.X, free.Y);
-                    }
-                    var clampedStart = Nav.NearestFree(unit.Position, zone);
-                    ushort startComp = Nav.ComponentId(clampedStart.X, clampedStart.Y);
-                    var clampedGoal = Nav.ResolveMoveGoal(clampedStart, point, startComp, zone, out _);
                     var currentFinalGoal = unit.moveWaypoints.Count > 0
                         ? unit.moveWaypoints[unit.moveWaypoints.Count - 1]
                         : curTarget;
@@ -319,7 +323,7 @@ namespace Fbt.Core
                     }
                 }
                 unit.moveWaypoints.Clear();
-                if (pathfinder.FindPath(Nav, unit.Position, point, unit.moveWaypoints, out var firstTarget))
+                if (pathfinder.FindPathResolved(Nav, unit.Position, point, clampedStart, clampedGoal, startComp, isExterior, unit.moveWaypoints, out var firstTarget))
                 {
                     unit.MoveTarget = firstTarget;
                     Face(unit, firstTarget - unit.Position, instant: false);
@@ -352,7 +356,11 @@ namespace Fbt.Core
                 if (unit.HasActionBlocker || !unit.IsAlive || unit.IsStunned || !ability.IsReady || !ability.CanCast(this, unit))
                     return false;
                 MasterCore.SpendMana(unit, bypass.ManaCost(unit), Wtf);
-                if (!bypass.IsCommonSeal) unit.modifiers.RemoveAll(m => m is InvisibleModifier);
+                if (!bypass.IsCommonSeal)
+                {
+                    for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                        if (unit.modifiers[i] is InvisibleModifier) unit.modifiers.RemoveAt(i);
+                }
                 int idx = unit.abilities.IndexOf(ability);
                 RecordCastStart(unit, idx);
                 TriggerBleedOnSkillCast(unit);
@@ -398,7 +406,7 @@ namespace Fbt.Core
             if (!ability.IsReady || !ability.CanCast(this, unit)) return false;
 
             float castRange = ability.UnitCastRangeFor(unit);
-            if (ability.RequiresUnitTarget && target.Unit != null && castRange > 0f
+            if (ability.RequiresUnitTargetFor(unit) && target.Unit != null && castRange > 0f
                 && Vector2.DistanceSquared(unit.Position, SeenPosition(unit, target.Unit)) > castRange * castRange)
             {
                 int abilityIndex = unit.abilities.IndexOf(ability);
@@ -415,7 +423,8 @@ namespace Fbt.Core
                 MasterCore.SpendMana(unit, masterAbility.ManaCost(unit), Wtf);
 
             // Lua modifier_custom_invisible: starting any cast breaks invisibility.
-            unit.modifiers.RemoveAll(m => m is InvisibleModifier);
+            for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                if (unit.modifiers[i] is InvisibleModifier) unit.modifiers.RemoveAt(i);
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
             unit.ClearPendingItem();
@@ -526,7 +535,7 @@ namespace Fbt.Core
             var ability = unit.abilities[abilityIndex];
             var target = GetUnit(targetId);
             var castTarget = target != null ? CastTarget.On(target) : CastTarget.None;
-            if (target == null || !ability.RequiresUnitTarget || ability.IsPassiveFor(unit)
+            if (target == null || !ability.RequiresUnitTargetFor(unit) || ability.IsPassiveFor(unit)
                 || !ability.IsReady || !ability.CanCast(this, unit)
                 || !ability.CanTarget(this, unit, castTarget)
                 || (target != unit && IsCamouflagedFrom(target, unit.Team))
@@ -599,7 +608,7 @@ namespace Fbt.Core
         {
             if (unit == null || ability == null || !(target.Unit is Unit targetUnit)) return;
             float range = ability.UnitCastRangeFor(unit);
-            if (!ability.RequiresUnitTarget || range <= 0f) return;
+            if (!ability.RequiresUnitTargetFor(unit) || range <= 0f) return;
             if (Rounds.InBuyPhase || !CanAct(unit) || unit.IsSilenced) return;
             if (unit.Kind == UnitKind.Master && (unit.MasterState != MasterState.Active || unit.MasterCastFacingLocked || IsMasterWithDeadHero(unit)))
                 return;
@@ -642,6 +651,9 @@ namespace Fbt.Core
                 }
             }
             RecordCastExecute(caster, caster.abilities.IndexOf(ability));
+            for (int i = 0; i < caster.abilities.Count; i++)
+                if (caster.abilities[i] != ability)
+                    caster.abilities[i].OnOwnerOtherCastExecute(this, caster, ability);
             ability.Execute(this, caster, target);
         }
 
@@ -781,11 +793,64 @@ namespace Fbt.Core
 
         internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
         {
+            bool hasWp = false;
+            Vector2 wp = default, wpGoal = default;
+            byte repathTicks = 0;
+            return StepFollowToward(unit, goal, speed, dt, out moveDir, ref hasWp, ref wp, ref wpGoal, ref repathTicks, updateFacing);
+        }
+
+        internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir,
+            ref bool hasCachedWaypoint, ref Vector2 cachedWaypoint, ref Vector2 cachedGoal, ref byte repathTicks,
+            bool updateFacing = true)
+        {
             moveDir = default;
             float budget = speed * dt;
             if (budget <= Epsilon) return false;
             var target = goal;
-            if (Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, goal, out _)) { scratchFollowPath.Clear(); if (pathfinder.FindPath(Nav, unit.Position, goal, scratchFollowPath, out var firstStep)) target = firstStep; }
+            if (Nav != null && Nav.IsLoaded)
+            {
+                if (Nav.TraceSegment(unit.Position, goal, out _))
+                {
+                    hasCachedWaypoint = false;
+                    cachedWaypoint = default;
+                    cachedGoal = default;
+                    repathTicks = 0;
+                }
+                else if (hasCachedWaypoint && repathTicks > 0
+                    && Vector2.DistanceSquared(cachedGoal, goal) <= 48f * 48f
+                    && Vector2.DistanceSquared(unit.Position, cachedWaypoint) > 16f * 16f
+                    && Nav.TraceSegment(unit.Position, cachedWaypoint, out _))
+                {
+                    repathTicks--;
+                    target = cachedWaypoint;
+                }
+                else
+                {
+                    scratchFollowPath.Clear();
+                    if (pathfinder.FindPath(Nav, unit.Position, goal, scratchFollowPath, out var firstStep))
+                    {
+                        target = firstStep;
+                        hasCachedWaypoint = true;
+                        cachedWaypoint = firstStep;
+                        cachedGoal = goal;
+                        repathTicks = 4;
+                    }
+                    else
+                    {
+                        hasCachedWaypoint = false;
+                        cachedWaypoint = default;
+                        cachedGoal = default;
+                        repathTicks = 0;
+                    }
+                }
+            }
+            else if (hasCachedWaypoint)
+            {
+                hasCachedWaypoint = false;
+                cachedWaypoint = default;
+                cachedGoal = default;
+                repathTicks = 0;
+            }
             if (!TryDirection(unit.Position, target, out var dir, out double dist)) return false;
             moveDir = dir;
             if (updateFacing) Face(unit, dir, instant: false);

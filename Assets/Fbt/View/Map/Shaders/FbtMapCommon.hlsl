@@ -105,4 +105,69 @@ half4 FbtLitPBR(
     return col;
 }
 
+half4 FbtLitMatte(
+    float3 posWS,
+    float3 normalWS,
+    float4 posCS,
+    half3 albedo,
+    half3 emission,
+    float fogFactor)
+{
+    half3 nWS = (half3)NormalizeNormalPerPixel(normalWS);
+    float2 screenUV = GetNormalizedScreenSpaceUV(posCS);
+#if defined(_MAIN_LIGHT_SHADOWS_SCREEN) && !defined(_SURFACE_TYPE_TRANSPARENT)
+    float4 shadowCoord = float4(screenUV, posCS.z, 1.0);
+#else
+    float4 shadowCoord = TransformWorldToShadowCoord(posWS);
+#endif
+
+    half3 lighting = SampleSH(nWS);
+    Light mainLight = GetMainLight(shadowCoord);
+    lighting += LightingLambert(
+        mainLight.color * (mainLight.distanceAttenuation * mainLight.shadowAttenuation),
+        mainLight.direction,
+        nWS);
+
+#if defined(_ADDITIONAL_LIGHTS)
+    InputData inputData = (InputData)0;
+    inputData.positionWS = posWS;
+    inputData.normalizedScreenSpaceUV = screenUV;
+
+    uint pixelLightCount = GetAdditionalLightsCount();
+#if USE_CLUSTER_LIGHT_LOOP
+    [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
+    {
+        CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
+#if defined(_ADDITIONAL_LIGHT_SHADOWS)
+        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+        half3 lightColor = light.color * (light.distanceAttenuation * light.shadowAttenuation);
+#else
+        Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
+        half3 lightColor = light.color * light.distanceAttenuation;
+#endif
+        lighting += LightingLambert(lightColor, light.direction, nWS);
+    }
+#endif
+
+    LIGHT_LOOP_BEGIN(pixelLightCount)
+#if defined(_ADDITIONAL_LIGHT_SHADOWS)
+        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+        half3 lightColor = light.color * (light.distanceAttenuation * light.shadowAttenuation);
+#else
+        Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
+        half3 lightColor = light.color * light.distanceAttenuation;
+#endif
+        lighting += LightingLambert(lightColor, light.direction, nWS);
+    LIGHT_LOOP_END
+#endif
+
+    half3 rgb = albedo * lighting + emission;
+    float fogCoord = InitializeInputDataFog(float4(posWS, 1.0), fogFactor);
+    rgb = MixFog(rgb, fogCoord);
+#if defined(_SURFACE_TYPE_TRANSPARENT)
+    rgb = FbtApplyFogOfWar(rgb, posWS);
+#endif
+    return half4(rgb, 1.0h);
+}
+
 #endif

@@ -179,7 +179,7 @@ namespace Fbt.View
             UnavailableStatus = "нужна рел.",
             Clip = "spell9",
             Describe = a => a is Core.ZenitsuCombo g
-                ? $"Зарядка {g.CastTime:0.#} с с защитой от контроля, затем взрыв, неуязвимость, обзор врагов в тумане войны и полёт на {g.FlightDuration:0} с. " +
+                ? $"Зарядка {g.CastTime:0.#} с с защитой от контроля, затем взрыв, неуязвимость, обзор врагов в тумане войны и полёт на {g.FlightDuration:0} с (все эффекты комбо без оглушения). " +
                   $"По арене бьют молнии (наносят урон и союзникам). Q — рывок через всю арену за {g.DashCost:0} заряда; колесо мыши поворачивает линию. Бонус от меток D продлевает полёт."
                 : null,
         };
@@ -191,7 +191,7 @@ namespace Fbt.View
             DescribeWithUnit = DescribeZenitsuComboQ,
         };
         static string DescribeZenitsuComboQ(Ability a, Unit u) => a is ZenitsuComboDash q
-            ? $"Рывок от края до края арены за {q.Duration:0.##} с: ловкость × {q.DamageMultiplier:0.#}{Dmg(u, q.DamageMultiplier)} чистого урона, стан {q.StunDuration:0.#} с и метки D. " +
+            ? $"Рывок от края до края арены за {q.Duration:0.##} с: ловкость × {q.DamageMultiplier:0.##}{Dmg(u, q.DamageMultiplier)} магического урона и метки D без оглушения (включая взрыв меток). " +
               "Направьте линию курсором, поверните колесом мыши и нажмите Q."
             : null;
 

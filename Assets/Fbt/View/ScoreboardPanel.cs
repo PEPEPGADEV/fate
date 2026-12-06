@@ -32,7 +32,7 @@ namespace Fbt.View
             public void Clear() { set.Clear(); order.Clear(); }
         }
 
-        sealed class KillFeedRow { public VisualElement Root; public int VictimId; public long SimTick; public float Remaining; }
+        sealed class KillFeedRow { public VisualElement Root; public int VictimId; public long SimTick; public float Remaining; public float ShownOpacity = -1f; }
 
         sealed class FogSnapshot
         {
@@ -49,9 +49,14 @@ namespace Fbt.View
             public readonly VisualElement[] ItemIcons = new VisualElement[ItemCatalog.MainSlotCount];
             public readonly Label[] ItemCharges = new Label[ItemCatalog.MainSlotCount];
             public readonly VisualElement[] BoonPips = new VisualElement[RoundState.GrailBoonCount];
+            public readonly ItemId[] ShownItemIds = new ItemId[ItemCatalog.MainSlotCount];
+            public readonly ushort[] ShownItemCharges = new ushort[ItemCatalog.MainSlotCount];
+            public bool ItemsInitialized;
             public string ShownHeroLoadout, ShownMasterLoadout;
             public int ShownKills = -1, ShownDeaths = -1, ShownAssists = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownZoneTenths = -1, ShownGold = int.MinValue;
             public bool ShownGoldAlly;
+            public sbyte ShownIsOwn = -1, ShownDead = -1, ShownDcState = -1, ShownHasRelic = -1;
+            public int ShownGrailMask = -1;
         }
 
         readonly GameNet net;
@@ -80,6 +85,13 @@ namespace Fbt.View
         long lastEventWorldTick = -1, lastFogWorldTick = -1, lastSampledFogTick = -1;
         string shownPauseKey;
         int shownDummyHits = -1, shownDummyDmg = -1, shownDummyLast = -1, shownDummyDps = -1;
+        int shownScoreRound = -1, shownScore0 = -1, shownScore1 = -1;
+
+        static void SetDisplay(VisualElement el, DisplayStyle next)
+        {
+            if (el != null && el.style.display != next)
+                el.style.display = next;
+        }
 
         public bool IsOpen => pinnedOpen || holdOpen;
         public void SetMinimalHud(bool minimal) => minimalHud = minimal;
@@ -216,14 +228,16 @@ namespace Fbt.View
             if (victoryHostActions != null)
             {
                 bool hosting = net != null && net.Network != null && (net.Network.IsHostStarted || net.Network.ServerManager.Started);
-                victoryHostActions.style.display = hosting ? DisplayStyle.Flex : DisplayStyle.None;
+                SetDisplay(victoryHostActions, hosting ? DisplayStyle.Flex : DisplayStyle.None);
             }
 
             if (world == null)
             {
                 ResetTracking();
                 Close();
-                bannerStack.style.display = pauseBackdrop.style.display = dummyCard.style.display = DisplayStyle.None;
+                SetDisplay(bannerStack, DisplayStyle.None);
+                SetDisplay(pauseBackdrop, DisplayStyle.None);
+                SetDisplay(dummyCard, DisplayStyle.None);
                 return;
             }
 
@@ -350,10 +364,10 @@ namespace Fbt.View
 
             bool showEnd = !lobbyBlocking && roundEndTimer > 0f;
             bool showFight = !lobbyBlocking && fightTimer > 0f && !showBuy;
-            roundEndCard.style.display = showEnd ? DisplayStyle.Flex : DisplayStyle.None;
-            buyCard.style.display = showBuy ? DisplayStyle.Flex : DisplayStyle.None;
-            fightCard.style.display = showFight ? DisplayStyle.Flex : DisplayStyle.None;
-            bannerStack.style.display = (showEnd || showBuy || showFight) ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(roundEndCard, showEnd ? DisplayStyle.Flex : DisplayStyle.None);
+            SetDisplay(buyCard, showBuy ? DisplayStyle.Flex : DisplayStyle.None);
+            SetDisplay(fightCard, showFight ? DisplayStyle.Flex : DisplayStyle.None);
+            SetDisplay(bannerStack, (showEnd || showBuy || showFight) ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
         static string FormatRoundEndBanner(sbyte winner, RoundEndReason reason)
@@ -386,9 +400,14 @@ namespace Fbt.View
                 var row = killRows[i];
                 row.Remaining -= dt;
                 if (row.Remaining <= 0f) { killFeedRoot.Remove(row.Root); killRows.RemoveAt(i); continue; }
-                row.Root.style.opacity = Mathf.Clamp01(row.Remaining / 1.4f);
+                float alpha = Mathf.Clamp01(row.Remaining / 1.4f);
+                if (Mathf.Abs(alpha - row.ShownOpacity) > 0.005f)
+                {
+                    row.ShownOpacity = alpha;
+                    row.Root.style.opacity = alpha;
+                }
             }
-            killFeedRoot.style.display = (!lobbyBlocking && killRows.Count > 0) ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(killFeedRoot, (!lobbyBlocking && killRows.Count > 0) ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
         void ConsumeKillEvents(Simulation sim, SeenEventBuffer seen)
@@ -461,7 +480,7 @@ namespace Fbt.View
         void UpdatePauseOverlay(Simulation world, bool lobbyBlocking)
         {
             bool show = world.Paused && !lobbyBlocking;
-            pauseBackdrop.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(pauseBackdrop, show ? DisplayStyle.Flex : DisplayStyle.None);
             if (!show) return;
             if (world.PauseTeam != shownPauseTeam)
             {
@@ -477,7 +496,7 @@ namespace Fbt.View
         {
             var d = world.Dummy;
             bool show = d.Enabled && !lobbyBlocking;
-            dummyCard.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            SetDisplay(dummyCard, show ? DisplayStyle.Flex : DisplayStyle.None);
             if (!show) return;
             float targetLeft = menuRoot != null && menuRoot.ClassListContains("expanded") ? 342f : 16f;
             if (dummyCard.style.left.value.value != targetLeft)
@@ -498,13 +517,18 @@ namespace Fbt.View
             }
             lastFogWorld = world;
             lastFogWorldTick = world.Tick;
-            scoreboardBackdrop.style.display = IsOpen ? DisplayStyle.Flex : DisplayStyle.None;
-            if (!IsOpen && world.Tick == lastSampledFogTick) return;
+            SetDisplay(scoreboardBackdrop, IsOpen ? DisplayStyle.Flex : DisplayStyle.None);
+            if (!IsOpen) return;
+
             lastSampledFogTick = world.Tick;
-            if (IsOpen)
+            var rounds = world.Rounds;
+            int roundNum = Mathf.Max(1, rounds.RoundNumber);
+            if (roundNum != shownScoreRound || rounds.Team0Score != shownScore0 || rounds.Team1Score != shownScore1)
             {
-                var rounds = world.Rounds;
-                scoreboardTitle.text = $"ТАБЛИЦА СЧЁТА · РАУНД {Mathf.Max(1, rounds.RoundNumber)} · {rounds.Team0Score} : {rounds.Team1Score}";
+                shownScoreRound = roundNum;
+                shownScore0 = rounds.Team0Score;
+                shownScore1 = rounds.Team1Score;
+                scoreboardTitle.text = $"ТАБЛИЦА СЧЁТА · РАУНД {roundNum} · {rounds.Team0Score} : {rounds.Team1Score}";
                 team0ScoreLabel.text = rounds.Team0Score.ToString();
                 team1ScoreLabel.text = rounds.Team1Score.ToString();
             }
@@ -525,24 +549,29 @@ namespace Fbt.View
                     snap.HasRelic = relicId != ItemId.None && unit.HasItem(relicId);
                     snap.GrailMask = unit.GrailBoonsMask;
                 }
-                if (!IsOpen) continue;
                 var rows = unit.Team == 0 ? team0Rows : team1Rows;
                 var host = unit.Team == 0 ? team0RowsHost : team1RowsHost;
                 int rowIdx = unit.Team == 0 ? idx0++ : idx1++;
                 while (rows.Count <= rowIdx) { var c = CreateScoreRow(); rows.Add(c); host.Add(c.Root); }
                 BindScoreRow(rows[rowIdx], drawnSim, unit, snap, own, ownTeam);
             }
-            if (!IsOpen) return;
-            for (int i = idx0; i < team0Rows.Count; i++) team0Rows[i].Root.style.display = DisplayStyle.None;
-            for (int i = idx1; i < team1Rows.Count; i++) team1Rows[i].Root.style.display = DisplayStyle.None;
+            for (int i = idx0; i < team0Rows.Count; i++) SetDisplay(team0Rows[i].Root, DisplayStyle.None);
+            for (int i = idx1; i < team1Rows.Count; i++) SetDisplay(team1Rows[i].Root, DisplayStyle.None);
         }
 
         void BindScoreRow(ScoreRowView row, Simulation sim, Unit unit, FogSnapshot snap, Unit own, int ownTeam)
         {
-            row.Root.style.display = DisplayStyle.Flex;
+            SetDisplay(row.Root, DisplayStyle.Flex);
             bool isOwn = own != null && unit.Id == own.Id, isAlly = own == null || unit.Team == ownTeam, dead = !unit.IsAlive;
             bool dc = net != null && net.IsUnitDisconnected(unit.Id);
-            row.Root.style.backgroundColor = isOwn ? new Color(0.16f, 0.14f, 0.08f, 0.85f) : new Color(0.08f, 0.10f, 0.14f, 0.78f);
+            sbyte ownState = isOwn ? (sbyte)1 : (sbyte)0;
+            sbyte deadState = dead ? (sbyte)1 : (sbyte)0;
+            if (row.ShownIsOwn != ownState)
+            {
+                row.ShownIsOwn = ownState;
+                row.Root.style.backgroundColor = isOwn ? new Color(0.16f, 0.14f, 0.08f, 0.85f) : new Color(0.08f, 0.10f, 0.14f, 0.78f);
+                row.HeroName.style.color = isOwn ? HudTheme.GoldBright : (dead ? HudTheme.Muted : HudTheme.Text);
+            }
 
             if (row.ShownHeroLoadout != unit.Loadout)
             {
@@ -551,11 +580,23 @@ namespace Fbt.View
                 row.HeroPortrait.style.backgroundImage = hv.PortraitTexture != null ? new StyleBackground(hv.PortraitTexture) : StyleKeyword.None;
                 row.HeroName.text = hv.ShortName;
             }
-            row.HeroPortrait.style.opacity = dead ? 0.4f : 1f;
-            row.HeroName.style.color = isOwn ? HudTheme.GoldBright : (dead ? HudTheme.Muted : HudTheme.Text);
-            row.DcTag.style.display = (dc || dead) ? DisplayStyle.Flex : DisplayStyle.None;
-            row.DcTag.text = dc ? "DC" : "✕";
-            row.DcTag.style.color = dc ? HudTheme.GoldBright : HudTheme.CrimsonSoft;
+            if (row.ShownDead != deadState)
+            {
+                row.ShownDead = deadState;
+                row.HeroPortrait.style.opacity = dead ? 0.4f : 1f;
+                row.HeroName.style.color = isOwn ? HudTheme.GoldBright : (dead ? HudTheme.Muted : HudTheme.Text);
+            }
+            sbyte dcState = dc ? (sbyte)2 : dead ? (sbyte)1 : (sbyte)0;
+            if (row.ShownDcState != dcState)
+            {
+                row.ShownDcState = dcState;
+                SetDisplay(row.DcTag, dcState != 0 ? DisplayStyle.Flex : DisplayStyle.None);
+                if (dcState != 0)
+                {
+                    row.DcTag.text = dc ? "DC" : "✕";
+                    row.DcTag.style.color = dc ? HudTheme.GoldBright : HudTheme.CrimsonSoft;
+                }
+            }
 
             string mLoadout = sim.GetMaster(unit)?.Loadout ?? "";
             if (row.ShownMasterLoadout != mLoadout)
@@ -564,11 +605,11 @@ namespace Fbt.View
                 if (!string.IsNullOrEmpty(mLoadout))
                 {
                     var mv = HeroVisual.For(mLoadout);
-                    row.MasterPortrait.style.display = DisplayStyle.Flex;
+                    SetDisplay(row.MasterPortrait, DisplayStyle.Flex);
                     row.MasterPortrait.style.backgroundImage = mv.PortraitTexture != null ? new StyleBackground(mv.PortraitTexture) : StyleKeyword.None;
                     row.MasterName.text = mv.ShortName;
                 }
-                else { row.MasterPortrait.style.display = DisplayStyle.None; row.MasterName.text = "—"; }
+                else { SetDisplay(row.MasterPortrait, DisplayStyle.None); row.MasterName.text = "—"; }
             }
 
             if (row.ShownKills != unit.Kills || row.ShownDeaths != unit.Deaths || row.ShownAssists != unit.Assists)
@@ -605,25 +646,45 @@ namespace Fbt.View
                 row.Gold.style.color = isAlly ? HudTheme.Gold : HudTheme.Muted;
             }
 
+            bool init = row.ItemsInitialized;
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
             {
                 var id = snap.Items[s];
                 ushort charges = snap.Charges[s];
-                var tex = ItemVisual.IconOf(id);
-                var slotEl = row.ItemIcons[s];
-                slotEl.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
-                BorderColor(slotEl, id != ItemId.None ? HudTheme.GoldLine : HudTheme.Line);
-                var chLbl = row.ItemCharges[s];
-                chLbl.style.display = charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                if (charges > 0) chLbl.text = charges.ToString();
+                if (!init || row.ShownItemIds[s] != id)
+                {
+                    row.ShownItemIds[s] = id;
+                    var tex = ItemVisual.IconOf(id);
+                    var slotEl = row.ItemIcons[s];
+                    slotEl.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
+                    BorderColor(slotEl, id != ItemId.None ? HudTheme.GoldLine : HudTheme.Line);
+                }
+                if (!init || row.ShownItemCharges[s] != charges)
+                {
+                    row.ShownItemCharges[s] = charges;
+                    var chLbl = row.ItemCharges[s];
+                    SetDisplay(chLbl, charges > 0 ? DisplayStyle.Flex : DisplayStyle.None);
+                    if (charges > 0) chLbl.text = charges.ToString();
+                }
             }
-            row.RelicBadge.style.color = snap.HasRelic ? HudTheme.GoldBright : HudTheme.LineStrong;
-            BorderColor(row.RelicBadge, snap.HasRelic ? HudTheme.Gold : HudTheme.Line);
-            for (int b = 0; b < RoundState.GrailBoonCount; b++)
+            row.ItemsInitialized = true;
+
+            sbyte relicState = snap.HasRelic ? (sbyte)1 : (sbyte)0;
+            if (row.ShownHasRelic != relicState)
             {
-                bool lit = (snap.GrailMask & (1 << b)) != 0;
-                row.BoonPips[b].style.backgroundColor = lit ? HudTheme.Gold : HudTheme.SlotEmpty;
-                BorderColor(row.BoonPips[b], lit ? HudTheme.GoldBright : HudTheme.LineStrong);
+                row.ShownHasRelic = relicState;
+                row.RelicBadge.style.color = snap.HasRelic ? HudTheme.GoldBright : HudTheme.LineStrong;
+                BorderColor(row.RelicBadge, snap.HasRelic ? HudTheme.Gold : HudTheme.Line);
+            }
+            if (row.ShownGrailMask != snap.GrailMask)
+            {
+                row.ShownGrailMask = snap.GrailMask;
+                for (int b = 0; b < RoundState.GrailBoonCount; b++)
+                {
+                    bool lit = (snap.GrailMask & (1 << b)) != 0;
+                    row.BoonPips[b].style.backgroundColor = lit ? HudTheme.Gold : HudTheme.SlotEmpty;
+                    BorderColor(row.BoonPips[b], lit ? HudTheme.GoldBright : HudTheme.LineStrong);
+                }
             }
         }
 

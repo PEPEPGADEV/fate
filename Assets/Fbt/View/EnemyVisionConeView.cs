@@ -18,6 +18,7 @@ namespace Fbt.View
         const int VertexCount = VertsPerRing * (RadialRings + 1);
         const int IndexCount = AngularSegments * RadialRings * 6;
         const float GroundHoverMeters = 0.06f;
+        const float GeomEps = 1e-3f;
 
         static readonly int IdBaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int IdAlert = Shader.PropertyToID("_Alert");
@@ -32,13 +33,26 @@ namespace Fbt.View
             public Mesh Mesh;
             public MaterialPropertyBlock Props;
             public Vector3[] Vertices;
-            public Vector2[] Uv0;
             public Vector2[] Uv1;
+            public bool HasCachedGeom;
+            public MapNavGrid LastNav;
+            public float LastPosX;
+            public float LastPosY;
+            public float LastFacingX;
+            public float LastFacingY;
+            public float LastRadius;
+            public float LastHalfAngle;
+            public float LastForwardRadius;
+            public float LastUv1ForwardRadius;
+            public bool HasCachedProps;
+            public float LastAlert;
+            public float LastCharge;
         }
 
         static readonly List<ConeSlot> slots = new List<ConeSlot>(2);
         static Material sharedMat;
         static int[] sharedIndices;
+        static Vector2[] sharedUv0;
         static bool reloadHooked;
 
         internal static bool ShouldShowConeFor(Simulation world, Unit u, Unit drawnUnit, int ownTeam)
@@ -74,7 +88,7 @@ namespace Fbt.View
                 if (!ShouldShowConeFor(world, u, drawnUnit, ownTeam)) continue;
 
                 var vision = world.GetUnitVision(drawnUnit);
-                if (!vision.IsDirectional) continue;
+                if (!vision.IsDirectional || vision.HideEnemyCone) continue;
 
                 var originSim = views != null && views.TryGetDrawnSimPosition(u.Id, out var drawnPos)
                     ? drawnPos
@@ -87,7 +101,7 @@ namespace Fbt.View
                 float effectiveCos = Mathf.Clamp((vision.CosInner + vision.CosOuter) * 0.5f, -0.99f, 0.999f);
                 bool alert = IsInForwardSector(originSim, vision, effectiveCos, ownUnit);
                 float charge = Mathf.Clamp01((vision.ForwardRadius - vision.Radius) / 360f);
-                RebuildSlotMesh(slot, originSim, vision, effectiveCos, alert ? 1f : 0f, charge);
+                RebuildSlotMesh(slot, world.Nav, originSim, vision, effectiveCos, alert ? 1f : 0f, charge);
                 if (!slot.Go.activeSelf) slot.Go.SetActive(true);
             }
 
@@ -133,7 +147,7 @@ namespace Fbt.View
 
             if (sharedMat == null)
             {
-                var shader = Shader.Find("Fbt/VisionCone");
+                var shader = Resources.Load<Shader>("VisionCone") ?? Shader.Find("Fbt/VisionCone");
                 if (shader == null) return null;
                 sharedMat = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
 #if UNITY_EDITOR
@@ -169,6 +183,20 @@ namespace Fbt.View
                 }
             }
 
+            if (sharedUv0 == null)
+            {
+                sharedUv0 = new Vector2[VertexCount];
+                for (int a = 0; a <= AngularSegments; a++)
+                {
+                    float signedAng = (a / (float)AngularSegments) * 2f - 1f;
+                    for (int r = 0; r <= RadialRings; r++)
+                    {
+                        float frac = r / (float)RadialRings;
+                        sharedUv0[r * VertsPerRing + a] = new Vector2(frac, signedAng);
+                    }
+                }
+            }
+
             var go = new GameObject("EnemyVisionCone") { hideFlags = HideFlags.HideAndDontSave };
             var mf = go.AddComponent<MeshFilter>();
             var mr = go.AddComponent<MeshRenderer>();
@@ -181,11 +209,10 @@ namespace Fbt.View
             var mesh = new Mesh { name = "EnemyVisionConeMesh", hideFlags = HideFlags.HideAndDontSave };
             mesh.MarkDynamic();
             var verts = new Vector3[VertexCount];
-            var uv0 = new Vector2[VertexCount];
             var uv1 = new Vector2[VertexCount];
-            mesh.vertices = verts;
-            mesh.uv = uv0;
-            mesh.uv2 = uv1;
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, sharedUv0);
+            mesh.SetUVs(1, uv1);
             mesh.SetIndices(sharedIndices, MeshTopology.Triangles, 0, calculateBounds: false);
             mf.sharedMesh = mesh;
 
@@ -197,7 +224,6 @@ namespace Fbt.View
                 Mesh = mesh,
                 Props = new MaterialPropertyBlock(),
                 Vertices = verts,
-                Uv0 = uv0,
                 Uv1 = uv1,
             };
             if (index < slots.Count) slots[index] = slot;
@@ -205,52 +231,84 @@ namespace Fbt.View
             return slot;
         }
 
-        static void RebuildSlotMesh(ConeSlot slot, System.Numerics.Vector2 originSim, in VisionProfile vision,
+        static void RebuildSlotMesh(ConeSlot slot, MapNavGrid nav, System.Numerics.Vector2 originSim, in VisionProfile vision,
             float sectorCos, float alert, float charge)
         {
-            float baseAngle = Mathf.Atan2(vision.ForwardDir.Y, vision.ForwardDir.X);
             float halfAngle = Mathf.Acos(sectorCos);
-            float forwardRadiusM = vision.ForwardRadius * WorldScale.MetersPerUnit;
-            float originX = originSim.X * WorldScale.MetersPerUnit;
-            float originZ = originSim.Y * WorldScale.MetersPerUnit;
-            float originY = WorldScale.GroundY(originX, originZ) + GroundHoverMeters;
+            bool geomDirty = !slot.HasCachedGeom
+                || slot.LastNav != nav
+                || Mathf.Abs(originSim.X - slot.LastPosX) > GeomEps
+                || Mathf.Abs(originSim.Y - slot.LastPosY) > GeomEps
+                || Mathf.Abs(vision.ForwardDir.X - slot.LastFacingX) > GeomEps
+                || Mathf.Abs(vision.ForwardDir.Y - slot.LastFacingY) > GeomEps
+                || Mathf.Abs(vision.Radius - slot.LastRadius) > GeomEps
+                || Mathf.Abs(halfAngle - slot.LastHalfAngle) > GeomEps
+                || Mathf.Abs(vision.ForwardRadius - slot.LastForwardRadius) > GeomEps;
 
-            var verts = slot.Vertices;
-            var uv0 = slot.Uv0;
-            var uv1 = slot.Uv1;
-
-            for (int a = 0; a <= AngularSegments; a++)
+            if (geomDirty)
             {
-                float signedAng = (a / (float)AngularSegments) * 2f - 1f; // [-1..1]
-                float worldAngle = baseAngle + signedAng * halfAngle;
-                float dx = Mathf.Cos(worldAngle);
-                float dy = Mathf.Sin(worldAngle);
+                bool uv1Dirty = !slot.HasCachedGeom || Mathf.Abs(vision.ForwardRadius - slot.LastUv1ForwardRadius) > GeomEps;
+                float baseAngle = Mathf.Atan2(vision.ForwardDir.Y, vision.ForwardDir.X);
+                float forwardRadiusM = vision.ForwardRadius * WorldScale.MetersPerUnit;
+                float originX = originSim.X * WorldScale.MetersPerUnit;
+                float originZ = originSim.Y * WorldScale.MetersPerUnit;
+                float originY = WorldScale.GroundY(originX, originZ) + GroundHoverMeters;
 
-                for (int r = 0; r <= RadialRings; r++)
+                var verts = slot.Vertices;
+                var uv1 = slot.Uv1;
+
+                for (int a = 0; a <= AngularSegments; a++)
                 {
-                    float frac = r / (float)RadialRings;
-                    float distM = forwardRadiusM * frac;
-                    float wx = originX + dx * distM;
-                    float wz = originZ + dy * distM;
-                    float wy = r == 0 ? originY : WorldScale.GroundY(wx, wz) + GroundHoverMeters;
-                    int idx = r * VertsPerRing + a;
-                    verts[idx] = new Vector3(wx, wy, wz);
-                    uv0[idx] = new Vector2(frac, signedAng);
-                    uv1[idx] = new Vector2(distM, 0f);
+                    float signedAng = (a / (float)AngularSegments) * 2f - 1f; // [-1..1]
+                    float worldAngle = baseAngle + signedAng * halfAngle;
+                    float dx = Mathf.Cos(worldAngle);
+                    float dy = Mathf.Sin(worldAngle);
+
+                    for (int r = 0; r <= RadialRings; r++)
+                    {
+                        float frac = r / (float)RadialRings;
+                        float distM = forwardRadiusM * frac;
+                        float wx = originX + dx * distM;
+                        float wz = originZ + dy * distM;
+                        float wy = r == 0 ? originY : WorldScale.GroundY(wx, wz) + GroundHoverMeters;
+                        int idx = r * VertsPerRing + a;
+                        verts[idx] = new Vector3(wx, wy, wz);
+                        if (uv1Dirty)
+                            uv1[idx] = new Vector2(distM, 0f);
+                    }
                 }
+
+                slot.Mesh.SetVertices(verts);
+                if (uv1Dirty)
+                {
+                    slot.Mesh.SetUVs(1, uv1);
+                    slot.LastUv1ForwardRadius = vision.ForwardRadius;
+                }
+                float boundExtent = forwardRadiusM * 2f + 2f;
+                slot.Mesh.bounds = new Bounds(new Vector3(originX, originY, originZ), new Vector3(boundExtent, 40f, boundExtent));
+
+                slot.HasCachedGeom = true;
+                slot.LastNav = nav;
+                slot.LastPosX = originSim.X;
+                slot.LastPosY = originSim.Y;
+                slot.LastFacingX = vision.ForwardDir.X;
+                slot.LastFacingY = vision.ForwardDir.Y;
+                slot.LastRadius = vision.Radius;
+                slot.LastHalfAngle = halfAngle;
+                slot.LastForwardRadius = vision.ForwardRadius;
             }
 
-            slot.Mesh.SetVertices(verts);
-            slot.Mesh.SetUVs(0, uv0);
-            slot.Mesh.SetUVs(1, uv1);
-            float boundExtent = forwardRadiusM * 2f + 2f;
-            slot.Mesh.bounds = new Bounds(new Vector3(originX, originY, originZ), new Vector3(boundExtent, 40f, boundExtent));
-
-            slot.Props.Clear();
-            slot.Props.SetColor(IdBaseColor, SensorRed);
-            slot.Props.SetFloat(IdAlert, alert);
-            slot.Props.SetFloat(IdCharge, charge);
-            slot.Renderer.SetPropertyBlock(slot.Props);
+            if (!slot.HasCachedProps || Mathf.Abs(alert - slot.LastAlert) > 1e-4f || Mathf.Abs(charge - slot.LastCharge) > 1e-4f)
+            {
+                slot.Props.Clear();
+                slot.Props.SetColor(IdBaseColor, SensorRed);
+                slot.Props.SetFloat(IdAlert, alert);
+                slot.Props.SetFloat(IdCharge, charge);
+                slot.Renderer.SetPropertyBlock(slot.Props);
+                slot.HasCachedProps = true;
+                slot.LastAlert = alert;
+                slot.LastCharge = charge;
+            }
         }
 
         static void DestroyRuntime(Object obj)

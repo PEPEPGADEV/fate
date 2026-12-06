@@ -255,7 +255,8 @@ namespace Fbt.View
               $"За каждые {f.DistancePerStack:0} пройденной дистанции даёт +1 стак Lightning Fast (до {f.MaxStacks}). " +
               $"При сближении с врагом в радиусе {f.TriggerRadius:0} с {f.MinTriggerStacks}+ стаками тратит все стаки и совершает по одному сквозному проходу (LVL {f.EffectiveCombatLevel(u)}) за каждый стак: " +
               $"{f.DamageMultiplier:0.##} × ЛОВ{Dmg(u, f.DamageMultiplier)} и +{f.TremorStacks} Тремора всем на узкой линии. " +
-              $"Если выполнены все {f.MaxStacks} ударов — в конце наносит ещё {f.FinisherDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.FinisherDamageMultiplier)} и вызывает Tremor Burst.";
+              $"Если выполнены все {f.MaxStacks} ударов — в конце наносит ещё {f.FinisherDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.FinisherDamageMultiplier)} и вызывает Tremor Burst. " +
+              "Серия прерывается, если цель резко перемещается (например, W печатью) или разрывает дистанцию.";
             if (VespaTalents.HasMaximizeSpeed(u))
                 text += $" Maximize speed: позволяет свободно пробегать сквозь стены, здания и возвышенности; каждое успешное попадание навыком с уроном сокращает КД на {VespaTalents.MaximizeSpeedCooldownReduction:0.#} с (1 раз за навык).";
             return text;

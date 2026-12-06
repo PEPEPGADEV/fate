@@ -88,6 +88,12 @@ namespace Fbt.View
 
         public VfxSoundPlayer(Transform parent) => this.parent = parent;
 
+        public void PrewarmVoices(int count)
+        {
+            int target = Mathf.Clamp(count, 0, MaxVoices);
+            while (voices.Count < target) voices.Add(CreateVoice());
+        }
+
         public void Prewarm(RenderSound renderer)
         {
             if (renderer == null || string.IsNullOrEmpty(renderer.SoundName)) return;
@@ -208,19 +214,7 @@ namespace Fbt.View
             }
             if (voices.Count < MaxVoices)
             {
-                var host = new GameObject("VFX Sound");
-                host.transform.SetParent(parent, false);
-                var src = host.AddComponent<AudioSource>();
-                src.playOnAwake = false;
-                src.spatialBlend = 1f;
-                src.dopplerLevel = 0f;
-                src.rolloffMode = AudioRolloffMode.Linear;
-                src.minDistance = 8f;
-                src.maxDistance = 42f;
-                var lp = host.AddComponent<AudioLowPassFilter>();
-                lp.cutoffFrequency = 22000f;
-                lp.enabled = false;
-                var voice = new Voice { Host = host, Source = src, LowPass = lp };
+                var voice = CreateVoice();
                 voices.Add(voice);
                 return voice;
             }
@@ -230,6 +224,23 @@ namespace Fbt.View
                 if (!v.Bound && v.Source != null) { v.Source.Stop(); v.Paused = false; return v; }
             }
             return null;
+        }
+
+        Voice CreateVoice()
+        {
+            var host = new GameObject("VFX Sound");
+            host.transform.SetParent(parent, false);
+            var src = host.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.spatialBlend = 1f;
+            src.dopplerLevel = 0f;
+            src.rolloffMode = AudioRolloffMode.Linear;
+            src.minDistance = 8f;
+            src.maxDistance = 42f;
+            var lp = host.AddComponent<AudioLowPassFilter>();
+            lp.cutoffFrequency = 22000f;
+            lp.enabled = false;
+            return new Voice { Host = host, Source = src, LowPass = lp };
         }
 
         internal static AudioClip ResolveClip(string soundName, out float eventVolume)

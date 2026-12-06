@@ -8,6 +8,9 @@ namespace Fbt.View
     {
         VisualElement dragItemCapturer;
         int capturedPointerId = -1;
+        VisualElement masterShopSection, masterSealCard, masterRefreshCard;
+        Label masterSealCostLabel, masterRefreshCostLabel;
+        readonly int[] shownShopStockKey = new int[ItemCatalog.BaseShopItems.Length];
 
         void InitEconomyAndPopovers(VisualElement root)
         {
@@ -159,7 +162,9 @@ namespace Fbt.View
                     baseShopGrid.Add(card);
                     baseShopCards[i] = card;
                     baseShopCostLabels[i] = cost;
+                    shownShopStockKey[i] = int.MinValue;
                 }
+                InitMasterShopServices();
             }
             relicOffer = root.Q("relic-offer");
             relicOfferIcon = root.Q("relic-offer-icon");
@@ -182,6 +187,81 @@ namespace Fbt.View
                 relicOffer.RegisterCallback<PointerEnterEvent>(_ => OpenRelicOfferTooltip(relicOffer));
                 relicOffer.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredRelicOffer) HideTooltip(); });
             }
+        }
+
+        void InitMasterShopServices()
+        {
+            if (baseShopGrid?.parent == null) return;
+            masterShopSection = new VisualElement { name = "master-shop-services" };
+
+            var divider = new VisualElement { pickingMode = PickingMode.Ignore };
+            divider.AddToClassList("popover-divider");
+            masterShopSection.Add(divider);
+
+            var heading = new Label("УСЛУГИ МАСТЕРА") { pickingMode = PickingMode.Ignore };
+            heading.AddToClassList("shop-section-title");
+            masterShopSection.Add(heading);
+
+            var row = new VisualElement();
+            row.style.flexDirection = FlexDirection.Row;
+            row.style.width = 420f;
+            row.style.marginBottom = 2f;
+
+            masterSealCard = CreateMasterServiceCard(
+                "shop-buy-master-seal", "+1 Командная Печать",
+                RoundState.MasterSealShopCost, "Hud/cmd_seal_4",
+                isRefresh: false, out masterSealCostLabel);
+            masterRefreshCard = CreateMasterServiceCard(
+                "shop-refresh-master-seals", "Обновить КД печатей",
+                RoundState.MasterRefreshSealsCost, "Hud/master_resonator",
+                isRefresh: true, out masterRefreshCostLabel);
+
+            row.Add(masterSealCard);
+            row.Add(masterRefreshCard);
+            masterShopSection.Add(row);
+
+            int insertIdx = baseShopGrid.parent.IndexOf(baseShopGrid) + 1;
+            baseShopGrid.parent.Insert(insertIdx, masterShopSection);
+        }
+
+        VisualElement CreateMasterServiceCard(string elementName, string titleText, int baseCost, string iconPath, bool isRefresh, out Label costLabel)
+        {
+            var card = new VisualElement { name = elementName };
+            card.AddToClassList("shop-item-card");
+            card.style.flexGrow = 1f;
+            card.style.width = StyleKeyword.Auto;
+
+            var icon = new VisualElement { pickingMode = PickingMode.Ignore };
+            icon.AddToClassList("shop-item-icon");
+            var tex = Resources.Load<Texture2D>(iconPath);
+            if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
+
+            var texts = new VisualElement { pickingMode = PickingMode.Ignore };
+            texts.AddToClassList("shop-item-texts");
+            var title = new Label(titleText) { pickingMode = PickingMode.Ignore };
+            title.AddToClassList("shop-item-name");
+            costLabel = new Label($"{baseCost:N0}") { pickingMode = PickingMode.Ignore };
+            costLabel.AddToClassList("shop-item-cost");
+            texts.Add(title);
+            texts.Add(costLabel);
+
+            card.Add(icon);
+            card.Add(texts);
+
+            card.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.button != 0 && e.button != 1) return;
+                e.StopPropagation();
+                GameAudioManager.PlayUiClick();
+                if (this.net != null)
+                {
+                    if (isRefresh) this.net.RequestRefreshMasterSeals();
+                    else this.net.RequestBuyMasterSeal();
+                }
+            });
+            card.RegisterCallback<PointerEnterEvent>(_ => OpenMasterServiceTooltip(card, isRefresh));
+            card.RegisterCallback<PointerLeaveEvent>(_ => HideTooltip());
+            return card;
         }
 
         ItemSlotView CreateItemSlotView(int slotIndex)
@@ -286,6 +366,8 @@ namespace Fbt.View
                         itemDragGhost.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
                         itemDragGhost.style.display = DisplayStyle.Flex;
                     }
+                    if (stashPanel != null && world != null && economyHero != null && world.IsInBaseShop(economyHero))
+                        stashPanel.style.display = DisplayStyle.Flex;
                 }
                 if (draggingItem)
                 {
@@ -500,9 +582,21 @@ namespace Fbt.View
                     view.Charges.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
                 }
 
+                var batRecast = !hideEnemyCd && item.Id == ItemId.Bat ? BatRecastModifier.Of(hero) : null;
+                bool batRecastReady = batRecast != null && batRecast.CanRecastNow;
                 float cdRem = item.IsEmpty || hideEnemyCd ? 0f : item.CooldownRemaining;
                 float cdTotal = item.IsEmpty ? 0f : ItemCatalog.BaseCooldown(item.Id);
                 float cdFrac = cdRem > 0f ? (cdTotal > 0f ? Mathf.Clamp01(cdRem / cdTotal) : 1f) : 0f;
+                if (batRecastReady)
+                {
+                    cdRem = 0f;
+                    cdFrac = 0f;
+                }
+                else if (batRecast != null && batRecast.LockoutRemaining > 0f)
+                {
+                    cdRem = batRecast.LockoutRemaining;
+                    cdFrac = Mathf.Clamp01(batRecast.LockoutRemaining / ItemCatalog.BatGuardRecastLockout);
+                }
                 view.Progress.SetProgress(cdFrac, -1f, -1f);
 
                 int cdKey = cdRem >= 1f ? 100000 + Mathf.CeilToInt(cdRem)
@@ -525,7 +619,8 @@ namespace Fbt.View
                 view.Root.EnableInClassList("filled", !item.IsEmpty);
                 view.Root.EnableInClassList("active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
                 view.Root.EnableInClassList("cooling", cdRem > 0f);
-                view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount && playerInput != null && playerInput.ArmedItemSlot == i);
+                view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount
+                    && ((playerInput != null && playerInput.ArmedItemSlot == i) || batRecastReady));
                 view.Root.EnableInClassList("menu-open", !readOnly && contextMenuSlot == i);
             }
 
@@ -533,7 +628,7 @@ namespace Fbt.View
 
             if (readOnly) return;
 
-            if (stashPanel != null) stashPanel.style.display = anyStash ? DisplayStyle.Flex : DisplayStyle.None;
+            if (stashPanel != null) stashPanel.style.display = (anyStash || (draggingItem && inBase)) ? DisplayStyle.Flex : DisplayStyle.None;
             stashTransferBtn?.SetEnabled(anyStash && inBase);
 
             bool canBlackMarket = BlackMarketPanel.CanOwnHeroUse(world, hero);
@@ -594,18 +689,20 @@ namespace Fbt.View
                 talentToggleBtn.EnableInClassList("open", isTalentTreeOpen?.Invoke() == true);
             }
 
-            if (holyGrailBoard != null)
+            SetDisplay(holyGrailBoard, grailOpen ? DisplayStyle.Flex : DisplayStyle.None);
+            if (holyGrailBoard != null && grailOpen)
             {
-                holyGrailBoard.style.display = grailOpen ? DisplayStyle.Flex : DisplayStyle.None;
-                if (grailOpen)
+                for (int b = 1; b <= RoundState.GrailBoonCount; b++)
                 {
-                    for (int b = 1; b <= RoundState.GrailBoonCount; b++)
+                    var card = grailBoonCards[b - 1];
+                    var stateLbl = grailBoonStates[b - 1];
+                    if (card == null) continue;
+                    bool used = hero.HasGrailBoon(b);
+                    bool avail = !used && hero.GrailShards > 0;
+                    int stateCode = used ? 2 : avail ? 1 : 0;
+                    if (stateCode != shownGrailBoonStates[b - 1])
                     {
-                        var card = grailBoonCards[b - 1];
-                        var stateLbl = grailBoonStates[b - 1];
-                        if (card == null) continue;
-                        bool used = hero.HasGrailBoon(b);
-                        bool avail = !used && hero.GrailShards > 0;
+                        shownGrailBoonStates[b - 1] = stateCode;
                         card.EnableInClassList("used", used);
                         card.EnableInClassList("available", avail);
                         card.EnableInClassList("locked", !used && !avail);
@@ -615,57 +712,136 @@ namespace Fbt.View
                 }
             }
 
-            if (relicShopPanel != null)
+            SetDisplay(relicShopPanel, shopOpen ? DisplayStyle.Flex : DisplayStyle.None);
+            if (relicShopPanel != null && shopOpen)
             {
-                relicShopPanel.style.display = shopOpen ? DisplayStyle.Flex : DisplayStyle.None;
-                if (shopOpen)
+                int baseHeaderState = inBase ? 1 : 0;
+                if (baseShopHeader != null && baseHeaderState != shownBaseShopHeaderState)
                 {
-                    if (baseShopHeader != null)
+                    shownBaseShopHeaderState = baseHeaderState;
+                    baseShopHeader.text = inBase ? "на базе — доступна" : "вне базы — варды, даст и пиво";
+                    baseShopHeader.EnableInClassList("in-base", inBase);
+                }
+                bool hasSlot = hero.FindOpenSlot(includeStash: true) >= 0;
+                int discountPct = Mathf.RoundToInt(hero.BaseShopDiscountPercent);
+                bool discountChanged = discountPct != shownShopDiscountPct;
+                if (discountChanged) shownShopDiscountPct = discountPct;
+                for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
+                {
+                    var card = baseShopCards[i];
+                    if (card == null) continue;
+                    var itemId = ItemCatalog.BaseShopItems[i];
+                    int itemCost = world.GetBaseShopItemCost(hero, itemId);
+                    bool inStock = true;
+                    if (ItemCatalog.HasShopStock(itemId))
                     {
-                        baseShopHeader.text = inBase ? "на базе — доступна" : "подойдите к базе";
-                        baseShopHeader.EnableInClassList("in-base", inBase);
+                        int stock = world.GetShopItemStock(hero.Team, itemId, out int maxStock, out float restockRem);
+                        inStock = stock > 0;
+                        int restockSec = stock < maxStock ? Mathf.Max(1, Mathf.CeilToInt(restockRem)) : 0;
+                        int stockKey = (itemCost << 12) ^ (stock << 6) ^ restockSec;
+                        if (stockKey != shownShopStockKey[i] && baseShopCostLabels[i] != null)
+                        {
+                            shownShopStockKey[i] = stockKey;
+                            baseShopCostLabels[i].text = restockSec > 0
+                                ? $"{itemCost:N0} · {stock}/{maxStock} ({restockSec}с)"
+                                : $"{itemCost:N0} · {stock}/{maxStock}";
+                        }
                     }
-                    bool hasSlot = hero.FindOpenSlot(includeStash: true) >= 0;
-                    int discountPct = Mathf.RoundToInt(hero.BaseShopDiscountPercent);
-                    bool discountChanged = discountPct != shownShopDiscountPct;
-                    if (discountChanged) shownShopDiscountPct = discountPct;
-                    for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
+                    else if (discountChanged && baseShopCostLabels[i] != null)
                     {
-                        var card = baseShopCards[i];
-                        if (card == null) continue;
-                        var itemId = ItemCatalog.BaseShopItems[i];
-                        int itemCost = world.GetBaseShopItemCost(hero, itemId);
-                        if (discountChanged && baseShopCostLabels[i] != null)
-                            baseShopCostLabels[i].text = $"{itemCost:N0}";
-                        bool canStack = CanStackIntoInventory(hero, itemId);
-                        bool canBuy = inBase && hero.Gold >= itemCost && (hasSlot || canStack);
-                        card.EnableInClassList("can-buy", canBuy);
-                        card.EnableInClassList("disabled", !canBuy);
+                        baseShopCostLabels[i].text = $"{itemCost:N0}";
                     }
-                    if (hero.Loadout != shownRelicLoadout || discountChanged)
+                    bool canStack = CanStackIntoInventory(hero, itemId);
+                    bool canBuy = inStock && (inBase || ItemCatalog.IsBuyableAnywhere(itemId)) && hero.Gold >= itemCost && (hasSlot || canStack);
+                    card.EnableInClassList("can-buy", canBuy);
+                    card.EnableInClassList("disabled", !canBuy);
+                }
+                var shopMaster = world.GetMaster(hero);
+                if (masterShopSection != null)
+                {
+                    SetDisplay(masterShopSection, shopMaster != null ? DisplayStyle.Flex : DisplayStyle.None);
+                    if (shopMaster != null)
                     {
-                        shownRelicLoadout = hero.Loadout;
-                        var tex = relicId != ItemId.None ? ItemVisual.IconOf(relicId) : ItemVisual.RelicTokenIcon;
-                        if (relicOfferIcon != null)
-                            relicOfferIcon.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
-                        if (relicOfferTitle != null)
-                            relicOfferTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
-                        if (relicOfferCost != null)
-                            relicOfferCost.text = $"{relicCost:N0} зол.";
+                        int sealCost = world.GetMasterSealShopCost(hero);
+                        int refreshCost = world.GetMasterRefreshSealsCost(hero);
+                        if (sealCost != shownMasterSealCost)
+                        {
+                            shownMasterSealCost = sealCost;
+                            if (masterSealCostLabel != null) masterSealCostLabel.text = $"{sealCost:N0}";
+                        }
+                        if (refreshCost != shownMasterRefreshCost)
+                        {
+                            shownMasterRefreshCost = refreshCost;
+                            if (masterRefreshCostLabel != null) masterRefreshCostLabel.text = $"{refreshCost:N0}";
+                        }
+                        bool canBuySeal = inBase && hero.IsAlive && shopMaster.MasterMana < shopMaster.MasterMaxMana && hero.Gold >= sealCost;
+                        bool anyMasterCd = false;
+                        for (int a = 0; a < shopMaster.Abilities.Count; a++)
+                        {
+                            if (shopMaster.Abilities[a] is MasterAbilityBase && shopMaster.Abilities[a].CooldownRemaining > 0f)
+                            {
+                                anyMasterCd = true;
+                                break;
+                            }
+                        }
+                        bool canRefreshSeals = inBase && hero.IsAlive && anyMasterCd && hero.Gold >= refreshCost;
+                        if (masterSealCard != null)
+                        {
+                            masterSealCard.EnableInClassList("can-buy", canBuySeal);
+                            masterSealCard.EnableInClassList("disabled", !canBuySeal);
+                        }
+                        if (masterRefreshCard != null)
+                        {
+                            masterRefreshCard.EnableInClassList("can-buy", canRefreshSeals);
+                            masterRefreshCard.EnableInClassList("disabled", !canRefreshSeals);
+                        }
                     }
-                    if (relicOfferStatus != null)
+                }
+                if (hero.Loadout != shownRelicLoadout || relicCost != shownRelicCost)
+                {
+                    shownRelicLoadout = hero.Loadout;
+                    shownRelicCost = relicCost;
+                    var tex = relicId != ItemId.None ? ItemVisual.IconOf(relicId) : ItemVisual.RelicTokenIcon;
+                    if (relicOfferIcon != null)
+                        relicOfferIcon.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
+                    if (relicOfferTitle != null)
+                        relicOfferTitle.text = relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя";
+                    if (relicOfferCost != null)
+                        relicOfferCost.text = $"{relicCost:N0} зол.";
+                }
+                if (relicOfferStatus != null)
+                {
+                    int statusKind = relicId == ItemId.None ? 0
+                        : hasRelic ? 1
+                        : !inBase ? 2
+                        : hero.Gold < relicCost ? 3
+                        : !hasSlot ? 4
+                        : 5;
+                    int statusGold = statusKind == 3 ? hero.Gold : -1;
+                    int statusCost = statusKind == 3 ? relicCost : -1;
+                    if (statusKind != shownRelicStatusKind || statusGold != shownRelicStatusGold || statusCost != shownRelicStatusCost)
                     {
-                        string status = relicId == ItemId.None ? "Нет реликвии для этого героя"
-                            : hasRelic ? "Уже куплена"
-                            : !inBase ? "Подойдите к базе"
-                            : hero.Gold < relicCost ? $"Недостаточно золота ({hero.Gold:N0} / {relicCost:N0})"
-                            : hero.FindOpenSlot(includeStash: true) < 0 ? "Инвентарь и тайник заполнены"
-                            : "Готово к покупке";
-                        relicOfferStatus.text = status;
+                        shownRelicStatusKind = statusKind;
+                        shownRelicStatusGold = statusGold;
+                        shownRelicStatusCost = statusCost;
+                        relicOfferStatus.text = statusKind switch
+                        {
+                            0 => "Нет реликвии для этого героя",
+                            1 => "Уже куплена",
+                            2 => "Подойдите к базе",
+                            3 => $"Недостаточно золота ({hero.Gold:N0} / {relicCost:N0})",
+                            4 => "Инвентарь и тайник заполнены",
+                            _ => "Готово к покупке",
+                        };
                         relicOfferStatus.EnableInClassList("ready", canBuyRelic);
                     }
-                    if (buyRelicBtn != null)
+                }
+                if (buyRelicBtn != null)
+                {
+                    int buyBtnState = (hasRelic ? 2 : 0) | (canBuyRelic ? 1 : 0);
+                    if (buyBtnState != shownBuyRelicBtnState)
                     {
+                        shownBuyRelicBtnState = buyBtnState;
                         buyRelicBtn.text = hasRelic ? "КУПЛЕНО" : "КУПИТЬ";
                         buyRelicBtn.SetEnabled(canBuyRelic);
                     }

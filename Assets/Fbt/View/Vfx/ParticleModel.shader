@@ -91,14 +91,15 @@ Shader "Fbt/ParticleModel"
             #pragma fragment Frag
             #pragma multi_compile_local _MODE_GHOST _MODE_DISSOLVE _MODE_TEXTURED
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
-            #pragma multi_compile _ _FORWARD_PLUS
+            #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #if !defined(_MODE_GHOST)
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #endif
 
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             TEXTURE2D(_MaskMap); SAMPLER(sampler_MaskMap);
@@ -126,6 +127,7 @@ Shader "Fbt/ParticleModel"
                 UNITY_DEFINE_INSTANCED_PROP(float, _VfxTime)
             UNITY_INSTANCING_BUFFER_END(Props)
 
+            #if !defined(_MODE_GHOST)
             // Textures import as sRGB once; undo sRGB decode for raw mask channels.
             float SrgbLinearToGammaChannel(float x)
             {
@@ -133,7 +135,6 @@ Shader "Fbt/ParticleModel"
                 return x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
             }
 
-            #if !defined(_MODE_GHOST)
             float2 TransformUv(float2 uv, float vfxTime)
             {
                 // Rotate in Source UV orientation (V-down -> negate angle in Unity V-up) before offset/scroll.

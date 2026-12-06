@@ -90,7 +90,7 @@ namespace Fbt.Core.Tests
             caster.TimeScale = 0.5f;
             Run(0.6);
             Assert.AreEqual(before - 2f * caster.Agility * G.PulseDamage * 0.75f, target.Health, 0.02f);
-            Assert.IsTrue(target.IsStunned);
+            Assert.IsFalse(target.IsStunned, "Combo charge pulses must not stun");
             Assert.AreEqual(protectedBefore, protectedTarget.Health);
             Assert.AreEqual(ThunderComboStage.Charging, G.Stage);
         }
@@ -102,7 +102,7 @@ namespace Fbt.Core.Tests
             Start(); Run(2.9); float before = target.Health;
             Until(ThunderComboStage.Overcharge);
             Assert.AreEqual(before - caster.Agility * G.BlastDamage * 0.75f, target.Health, 0.02f);
-            Assert.IsTrue(target.IsStunned); Assert.IsNotNull(target.Knockback);
+            Assert.IsFalse(target.IsStunned, "Combo overcharge blast must not stun"); Assert.IsNotNull(target.Knockback);
             Assert.IsTrue(caster.IsComboProtected);
             Assert.AreEqual(0f, sim.ApplyDamage(target, caster, 1000000f));
             Assert.IsNull(sim.ApplyModifier<StunModifier>(caster, target, 1f));
@@ -172,6 +172,7 @@ namespace Fbt.Core.Tests
             Until(ThunderComboStage.Return);
             Assert.AreEqual(before - caster.Agility * G.DashAbility.DamageMultiplier * 0.75f, target.Health, 0.02f);
             Assert.AreEqual(offBefore, offLine.Health);
+            Assert.IsFalse(target.IsStunned, "Combo dash must not stun");
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             Assert.Greater(caster.Position.X, 1499f);
             Until(ThunderComboStage.Flight);
@@ -180,6 +181,49 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, ZenitsuD.Of(caster).StoredCharge);
             Assert.Greater(G.FlightRemaining, 27f - 2f);
             Assert.AreEqual(before - caster.Agility * (G.DashAbility.DamageMultiplier + ZenitsuD.Of(caster).DamageMultiplier) * 0.75f, target.Health, 0.03f);
+            Assert.IsFalse(target.IsStunned, "D mark burst from a Combo dash must not stun");
+        }
+
+        [Test]
+        public void FinalComboDash_DBurstAfterComboEnds_DoesNotStun_AndSurvivesSnapshot()
+        {
+            Assert.AreEqual(0f, G.PulseStun);
+            Assert.AreEqual(0f, G.BlastStun);
+            Assert.AreEqual(0f, G.LightningStun);
+            Assert.AreEqual(0f, G.DashAbility.StunDuration);
+
+            Fly();
+            Run(28.5);
+            var target = Enemy(Vector2.Zero);
+            G.nextLightning = 10f;
+            float before = target.Health;
+
+            Assert.IsTrue(sim.Apply(caster, Order.CastLine(0, Vector2.Zero, 0f)));
+            Assert.IsTrue(G.EndAfterDash);
+            Until(ThunderComboStage.None);
+            Assert.IsFalse(G.Active);
+            var d = ZenitsuD.Of(caster);
+            Assert.IsTrue(d.Finishing, "D finisher must still be pending after final combo dash ends");
+            Assert.IsFalse(target.IsStunned);
+
+            // Round-trip snapshot while Finishing with suppressed stun; both live & restored must burst with NO stun.
+            var restored = Restore(Snapshot(sim), authority: true);
+            var restoredTarget = restored.GetUnit(target.Id);
+            var restoredD = ZenitsuD.Of(restored.GetUnit(caster.Id));
+
+            for (int i = Ticks(0.7); i > 0; i--)
+            {
+                sim.Step();
+                restored.Step();
+                Assert.IsFalse(target.IsStunned, "Live D burst after final combo dash must never stun");
+                Assert.IsFalse(restoredTarget.IsStunned, "Restored D burst after final combo dash must never stun");
+            }
+
+            Assert.Greater(d.LastBurstTick, 0);
+            Assert.AreEqual(d.LastBurstTick, restoredD.LastBurstTick);
+            float expected = before - caster.Agility * (G.DashAbility.DamageMultiplier + d.DamageMultiplier) * 0.75f;
+            Assert.AreEqual(expected, target.Health, 0.03f);
+            Assert.AreEqual(expected, restoredTarget.Health, 0.03f);
         }
 
         [Test]
@@ -512,7 +556,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void ComboLightnings_DamageAndStunAllies_WhileChargeAndBlastStayEnemyOnly()
+        public void ComboLightnings_DamageAlliesWithoutStun_WhileChargeAndBlastStayEnemyOnly()
         {
             var ally = sim.Spawn(0, caster.Position + new Vector2(120f, 0f), 100000f, 350f, Loadouts.Ikki);
             var protectedAlly = sim.Spawn(0, Vector2.Zero, 100000f, 350f, Loadouts.Ikki);
@@ -562,7 +606,7 @@ namespace Fbt.Core.Tests
             }
 
             Assert.IsTrue(struckAlly, "Ambient Zenitsu combo lightnings must damage allies");
-            Assert.IsTrue(ally.IsStunned, "Ambient Zenitsu combo lightnings must stun allies");
+            Assert.IsFalse(ally.IsStunned, "Ambient Zenitsu combo lightnings must not stun allies");
             Assert.AreEqual(protectedAlly.MaxHealth, protectedAlly.Health, 1e-3f, "Protected ally must be spared by combo lightnings");
             Assert.AreEqual(casterBefore, caster.Health, 1e-3f, "Zenitsu himself must not be hit by his own combo lightnings");
         }

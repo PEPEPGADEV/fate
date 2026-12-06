@@ -61,7 +61,7 @@ namespace Fbt.Core
         public float SumiEDetonateTime { get; private set; } = 1.54f;
         public float HitDamageMultiplier { get; private set; } = 0f;
         public float StrikeDamageMultiplier { get; private set; } = 0f;
-        public float FinisherDamageMultiplier { get; private set; } = 20.0f;
+        public float FinisherDamageMultiplier { get; private set; } = 7.15f;
         public float BonusDamagePercentPerStack { get; private set; } = 0.01f;
         public float SurvivorStunDuration { get; private set; } = 1.2f;
         public float SurvivorKnockbackDistance { get; private set; } = 560f;
@@ -148,7 +148,7 @@ namespace Fbt.Core
                 SumiEDetonateTime = Math.Max(0.05f, Kv1.Float(values, "sumie_detonate_time", 1.54f)),
                 HitDamageMultiplier = Math.Max(0f, Kv1.Float(values, "hit_damage_multiplier", 0f)),
                 StrikeDamageMultiplier = Math.Max(0f, Kv1.Float(values, "strike_damage_multiplier", 0f)),
-                FinisherDamageMultiplier = Math.Max(0f, Kv1.Float(values, "finisher_damage_multiplier", 20.0f)),
+                FinisherDamageMultiplier = Math.Max(0f, Kv1.Float(values, "finisher_damage_multiplier", 7.15f)),
                 BonusDamagePercentPerStack = Math.Max(0f, Kv1.Float(values, "bonus_damage_percent_per_stack", 1.0f)) / 100f,
                 SurvivorStunDuration = Math.Max(0f, Kv1.Float(values, "survivor_stun_duration", 1.2f)),
                 SurvivorKnockbackDistance = Math.Max(0f, Kv1.Float(values, "survivor_knockback_distance", 560f)),
@@ -596,7 +596,8 @@ namespace Fbt.Core
             target.MoveTarget = null;
             target.ClearPendingCast();
             target.ClearPendingItem();
-            target.modifiers.RemoveAll(m => m is VanishStepModifier v && !v.Hidden);
+            for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                if (target.modifiers[i] is VanishStepModifier v && !v.Hidden) target.modifiers.RemoveAt(i);
 
             var existing = LiShuwenComboHoldModifier.Of(target, caster.Id);
             if (existing != null)
@@ -631,7 +632,10 @@ namespace Fbt.Core
         {
             if (!sim.IsAuthority || target == null) return;
             int id = caster.Id;
-            target.modifiers.RemoveAll(m => m is LiShuwenComboHoldModifier h && h.SourceUnitId == id);
+            var mods = target.modifiers;
+            for (int i = mods.Count - 1; i >= 0; i--)
+                if (mods[i] is LiShuwenComboHoldModifier h && h.SourceUnitId == id)
+                    mods.RemoveAt(i);
         }
 
         internal void End(Simulation sim, Unit caster)

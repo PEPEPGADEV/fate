@@ -18,6 +18,8 @@ namespace Fbt.Core
         public const string Name = "vespa_f";
         const float PassOvershoot = 360f;
         const float OrbitalOffsetRatio = 0.28f;
+        const float FlurryMaxTargetJump = 450f;
+        const float FlurryMaxLeashExtra = 300f;
 
         public int CombatLevel { get; set; } = 1;
         public float BuffDuration { get; private set; } = 3f;
@@ -52,6 +54,8 @@ namespace Fbt.Core
         public float PassPauseRemaining { get; private set; }
         public int FlurryTargetId { get; private set; } = -1;
         Vector2 flurryTargetPos;
+        long flurryStartTeleportTick = -1;
+        long flurryStartBlinkTick = -1;
         public Vector2 LastPassStart { get; private set; }
         public Vector2 LastPassDir { get; private set; }
         public long LastPassTick { get; private set; } = -1;
@@ -155,6 +159,8 @@ namespace Fbt.Core
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
             flurryTargetPos = default;
+            flurryStartTeleportTick = -1;
+            flurryStartBlinkTick = -1;
             flurryHitDealt = false;
 
             if (sim.IsAuthority)
@@ -272,6 +278,8 @@ namespace Fbt.Core
                     PassIndex = 0;
                     FlurryTargetId = closest.Id;
                     flurryTargetPos = sim.SeenPosition(caster, closest);
+                    flurryStartTeleportTick = closest.LastTeleportTick;
+                    flurryStartBlinkTick = closest.LastBlinkTick;
                     ClearBuff(caster);
                     LaunchNextPass(sim, caster);
                     if (wasFreePathing && caster.Dash == null)
@@ -283,10 +291,40 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) => PassPauseRemaining > 1e-4f;
         internal override bool BlocksActions(Unit caster) => PassPauseRemaining > 1e-4f;
 
+        bool HasFlurryTargetEscaped(Simulation sim, Unit caster)
+        {
+            if (FlurryTargetId < 0) return false;
+            var target = sim.GetUnit(FlurryTargetId);
+            // Dead target preserves cached death spot so 5-stack flurry still finishes lightning strike there.
+            if (target == null || !target.IsAlive) return false;
+            if (target.LastTeleportTick != flurryStartTeleportTick || target.LastBlinkTick != flurryStartBlinkTick)
+                return true;
+            if (!sim.IsVisibleToTeam(target, caster.Team))
+                return true;
+            var seen = sim.SeenPosition(caster, target);
+            if (Vector2.DistanceSquared(seen, flurryTargetPos) > FlurryMaxTargetJump * FlurryMaxTargetJump)
+                return true;
+            float maxLeash = DashDistance + FlurryMaxLeashExtra;
+            if (Vector2.DistanceSquared(caster.Position, seen) > maxLeash * maxLeash)
+                return true;
+            return false;
+        }
+
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+        {
+            if (!FlurryActive || displaced == null || displaced.Id != FlurryTargetId || !displaced.IsAlive) return;
+            CancelFlurry();
+            if (owner?.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < owner.Abilities.Count
+                && owner.Abilities[dash.AbilityIndex] == this)
+            {
+                sim.EndDash(owner, DashEnd.Interrupted);
+            }
+        }
+
         internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
         {
             if (PassPauseRemaining <= 1e-4f) return false;
-            if (!caster.IsAlive || caster.IsStunned || RemainingPasses <= 0)
+            if (!caster.IsAlive || caster.IsStunned || RemainingPasses <= 0 || HasFlurryTargetEscaped(sim, caster))
             {
                 CancelFlurry();
                 return false;
@@ -312,7 +350,8 @@ namespace Fbt.Core
             if (target != null && target.IsAlive)
             {
                 targetPos = sim.SeenPosition(caster, target);
-                flurryTargetPos = targetPos;
+                if (Vector2.DistanceSquared(targetPos, flurryTargetPos) <= FlurryMaxTargetJump * FlurryMaxTargetJump)
+                    flurryTargetPos = targetPos;
                 hasTargetPos = true;
             }
             else if (FlurryTargetId >= 0)
@@ -354,7 +393,7 @@ namespace Fbt.Core
 
         void LaunchNextPass(Simulation sim, Unit caster)
         {
-            if (RemainingPasses <= 0 || !caster.IsAlive || caster.IsStunned)
+            if (RemainingPasses <= 0 || !caster.IsAlive || caster.IsStunned || HasFlurryTargetEscaped(sim, caster))
             {
                 CancelFlurry();
                 return;
@@ -407,7 +446,7 @@ namespace Fbt.Core
         {
             bool interrupted = reason == DashEnd.Stunned || reason == DashEnd.Collide || reason == DashEnd.Parried
                 || reason == DashEnd.Blocked || reason == DashEnd.Interrupted || (dash != null && dash.Parried)
-                || !caster.IsAlive || caster.IsStunned;
+                || !caster.IsAlive || caster.IsStunned || HasFlurryTargetEscaped(sim, caster);
             if (!interrupted)
                 CompletedPasses++;
             if (interrupted || RemainingPasses <= 0)
@@ -485,6 +524,8 @@ namespace Fbt.Core
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
             flurryTargetPos = default;
+            flurryStartTeleportTick = -1;
+            flurryStartBlinkTick = -1;
             flurryHitDealt = false;
         }
 
@@ -513,7 +554,8 @@ namespace Fbt.Core
             BuffRemaining > 0f || Stacks != 0 || DistanceAccum != 0f || StandTime != 0f
             || WasMoving || HasMovedOnce || HasLastPos || LastPos != default
             || TotalPasses != 0 || CompletedPasses != 0 || RemainingPasses != 0 || PassIndex != 0
-            || PassPauseRemaining > 0f || FlurryTargetId >= 0 || flurryTargetPos != default || flurryHitDealt
+            || PassPauseRemaining > 0f || FlurryTargetId >= 0 || flurryTargetPos != default
+            || flurryStartTeleportTick >= 0 || flurryStartBlinkTick >= 0 || flurryHitDealt
             || LastPassStart != default || LastPassDir != default || LastPassTick >= 0
             || LastMoveBurstTick >= 0 || MoveBurstDir != default
             || LastFinisherTick >= 0 || LastFinisherTargetId >= 0 || LastFinisherPos != default;
@@ -536,6 +578,8 @@ namespace Fbt.Core
             w.Write(FlurryTargetId);
             w.Write(flurryTargetPos.X);
             w.Write(flurryTargetPos.Y);
+            w.Write(flurryStartTeleportTick);
+            w.Write(flurryStartBlinkTick);
             w.Write(LastPassStart.X);
             w.Write(LastPassStart.Y);
             w.Write(LastPassDir.X);
@@ -569,6 +613,8 @@ namespace Fbt.Core
             PassPauseRemaining = r.ReadSingle();
             FlurryTargetId = r.ReadInt32();
             flurryTargetPos = new Vector2(r.ReadSingle(), r.ReadSingle());
+            flurryStartTeleportTick = r.ReadInt64();
+            flurryStartBlinkTick = r.ReadInt64();
             LastPassStart = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastPassDir = new Vector2(r.ReadSingle(), r.ReadSingle());
             LastPassTick = r.ReadInt64();
@@ -587,6 +633,8 @@ namespace Fbt.Core
                 || !(PassPauseRemaining >= 0f && PassPauseRemaining <= 10f)
                 || FlurryTargetId < -1 || (FlurryTargetId >= 0 && sim.GetUnit(FlurryTargetId) == null)
                 || !Simulation.IsFinite(flurryTargetPos)
+                || flurryStartTeleportTick < -1 || flurryStartTeleportTick > sim.Tick
+                || flurryStartBlinkTick < -1 || flurryStartBlinkTick > sim.Tick
                 || !Simulation.IsFinite(LastPassStart) || !Simulation.IsFinite(LastPassDir)
                 || LastPassTick < -1 || LastPassTick > sim.Tick
                 || LastMoveBurstTick < -1 || LastMoveBurstTick > sim.Tick
@@ -614,6 +662,8 @@ namespace Fbt.Core
             PassPauseRemaining = 0f;
             FlurryTargetId = -1;
             flurryTargetPos = default;
+            flurryStartTeleportTick = -1;
+            flurryStartBlinkTick = -1;
             flurryHitDealt = false;
             LastPassStart = default;
             LastPassDir = default;

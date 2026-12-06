@@ -112,6 +112,7 @@ namespace Fbt.Core
                 return;
             projectiles.Clear();
             Rounds.BlackMarket.Reset();
+            Rounds.ResetWardStock();
             ResetAllUnitsForFreshMatch();
             Rounds.RoundNumber = 0;
             unchecked { Rounds.FreshMatchSeq++; }
@@ -145,6 +146,7 @@ namespace Fbt.Core
                 if (clearInventory) u.inventory[s].Clear();
                 else if (!u.inventory[s].IsEmpty) u.inventory[s].CooldownRemaining = 0f;
             }
+            u.ClearItemCooldowns();
             if (clearInventory && Loadouts.HeroKey(u.Loadout) is string heroKey && HeroData.HasHero(heroKey))
             {
                 var kv = HeroData.Hero(heroKey);
@@ -232,6 +234,7 @@ namespace Fbt.Core
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
             Rounds.BlackMarket.Reset();
+            Rounds.ResetWardStock();
 
             ResetAllUnitsForFreshMatch();
             StartRound();
@@ -239,6 +242,7 @@ namespace Fbt.Core
 
         void ResetAllUnitsForFreshMatch()
         {
+            Rounds.ClearPendingContracts();
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -286,6 +290,7 @@ namespace Fbt.Core
                 {
                     SyncZelretchSword(units[i]);
                     ShiroEvolution.Sync(this, units[i]);
+                    LenPassive.Sync(this, units[i]);
                 }
             SyncTimeScales();
         }
@@ -296,14 +301,16 @@ namespace Fbt.Core
             {
                 var hero = units[i];
                 if (!IsRoundHero(hero)) continue;
-                hero.Gold += RoundState.RoundGold;
+                hero.Gold += ComputeGoldGain(hero, RoundState.RoundGold);
                 hero.RoundDamageDealt = 0f;
                 hero.LastDamageSourceHeroId = -1;
                 hero.LastDamageAbilityCode = -1;
                 hero.recentDamageTicks.Clear();
                 ResetOncePerRound(hero);
                 if (Rounds.RoundNumber > 1)
-                    hero.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier);
+                    hero.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier || m is ContractModifier);
+                else
+                    hero.modifiers.RemoveAll(m => m is ContractModifier);
                 hero.RoundRevivePending = false;
                 hero.BaseTimeScale = 1f;
                 hero.ClearAllChannelMultipliers();
@@ -334,6 +341,47 @@ namespace Fbt.Core
                 }
                 ApplyModifier<RoundStartHasteModifier>(hero, hero, RoundState.RoundStartMoveSpeedDuration);
             }
+            ActivatePendingContracts();
+        }
+
+        void ActivatePendingContracts()
+        {
+            var pending = Rounds.PendingContracts;
+            if (pending.Count == 0) return;
+            for (int i = 0; i < pending.Count; i++)
+            {
+                var pc = pending[i];
+                var caster = GetUnit(pc.CasterUnitId);
+                var target = GetUnit(pc.TargetUnitId);
+                if (caster == null || target == null || caster.Kind != UnitKind.Hero || target.Kind != UnitKind.Hero || caster.Team == target.Team)
+                    continue;
+                if (ContractModifier.FindPartnerLink(caster, target.Id) != null)
+                    continue;
+                float allyMult = ItemCatalog.ContractAllyDamageMultiplier;
+                caster.modifiers.Add(new ContractModifier
+                {
+                    Parent = caster,
+                    Caster = caster,
+                    Remaining = 1f,
+                    PartnerUnitId = target.Id,
+                    PartnerTeam = target.Team,
+                    IsInitiator = true,
+                    AllyDamageMultiplier = allyMult,
+                });
+                target.modifiers.Add(new ContractModifier
+                {
+                    Parent = target,
+                    Caster = caster,
+                    Remaining = 1f,
+                    PartnerUnitId = caster.Id,
+                    PartnerTeam = caster.Team,
+                    IsInitiator = false,
+                    AllyDamageMultiplier = allyMult,
+                });
+                EmitEvent(caster.Id, SimEventKind.ItemEffect, (int)ItemId.Contract, position: caster.Position);
+                EmitEvent(target.Id, SimEventKind.ItemEffect, (int)ItemId.Contract, position: target.Position);
+            }
+            Rounds.ClearPendingContracts();
         }
 
         void ReturnRoundHeroes()
@@ -365,7 +413,7 @@ namespace Fbt.Core
                 if (!IsRoundHero(u)) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     u.abilities[a].OnRoundReset(this, u);
-                u.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier);
+                u.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier || m is ContractModifier);
                 u.RoundRevivePending = false;
                 u.BaseTimeScale = 1f;
                 u.ClearAllChannelMultipliers();
@@ -535,9 +583,65 @@ namespace Fbt.Core
         public int GetBaseShopItemCost(Unit hero, ItemId id) =>
             ItemCatalog.IsBaseShopItem(id) ? ApplyShopDiscount(ItemCatalog.Cost(id), hero) : ItemCatalog.Cost(id);
 
+        /// <summary>Computes effective gold gained by <paramref name="hero"/> (Master Kiritsugu grants +25% gold gain).</summary>
+        public int ComputeGoldGain(Unit hero, int baseAmount)
+        {
+            if (hero != null && baseAmount > 0 && GetMaster(hero)?.Loadout == Loadouts.Kiritsugu)
+                return (int)MathF.Round(baseAmount * 1.25f);
+            return baseAmount;
+        }
+
         /// <summary>Effective gold cost of a hero's personal Relic in the Base Shop (applies <see cref="Unit.BaseShopDiscountPercent"/>).</summary>
         public int GetHeroRelicCost(Unit hero) =>
             ApplyShopDiscount(ItemCatalog.RelicCost, hero);
+
+        /// <summary>Effective gold cost of buying +1 Command Seal for the hero's Master in the Base Shop (applies <see cref="Unit.BaseShopDiscountPercent"/>).</summary>
+        public int GetMasterSealShopCost(Unit hero) =>
+            ApplyShopDiscount(RoundState.MasterSealShopCost, hero);
+
+        /// <summary>Effective gold cost of refreshing all Master ability/seal cooldowns in the Base Shop (applies <see cref="Unit.BaseShopDiscountPercent"/>).</summary>
+        public int GetMasterRefreshSealsCost(Unit hero) =>
+            ApplyShopDiscount(RoundState.MasterRefreshSealsCost, hero);
+
+        /// <summary>Buys +1 Command Seal for the hero's paired Master at the Base Shop (3000 gold base).</summary>
+        public bool BuyMasterSeal(Unit hero)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
+            if (!IsInBaseShop(hero)) return false;
+            var master = GetMaster(hero);
+            if (master == null || master.MasterMana >= master.MasterMaxMana) return false;
+            int cost = GetMasterSealShopCost(hero);
+            if (cost <= 0 || hero.Gold < cost) return false;
+            hero.Gold -= cost;
+            master.MasterMana++;
+            return true;
+        }
+
+        /// <summary>Refreshes cooldowns on all Master seals/abilities (excluding passive ManaRestoreAbility) at the Base Shop (5000 gold base).</summary>
+        public bool RefreshMasterSeals(Unit hero)
+        {
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !hero.IsAlive) return false;
+            if (!IsInBaseShop(hero)) return false;
+            var master = GetMaster(hero);
+            if (master == null) return false;
+            bool anyOnCd = false;
+            for (int i = 0; i < master.abilities.Count; i++)
+            {
+                if (master.abilities[i] is MasterAbilityBase && master.abilities[i].CooldownRemaining > 0f)
+                {
+                    anyOnCd = true;
+                    break;
+                }
+            }
+            if (!anyOnCd) return false;
+            int cost = GetMasterRefreshSealsCost(hero);
+            if (cost <= 0 || hero.Gold < cost) return false;
+            hero.Gold -= cost;
+            for (int i = 0; i < master.abilities.Count; i++)
+                if (master.abilities[i] is MasterAbilityBase)
+                    master.abilities[i].CooldownRemaining = 0f;
+            return true;
+        }
 
         /// <summary>Buys item_hero_relic (10000 gold base) at the Base Shop (or anywhere in solo training).</summary>
         public bool BuyHeroRelic(Unit hero)
@@ -595,14 +699,21 @@ namespace Fbt.Core
             }
         }
 
-        /// <summary>Buys a regular base-shop item (shops.txt consumables) at the Base Shop (or anywhere in solo training).</summary>
+        /// <summary>Current team stock for stock-limited Base Shop items (Observer / Sentry wards).</summary>
+        public int GetShopItemStock(int team, ItemId id, out int maxStock, out float restockRemaining) =>
+            Rounds.GetShopStock(team, id, out maxStock, out restockRemaining);
+
+        /// <summary>Buys a regular base-shop item (shops.txt consumables) at the Base Shop (or anywhere for <see cref="ItemCatalog.IsBuyableAnywhere"/> items and solo training).</summary>
         public bool BuyShopItem(Unit hero, ItemId id)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
-            if (!ItemCatalog.IsBaseShopItem(id) || !IsInBaseShop(hero)) return false;
+            if (!ItemCatalog.IsBaseShopItem(id) || (!ItemCatalog.IsBuyableAnywhere(id) && !IsInBaseShop(hero))) return false;
+            if (ItemCatalog.HasShopStock(id) && Rounds.GetShopStock(hero.Team, id) <= 0) return false;
             int cost = GetBaseShopItemCost(hero, id);
             if (cost <= 0 || hero.Gold < cost) return false;
             if (!TryAddItem(hero, id, preferMain: true, out int placedSlot)) return false;
+            if (ItemCatalog.HasShopStock(id))
+                Rounds.ConsumeShopStock(hero.Team, id);
             ref var slotRef = ref hero.inventory[placedSlot];
             if (ItemCatalog.IsStackable(id))
             {
@@ -665,8 +776,15 @@ namespace Fbt.Core
             int refund = GetSellRefund(hero, slot, wholeStack);
             if (refund <= 0) return false;
             ref var item = ref hero.inventory[slot];
-            int pack = Math.Max(1, (int)ItemCatalog.InitialCharges(item.Id));
-            if (!wholeStack && ItemCatalog.IsStackable(item.Id) && item.Charges > pack)
+            var soldId = item.Id;
+            int pack = Math.Max(1, (int)ItemCatalog.InitialCharges(soldId));
+            int graceSold = 0;
+            if (ItemCatalog.HasShopStock(soldId) && item.RefundRemaining > 0f && item.RefundCharges > 0)
+            {
+                int sellCharges = wholeStack ? item.Charges : Math.Min((int)item.Charges, pack);
+                graceSold = Math.Min(sellCharges, Math.Min((int)item.Charges, (int)item.RefundCharges));
+            }
+            if (!wholeStack && ItemCatalog.IsStackable(soldId) && item.Charges > pack)
             {
                 item.Charges = (ushort)(item.Charges - pack);
                 if (item.RefundRemaining > 0f && item.RefundCharges > 0)
@@ -681,6 +799,8 @@ namespace Fbt.Core
                 item.Clear();
                 if (hero.PendingItemSlot == slot) hero.ClearPendingItem();
             }
+            if (graceSold > 0)
+                Rounds.RestoreShopStock(hero.Team, soldId, graceSold);
             hero.Gold = Math.Min(10_000_000, hero.Gold + refund);
             return true;
         }
@@ -855,7 +975,7 @@ namespace Fbt.Core
                     hero.BaseIntelligence += RoundState.GrailStatBonus;
                     break;
                 case RoundState.BoonEmpoweredSeals: master.MasterEmpowered = true; break;
-                case RoundState.BoonMasterUpgrade: master.MasterUpgraded = true; ShiroEvolution.Sync(this, master); break;
+                case RoundState.BoonMasterUpgrade: master.MasterUpgraded = true; ShiroEvolution.Sync(this, master); LenPassive.Sync(this, master); break;
                 default: return false;
             }
 

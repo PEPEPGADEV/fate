@@ -950,6 +950,7 @@
 		},
 		{
 			_class = "C_OP_RenderRopes"
+			m_bDisableOperator = true
 			m_bUseScalarForTextureCoordinate = true
 			m_nScalarFieldForTextureCoordinate = 18
 			m_nOrientationType = "PARTICLE_ORIENTATION_ALIGN_TO_PARTICLE_NORMAL"

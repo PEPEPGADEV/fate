@@ -46,28 +46,46 @@ namespace Fbt.Vfx
             var values = b.Floats(field);
             var initial = PMath.ReadsInitial(method) ? b.InitialFloats(field) : null;
             var positions = !between ? b.Vectors(Field.Position) : null;
+            bool minPerParticle = min.IsPerParticle, maxPerParticle = max.IsPerParticle;
+            bool outMinPerParticle = outMin.IsPerParticle, outMaxPerParticle = outMax.IsPerParticle;
+            bool scalePerParticle = !between && scale.IsPerParticle;
+            bool saturateOut = !between && Fields.IsAlpha(field);
+            float constLow = minPerParticle ? 0f : min.Eval(s);
+            float constHigh = maxPerParticle ? 0f : max.Eval(s);
+            if (!between) { constLow *= constLow; constHigh *= constHigh; }
+            float constOutMin = outMinPerParticle ? 0f : outMin.Eval(s);
+            float constOutMax = outMaxPerParticle ? 0f : outMax.Eval(s);
+            if (saturateOut) { constOutMin = PMath.Saturate(constOutMin); constOutMax = PMath.Saturate(constOutMax); }
+            var constScale = !between && !scalePerParticle ? scale.Eval(s) : Vector3.One;
+            float dt = s.FrameTime;
             Span<float> remapped = stackalloc float[4];
             Span<bool> pass = stackalloc bool[4];
             for (int block = 0; block < b.Count; block += 4)
             {
                 bool any = false;
-                for (int i = block; i < Math.Min(block + 4, b.Count); i++)
+                int blockEnd = Math.Min(block + 4, b.Count);
+                for (int i = block; i < blockEnd; i++)
                 {
-                    float low = min.Eval(s, i), high = max.Eval(s, i);
-                    float distance = between ? betweenDist : ((positions[i] - a) * scale.Eval(s, i)).LengthSquared();
-                    if (!between) { low *= low; high *= high; }
+                    float low = minPerParticle ? min.Eval(s, i) : constLow;
+                    float high = maxPerParticle ? max.Eval(s, i) : constHigh;
+                    if (!between)
+                    {
+                        if (minPerParticle) low *= low;
+                        if (maxPerParticle) high *= high;
+                    }
+                    float distance = between ? betweenDist : ((positions[i] - a) * (scalePerParticle ? scale.Eval(s, i) : constScale)).LengthSquared();
                     bool allowed = between || !active || distance >= low && distance <= high;
                     pass[i - block] = allowed;
                     any |= allowed;
                     if (!between && los && allowed) distance = PMath.TraceLosDistance(s, a, positions[i], distance, trace, losScale);
-                    float x = outMin.Eval(s, i), y = outMax.Eval(s, i);
-                    if (!between && Fields.IsAlpha(field)) { x = PMath.Saturate(x); y = PMath.Saturate(y); }
+                    float x = outMinPerParticle ? (saturateOut ? PMath.Saturate(outMin.Eval(s, i)) : outMin.Eval(s, i)) : constOutMin;
+                    float y = outMaxPerParticle ? (saturateOut ? PMath.Saturate(outMax.Eval(s, i)) : outMax.Eval(s, i)) : constOutMax;
                     remapped[i - block] = PMath.RemapValClamped(distance, low, high, x, y);
                 }
                 if (!any) continue;
-                for (int i = block; i < Math.Min(block + 4, b.Count); i++)
+                for (int i = block; i < blockEnd; i++)
                 {
-                    float value = PMath.Apply(method, remapped[i - block], initial != null ? initial[i] : 0f, values[i], s.FrameTime);
+                    float value = PMath.Apply(method, remapped[i - block], initial != null ? initial[i] : 0f, values[i], dt);
                     float result = PMath.Lerp(values[i], value, pass[i - block] ? strength : 0f);
                     values[i] = !between && additive ? values[i] + result : result;
                 }
@@ -142,6 +160,7 @@ namespace Fbt.Vfx
             start = kv.Float("m_flStartTime", -1f);
             end = kv.Float("m_flEndTime", -1f);
             interp = kv.Float("m_flInterpRate");
+            if (interp > 0f) AllocateStateSlot();
             method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
         }
 
@@ -149,7 +168,7 @@ namespace Fbt.Vfx
 
         public override void Operate(ParticleSystem s, float strength)
         {
-            var p = s.ControlPoint(cp).Position;
+            var p = s.ControlPointRef(cp).Position;
             float input = component == 0 ? p.X : component == 1 ? p.Y : p.Z, blend = 1f;
             if (interp > 0f)
             {
@@ -205,6 +224,7 @@ namespace Fbt.Vfx
             start = kv.Float("m_flStartTime", -1f);
             end = kv.Float("m_flEndTime", -1f);
             interp = kv.Float("m_flInterpRate");
+            if (interp > 0f) AllocateStateSlot();
         }
 
         bool ReadsInitialVector => PMath.ReadsInitial(method) || method == SetMethodKind.RampCurrent;
@@ -213,10 +233,10 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsVector(field)) return;
-            var input = s.ControlPoint(cp).Position;
+            var input = s.ControlPointRef(cp).Position;
             var a = outMin;
             var z = outMax;
-            if (local != -1) { var matrix = s.ControlPoint(local).Rotation; a = Vector3.TransformNormal(a, matrix); z = Vector3.TransformNormal(z, matrix); }
+            if (local != -1) { var matrix = s.ControlPointRef(local).Rotation; a = Vector3.TransformNormal(a, matrix); z = Vector3.TransformNormal(z, matrix); }
             float blend = 1f;
             if (interp > 0f)
             {
@@ -283,7 +303,7 @@ namespace Fbt.Vfx
             var positions = b.Vectors(Field.Position);
             var values = b.Vectors(output);
             var strengths = strengthField != Field.NoneDisabled && Fields.IsScalar(strengthField) ? b.Floats(strengthField) : null;
-            var center = s.ControlPoint(controlPoint).Position;
+            var center = s.ControlPointRef(controlPoint).Position;
             float factor = normalize ? scale : scale / Math.Max(1e-20f, s.PreviousStep);
             for (int i = 0; i < b.Count; i++)
             {
@@ -373,7 +393,7 @@ namespace Fbt.Vfx
         public override void Operate(ParticleSystem s, float strength)
         {
             if (!Fields.IsScalar(output)) return;
-            var center = s.ControlPoint(cp).Position;
+            var center = s.ControlPointRef(cp).Position;
             var pos = s.Particles.Vectors(Field.Position);
             var o = s.Particles.Floats(output);
             for (int i = 0; i < s.Particles.Count; i++)

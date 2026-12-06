@@ -19,7 +19,7 @@ namespace Fbt.Core
             if (!IsAuthority) return;
 
             string loadout = isSentry ? Loadouts.WardSentry : Loadouts.WardObserver;
-            float maxHp = isSentry ? 1f : 2f;
+            float maxHp = isSentry ? 2f : 3f;
             float lifetime = isSentry ? ItemCatalog.WardSentryLifetime : ItemCatalog.WardObserverLifetime;
             float trueSight = isSentry ? ItemCatalog.WardSentryTrueSightRange : 0f;
 
@@ -194,11 +194,6 @@ namespace Fbt.Core
                 return;
             }
             if (hero.WardAttackCooldown > 0f) return;
-            if (target.Kind == UnitKind.Ward)
-            {
-                TryStrikeWard(hero, target);
-                return;
-            }
             hero.AttackSwingRemaining = HeroAttackPoint;
             hero.LastAttackTick = Tick;
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
@@ -210,6 +205,11 @@ namespace Fbt.Core
             {
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
+                return;
+            }
+            if (target.Kind == UnitKind.Ward)
+            {
+                TryStrikeWard(hero, target);
                 return;
             }
             hero.WardAttackCooldown = Math.Max(0f, HeroAttackInterval - HeroAttackPoint);
@@ -225,20 +225,12 @@ namespace Fbt.Core
 
         void TryStrikeWard(Unit hero, Unit ward)
         {
-            if (hero.IsDisarmed)
-            {
-                hero.AttackWardId = -1;
-                hero.AttackSwingRemaining = 0f;
-                return;
-            }
-            if (hero.WardAttackCooldown > 0f) return;
-            hero.WardAttackCooldown = WardAttackInterval;
-            hero.LastAttackTick = Tick;
+            hero.WardAttackCooldown = Math.Max(0f, WardAttackInterval - HeroAttackPoint);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             if (!IsAuthority) return;
             ward.Health = Math.Max(0f, ward.Health - 1f);
             ItemId wardItem = ward.Loadout == Loadouts.WardSentry ? ItemId.WardSentry : ItemId.WardObserver;
-            EmitEvent(ward.Id, SimEventKind.ItemEffect, (int)wardItem, position: ward.Position);
+            EmitEvent(ward.Id, SimEventKind.ItemEffect, (int)wardItem, position: ward.Position, secondaryId: ward.IsAlive ? 0 : 1);
             if (!ward.IsAlive)
             {
                 ward.modifiers.Clear();
@@ -406,9 +398,7 @@ namespace Fbt.Core
             int targetId = hero.PendingItemTargetId;
             hero.ClearPendingItem();
             if (dir != default) Face(hero, dir, instant: false);
-            var master = GetMaster(hero);
-            bool upgradedIlya = master?.Loadout == Loadouts.Ilyasviel && master.MasterUpgraded;
-            ExecuteNonImmediateItem(hero, slot, id, point, targetId, upgradedIlya);
+            ExecuteNonImmediateItem(hero, slot, id, point, targetId);
             return true;
         }
 
@@ -430,17 +420,33 @@ namespace Fbt.Core
             for (int i = 0; i < unit.modifiers.Count; i++)
                 visionPct += unit.modifiers[i].VisionRadiusPercent;
             if (visionPct != 0f)
-                baseRadius = Math.Max(220f, baseRadius * Math.Max(0.1f, 1f + visionPct / 100f));
+                baseRadius = Math.Max(0f, baseRadius * Math.Max(0f, 1f + visionPct / 100f));
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
                     return modified;
             return VisionProfile.Circle(baseRadius);
         }
 
-        public bool HasTeamSight(Vector2 point, int viewerTeam)
+        public bool HasModifierFogReveal(Unit target, int viewerTeam)
+        {
+            if (target == null || !target.IsAlive || viewerTeam < 0) return false;
+            for (int i = 0; i < target.modifiers.Count; i++)
+                if (target.modifiers[i].RevealsParentThroughFogToTeam(viewerTeam)) return true;
+            return false;
+        }
+
+        public bool HasModifierTrueSightReveal(Unit target, int viewerTeam)
+        {
+            if (target == null || !target.IsAlive || viewerTeam < 0) return false;
+            for (int i = 0; i < target.modifiers.Count; i++)
+                if (target.modifiers[i].RevealsParentWithTrueSightToTeam(viewerTeam)) return true;
+            return false;
+        }
+
+        public bool HasTeamSight(Vector2 point, int viewerTeam, bool ignoreWardsAndZone = false)
         {
             if (Nav == null || !Nav.IsLoaded) return true;
-            if (Rounds.IsCaptureZoneActive
+            if (!ignoreWardsAndZone && Rounds.IsCaptureZoneActive
                 && Vector2.DistanceSquared(point, Rounds.ZoneCenter) <= Rounds.ZoneRadius * Rounds.ZoneRadius)
                 return true;
             if (Rounds.Enabled && (viewerTeam == 0 || viewerTeam == 1)
@@ -450,6 +456,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!u.IsAlive || u.Team != viewerTeam || u.IsHiddenByItem) continue;
+                if (ignoreWardsAndZone && u.Kind == UnitKind.Ward) continue;
                 var vision = GetUnitVision(u);
                 if (vision.MaxRadius > 0f && vision.Contains(u.Position, point)
                     && (vision.Unobstructed || Nav.HasLineOfSight(u.Position, point)))
@@ -472,11 +479,12 @@ namespace Fbt.Core
             return false;
         }
 
-        /// <summary>True if any living allied Sentry ward, vision true-sight aura (e.g. Len's cat), or target reveal exposes <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
+        /// <summary>True if any living allied Sentry ward, vision true-sight aura (e.g. Len's cat), Dust reveal, or target reveal exposes <paramref name="target"/> to <paramref name="viewerTeam"/>.</summary>
         public bool HasTrueSight(Unit target, int viewerTeam)
         {
             if (target == null) return false;
-            if (HasTeamTargetReveal(target, viewerTeam)) return true;
+            if (HasTeamTargetReveal(target, viewerTeam) || HasModifierTrueSightReveal(target, viewerTeam)) return true;
+            bool upgradedLen = HasUpgradedLenStealth(target);
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -484,9 +492,12 @@ namespace Fbt.Core
                 if (u.Kind == UnitKind.Ward)
                 {
                     var wm = WardModifier.Of(u);
-                    if (wm != null && wm.TrueSightRadius > 0f
-                        && Vector2.DistanceSquared(u.Position, target.Position) <= wm.TrueSightRadius * wm.TrueSightRadius)
-                        return true;
+                    if (wm != null && wm.TrueSightRadius > 0f)
+                    {
+                        float tsRadius = upgradedLen ? wm.TrueSightRadius * 0.5f : wm.TrueSightRadius;
+                        if (Vector2.DistanceSquared(u.Position, target.Position) <= tsRadius * tsRadius)
+                            return true;
+                    }
                     continue;
                 }
                 bool grantsTrueSight = false;
@@ -531,10 +542,11 @@ namespace Fbt.Core
             if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
             if (target.Team == viewerTeam) return true;
             bool selfRevealed = (target.RevealsOwnerToEnemies && !HasLenStealth(target)) || HasTeamTargetReveal(target, viewerTeam);
-            bool fogBypass = selfRevealed || (target.Kind != UnitKind.Ward
+            bool modFogReveal = HasModifierFogReveal(target, viewerTeam);
+            bool fogBypass = selfRevealed || modFogReveal || (target.Kind != UnitKind.Ward
                 && !(target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
                 && HasTeamEnemyFogVision(viewerTeam));
-            if (!fogBypass && !HasTeamSight(target.Position, viewerTeam)) return false;
+            if (!fogBypass && !HasTeamSight(target.Position, viewerTeam, ignoreWardsAndZone: HasUpgradedLenStealth(target))) return false;
             return selfRevealed || !target.IsInvisible || HasTrueSight(target, viewerTeam);
         }
     }

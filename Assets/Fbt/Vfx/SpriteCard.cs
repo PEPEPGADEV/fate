@@ -303,18 +303,14 @@ namespace Fbt.Vfx
         public bool HasStaticUniforms { get; protected set; }
         protected virtual bool IsOpaque => false;
         protected virtual bool OverridesFrameZoom => false;
-        protected virtual bool UsesOutlineOrSoftEdges => false;
         /// <summary>True when multiple instances of this renderer can merge into one draw call (commutative blend, static uniforms).</summary>
         public bool CanBatch => HasStaticUniforms && !Refract && !IsOpaque
             && (BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD
                 || BlendMode == ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN);
-        public bool IsSimpleFastPath => !Refract && !WantsSceneDepth && !Fogged && Layers.Length == 1
-            && Layers[0].EffectMode == SpriteCardTextureType.SPRITECARD_TEXTURE_DIFFUSE
-            && Layers[0].Gradient == null && HsvShiftControlPoint < 0
-            && perParticleAlphaReference == SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE
-            && !UsesOutlineOrSoftEdges;
+        public readonly bool IsSimpleFastPath;
+        protected readonly bool NeedsParticleRandom;
 
-        protected SpriteCard(Kv kv, string defaultTexture) : base(kv)
+        protected SpriteCard(Kv kv, string defaultTexture, bool usesOutlineOrSoftEdges = false) : base(kv)
         {
             lightingMode = kv.Enum("m_nLightingMode", ParticleLightingQuality.PARTICLE_LIGHTING_PER_PARTICLE);
             overbright = kv.FloatInput("m_flOverbrightFactor", 1f);
@@ -380,9 +376,11 @@ namespace Fbt.Vfx
             if (!alphaMapToZero.IsLiteral || !alphaMapToOne.IsLiteral) dyn |= DynamicUniformFlags.AlphaRemap;
             if (!depthBias.IsLiteral) dyn |= DynamicUniformFlags.DepthBias;
             if (WantsSceneDepth && (!featheringMinDist.IsLiteral || !featheringMaxDist.IsLiteral)) dyn |= DynamicUniformFlags.FeatheringRange;
-            if (!featheringFilter.IsLiteral) dyn |= DynamicUniformFlags.FeatheringFilter;
+            if (WantsSceneDepth && !featheringFilter.IsLiteral) dyn |= DynamicUniformFlags.FeatheringFilter;
             if (Refract && !refractAmount.IsLiteral) dyn |= DynamicUniformFlags.RefractAmount;
             if (perParticleAlphaReference != SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE && !alphaReferenceSoftness.IsLiteral) dyn |= DynamicUniformFlags.AlphaRefSoftness;
+            bool needsRandom = perParticleAlphaReference >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM
+                || perParticleAlphaRefWindow >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM;
             for (int l = 0; l < Layers.Length; l++)
             {
                 var layer = Layers[l];
@@ -391,7 +389,22 @@ namespace Fbt.Vfx
                 if (!layer.Blend.IsLiteral) dyn |= DynamicUniformFlags.LayerBlend;
                 if (!layer.Distortion.IsLiteral) dyn |= DynamicUniformFlags.LayerDistortion;
                 if (!layer.ZoomScale.IsLiteral) dyn |= DynamicUniformFlags.LayerZoom;
+                if (!needsRandom && (layer.RandomizeOffsets
+                    || layer.PerParticleScale >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM
+                    || layer.PerParticleOffsetU >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM
+                    || layer.PerParticleOffsetV >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM
+                    || layer.PerParticleRotation >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM
+                    || layer.PerParticleZoom >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM
+                    || layer.PerParticleDistortion >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM
+                    || layer.PerParticleBlend >= SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_RANDOM))
+                    needsRandom = true;
             }
+            NeedsParticleRandom = needsRandom;
+            IsSimpleFastPath = !Refract && !WantsSceneDepth && !Fogged && Layers.Length == 1
+                && Layers[0].EffectMode == SpriteCardTextureType.SPRITECARD_TEXTURE_DIFFUSE
+                && Layers[0].Gradient == null && HsvShiftControlPoint < 0
+                && perParticleAlphaReference == SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE
+                && !usesOutlineOrSoftEdges;
             DynamicUniforms = dyn;
             HasStaticUniforms = dyn == DynamicUniformFlags.None;
         }
@@ -410,7 +423,9 @@ namespace Fbt.Vfx
         protected bool UsesOpaqueVertexAlpha => perParticleAlphaReference != SpriteCardPerParticleScale.SPRITECARD_TEXTURE_PP_SCALE_NONE
             && alphaReferenceType is ParticleAlphaReferenceType.PARTICLE_ALPHA_REFERENCE_ALPHA_OPAQUE or ParticleAlphaReferenceType.PARTICLE_ALPHA_REFERENCE_OPAQUE_OPAQUE;
         protected override bool SortsByDistance => base.SortsByDistance && (IsOpaque || Refract
-            || (BlendMode != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD && BlendMode != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN));
+            || (BlendMode != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_ADD
+                && BlendMode != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_LIGHTEN
+                && BlendMode != ParticleBlendMode.PARTICLE_OUTPUT_BLEND_MODE_MOD2X));
 
         public bool WantsSceneDepth => featheringMode != ParticleDepthFeatheringMode.PARTICLE_DEPTH_FEATHERING_OFF;
         public bool WantsSceneColor => Refract;
@@ -551,7 +566,7 @@ namespace Fbt.Vfx
             if ((flags & DynamicUniformFlags.Diffuse) != 0) u.uDiffuseAmount = diffuseAmount.Eval(s);
             if ((flags & DynamicUniformFlags.SelfIllum) != 0) u.uSelfIllumAmount = selfIllumAmount.Eval(s);
             if ((flags & DynamicUniformFlags.Desaturation) != 0) u.uDesaturation = Saturate(desaturation.Eval(s));
-            if ((flags & DynamicUniformFlags.HsvShift) != 0) u.uHsvShift = s.ControlPoint(HsvShiftControlPoint).Position + new Vector3(0f, 1f, 1f);
+            if ((flags & DynamicUniformFlags.HsvShift) != 0) u.uHsvShift = s.ControlPointRef(HsvShiftControlPoint).Position + new Vector3(0f, 1f, 1f);
             if ((flags & DynamicUniformFlags.AlphaRemap) != 0)
             {
                 float z = alphaMapToZero.Eval(s), o = alphaMapToOne.Eval(s);
@@ -622,7 +637,7 @@ namespace Fbt.Vfx
             u.uDiffuseAmount = diffuseAmount.Eval(s);
             u.uSelfIllumAmount = selfIllumAmount.Eval(s);
             u.uDesaturation = Saturate(desaturation.Eval(s));
-            u.uHsvShift = HsvShiftControlPoint >= 0 ? s.ControlPoint(HsvShiftControlPoint).Position + new Vector3(0f, 1f, 1f) : new Vector3(0f, 1f, 1f);
+            u.uHsvShift = HsvShiftControlPoint >= 0 ? s.ControlPointRef(HsvShiftControlPoint).Position + new Vector3(0f, 1f, 1f) : new Vector3(0f, 1f, 1f);
             float mapZero = alphaMapToZero.Eval(s), mapOne = alphaMapToOne.Eval(s);
             u.uAlphaRemap = new Vector2(1f / (mapOne - mapZero), -mapZero);
             u.uGammaCorrectVertexColors = gammaCorrectVertexColors;

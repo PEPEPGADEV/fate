@@ -60,7 +60,9 @@ namespace Fbt.Vfx
         public ParticleSystem Root { get { var r = this; while (r.Parent != null) r = r.Parent; return r; } }
         readonly ControlPoint[] controlPoints = new ControlPoint[MaxControlPoints];
         readonly ControlPoint[] previousPoints = new ControlPoint[MaxControlPoints];
-        readonly Dictionary<object, object> state = new Dictionary<object, object>();
+        readonly object[] slottedState;
+        Dictionary<object, object> state;
+        internal ModelHitboxCache[] HitboxCaches;
         readonly float startDelay;
         readonly int childSlot;
         int maxTouchedCp = -1;
@@ -69,7 +71,7 @@ namespace Fbt.Vfx
         int particleIdCounter, preSimFrames;
         float requestedAge;
         bool frozen;
-        readonly List<int> killEvents = new List<int>();
+        readonly List<int> killEvents;
         public int RestartGeneration { get; private set; }
 
         /// <summary>Seconds since start, scaled by the simulation rate; negative while a child waits for its delay.</summary>
@@ -102,7 +104,11 @@ namespace Fbt.Vfx
         internal IReadOnlyList<int> ParentKillEvents => Parent?.killEvents;
         /// <summary>Bit mask of fields written so far for the batch being initialized (VRF InitializedFields).</summary>
         public ulong InitializedFields { get; private set; }
-        public int ParticleId(int i) => (int)Particles.Floats(Field.ParticleId)[i];
+        public int ParticleId(int i)
+        {
+            var ids = Particles.TryFloats(Field.ParticleId);
+            return (int)(ids != null ? ids[i] : Particles.ConstantFloats[(int)Field.ParticleId]);
+        }
 
         public ParticleSystem(ParticleSystemDefinition definition, int seed, bool isEndCapChild = false, float startDelay = 0f, int childSlot = 0)
         {
@@ -110,6 +116,8 @@ namespace Fbt.Vfx
             IsEndCapChild = isEndCapChild;
             this.startDelay = startDelay;
             this.childSlot = childSlot;
+            slottedState = definition.StateSlotCount > 0 ? new object[definition.StateSlotCount] : Array.Empty<object>();
+            if (definition.HasKillListeningChildren) killEvents = new List<int>();
             Random = new ParticleRandom(seed);
             Particles = new ParticleBuffer(definition.MaxParticles);
             Particles.SetTrackedInitialMask(definition.InitialFieldsMask);
@@ -155,17 +163,31 @@ namespace Fbt.Vfx
 
         void ResetStates()
         {
-            if (state.Count == 0) return;
-            List<object> dropKeys = null;
-            foreach (var kv in state) { if (kv.Value is IReusableState r) r.Reset(); else (dropKeys ??= new List<object>()).Add(kv.Key); }
-            if (dropKeys != null) for (int i = 0; i < dropKeys.Count; i++) state.Remove(dropKeys[i]);
+            for (int i = 0; i < slottedState.Length; i++)
+            {
+                var v = slottedState[i];
+                if (v == null) continue;
+                if (v is IReusableState r) r.Reset();
+                else slottedState[i] = null;
+            }
+            if (HitboxCaches != null)
+            {
+                for (int i = 0; i < HitboxCaches.Length; i++)
+                    HitboxCaches[i]?.Reset();
+            }
+            if (state != null && state.Count > 0)
+            {
+                List<object> dropKeys = null;
+                foreach (var kv in state) { if (kv.Value is IReusableState r) r.Reset(); else (dropKeys ??= new List<object>()).Add(kv.Key); }
+                if (dropKeys != null) for (int i = 0; i < dropKeys.Count; i++) state.Remove(dropKeys[i]);
+            }
         }
 
         /// <summary>Resets this system and its children for pooled reuse with a new seed, keeping allocated particle buffers.</summary>
         public void Reset(int seed)
         {
             Random.Reset(seed); Particles.Reset(); ResetStates();
-            killEvents.Clear(); indexById.Clear();
+            killEvents?.Clear();
             firstFramePending = true; previousControlPointsValid = false;
             particleIdCounter = preSimFrames = RestartGeneration = EmitterEventCount = 0;
             requestedAge = OperatorTimeBase = FrameTime = 0f;
@@ -194,6 +216,9 @@ namespace Fbt.Vfx
 
         public ControlPoint ControlPoint(int index) =>
             (uint)index < MaxControlPoints ? controlPoints[index] : DefaultControlPoint;
+
+        internal ref readonly ControlPoint ControlPointRef(int index) =>
+            ref ((uint)index < MaxControlPoints ? ref controlPoints[index] : ref DefaultControlPoint);
         readonly bool[] controlPointSet = new bool[MaxControlPoints];
 
         /// <summary>Whether the control point was ever written (VRF ChangeTime != -1).</summary>
@@ -204,6 +229,9 @@ namespace Fbt.Vfx
 
         public ControlPoint PreviousControlPoint(int index) =>
             (uint)index < MaxControlPoints ? previousPoints[index] : DefaultControlPoint;
+
+        internal ref readonly ControlPoint PreviousControlPointRef(int index) =>
+            ref ((uint)index < MaxControlPoints ? ref previousPoints[index] : ref DefaultControlPoint);
 
         /// <summary>Sets a control point here and in every child, as the game does for a whole effect.</summary>
         public void SetControlPoint(int index, ControlPoint cp)
@@ -288,13 +316,13 @@ namespace Fbt.Vfx
 
         /// <summary>VRF GetPositionAtTime: the control point between its previous and current position.</summary>
         public Vector3 ControlPointPositionAt(int index, float time) =>
-            Vector3.Lerp(PreviousControlPoint(index).Position, ControlPoint(index).Position, StepFraction(time));
+            Vector3.Lerp(PreviousControlPointRef(index).Position, ControlPointRef(index).Position, StepFraction(time));
 
         /// <summary>VRF GetBasisAtTime: previous axes exactly at the step start, current ones otherwise, position at <paramref name="time"/>.</summary>
         public Matrix4x4 ControlPointTransformAt(int index, float time)
         {
             bool atStepStart = FrameTime != 0f && time == Age - FrameTime;
-            var basis = (atStepStart ? PreviousControlPoint(index) : ControlPoint(index)).Rotation;
+            var basis = (atStepStart ? PreviousControlPointRef(index) : ControlPointRef(index)).Rotation;
             basis.Translation = ControlPointPositionAt(index, time);
             return basis;
         }
@@ -310,21 +338,70 @@ namespace Fbt.Vfx
         /// <summary>State a function or input keeps per system instance (emitter accumulators, input seeds...).</summary>
         public T State<T>(object owner) where T : class, new()
         {
+            state ??= new Dictionary<object, object>();
             if (!state.TryGetValue(owner, out var s)) state[owner] = s = new T();
             return (T)s;
         }
 
+        internal T State<T>(Function owner) where T : class, new() => State<T>(owner.StateSlot, owner);
+
+        internal T State<T>(int slot, object fallbackOwner) where T : class, new()
+        {
+            if ((uint)slot < (uint)slottedState.Length)
+            {
+                var v = slottedState[slot];
+                if (v != null) return (T)v;
+                var created = new T();
+                slottedState[slot] = created;
+                return created;
+            }
+            return State<T>(fallbackOwner);
+        }
+
         internal bool TryState<T>(object owner, out T value) where T : class
         {
-            if (state.TryGetValue(owner, out var raw) && raw is T typed) { value = typed; return true; }
+            if (state != null && state.TryGetValue(owner, out var raw) && raw is T typed) { value = typed; return true; }
             value = null;
             return false;
         }
 
+        internal bool TryState<T>(Function owner, out T value) where T : class
+        {
+            int slot = owner.StateSlot;
+            if ((uint)slot < (uint)slottedState.Length)
+            {
+                if (slottedState[slot] is T typed) { value = typed; return true; }
+                value = null;
+                return false;
+            }
+            return TryState<T>((object)owner, out value);
+        }
+
         internal void ResetState(object owner)
         {
+            if (state == null) return;
             if (state.TryGetValue(owner, out var v) && v is IReusableState r) r.Reset();
             else state.Remove(owner);
+        }
+
+        internal void ResetState(Function owner)
+        {
+            int slot = owner.StateSlot;
+            if ((uint)slot < (uint)slottedState.Length)
+            {
+                var v = slottedState[slot];
+                if (v is IReusableState r) r.Reset();
+                else slottedState[slot] = null;
+                return;
+            }
+            ResetState((object)owner);
+        }
+
+        internal ModelHitboxCache GetOrCreateHitboxCache(int cp)
+        {
+            if ((uint)cp >= MaxControlPoints) return null;
+            HitboxCaches ??= new ModelHitboxCache[MaxControlPoints];
+            return HitboxCaches[cp] ?? (HitboxCaches[cp] = new ModelHitboxCache());
         }
 
         public void Restart()
@@ -441,8 +518,11 @@ namespace Fbt.Vfx
         public bool HasFinishedEmitting(bool emissionEndIsEnough, bool includeChildren)
         {
             if (IsEndCapChild) return true;
-            foreach (var e in Definition.Emitters)
-                if (e.MayCreateMoreParticles(this)) return false;
+            if (!Definition.SkipEmission)
+            {
+                foreach (var e in Definition.Emitters)
+                    if (e.MayCreateMoreParticles(this)) return false;
+            }
             if (!emissionEndIsEnough && Particles.Count > 0)
             {
                 var created = Particles.Floats(Field.CreationTime);
@@ -459,6 +539,35 @@ namespace Fbt.Vfx
             return true;
         }
 
+        /// <summary>True when this step requires live bone poses (any per-step bone reader, or any emit-only bone reader that may still emit).</summary>
+        public bool NeedsBonePoseNow()
+        {
+            if (Disabled || frozen) return false;
+            if (Definition.NeedsBonePosePerStep) return true;
+            if (!Definition.NeedsBonePose) return false;
+            return AnyBoneNodeMayEmit();
+        }
+
+        bool AnyBoneNodeMayEmit()
+        {
+            if (Disabled || frozen) return false;
+            if (IsEndCapChild && !InEndCap) return false;
+            if (Definition.LocalNeedsBonePoseOnEmit && !Definition.SkipEmission)
+            {
+                if (firstFramePending) return true;
+                var emitters = Definition.Emitters;
+                for (int i = 0; i < emitters.Count; i++)
+                    if (emitters[i].MayCreateMoreParticles(this)) return true;
+            }
+            for (int i = 0; i < Children.Count; i++)
+            {
+                var child = Children[i];
+                if (!child.Definition.NeedsBonePose) continue;
+                if (child.AnyBoneNodeMayEmit()) return true;
+            }
+            return false;
+        }
+
         /// <summary>VRF IsFinished: nothing alive in the tree and no emitter may create more.</summary>
         public bool IsFinished
         {
@@ -467,8 +576,11 @@ namespace Fbt.Vfx
                 if (Disabled) return true;
                 if (firstFramePending || Age <= 0f) return false;
                 if (Particles.Count > 0) return false;
-                var emitters = Definition.Emitters;
-                for (int i = 0; i < emitters.Count; i++) if (emitters[i].MayCreateMoreParticles(this)) return false;
+                if (!Definition.SkipEmission)
+                {
+                    var emitters = Definition.Emitters;
+                    for (int i = 0; i < emitters.Count; i++) if (emitters[i].MayCreateMoreParticles(this)) return false;
+                }
                 for (int i = 0; i < Children.Count; i++)
                 {
                     var child = Children[i];
@@ -485,6 +597,32 @@ namespace Fbt.Vfx
         /// </summary>
         public void Step(float frameTime) => SimulateInternal(frameTime * SimulationRate);
 
+        /// <summary>
+        /// Steps self without stepping children when safe to fan out <see cref="Children"/> across workers.
+        /// Returns true when the caller must run <see cref="StepAsChild"/> with <paramref name="childFrameTime"/> on every child.
+        /// </summary>
+        public bool BeginParallelChildStep(float frameTime, out float childFrameTime)
+        {
+            if (Definition.CanStepChildrenInParallel && !Disabled && !frozen && Age >= 0f && !firstFramePending)
+            {
+                float scaled = frameTime * SimulationRate;
+                if (scaled < MinimumFrameTime)
+                {
+                    childFrameTime = 0f;
+                    return false;
+                }
+                SimulateFrame(scaled, stepChildren: false);
+                childFrameTime = scaled;
+                return true;
+            }
+            Step(frameTime);
+            childFrameTime = 0f;
+            return false;
+        }
+
+        /// <summary>Steps a direct child using the parent's scaled frame time from <see cref="BeginParallelChildStep"/>.</summary>
+        public void StepAsChild(float frameTime) => SimulateInternal(frameTime);
+
         void SimulateInternal(float frameTime)
         {
             if (Disabled || frozen) return;
@@ -497,10 +635,10 @@ namespace Fbt.Vfx
             if (firstFramePending && Definition.PreSimulationTime > 0f) { PreSimulate(Definition.PreSimulationTime); return; }
             if (firstFramePending) SimulateFirstFrame();
             if (frameTime < MinimumFrameTime) return;
-            SimulateFrame(frameTime);
+            SimulateFrame(frameTime, stepChildren: true);
         }
 
-        void SimulateFrame(float frameTime)
+        void SimulateFrame(float frameTime, bool stepChildren = true)
         {
             var d = Definition;
             float requested = frameTime;
@@ -518,7 +656,8 @@ namespace Fbt.Vfx
                 remaining -= step;
                 SimulateStep(step);
             }
-            foreach (var child in Children) child.SimulateInternal(frameTime);
+            if (stepChildren)
+                foreach (var child in Children) child.SimulateInternal(frameTime);
             particlesCreated += particlesCreatedThisFrame;
             particlesCreatedThisFrame = 0;
             UpdatePreviousControlPoints(frameTime);
@@ -538,10 +677,13 @@ namespace Fbt.Vfx
             Age = time;
             requestedAge = time;
             float from = time;
-            foreach (var e in Definition.Emitters)
+            if (!Definition.SkipEmission)
             {
-                float start = e.ResimulateFrom(this, time);
-                if (start < from) from = start;
+                foreach (var e in Definition.Emitters)
+                {
+                    float start = e.ResimulateFrom(this, time);
+                    if (start < from) from = start;
+                }
             }
             if (from < time)
             {
@@ -619,21 +761,33 @@ namespace Fbt.Vfx
                 if (k > 0f) { op.Operate(this, k); UpdatePreviousControlPoints(FirstFrameStep); }
                 Random.AdvanceOperatorOffset();
             }
-            int initial = Math.Min(Definition.InitialParticles, Definition.MaxParticles);
-            int first = Particles.Count;
-            for (int i = 0; i < initial; i++) AddParticle(Age);
-            InitializeNewParticles(first, Particles.Count - first, 0, -1);
+            if (!Definition.SkipEmission && (!EmissionStopped || IsEndCapChild))
+            {
+                int initial = Math.Min(Definition.InitialParticles, Definition.MaxParticles);
+                int first = Particles.Count;
+                for (int i = 0; i < initial; i++) AddParticle(Age);
+                InitializeNewParticles(first, Particles.Count - first, 0, -1);
+            }
         }
 
         void Emit(bool forKillEvent)
         {
+            if (Definition.SkipEmission) return;
             particlesCreatedThisStep = 0;
             foreach (var e in Definition.Emitters)
             {
                 if (e.EmitsOnParentKill != forKillEvent) continue;
                 BeginFunctionCall();
                 float k = e.Strength(this);
-                if (k <= 0f) continue;
+                if (k <= 0f)
+                {
+                    if (InEndCap)
+                    {
+                        if (e is ContinuousEmitter ce) ce.ClearPendingEndCapEmit(this);
+                        else if (e is MaintainEmitter me) me.ClearPendingEndCapEmit(this);
+                    }
+                    continue;
+                }
                 int first = Particles.Count;
                 e.Emit(this, k);
                 int count = Particles.Count - first;
@@ -717,7 +871,11 @@ namespace Fbt.Vfx
             RebindChildParents();
         }
 
-        readonly Dictionary<int, int> indexById = new Dictionary<int, int>();
+        const int RebindFastSize = 4096;
+        [ThreadStatic] static int[] rebindTable;
+        [ThreadStatic] static int[] rebindStamp;
+        [ThreadStatic] static int rebindGen;
+        [ThreadStatic] static Dictionary<int, int> rebindOverflow;
 
         /// <summary>
         /// VRF RebindChildParents: points each child particle's ParentParticleIndex back at its parent
@@ -727,6 +885,9 @@ namespace Fbt.Vfx
         {
             if (Children.Count == 0) return;
             bool built = false;
+            int[] table = null, stamp = null;
+            int gen = 0;
+            Dictionary<int, int> overflow = null;
             for (int c = 0; c < Children.Count; c++)
             {
                 var child = Children[c];
@@ -738,14 +899,40 @@ namespace Fbt.Vfx
                     if (ids[i] == int.MinValue) continue;
                     if (!built)
                     {
-                        indexById.Clear();
-                        for (int p = 0; p < Particles.Count; p++) indexById.TryAdd(ParticleId(p), p);
+                        table = rebindTable ?? (rebindTable = new int[RebindFastSize]);
+                        stamp = rebindStamp ?? (rebindStamp = new int[RebindFastSize]);
+                        gen = ++rebindGen;
+                        if (gen == 0) { Array.Clear(stamp, 0, RebindFastSize); gen = rebindGen = 1; }
+                        var pIds = Particles.TryFloats(Field.ParticleId);
+                        int pConst = (int)Particles.ConstantFloats[(int)Field.ParticleId];
+                        for (int p = 0; p < Particles.Count; p++)
+                        {
+                            int pid = pIds != null ? (int)pIds[p] : pConst;
+                            if ((uint)pid < RebindFastSize)
+                            {
+                                if (stamp[pid] != gen) { stamp[pid] = gen; table[pid] = p; }
+                            }
+                            else
+                            {
+                                overflow ??= (rebindOverflow ?? (rebindOverflow = new Dictionary<int, int>()));
+                                overflow.TryAdd(pid, p);
+                            }
+                        }
                         built = true;
                     }
-                    if (indexById.TryGetValue((int)ids[i], out int index)) indices[i] = index;
-                    else ids[i] = int.MinValue;
+                    int want = (int)ids[i];
+                    if ((uint)want < RebindFastSize)
+                    {
+                        if (stamp[want] == gen) indices[i] = table[want];
+                        else ids[i] = int.MinValue;
+                    }
+                    else if (overflow != null && overflow.TryGetValue(want, out int index))
+                        indices[i] = index;
+                    else
+                        ids[i] = int.MinValue;
                 }
             }
+            overflow?.Clear();
         }
     }
 }
