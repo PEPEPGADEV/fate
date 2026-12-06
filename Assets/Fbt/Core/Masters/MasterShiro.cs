@@ -69,7 +69,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Upgraded Stage 5+ self/ally-cast F buff on a Hero: 15 s orbiting sword shield (2/4 swords, +1 every 5 s)
+    /// Upgraded Stage 5+ self/ally-cast F buff on a Hero: 25 s orbiting sword shield (2/4 swords, +1 every 3 s)
     /// that automatically launches swords to clash with incoming enemy dashes and projectiles.
     /// </summary>
     public sealed class ShiroSwordOrbitModifier : Modifier
@@ -83,8 +83,8 @@ namespace Fbt.Core
         public byte SwordLevel { get; internal set; } = 1;
         public float OrbitAngle { get; internal set; }
         public float RegenTimer { get; internal set; }
-        public float RegenInterval { get; internal set; } = 5f;
-        public float TotalDuration { get; internal set; } = 15f;
+        public float RegenInterval { get; internal set; } = 3f;
+        public float TotalDuration { get; internal set; } = 25f;
         public int MasterUnitId { get; internal set; } = -1;
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;

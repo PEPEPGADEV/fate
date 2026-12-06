@@ -43,7 +43,7 @@ namespace Fbt.View
                         float seed = owner.shiroVisualTime * 7.3f + (ev.Id & 31) * 0.41f;
                         owner.SpawnShiroFxBurst(hitPos, rot, 0.82f, 0.22f, ShiroWeaponMeshes.FxModeImpactBurst, seed + 1.3f, warmTint: false, horizontal: true);
                         owner.SpawnShiroFxBurst(hitPos, rot, 0.84f, 0.22f, ShiroWeaponMeshes.FxModeLaunchRing, seed, warmTint: false, horizontal: false);
-                        owner.PlayPositionalSound("Vespa/vespa_r_hit", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.42f);
+                        owner.PlayShiroSound("Vespa/vespa_r_hit", worldPos, unit, ref owner.shiroLastImpactSoundTime, 0.09f, 0.24f);
                         break;
                     }
                     case ShiroSwordBarrage.CueHomingSwordHit:
@@ -54,7 +54,7 @@ namespace Fbt.View
                         owner.SpawnShiroFxBurst(homingPos, rot, 0.94f, 0.24f, ShiroWeaponMeshes.FxModePierceSlash, seed, warmTint: true, horizontal: false);
                         owner.SpawnShiroFxBurst(homingPos, rot, 0.88f, 0.24f, ShiroWeaponMeshes.FxModeImpactBurst, seed + 1.7f, warmTint: true, horizontal: true);
                         owner.SpawnShiroFxBurst(homingPos, rot, 0.70f, 0.20f, ShiroWeaponMeshes.FxModeLaunchRing, seed + 2.9f, warmTint: true, horizontal: false);
-                        owner.PlayPositionalSound("Vespa/vespa_r_hit", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.42f);
+                        owner.PlayShiroSound("Vespa/vespa_r_hit", worldPos, unit, ref owner.shiroLastImpactSoundTime, 0.09f, 0.24f);
                         break;
                     }
                     case ShiroSwordBarrage.CuePipeHit:
@@ -62,7 +62,7 @@ namespace Fbt.View
                         var rot = Quaternion.LookRotation(owner.ResolveShiroImpactDir(e, sb, hitPos, isHoming: false), Vector3.up);
                         float seed = owner.shiroVisualTime * 5.9f + (ev.Id & 31) * 0.37f;
                         owner.SpawnShiroFxBurst(hitPos, rot, 0.74f, 0.20f, ShiroWeaponMeshes.FxModeImpactBurst, seed, warmTint: false, horizontal: true);
-                        owner.PlayPositionalSound("LiShuwen/K-UW-HitDuang", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.45f);
+                        owner.PlayShiroSound("LiShuwen/K-UW-HitDuang", worldPos, unit, ref owner.shiroLastImpactSoundTime, 0.09f, 0.28f);
                         break;
                     }
                     case ShiroSwordBarrage.CueSwordClashLatch:
@@ -71,12 +71,12 @@ namespace Fbt.View
                         float seed = owner.shiroVisualTime * 9.7f + (ev.Id & 31) * 0.49f;
                         owner.SpawnShiroFxBurst(hitPos, rot, 0.64f, 0.13f, ShiroWeaponMeshes.FxModeImpactBurst, seed, warmTint: false, horizontal: true);
                         owner.SpawnShiroFxBurst(hitPos, rot, 0.84f, 0.16f, ShiroWeaponMeshes.FxModeLaunchRing, seed + 1.1f, warmTint: false, horizontal: false);
-                        owner.PlayPositionalSound("Vespa/vespa_slash_2", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.45f);
+                        owner.PlayShiroSound("Vespa/vespa_slash_2", worldPos, unit, ref owner.shiroLastClashSoundTime, 0.09f, 0.24f);
                         break;
                     }
                     case ShiroSwordBarrage.CueSelfOrbit:
                     case ShiroSwordBarrage.CueEnemyHoming:
-                        owner.PlayPositionalSound("Masters/rin_f_gem", worldPos, unit.TimeScale, unit.Id);
+                        owner.PlayShiroSound("Masters/rin_f_gem", worldPos, unit, ref owner.shiroLastTraceSoundTime, 0.16f, 0.30f);
                         break;
                 }
             }
@@ -119,8 +119,19 @@ namespace Fbt.View
         Material shiroHomingSwordMat;
         Material shiroTraceFxMat;
         MaterialPropertyBlock shiroPropBlock;
+        const float ShiroSoundMinDist = 7f;
+        const float ShiroSoundMaxDist = 42f;
         float shiroVisualTime;
         float shiroLastTraceSoundTime = -10f;
+        float shiroLastImpactSoundTime = -10f;
+        float shiroLastClashSoundTime = -10f;
+
+        void PlayShiroSound(string clipPath, Vector3 worldPos, Unit unit, ref float lastTime, float minGap, float volumeScale)
+        {
+            if (shiroVisualTime - lastTime < minGap && shiroVisualTime >= lastTime) return;
+            lastTime = shiroVisualTime;
+            PlayPositionalSound(clipPath, worldPos, unit.TimeScale, unit.Id, volumeScale, ShiroSoundMinDist, ShiroSoundMaxDist);
+        }
 
         Vector3 ResolveShiroImpactDir(Entry masterEntry, ShiroSwordBarrage sb, Vector3 hitPos, bool isHoming)
         {
@@ -308,6 +319,9 @@ namespace Fbt.View
             shiroProjHistory.Clear();
             shiroSeenProjIds.Clear();
             shiroLatchVisuals.Clear();
+            shiroLastTraceSoundTime = -10f;
+            shiroLastImpactSoundTime = -10f;
+            shiroLastClashSoundTime = -10f;
             for (int i = 0; i < shiroWeaponPool.Count; i++)
                 if (shiroWeaponPool[i].Go != null && shiroWeaponPool[i].Go.activeSelf)
                     shiroWeaponPool[i].Go.SetActive(false);

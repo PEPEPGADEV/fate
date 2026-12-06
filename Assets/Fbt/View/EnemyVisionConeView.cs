@@ -41,6 +41,19 @@ namespace Fbt.View
         static int[] sharedIndices;
         static bool reloadHooked;
 
+        internal static bool ShouldShowConeFor(Simulation world, Unit u, Unit drawnUnit, int ownTeam)
+        {
+            if (world == null || u == null || !u.IsAlive || u.IsHiddenByItem || u.Team == ownTeam || world.HasLenStealth(u))
+                return false;
+            if ((u.IsInvisible && !world.HasTrueSight(u, ownTeam)) || world.IsCamouflagedFrom(u, ownTeam))
+                return false;
+            if (drawnUnit == null || !drawnUnit.IsAlive || drawnUnit.IsHiddenByItem)
+                return false;
+            if ((drawnUnit.IsInvisible && !world.HasTrueSight(drawnUnit, ownTeam)) || world.IsCamouflagedFrom(drawnUnit, ownTeam))
+                return false;
+            return true;
+        }
+
         internal static void Update(Simulation world, Unit ownUnit, UnitViews views, bool active)
         {
             if (!active || world == null || ownUnit == null)
@@ -58,7 +71,7 @@ namespace Fbt.View
                 if (u == null || !u.IsAlive || u.IsHiddenByItem || u.Team == ownTeam || world.HasLenStealth(u)) continue;
 
                 var drawnUnit = views != null ? views.ResolveDrawnUnit(u.Id) ?? u : u;
-                if (!drawnUnit.IsAlive || drawnUnit.IsHiddenByItem) continue;
+                if (!ShouldShowConeFor(world, u, drawnUnit, ownTeam)) continue;
 
                 var vision = world.GetUnitVision(drawnUnit);
                 if (!vision.IsDirectional) continue;

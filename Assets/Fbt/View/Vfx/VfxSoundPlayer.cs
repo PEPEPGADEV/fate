@@ -73,7 +73,7 @@ namespace Fbt.View
             ["Waitingforplayers_Boost_Hit"] = new SoundEntry(0.5f, "Vfx/waitingforplayers_boost_hit"),
             ["DanteClock.Tok"] = new SoundEntry(1f, "Items/D_Tok"),
             ["DanteClock.Tick"] = new SoundEntry(1f, "Items/D_Tick"),
-            ["n_creep_HarpyStorm.ChainLighting"] = new SoundEntry(1f,
+            ["n_creep_HarpyStorm.ChainLighting"] = new SoundEntry(0.35f,
                 "Zenitsu/harpystorm_transfer_01", "Zenitsu/harpystorm_transfer_02",
                 "Zenitsu/harpystorm_transfer_03", "Zenitsu/harpystorm_transfer_04"),
         };
@@ -215,8 +215,8 @@ namespace Fbt.View
                 src.spatialBlend = 1f;
                 src.dopplerLevel = 0f;
                 src.rolloffMode = AudioRolloffMode.Linear;
-                src.minDistance = 12f;
-                src.maxDistance = 95f;
+                src.minDistance = 8f;
+                src.maxDistance = 42f;
                 var lp = host.AddComponent<AudioLowPassFilter>();
                 lp.cutoffFrequency = 22000f;
                 lp.enabled = false;

@@ -288,11 +288,7 @@ namespace Fbt.View
                     var hiltPos = pos - fwd * 0.22f;
                     SpawnShiroFxBurst(hiltPos, rot, 0.84f, ShiroSealDuration, ShiroWeaponMeshes.FxModeTraceSeal,
                         m.SeqId * 0.61f, warmTint: false, horizontal: false);
-                    if (shiroVisualTime - shiroLastTraceSoundTime > 0.12f)
-                    {
-                        shiroLastTraceSoundTime = shiroVisualTime;
-                        PlayPositionalSound("Masters/rin_f_gem", pos, master.TimeScale, master.Id);
-                    }
+                    PlayShiroSound("Masters/rin_f_gem", pos, master, ref shiroLastTraceSoundTime, 0.16f, 0.30f);
                 }
             }
 

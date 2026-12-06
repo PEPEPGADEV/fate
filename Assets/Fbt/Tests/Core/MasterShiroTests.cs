@@ -367,11 +367,13 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ShiroEvolution.HasStage(master, 7));
             Assert.IsTrue(barrage.AllowsOptionalUnitTarget(master));
 
-            // Self-cast F (unit-targeted on own hero) grants 15s orbiting sword shield (2/2 swords, +1 every 5s)
+            // Self-cast F (unit-targeted on own hero) grants 25s orbiting sword shield (2/2 swords, +1 every 3s)
             Assert.IsTrue(sim.Apply(hero, Order.CastOn(fSlot, hero.Id, hero.Position).WithMaster(true)));
             StepSeconds(sim, 1.05f);
             var orbit = ShiroSwordOrbitModifier.Of(hero);
             Assert.IsNotNull(orbit);
+            Assert.AreEqual(25f, orbit.TotalDuration, 1e-4f);
+            Assert.AreEqual(3f, orbit.RegenInterval, 1e-4f);
             Assert.AreEqual(2, orbit.Swords);
             Assert.AreEqual(2, orbit.MaxSwords);
             Assert.IsTrue(orbit.TryGetOverheadBadge(out string prefix, out int cnt, out int max));
@@ -389,9 +391,9 @@ namespace Fbt.Core.Tests
             Assert.Less(orbit.Swords, 2, "Orbit shield should spend a sword to intercept enemy dash within expanded radius");
             Assert.IsNull(enemy.Dash, "LVL 1 orbiting sword must steer into and cancel enemy LVL 1 dash");
 
-            // After 5 seconds, sword regenerates back to 2/2
-            StepSeconds(sim, 5.1f);
-            Assert.AreEqual(2, orbit.Swords, "Orbit regenerates +1 sword every 5 seconds");
+            // After 3 seconds, sword regenerates back to 2/2
+            StepSeconds(sim, 3.1f);
+            Assert.AreEqual(2, orbit.Swords, "Orbit regenerates +1 sword every 3 seconds");
         }
 
         [Test]

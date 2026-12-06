@@ -58,6 +58,7 @@ namespace Fbt.View
 
             float effectScale = 1f;
             internal bool DisableDepthTest;
+            public bool MuteSounds;
 
             public float Scale
             {
@@ -819,7 +820,7 @@ namespace Fbt.View
                     if (def.HasModelRenderer) DrawModels(effect, mainCam);
                     if (def.HasLightRenderer) DrawLights(effect, mainCam);
                 }
-                if (def.HasSoundRenderer) soundPlayer.Update(effect, Paused);
+                if (def.HasSoundRenderer && !effect.MuteSounds) soundPlayer.Update(effect, Paused);
             }
             modelDrawer.EndFrame();
             soundPlayer.EndFrame(Paused);

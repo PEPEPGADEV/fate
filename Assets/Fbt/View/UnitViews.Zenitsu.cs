@@ -118,9 +118,13 @@ namespace Fbt.View
                     var at = WorldScale.ToWorld(ev.Position);
                     var fx = owner.SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null,
                         ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
-                    fx?.SetControlPoint(2, at, Quaternion.identity);
+                    if (fx != null)
+                    {
+                        fx.MuteSounds = true;
+                        fx.SetControlPoint(2, at, Quaternion.identity);
+                    }
                     if (ev.SecondaryId == ZenitsuD.CueRetaliationLightningBase)
-                        owner.PlayLightningSound(at, unit.TimeScale, unit.Id);
+                        owner.PlayLightningSound(at, unit.TimeScale, unit.Id, volumeScale: 0.45f, minDist: 8f, maxDist: 42f);
                 }
             }
 
@@ -156,8 +160,8 @@ namespace Fbt.View
             while (lightningPool.Count < MaxLightningVoices) CreateLightningVoice();
         }
 
-        void PlayLightningSound(Vector3 position, float unitTimeScale, int unitId = -1, float volumeScale = 1f) =>
-            PlayPositionalSound("Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5), position, unitTimeScale, unitId, volumeScale);
+        void PlayLightningSound(Vector3 position, float unitTimeScale, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f) =>
+            PlayPositionalSound("Zenitsu/harpystorm_transfer_0" + Random.Range(1, 5), position, unitTimeScale, unitId, volumeScale, minDist, maxDist);
 
         void PlayImpact(int victimId)
         {
@@ -453,11 +457,13 @@ namespace Fbt.View
             }
             if (NewZenitsuEvent(g.LastLightningTick, usePredicted, ref zk.SeenComboLightning, shiftWindowTicks: 4))
             {
+                const float MaxComboLightningHearRadius = 22f;
                 Vector3 soundAt = default;
-                float bestDistSq = float.PositiveInfinity;
+                float bestHorizDistSq = float.PositiveInfinity;
                 bool hasSound = false;
                 var cam = Camera.main;
                 var camPos = cam != null ? cam.transform.position : Vector3.zero;
+                var camFwd = cam != null ? cam.transform.forward : Vector3.down;
                 var lightningPositions = g.LightningPositions;
                 for (int i = 0; i < lightningPositions.Count; i++)
                 {
@@ -465,17 +471,42 @@ namespace Fbt.View
                     if (!own && !IsPointVisible(position)) continue;
                     var at = WorldScale.ToWorld(position);
                     var fx = SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null, ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
-                    fx?.SetControlPoint(2, at, Quaternion.identity);
-                    float distSq = cam != null ? (at - camPos).sqrMagnitude : 0f;
-                    if (!hasSound || distSq < bestDistSq) { bestDistSq = distSq; soundAt = at; hasSound = true; }
+                    if (fx != null)
+                    {
+                        fx.MuteSounds = true;
+                        fx.SetControlPoint(2, at, Quaternion.identity);
+                    }
+                    if (cam == null) continue;
+                    float focusX = camPos.x, focusZ = camPos.z;
+                    if (camFwd.y < -0.05f)
+                    {
+                        float tGround = (at.y - camPos.y) / camFwd.y;
+                        if (tGround > 0f && tGround < 160f)
+                        {
+                            focusX = camPos.x + camFwd.x * tGround;
+                            focusZ = camPos.z + camFwd.z * tGround;
+                        }
+                    }
+                    float dx = at.x - focusX, dz = at.z - focusZ;
+                    float horizDistSq = dx * dx + dz * dz;
+                    if (horizDistSq <= MaxComboLightningHearRadius * MaxComboLightningHearRadius && (!hasSound || horizDistSq < bestHorizDistSq))
+                    {
+                        bestHorizDistSq = horizDistSq;
+                        soundAt = at;
+                        hasSound = true;
+                    }
                 }
                 if (hasSound)
                 {
                     if (g.LastLightningTick < zk.LastComboLightningSfxTick) zk.LastComboLightningSfxTick = -1;
-                    if (zk.LastComboLightningSfxTick < 0 || g.LastLightningTick - zk.LastComboLightningSfxTick >= 28)
+                    if (zk.LastComboLightningSfxTick < 0 || g.LastLightningTick - zk.LastComboLightningSfxTick >= 42)
                     {
                         zk.LastComboLightningSfxTick = g.LastLightningTick;
-                        PlayLightningSound(soundAt, unit.TimeScale, unit.Id, 0.30f);
+                        float camHeight = Mathf.Max(0f, camPos.y - soundAt.y);
+                        bool highFlight = own && g.Stage >= ThunderComboStage.Cinematic && camHeight > 24f;
+                        float maxDist = highFlight ? Mathf.Max(34f, camHeight + 16f) : 34f;
+                        float vol = highFlight ? 0.12f : 0.18f;
+                        PlayLightningSound(soundAt, unit.TimeScale, unit.Id, volumeScale: vol, minDist: 6f, maxDist: maxDist);
                     }
                 }
             }
