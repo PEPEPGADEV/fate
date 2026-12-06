@@ -47,6 +47,7 @@ namespace Fbt.View
             ItemId.VespaRelic => LoadIcon("Hud/item_vespa_relic"),
             ItemId.LiShuwenRelic => LoadIcon("Hud/item_li_shuwen_relic"),
             ItemId.LeiHengRelic => LoadIcon("Hud/item_lei_heng_relic"),
+            ItemId.MetalBatRelic => LoadIcon("Hud/item_metal_bat_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -73,6 +74,7 @@ namespace Fbt.View
             ItemId.VespaRelic => "Distortion detective",
             ItemId.LiShuwenRelic => "Реликвия Ли Шувэня",
             ItemId.LeiHengRelic => "Tributary Cigars",
+            ItemId.MetalBatRelic => "Несокрушимая Стальная Бита",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -106,6 +108,8 @@ namespace Fbt.View
                     return "Открывает комбо Без второго удара (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.LeiHengRelic:
                     return "Открывает комбо Безупречный Шквал Истребителя Тигров (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                case ItemId.MetalBatRelic:
+                    return "Открывает комбо Гранд-Слэм: Свирепое Избиение Дракона (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);

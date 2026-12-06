@@ -96,4 +96,18 @@
 		"ItemPermanent" "1"
 		"ItemStackable" "0"
 	}
+	"item_metal_bat_relic"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/hero_relics"
+		"AbilityTextureName" "custom/metal_bat_item"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"ItemCost" "0"
+		"ItemPurchasable" "0"
+		"ItemSellable" "0"
+		"ItemDroppable" "0"
+		"ItemShareability" "ITEM_NOT_SHAREABLE"
+		"ItemPermanent" "1"
+		"ItemStackable" "0"
+	}
 }

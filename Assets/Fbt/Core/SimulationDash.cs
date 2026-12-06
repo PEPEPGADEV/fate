@@ -615,7 +615,9 @@ namespace Fbt.Core
 
                 var contact = from + delta * Progress(at);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
-                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel);
+                bool dashTargeted = dash.TargetUnitId >= 0
+                    || (dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count && unit.abilities[dash.AbilityIndex].RequiresUnitTarget);
+                var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted);
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
                     var srcAb = dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count ? unit.abilities[dash.AbilityIndex] : null;

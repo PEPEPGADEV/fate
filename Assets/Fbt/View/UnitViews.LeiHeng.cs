@@ -219,23 +219,6 @@ namespace Fbt.View
             return IsLeiHengComboLocalParticipant(caster, gc, viewer);
         }
 
-        static bool ConsumeLeiHengBasicAttackLanded(Unit unit, bool rollbackEvents, ref float prevAttackCd, ref long seenAttackLandTick)
-        {
-            if (unit == null || !unit.IsAlive)
-            {
-                prevAttackCd = 0f;
-                return false;
-            }
-            float curAttackCd = unit.WardAttackCooldown;
-            bool landed = curAttackCd > prevAttackCd + 0.15f && !unit.IsStunned;
-            prevAttackCd = curAttackCd;
-            if (unit.LastAttackTick < seenAttackLandTick) seenAttackLandTick = unit.LastAttackTick;
-            if (!landed || unit.LastAttackTick <= seenAttackLandTick) return false;
-            bool shifted = rollbackEvents && seenAttackLandTick >= 0 && unit.LastAttackTick - seenAttackLandTick < 6;
-            seenAttackLandTick = unit.LastAttackTick;
-            return !shifted;
-        }
-
         internal static bool IsLeiHengInCombat(Simulation world, Unit unit)
         {
             if (world == null || unit == null || !unit.IsAlive) return false;
@@ -314,7 +297,7 @@ namespace Fbt.View
                 if (lv.Shell2HideBlendIndex >= 0) lv.GunbladeSmr.SetBlendShapeWeight(lv.Shell2HideBlendIndex, shellHide);
             }
 
-            bool basicAttackLanded = ConsumeLeiHengBasicAttackLanded(unit, rollbackEvents, ref lv.PrevAttackCooldown, ref lv.SeenAttackLandTick);
+            bool basicAttackLanded = ConsumeBasicAttackLanded(unit, rollbackEvents, ref lv.PrevAttackCooldown, ref lv.SeenAttackLandTick);
             bool acting = false;
             bool dashOrComboAfterimageActive = false;
 

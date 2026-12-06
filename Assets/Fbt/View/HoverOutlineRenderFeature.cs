@@ -23,6 +23,7 @@ namespace Fbt.View
             public Color Fill;
             public Color Rim;
             public float RimPower;
+            public int SubmeshLimit;
         }
 
         internal struct TranslucentDepthEntry
@@ -437,6 +438,7 @@ namespace Fbt.View
                                 if (r == null || r == entry.Skip || !r.enabled || !r.gameObject.activeInHierarchy) continue;
                                 r.GetSharedMaterials(d.MatScratch);
                                 int subCount = Mathf.Max(1, d.MatScratch.Count);
+                                if (entry.SubmeshLimit > 0 && entry.SubmeshLimit < subCount) subCount = entry.SubmeshLimit;
                                 for (int s = 0; s < subCount; s++)
                                     ctx.cmd.DrawRenderer(r, d.Material, s, 2);
                             }

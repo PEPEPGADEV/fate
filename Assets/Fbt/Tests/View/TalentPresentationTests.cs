@@ -575,6 +575,52 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void TalentTreePanel_MetalBatEmblemLayoutHasNonOverlappingNodesAndHitTesting()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panel = new TalentTreePanel(root, null);
+            var sim = new Simulation();
+            var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+
+            panel.Open();
+            panel.Update(sim, mb);
+
+            var nodesLayer = root.Q("talent-nodes-layer");
+            Assert.IsNotNull(nodesLayer);
+            Assert.IsTrue(nodesLayer.ClassListContains("compact-nodes"));
+            Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"));
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.MetalBat));
+
+            const float stageW = 778f, stageH = 450f;
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.MetalBatTree;
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = root.Q($"talent-node-{i}");
+                Assert.IsNotNull(node, $"Missing Metal Bat talent node #{i}");
+                Assert.AreEqual(PickingMode.Ignore, node.pickingMode);
+                var pos = TalentVisual.MapNodePosition(Loadouts.MetalBat, tree[i], stageW, stageH);
+                Assert.AreEqual(i, TalentVisual.HitTestCustomStage(Loadouts.MetalBat, stageRect, pos), $"HitTest should resolve anchor of Metal Bat node #{i}.");
+                float size = TalentVisual.NodeSize(Loadouts.MetalBat, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.GreaterOrEqual(rects[i].xMin, 0f, $"Metal Bat node {i} overflows left edge.");
+                Assert.LessOrEqual(rects[i].xMax, stageW, $"Metal Bat node {i} overflows right edge.");
+                Assert.GreaterOrEqual(rects[i].yMin, 0f, $"Metal Bat node {i} overflows top edge.");
+                Assert.LessOrEqual(rects[i].yMax, stageH, $"Metal Bat node {i} overflows bottom edge.");
+            }
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.MetalBat, stageRect, new UnityEngine.Vector2(8f, 8f)));
+            for (int a = 0; a < rects.Length; a++)
+            {
+                for (int b = a + 1; b < rects.Length; b++)
+                    Assert.IsFalse(rects[a].Overlaps(rects[b]), $"Metal Bat talent nodes {a} and {b} overlap ({rects[a]} vs {rects[b]}).");
+            }
+        }
+
+        [Test]
         public void TalentTreePanel_StaysHeroAgnostic()
         {
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
@@ -584,6 +630,7 @@ namespace Fbt.View.Tests
             Assert.IsFalse(code.Contains("Vespa"), "TalentTreePanel.cs must stay hero-agnostic (no Vespa references).");
             Assert.IsFalse(code.Contains("LiShuwen"), "TalentTreePanel.cs must stay hero-agnostic (no LiShuwen references).");
             Assert.IsFalse(code.Contains("LeiHeng"), "TalentTreePanel.cs must stay hero-agnostic (no LeiHeng references).");
+            Assert.IsFalse(code.Contains("MetalBat"), "TalentTreePanel.cs must stay hero-agnostic (no MetalBat references).");
         }
     }
 }

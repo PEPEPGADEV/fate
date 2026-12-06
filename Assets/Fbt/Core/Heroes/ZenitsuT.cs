@@ -179,11 +179,12 @@ namespace Fbt.Core
                 Cancel(sim, caster);
         }
 
-        void Damage(Simulation sim, Unit caster, Unit victim, float multiplier, bool isDirect = false)
+        float Damage(Simulation sim, Unit caster, Unit victim, float multiplier, bool isDirect = false)
         {
             float raw = caster.Agility * multiplier;
-            if (ZenitsuTalents.DealsPureLightning(caster, ChargeProgress)) sim.ApplyDamage(caster, victim, raw, isDirect: isDirect);
-            else sim.ApplyMagicalDamage(caster, victim, raw, isDirect: isDirect);
+            return ZenitsuTalents.DealsPureLightning(caster, ChargeProgress)
+                ? sim.ApplyDamage(caster, victim, raw, isDirect: isDirect)
+                : sim.ApplyMagicalDamage(caster, victim, raw, isDirect: isDirect);
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
@@ -201,9 +202,10 @@ namespace Fbt.Core
         {
             if (Stage == ThunderDanceStage.Passes)
             {
-                Damage(sim, caster, target, InitialDamage);
+                float passDealt = Damage(sim, caster, target, InitialDamage);
+                if (sim.WasHitCountered(caster, target, passDealt)) return;
                 sim.ApplyModifier<StunModifier>(target, caster, passStun);
-                if (!caster.Dash.Parried && CloseTargetLost(sim, caster)) Cancel(sim, caster);
+                if (caster.Dash != null && !caster.Dash.Parried && CloseTargetLost(sim, caster)) Cancel(sim, caster);
                 return;
             }
             if (Stage != ThunderDanceStage.Final) return;
@@ -214,7 +216,8 @@ namespace Fbt.Core
             bool pure = ZenitsuTalents.DealsPureLightning(caster, ChargeProgress);
             float dmg = caster.Agility * mult * (pure ? 1f : 1f - target.MagicResistance);
             float hpBefore = target.Health;
-            Damage(sim, caster, target, mult, isDirect: direct);
+            float finalDealt = Damage(sim, caster, target, mult, isDirect: direct);
+            if (sim.WasHitCountered(caster, target, finalDealt)) return;
             if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress, isDirect: direct);
             ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);

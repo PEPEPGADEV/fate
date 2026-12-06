@@ -246,7 +246,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. Translucent depth-tested non-ZWrite
   materials also request `VfxPlayer.WantsSceneDepth` and apply depth-based soft-fade (`0.90 m`) weighted off
   flat horizontal triangles so vertical shockwave rings and billboards feather smoothly into the ground while
-  ground-hugging decals stay crisp. Optional per-effect HSV hue rotation (`MdxInstance.HueShift` /
+  ground-hugging decals stay crisp. `Assets/Fbt/View/Vfx/Wc3Mdx.shader` preserves HDR vertex-color channels (`> 1.0`) across sRGB-to-linear conversion so `MdxInstance.Tint` / `VfxPlayer.Effect.SetTint` and `Wc3RibbonTrail` can push pure saturated red/crimson tints over bright daytime surfaces without clamping while keeping `[0..1]` effects bit-for-bit unchanged. Optional per-effect HSV hue rotation (`MdxInstance.HueShift` /
   `VfxPlayer.Effect.SetHueShift`, `_HueShift` in `Assets/Fbt/View/Vfx/Wc3Mdx.shader` and `uHsvShift` in
   `VfxPlayer.Collect.cs` for Source 2 spritecards/trails/ropes) recolors authored fire/lightning effects
   without duplicating assets. `Wc3RibbonTrail` and

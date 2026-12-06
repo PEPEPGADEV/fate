@@ -549,7 +549,8 @@ namespace Fbt.View
             else if (localOwned && sim != null && sim.TryGetResourceBar(unit, out var res) && res.Max > 0f && res.Style != ResourceBarStyle.Seals)
             {
                 subFrac = Mathf.Clamp01(res.Value / res.Max);
-                subStyle = res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony ? 2 : 3;
+                subStyle = res.Style == ResourceBarStyle.FightingSpirit ? 5
+                    : res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony ? 2 : 3;
             }
 
             if (subFrac < 0f)
@@ -567,6 +568,7 @@ namespace Fbt.View
                 bar.SubFill.EnableInClassList("sub-charge", subStyle == 2);
                 bar.SubFill.EnableInClassList("sub-overcharge", subStyle == 3);
                 bar.SubFill.EnableInClassList("sub-ward", subStyle == 4);
+                bar.SubFill.EnableInClassList("sub-spirit", subStyle == 5);
             }
             if (Mathf.Abs(subFrac - bar.ShownSubFraction) > 0.002f)
             {

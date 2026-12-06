@@ -24,6 +24,9 @@ namespace Fbt.Core
         public const string LeiHeng = "lei_heng";
         public const string LeiHengHero = "npc_dota_hero_lei_heng_template";
 
+        public const string MetalBat = "metal_bat";
+        public const string MetalBatHero = "npc_dota_hero_metal_bat_template";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -36,7 +39,7 @@ namespace Fbt.Core
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsMaster(string loadout) =>
@@ -55,6 +58,7 @@ namespace Fbt.Core
             Vespa => VespaHero,
             LiShuwen => LiShuwenHero,
             LeiHeng => LeiHengHero,
+            MetalBat => MetalBatHero,
             _ => null,
         };
 
@@ -70,6 +74,8 @@ namespace Fbt.Core
         static readonly int[] LiShuwenSlots = { 0, 1, 2, 5, 4, 3, 7, 8 };
         // Q(0), W(2), E(5), D(4), F(7), R(6), T(9), G(8); hidden recasts at 1 (Q2) and 3 (W2).
         static readonly int[] LeiHengSlots = { 0, 2, 5, 4, 7, 6, 9, 8 };
+        // Q(0), W(1), E(2), D(3), F(4), R(5), T(7), G(6); active forms at 8 (D Heavy Ball) and 9 (T Catch).
+        static readonly int[] MetalBatSlots = { 0, 1, 2, 3, 4, 5, 7, 6 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -84,6 +90,7 @@ namespace Fbt.Core
             Vespa => VespaSlots,
             LiShuwen => LiShuwenSlots,
             LeiHeng => LeiHengSlots,
+            MetalBat => MetalBatSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
@@ -210,6 +217,22 @@ namespace Fbt.Core
                     unit.AddAbility(LeiHengF.FromData());
                     unit.AddAbility(LeiHengCombo.FromData());
                     unit.AddAbility(LeiHengT.FromData());
+                    return;
+                case MetalBat:
+                    unit.AddAbility(MetalBatQ.FromData());
+                    unit.AddAbility(MetalBatW.FromData());
+                    unit.AddAbility(MetalBatE.FromData());
+                    var mbd = unit.AddAbility(MetalBatD.FromData());
+                    unit.AddAbility(MetalBatF.FromData());
+                    unit.AddAbility(MetalBatR.FromData());
+                    unit.AddAbility(MetalBatCombo.FromData());
+                    var mbt = unit.AddAbility(MetalBatTUnbroken.FromData());
+                    var mbHeavy = unit.AddAbility(MetalBatDHeavyBall.FromData());
+                    mbHeavy.CastFrom = mbd;
+                    mbd.HeavyBallActive = mbHeavy;
+                    var mbCatch = unit.AddAbility(MetalBatTCatch.FromData());
+                    mbCatch.CastFrom = mbt;
+                    mbt.CatchForm = mbCatch;
                     return;
                 case Kiritsugu:
                 case Rin:

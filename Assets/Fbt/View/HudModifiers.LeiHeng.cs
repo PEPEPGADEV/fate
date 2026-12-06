@@ -15,6 +15,8 @@ namespace Fbt.View
         {
             if (TryCollectVespaModifier(unit, m, results, includeTooltipText))
                 return;
+            if (TryCollectMetalBatModifier(unit, m, results, includeTooltipText))
+                return;
 
             switch (m)
             {

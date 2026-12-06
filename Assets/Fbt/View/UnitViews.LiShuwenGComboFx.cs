@@ -173,6 +173,50 @@ namespace Fbt.View
             sumiEInk = new Vector4(inkExpAge, silFade, 0f, 0f);
         }
 
+        void QueueMangaImpactScreenFx(
+            Entry casterEntry,
+            System.Collections.Generic.IReadOnlyList<MetalBatComboVictim> victims,
+            float impactIntensity,
+            float impactInvert,
+            float crimsonTint,
+            float vignette,
+            float flash,
+            float bgDark,
+            float embers,
+            float inkExplosionAge,
+            float phase)
+        {
+            // Yield cleanly if a higher-priority full Sumi-E calligraphy freeze is already queued this frame.
+            if (sumiEScreenPending) return;
+            sumiERendererScratch.Clear();
+            if (impactIntensity > 0.001f || bgDark > 0.55f)
+            {
+                CollectSilhouetteRenderers(casterEntry, sumiERendererScratch);
+                if (victims != null)
+                {
+                    for (int i = 0; i < victims.Count; i++)
+                    {
+                        int vid = victims[i].UnitId;
+                        if (vid >= 0 && vid < entries.Count)
+                            CollectSilhouetteRenderers(entries[vid], sumiERendererScratch);
+                    }
+                }
+            }
+
+            sumiEScreenPending = true;
+            sumiEIntensity = Mathf.Clamp01(impactIntensity);
+            sumiECrimsonTint = Mathf.Clamp01(crimsonTint);
+            sumiEVignette = Mathf.Clamp01(vignette);
+            sumiEFlash = Mathf.Clamp01(flash);
+            sumiEStampZesshou = 0f;
+            sumiEStampMouko = 0f;
+            sumiEStampKouhaizan = 0f;
+            sumiEPhase = phase;
+            sumiEEmbers = Mathf.Clamp01(embers);
+            sumiEAnim = new Vector4(-1f, -1f, -1f, 0f);
+            sumiEInk = new Vector4(inkExplosionAge, 0f, Mathf.Clamp01(bgDark), Mathf.Clamp01(impactInvert));
+        }
+
         static void CollectSilhouetteRenderers(Entry e, List<Renderer> output)
         {
             if (e?.Renderers == null || e.Transform == null || !e.Transform.gameObject.activeSelf) return;

@@ -95,7 +95,7 @@ namespace Fbt.Core
         }
 
         public void ApplyKnockback(Unit target, Unit caster, Vector2 direction, float distance, float duration, float height = 0f,
-            bool isDirect = true, Ability source = null, bool passThroughTerrain = false)
+            bool isDirect = true, Ability source = null, bool passThroughTerrain = false, bool sweepEnemies = false)
         {
             if ((!IsAuthority && target != caster) || !CanAffect(caster, target, isDirect) || !(duration > 0f) || float.IsInfinity(duration)) return;
             if (target.IsAnchored || IsKnockbackBlocked(target, caster)) return;
@@ -113,7 +113,7 @@ namespace Fbt.Core
             if (passThroughTerrain && Nav != null && Nav.IsLoaded)
                 Nav.ResolveZoneAndComponent(target.Position, out startZone, out startComp);
             target.Knockback = new KnockbackState(target.Position, target.Position + direction * safeDist, duration,
-                caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx, passThroughTerrain, startZone, startComp);
+                caster?.Id ?? target.Id, 0f, safeHeight, sourceIdx, passThroughTerrain, startZone, startComp, sweepEnemies);
         }
 
         internal bool IsCounterBlocked(Unit attacker, Unit target)
@@ -149,11 +149,11 @@ namespace Fbt.Core
         /// Lua CustomDefense:Apply: replaces the target's regular or persistent defense with a new one. A parry calls
         /// <paramref name="source"/>.OnDefenseParried (Lua on_parry) when the source is the target's own ability.
         /// </summary>
-        public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false)
+        public DefenseModifier ApplyDefense(Unit target, Unit caster, int level, float duration, float angle, ParryKind parry, Ability source = null, bool persistent = false, bool projectilesOnly = false, bool bypassedByUnitTarget = false)
         {
             if (!IsAuthority || !target.IsAlive || !(duration > 0f) || level <= 0 || !(angle > 0f && angle <= 360f)) return null;
             target.modifiers.RemoveAll(m => m is DefenseModifier dm && dm.Persistent == persistent);
-            var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry, SourceAbility = source == null ? -1 : target.abilities.IndexOf(source), Persistent = persistent, ProjectilesOnly = projectilesOnly };
+            var d = new DefenseModifier { Parent = target, Caster = caster, Remaining = duration, Level = Math.Min(level, 6), Angle = angle, Parry = parry, SourceAbility = source == null ? -1 : target.abilities.IndexOf(source), Persistent = persistent, ProjectilesOnly = projectilesOnly, BypassedByUnitTarget = bypassedByUnitTarget };
             target.modifiers.Add(d);
             return d;
         }
@@ -230,15 +230,16 @@ namespace Fbt.Core
         /// first; persistent defenses (Guard Charm) do not break when pierced. LVL 0 utility attacks ignore defenses
         /// unless <paramref name="zeroLevelBlocked"/> is set for weak combat LVL 0 attacks.
         /// </summary>
-        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false)
+        public DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
         {
-            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, zeroLevelBlocked);
+            bool targeted = isUnitTargeted || (attackerAbility != null && attackerAbility.RequiresUnitTarget);
+            var result = ResolveDefenseInternal(target, attackLevel, travel, attackPosition, canParry, isProjectile, out normal, out var resolved, targetPosition, attacker, attackLevelClampDelta, zeroLevelBlocked, targeted);
             if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
                 NotifyDefenseBlockedDamage(target, resolved, blockedDamage, result == DefenseResult.Parried, attackerAbility, attacker);
             return result;
         }
 
-        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false)
+        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
         {
             normal = default;
             resolvedDefense = null;
@@ -260,7 +261,7 @@ namespace Fbt.Core
                 first = persistent;
                 second = regular;
             }
-            var result = ResolveSingleDefense(target, first, effectiveAttack, attacker, travel, attackPosition, canParry, isProjectile, out normal, targetPosition);
+            var result = ResolveSingleDefense(target, first, effectiveAttack, attacker, travel, attackPosition, canParry, isProjectile, isUnitTargeted, out normal, targetPosition);
             if (result == DefenseResult.Blocked || result == DefenseResult.Parried)
             {
                 resolvedDefense = first;
@@ -268,7 +269,7 @@ namespace Fbt.Core
             }
             if (second != null && (result == DefenseResult.NoDefense || (result == DefenseResult.Pierced && !second.Persistent)))
             {
-                var next = ResolveSingleDefense(target, second, effectiveAttack, attacker, travel, attackPosition, canParry, isProjectile, out var nextNormal, targetPosition);
+                var next = ResolveSingleDefense(target, second, effectiveAttack, attacker, travel, attackPosition, canParry, isProjectile, isUnitTargeted, out var nextNormal, targetPosition);
                 if (next != DefenseResult.NoDefense)
                 {
                     normal = nextNormal;
@@ -277,14 +278,21 @@ namespace Fbt.Core
                     return next;
                 }
             }
+            if (result != DefenseResult.Blocked && result != DefenseResult.Parried)
+            {
+                var propShield = TryResolveAirbornePropShield(target, effectiveAttack, attacker, attackPosition, targetPosition);
+                if (propShield != DefenseResult.NoDefense)
+                    return propShield;
+            }
             return result;
         }
 
-        DefenseResult ResolveSingleDefense(Unit target, DefenseModifier d, int attackLevel, Unit attacker, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, Vector2? targetPosition)
+        DefenseResult ResolveSingleDefense(Unit target, DefenseModifier d, int attackLevel, Unit attacker, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, bool isUnitTargeted, out Vector2 normal, Vector2? targetPosition)
         {
             normal = default;
             if (d == null) return DefenseResult.NoDefense;
             if (d.ProjectilesOnly && !isProjectile) return DefenseResult.NoDefense;
+            if (d.BypassedByUnitTarget && isUnitTargeted) return DefenseResult.NoDefense;
             if (d.Angle < 360f)
             {
                 float length = travel.Length() * target.Facing.Length();
@@ -584,10 +592,21 @@ namespace Fbt.Core
             bool infiniteHp = Dummy.IsInfiniteHpTarget(this, target);
             float absorbed = target.AbsorbBarrierDamage(amount);
             float remaining = Math.Max(0f, amount - absorbed);
-            float hpDealt;
-            if (infiniteHp)
+            bool preventDeath = infiniteHp;
+            if (!preventDeath && remaining >= target.Health - 1e-4f)
             {
-                hpDealt = remaining;
+                for (int i = 0; i < target.modifiers.Count; i++)
+                    if (target.modifiers[i].PreventsLethalDamage) { preventDeath = true; break; }
+                if (!preventDeath)
+                {
+                    for (int i = 0; i < target.abilities.Count; i++)
+                        if (target.abilities[i].TryPreventLethalDamage(this, target, source, remaining)) { preventDeath = true; break; }
+                }
+            }
+            float hpDealt;
+            if (preventDeath)
+            {
+                hpDealt = infiniteHp ? remaining : Math.Max(0f, target.Health - 1f);
                 target.Health = Math.Max(1f, target.Health - remaining);
             }
             else

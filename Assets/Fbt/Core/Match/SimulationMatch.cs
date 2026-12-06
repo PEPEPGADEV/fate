@@ -67,6 +67,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled || Rounds.MatchEnded) return;
             projectiles.Clear();
+            ResetMapProps();
             Rounds.PendingNextRound = false;
             Rounds.RoundNumber++;
             Rounds.Active = true;
@@ -89,6 +90,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority || !Rounds.Enabled) return;
             projectiles.Clear();
+            ResetMapProps();
             Rounds.Active = false;
             Rounds.PendingNextRound = false;
             Rounds.MatchWinner = -1;
@@ -111,6 +113,7 @@ namespace Fbt.Core
             if (!IsAuthority || !Rounds.Enabled || Rounds.RoundNumber > 1 || Rounds.Team0Score > 0 || Rounds.Team1Score > 0)
                 return;
             projectiles.Clear();
+            ResetMapProps();
             Rounds.BlackMarket.Reset();
             ResetAllUnitsForFreshMatch();
             Rounds.RoundNumber = 0;

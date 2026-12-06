@@ -157,6 +157,7 @@ namespace Fbt.View
         public static readonly Color SealsFill = Hex(0xDC3E4C);
         public static readonly Color HarmonyFill = Hex(0x2EB89A);
         public static readonly Color DestructionFill = Hex(0xD94238);
+        public static readonly Color FightingSpiritFill = Hex(0xC8D8EC);
         public static readonly Color LowHealthFill = Hex(0xCF3836);
 
         public static Color Hex(int rgb, float alpha = 1f) =>

@@ -115,6 +115,7 @@ namespace Fbt.View
         [SerializeField] GameObject vespaHarpoonModel;
         [SerializeField] GameObject liShuwenModel;
         [SerializeField] GameObject leiHengModel;
+        [SerializeField] GameObject metalBatModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -125,6 +126,7 @@ namespace Fbt.View
         PlayerInput playerInput;
 
         readonly List<Entry> entries = new List<Entry>();
+        readonly MapPropViews mapPropViews = new MapPropViews();
         VfxModelTable modelTable;
         readonly List<CombatCallout> pendingCallouts = new List<CombatCallout>(16);
         readonly HashSet<string> precachedLoadouts = new HashSet<string>();
@@ -279,6 +281,7 @@ namespace Fbt.View
             Loadouts.Vespa => vespaModel != null ? vespaModel : unitModel,
             Loadouts.LiShuwen => liShuwenModel != null ? liShuwenModel : unitModel,
             Loadouts.LeiHeng => leiHengModel != null ? leiHengModel : unitModel,
+            Loadouts.MetalBat => metalBatModel != null ? metalBatModel : unitModel,
             _ => unitModel,
         };
 
@@ -287,7 +290,7 @@ namespace Fbt.View
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -371,6 +374,7 @@ namespace Fbt.View
             SyncWorldPause(false);
             ClearHoveredUnit();
             ClearWorldAndOverlayFx(); HideShiroWorldVisuals(); ClearProjectilePoseTracks();
+            mapPropViews.Dispose();
             FogOfWarView.Clear();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
@@ -381,6 +385,7 @@ namespace Fbt.View
 
         void OnDestroy()
         {
+            mapPropViews.Dispose();
             FogOfWarView.Dispose();
             DisposeIkkiAfterimages();
             DisposeHeroTranslucentMaterials();
@@ -388,6 +393,7 @@ namespace Fbt.View
             DisposeSharedShinAssets();
             DisposeSharedRendSpaceAssets();
             DisposeSharedHarpoonHandAssets();
+            DisposeSharedMetalBatAssets();
             DisposeSharedLiShuwenGlassesAssets(); DisposeSharedLiShuwenGComboAssets();
             DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals();
             DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets();
@@ -664,13 +670,14 @@ namespace Fbt.View
                 bool vespaActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
                 bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, useWorldState ? t : remote.TicksPastWorld, unitSpeed);
                 bool leiHengActing = ShowLeiHeng(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
+                bool metalBatActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
                 if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || liShuwenActing || leiHengActing || vanishFading
+                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || liShuwenActing || leiHengActing || metalBatActing || vanishFading
                     || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
                 bool clipActing = ResolveClipActing(e, unit, isDead, specialActing, interrupted, worldPaused);
                 bool acting = (!isDead && specialActing) || clipActing;
@@ -756,13 +763,12 @@ namespace Fbt.View
             StepRendSpaceWorldFx(worldPaused);
             StepLeiHengWorldFx(worldPaused);
             StepTimedGroundDecals(worldPaused);
+            DrawAllProjectiles(world, t, localHost ? world : remote.World, localHost ? t : remote.TicksPastWorld, client.OwnUnitId, worldPaused);
             CommitRendSpaceScreenFx();
             SyncHoverOutline();
             CommitStatusFxFrame();
             FogOfWarView.Update(world, ownUnit, this, net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive);
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
-
-            DrawAllProjectiles(world, t, localHost ? world : remote.World, localHost ? t : remote.TicksPastWorld, client.OwnUnitId, worldPaused);
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
             {

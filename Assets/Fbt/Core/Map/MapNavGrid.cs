@@ -17,6 +17,7 @@ namespace Fbt.Core
         public const byte NavTree = 2;
         public const byte NavSightBlocked = 4;
         public const byte NavDashPassable = 8;
+        public const byte NavRoad = 16;
         public const int SmallObstacleMaxCells = 8;
         public const int SmallObstacleMaxSpan = 4;
         public const byte ZoneOutside = 0;
@@ -26,6 +27,7 @@ namespace Fbt.Core
         // Maximum height delta between neighboring cell centers (stairs <= 48, cliffs >= 72).
         public const float MaxStepHeight = 48f;
         public const int MaxMoveWaypoints = 64;
+        public const int MaxProps = 512;
 
         // Direction bit order matches NavPathfinder.Steps: E, W, N, S, NE, SE, NW, SW.
         internal static readonly (int Dx, int Dy)[] StepDirs =
@@ -98,10 +100,30 @@ namespace Fbt.Core
         readonly CellBounds[] zoneBounds = new CellBounds[4];
         CellBounds allWalkBounds;
         CellBounds[] compBounds = Array.Empty<CellBounds>();
+        MapPropDef[] props = Array.Empty<MapPropDef>();
 
         public ReadOnlySpan<byte> Flags => flags;
         public ReadOnlySpan<byte> Zones => zones;
         public ReadOnlySpan<float> Heights => heights;
+        public ReadOnlySpan<MapPropDef> Props => props;
+        public int PropCount => props.Length;
+
+        public void SetProps(MapPropDef[] propDefs)
+        {
+            if (propDefs == null || propDefs.Length == 0)
+            {
+                props = Array.Empty<MapPropDef>();
+                return;
+            }
+            int count = Math.Min(MaxProps, propDefs.Length);
+            props = new MapPropDef[count];
+            for (int i = 0; i < count; i++)
+            {
+                var p = propDefs[i];
+                props[i] = new MapPropDef((ushort)i, p.Kind, p.Position, p.GroundZ, p.YawRad,
+                    Math.Max(16f, p.Radius), Math.Max(8f, p.HalfLength), Math.Max(8f, p.HalfWidth), Math.Max(16f, p.Height));
+            }
+        }
 
 
         public bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
@@ -207,6 +229,13 @@ namespace Fbt.Core
         }
 
         public bool IsWalkablePoint(float x, float y) => IsTraversableInZone(x, y, ZoneOutside);
+
+        public bool IsRoadPoint(float x, float y)
+        {
+            if (!IsLoaded) return false;
+            int idx = CellIndex(x, y);
+            return idx >= 0 && (flags[idx] & NavRoad) != 0;
+        }
 
         public bool IsTraversableInZone(float x, float y, byte requiredZone) =>
             IsPointTraversableInMode(x, y, requiredZone, forDash: false);

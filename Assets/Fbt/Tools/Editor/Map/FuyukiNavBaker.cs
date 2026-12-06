@@ -223,8 +223,12 @@ namespace Fbt.Tools
             var ubwIsland = FloodIsland(ubwCands, new Vector2(5926f, -4837f), ox, oy, navW, navH, cell, hw, hgrid);
 
             var treeMask = BuildTreeMask(map.Trees, ox, oy, navW, navH, cell);
+            var roadMask = new byte[ncells];
+            foreach (var e in arenaWalkMeshes)
+                if (IsRoadGroundMesh(e.Filter.gameObject.name))
+                    RasterizeRoadMask(e.Filter, e.OnlySurface, ox, oy, navW, navH, cell, roadMask);
 
-            int arenaCells = 0, aotkCells = 0, ubwCells = 0, treesInArena = 0, sightBlockedCells = 0, dashPassableCells = 0;
+            int arenaCells = 0, aotkCells = 0, ubwCells = 0, treesInArena = 0, sightBlockedCells = 0, dashPassableCells = 0, roadCells = 0;
             for (int idx = 0; idx < ncells; idx++)
             {
                 if (arenaIsland[idx] == 1) { zones[idx] = MapNavGrid.ZoneArena; flags[idx] = MapNavGrid.NavWalkable; arenaCells++; }
@@ -246,9 +250,16 @@ namespace Fbt.Tools
                     flags[idx] |= MapNavGrid.NavTree;
                     if (zones[idx] == MapNavGrid.ZoneArena) treesInArena++;
                 }
+                if (roadMask[idx] == 1 && zones[idx] == MapNavGrid.ZoneArena)
+                {
+                    flags[idx] |= MapNavGrid.NavRoad;
+                    roadCells++;
+                }
             }
 
             var grid = MapNavGrid.Create(navW, navH, cell, ox, oy, hw, hh, hcell, flags, zones, hgrid);
+            var interactiveProps = ExtractInteractiveProps(map, arenaWalk, grid);
+            grid.SetProps(interactiveProps);
             Directory.CreateDirectory(Path.GetDirectoryName(outPath));
             using (var fs = File.Create(outPath))
             using (var bw = new BinaryWriter(fs))
@@ -259,7 +270,7 @@ namespace Fbt.Tools
             map.ReloadNav();
             EditorUtility.SetDirty(map);
 
-            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}, sightBlocked={sightBlockedCells}, dashPassable={dashPassableCells}), aotk={aotkCells}, ubw={ubwCells}");
+            Debug.Log($"FuyukiNavBaker: baked {outPath} in {sw.ElapsedMilliseconds} ms | arena={arenaCells} (trees={treesInArena}, roads={roadCells}, sightBlocked={sightBlockedCells}, dashPassable={dashPassableCells}, props={interactiveProps.Length}), aotk={aotkCells}, ubw={ubwCells}");
             return true;
         }
 
@@ -506,6 +517,14 @@ namespace Fbt.Tools
             || nm.StartsWith("o_statue005_", StringComparison.Ordinal)
             || nm.StartsWith("m_shop_set_seat001_", StringComparison.Ordinal)
             || nm.StartsWith("o_gravestones001_", StringComparison.Ordinal);
+
+        static bool IsRoadGroundMesh(string nm) =>
+            nm == "m_road_asphalt"
+            || nm == "m_road_asphalt_plain"
+            || nm == "NorthRiverRoadBridgeDeck"
+            || nm == "FuyukiPipeBridgeDeck"
+            || nm == "CastleApproachRoad"
+            || nm == "jp_stone_bridge";
 
         static bool IsArenaBaseGround(string nm) =>
             nm == "m_road_asphalt"

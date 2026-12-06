@@ -71,6 +71,7 @@ namespace Fbt.View
                     : res.Style == ResourceBarStyle.Seals ? HudTheme.SealsFill
                     : res.Style == ResourceBarStyle.Harmony ? HudTheme.HarmonyFill
                     : res.Style == ResourceBarStyle.Destruction ? HudTheme.DestructionFill
+                    : res.Style == ResourceBarStyle.FightingSpirit ? HudTheme.FightingSpiritFill
                     : HudTheme.ManaFill;
                 var reserve = res.Style == ResourceBarStyle.Seals || res.Style == ResourceBarStyle.Destruction
                     ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
@@ -78,7 +79,9 @@ namespace Fbt.View
                         ? new Color(1f, 0.72f, 0.18f, 0.35f)
                         : res.Style == ResourceBarStyle.Harmony
                             ? new Color(0.22f, 0.76f, 0.64f, 0.35f)
-                            : new Color(0.27f, 0.60f, 0.84f, 0.35f);
+                            : res.Style == ResourceBarStyle.FightingSpirit
+                                ? new Color(0.78f, 0.85f, 0.94f, 0.38f)
+                                : new Color(0.27f, 0.60f, 0.84f, 0.35f);
                 bar.SetColor(fill, reserve);
             }
 
@@ -109,6 +112,10 @@ namespace Fbt.View
                 else if (res.Style == ResourceBarStyle.Destruction)
                 {
                     label.text = $"РАЗРУШЕНИЕ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.FightingSpirit)
+                {
+                    label.text = $"БОЕВОЙ ДУХ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
                 }
                 else
                 {

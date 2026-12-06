@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: MetalBatDemonAuraRef
+  m_Shader: {fileID: 4800000, guid: 56c3741b2b08b5a4c97bc6a37330f365, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Extrude: 0.022
+    - _InnerCull: 2
+    - _Intensity: 1
+    - _Mode: 0
+    - _NoiseAmp: 0.068
+    - _OuterCull: 1
+    - _Overdrive: 0
+    - _Phase: 0
+    - _RimPower: 2.05
+    - _ScrollSpeed: 2.15
+    m_Colors:
+    - _CoreColor: {r: 4.8, g: 0.78, b: 0.42, a: 1}
+    - _HeroForward: {r: 0, g: 0, b: 1, a: 0}
+    - _HeroOrigin: {r: 0, g: 0, b: 0, a: 0}
+    - _HeroRight: {r: 1, g: 0, b: 0, a: 0}
+    - _MidColor: {r: 3.4, g: 0.12, b: 0.08, a: 1}
+    - _OuterColor: {r: 1.35, g: 0.02, b: 0.04, a: 1}
+    - _ShadowColor: {r: 0.044999972, g: 0.003, b: 0.008, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

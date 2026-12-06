@@ -215,12 +215,43 @@ namespace Fbt.Core
             new TalentNodeDef(LeiHengTalents.TiantuiStar, "lei_heng_tiantui_star", TalentTier.Red, 1, Array.Empty<int>(), 0.8066f, 0.1109f, RedGroup),
         };
 
+        /// <summary>
+        /// Metal Bat's twin-steel-bats &amp; impact-crest talent tree (normalized 1.44:1 crest space, mirrored across x = 0.5):
+        /// 8 White nodes along the twin steel baseball bats (0..3 left bat, 4..7 right bat), 4 Yellow nodes on the
+        /// outer jagged shockwave fins (all 4 learnable), and 2 mutually exclusive Red capstones in the central
+        /// Fighting Spirit crown &amp; Grand Slam home-plate core (12 top, 13 bottom).
+        /// </summary>
+        public static readonly TalentNodeDef[] MetalBatTree =
+        {
+            // Left steel bat Whites (0..3): grip, neck, lower barrel, upper barrel
+            new TalentNodeDef(MetalBatTalents.HeavyAlloy, "metal_bat_heavy_alloy", TalentTier.White, 1, Array.Empty<int>(), 0.398f, 0.785f),
+            new TalentNodeDef(MetalBatTalents.TemperedBat, "metal_bat_tempered_bat", TalentTier.White, 1, Array.Empty<int>(), 0.352f, 0.618f),
+            new TalentNodeDef(MetalBatTalents.CurbRicochet, "metal_bat_curb_ricochet", TalentTier.White, 1, Array.Empty<int>(), 0.296f, 0.435f),
+            new TalentNodeDef(MetalBatTalents.UrbanArsenal, "metal_bat_urban_arsenal", TalentTier.White, 1, Array.Empty<int>(), 0.242f, 0.245f),
+            // Right steel bat Whites (4..7): symmetric mirror
+            new TalentNodeDef(MetalBatTalents.RecklessCharge, "metal_bat_reckless_charge", TalentTier.White, 1, Array.Empty<int>(), 0.602f, 0.785f),
+            new TalentNodeDef(MetalBatTalents.StreetTough, "metal_bat_street_tough", TalentTier.White, 1, Array.Empty<int>(), 0.648f, 0.618f),
+            new TalentNodeDef(MetalBatTalents.PitchKing, "metal_bat_pitch_king", TalentTier.White, 1, Array.Empty<int>(), 0.704f, 0.435f),
+            new TalentNodeDef(MetalBatTalents.SpiritGrip, "metal_bat_spirit_grip", TalentTier.White, 1, Array.Empty<int>(), 0.758f, 0.245f),
+
+            // Outer steel shockwave fins Yellows (8..11, all learnable)
+            new TalentNodeDef(MetalBatTalents.Baseball, "metal_bat_baseball", TalentTier.Yellow, 1, Array.Empty<int>(), 0.145f, 0.315f, NoExclusiveGroup),
+            new TalentNodeDef(MetalBatTalents.HeavyBall, "metal_bat_heavy_ball", TalentTier.Yellow, 1, Array.Empty<int>(), 0.188f, 0.540f, NoExclusiveGroup),
+            new TalentNodeDef(MetalBatTalents.HurricaneTornado, "metal_bat_hurricane_tornado", TalentTier.Yellow, 1, Array.Empty<int>(), 0.855f, 0.315f, NoExclusiveGroup),
+            new TalentNodeDef(MetalBatTalents.ProAthlete, "metal_bat_pro_athlete", TalentTier.Yellow, 1, Array.Empty<int>(), 0.812f, 0.540f, NoExclusiveGroup),
+
+            // Central Fighting Spirit crown & Technicality home-plate Reds (12..13, pick 1)
+            new TalentNodeDef(MetalBatTalents.UnbrokenSpirit, "metal_bat_unbroken_spirit", TalentTier.Red, 1, Array.Empty<int>(), 0.500f, 0.295f, RedGroup),
+            new TalentNodeDef(MetalBatTalents.Technicality, "metal_bat_technicality", TalentTier.Red, 1, Array.Empty<int>(), 0.500f, 0.560f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
             : loadout == Loadouts.Ikki ? IkkiTree
             : loadout == Loadouts.Zenitsu ? ZenitsuTree
             : loadout == Loadouts.LeiHeng ? LeiHengTree
+            : loadout == Loadouts.MetalBat ? MetalBatTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -333,6 +364,7 @@ namespace Fbt.Core
             IkkiTalents.OnTalentsChanged(this, hero, nodeIndex);
             ZenitsuTalents.OnTalentsChanged(this, hero, nodeIndex);
             LeiHengTalents.OnTalentsChanged(this, hero, nodeIndex);
+            MetalBatTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -362,6 +394,7 @@ namespace Fbt.Core
             IkkiTalents.OnTalentsChanged(this, hero, -1);
             ZenitsuTalents.OnTalentsChanged(this, hero, -1);
             LeiHengTalents.OnTalentsChanged(this, hero, -1);
+            MetalBatTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }
