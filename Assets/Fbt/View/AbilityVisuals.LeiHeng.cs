@@ -281,7 +281,7 @@ namespace Fbt.View
             string passive = extreme
                 ? $"Пассивно (Extreme Strength [極力]): каждый удар своими умениями (не Burn и не предметы) даёт 1 стак, плюс 1 стак за каждые 10% потерянного HP (макс. {f.EffectiveMaxStacks(u)}, не уменьшается). " +
                   $"Каждый стак даёт +{f.InnerStrengthStrengthPerStack:0.#} силы, +{f.InnerStrengthMoveSpeedPerStack:0} скорости бега, " +
-                  $"+{LeiHengTalents.ExtremeStrengthMrPerStack * 100f:0.#}% маг. защиты и +{LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack:0}% скорости рывков. " +
+                  $"+{LeiHengTalents.ExtremeStrengthMrPerStack * 100f:0.#}% маг. защиты и +{LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack:0.#}% скорости рывков. " +
                   $"Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0.#}% макс. HP/с."
                 : $"Пассивно (Inner Strength [底力]): каждый удар своими умениями (не Burn и не предметы) даёт 1 стак, плюс 1 стак за каждые 10% потерянного HP (макс. {f.InnerStrengthMaxStacks}). " +
                   $"Каждый стак даёт +{f.InnerStrengthStrengthPerStack:0.#} силы и +{f.InnerStrengthMoveSpeedPerStack:0} скорости бега. " +
@@ -308,13 +308,24 @@ namespace Fbt.View
         static string DescribeLeiHengT(Ability a, Unit u)
         {
             if (!(a is Core.LeiHengT t)) return null;
-            float mult = u != null ? Core.LeiHengD.DashSpeedMultiplier(u) : 1f;
+            bool shinMode = u != null && Core.LeiHengT.UsesShinCooldownMode(u);
+            float mult = u != null
+                ? (shinMode
+                    ? Core.LeiHengD.ComputeDashSpeedMultiplier(u, Core.LeiHengAmmoKind.None)
+                    : Core.LeiHengD.DashSpeedMultiplier(u))
+                : 1f;
             float effSpeed = t.DashSpeed * mult;
             string speedText = u != null && mult > 1.001f
                 ? $"{effSpeed:0} (база {t.DashSpeed:0})"
                 : $"{t.DashSpeed:0}";
+            if (shinMode)
+            {
+                return $"Талант Winged Tiger (Shin (心) — без патронов, КД {t.EffectiveCooldown(u):0.#} с): быстрый рывок в указанном направлении на {t.DashDistance:0} u со скоростью {speedText} " +
+                       "(при нажатии отменяет активный рывок Q/W в текущей точке). Не тратит патроны и не ограничен перезарядкой.";
+            }
             string text = $"Талант Winged Tiger (КД {t.EffectiveCooldown(u):0.#} с, требует 1 патрон): быстрый рывок в указанном направлении на {t.DashDistance:0} u со скоростью {speedText} " +
-                          $"(при нажатии отменяет активный рывок Q/W в текущей точке). До {t.MaxUsesBeforeReload} применений до следующей перезарядки (D).";
+                          $"(при нажатии отменяет активный рывок Q/W в текущей точке). До {t.MaxUsesBeforeReload} применений до следующей перезарядки (D). " +
+                          $"Под Shin (心) не тратит патроны и получает КД {LeiHengTalents.WingedTigerShinCooldown:0.#} с.";
             if (u != null)
                 text += $" Осталось применений до перезарядки: {t.UsesRemaining}/{t.MaxUsesBeforeReload}.";
             return text;

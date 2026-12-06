@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using Fbt.Core;
 using Fbt.Net;
 using Fbt.View;
@@ -120,6 +121,128 @@ namespace Fbt.View.Tests
             Assert.IsTrue(enteredMatch);
             Assert.AreEqual((byte)3, clientEpoch);
             Assert.AreEqual(1, lastTick);
+        }
+
+        [Test]
+        public void MatchMenu_MainScreenHeroAndMasterPreselectUnlockedInLobbyAndAcrossReenter()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var go = new GameObject("TestGameNet");
+            try
+            {
+                var net = go.AddComponent<GameNet>();
+                var menu = new MatchMenu(root, net, views: null, openSettings: null, playerInput: null);
+
+                const BindingFlags Priv = BindingFlags.NonPublic | BindingFlags.Instance;
+                var chooseHero = typeof(MatchMenu).GetMethod("ChooseLobbyHero", Priv);
+                var chooseMaster = typeof(MatchMenu).GetMethod("ChooseLobbyMaster", Priv);
+                var prepLobby = typeof(MatchMenu).GetMethod("PrepareLobbySelectionFromMainMenu", Priv);
+                var updateOverlay = typeof(MatchMenu).GetMethod("UpdateLobbyOverlay", Priv);
+                var onLobbyState = typeof(GameNet).GetMethod("OnLobbyState", Priv);
+                var channelReliable = Enum.ToObject(onLobbyState.GetParameters()[1].ParameterType, 0);
+                var selectedDraftHeroField = typeof(MatchMenu).GetField("selectedDraftHero", Priv);
+                var selectedDraftMasterField = typeof(MatchMenu).GetField("selectedDraftMaster", Priv);
+                var draftConfirmField = typeof(MatchMenu).GetField("draftConfirmBtn", Priv);
+                var draftHeroCardsField = typeof(MatchMenu).GetField("draftHeroCards", Priv);
+                var draftMasterCardsField = typeof(MatchMenu).GetField("draftMasterCards", Priv);
+                var roomSubtitleField = typeof(MatchMenu).GetField("roomSubtitle", Priv);
+
+                object FindDraftCard(FieldInfo listField, string loadout)
+                {
+                    var list = (System.Collections.IList)listField.GetValue(menu);
+                    foreach (var item in list)
+                        if ((string)item.GetType().GetField("Loadout").GetValue(item) == loadout) return item;
+                    return null;
+                }
+
+                byte[] PackOwnSlot(string hero, string master, bool heroLocked, bool masterLocked)
+                {
+                    using var ms = new MemoryStream();
+                    using (var w = new BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true))
+                    {
+                        w.Write((ushort)1);
+                        w.Write(0); w.Write("Tester"); w.Write((byte)0);
+                        w.Write(false); w.Write(true); w.Write(heroLocked); w.Write(masterLocked);
+                        w.Write(hero); w.Write(master); w.Write(-1);
+                    }
+                    return ms.ToArray();
+                }
+
+                void PushLobby(LobbyPhase phase, string hero, string master, bool heroLocked, bool masterLocked) =>
+                    onLobbyState.Invoke(net, new object[]
+                    {
+                        new LobbyStateBroadcast
+                        {
+                            Phase = (byte)phase, DraftRemaining = 30f, OwnSlotIndex = 0, MatchEpoch = 1,
+                            SlotsData = PackOwnSlot(hero, master, heroLocked, masterLocked),
+                        },
+                        channelReliable,
+                    });
+
+                // 1. Main-screen selection syncs immediately into GameNet and PreMatch/Draft state without locking.
+                chooseHero.Invoke(menu, new object[] { Loadouts.Vespa });
+                chooseMaster.Invoke(menu, new object[] { Loadouts.Shiro });
+                Assert.AreEqual(Loadouts.Vespa, net.SelectedHero);
+                Assert.AreEqual(Loadouts.Shiro, net.SelectedMaster);
+
+                prepLobby.Invoke(menu, null);
+                PushLobby(LobbyPhase.PreMatch, Loadouts.Vespa, Loadouts.Shiro, heroLocked: false, masterLocked: false);
+                updateOverlay.Invoke(menu, new object[] { true });
+                var subtitle = (Label)roomSubtitleField.GetValue(menu);
+                StringAssert.Contains("Предвыбор:", subtitle.text);
+
+                PushLobby(LobbyPhase.DraftHero, Loadouts.Vespa, Loadouts.Shiro, heroLocked: false, masterLocked: false);
+                updateOverlay.Invoke(menu, new object[] { true });
+
+                Assert.AreEqual(Loadouts.Vespa, selectedDraftHeroField.GetValue(menu));
+                Assert.AreEqual(Loadouts.Shiro, selectedDraftMasterField.GetValue(menu));
+                var vespaCard = FindDraftCard(draftHeroCardsField, Loadouts.Vespa);
+                var vespaBtn = (Button)vespaCard.GetType().GetField("Button").GetValue(vespaCard);
+                var vespaBadge = (Label)vespaCard.GetType().GetField("Badge").GetValue(vespaCard);
+                Assert.IsTrue(vespaBtn.ClassListContains("active"), "Main-screen Servant card must be highlighted in DraftHero.");
+                Assert.AreEqual(DisplayStyle.None, vespaBadge.style.display.value, "Pre-selected Servant must not show a locked checkmark badge.");
+
+                var shiroCard = FindDraftCard(draftMasterCardsField, Loadouts.Shiro);
+                var shiroBtn = (Button)shiroCard.GetType().GetField("Button").GetValue(shiroCard);
+                var shiroBadge = (Label)shiroCard.GetType().GetField("Badge").GetValue(shiroCard);
+                Assert.IsTrue(shiroBtn.ClassListContains("active"), "Main-screen Master card must be highlighted in DraftHero.");
+                Assert.AreNotEqual("✓", shiroBadge.text, "Pre-selected Master must not be marked locked.");
+
+                var confirmBtn = (Button)draftConfirmField.GetValue(menu);
+                Assert.IsTrue(confirmBtn.enabledSelf, "Pre-selected Servant must remain unlocked so the player can confirm or switch.");
+                Assert.AreEqual("ПОДТВЕРДИТЬ СЛУГУ", confirmBtn.text);
+
+                // 2. Leave lobby, choose a different pair on Main Screen, and re-enter the same DraftHero phase.
+                updateOverlay.Invoke(menu, new object[] { false });
+                chooseHero.Invoke(menu, new object[] { Loadouts.LeiHeng });
+                chooseMaster.Invoke(menu, new object[] { Loadouts.Rin });
+                prepLobby.Invoke(menu, null);
+                PushLobby(LobbyPhase.DraftHero, Loadouts.LeiHeng, Loadouts.Rin, heroLocked: false, masterLocked: false);
+                updateOverlay.Invoke(menu, new object[] { true });
+
+                Assert.AreEqual(Loadouts.LeiHeng, selectedDraftHeroField.GetValue(menu));
+                Assert.AreEqual(Loadouts.Rin, selectedDraftMasterField.GetValue(menu));
+
+                // 3. Advancing to DraftMaster keeps the pre-selected Master highlighted and unlocked.
+                PushLobby(LobbyPhase.DraftMaster, Loadouts.LeiHeng, Loadouts.Rin, heroLocked: true, masterLocked: false);
+                updateOverlay.Invoke(menu, new object[] { true });
+
+                Assert.AreEqual(Loadouts.Rin, selectedDraftMasterField.GetValue(menu));
+                var rinCard = FindDraftCard(draftMasterCardsField, Loadouts.Rin);
+                var rinBtn = (Button)rinCard.GetType().GetField("Button").GetValue(rinCard);
+                var rinBadge = (Label)rinCard.GetType().GetField("Badge").GetValue(rinCard);
+                Assert.IsTrue(rinBtn.ClassListContains("active"), "Pre-selected Master card must be highlighted in DraftMaster.");
+                Assert.AreNotEqual("✓", rinBadge.text, "Pre-selected Master must remain unlocked in DraftMaster.");
+                Assert.IsTrue(confirmBtn.enabledSelf, "Pre-selected Master must remain unlocked in DraftMaster.");
+                Assert.AreEqual("СКРЕПИТЬ КОНТРАКТ", confirmBtn.text);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
     }
 }

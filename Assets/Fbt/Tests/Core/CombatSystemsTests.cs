@@ -368,12 +368,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5000 - brickCost, hero.Gold);
             Assert.AreEqual(brickCost, sim.GetSellRefund(hero, 0));
             Assert.AreEqual(RoundState.SellGraceDuration, hero.Inventory[0].RefundRemaining, 0.01f);
-            Assert.AreEqual(1, hero.Inventory[0].RefundCharges);
+            Assert.AreEqual(ItemCatalog.PigBrickCharges, hero.Inventory[0].RefundCharges);
 
             // Snapshot preserves RefundRemaining and RefundCharges.
             var mirror = MirrorOf(sim);
             Assert.AreEqual(RoundState.SellGraceDuration, mirror.GetUnit(hero.Id).Inventory[0].RefundRemaining, 0.01f);
-            Assert.AreEqual(1, mirror.GetUnit(hero.Id).Inventory[0].RefundCharges);
+            Assert.AreEqual(ItemCatalog.PigBrickCharges, mirror.GetUnit(hero.Id).Inventory[0].RefundCharges);
 
             // Sell within grace -> 100% gold returned.
             Assert.IsTrue(sim.SellItem(hero, 0));
@@ -501,9 +501,11 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(hero.Inventory[beerSlot].IsEmpty);
             Assert.AreEqual(goldBeforeBeerSell + (beerCost / 2) * 3, hero.Gold);
 
-            // 5. Non-stackable multi-charge PigBrickPoint (600g / 6 charges) sells proportionally to remaining charges.
+            // 5. Stackable multi-charge PigBrickPoint (600g / 6 charges) & PigBrick (1000g / 6 charges) stack like TeterivBeer
+            //    and sell per pack (6 charges) or proportionally for partial remainders with zero gold exploit.
             Assert.IsTrue(sim.TryAddItem(hero, ItemId.PigBrickPoint));
             int brickSlot = hero.FindItemSlot(ItemId.PigBrickPoint);
+            Assert.AreEqual(6, hero.Inventory[brickSlot].Charges);
             Assert.AreEqual(300, sim.GetSellRefund(hero, brickSlot));
             hero.inventory[brickSlot].Charges = 3;
             Assert.AreEqual(150, sim.GetSellRefund(hero, brickSlot));
@@ -511,6 +513,54 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(50, sim.GetSellRefund(hero, brickSlot));
             Assert.IsTrue(sim.SellItem(hero, brickSlot));
             Assert.IsTrue(hero.Inventory[brickSlot].IsEmpty);
+
+            // Buying multiple PigBrick / PigBrickPoint stacks in 1 slot (6 -> 12 -> 18) with exact grace + half-price pack refunds.
+            hero.Gold = 50000;
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.PigBrick));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.PigBrick));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.PigBrick));
+            int pbSlot = hero.FindItemSlot(ItemId.PigBrick);
+            Assert.AreEqual(18, hero.Inventory[pbSlot].Charges, "3 PigBrick purchases must stack into 18 charges in one slot");
+            Assert.AreEqual(18, hero.Inventory[pbSlot].RefundCharges);
+            Assert.AreEqual(1000, sim.GetSellRefund(hero, pbSlot, wholeStack: false), "Grace sell 1 pack (6 charges) = exact 1000g");
+            Assert.AreEqual(3000, sim.GetSellRefund(hero, pbSlot, wholeStack: true), "Grace sell whole stack (18 charges) = exact 3000g");
+
+            int goldBeforePb = hero.Gold;
+            Assert.IsTrue(sim.SellItem(hero, pbSlot, wholeStack: false));
+            Assert.AreEqual(12, hero.Inventory[pbSlot].Charges);
+            Assert.AreEqual(12, hero.Inventory[pbSlot].RefundCharges);
+            Assert.AreEqual(goldBeforePb + 1000, hero.Gold);
+
+            // Post-grace partial stack (9 charges = 1 pack + 3 leftover) merges with a fresh grace pack (9 + 6 = 15) cleanly.
+            Run(RoundState.SellGraceDuration + 0.5);
+            hero.inventory[pbSlot].Charges = 9;
+            Assert.AreEqual(500, sim.GetSellRefund(hero, pbSlot, wholeStack: false));
+            Assert.AreEqual(750, sim.GetSellRefund(hero, pbSlot, wholeStack: true));
+            Assert.IsTrue(sim.BuyShopItem(hero, ItemId.PigBrick));
+            Assert.AreEqual(15, hero.Inventory[pbSlot].Charges);
+            Assert.AreEqual(6, hero.Inventory[pbSlot].RefundCharges);
+            Assert.AreEqual(1000, sim.GetSellRefund(hero, pbSlot, wholeStack: false), "Grace pack sells first for 1000g");
+            Assert.AreEqual(1750, sim.GetSellRefund(hero, pbSlot, wholeStack: true), "Whole mixed stack = 1000g grace + 750g half-price");
+            Assert.IsTrue(sim.SellItem(hero, pbSlot, wholeStack: false));
+            Assert.AreEqual(9, hero.Inventory[pbSlot].Charges);
+            Assert.AreEqual(0, hero.Inventory[pbSlot].RefundCharges);
+            Assert.AreEqual(750, sim.GetSellRefund(hero, pbSlot, wholeStack: true));
+            Assert.IsTrue(sim.SellItem(hero, pbSlot, wholeStack: true));
+            Assert.IsTrue(hero.Inventory[pbSlot].IsEmpty);
+
+            // FatePig stacks unbounded too (1 -> 2 -> 3), consumes 1 charge on use, and sells 1-by-1 or whole stack at 50%.
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.FatePig));
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.FatePig));
+            Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.FatePig));
+            int fpSlot = hero.FindItemSlot(ItemId.FatePig);
+            Assert.AreEqual(3, hero.Inventory[fpSlot].Charges, "FatePig must stack in one slot");
+            int fpHalf = ItemCatalog.Cost(ItemId.FatePig) / 2;
+            Assert.AreEqual(fpHalf, sim.GetSellRefund(hero, fpSlot, wholeStack: false));
+            Assert.AreEqual(fpHalf * 3, sim.GetSellRefund(hero, fpSlot, wholeStack: true));
+            Assert.IsTrue(sim.SellItem(hero, fpSlot, wholeStack: false));
+            Assert.AreEqual(2, hero.Inventory[fpSlot].Charges);
+            Assert.IsTrue(sim.SellItem(hero, fpSlot, wholeStack: true));
+            Assert.IsTrue(hero.Inventory[fpSlot].IsEmpty);
 
             // 6. Black Market exclusives (DanteClock / Strashilka) sell for 50% on base with no grace.
             Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.DanteClock));

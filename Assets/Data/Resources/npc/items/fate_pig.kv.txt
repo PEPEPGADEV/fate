@@ -19,7 +19,7 @@
 		"ItemDroppable" "1"
 		"ItemShareability" "ITEM_FULLY_SHAREABLE"
 		"ItemPermanent" "1"
-		"ItemStackable" "0"
+		"ItemStackable" "1"
 		"ItemRequiresCharges" "1"
 		"ItemInitialCharges" "1"
 		"AbilityValues"

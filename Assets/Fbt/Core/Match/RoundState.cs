@@ -23,6 +23,8 @@ namespace Fbt.Core
     {
         public const float RoundDuration = 120f;
         public const float DefaultBuyTime = 5f;
+        public const float RoundStartMoveSpeedBonus = 300f;
+        public const float RoundStartMoveSpeedDuration = 15f;
         public const int RoundGold = 2500;
         public const int RoundWinTarget = 12;
         public const float DefeatConfirmDuration = 7f;

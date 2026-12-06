@@ -59,6 +59,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   a `UnitKind.Master` (`MasterCore`, `MasterState.Parked`, `MasterState.Active`, `MasterState.Downed`, `MasterState.LenLastStand`)
   sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
   `12` wins, `RoundState.DefaultBuyTime` 5 s pre-round buy phase with base-radius movement clamp,
+  round-start full hero health & `RoundStartHasteModifier` `+300` move speed for `15` s paused during
+  Buy Phase via `RoundState.RoundStartMoveSpeedBonus` / `RoundState.RoundStartMoveSpeedDuration`,
   `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
   dynamic `5 × 3` score-shifted capture zones with `RoundState.DefaultZoneActivationDelay` (25 s)
   and `RoundState.ZoneCaptureTime` (20 s), base shop, Grail shards, relic locks via `Ability.IsLocked`),

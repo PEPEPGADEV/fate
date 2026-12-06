@@ -342,7 +342,8 @@ namespace Fbt.Core
         };
 
         public static bool IsStackable(ItemId id) =>
-            id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.TeterivBeer;
+            id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.TeterivBeer
+            || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig;
 
         public static ushort MaxStackCharges(ItemId id) => IsStackable(id) ? ushort.MaxValue : InitialCharges(id);
 

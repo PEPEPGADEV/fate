@@ -30,7 +30,7 @@ namespace Fbt.Core
         public static LeiHengW FromData()
         {
             var w = new LeiHengW();
-            w.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 10.0f, defaultCloseMult: 1.15f, defaultMinMult: 0.95f, defaultMaxMult: 1.90f);
+            w.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 12.0f, defaultCloseMult: 1.00f, defaultMinMult: 0.85f, defaultMaxMult: 1.65f);
             return w;
         }
     }
@@ -49,9 +49,9 @@ namespace Fbt.Core
         public float SlashRadius { get; private set; } = 275f;
         public float SlashAngle { get; private set; } = 200f;
         public float HitInterval { get; private set; } = 0.22f;
-        public float DamageMultiplier { get; private set; } = 1.10f;
-        public float TigermarkBonusMultiplier { get; private set; } = 0.30f;
-        public float SavageBonusMultiplier { get; private set; } = 0.55f;
+        public float DamageMultiplier { get; private set; } = 0.95f;
+        public float TigermarkBonusMultiplier { get; private set; } = 0.25f;
+        public float SavageBonusMultiplier { get; private set; } = 0.45f;
         public float Hit1KnockbackDistance { get; private set; } = 110f;
         public float Hit1KnockbackDuration { get; private set; } = 0.12f;
         public float KnockbackDistance { get; private set; } = 190f;
@@ -81,9 +81,9 @@ namespace Fbt.Core
                 SlashRadius = Kv1.Float(v, "slash_radius", 275f),
                 SlashAngle = Kv1.Float(v, "slash_angle", 200f),
                 HitInterval = Math.Max(0.05f, Kv1.Float(v, "hit_interval", 0.22f)),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.10f),
-                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.30f),
-                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.55f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 0.95f),
+                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.25f),
+                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.45f),
                 Hit1KnockbackDistance = Math.Max(0f, Kv1.Float(v, "hit1_knockback_distance", 110f)),
                 Hit1KnockbackDuration = Math.Max(0f, Kv1.Float(v, "hit1_knockback_duration", 0.12f)),
                 KnockbackDistance = Kv1.Float(v, "knockback_distance", 190f),

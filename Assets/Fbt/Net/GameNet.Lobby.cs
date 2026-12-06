@@ -329,6 +329,8 @@ namespace Fbt.Net
                     dropped.Connected = true;
                     dropped.PlayerName = safeName;
                     dropped.Inputs = new ServerInputQueue();
+                    if (CurrentLobbyPhase == LobbyPhase.DraftHero && !dropped.HeroLocked) dropped.HeroLoadout = ChooseAvailableHero(hero, dropped);
+                    if ((CurrentLobbyPhase == LobbyPhase.DraftHero || CurrentLobbyPhase == LobbyPhase.DraftMaster) && !dropped.MasterLocked) dropped.MasterLoadout = master;
                     int unitId = dropped.HomeUnit?.Id ?? dropped.Unit?.Id ?? -1;
                     if (unitId >= 0) disconnectedUnitIds.Remove(unitId);
                     BroadcastLobbyState();
@@ -499,7 +501,8 @@ namespace Fbt.Net
                     break;
                 case LobbyCommandKind.PickMaster:
                     if (!Loadouts.IsMaster(msg.StrArg)) return;
-                    if (CurrentLobbyPhase == LobbyPhase.PreMatch) { player.MasterLoadout = msg.StrArg; BroadcastLobbyState(); }
+                    if (CurrentLobbyPhase == LobbyPhase.PreMatch || (CurrentLobbyPhase == LobbyPhase.DraftHero && player.Team <= 1 && !player.MasterLocked && msg.IntArg == 0))
+                    { player.MasterLoadout = msg.StrArg; BroadcastLobbyState(); }
                     else if (CurrentLobbyPhase == LobbyPhase.DraftMaster && player.Team <= 1 && !player.MasterLocked)
                     {
                         player.MasterLoadout = msg.StrArg;

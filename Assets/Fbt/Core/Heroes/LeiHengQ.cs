@@ -31,8 +31,8 @@ namespace Fbt.Core
         public float CloseStepDistance { get; protected set; } = 125f;
         public float CloseSlashRadius { get; protected set; } = 275f;
         public float CloseSlashAngle { get; protected set; } = 200f;
-        public float CloseDamageMultiplier { get; protected set; } = 1.25f;
-        public float CloseBlastBonusMultiplier { get; protected set; } = 0.30f;
+        public float CloseDamageMultiplier { get; protected set; } = 1.10f;
+        public float CloseBlastBonusMultiplier { get; protected set; } = 0.25f;
         public float CloseHitKnockbackDistance { get; protected set; } = 100f;
         public float CloseHitKnockbackDuration { get; protected set; } = 0.12f;
         public float CloseFinalKnockbackDistance { get; protected set; } = 160f;
@@ -43,8 +43,8 @@ namespace Fbt.Core
         public float MaxDashSpeed { get; protected set; } = 3400f;
         public float HitRadius { get; protected set; } = 130f;
         public float CollisionRadius { get; protected set; } = 100f;
-        public float MinDamageMultiplier { get; protected set; } = 0.90f;
-        public float MaxDamageMultiplier { get; protected set; } = 1.80f;
+        public float MinDamageMultiplier { get; protected set; } = 0.80f;
+        public float MaxDamageMultiplier { get; protected set; } = 1.60f;
         public float RecastWindow { get; protected set; } = 2.5f;
         public int BurnStacks { get; protected set; } = 2;
         public int SavageBurnStacks { get; protected set; } = 4;
@@ -94,7 +94,7 @@ namespace Fbt.Core
             CloseSlashRadius = Math.Max(50f, Kv1.Float(v, "close_slash_radius", 275f));
             CloseSlashAngle = Math.Clamp(Kv1.Float(v, "close_slash_angle", 200f), 30f, 360f);
             CloseDamageMultiplier = Kv1.Float(v, "close_damage_multiplier", defaultCloseMult);
-            CloseBlastBonusMultiplier = Kv1.Float(v, "close_blast_bonus_multiplier", 0.30f);
+            CloseBlastBonusMultiplier = Kv1.Float(v, "close_blast_bonus_multiplier", 0.25f);
             CloseHitKnockbackDistance = Math.Max(0f, Kv1.Float(v, "close_hit_knockback_distance", 100f));
             CloseHitKnockbackDuration = Math.Max(0f, Kv1.Float(v, "close_hit_knockback_duration", 0.12f));
             CloseFinalKnockbackDistance = Math.Max(0f, Kv1.Float(v, "close_final_knockback_distance", 160f));
@@ -611,7 +611,7 @@ namespace Fbt.Core
         public static LeiHengQ FromData()
         {
             var q = new LeiHengQ();
-            q.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 7.0f, defaultCloseMult: 1.25f, defaultMinMult: 0.90f, defaultMaxMult: 1.80f);
+            q.LoadSharedData(Name, defaultLevel: 1, defaultCooldown: 8.5f, defaultCloseMult: 1.10f, defaultMinMult: 0.80f, defaultMaxMult: 1.60f);
             return q;
         }
     }
@@ -628,9 +628,9 @@ namespace Fbt.Core
         public float StepDistance { get; private set; } = 145f;
         public float SlashRadius { get; private set; } = 275f;
         public float SlashAngle { get; private set; } = 200f;
-        public float DamageMultiplier { get; private set; } = 1.40f;
-        public float TigermarkBonusMultiplier { get; private set; } = 0.35f;
-        public float SavageBonusMultiplier { get; private set; } = 0.65f;
+        public float DamageMultiplier { get; private set; } = 1.20f;
+        public float TigermarkBonusMultiplier { get; private set; } = 0.30f;
+        public float SavageBonusMultiplier { get; private set; } = 0.55f;
         public float KnockbackDistance { get; private set; } = 180f;
         public float KnockbackDuration { get; private set; } = 0.18f;
         public int BurnStacks { get; private set; } = 2;
@@ -654,9 +654,9 @@ namespace Fbt.Core
                 StepDistance = Kv1.Float(v, "step_distance", 145f),
                 SlashRadius = Kv1.Float(v, "slash_radius", 275f),
                 SlashAngle = Kv1.Float(v, "slash_angle", 200f),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.40f),
-                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.35f),
-                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.65f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.20f),
+                TigermarkBonusMultiplier = Kv1.Float(v, "tigermark_bonus_multiplier", 0.30f),
+                SavageBonusMultiplier = Kv1.Float(v, "savage_bonus_multiplier", 0.55f),
                 KnockbackDistance = Kv1.Float(v, "knockback_distance", 180f),
                 KnockbackDuration = Kv1.Float(v, "knockback_duration", 0.18f),
                 BurnStacks = Math.Max(0, (int)Kv1.Float(v, "burn_stacks", 2f)),

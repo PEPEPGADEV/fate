@@ -987,5 +987,25 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.CanReceiveItem(hero, ItemId.WardObserver, projected: true),
                 "Full stack at MaxStackCharges with no open slots must return false");
         }
+
+        [Test]
+        public void ProjectingBlackMarketGuard_GrantsModifierWithoutBrickingSlot_AndRejectsDuplicate()
+        {
+            var (sim, hero, master, _, _, _, _) = SpawnShiro(Loadouts.Ikki);
+            var proj = ShiroProjection.Of(master);
+            master.MasterUpgraded = true;
+            master.MasterMaxMana = 4;
+            master.MasterMana = 4;
+            ShiroEvolution.Sync(sim, master);
+
+            Assert.IsFalse(hero.HasBlackMarketGuard);
+            Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.BlackMarketGuard, out _));
+            Assert.IsTrue(sim.GrantProjectedItem(hero, ItemId.BlackMarketGuard));
+            Assert.IsTrue(hero.HasBlackMarketGuard, "Projected BlackMarketGuard must apply BlackMarketGuardModifier");
+            Assert.IsFalse(hero.HasItem(ItemId.BlackMarketGuard), "Projected BlackMarketGuard must not occupy an inventory slot");
+            Assert.IsFalse(sim.CanReceiveItem(hero, ItemId.BlackMarketGuard, projected: true));
+            Assert.IsFalse(proj.CanStartProjection(sim, master, ItemId.BlackMarketGuard, out string reason));
+            Assert.AreEqual("УЖЕ ЕСТЬ", reason);
+        }
     }
 }

@@ -50,7 +50,7 @@ namespace Fbt.View
                         Fraction = -1f,
                         Title = "Shin (心) - Tiantui Star [天退星]",
                         Description = includeTooltipText
-                            ? $"−{shin.DamageReductionPercent:0}% получаемого урона, {shin.SkillLifestealPercent:0}% лечения со скиллов, удары Q/W/E несбиваемы станом (рывки сбиваются на зарядке)."
+                            ? $"−{shin.DamageReductionPercent:0}% получаемого урона, {shin.SkillLifestealPercent:0}% лечения со скиллов, +{LeiHengTalents.ShinCombatLevelBonus} LVL к атакам, удары Q/W/E и прыжок R несбиваемы станом (рывки сбиваются на зарядке, R — на подготовке)."
                             : null,
                     });
                     break;
@@ -100,8 +100,8 @@ namespace Fbt.View
                             Title = "Extreme Strength [極力]",
                             Description = !includeTooltipText ? null
                                 : broken
-                                    ? $"Отключено эффектом Break: бонусы не действуют ({inner.Stacks} стак.: +{str:0.#} силы, +{ms:0} скорости бега, +{mr:0.#}% маг. защиты, +{dash:0}% скорости рывков)."
-                                    : $"+{str:0.#} силы, +{ms:0} скорости бега, +{mr:0.#}% маг. защиты, +{dash:0}% скорости рывков (не уменьшается). " +
+                                    ? $"Отключено эффектом Break: бонусы не действуют ({inner.Stacks} стак.: +{str:0.#} силы, +{ms:0} скорости бега, +{mr:0.#}% маг. защиты, +{dash:0.#}% скорости рывков)."
+                                    : $"+{str:0.#} силы, +{ms:0} скорости бега, +{mr:0.#}% маг. защиты, +{dash:0.#}% скорости рывков (не уменьшается). " +
                                       $"Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0.#}% HP/с.",
                         });
                     }

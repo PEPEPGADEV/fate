@@ -350,8 +350,8 @@
                     <ui:VisualElement name="lobby-bottom-shelf" class="lobby-bottom-shelf">
                         <ui:VisualElement class="lobby-stage-roster-bar">
                             <ui:VisualElement class="lobby-stage-roster-head" picking-mode="Ignore">
-                                <ui:Label text="ВИТРИНА И ПОЛИГОН" class="lobby-stage-bar-tag" picking-mode="Ignore" />
-                                <ui:Label text="Для осмотра 3D/скиллов и быстрого теста (в матче выбор идёт на драфте)" class="lobby-stage-bar-hint" picking-mode="Ignore" />
+                                <ui:Label text="ВИТРИНА И ПРЕДВЫБОР" class="lobby-stage-bar-tag" picking-mode="Ignore" />
+                                <ui:Label text="Предвыбор для лобби и полигона (в драфте можно сменить и подтвердить)" class="lobby-stage-bar-hint" picking-mode="Ignore" />
                             </ui:VisualElement>
                             <ui:VisualElement class="lobby-roster-group">
                                 <ui:VisualElement class="lobby-roster-block">

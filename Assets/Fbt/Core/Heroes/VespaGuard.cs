@@ -6,7 +6,7 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Vespa T (vespa_guard — Cautious Movement, unlocked by the <see cref="VespaTalents.CautiousMovement"/> talent):
-    /// 0 castpoint, 20s cooldown. Enters a defensive stance for up to 3s with a frontal 180-degree LVL 1 shield
+    /// 0 castpoint, 24s cooldown. Enters a defensive stance for up to 3s with a frontal 180-degree LVL 1 shield
     /// (+1 LVL while Shin is active with Hwando) that reflects projectiles and blocks attacks. Damage blocked/reflected feeds
     /// Shin charge (without draining Shin when active). Recasting T cancels the stance and leaps backward 600 units;
     /// getting pierced, stunned, or letting the stance expire ends it without a backstep.
@@ -44,7 +44,7 @@ namespace Fbt.Core
             return new VespaGuard
             {
                 CastTime = Kv1.Float(values, "custom_cast_time", 0f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 20f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 24f),
                 StanceDuration = Kv1.Float(values, "stance_duration", 3f),
                 DefenseLevel = Math.Max(1, (int)Kv1.Float(values, "defense_level", 1f)),
                 DefenseAngle = Kv1.Float(values, "defense_angle", 180f),

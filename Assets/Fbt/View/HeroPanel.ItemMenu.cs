@@ -41,7 +41,8 @@ namespace Fbt.View
                     if (contextMenuSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
                     if (world.GetSellRefund(economyHero, contextMenuSlot, wholeStack: false) <= 0) return;
                     var item = economyHero.Inventory[contextMenuSlot];
-                    bool stayOpen = ItemCatalog.IsStackable(item.Id) && item.Charges > 1;
+                    int pack = Mathf.Max(1, ItemCatalog.InitialCharges(item.Id));
+                    bool stayOpen = ItemCatalog.IsStackable(item.Id) && item.Charges > pack;
                     int slot = contextMenuSlot;
                     GameAudioManager.PlayUiClick();
                     net?.RequestSellItem(slot, wholeStack: false);
@@ -161,12 +162,14 @@ namespace Fbt.View
             bool isStash = contextMenuSlot >= ItemCatalog.MainSlotCount;
             bool inBase = sim.IsInBaseShop(hero);
             bool isStackable = ItemCatalog.IsStackable(item.Id);
+            int pack = Mathf.Max(1, ItemCatalog.InitialCharges(item.Id));
+            bool hasMultiplePacks = isStackable && item.Charges > pack;
             int itemCost = ItemCatalog.IsBaseShopItem(item.Id) ? sim.GetBaseShopItemCost(hero, item.Id) : ItemCatalog.Cost(item.Id);
             bool isGrace = IsSlotInSellGrace(item);
             bool canEverSell = !item.Projected && ItemCatalog.IsDroppable(item.Id) && itemCost > 0
                 && (ItemCatalog.IsSellable(item.Id) || isGrace);
             int sellOne = sim.GetSellRefund(hero, contextMenuSlot, wholeStack: false);
-            int sellAll = isStackable && item.Charges > 1 ? sim.GetSellRefund(hero, contextMenuSlot, wholeStack: true) : 0;
+            int sellAll = hasMultiplePacks ? sim.GetSellRefund(hero, contextMenuSlot, wholeStack: true) : 0;
             int graceSec = isGrace ? Mathf.Max(1, Mathf.CeilToInt(item.RefundRemaining)) : 0;
             bool canDiscard = ItemCatalog.IsDroppable(item.Id) && (!isStash || inBase);
 
@@ -203,10 +206,13 @@ namespace Fbt.View
                     itemCtxSellBtn.EnableInClassList("unavailable", !avail);
                     if (!avail)
                         itemCtxSellBtn.text = "Продать (только на базе)";
-                    else if (isStackable && item.Charges > 1)
+                    else if (hasMultiplePacks)
+                    {
+                        string unitLabel = pack > 1 ? $"{pack} зар." : "1 шт.";
                         itemCtxSellBtn.text = isGrace
-                            ? $"Продать 1 шт.  +{sellOne:N0} зол. ({graceSec} с)"
-                            : $"Продать 1 шт.  +{sellOne:N0} зол.";
+                            ? $"Продать {unitLabel}  +{sellOne:N0} зол. ({graceSec} с)"
+                            : $"Продать {unitLabel}  +{sellOne:N0} зол.";
+                    }
                     else
                         itemCtxSellBtn.text = isGrace
                             ? $"Продать  +{sellOne:N0} зол. (100% · {graceSec} с)"
@@ -216,7 +222,7 @@ namespace Fbt.View
 
             if (itemCtxSellAllBtn != null)
             {
-                bool showAll = canEverSell && inBase && isStackable && item.Charges > 1 && sellAll > 0;
+                bool showAll = canEverSell && inBase && hasMultiplePacks && sellAll > 0;
                 itemCtxSellAllBtn.style.display = showAll ? DisplayStyle.Flex : DisplayStyle.None;
                 if (showAll)
                 {
@@ -234,7 +240,7 @@ namespace Fbt.View
                 if (canDiscard)
                 {
                     itemCtxDiscardBtn.SetEnabled(true);
-                    itemCtxDiscardBtn.text = isStackable && item.Charges > 1
+                    itemCtxDiscardBtn.text = hasMultiplePacks
                         ? $"Выбросить стак (×{item.Charges})"
                         : "Выбросить";
                 }

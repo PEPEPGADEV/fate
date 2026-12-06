@@ -235,6 +235,7 @@ namespace Fbt.Core
         public bool CanReceiveItem(Unit hero, ItemId id, bool projected = false)
         {
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
+            if (id == ItemId.BlackMarketGuard) return !hero.HasBlackMarketGuard;
             if (ItemCatalog.IsRelic(id) && hero.HasItem(id)) return false;
             ushort addCharges = projected && id == ItemId.ZelretchSword ? (ushort)1 : ItemCatalog.InitialCharges(id);
             if (ItemCatalog.IsStackable(id))
@@ -251,6 +252,11 @@ namespace Fbt.Core
         internal bool GrantProjectedItem(Unit hero, ItemId id)
         {
             if (!IsAuthority || !CanReceiveItem(hero, id, projected: true)) return false;
+            if (id == ItemId.BlackMarketGuard)
+            {
+                hero.modifiers.Add(new BlackMarketGuardModifier { Parent = hero, Caster = hero, Remaining = 1f });
+                return true;
+            }
             if (!TryAddItem(hero, id, preferMain: true, out _, projected: true)) return false;
             if (ItemCatalog.IsRelic(id))
             {

@@ -640,6 +640,25 @@ namespace Fbt.Core
         }
     }
 
+    /// <summary>Round-start movement boost (+300 move speed for 15 s; countdown pauses during Buy Phase).</summary>
+    public sealed class RoundStartHasteModifier : Modifier
+    {
+        public override float MoveSpeedBonus => RoundState.RoundStartMoveSpeedBonus;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (sim.Rounds.InBuyPhase) return false;
+            Remaining -= dt;
+            return Remaining <= 1e-4f;
+        }
+
+        public static RoundStartHasteModifier Of(Unit unit)
+        {
+            if (unit != null) foreach (var m in unit.modifiers) if (m is RoundStartHasteModifier h) return h;
+            return null;
+        }
+    }
+
     // Type ids for snapshots. Ids follow registration order, so server and client
     // (same build) agree. Every modifier type must be registered here.
     public static class ModifierTypes
@@ -693,6 +712,7 @@ namespace Fbt.Core
             Register<IkkiShuraDrainModifier>();
             Register<LiShuwenShadowBlindModifier>();
             Register<LiShuwenTSlowModifier>();
+            Register<RoundStartHasteModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

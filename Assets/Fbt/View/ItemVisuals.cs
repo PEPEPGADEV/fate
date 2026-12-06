@@ -118,9 +118,9 @@ namespace Fbt.View
                         : $"Сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча. Перезарядка {ItemCatalog.ZelretchCooldown:0} с.";
                 }
                 case ItemId.PigBrick:
-                    return $"LVL 1 (наведённый, дальность {ItemCatalog.CastRange(id):0}, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает.";
+                    return $"LVL 1 (наведённый, дальность {ItemCatalog.CastRange(id):0}, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает. Складывается в стопку.";
                 case ItemId.PigBrickPoint:
-                    return $"LVL 1 (скиллшот {ItemCatalog.PigBrickPointDistance:0} u, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): летит в точку, наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает.";
+                    return $"LVL 1 (скиллшот {ItemCatalog.PigBrickPointDistance:0} u, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): летит в точку, наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает. Складывается в стопку.";
                 case ItemId.GuardCharm:
                     return $"Постоянная круговая защита LVL {ItemCatalog.GuardCharmLevel} на {ItemCatalog.GuardCharmDuration:0} с (КД {ItemCatalog.GuardCharmCooldown:0} с). Не заменяет защиту способностей и не ломается при пробитии.";
                 case ItemId.VanishStep:
@@ -141,7 +141,7 @@ namespace Fbt.View
                 case ItemId.WardSentry:
                     return $"Устанавливает Sentry Ward (дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 1 удар): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку.";
                 case ItemId.FatePig:
-                    return $"Чёрный рынок · всегда LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). При парировании отражается без взрыва.";
+                    return $"Чёрный рынок · всегда LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). При парировании отражается без взрыва. Складывается в стопку.";
                 case ItemId.DanteClock:
                     return $"Чёрный рынок (КД {ItemCatalog.DanteClockCooldown:0} с): запоминает текущее ХП (и заряд Зеницу) на {ItemCatalog.DanteClockDuration:0} с. По истечении возвращает ХП и воскрешает на месте гибели, если не развеять сильным диспелом.";
                 case ItemId.BlackMarketGuard:

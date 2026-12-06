@@ -133,6 +133,7 @@ virtual int QueuedOrderCount(Unit caster, int abilityIndex)
 virtual float RangeHintFor(Unit caster)
 internal virtual void ReadState(BinaryReader r, Simulation sim, Unit caster)
 internal virtual void ResetRoundUsage()
+internal virtual float ResetRoundUsageCooldown()
 internal virtual void ResetSnapshotState()
 internal virtual bool RevealsOwnerToEnemiesActive(Unit caster)
 internal virtual bool RevealsTargetWithTrueSight(Unit owner, Unit target)
@@ -515,6 +516,8 @@ const int GrailGrantRound = 6
 const float GrailStatBonus = 25f
 const float RoundDuration = 120f
 const int RoundGold = 2500
+const float RoundStartMoveSpeedBonus = 300f
+const float RoundStartMoveSpeedDuration = 15f
 const int RoundWinTarget = 12
 const float SellGraceDuration = 10f
 const float ZoneCaptureTime = 20f

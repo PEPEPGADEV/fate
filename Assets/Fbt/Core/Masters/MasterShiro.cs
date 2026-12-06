@@ -528,7 +528,8 @@ namespace Fbt.Core
                 rejectReason = "НЕДОСТУПНО";
                 return false;
             }
-            if (ItemCatalog.IsRelic(item) && hero.HasItem(item))
+            if ((ItemCatalog.IsRelic(item) && hero.HasItem(item))
+                || (item == ItemId.BlackMarketGuard && hero.HasBlackMarketGuard))
             {
                 rejectReason = "УЖЕ ЕСТЬ";
                 return false;

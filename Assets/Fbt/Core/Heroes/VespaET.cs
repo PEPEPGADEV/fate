@@ -5,7 +5,7 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Vespa E (vespa_e — Flashburst Blade): 0.1s castpoint, 4s cooldown (reset whenever Vespa executes Q/Q2/W/R).
+    /// Vespa E (vespa_e — Flashburst Blade): 0.1s castpoint, 7s cooldown (reset whenever Vespa executes Q/Q2/W/R).
     /// Strikes a 220-degree wide frontal arc (360 radius, LVL 0, magical damage + Tremor), nudges Vespa slightly
     /// forward (90 units), and grants 1 Yellow Harpoon stack (3s, refreshed on stack gain). At 3 stacks, swaps to
     /// Yellow Apic Stinger.
@@ -19,7 +19,7 @@ namespace Fbt.Core
         public float HitAngle { get; private set; } = 220f;
         public float ForwardStep { get; private set; } = 90f;
         public float ForwardStepDuration { get; private set; } = 0.08f;
-        public float DamageMultiplier { get; private set; } = 2.2f;
+        public float DamageMultiplier { get; private set; } = 1.35f;
         public float HarpoonStackDuration { get; private set; } = 3f;
         public int HarpoonMaxStacks { get; private set; } = 3;
         public int TremorStacks { get; private set; } = 1;
@@ -70,7 +70,7 @@ namespace Fbt.Core
                 HitAngle = Kv1.Float(values, "hit_angle", 220f),
                 ForwardStep = Kv1.Float(values, "forward_step", 90f),
                 ForwardStepDuration = Kv1.Float(values, "forward_step_duration", 0.08f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 2.2f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.35f),
                 HarpoonStackDuration = Kv1.Float(values, "harpoon_stack_duration", 3f),
                 HarpoonMaxStacks = Math.Max(1, (int)Kv1.Float(values, "harpoon_max_stacks", 3f)),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 1f),
@@ -169,7 +169,7 @@ namespace Fbt.Core
                 if (meleeDealtAny)
                     VespaF.OnSkillDamageDealt(caster);
 
-                // 2. Separate wide piercing slash wave projectile (LVL 1, 6x AGI, +3 Tremor) — can also hit enemies struck by the melee cleave.
+                // 2. Separate wide piercing slash wave projectile (LVL 1, 3.8x AGI, +3 Tremor) — can also hit enemies struck by the melee cleave.
                 var pp = ProjectileParams.Linear(HwandoWaveRadius, hwandoLevel, destroyOnHit: false, dieWithSource: false);
                 float duration = HwandoWaveSpeed > 0f ? HwandoWaveRange / HwandoWaveSpeed + 0.15f : 0.6f;
                 var proj = sim.LaunchProjectile(caster, this, dir, HwandoWaveSpeed, HwandoWaveRange, duration, pp);
@@ -329,7 +329,7 @@ namespace Fbt.Core
         public float DashSpeed { get; private set; } = 3000f;
         public float HitRadius { get; private set; } = 120f;
         public float CollisionRadius { get; private set; } = 110f;
-        public float DamageMultiplier { get; private set; } = 4.5f;
+        public float DamageMultiplier { get; private set; } = 3.0f;
         public int TremorStacks { get; private set; } = 5;
         public VespaE Primary { get; internal set; }
         bool impaledThisDash;
@@ -349,7 +349,7 @@ namespace Fbt.Core
                 DashSpeed = Kv1.Float(values, "dash_speed", 3000f),
                 HitRadius = Kv1.Float(values, "hit_radius", 120f),
                 CollisionRadius = Kv1.Float(values, "collision_radius", 110f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 4.5f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 3.0f),
                 TremorStacks = (int)Kv1.Float(values, "tremor_stacks", 5f),
             };
         }

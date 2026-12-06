@@ -434,13 +434,21 @@ entry. Read before re-opening a settled question.
   Source 2 particle operators + stock VPK models, and matching bodygroups
   (`Bodygroups`, `VmdlModel.StripMeshSuffix`, `VmdlModel.BodygroupNodes`
   stripping FBX `Renderer` curves, frame-0 poses for `VfxModelDrawer`).
-- 2026-11-28 — Rounds, Economy, Holy Grail & Relics (`Assets/Fbt/Core/Match`,
+- 2026-11-28 (updated 2026-12-06) — Rounds, Economy, Holy Grail & Relics (`Assets/Fbt/Core/Match`,
   `RoundState`, `Ability.IsLocked` from `round_system.lua`, `holy_grail.lua`,
   `hero_relics`, `holy_grail_anti_stun`, `zelretch_sword` / `item_zelretch_sword`)
   serialize behind a 1-byte enabled flag, use 6+6 inventory/stash slots without
   a backpack, route items via 60 Hz `OrderKind.UseItem` and shop/Grail via
-  reliable `MatchActionBroadcast`, sync `MapSky.PresetForRound`, and port
-  `CreateSpiralSphere` + `particles/items2_fx/refresher.vpcf`.
+  reliable `MatchActionBroadcast`, sync `MapSky.PresetForRound`, port
+  `CreateSpiralSphere` + `particles/items2_fx/refresher.vpcf`, restore all round
+  heroes to full `Unit.MaxHealth` on round end/start (replacing the earlier 50%
+  max-HP living-hero heal so every duel round opens at full health, while keeping
+  Master HP persistence in `MasterCore`), and grant an undispellable
+  `RoundStartHasteModifier` (`+300` `Modifier.MoveSpeedBonus` for `15` s,
+  `RoundState.RoundStartMoveSpeedBonus` / `RoundState.RoundStartMoveSpeedDuration`,
+  paused during `RoundState.InBuyPhase` so the full 15 s rollout runs after Buy
+  Phase without a client-prediction speed jump; rejected: ticking down during Buy
+  Phase or overriding `Modifier.MoveSpeedAbsolute` holds/stances).
 - 2026-11-28 — Base Shop & Kiritsugu Black Market (`SimulationItems.cs`,
   `BlackMarketState`, `Strashilka.cs`, PvZ `BlackMarketPanel`) port 9 items
   (`ItemId.PigBrick`, `ItemId.PigBrickPoint`, `ItemId.GuardCharm`,
@@ -452,13 +460,17 @@ entry. Read before re-opening a settled question.
   (`Assets/Fbt/Vfx/SnapshotFunctions.cs`, `Assets/Fbt/Vfx/OperatorsControlPoint.cs`),
   and `Simulation.ApplyMagicalDamage` pre-resistance `ReactionCharmModifier` +
   `IkkiW`/`IkkiEE`/`IkkiT`/`IkkiFF` magical-damage sync (`IkkiQ` Pure).
-- 2026-11-30 — Item UX, stun interaction & Base-shop Relics (`SimulationItems.cs`,
-  `SimulationItems.Deployables.cs`, `SimulationMatch.cs`, `VanishStepModifier`, `RoundState`):
+- 2026-11-30 (updated 2026-12-06) — Item UX, stun interaction & Base-shop Relics (`SimulationItems.cs`,
+  `SimulationItems.Deployables.cs`, `SimulationMatch.cs`, `Items.cs`, `VanishStepModifier`, `RoundState`):
   non-immediate targeted items (`!ItemCatalog.IsImmediate`) store `Unit.PendingItemSlot`
   and turn (`Simulation.ItemCastTurnToleranceCos` `0.98f`) before spending charges or
   breaking invisibility (cancelled by move/stop/cast/attack/stun); `VanishStepModifier`
   cancels cleanly if stunned during its `0.5 s` fade delay (stun immunity still
-  blocks stun); `Simulation.SwapItemSlots` and `Simulation.TransferStashToInventory` merge
+  blocks stun); `ItemId.PigBrick`, `ItemId.PigBrickPoint`, and `ItemId.FatePig`
+  stack unbounded (`ItemCatalog.IsStackable` / `ItemCatalog.MaxStackCharges`) just
+  like `ItemId.TeterivBeer` & wards, with pack-sized (`ItemCatalog.InitialCharges`)
+  grace and 50% sell refunds in `Simulation.GetSellRefund`/`Simulation.SellItem`
+  and `HeroPanel`; `Simulation.SwapItemSlots` and `Simulation.TransferStashToInventory` merge
   matching partial stacks up to `ItemCatalog.MaxStackCharges`; hero relics purchase at
   `Simulation.IsInBaseShop` after removing the separate Secret Shop zone (`MapMetadata`,
   `HudMinimap`, `GameHud`).
@@ -1860,3 +1872,11 @@ entry. Read before re-opening a settled question.
 - 2026-12-06 — Li Shuwen Q `1650` max range & Ikki Cursed Shura `-0.5` stats/s + `-0.2%/s` dash speed drain (`li_shuwen_abilities.kv.txt`, `LiShuwen.cs`, `Modifier.cs`, `Unit.cs`, `Simulation.cs`, `IkkiTalents.cs`, `UnitViews.Events.cs`, `UnitViews.Vespa.cs`, `UnitViews.Ikki.cs`, `HudModifiers.Ikki.cs`, `AbilityVisuals.Ikki.cs`, `TalentVisuals.Ikki.cs`, `IkkiTalentTests.cs`):
   - Raised `LiShuwenQ.MaxDashDistance` (`max_dash_distance`) from `1250` to `1650`.
   - Lowered `IkkiShuraDrainModifier` stat drain from `-1` to `-0.5` STR/AGI/INT per stack (`IkkiTalents.CursedShuraStatsDrainPerStack = 0.5f`) and added generic `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier` (clamped at `>= 0.05`, applied to `Simulation.MoveDash` `dt` and View dash animation/ribbon clocks) so `IkkiShuraDrainModifier` slows all of Ikki's dashes by `0.2%` per second (`IkkiTalents.CursedShuraDashSlowPctPerStack = 0.2f`) while preserving exact dash distances.
+- 2026-12-06 — Vespa cooldown/damage nerf & Lei Heng Red 1 Shin buff (`vespa_abilities.kv.txt`, `VespaTalents.cs`, `Vespa.cs`, `VespaW.cs`, `VespaET.cs`, `VespaT.cs`, `VespaF.cs`, `VespaD.cs`, `VespaCombo.cs`, `VespaGuard.cs`, `TalentVisuals.Vespa.cs`, `LeiHengTalents.cs`, `LeiHengModifiers.cs`, `LeiHengR.cs`, `LeiHengT.cs`, `TalentVisuals.LeiHeng.cs`, `AbilityVisuals.LeiHeng.cs`, `HudModifiers.LeiHeng.cs`, `VespaTests.cs`, `VespaTalentTests.cs`, `VespaHwandoTests.cs`, `VespaRelicTests.cs`, `VespaComboTests.cs`, `LeiHengTests.cs`):
+  - **Vespa Crabro** (missed the 2026-12-05 roster-wide `-35%` damage pass and ran ultra-low cooldowns): raised cooldowns (`VespaQ` `6 → 10` s, `VespaW` charge restore `4 → 7.5` s, `VespaE` `4 → 7` s & Hwando E `10 → 14` s, `VespaT` `20 → 26` s & Gungnir R `10 → 16` s / min `6 → 12` s, `VespaF` `20 → 32` s, `VespaGuard` `20 → 24` s) and cut AGI damage multipliers ~35% across the kit (`VespaQ`/`VespaQRecast` `2.5 → 1.65`, `VespaW` `2.0 → 1.3`, `VespaE` `2.2 → 1.35`, Hwando E wave `6.0 → 3.8`, `VespaEStinger` `4.5 → 3.0`, `VespaT` throw/return `3.0/3.5 → 2.0/2.3`, `VespaF` pass/finisher `1.5/2.5 → 0.95/1.75`, `VespaCombo` `2.0/1.5/8.0` (`16×`) → `1.5/1.1/6.1` (`12×`, `630` net at 70 AGI), `VespaD.DefaultBleedAgiMultiplier` `0.2 → 0.15`, `VespaTalents.RelicAgiPerTremor` `0.3 → 0.2`) while keeping Q/W/R → E reset loops and `VespaD` Shin pacing intact (`shin_max = 1000`). (Rejected: removing `VespaE.ResetCooldown` or lowering base AGI below 70, which would flatten Vespa's combo-reset rhythm and Shin scaling.)
+  - **Lei Heng Red 1 (`LeiHengTalents.LeiHengRed` — Shin / Extreme Strength) & base kit damage/CD polish (`lei_heng_abilities.kv.txt`, `LeiHengQ.cs`, `LeiHengW.cs`, `LeiHengE.cs`, `LeiHengR.cs`, `LeiHengCombo.cs`, `LeiHengT.cs`, `LeiHengTalents.cs`, `LeiHengModifiers.cs`)**: the 2026-12-04 survivability halving left Red 1 underpowered against Red 2 (`LeiHengTalents.TiantuiStar`) because `-20%` damage pushed 20-stack effective AP below base 15-stack Lei Heng and `10`-round Shin woke up with only 2 bullets left in the round. Softened `LeiHengTalents.Red1DamageFactor` (`0.80 → 0.85`), lowered `LeiHengTalents.ShinRequiredRoundsSpent` (`10 → 6`, awakening Shin after 1 cylinder), buffed `LeiHengShinModifier` (`LeiHengTalents.ShinDamageReductionPct` `10% → 15%`, `LeiHengTalents.ShinSkillLifestealPct` `12% → 20%`, added `LeiHengTalents.ShinCombatLevelBonus` = `+1` attack LVL with `Modifier.DefenseLevelBonus => 0`, made `LeiHengR` mid-air leap unstoppable against normal stuns via `Ability.IgnoresStunDuringDash` while keeping its 1.0 s ground cast interruptible, and switched `LeiHengT` Winged Tiger under `LeiHengShinModifier` via `LeiHengT.UsesShinCooldownMode` to a bullet-free `8` s CD dash `LeiHengTalents.WingedTigerShinCooldown` so Yellow 3 stays active after Red 1's single reload runs dry), and raised `LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack` (`1% → 1.5%`, max `+30%` matching Tigermark speed on empty drum) and `LeiHengTalents.OutOfCombatRegenPctPerSec` (`0.5% → 1.0%`). Separately tightened Lei Heng's base cooldowns (`Q 7→8.5`, `W 10→12`, `E 12.5→15`, `R 18→22` s) and shaved ~12–15% off Q/W/E/R/G damage multipliers (leaving all stack caps/counts untouched) so base Lei Heng aligns with the post-2026-12-05 roster and Red 1 vs Red 2 stay balanced. (Rejected: nerfing Red 2 mechanics, changing stack counts, or restoring the old 5500 Magic EHP Red 1 tankiness.)
+- 2026-12-06 — Core bugfixes from balance audit (`SimulationMasters.cs`, `MasterShiro.cs`, `Ability.cs`, `SimulationItems.cs`, `VespaW.cs`, `ZenitsuD.cs`, `LiShuwenD.cs`, `MasterShiroTests.cs`, `MatchEconomyTests.cs`):
+  - Fixed `Simulation.GrantProjectedItem` and `Simulation.CanReceiveItem` for `ItemId.BlackMarketGuard` so projecting it applies `BlackMarketGuardModifier` without bricking an inventory slot and `ShiroProjection.CanStartProjection` rejects duplicates.
+  - Fixed upgraded `ItemId.ZelretchSword` cooldown accounting: `VespaW.RefillCharges` now returns total remaining recharge time across all missing charges (not just 1 active timer), and `Ability.ResetRoundUsageCooldown` bills hidden cooldowns reset by `Ability.ResetRoundUsage` (`ZenitsuD` retaliation CD and `LiShuwenD` shadow CD).
+- 2026-12-06 — Main-screen Servant & Master pre-selection carried unlocked into Lobby & Draft (`MatchMenu.cs`, `MatchMenu.Lobby.cs`, `MatchMenu.Draft.cs`, `GameNet.Lobby.cs`, `GameHud.uxml`, `LayerAuditFixTests.cs`):
+  - Synced `GameNet.SelectedHero` / `GameNet.SelectedMaster` immediately on main-screen picks, shared lobby-entry state preparation across both Host room creation and Client IP join, reset room/draft sync caches when leaving a room or entering a match, synced on first own-slot arrival in `LobbyPhase.PreMatch` / `LobbyPhase.DraftHero` / `LobbyPhase.DraftMaster`, allowed unlocked `LobbyCommandKind.PickMaster` (`GameNet.RequestPickMaster`) hover during `LobbyPhase.DraftHero` so master pre-selection carries cleanly into `LobbyPhase.DraftMaster`, updated unlocked dropped slots on draft reconnect, and aligned main-screen / `LobbyPhase.PreMatch` pre-selection hints while keeping both picks strictly unlocked until confirmed. (Rejected: auto-locking main-screen choices on lobby entry, which would bypass draft confirmation and unique-Servant negotiation.)

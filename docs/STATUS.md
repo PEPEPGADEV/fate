@@ -19,10 +19,15 @@ suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-12-06)
 
-- **Post-merge smoke-test fixes (`d223297`)**: wrapped Shirou barrage damage in `DamageSourceKind.Master`, let Shirou orbit shield intercept LVL 0 `DashParams.ClashesAtZeroLevel` dashes & projectiles, fixed `LeiHengF`/`LeiHengCombo` cooldown parity & `Simulation.CanReceiveItem` (`ItemSlot.Projected` isolation), switched main-menu Vespa preview to calm `lancer2_idle_true`, suppressed Sumi-E/RendSpace FX on 3D podium, added `Simulation.HasLenStealth` spatial audio to Lei Heng G-Combo OST, and wired `leiHengModel` in `SampleScene.unity`.
-- **Li Shuwen Q `1650` max range & Ikki Cursed Shura drain rebalance** (`li_shuwen_abilities.kv.txt`, `LiShuwen.cs`, `Modifier.cs`, `Unit.cs`, `Simulation.cs`, `IkkiTalents.cs`, `HudModifiers.Ikki.cs`, `AbilityVisuals.Ikki.cs`, `TalentVisuals.Ikki.cs`): raised `LiShuwenQ.MaxDashDistance` (`1250 → 1650`), halved `IkkiShuraDrainModifier` stat drain (`-1 → -0.5` STR/AGI/INT per s), and added `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier` (`-0.2%` dash speed per s on all Ikki dashes, synced to dash anims/ribbon, preserving dash distance).
-- **Source line cap relaxed (`DocsFreshnessTests.DefaultMaxSourceLines` `800 → 1200`)**: removed legacy per-file ratchet caps in `DocsFreshnessTests.cs` and updated `AGENTS.md`, `.agents/rules/core.md`, `.agents/rules/view.md`, and `docs/DECISIONS.md` to keep `~700–800` lines as a soft guideline.
-- **Merged `origin/main` (`0faa02a`)**: unified all 5 hero kits & talent trees (`ItemCatalog.GrantsTalentCurrencyOnAcquire` on all 5 relics), 5 Masters, `ItemId.BlinkDagger` (`ItemSellable = 1`, projected unsellable) + `ItemId.TeterivBeer`, 3 Grail boons, dynamic 5×3 capture zones, 3-style HUD + 3D podium + F10 drawer, and 10-pass `HoverOutline.shader`.
+- **Vespa & Lei Heng balance + audit bugfixes** (`vespa_abilities.kv.txt`, `lei_heng_abilities.kv.txt`, `VespaTalents.cs`, `LeiHengTalents.cs`, `LeiHengModifiers.cs`, `LeiHengR.cs`, `LeiHengT.cs`, `SimulationMasters.cs`, `MasterShiro.cs`, `SimulationItems.cs`, `Ability.cs`, `VespaW.cs`, `ZenitsuD.cs`, `LiShuwenD.cs`):
+  - Nerfed Vespa cooldowns (`Q 6→10`, `W 4→7.5`, `E 4→7`, Hwando E `10→14`, `R 20→26`, Gungnir R `10/6→16/12`, `F 20→32`, `T 20→24`) and AGI multipliers (~35%, `G 16×→12×`, Beesting `0.2→0.15`, Relic `0.3→0.2`).
+  - Buffed Lei Heng Red 1 (`LeiHengTalents.LeiHengRed` Shin: `-20%→-15%`, Shin @`6` rounds, `15%` DR, `20%` lifesteal, `+1` attack LVL, unstoppable `LeiHengR` leap, bullet-free `8` s CD `LeiHengT`, `+1.5%`/stack dash speed, `1%`/s OOC regen) and tightened base Lei Heng CDs (`Q 8.5`, `W 12`, `E 15`, `R 22` s) & Q/W/E/R/G damage ~12–15%.
+  - Fixed `Simulation.GrantProjectedItem` (`ItemId.BlackMarketGuard`) slot-bricking bug and upgraded `ItemId.ZelretchSword` CD accounting (`VespaW.RefillCharges`, `Ability.ResetRoundUsageCooldown`).
+- **Round-start full health, rollout haste & pig/brick stacking** (`RoundState.cs`, `Modifier.cs`, `SimulationMatch.cs`, `Items.cs`, `HeroPanel.ItemMenu.cs`, `HudModifiers.cs`, `MatchEconomyTests.cs`, `CombatSystemsTests.cs`):
+  - Full `Unit.MaxHealth` restore on round end/start + undispellable `RoundStartHasteModifier` (`+300` MS for `15` s post-buy); `ItemId.PigBrick`, `ItemId.PigBrickPoint`, and `ItemId.FatePig` stack unbounded with pack-aware grace/50% refunds.
+- **Main-screen → Lobby/Draft unlocked pre-selection** (`MatchMenu.cs`, `MatchMenu.Lobby.cs`, `MatchMenu.Draft.cs`, `GameNet.Lobby.cs`, `GameHud.uxml`, `LayerAuditFixTests.cs`):
+  - Main-screen Servant & Master picks carry as unlocked pre-selection into `LobbyPhase.PreMatch`, `LobbyPhase.DraftHero`, and `LobbyPhase.DraftMaster` across Host create, Client IP join, leave/re-enter, draft reconnect, and hero-phase master hover.
+- **Li Shuwen Q `1650` & Ikki Shura drain (`63967c7`), source cap `1200`, app icon & release upload fix (`1113b72`)**: raised `LiShuwenQ.MaxDashDistance` to `1650`, added `Modifier.DashSpeedPercent` / `Unit.DashSpeedMultiplier` (`-0.2%/s` dash slow, `-0.5` stats/s on `IkkiShuraDrainModifier`), relaxed `DocsFreshnessTests.DefaultMaxSourceLines` to `1200`, set `AppIcon.png`/launcher icon, and fixed gzip release upload.
 
 ## Not committed
 
@@ -30,6 +35,6 @@ None.
 
 ## Open threads, in order
 
-1. Play Mode & MPPM feel check: merged 3-style HUD + F10 drawer + dual Harmony/Destruction bars + Shirou Projection + RMB item menu, Ikki Cursed Shura cast-time scaling, Li Shuwen Shadow F `1.5` s scramble / Shadow-Walk, Vespa/Lei Heng balance & dynamic capture zones.
+1. Play Mode & MPPM feel check: Vespa new CDs/damage & Lei Heng Red 1 (Shin) vs Red 2 (Tiantui Star), merged 3-style HUD + F10 drawer + RMB item menu, Shirou Projection, Ikki/Li Shuwen reworks, dynamic capture zones.
 2. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested.
 3. Replace/rework **Vespa F** (`VespaF`) placeholder WC3 VFX visuals; port next hero when requested.

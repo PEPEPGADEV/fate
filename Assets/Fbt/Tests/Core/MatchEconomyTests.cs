@@ -205,7 +205,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void RoundEnd_ForcesCombosToEnd_TeleportsToSpawn_AndHealsHalfMaxHp()
+        public void RoundEnd_ForcesCombosToEnd_TeleportsToSpawn_AndRestoresFullHp()
         {
             var s0 = new Vector2(-2000f, 0f);
             var s1 = new Vector2(2000f, 0f);
@@ -222,13 +222,73 @@ namespace Fbt.Core.Tests
             Run(5.2);
             Assert.Less(sim.GlobalTimeScale, 0.99f, "Ikki G time slow is active");
 
-            float hpBeforeEnd = ikki.Health;
-
             sim.EndRound(0);
             Assert.AreEqual(1f, sim.GlobalTimeScale, 0.001f, "Combo force-ended on round end");
             Assert.IsNull(IkkiComboTimeSlowModifier.Of(ikki));
             Assert.Less(Vector2.Distance(ikki.Position, s0), 5f, "Returned to team spawn");
-            Assert.AreEqual(hpBeforeEnd + ikki.MaxHealth * 0.5f, ikki.Health, 1f, "Healed by 50% max HP");
+            Assert.AreEqual(ikki.MaxHealth, ikki.Health, 1e-3f, "Living hero restored to full HP on round end");
+        }
+
+        [Test]
+        public void RoundStart_RestoresFullHealth_AndGrantsFifteenSecondHastePausedDuringBuyPhase()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, kiri) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, speed: 300f, maxHp: 2000f);
+            var (zen, rin) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 350f, maxHp: 2000f);
+
+            // Pre-round chip damage on living heroes is healed to full on Round 1 start.
+            sim.ApplyDamage(zen, ikki, 1500f);
+            sim.ApplyDamage(ikki, zen, 700f);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: RoundState.DefaultBuyTime);
+
+            Assert.AreEqual(ikki.MaxHealth, ikki.Health, 1e-3f, "Round 1 start restores full HP");
+            Assert.AreEqual(zen.MaxHealth, zen.Health, 1e-3f, "Round 1 start restores full HP");
+            Assert.AreEqual(300f + RoundState.RoundStartMoveSpeedBonus, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(350f + RoundState.RoundStartMoveSpeedBonus, zen.CurrentMoveSpeed, 1e-3f);
+            Assert.IsNull(RoundStartHasteModifier.Of(kiri), "Masters do not receive hero round-start haste");
+            Assert.IsNull(RoundStartHasteModifier.Of(rin));
+
+            // Countdown pauses during Buy Phase while speed boost is active and undispellable.
+            Run(3.0);
+            Assert.IsTrue(sim.Rounds.InBuyPhase);
+            var ikkiHaste = RoundStartHasteModifier.Of(ikki);
+            Assert.IsNotNull(ikkiHaste);
+            Assert.AreEqual(RoundState.RoundStartMoveSpeedDuration, ikkiHaste.Remaining, 1e-3f);
+            sim.Dispel(ikki, strong: true, buffs: true, debuffs: true);
+            Assert.IsNotNull(RoundStartHasteModifier.Of(ikki), "Round-start haste must be undispellable");
+
+            // Snapshot round-trips RoundStartHasteModifier bit-identically.
+            var bytes = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror));
+            Assert.AreEqual(ikki.CurrentMoveSpeed, mirror.GetUnit(ikki.Id).CurrentMoveSpeed, 1e-3f);
+
+            // Exit remaining 2 s of Buy Phase -> full 15 s haste countdown runs, then expires cleanly.
+            Run(2.1);
+            Assert.IsFalse(sim.Rounds.InBuyPhase);
+            Assert.AreEqual(300f + RoundState.RoundStartMoveSpeedBonus, ikki.CurrentMoveSpeed, 1e-3f);
+            Run(14.5);
+            Assert.IsNotNull(RoundStartHasteModifier.Of(ikki), "Haste should still be active at 14.6 s");
+            Run(0.6);
+            Assert.IsNull(RoundStartHasteModifier.Of(ikki), "Haste expires after 15 s");
+            Assert.AreEqual(300f, ikki.CurrentMoveSpeed, 1e-3f);
+            Assert.AreEqual(350f, zen.CurrentMoveSpeed, 1e-3f);
+
+            // Round 2: surviving damaged hero + dead hero both enter at full HP with fresh 10 s haste.
+            sim.ApplyDamage(zen, ikki, 1900f);
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Assert.IsTrue(ikki.IsAlive && ikki.Health < 200f);
+            Assert.IsFalse(zen.IsAlive);
+            sim.EndRound(0);
+            sim.Step();
+
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Assert.AreEqual(ikki.MaxHealth, ikki.Health, 1e-3f, "Surviving damaged hero starts Round 2 at full HP");
+            Assert.AreEqual(zen.MaxHealth, zen.Health, 1e-3f, "Revived hero starts Round 2 at full HP");
+            Assert.AreEqual(RoundState.RoundStartMoveSpeedDuration, RoundStartHasteModifier.Of(ikki).Remaining, 1e-3f);
+            Assert.AreEqual(RoundState.RoundStartMoveSpeedDuration, RoundStartHasteModifier.Of(zen).Remaining, 1e-3f);
         }
 
         [Test]
@@ -433,6 +493,42 @@ namespace Fbt.Core.Tests
             sim.Wtf = false;
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(swordSlot)));
             Assert.AreEqual(5f, ikki.Inventory[swordSlot].CooldownRemaining, 0.05f);
+
+            // Upgraded Zelretch accounts for ALL missing VespaW charges (not only the single active recharge timer)
+            // and ZenitsuD Red 1 retaliationCooldown reset via ResetRoundUsageCooldown.
+            sim = new Simulation();
+            var (vespa, rinV) = SpawnPair(0, s0, Loadouts.Vespa, Loadouts.Rin);
+            var (zen, rinZ) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+            rinV.MasterUpgraded = true;
+            rinZ.MasterUpgraded = true;
+
+            var vw = VespaW.Of(vespa);
+            for (int c = 0; c < 3; c++)
+            {
+                Assert.IsTrue(sim.Apply(vespa, Order.Cast(2, vespa.Position + new Vector2(100f, 0f))));
+                Run(0.55);
+            }
+            Assert.AreEqual(0, vw.Charges);
+            int vSword = vespa.FindItemSlot(ItemId.ZelretchSword);
+            float expectedWRestored = vw.ChargeRestoreRemaining + 2f * vw.ChargeRestoreTime;
+            Assert.IsTrue(sim.Apply(vespa, Order.UseItem(vSword)));
+            Assert.AreEqual(3, vw.Charges);
+            Assert.AreEqual(expectedWRestored, vespa.Inventory[vSword].CooldownRemaining, 0.25f,
+                "Zelretch CD must bill all restored VespaW charges, not just 1 recharge timer");
+
+            Assert.IsTrue(sim.AddTalentCurrency(zen, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(zen, ZenitsuTalents.ThunderRetaliation));
+            var zd = ZenitsuD.Of(zen);
+            zd.StoredCharge = zd.EffectiveMaxCharge(zen);
+            sim.ApplyDamage(vespa, zen, 100f); // triggers 30s retaliationCooldown
+            Assert.Greater(zd.ChargeCooldown.remaining, 28f);
+            int zSword = zen.FindItemSlot(ItemId.ZelretchSword);
+            float retBefore = zd.ChargeCooldown.remaining;
+            Assert.IsTrue(sim.Apply(zen, Order.UseItem(zSword)));
+            Assert.AreEqual(0f, zd.ChargeCooldown.remaining, 1e-4f);
+            Assert.AreEqual(retBefore, zen.Inventory[zSword].CooldownRemaining, 0.25f,
+                "Zelretch CD must include ZenitsuD retaliationCooldown reset");
         }
 
         [Test]

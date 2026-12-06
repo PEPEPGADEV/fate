@@ -252,6 +252,7 @@ namespace Fbt.Core
         internal virtual void OnRoundReset(Simulation sim, Unit caster) => CancelActive(sim, caster);
         internal virtual void OnRoundStarted(Simulation sim, Unit caster) { }
         internal virtual void ResetRoundUsage() { }
+        internal virtual float ResetRoundUsageCooldown() { ResetRoundUsage(); return 0f; }
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;

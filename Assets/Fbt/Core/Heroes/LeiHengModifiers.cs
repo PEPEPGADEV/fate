@@ -278,7 +278,7 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Red 1 (Lei Heng) Shin (心) - Tiantui Star [天退星]: granted after spending 10 rounds; -10% incoming damage, 12% skill lifesteal, unstoppable Q/W/E strikes.</summary>
+    /// <summary>Red 1 (Lei Heng) Shin (心) - Tiantui Star [天退星]: granted after spending 6 rounds; -15% incoming damage, 20% skill lifesteal, +1 attack LVL (not defenses), unstoppable Q/W/E strikes and R leap.</summary>
     public sealed class LeiHengShinModifier : Modifier
     {
         public float DamageReductionPercent { get; internal set; } = LeiHengTalents.ShinDamageReductionPct;
@@ -286,6 +286,8 @@ namespace Fbt.Core
 
         public override bool InfiniteDuration => true;
         public override float IncomingDamageReductionPercent => DamageReductionPercent;
+        public override int CombatLevelBonus => LeiHengTalents.ShinCombatLevelBonus;
+        public override int DefenseLevelBonus => 0;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static LeiHengShinModifier Of(Unit unit)

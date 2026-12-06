@@ -6,8 +6,9 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Lei Heng T (lei_heng_t — Winged Tiger, unlocked by <see cref="LeiHengTalents.WingedTiger"/>):
-    /// Spends 1 loaded round to perform a rapid directional propellant dash. No cooldown; usable up to 3 times
-    /// before reloading via <see cref="LeiHengD"/>.
+    /// Spends 1 loaded round to perform a rapid directional propellant dash (0 CD, up to 3 uses before reloading
+    /// via <see cref="LeiHengD"/>). While Red 1 Shin (<see cref="LeiHengShinModifier"/>) is active, switches to a
+    /// bullet-free dash on an 8 s cooldown so the talent remains usable after the once-per-round reload runs dry.
     /// </summary>
     public sealed class LeiHengT : Ability
     {
@@ -19,6 +20,8 @@ namespace Fbt.Core
 
         public int UsesRemaining { get; internal set; } = LeiHengTalents.WingedTigerMaxUses;
         public LeiHengAmmoKind ActiveDashAmmo { get; internal set; }
+
+        public static bool UsesShinCooldownMode(Unit caster) => LeiHengShinModifier.Of(caster) != null;
 
         public static LeiHengT Of(Unit unit)
         {
@@ -48,16 +51,19 @@ namespace Fbt.Core
 
         public override float RangeHint => DashDistance;
         public override bool AimOnHudClick => true;
+        public override float EffectiveCooldown(Unit caster) =>
+            (UsesShinCooldownMode(caster) ? LeiHengTalents.WingedTigerShinCooldown : Cooldown) * (caster?.CooldownMultiplier ?? 1f);
         internal override bool IsHiddenSlot(Unit caster) => !LeiHengTalents.HasWingedTiger(caster);
         internal override bool CancelsDashOnOrder(Unit caster) => false;
         internal override bool CancelsDashOnCast(Unit caster) => true;
 
-        public override (int current, int max) SlotCounter(Unit caster) => (UsesRemaining, MaxUsesBeforeReload);
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            UsesShinCooldownMode(caster) ? (0, 0) : (UsesRemaining, MaxUsesBeforeReload);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             LeiHengTalents.HasWingedTiger(caster)
-            && (UsesRemaining > 0 || sim.Wtf)
-            && (LeiHengD.Of(caster)?.Ammo ?? 0) > 0;
+            && (UsesShinCooldownMode(caster)
+                || ((UsesRemaining > 0 || sim.Wtf) && (LeiHengD.Of(caster)?.Ammo ?? 0) > 0));
 
         public void OnReload() => UsesRemaining = MaxUsesBeforeReload;
 
@@ -69,12 +75,17 @@ namespace Fbt.Core
             var dest = caster.Position + dir * dist;
             if (Vector2.Distance(caster.Position, dest) <= 1e-4f) return;
 
-            var d = LeiHengD.Of(caster);
-            var ammo = d?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
-            if (ammo == LeiHengAmmoKind.None) return;
+            bool shinMode = UsesShinCooldownMode(caster);
+            var ammo = LeiHengAmmoKind.None;
+            if (!shinMode)
+            {
+                var d = LeiHengD.Of(caster);
+                ammo = d?.ConsumeOneRound(sim, caster) ?? LeiHengAmmoKind.None;
+                if (ammo == LeiHengAmmoKind.None) return;
 
-            if (!sim.Wtf && UsesRemaining > 0)
-                UsesRemaining--;
+                if (!sim.Wtf && UsesRemaining > 0)
+                    UsesRemaining--;
+            }
             ActiveDashAmmo = ammo;
             Simulation.Face(caster, dir, instant: true);
 
