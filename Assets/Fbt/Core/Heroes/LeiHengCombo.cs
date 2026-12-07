@@ -201,7 +201,6 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             CooldownRemaining = sim.Wtf ? 0f : Cooldown;
             SyncComboMang(sim, caster, active: true);
-            LeiHengD.Of(caster)?.LoadFullCylinder(sim, caster, LeiHengAmmoKind.Savage);
         }
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => EndCombo(sim, caster);
@@ -225,7 +224,6 @@ namespace Fbt.Core
             OriginZone = ResolveZone(sim, caster.Position);
 
             SyncComboMang(sim, caster, active: true);
-            LeiHengD.Of(caster)?.LoadFullCylinder(sim, caster, LeiHengAmmoKind.Savage);
 
             VictimId = -1;
             PassIndex = 0;
@@ -277,6 +275,7 @@ namespace Fbt.Core
             }
             if (!IsVictimAliveForCombo(target)) { EndCombo(sim, caster); return; }
 
+            d?.LoadFullCylinder(sim, caster, LeiHengAmmoKind.Savage);
             sim.EmitEvent(caster.Id, SimEventKind.DashHit, caster.Dash?.AbilityIndex ?? caster.abilities.IndexOf(this),
                 position: target.Position, secondaryId: target.Id);
             RushDirection = Simulation.SafeForwardOr(caster.Facing, RushDirection);

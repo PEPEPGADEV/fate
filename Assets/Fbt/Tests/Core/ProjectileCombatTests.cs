@@ -268,18 +268,20 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(DashEnd.Collide, b.LastDashEnd);
             Assert.AreEqual(new[] { ProjectileEnd.Collide }, skill.Ends);
 
-            // Zenitsu full-charge Q (LVL 3) ignores LVL 1 projectile clash; AoE projectile immunity (IsDirectOnly) requires LightningForm.
+            // Zenitsu full-charge Q (LVL 2) wins clash against LVL 1 projectile, destroying it without taking damage.
             sim = new Simulation();
             var z = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
             var shooter = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f);
             var pSkill = shooter.AddAbility(new TestProjectileAbility { Speed = 2000f, Params = ProjectileParams.Linear(64f, level: 1) });
             Assert.IsTrue(sim.Apply(z, Order.Cast(0, new Vector2(1200f, 0f))));
-            Run(3.01); // full charge Q releases (LVL 3)
+            Run(3.01); // full charge Q releases (LVL 2)
             Assert.IsTrue(sim.IssueCast(shooter, pSkill, CastTarget.At(z.Position)));
             Run(0.3);
-            Assert.AreNotEqual(DashEnd.Collide, z.LastDashEnd, "full-charge Zenitsu dash ignores lower-LVL clash even without LightningForm");
-            Assert.Less(z.Health, 2000f, "without LightningForm, AoE projectile still damages Zenitsu during Lightning dash");
+            Assert.AreEqual(DashEnd.Completed, z.LastDashEnd, "full-charge LVL 2 Zenitsu dash beats LVL 1 projectile and continues");
+            Assert.AreEqual(new[] { ProjectileEnd.Collide }, pSkill.Ends, "LVL 1 projectile is destroyed by LVL 2 dash clash");
+            Assert.AreEqual(2000f, z.Health, "destroyed LVL 1 projectile must not damage LVL 2 dasher");
 
+            // With LightningForm, LVL 2 Zenitsu Q still destroys LVL 1 projectile cleanly in clash.
             sim = new Simulation();
             z = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
             sim.AddTalentCurrency(z, TalentTier.Yellow, 1);
@@ -287,11 +289,12 @@ namespace Fbt.Core.Tests
             shooter = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f);
             pSkill = shooter.AddAbility(new TestProjectileAbility { Speed = 2000f, Params = ProjectileParams.Linear(64f, level: 1) });
             Assert.IsTrue(sim.Apply(z, Order.Cast(0, new Vector2(1200f, 0f))));
-            Run(3.01); // full charge Q releases (LVL 3)
+            Run(3.01); // full charge Q releases (LVL 2)
             Assert.IsTrue(sim.IssueCast(shooter, pSkill, CastTarget.At(z.Position)));
             Run(0.3);
-            Assert.AreEqual(2000f, z.Health, "with LightningForm, full-charge Zenitsu dash ignores lower-LVL area projectile");
-            Assert.AreNotEqual(DashEnd.Collide, z.LastDashEnd);
+            Assert.AreEqual(2000f, z.Health, "destroyed LVL 1 projectile must not damage LVL 2 dasher");
+            Assert.AreEqual(new[] { ProjectileEnd.Collide }, pSkill.Ends);
+            Assert.AreEqual(DashEnd.Completed, z.LastDashEnd);
         }
 
         [Test]

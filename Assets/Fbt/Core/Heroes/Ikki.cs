@@ -10,7 +10,7 @@ namespace Fbt.Core
     /// and pushed along his facing. The caster gets a short frontal deflecting defense and a post-cast
     /// control lock. The hit ignores defenses (Lua: neither blocked nor breaking one).
     /// </summary>
-    public sealed class IkkiQ : Ability
+    public sealed class IkkiQ : Ability, IRightClickToggleAbility
     {
         public const string Name = "ikki_q";
         /// <summary>
@@ -73,13 +73,22 @@ namespace Fbt.Core
             IkkiTalents.ScaleCooldown(caster, Cooldown, IkkiTalents.HasKeenEdge(caster) ? IkkiTalents.KeenEdgeQCooldownReduction : 0f);
         public override float RangeHint => HitRadius;
         public override float RangeHintFor(Unit caster) => EffectiveHitRadius(caster);
-        public override bool AimOnHudClickFor(Unit caster) => IkkiTalents.HasEternalShura(caster);
+        public bool CursorAim { get; internal set; }
+        public override bool IsToggleOn(Unit caster) => CursorAim;
+        public override bool AimOnHudClickFor(Unit caster) => CursorAim;
+        public bool CanRightClickToggle(Unit caster) => true;
+        public bool ToggleRightClickMode(Simulation sim, Unit caster) { CursorAim = !CursorAim; return true; }
         public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
             IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 0 ? b.Dashes[0] : null;
 
+        internal override bool HasSnapshotState => CursorAim;
+        internal override void WriteState(System.IO.BinaryWriter w) => w.Write(CursorAim);
+        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster) => CursorAim = r.ReadBoolean();
+        internal override void ResetSnapshotState() => CursorAim = false;
+
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
-            if (IkkiTalents.HasEternalShura(caster)
+            if (CursorAim
                 && Simulation.TryDirection(caster.Position, caster.CastTarget.Point, out var dir, out _))
                 Simulation.Face(caster, dir, instant: true);
         }
@@ -125,7 +134,7 @@ namespace Fbt.Core
     /// then a short pause.
     /// </summary>
     // shortcut: Len's CustomCastVisual takeover is not ported.
-    public sealed class IkkiW : Ability
+    public sealed class IkkiW : Ability, IRightClickToggleAbility
     {
         public const string Name = "ikki_w";
         /// <summary>
@@ -186,7 +195,7 @@ namespace Fbt.Core
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
-            if (IkkiTalents.HasEternalShura(caster)
+            if (CursorAim
                 && Simulation.TryDirection(caster.Position, caster.CastTarget.Point, out var dir, out _))
                 Simulation.Face(caster, dir, instant: true);
             var parry = IkkiTalents.HasBladeParry(caster) ? ParryKind.Deflect : ParryKind.None;
@@ -206,9 +215,18 @@ namespace Fbt.Core
             IkkiTalents.ScaleCooldown(caster, Cooldown, IkkiTalents.HasPiercingLunge(caster) ? IkkiTalents.PiercingLungeWCooldownReduction : 0f);
         public override float RangeHint => DashDistance;
         public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
-        public override bool AimOnHudClickFor(Unit caster) => IkkiTalents.HasEternalShura(caster);
+        public bool CursorAim { get; internal set; }
+        public override bool IsToggleOn(Unit caster) => CursorAim;
+        public override bool AimOnHudClickFor(Unit caster) => CursorAim;
+        public bool CanRightClickToggle(Unit caster) => true;
+        public bool ToggleRightClickMode(Simulation sim, Unit caster) { CursorAim = !CursorAim; return true; }
         public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
             IkkiR.Of(caster) is IkkiR b && !b.Open && b.Dashes?.Length > 1 ? b.Dashes[1] : null;
+
+        internal override bool HasSnapshotState => CursorAim;
+        internal override void WriteState(System.IO.BinaryWriter w) => w.Write(CursorAim);
+        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster) => CursorAim = r.ReadBoolean();
+        internal override void ResetSnapshotState() => CursorAim = false;
 
         protected internal override void OnCastInterrupted(Simulation sim, Unit caster) => sim.RemoveDefense(caster, this);
 
@@ -634,6 +652,7 @@ namespace Fbt.Core
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong && !IsPermanent;
         public int LevelBonus => Boost.LevelBonus;
         public override int CombatLevelBonus => IsCursed ? IkkiTalents.CursedShuraLevelBonus : 0;
+        public override bool CombatLevelAppliesToItems => false;
         public bool BlinkReady => BlinkCooldown <= 1e-4f;
         public float TotalDuration => Boost.EffectiveDuration(Parent);
         public float TeleportRange => Boost.EffectiveTeleportRange(Parent);

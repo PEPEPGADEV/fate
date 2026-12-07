@@ -60,6 +60,9 @@ namespace Fbt.View
         [SerializeField] GameNet net;
         UIDocument document;
         PanelSettings runtimePanelSettings;
+        PanelTextSettings runtimeTextSettings;
+        Font cjkFallbackOsFont;
+        UnityEngine.TextCore.Text.FontAsset cjkFallbackFontAsset;
         UnitViews views;
         PlayerInput playerInput;
         VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, bottomDock;
@@ -135,6 +138,7 @@ namespace Fbt.View
             {
                 runtimePanelSettings = Instantiate(basePanel);
                 runtimePanelSettings.name = "RuntimeHudPanel";
+                AttachCjkFallbackFont(runtimePanelSettings);
                 document.panelSettings = runtimePanelSettings;
             }
             document.visualTreeAsset = Resources.Load<VisualTreeAsset>("Hud/GameHud");
@@ -285,9 +289,29 @@ namespace Fbt.View
             if (document != null) document.enabled = false;
         }
 
+        void AttachCjkFallbackFont(PanelSettings panel)
+        {
+            if (panel == null) return;
+            cjkFallbackOsFont = Font.CreateDynamicFontFromOSFont(
+                new[] { "Microsoft YaHei", "SimHei", "SimSun", "Noto Sans CJK SC", "PingFang SC" }, 16);
+            if (cjkFallbackOsFont == null) return;
+            cjkFallbackFontAsset = UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(cjkFallbackOsFont);
+            if (cjkFallbackFontAsset == null) return;
+            runtimeTextSettings = panel.textSettings != null
+                ? Instantiate(panel.textSettings)
+                : ScriptableObject.CreateInstance<PanelTextSettings>();
+            var list = runtimeTextSettings.fallbackFontAssets ?? new List<UnityEngine.TextCore.Text.FontAsset>();
+            list.Add(cjkFallbackFontAsset);
+            runtimeTextSettings.fallbackFontAssets = list;
+            panel.textSettings = runtimeTextSettings;
+        }
+
         void OnDestroy()
         {
             minimap?.Dispose();
+            if (cjkFallbackFontAsset != null) Destroy(cjkFallbackFontAsset);
+            if (cjkFallbackOsFont != null) Destroy(cjkFallbackOsFont);
+            if (runtimeTextSettings != null) Destroy(runtimeTextSettings);
             if (runtimePanelSettings != null)
                 Destroy(runtimePanelSettings);
         }

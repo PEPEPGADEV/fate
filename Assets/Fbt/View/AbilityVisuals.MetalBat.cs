@@ -230,7 +230,7 @@ namespace Fbt.View
             int maxCharges = w.EffectiveMaxCharges(u);
             float restore = w.EffectiveChargeRestoreTime(u);
             int shieldLvl = w.EffectiveShieldLevel(u);
-            int battedLvl = Simulation.BoostCombatLevel(u, 2);
+            int battedLvl = Simulation.BoostCombatLevel(u, 1);
 
             string chargesVal = u != null && w.Charges < maxCharges
                 ? $"{DescriptionBlocks.Val($"{w.Charges}/{maxCharges}")} {DescriptionBlocks.Muted($"· восстановление {DescriptionBlocks.Sec(restore, "0.#")} (след. {DescriptionBlocks.Sec(w.ChargeRestoreRemaining, "0.0")})")}"
@@ -243,7 +243,7 @@ namespace Fbt.View
                 .Stat("Подбрасывание", $"впереди на {DescriptionBlocks.Val(DescriptionBlocks.Num(w.TossForwardOffset, "0"))} {DescriptionBlocks.Muted("· в воздухе")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.AirDuration))}")
                 .Stat("Щит в воздухе", $"{DescriptionBlocks.Guard($"LVL {shieldLvl}")} {DescriptionBlocks.Muted("· останавливает вражеские снаряды, рывки и способности")}")
                 .Stat("Заряды", chargesVal)
-                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.8–1 × СИЛ), оглушение и отбрасывание объекта")}")
+                .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.6–0.75 × СИЛ), оглушение и отбрасывание объекта")}")
                 .ToString();
         }
 

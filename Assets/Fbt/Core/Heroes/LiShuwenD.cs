@@ -36,6 +36,7 @@ namespace Fbt.Core
         public float Red2MeditationCdPerSecond { get; private set; } = 0.5f;
         public float Red2ShredStatPerTick { get; private set; } = 1.5f;
         public float Red2ShredMagicResistPerTick { get; private set; } = 0.005f;
+        public int Red2ShredMaxStacks { get; private set; } = 100;
         public int Red2MultiHitTicks { get; private set; } = 3;
         public float HarmonyMax { get; private set; } = 100f;
         public float HarmonyGainPerSecond { get; private set; } = 12.5f;
@@ -211,7 +212,8 @@ namespace Fbt.Core
             LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredTurnRatePercentPerTick : 0f;
 
         public int EffectiveShredMaxStacks(Unit caster) =>
-            LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredMaxStacks : ShredMaxStacks;
+            LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredMaxStacks
+            : (LiShuwenTalents.HasGrandmasterFlow(caster) ? Red2ShredMaxStacks : ShredMaxStacks);
 
         public float EffectiveShredDamageAmpPerStack(Unit caster) =>
             LiShuwenTalents.HasLethalShadow(caster) ? Red1ShredDamageAmpPerStack : 0f;
@@ -277,6 +279,7 @@ namespace Fbt.Core
                 Red2MeditationCdPerSecond = Math.Max(0f, Kv1.Float(values, "red2_meditation_cd_per_second", 0.5f)),
                 Red2ShredStatPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_stat_per_tick", 1.5f)),
                 Red2ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_mr_percent_per_tick", 0.5f)) / 100f,
+                Red2ShredMaxStacks = Math.Max(1, (int)Kv1.Float(values, "red2_shred_max_stacks", 100f)),
                 Red2MultiHitTicks = Math.Max(1, (int)Kv1.Float(values, "red2_multi_hit_ticks", 3f)),
                 HarmonyMax = Math.Max(1f, Kv1.Float(values, "harmony_max", 100f)),
                 HarmonyGainPerSecond = Math.Max(0f, Kv1.Float(values, "harmony_gain_per_second", 12.5f)),
@@ -796,6 +799,7 @@ namespace Fbt.Core
                 && caster.AttackWardId < 0
                 && !caster.HasActionBlocker
                 && !moved
+                && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
                 && !IsVisibleToAnyEnemy(sim, caster);
 
             if (!canMeditate)
@@ -937,9 +941,9 @@ namespace Fbt.Core
         internal override void OnRoundReset(Simulation sim, Unit caster)
         {
             ClearState();
-            Harmony = 0f;
-            Destruction = 0f;
-            HarmonyStealthActive = false;
+            HarmonyStealthActive = caster != null && LiShuwenTalents.HasGrandmasterFlow(caster)
+                && ((HarmonyStealthActive && Harmony > HarmonyStealthDropThreshold + 1e-3f)
+                    || Harmony >= HarmonyMax - 1e-3f);
             HarmonyStealthBreakRemaining = 0f;
             RedBlinkReady = false;
             harmonyCdrAppliedMask = 0;

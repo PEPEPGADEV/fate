@@ -50,10 +50,10 @@ namespace Fbt.Core.Tests
             Run(1.05);
             Assert.AreEqual(1, sim.Projectiles.Count, "Origin Bullet should be in flight.");
 
-            // Launch Zenitsu full-charge Q (LVL 3, IsDirectOnly) head-on into the LVL 6 Origin Bullet.
+            // Launch Zenitsu full-charge Q (LVL 2) head-on into the LVL 6 Origin Bullet.
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, new Vector2(-400f, 0f))));
             Assert.IsNotNull(zenitsu.Dash);
-            Assert.IsTrue(zenitsu.IsDirectOnly);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
 
             Run(0.5);
             Assert.AreEqual(DashEnd.Collide, zenitsu.LastDashEnd, "LVL 6 Origin Bullet should cancel Zenitsu's LVL 3 dash.");
@@ -664,6 +664,186 @@ namespace Fbt.Core.Tests
             sim.SetHeroLoadout(ikki, Loadouts.LiShuwen);
             var mirror = new Simulation(isAuthority: false);
             Assert.DoesNotThrow(() => LoadSnapshot(mirror, Snapshot(sim)));
+        }
+
+        [Test]
+        public void DanteClock_WithLeiHengBurnDeath_RevivesCleanlyAndSurvivesEverySnapshot()
+        {
+            var victim = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Zenitsu);
+            var lei = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.LeiHeng);
+            sim.StartMatch(new Vector2(-500f, 0f), new Vector2(500f, 0f), Vector2.Zero);
+
+            Assert.IsTrue(sim.TryAddItem(victim, ItemId.DanteClock));
+            int clockSlot = victim.FindItemSlot(ItemId.DanteClock);
+            victim.Health = 1200f;
+            Assert.IsTrue(sim.UseItem(victim, clockSlot));
+            Assert.IsTrue(victim.RoundRevivePending);
+            Assert.IsNotNull(DanteClockModifier.Of(victim));
+
+            // Apply heavy burn and drop victim low enough that burn DoT kills them while Dante's Clock runs.
+            LeiHengD.Of(lei).ApplyBurn(sim, lei, victim, 20);
+            victim.Health = 15f;
+
+            var mirror = new Simulation(isAuthority: false);
+            bool sawDead = false;
+            for (int tick = 0; tick < Ticks(5.5); tick++)
+            {
+                sim.Step();
+                Assert.DoesNotThrow(() => LoadSnapshot(mirror, Snapshot(sim)), $"Snapshot failed at tick {tick}");
+                if (!victim.IsAlive)
+                {
+                    sawDead = true;
+                    Assert.IsTrue(victim.RoundRevivePending, "RoundRevivePending must hold round open while dead.");
+                    Assert.Less(sim.Rounds.DefeatRemaining0, 0f, "Defeat timer must not start while Dante Clock revive is pending.");
+                }
+            }
+
+            Assert.IsTrue(sawDead, "Burn should have killed victim during Dante's Clock.");
+            Assert.IsTrue(victim.IsAlive, "Dante's Clock must revive victim after burn death.");
+            Assert.IsFalse(victim.RoundRevivePending);
+            Assert.AreEqual(1200f, victim.Health, 1f, "Dante's Clock must restore saved HP on revive.");
+            Assert.IsNull(LeiHengBurnModifier.Of(victim), "Death clears burn DoT before revive.");
+            Assert.IsTrue(sim.Rounds.Active, "Round must still be active after successful Dante's Clock revive.");
+        }
+
+        [Test]
+        public void StrashilkaMine_HiddenFromEnemiesEvenWithTrueSight_StealthedForAllies()
+        {
+            var planter = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            var ally = sim.Spawn(0, new Vector2(100f, 0f), 2000f, 300f, Loadouts.Vespa);
+            var enemy = sim.Spawn(1, new Vector2(450f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            Assert.IsTrue(sim.TryAddItem(planter, ItemId.Strashilka));
+            Assert.IsTrue(sim.UseItem(planter, planter.FindItemSlot(ItemId.Strashilka), new Vector2(80f, 0f)));
+            Run(0.1);
+
+            Unit mine = null;
+            for (int i = 0; i < sim.Units.Count; i++)
+                if (sim.Units[i].Loadout == Loadouts.StrashilkaMine) { mine = sim.Units[i]; break; }
+            Assert.IsNotNull(mine, "Strashilka mine should spawn.");
+            Assert.IsTrue(mine.IsInvisible, "Armed Strashilka mine must be invisible (stealthed for allies).");
+            Assert.IsTrue(sim.IsVisibleToTeam(mine, ally.Team), "Allies must see the stealthed mine.");
+            Assert.IsFalse(sim.IsVisibleToTeam(mine, enemy.Team), "Enemies must not see the armed mine.");
+
+            // Even a Sentry Ward placed right beside the mine must not expose the armed bait to enemies.
+            Assert.IsTrue(sim.TryAddItem(enemy, ItemId.WardSentry));
+            enemy.Position = new Vector2(420f, 0f);
+            Assert.IsTrue(sim.UseItem(enemy, enemy.FindItemSlot(ItemId.WardSentry), new Vector2(120f, 0f)));
+            Run(0.1);
+            Assert.IsFalse(sim.IsVisibleToTeam(mine, enemy.Team), "Armed Strashilka mine must stay hidden from enemies even under Sentry True Sight.");
+
+            // Stepping into trigger radius opens the chest and reveals it.
+            enemy.Position = mine.Position + new Vector2(50f, 0f);
+            Run(0.15);
+            Assert.AreEqual(StrashilkaMineStage.Opening, StrashilkaMineAbility.Of(mine).Stage);
+            Assert.IsTrue(sim.IsVisibleToTeam(mine, enemy.Team), "Triggered opening Strashilka chest becomes visible.");
+        }
+
+        [Test]
+        public void LevelOnePigBrick_NeverInterruptsOrDamages_LevelTwoDash_LiveOrLagComp()
+        {
+            // 1. Targeted LVL 1 PigBrick vs full-charge Zenitsu Q (LVL 2) -> PigBrick is destroyed in clash, 0 damage, no stun.
+            var zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+            var thrower = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 350f, Loadouts.Ikki);
+            Simulation.Face(thrower, -Vector2.UnitX, instant: true);
+            Assert.IsTrue(sim.TryAddItem(thrower, ItemId.PigBrick));
+            ZenitsuD.Of(zen).StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f))));
+            Assert.IsNotNull(zen.Dash);
+            Assert.AreEqual(2, zen.Dash.Params.Level);
+            Assert.IsTrue(sim.UseItem(thrower, thrower.FindItemSlot(ItemId.PigBrick), zen.Position, zen.Id));
+            Run(0.35);
+            Assert.AreEqual(DashEnd.Completed, zen.LastDashEnd, "LVL 1 PigBrick must never cancel LVL 2 Zenitsu Q.");
+            Assert.IsFalse(zen.IsStunned, "LVL 1 PigBrick must never stun LVL 2 dasher.");
+            Assert.AreEqual(2000f, zen.Health, 0.01f, "LVL 1 PigBrick destroyed by LVL 2 clash must deal 0 damage.");
+
+            // 2. Linear LVL 1 PigBrickPoint vs full-charge Zenitsu Q (LVL 2) -> destroyed in clash, 0 damage, no stun.
+            sim = new Simulation();
+            zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+            thrower = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 350f, Loadouts.Ikki);
+            Simulation.Face(thrower, -Vector2.UnitX, instant: true);
+            Assert.IsTrue(sim.TryAddItem(thrower, ItemId.PigBrickPoint));
+            ZenitsuD.Of(zen).StoredCharge = 3f;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f))));
+            Assert.IsTrue(sim.UseItem(thrower, thrower.FindItemSlot(ItemId.PigBrickPoint), zen.Position));
+            Run(0.35);
+            Assert.AreEqual(DashEnd.Completed, zen.LastDashEnd, "LVL 1 PigBrickPoint must never cancel LVL 2 Zenitsu Q.");
+            Assert.IsFalse(zen.IsStunned);
+            Assert.AreEqual(2000f, zen.Health, 0.01f);
+
+            // 3. Lag-comped LVL 1 PigBrickPoint aimed at Li Shuwen's delayed SeenPosition while Li Shuwen is in LVL 2 E dash -> still blocked by LVL clash!
+            sim = new Simulation();
+            var li = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.LiShuwen);
+            thrower = sim.Spawn(1, new Vector2(0f, 220f), 2000f, 350f, Loadouts.Vespa);
+            Simulation.Face(li, Vector2.UnitX, instant: true);
+            Simulation.Face(thrower, -Vector2.UnitY, instant: true);
+            thrower.ViewLag = 0.25f;
+            Assert.IsTrue(sim.TryAddItem(thrower, ItemId.PigBrickPoint));
+            Run(0.3); // populate history at (0, 0)
+            // Start Li Shuwen Q (LVL 2 dash moving fast along +X so live body moves away from x=0 while SeenPosition stays at (0,0)).
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1200f, 0f))));
+            sim.Step();
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, new Vector2(1200f, 0f))));
+            for (int i = 0; i < Ticks(0.25) && li.Dash == null; i++) sim.Step();
+            Assert.IsNotNull(li.Dash);
+            Assert.AreEqual(2, li.Dash.Params.Level);
+            // Fire LVL 1 PigBrickPoint straight at Li Shuwen's old SeenPosition (0, 0) while Li is actively dashing at LVL 2.
+            Assert.IsTrue(sim.UseItem(thrower, thrower.FindItemSlot(ItemId.PigBrickPoint), Vector2.Zero));
+            Run(0.25);
+            Assert.IsFalse(li.IsStunned, "Lag-comped LVL 1 PigBrickPoint must never stun an active LVL 2 dasher.");
+            Assert.AreEqual(2000f, li.Health, 0.01f, "Lag-comped LVL 1 PigBrickPoint must be destroyed by LVL 2 clash instead of dealing damage.");
+        }
+
+        [Test]
+        public void ZenitsuCombo_InFlight_DoesNotFreezeDefeatTimerOrRoundClock()
+        {
+            var s0 = new Vector2(-800f, 0f);
+            var s1 = new Vector2(800f, 0f);
+            var zen = sim.Spawn(0, s0, 2000f, 350f, Loadouts.Zenitsu);
+            var enemy = sim.Spawn(1, s1, 2000f, 350f, Loadouts.Ikki);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 0f);
+            Assert.IsTrue(sim.TryAddItem(zen, ItemId.ZenitsuRelic));
+
+            // Cast Zenitsu G and reach InFlight stage.
+            var g = ZenitsuCombo.Of(zen);
+            int gIdx = -1;
+            for (int i = 0; i < zen.Abilities.Count; i++)
+                if (zen.Abilities[i] == g) { gIdx = i; break; }
+            Assert.GreaterOrEqual(gIdx, 0);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(gIdx, Vector2.Zero)));
+            for (int i = 0; i < Ticks(12.0) && !g.InFlight; i++) sim.Step();
+            Assert.IsTrue(g.InFlight, "Zenitsu should be in G flight.");
+            Assert.IsTrue(zen.IsComboProtected, "Zenitsu stays combo-protected during flight.");
+            Assert.IsFalse(zen.PausesDefeatTimer, "Zenitsu G flight must NOT pause defeat timer.");
+
+            // Kill enemy during Zenitsu G flight -> 7 s defeat timer must count down normally and finish the round!
+            sim.ApplyDamage(zen, enemy, 5000f);
+            Assert.IsFalse(enemy.IsAlive);
+            sim.Step();
+            Assert.Greater(sim.Rounds.DefeatRemaining1, 0f);
+            float initialDefeat = sim.Rounds.DefeatRemaining1;
+            Run(2.0);
+            Assert.Less(sim.Rounds.DefeatRemaining1, initialDefeat - 1.8f,
+                "Defeat timer must count down normally while Zenitsu is flying in G.");
+            Run(5.5);
+            Assert.AreEqual(1, sim.Rounds.Team0Score, "Round must end cleanly after 7 s defeat countdown even while Zenitsu is in G flight.");
+        }
+
+        [Test]
+        public void OrdinaryAbilityCooldowns_KeepTickingWhileHeroIsDead()
+        {
+            var hero = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var killer = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 350f, Loadouts.Vespa);
+            var q = hero.Abilities[0];
+            var d = IkkiD.Of(hero);
+            q.CooldownRemaining = 10f;
+            d.CooldownRemaining = 10f;
+
+            sim.ApplyDamage(killer, hero, 5000f);
+            Assert.IsFalse(hero.IsAlive);
+
+            Run(3.0);
+            Assert.AreEqual(7f, q.CooldownRemaining, 0.05f, "Ordinary skill cooldowns must keep ticking down while dead.");
+            Assert.AreEqual(7f, d.CooldownRemaining, 0.05f, "Passive cooldowns ticking via TicksCooldownWhileDead must not double-tick.");
         }
     }
 }

@@ -9,55 +9,55 @@ namespace Fbt.Core
     public static class ZenitsuTalents
     {
         // White talents (0..7, unrestricted)
-        /// <summary>White 1: +12 Agility (57 -> 69).</summary>
+        /// <summary>White 1: +4 Agility (70 -> 74).</summary>
         public const int LightningAgility = 0;
         /// <summary>White 2: +300 Max Health (2000 -> 2300).</summary>
         public const int StormFortitude = 1;
         /// <summary>White 3: +35 Move Speed (350 -> 385) and +15% manual skill charge rate.</summary>
         public const int GaleStep = 2;
-        /// <summary>White 4: +0.5 x AGI D mark burst damage (1.75 -> 2.25) and +0.1625 s mark burst stun (0.65 -> 0.8125 s).</summary>
+        /// <summary>White 4: +0.25 x AGI D mark burst damage (1.75 -> 2.0).</summary>
         public const int ThunderclapFinisher = 3;
         /// <summary>White 5: +2 Max stored charge (10 -> 12) and +1 D active completion charge gain (3 -> 4; stacks with Thunder Breathing heal charge; 12 start with Endless Thunder).</summary>
         public const int ThunderCapacity = 4;
         /// <summary>White 6: -2.5 s Q/E cooldown (15 -> 12.5 s) and +200 Q/E dash range (1200 -> 1400).</summary>
         public const int FirstFormFlash = 5;
-        /// <summary>White 7: -2.5 s W cooldown (15 -> 12.5 s), +250 W max range (2000 -> 2250), and +0.10 x AGI damage per jump.</summary>
+        /// <summary>White 7: -2.5 s W cooldown (15 -> 12.5 s), +250 W max range (2000 -> 2250), and +0.05 x AGI damage per jump.</summary>
         public const int ZigzagSurge = 6;
-        /// <summary>White 8: -5 s R/T cooldown (30 -> 25 s), -10 s F cooldown (75 -> 65 s), and +0.5625 x AGI damage on final dashes of R and T.</summary>
+        /// <summary>White 8: -5 s R/T cooldown (30 -> 25 s), -10 s F cooldown (75 -> 65 s), and +0.25 x AGI damage on final dashes of R and T.</summary>
         public const int TempestWrath = 7;
 
         // Yellow talents (8..11, unrestricted)
         /// <summary>Yellow 1: +1.5 charge on D mark burst; -25% charge required for max effect on skills (e.g. Q/W/E 3 s -> 2.25 s, R/T 6 s -> 4.5 s).</summary>
         public const int OverchargedMarks = 8;
-        /// <summary>Yellow 2: grants the full Lightning effect — full-charge skills deal Pure damage, dashes pass through obstacles, and Lightning dashes gain AoE immunity (<see cref="Unit.IsDirectOnly"/>).</summary>
+        /// <summary>Yellow 2: grants the Lightning effect — full-charge skills deal Pure damage and dashes pass through obstacles.</summary>
         public const int LightningForm = 9;
         /// <summary>Yellow 3: upgrades D — replaces once-per-round with 30 s CD, cast time scales with missing HP, gradually heals 100 HP/s (up to 1000) and grants matching charge (100 HP = 1 charge), plus grants D's base charge (3 / 4) on completion.</summary>
         public const int ThunderBreathing = 10;
-        /// <summary>Yellow 4: unlocks F (Godspeed); Q/E/R gain hold-to-vector obstacle ricochet (2x dash length off a building).</summary>
+        /// <summary>Yellow 4: unlocks F (Godspeed); Q/E/R vector obstacle ricochet is baseline.</summary>
         public const int RicochetFlash = 11;
 
         // Red talents (12..13, mutually exclusive)
         /// <summary>Red 1: gains charge on taking damage; taking damage at or reaching max charge (30 s CD) applies a strong debuff dispel on Zenitsu and spawns 6 non-overlapping Combo-style lightnings around himself.</summary>
         public const int ThunderRetaliation = 12;
-        /// <summary>Red 2: starts every round at max charge (10) and passively regenerates 0.1 charge per second.</summary>
+        /// <summary>Red 2: starts every round at max charge (10/12), passively regenerates 0.25 charge/s, strikes mark-bursted enemies with F-style lightning (0.1 s micro-stun, 3% enemy max HP damage, +1 charge, -5 s beacon CD), and spawns a Zenitsu-only clickable 300 u teleport circle within 1200 u every 20 s (10 s life; right-clicking teleports with lightning, +1 charge, -3 s non-combo CDs).</summary>
         public const int EndlessThunder = 13;
 
-        public const float LightningAgilityBonus = 12f;
+        public const float LightningAgilityBonus = 4f;
         public const float StormFortitudeMaxHealthBonus = 300f;
         public const float GaleStepMoveSpeedBonus = 35f;
         public const float GaleStepCastRateBonus = 0.15f;
-        public const float FinisherDamageBonus = 0.5f;
-        public const float FinisherStunBonus = 0.1625f;
+        public const float FinisherDamageBonus = 0.25f;
+        public const float FinisherStunBonus = 0f;
         public const float CapacityMaxChargeBonus = 2f;
         public const float CapacityGainBonus = 1f;
         public const float FirstFormCooldownReduction = 2.5f;
         public const float FirstFormDashRangeBonus = 200f;
         public const float ZigzagCooldownReduction = 2.5f;
         public const float ZigzagRangeBonus = 250f;
-        public const float ZigzagDamagePerJumpBonus = 0.10f;
+        public const float ZigzagDamagePerJumpBonus = 0.05f;
         public const float TempestRTCooldownReduction = 5f;
         public const float TempestFCooldownReduction = 10f;
-        public const float TempestFinalDamageBonus = 0.5625f;
+        public const float TempestFinalDamageBonus = 0.25f;
 
         public const float MarkBurstChargeGain = 1.5f;
         public const float ChargeRequirementScale = 0.75f;
@@ -68,8 +68,19 @@ namespace Fbt.Core
         public const int RetaliationLightningCount = 6;
         public const float RetaliationRingRadius = 360f;
         public const float RetaliationCooldown = 30f;
-        public const float RetaliationStunDuration = 0.455f;
-        public const float PassiveChargePerSecond = 0.1f;
+        public const float RetaliationStunDuration = 0f;
+        public const float PassiveChargePerSecond = 0.25f;
+        public const float EndlessMarkLightningStun = 0.1f;
+        public const float EndlessMarkLightningMaxHpPct = 0.03f;
+        public const float EndlessMarkLightningChargeGain = 1f;
+        public const float EndlessBeaconCooldown = 20f;
+        public const float EndlessBeaconCooldownReductionOnMark = 5f;
+        public const float EndlessBeaconSpawnRadius = 1200f;
+        public const float EndlessBeaconMinSpawnRadius = 300f;
+        public const float EndlessBeaconRadius = 300f;
+        public const float EndlessBeaconDuration = 10f;
+        public const float EndlessBeaconTeleportChargeGain = 1f;
+        public const float EndlessBeaconTeleportCdr = 3f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Zenitsu && unit.HasTalent(index);
@@ -175,6 +186,10 @@ namespace Fbt.Core
                 d.StoredCharge = maxCharge;
             if (!HasThunderRetaliation(hero))
                 d.ClearRetaliationCooldown();
+            if (!HasEndlessThunder(hero))
+                d.ClearBeaconState();
+            else if (unlockedNodeIndex == EndlessThunder)
+                d.ClearBeaconState();
         }
     }
 }

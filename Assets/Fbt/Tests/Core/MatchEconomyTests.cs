@@ -733,13 +733,13 @@ namespace Fbt.Core.Tests
             Assert.Greater(ikki.Abilities[0].CooldownRemaining, 0.5f);
             Assert.Greater(ikki.Inventory[itemSlot].CooldownRemaining, 10f);
 
-            // Base sword refreshes Q and GuardCharm, leaves G and F.Used untouched, sets sword CD to 360s.
+            // Base sword refreshes Q and GuardCharm, leaves G and F.Used untouched, sets sword CD to 180s.
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(swordSlot)));
             Assert.AreEqual(0f, ikki.Abilities[0].CooldownRemaining, 0.001f);
             Assert.AreEqual(0f, ikki.Inventory[itemSlot].CooldownRemaining, 0.001f);
             Assert.AreEqual(comboCdBefore, IkkiCombo.Of(ikki).CooldownRemaining, 0.1f, "Base sword does not refresh combo");
             Assert.IsTrue(IkkiF.Of(ikki).Used, "Base sword does not reset once_per_round");
-            Assert.AreEqual(360f, ikki.Inventory[swordSlot].CooldownRemaining, 0.05f);
+            Assert.AreEqual(180f, ikki.Inventory[swordSlot].CooldownRemaining, 0.05f);
 
             // Upgraded Rin: refreshes combo + once_per_round, CD = sum of refreshed CDs (or 5s when empty).
             rin.MasterUpgraded = true;

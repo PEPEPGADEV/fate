@@ -62,7 +62,7 @@ namespace Fbt.Core
         {
             if (caster.Casting == this && caster.IsAlive && !caster.IsStunned)
             {
-                sim.CompleteCast(caster);
+                sim.CompleteCast(caster, notifyReaction: true);
                 handled = true;
                 return true;
             }
@@ -105,27 +105,19 @@ namespace Fbt.Core
         }
 
         protected bool TryComputeVectorBounce(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
-            out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd)
-        {
-            if (ZenitsuTalents.HasRicochetFlash(caster))
-                return ZenitsuTalents.ComputeVectorBounceRoute(sim, caster, caster.Position, aimPoint, bounceAngle, EffectiveDistance(caster),
-                    out firstHit, out hitNormal, out secondEnd);
-            firstHit = hitNormal = secondEnd = default;
-            return false;
-        }
+            out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd) =>
+            ZenitsuTalents.ComputeVectorBounceRoute(sim, caster, caster.Position, aimPoint, bounceAngle, EffectiveDistance(caster),
+                out firstHit, out hitNormal, out secondEnd);
 
         protected abstract void LaunchDash(Simulation sim, Unit caster, CastTarget target, float speed, float progress, DashParams dash);
 
         public static bool IsFullDash(Unit unit) =>
             unit.Dash is DashState dash && dash.AbilityIndex >= 0
-            && unit.Abilities[dash.AbilityIndex].IgnoresLowerLevelClash(unit, dash);
+            && (unit.Abilities[dash.AbilityIndex] is ZenitsuChargedDash charged
+                ? charged.ProtectedDash(dash)
+                : unit.Abilities[dash.AbilityIndex].IgnoresLowerLevelClash(unit, dash));
 
         protected virtual bool ProtectedDash(DashState dash) => dash.Speed >= MaxSpeed;
-        internal override bool IgnoresLowerLevelClash(Unit caster, DashState dash) => ProtectedDash(dash);
-
-        internal override bool IsDirectOnlyActive(Unit caster) =>
-            ZenitsuTalents.HasLightningForm(caster)
-            && caster.Dash is DashState dash && dash.PendingEnd == null && dash.AbilityIndex >= 0 && caster.Abilities[dash.AbilityIndex] == this && ProtectedDash(dash);
 
         protected virtual float DamageBonus(Unit caster, DashState dash) => 0f;
 
@@ -160,7 +152,8 @@ namespace Fbt.Core
             float finalDamage = damage * caster.OutgoingDamageMultiplier;
             bool survives = sim.SurvivedHit(caster, target, hpBefore, finalDamage);
             LastHitCanDisplace = sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage);
-            sim.ApplyModifier<StunModifier>(target, caster, MinStunDuration + (MaxStunDuration - MinStunDuration) * progress);
+            float stun = MinStunDuration + (MaxStunDuration - MinStunDuration) * progress;
+            if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun);
             if (survives) ZenitsuD.Of(caster)?.MarkTarget(caster, target, progress * CastTime);
         }
 

@@ -74,7 +74,7 @@ namespace Fbt.Core.Tests
             Start(target, charge);
             Assert.AreEqual(10000f - hit, target.Health, 0.01f);
             Assert.AreEqual(level, caster.Dash.Params.Level);
-            Assert.AreEqual(charge >= 6d, caster.IsDirectOnly);
+            Assert.IsFalse(caster.IsDirectOnly);
             float expectedSpeed = (800f + ((4 + MathF.Floor(8f * (float)charge / 6f)) - 1)
                 * 1000f * (1f + MathF.Sin(MathF.PI / 24f))) / (0.75f + 0.45f * (float)charge / 6f) / 2f;
             Assert.AreEqual(expectedSpeed, caster.Dash.Speed, 0.01f);
@@ -129,7 +129,7 @@ namespace Fbt.Core.Tests
             Start(target, charge);
             Assert.AreEqual(ThunderDanceStage.Final, T.Stage);
             Assert.AreEqual(speed, caster.Dash.Speed, 0.01f);
-            Assert.AreEqual(charge >= 6d, caster.IsDirectOnly);
+            Assert.IsFalse(caster.IsDirectOnly);
             Until(ThunderDanceStage.None);
             Assert.AreEqual(new Vector2(1200f, 0f), caster.Position);
             Assert.AreEqual(10000f - damage, target.Health, 0.02f);
@@ -313,20 +313,16 @@ namespace Fbt.Core.Tests
         [Test]
         public void DirectOnlyPrimary_IgnoresOpeningAndPasses_ButAcceptsDirectFinal()
         {
-            var target = Enemy(300f);
-            // Both units unlock LightningForm: target needs IsDirectOnly, and caster's T passes cross target's frozen AoE Q hitbox.
-            sim.AddTalentCurrency(target, TalentTier.Yellow, 1);
-            Assert.IsTrue(sim.UnlockTalent(target, ZenitsuTalents.LightningForm));
-            sim.AddTalentCurrency(caster, TalentTier.Yellow, 1);
-            Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm));
-            typeof(ZenitsuD).GetMethod("AddCharge", BindingFlags.Instance | BindingFlags.NonPublic)
-                .Invoke(ZenitsuD.Of(target), new object[] { 3f });
-            sim.Apply(target, Order.Cast(0, East));
+            var target = sim.Spawn(1, new Vector2(300f, 0f), 10000f, 350f, Loadouts.Ikki);
+            int bookIdx = -1;
+            for (int i = 0; i < target.Abilities.Count; i++) if (target.Abilities[i] is IkkiR) { bookIdx = i; break; }
+            Assert.IsTrue(sim.Apply(target, Order.Cast(bookIdx, East)));
+            Assert.IsTrue(sim.Apply(target, Order.Cast(1, East)));
             Assert.IsTrue(target.IsDirectOnly);
+            // Slow the protected dash before charging so target stays in Book W IsDirectOnly during T.
+            target.TimeScale = 0f;
             Start(target, 3d);
             Assert.AreEqual(10000f, target.Health);
-            // Slow the protected dash so the test concerns hit policy rather than its motion.
-            target.TimeScale = 0f;
             Until(ThunderDanceStage.CloseWindup);
             Assert.AreEqual(10000f, target.Health);
             Until(ThunderDanceStage.Final);
@@ -337,7 +333,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void LethalOpening_DoesNotLaunchPasses_AndDeadCasterLeavesNoLock()
         {
-            var target = sim.Spawn(1, new Vector2(300f, 0f), 40f, 350f);
+            var target = sim.Spawn(1, new Vector2(300f, 0f), 20f, 350f);
             Start(target, 0d);
             Assert.IsFalse(target.IsAlive); Assert.IsNull(caster.Dash); Assert.IsFalse(T.Sequencing);
             sim.Wtf = true; target = Enemy(300f); Start(target, 3d); Until(ThunderDanceStage.CloseWindup);

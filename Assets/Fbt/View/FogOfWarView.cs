@@ -461,6 +461,8 @@ namespace Fbt.View
                 }
                 else
                 {
+                    if (u.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(u)?.Stage != StrashilkaMineStage.Opening)
+                        continue;
                     bool selfRevealed = (u.RevealsOwnerToEnemies && !world.HasLenStealth(u)) || world.HasTeamTargetReveal(u, ownTeam);
                     bool modRevealed = world.HasModifierFogReveal(u, ownTeam) && (!u.IsInvisible || world.HasTrueSight(u, ownTeam));
                     if (!selfRevealed && !modRevealed && (!enemyFogVision

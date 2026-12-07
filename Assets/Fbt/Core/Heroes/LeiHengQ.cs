@@ -229,7 +229,7 @@ namespace Fbt.Core
                     caster.CastTarget = target;
                 }
                 if (ChargeElapsed(caster) >= MinChargeTime - 1e-4f)
-                    sim.CompleteCast(caster);
+                    sim.CompleteCast(caster, notifyReaction: true);
                 else
                     ReleaseQueued = true;
                 handled = true;
@@ -516,7 +516,7 @@ namespace Fbt.Core
                 && ChargeElapsed(caster) >= MinChargeTime - 1e-4f)
             {
                 ReleaseQueued = false;
-                sim.CompleteCast(caster);
+                sim.CompleteCast(caster, notifyReaction: true);
             }
         }
 

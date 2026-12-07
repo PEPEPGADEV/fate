@@ -567,13 +567,12 @@ namespace Fbt.Core.Tests
             int gIdx = IndexOf<LeiHengCombo>(lh);
             sim.Apply(lh, Order.Cast(gIdx, victim.Position));
 
-            // Step into windup -> verify 1 Mang stack AND full Savage Tigermark cylinder loaded immediately!
+            // Step into windup -> verify 1 Mang stack, cylinder stays empty until capture (no free ammo on miss/windup)!
             StepSeconds(sim, 0.2f);
             var mang = MangModifier.Of(lh);
             Assert.IsNotNull(mang, "G Combo windup must ignite MangModifier.");
             Assert.AreEqual(1, mang.Stacks, "Lei Heng must only have 1 Mang ring during G Combo.");
-            Assert.AreEqual(d.EffectiveMaxAmmo(lh), d.Ammo, "G Combo cast windup must load a full cylinder.");
-            Assert.AreEqual(LeiHengAmmoKind.Savage, d.LoadedKind, "G Combo cast windup must load Savage Tigermark Rounds.");
+            Assert.AreEqual(0, d.Ammo, "G Combo windup must NOT reload ammo before capturing a victim.");
 
             // Step into heavy FlurryPass -> victim must be held at >= 1 HP and dashes must sweep boldly across victim!
             StepSeconds(sim, 2.4f);
@@ -895,18 +894,18 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(es);
             Assert.IsTrue(es.IsExtremeStrength);
             Assert.AreEqual(20, es.Stacks);
-            Assert.AreEqual(baseMr + 0.10f, lh.MagicResistance, 1e-4f, "Extreme Strength must grant +0.5% MR per stack (+10% max).");
+            Assert.AreEqual(baseMr + 20f * LeiHengTalents.ExtremeStrengthMrPerStack, lh.MagicResistance, 1e-4f, "Extreme Strength must grant +0.35% MR per stack (+7% max).");
             Assert.AreEqual(lh.BaseStrength + 20f * 7f, lh.Strength, 1e-3f, "Extreme Strength must grant +7 Strength per stack (+140 max).");
             Assert.AreEqual(0.85f, lh.OutgoingDamageMultiplier, 1e-4f, "Red 1 -15% must still apply cleanly without outgoing damage % from Extreme Strength.");
-            Assert.AreEqual(1.60f, LeiHengD.ComputeDashSpeedMultiplier(lh, LeiHengAmmoKind.Tigermark), 1e-4f, "+30% ammo + +30% Extreme Strength dash speed.");
+            Assert.AreEqual(1.30f + 20f * LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack * 0.01f, LeiHengD.ComputeDashSpeedMultiplier(lh, LeiHengAmmoKind.Tigermark), 1e-4f, "+30% ammo + +21% Extreme Strength dash speed.");
 
-            // Wait 12 s out of combat -> starts regenerating 1%/s after 5 s AND stacks NEVER decrease!
+            // Wait 12 s out of combat -> starts regenerating 0.7%/s after 5 s AND stacks NEVER decrease!
             float hpBeforeWait = lh.Health;
             StepSeconds(sim, 4.5f);
             Assert.AreEqual(hpBeforeWait, lh.Health, 1e-2f, "OOC regen must not start before 5 s.");
-            StepSeconds(sim, 7.5f); // ~7s past the 5s delay -> ~7% max HP regenerated, past 10s normal Inner Strength decay!
-            Assert.Greater(lh.Health, hpBeforeWait + lh.MaxHealth * 0.055f, "Must regenerate 1% max HP/s after 5 s OOC.");
-            Assert.Less(lh.Health, hpBeforeWait + lh.MaxHealth * 0.085f, "OOC regen must stay near 1% max HP/s.");
+            StepSeconds(sim, 7.5f); // ~7s past the 5s delay -> ~4.9% max HP regenerated, past 10s normal Inner Strength decay!
+            Assert.Greater(lh.Health, hpBeforeWait + lh.MaxHealth * 0.038f, "Must regenerate 0.7% max HP/s after 5 s OOC.");
+            Assert.Less(lh.Health, hpBeforeWait + lh.MaxHealth * 0.062f, "OOC regen must stay near 0.7% max HP/s.");
             Assert.AreEqual(20, LeiHengInnerStrengthModifier.Of(lh).Stacks, "Extreme Strength must never decrease OOC or when healing.");
 
             // +1 bonus Tremor on every skill hit
@@ -924,7 +923,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, d.Ammo);
             var shin = LeiHengShinModifier.Of(lh);
             Assert.IsNotNull(shin, "Spending 6 rounds under Red 1 must grant Shin (心) - Tiantui Star.");
-            Assert.AreEqual(0.15f, lh.IncomingDamageReduction, 1e-4f, "Shin must reduce incoming damage by 15%.");
+            Assert.AreEqual(LeiHengTalents.ShinDamageReductionPct * 0.01f, lh.IncomingDamageReduction, 1e-4f, "Shin must reduce incoming damage by 10.5%.");
 
             // Shin grants +1 attack LVL across Q/W/E/R/G without boosting defense levels!
             Assert.AreEqual(2, LeiHengQ.Of(lh).EffectiveCombatLevel(lh), "Shin must grant +1 attack LVL to Q.");
@@ -949,7 +948,7 @@ namespace Fbt.Core.Tests
             lh.Health = lh.MaxHealth * 0.50f;
             float hpBeforeSkill = lh.Health;
             float dealt = sim.ApplyMagicalDamage(lh, enemy, 200f);
-            Assert.AreEqual(hpBeforeSkill + dealt * 0.20f, lh.Health, 0.5f, "Shin must heal 20% of skill damage dealt.");
+            Assert.AreEqual(hpBeforeSkill + dealt * (LeiHengTalents.ShinSkillLifestealPct * 0.01f), lh.Health, 0.5f, "Shin must heal 14% of skill damage dealt.");
 
             // Unstoppable Q/W/E strikes vs interruptible ChargeDash windup
             enemy.Position = new Vector2(180f, 0f);
@@ -1701,7 +1700,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void Prey_BoostsLeiHengDefenseAgainstEnemyMelee_AndAvoidsDoubleClampWithRed2Empty()
         {
-            // 1. Prey +1 LVL boosts Lei Heng's LVL 1 Guard Charm to LVL 2 against another hero's LVL 2 melee attack.
+            // 1. Prey +1 LVL boosts Lei Heng's skill defense (LVL 1 -> 2), NOT item Guard Charm (stays LVL 1 vs LVL 2 melee).
             var sim = new Simulation();
             var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
             var vespa = sim.Spawn(1, new Vector2(150f, 0f), 3000f, 315f, Loadouts.Vespa);
@@ -1715,7 +1714,7 @@ namespace Fbt.Core.Tests
             VespaW.Of(vespa).CombatLevel = 2;
             Assert.IsTrue(sim.Apply(vespa, Order.CastOn(vwIdx, lh.Id, lh.Position)));
             StepSeconds(sim, 0.6f);
-            Assert.AreEqual(hpBefore, lh.Health, 1e-3f, "Prey +1 LVL must boost Guard Charm (1->2) to block enemy LVL 2 melee.");
+            Assert.Less(lh.Health, hpBefore, "Prey +1 LVL must NOT boost item Guard Charm (stays LVL 1 vs LVL 2 melee).");
 
             // 2. Red 2 empty (-1) + Prey (+1) on LVL 1 skill (Q) must equal LVL 1 (blocked by LVL 1 shield), NOT LVL 2!
             var sim2 = new Simulation();
@@ -2398,9 +2397,9 @@ namespace Fbt.Core.Tests
             float lhHpBefore = lh.Health;
             float zenHpBefore = zenitsu.Health;
 
-            // Zenitsu dashes directly through reloading Lei Heng at max speed (IsDirectOnly == true)
+            // Zenitsu dashes directly through reloading Lei Heng at max speed
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, new Vector2(-950f, 0f))));
-            Assert.IsTrue(zenitsu.IsDirectOnly, "Full-charge Zenitsu Q dash must be IsDirectOnly.");
+            Assert.IsNotNull(zenitsu.Dash);
 
             bool lhEverStunned = false;
             bool zenEverStunned = false;

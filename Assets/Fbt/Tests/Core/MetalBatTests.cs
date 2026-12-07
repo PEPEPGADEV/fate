@@ -144,7 +144,7 @@ namespace Fbt.Core.Tests
 
             float enemyHpBefore = enemy.Health;
             Run(sim, 0.45);
-            Assert.Less(enemy.Health, enemyHpBefore - 50f, "Launched fence-edge lamp must fly across arena and hit enemy.");
+            Assert.Less(enemy.Health, enemyHpBefore - 35f, "Launched fence-edge lamp must fly across arena and hit enemy.");
         }
 
         [Test]
@@ -771,7 +771,7 @@ namespace Fbt.Core.Tests
             //    T Catch has 15 s CD, and batted projectile arms T Catch for object/projectile slam!
             var q = MetalBatQ.Of(mb);
             Assert.AreEqual(3.0f, q.EffectiveCooldown(mb), 1e-3f, "Technicality must reduce Q cooldown by 1.5 s (4.5 -> 3.0).");
-            Assert.AreEqual(2.0f, q.EffectiveDamageMultiplier(mb), 1e-3f, "Technicality must raise Q damage multiplier to 2.0x STR.");
+            Assert.AreEqual(1.5f, q.EffectiveDamageMultiplier(mb), 1e-3f, "Technicality must raise Q damage multiplier to 1.5x STR.");
             Assert.AreEqual(15.0f, tCatch.EffectiveCooldown(mb), 1e-3f, "Technicality T Catch cooldown must be 15 s.");
             var frontProj = sim.LaunchProjectile(enemy, null, new Vector2(-1f, 0f), 1000f, 1200f, 2.5f,
                 ProjectileParams.Linear(radius: 44f, level: 1, destroyOnHit: true), origin: new Vector2(140f, 0f));
@@ -1111,7 +1111,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(normalSpeedAtMaxSpirit, mb.CurrentMoveSpeed, 1e-2f, "Normal MoveSpeed must be restored after combo ends.");
             Assert.AreEqual(0, g.HitVictims.Count);
             Assert.IsFalse(g.IsVictimCameraActive(victim1.Id));
-            Assert.Less(bystander.Health, 3000f - 50f, "Final Cataclysm Smash 550 u knockback must bowl Victim 1 into out-of-range bystander.");
+            Assert.Less(bystander.Health, 3000f - 35f, "Final Cataclysm Smash 550 u knockback must bowl Victim 1 into out-of-range bystander.");
             Assert.Greater(bystander.Position.X, 640f + 50f, "Bowling collision must displace bystander outward.");
             Assert.AreEqual(550f, Vector2.Distance(new Vector2(-140f, 220f), victim2.Position), 5f,
                 "Final Cataclysm Smash must carry unobstructed Victim 2 the full 550 u outward.");

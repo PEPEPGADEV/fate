@@ -34,4 +34,4 @@ globs: "**/Assets/Fbt/Core/**"
   - Notify `IkkiT` of cast start before start hook/effect (delayed second hits tick outside StepUnit); `IkkiFF` windup sets slow immunity before `IkkiD` checks it, preserves F on windup interrupt, and ticks miss hold while stunned.
   - Clear `Unit.IsDirectOnly` on `DashEnd.Collide` (keeping `DashEnd.Parried` for deflecting dashes) so winning projectiles hit clashed dashers same-tick.
   - Equal-LVL collisions emit `SimEventKind.AttackClash`; higher-LVL defeating lower-LVL emits `SimEventKind.DefensePierced`.
-  - Strong-dispelling the last `ZenitsuD` mark during `ZenitsuD.Finishing` must clear `ZenitsuD.Finishing`; `Unit.ArePassivesDisabled` gates passive procs/marks (`IkkiD`, `ZenitsuD`, `VespaD`). Zenitsu + Len charge-cancel-refund is intentional.
+  - Dispelling (basic or strong) the last `ZenitsuD` mark during `ZenitsuD.Finishing` must clear `ZenitsuD.Finishing`; `Unit.ArePassivesDisabled` gates passive procs/marks (`IkkiD`, `ZenitsuD`, `VespaD`). Zenitsu + Len charge-cancel-refund is intentional.

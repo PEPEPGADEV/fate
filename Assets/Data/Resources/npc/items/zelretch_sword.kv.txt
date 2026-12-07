@@ -18,7 +18,7 @@
 		"ItemStackable" "0"
 		"AbilityValues"
 		{
-			"custom_cooldown" "360"
+			"custom_cooldown" "180"
 			"empty_refresh_cooldown" "5"
 		}
 	}

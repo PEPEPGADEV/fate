@@ -60,7 +60,7 @@ namespace Fbt.Core
         public float FinalDamageBonus(Unit caster) =>
             ZenitsuTalents.HasTempestWrath(caster) ? ZenitsuTalents.TempestFinalDamageBonus : 0f;
 
-        public bool CanVectorCast(Unit caster) => ZenitsuTalents.HasRicochetFlash(caster);
+        public bool CanVectorCast(Unit caster) => true;
         public bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
             out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd) =>
             TryComputeVectorBounce(sim, caster, aimPoint, bounceAngle, out firstHit, out hitNormal, out secondEnd);
@@ -168,8 +168,8 @@ namespace Fbt.Core
             }
             else
             {
-                sim.ApplyModifier<StunModifier>(target, caster,
-                    Stage == ThunderLaunchStage.Final ? FinalStun : MaxStunDuration * ChargeProgress);
+                float stun = Stage == ThunderLaunchStage.Final ? FinalStun : MaxStunDuration * ChargeProgress;
+                if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun);
                 ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
             }
         }

@@ -239,6 +239,15 @@ namespace Fbt.Core
                 if (!unit.IsAlive)
                 {
                     float deadDt = TickDt * unit.TimeScale;
+                    float deadCdDt = unit.Kind == UnitKind.Master
+                        ? TickDt * (GetHero(unit)?.TimeScaleFor(TimeChannel.Cooldown) ?? unit.TimeScaleFor(TimeChannel.Cooldown))
+                        : TickDt * unit.TimeScaleFor(TimeChannel.Cooldown);
+                    for (int a = 0; a < unit.abilities.Count; a++)
+                    {
+                        var ab = unit.abilities[a];
+                        if (ab.TicksOrdinaryCooldown && !ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f)
+                            ab.CooldownRemaining = ab.CooldownRemaining - deadCdDt <= Epsilon ? 0f : ab.CooldownRemaining - deadCdDt;
+                    }
                     for (int a = 0; a < unit.abilities.Count; a++)
                         unit.abilities[a].StepWhileDead(this, unit, deadDt);
                     if (unit.modifiers.Count > 0)

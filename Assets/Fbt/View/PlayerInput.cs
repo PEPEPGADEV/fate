@@ -594,6 +594,11 @@ namespace Fbt.View
                     }
                     if ((!hadAim || !settings.RightClickCancelsAim) && !suppressRmbMoveUntilRelease)
                     {
+                        if (rmbDown && !forMaster && TryInteractGroundZone(commandHero, point))
+                        {
+                            suppressRmbMoveUntilRelease = true;
+                            return;
+                        }
                         int attackTargetId = rmbDown && !forMaster && (commandHero == null || !commandHero.IsDisarmed) ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
                         if (attackTargetId >= 0)
                         {
@@ -858,5 +863,21 @@ namespace Fbt.View
         }
 
         void OnDisable() => ClearTransientStateOnDisable();
+
+        bool TryInteractGroundZone(Unit unit, System.Numerics.Vector2 point)
+        {
+            if (unit == null) return false;
+            for (int i = 0; i < unit.Abilities.Count; i++)
+            {
+                if (unit.Abilities[i] is IGroundZoneInteractAbility zone
+                    && zone.TryGetInteractiveZone(unit, out var center, out float radius)
+                    && System.Numerics.Vector2.DistanceSquared(point, center) <= radius * radius)
+                {
+                    QueueCommandOrder(Order.Interact(point));
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

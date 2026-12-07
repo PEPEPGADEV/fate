@@ -27,7 +27,7 @@ namespace Fbt.Core
         public float DashSpeed { get; private set; } = 2200f;
         public float HitRadius { get; private set; } = 125f;
         public float CollisionRadius { get; private set; } = 105f;
-        public float DamageMultiplier { get; private set; } = 1.45f;
+        public float DamageMultiplier { get; private set; } = 1.09f;
         public float KnockbackDistance { get; private set; } = 480f;
         public float KnockbackDuration { get; private set; } = 0.36f;
         public float KnockbackStunDuration { get; private set; } = 0.25f;
@@ -53,7 +53,7 @@ namespace Fbt.Core
                 DashSpeed = Math.Max(200f, Kv1.Float(v, "dash_speed", 2200f)),
                 HitRadius = Math.Max(20f, Kv1.Float(v, "hit_radius", 125f)),
                 CollisionRadius = Math.Max(20f, Kv1.Float(v, "collision_radius", 105f)),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.45f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.09f),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 480f)),
                 KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.36f)),
                 KnockbackStunDuration = Math.Max(0f, Kv1.Float(v, "knockback_stun_duration", 0.25f)),

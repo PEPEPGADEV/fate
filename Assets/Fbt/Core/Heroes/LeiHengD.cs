@@ -350,7 +350,7 @@ namespace Fbt.Core
             return true;
         }
 
-        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) =>
+        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
             CanInterceptMeleeCounter(sim, owner, source, out _, out _, out _);
 
         internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)

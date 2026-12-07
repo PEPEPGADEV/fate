@@ -14,6 +14,7 @@ namespace Fbt.View
             acting |= ShowZenitsuF(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
             ShowZenitsuR(e, unit, rollbackEvents, hidden);
             ShowZenitsuT(e, unit, rollbackEvents, hidden);
+            ShowZenitsuEndlessBeacon(e, unit, ownHeroUnit);
             acting |= ShowZenitsuCombo(e, unit, rollbackEvents, hidden, ownHeroUnit);
             return acting;
         }
@@ -47,6 +48,9 @@ namespace Fbt.View
             public readonly HashSet<int> HeardGodspeedVictims = new HashSet<int>();
             public int ShownRouteCount;
             public long SeenFRelease = -1, SeenFStrike = -1;
+            public GameObject BeaconRoot;
+            public LineRenderer BeaconOuter, BeaconTimerArc, BeaconCore;
+            public Material BeaconMaterial;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
             {
@@ -104,6 +108,9 @@ namespace Fbt.View
                 ZenitsuEffect?.Destroy();
                 ZenitsuEffect = null;
                 ZenitsuEffectPath = null;
+                if (BeaconRoot != null) { Destroy(BeaconRoot); BeaconRoot = null; }
+                BeaconOuter = BeaconTimerArc = BeaconCore = null;
+                if (BeaconMaterial != null) { Destroy(BeaconMaterial); BeaconMaterial = null; }
             }
 
             public void OnAbilityCue(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
@@ -125,6 +132,33 @@ namespace Fbt.View
                     }
                     if (ev.SecondaryId == ZenitsuD.CueRetaliationLightningBase)
                         owner.PlayLightningSound(at, unit.TimeScale, unit.Id, volumeScale: 0.45f, minDist: 8f, maxDist: 42f);
+                }
+                else if (ev.SecondaryId == ZenitsuD.CueEndlessTeleportOrigin
+                    || ev.SecondaryId == ZenitsuD.CueEndlessTeleportDest
+                    || (ev.SecondaryId >= ZenitsuD.CueEndlessMarkLightning && ev.SecondaryId < ZenitsuD.CueEndlessMarkLightning + 64))
+                {
+                    if (!own && !owner.IsPointVisible(ev.Position)) return;
+                    bool isOrigin = ev.SecondaryId == ZenitsuD.CueEndlessTeleportOrigin;
+                    bool isDest = ev.SecondaryId == ZenitsuD.CueEndlessTeleportDest;
+                    var at = WorldScale.ToWorld(ev.Position);
+                    var origin = at + Vector3.up * 0.5f;
+                    var bolt = owner.SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null,
+                        ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
+                    if (bolt != null)
+                    {
+                        bolt.MuteSounds = true;
+                        bolt.SetControlPoint(2, at, Quaternion.identity);
+                    }
+                    var strike = owner.SpawnTimed(root + "zenitsu_f/zenitsu_strike.vpcf", unit, -1, null, 2.4f, origin, Quaternion.identity);
+                    strike?.SetControlPoint(1, origin + Vector3.up * 14f, Quaternion.identity);
+                    owner.SpawnTimed(root + "zenitsu_f/impact_circle_version/zenitsu_strike_impact.vpcf", unit, -1, null, 1.2f, at + Vector3.up * 0.15f, Quaternion.identity);
+                    if (!isOrigin)
+                    {
+                        owner.PlayPositionalSound("Zenitsu/zenitsu_F_vfx", at, unit.TimeScale, unit.Id, volumeScale: 1.0f);
+                        owner.PlayLightningSound(at, unit.TimeScale, unit.Id, volumeScale: 0.9f, minDist: 10f, maxDist: 65f);
+                        if (own)
+                            FollowCamera.Shake(isDest ? 12f : 10f, isDest ? 0.38f : 0.30f);
+                    }
                 }
             }
 
@@ -153,6 +187,8 @@ namespace Fbt.View
         void PrewarmZenitsuCombo()
         {
             VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zenitsu_lighting_strike.vpcf", 14);
+            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_f/zenitsu_strike.vpcf", 4);
+            VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_f/impact_circle_version/zenitsu_strike_impact.vpcf", 4);
             VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_g/zen_blinkv2.vpcf", 4);
             VfxPlayer.Precache("particles/main/heroes/zenitsu/zenitsu_d/zenitsu_burst_futurework.vpcf", 4);
             string[] clips =
@@ -706,6 +742,84 @@ namespace Fbt.View
                     e.ActionRemaining = 0f;
                     e.PlayOutRate = -1f;
                 }
+            }
+        }
+
+        void ShowZenitsuEndlessBeacon(Entry e, Unit unit, bool own)
+        {
+            var d = ZenitsuD.Of(unit);
+            if (d == null)
+            {
+                if (e.LoadoutView is ZenitsuLoadoutView stale && stale.BeaconRoot != null && stale.BeaconRoot.activeSelf)
+                    stale.BeaconRoot.SetActive(false);
+                return;
+            }
+            var zk = EnsureZenitsu(e);
+            bool visible = own && unit.IsAlive && d.BeaconActive && ZenitsuTalents.HasEndlessThunder(unit);
+            if (!visible)
+            {
+                if (zk.BeaconRoot != null && zk.BeaconRoot.activeSelf) zk.BeaconRoot.SetActive(false);
+                return;
+            }
+            if (zk.BeaconRoot == null)
+            {
+                zk.BeaconRoot = new GameObject("ZenitsuEndlessBeacon");
+                var shader = Shader.Find("Sprites/Default");
+                zk.BeaconMaterial = shader != null ? new Material(shader) { name = "ZenitsuBeaconMat" } : null;
+                zk.BeaconOuter = CreateBeaconLine(zk.BeaconRoot.transform, "Outer", zk.BeaconMaterial, 0.14f, loop: true);
+                zk.BeaconTimerArc = CreateBeaconLine(zk.BeaconRoot.transform, "TimerArc", zk.BeaconMaterial, 0.09f, loop: false);
+                zk.BeaconCore = CreateBeaconLine(zk.BeaconRoot.transform, "Core", zk.BeaconMaterial, 0.08f, loop: true);
+            }
+            if (!zk.BeaconRoot.activeSelf) zk.BeaconRoot.SetActive(true);
+
+            var center = WorldScale.ToWorld(d.BeaconPosition);
+            float frac = Mathf.Clamp01(d.BeaconRemaining / Mathf.Max(0.01f, ZenitsuTalents.EndlessBeaconDuration));
+            float fade = d.BeaconRemaining < 1.2f ? Mathf.Clamp01(d.BeaconRemaining / 1.2f) : 1f;
+            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 7.5f);
+            float outerR = ZenitsuTalents.EndlessBeaconRadius * WorldScale.MetersPerUnit;
+
+            var outerCol = new Color(1.00f, 0.88f, 0.24f, 0.88f * pulse * fade);
+            var arcCol = new Color(0.42f, 0.90f, 1.00f, 0.92f * fade);
+            var coreCol = new Color(1.00f, 0.96f, 0.62f, 0.80f * pulse * fade);
+
+            UpdateBeaconRing(zk.BeaconOuter, center, outerR, 48, 1f, 0.09f, outerCol);
+            UpdateBeaconRing(zk.BeaconTimerArc, center, outerR * 0.90f, 48, frac, 0.11f, arcCol);
+            UpdateBeaconRing(zk.BeaconCore, center, 0.55f * (0.90f + 0.14f * pulse), 24, 1f, 0.12f, coreCol);
+        }
+
+        static LineRenderer CreateBeaconLine(Transform parent, string name, Material mat, float width, bool loop)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.useWorldSpace = true;
+            lr.loop = loop;
+            lr.startWidth = width;
+            lr.endWidth = width;
+            lr.numCornerVertices = 2;
+            lr.numCapVertices = 2;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            if (mat != null) lr.sharedMaterial = mat;
+            return lr;
+        }
+
+        static void UpdateBeaconRing(LineRenderer lr, Vector3 center, float radius, int segments, float fraction, float yOffset, Color color)
+        {
+            if (lr == null) return;
+            lr.startColor = color;
+            lr.endColor = color;
+            if (fraction <= 0.005f) { lr.positionCount = 0; return; }
+            int count = lr.loop ? segments : Mathf.Max(2, Mathf.CeilToInt(segments * fraction) + 1);
+            lr.positionCount = count;
+            float maxAngle = Mathf.PI * 2f * (lr.loop ? 1f : fraction);
+            float denom = lr.loop ? count : (count - 1);
+            for (int i = 0; i < count; i++)
+            {
+                float a = (i / denom) * maxAngle;
+                float x = center.x + Mathf.Cos(a) * radius;
+                float z = center.z + Mathf.Sin(a) * radius;
+                lr.SetPosition(i, new Vector3(x, WorldScale.GroundY(x, z) + yOffset, z));
             }
         }
     }

@@ -502,7 +502,7 @@ namespace Fbt.View
                 IkkiTalents.BladeParry => "Мастер парирования",
                 IkkiTalents.ShuraMastery => "Вспышка Шуры",
                 IkkiTalents.BookMastery => "Тайны книги",
-                IkkiTalents.EternalShura => "podpivas mode",
+                IkkiTalents.EternalShura => "Вечная Шура",
                 IkkiTalents.CursedShura => "Итто Расэцу",
                 _ => null,
             };
@@ -569,7 +569,8 @@ namespace Fbt.View
                     .Summary("Превращает «Тяжёлый удар» (T) в мгновенный телепорт за спину и открывает активный режим «Первого уровня» (D).")
                     .TalentPoints("yellow", "T · ТЯЖЁЛЫЙ УДАР", "Hud/ikki_t",
                         $"Заряжает радиус поиска до {DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.MaxTeleportSearchRadius, "0"))} и позволяет отпустить досрочно повторным нажатием T.",
-                        $"Телепортирует за спину ближайшего видимого врага ({DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.TeleportBehindDistance, "0"))} позади) и {DescriptionBlocks.Accent("мгновенно бьёт без замаха")}.")
+                        $"Телепортирует за спину ближайшего видимого врага ({DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.TeleportBehindDistance, "0"))} позади) и {DescriptionBlocks.Accent("мгновенно бьёт без замаха")}.",
+                        $"Реакция T срабатывает также на {DescriptionBlocks.Accent("применение вражеских предметов")} в радиусе реакции.")
                     .TalentPoints("yellow", "D · ПЕРВЫЙ УРОВЕНЬ", "Hud/ikki_d",
                         $"Открывает мгновенную активацию {DescriptionBlocks.Muted("(КД 45\u00A0с, независимо от пассивки)")}: на {DescriptionBlocks.Guard("3\u00A0с")} снимает КД и лимит целей ({DescriptionBlocks.Ctrl("−0.5\u00A0с")} длительности за срабатывание).",
                         $"Пассивная перезарядка снижена с {DescriptionBlocks.Muted("20\u00A0с")} до {DescriptionBlocks.Val("15\u00A0с")}.")
@@ -609,15 +610,10 @@ namespace Fbt.View
                     .ToString(),
                 IkkiTalents.EternalShura => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/ikki_f", "Шура")
-                    .AbilityIcon("Q", "Hud/ikki_q", "Удар")
-                    .AbilityIcon("W", "Hud/ikki_w", "Рывок")
-                    .AbilityIcon("T", "Hud/ikki_t", "Тяжёлый удар")
-                    .Summary("Делает Шуру постоянной пассивной способностью и переводит направленные удары на наведение по курсору.")
+                    .Summary("Делает Шуру постоянной пассивной способностью.")
                     .TalentPoints("red", "F · ВЕЧНАЯ ШУРА", "Hud/ikki_f",
                         $"Шура становится {DescriptionBlocks.Accent("пассивной")} и действует постоянно.",
                         "Не расходуется при применении «Последнего рывка» (F2) и «Итто Шура» (G), не снимается развеиванием.")
-                    .TalentPoints("red", "НАПРАВЛЕНИЕ ПО КУРСОРУ", "Hud/ikki_q",
-                        $"Способности {DescriptionBlocks.Val("Q, W, T и R → Q")} применяются в точку клика: Икки мгновенно разворачивается к курсору вместо направления взгляда.")
                     .ToString(),
                 IkkiTalents.CursedShura => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/ikki_f", "Шура")
@@ -626,7 +622,7 @@ namespace Fbt.View
                     .TalentPoints("red", "F · НЕОТВРАТИМАЯ ШУРА", "Hud/ikki_f",
                         "Автоматически и неотменяемо применяется в начале каждого раунда и действует до его конца (не расходуется при F2 и G, не снимается развеиванием).",
                         $"Бонусы: {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.CursedShuraAllStatsBonus, "0.#")}")} ко всем характеристикам {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Num(30f + IkkiTalents.CursedShuraAllStatsBonus, "0.#")} ЛОВ суммарно)")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.CursedShuraMoveSpeedBonus, "0")}")} скорости {DescriptionBlocks.Muted("(725)")}.",
-                        $"Дополнительно {DescriptionBlocks.Accent($"+{IkkiTalents.CursedShuraLevelBonus} LVL")} ко всем способностям и защитам {DescriptionBlocks.Muted("(+2 с Шурой; F2 — LVL 4)")} и {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastReduction, "0.#")}")} времени подготовки всех способностей.")
+                        $"Дополнительно {DescriptionBlocks.Accent($"+{IkkiTalents.CursedShuraLevelBonus} LVL")} ко всем способностям и защитам способностей {DescriptionBlocks.Muted("(+2 с Шурой; F2 — LVL 4; не влияет на предметы)")} и {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastReduction, "0.#")}")} времени подготовки всех способностей.")
                     .TalentPoints("red", "G · ИТТО ШУРА", "Hud/ikki_g",
                         $"Поднимает предел замедления времени с {DescriptionBlocks.Muted($"{DescriptionBlocks.Num(IkkiCombo.BaseSlowCap, "0")}%")} до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(IkkiCombo.CursedShuraSlowCap, "0")}%")}.")
                     .TalentPoints("red", "ПРОКЛЯТИЕ", null,

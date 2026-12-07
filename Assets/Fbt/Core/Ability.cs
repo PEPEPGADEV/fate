@@ -269,6 +269,7 @@ namespace Fbt.Core
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
         internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
+        internal virtual bool PausesDefeatTimer(Unit caster) => IsComboProtectedActive(caster);
         internal virtual bool IsComboAnchoredActive(Unit caster) => false;
         internal virtual bool GrantsEnemyFogVisionActive(Unit caster) => false;
         internal virtual bool RevealsOwnerToEnemiesActive(Unit caster) => false;
@@ -289,7 +290,7 @@ namespace Fbt.Core
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
-        internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) => false;
+        internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) => false;
         internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
@@ -378,6 +379,20 @@ namespace Fbt.Core
     internal interface ISameTickStunGuardAbility
     {
         bool BlocksSameTickStun(Simulation sim, Unit target, Modifier stun);
+    }
+
+    /// <summary>Role interface for abilities that support a right-click HUD toggle (e.g. cursor-aim mode).</summary>
+    public interface IRightClickToggleAbility
+    {
+        bool CanRightClickToggle(Unit caster);
+        bool ToggleRightClickMode(Simulation sim, Unit caster);
+    }
+
+    /// <summary>Role interface for abilities that spawn a clickable ground zone the owner can interact with.</summary>
+    public interface IGroundZoneInteractAbility
+    {
+        bool TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius);
+        bool TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point);
     }
 
     internal interface IAttackMoveBlinkAbility

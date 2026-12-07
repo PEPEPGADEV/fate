@@ -7,7 +7,7 @@ namespace Fbt.Core
 {
     public enum HeavySlashStage : byte { None, Preparing, Windup, Swing, Recovery, Tail }
 
-    public sealed class IkkiT : Ability
+    public sealed class IkkiT : Ability, IRightClickToggleAbility
     {
         public const string Name = "ikki_t";
         public const float Windup = 0.5f, BoostedWindup = 0.2f, HitDelay = 0.16f;
@@ -73,7 +73,11 @@ namespace Fbt.Core
             IkkiTalents.ScaleCooldown(caster, Cooldown, IkkiTalents.HasFirstLevelEye(caster) ? IkkiTalents.FirstLevelEyeTCooldownReduction : 0f);
         public override float CastTimeFor(Unit caster) => IkkiCommon.ApplyCastReduction(caster, CastTime);
         public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, CastTime);
-        public override bool AimOnHudClickFor(Unit caster) => IkkiTalents.HasEternalShura(caster);
+        public bool CursorAim { get; internal set; }
+        public override bool IsToggleOn(Unit caster) => CursorAim;
+        public override bool AimOnHudClickFor(Unit caster) => CursorAim;
+        public bool CanRightClickToggle(Unit caster) => true;
+        public bool ToggleRightClickMode(Simulation sim, Unit caster) { CursorAim = !CursorAim; return true; }
 
         public float ChargeProgress(Unit caster)
         {
@@ -97,7 +101,7 @@ namespace Fbt.Core
             if (caster.Casting == this && Stage == HeavySlashStage.Preparing && IkkiTalents.HasPhantomStrike(caster)
                 && caster.IsAlive && !caster.IsStunned)
             {
-                sim.CompleteCast(caster);
+                sim.CompleteCast(caster, notifyReaction: true);
                 handled = true;
                 return true;
             }
@@ -108,7 +112,7 @@ namespace Fbt.Core
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             Cancel(sim, caster);
-            if (IkkiTalents.HasEternalShura(caster)
+            if (CursorAim
                 && Simulation.TryDirection(caster.Position, caster.CastTarget.Point, out var dir, out _))
                 Simulation.Face(caster, dir, instant: true);
             CastId++;
@@ -127,8 +131,9 @@ namespace Fbt.Core
             SetLock(caster);
         }
 
-        internal void React(Simulation sim, Unit caster, Unit enemy)
+        internal void React(Simulation sim, Unit caster, Unit enemy, bool isItem = false)
         {
+            if (isItem && !IkkiTalents.HasPhantomStrike(caster)) return;
             if ((Stage != HeavySlashStage.Preparing && Stage != HeavySlashStage.Windup)
                 || !caster.IsAlive || caster.IsStunned || !sim.CanHitEnemy(caster, enemy, isDirect: true)
                 || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, enemy)) > ReactionRadius * ReactionRadius) return;
@@ -315,13 +320,14 @@ namespace Fbt.Core
             return false;
         }
 
-        internal override bool HasSnapshotState => Stage != HeavySlashStage.None || StageRemaining != 0f || CapturedRecovery != 0f
+        internal override bool HasSnapshotState => CursorAim || Stage != HeavySlashStage.None || StageRemaining != 0f || CapturedRecovery != 0f
             || CapturedCharge != 0f || CastId != 0 || SwingEvent != 0 || StrikeEvent != 0 || SecondHitEvent != 0
             || firstHitIds.Count != 0 || secondHitIds.Count != 0 || pending.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
         internal override void ResetSnapshotState()
         {
+            CursorAim = false;
             Stage = HeavySlashStage.None; StageRemaining = CapturedRecovery = CapturedCharge = 0f;
             CastId = SwingEvent = StrikeEvent = SecondHitEvent = 0;
             firstHitIds.Clear(); secondHitIds.Clear(); pending.Clear();
@@ -329,6 +335,7 @@ namespace Fbt.Core
 
         internal void Write(BinaryWriter w)
         {
+            w.Write(CursorAim);
             w.Write((byte)Stage); w.Write(StageRemaining); w.Write(CapturedRecovery); w.Write(CapturedCharge); w.Write(CastId);
             w.Write(SwingEvent); w.Write(StrikeEvent); w.Write(SecondHitEvent);
             Simulation.WriteTargetIds(w, firstHitIds); Simulation.WriteTargetIds(w, secondHitIds);
@@ -338,6 +345,7 @@ namespace Fbt.Core
 
         internal void Read(BinaryReader r, Simulation sim, Unit caster)
         {
+            CursorAim = r.ReadBoolean();
             Stage = (HeavySlashStage)r.ReadByte(); StageRemaining = ReadTime(r); CapturedRecovery = ReadTime(r); CapturedCharge = r.ReadSingle(); CastId = r.ReadInt32();
             SwingEvent = r.ReadInt32(); StrikeEvent = r.ReadInt32(); SecondHitEvent = r.ReadInt32();
             if (Stage > HeavySlashStage.Tail || !(CapturedCharge >= 0f && CapturedCharge <= 1f) || CastId < 0 || SwingEvent < 0 || StrikeEvent < 0 || SecondHitEvent < 0
@@ -403,6 +411,10 @@ namespace Fbt.Core
         internal void NotifyCastStarted(Unit caster)
         {
             foreach (var u in units) if (u != caster) IkkiT.Of(u)?.React(this, u, caster);
+        }
+        internal void NotifyItemUsed(Unit caster)
+        {
+            foreach (var u in units) if (u != caster) IkkiT.Of(u)?.React(this, u, caster, isItem: true);
         }
     }
 }

@@ -12,7 +12,7 @@ namespace Fbt.Core
     {
         public const string Name = "li_shuwen_r";
         public const int AnimCount = 5;
-        public const float BackstabMultiplier = 1.25f;
+        public const float BackstabMultiplier = 1.5f;
         // Fixed 6-hit kata: attack_1 -> zp2 -> cc | [teleport] | attack_1 -> zp -> attack_2 (finisher).
         static readonly int[] StrikeAnimOrder = { 0, 4, 2, 0, 3, 1 };
 

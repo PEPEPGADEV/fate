@@ -272,6 +272,8 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(sim.AddTalentCurrency(vespa, TalentTier.Yellow, 1));
             Assert.IsTrue(sim.UnlockTalent(vespa, VespaTalents.CautiousMovement));
+            // Raise VespaGuard defense to LVL 2 (+1 from Ilyasviel blessing) so it can block LVL 2 LiShuwenE.
+            sim.ApplyModifier<IlyasvielBlessingModifier>(vespa, vespa, 10f);
             // Face the incoming second hit so the first hit lands in the back and the sandwich hit hits frontal guard.
             var guardDir = cloneHitsSecond ? Vector2.UnitX : -Vector2.UnitX;
             Assert.IsTrue(sim.IssueCast(vespa, guard, CastTarget.At(vespa.Position + guardDir * 100f)));

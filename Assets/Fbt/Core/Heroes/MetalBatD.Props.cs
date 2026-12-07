@@ -298,8 +298,8 @@ namespace Fbt.Core
 
             (float radius, int baseLvl, float baseSpeed, float range, float dur) = dp.Kind switch
             {
-                MapPropKind.Car => (145f, 2, 1750f, 1450f, 1.3f),
-                MapPropKind.Tree => (125f, 2, 1850f, 1500f, 1.3f),
+                MapPropKind.Car => (145f, 1, 1750f, 1450f, 1.3f),
+                MapPropKind.Tree => (125f, 1, 1850f, 1500f, 1.3f),
                 MapPropKind.Bench => (108f, 1, 2200f, 1500f, 1.15f),
                 MapPropKind.VendingMachine => (104f, 1, 2150f, 1550f, 1.2f),
                 MapPropKind.StreetLamp => (94f, 1, 2650f, 1750f, 1.1f),
@@ -312,11 +312,10 @@ namespace Fbt.Core
                 _ => (88f, 1, 2400f, 1650f, 1.15f), // TrashBin
             };
 
-            // Batting an airborne W/R object keeps its own damage/stun/knockback while upgrading speed, width, and LVL.
+            // Batting an airborne W/R object keeps its own damage/stun/knockback and LVL 1 while upgrading speed and width.
             if (wasAirborne)
             {
                 radius = Math.Max(radius, 92f);
-                baseLvl = Math.Max(baseLvl + 1, 2);
                 baseSpeed = Math.Max(baseSpeed, 2550f);
                 range = Math.Max(range, 1700f);
             }
@@ -362,17 +361,17 @@ namespace Fbt.Core
             float mult;
             (mult, stunDur, kbDist, kbDur) = kind switch
             {
-                MapPropKind.Car => (1.65f, 0.70f, 500f, 0.38f),
-                MapPropKind.Tree => (1.45f, 0.55f, 450f, 0.36f),
-                MapPropKind.VendingMachine => (1.00f, 0.42f, 380f, 0.32f),
-                MapPropKind.Manhole => (1.00f, 0.40f, 380f, 0.30f),
-                MapPropKind.Bench => (0.90f, 0.35f, 360f, 0.30f),
-                MapPropKind.Hydrant => (0.90f, 0.35f, 360f, 0.30f),
-                MapPropKind.Crate => (0.90f, 0.35f, 360f, 0.30f),
-                MapPropKind.Tire => (0.90f, 0.35f, 360f, 0.30f),
-                MapPropKind.StreetLamp => (0.80f, 0.30f, 320f, 0.28f),
-                MapPropKind.Cone => (0.80f, 0.30f, 320f, 0.28f),
-                _ => (0.90f, 0.35f, 360f, 0.30f), // TrashBin
+                MapPropKind.Car => (1.24f, 0.70f, 500f, 0.38f),
+                MapPropKind.Tree => (1.09f, 0.55f, 450f, 0.36f),
+                MapPropKind.VendingMachine => (0.75f, 0.42f, 380f, 0.32f),
+                MapPropKind.Manhole => (0.75f, 0.40f, 380f, 0.30f),
+                MapPropKind.Bench => (0.68f, 0.35f, 360f, 0.30f),
+                MapPropKind.Hydrant => (0.68f, 0.35f, 360f, 0.30f),
+                MapPropKind.Crate => (0.68f, 0.35f, 360f, 0.30f),
+                MapPropKind.Tire => (0.68f, 0.35f, 360f, 0.30f),
+                MapPropKind.StreetLamp => (0.60f, 0.30f, 320f, 0.28f),
+                MapPropKind.Cone => (0.60f, 0.30f, 320f, 0.28f),
+                _ => (0.68f, 0.35f, 360f, 0.30f), // TrashBin
             };
             if (p != null && p.Ricocheted)
                 mult *= 1f + MetalBatTalents.CurbRicochetBankDamageBonus;

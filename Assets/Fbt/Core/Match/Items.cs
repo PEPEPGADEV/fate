@@ -191,7 +191,7 @@ namespace Fbt.Core
             ikkiRelicDuration = AbilityVal(IkkiRelicKey, "duration", 45f);
             ikkiRelicBonusAgility = AbilityVal(IkkiRelicKey, "bonus_agility", 60f);
             zenitsuRelicMarkChargeGain = AbilityVal(ZenitsuRelicKey, "mark_charge_gain", 0f);
-            zelretchCooldown = AbilityVal(ZelretchSwordKey, "custom_cooldown", 360f);
+            zelretchCooldown = AbilityVal(ZelretchSwordKey, "custom_cooldown", 180f);
             zelretchEmptyCooldown = AbilityVal(ZelretchSwordKey, "empty_refresh_cooldown", 5f);
 
             pigBrickCharges = (byte)Math.Clamp((int)KvFloat(PigBrickKey, "ItemInitialCharges", 6f), 1, 99);

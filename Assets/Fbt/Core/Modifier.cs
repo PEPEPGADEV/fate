@@ -69,6 +69,8 @@ namespace Fbt.Core
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
         public virtual int DefenseLevelBonus => CombatLevelBonus;
+        /// <summary>True when this modifier's LVL bonuses also apply to active items; hero self-buffs override to false so LVL only boosts skills.</summary>
+        public virtual bool CombatLevelAppliesToItems => true;
         /// <summary>Combat/defense LVL bonus granted to this modifier's <see cref="Caster"/> whenever clashing against <see cref="Parent"/>.</summary>
         public virtual int CasterVsParentLevelBonus => 0;
 
@@ -765,6 +767,7 @@ namespace Fbt.Core
             Register<MetalBatCrippledModifier>();
             Register<MetalBatBarrierModifier>();
             Register<MetalBatHasteModifier>();
+            Register<ZenitsuMarkSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

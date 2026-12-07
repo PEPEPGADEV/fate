@@ -532,6 +532,10 @@ namespace Fbt.Core
             StepBlackMarket(globalDt);
 
             // Defeat confirmation windows (7 simulated seconds per team).
+            if (Rounds.DefeatRemaining0 < 0f && Rounds.Team0HadDeath && IsTeamDefeated(0))
+                Rounds.DefeatRemaining0 = RoundState.DefeatConfirmDuration;
+            if (Rounds.DefeatRemaining1 < 0f && Rounds.Team1HadDeath && IsTeamDefeated(1))
+                Rounds.DefeatRemaining1 = RoundState.DefeatConfirmDuration;
             if (StepTeamDefeatTimer(0, globalDt) || !Rounds.Active) return;
             if (StepTeamDefeatTimer(1, globalDt) || !Rounds.Active) return;
 
@@ -620,7 +624,7 @@ namespace Fbt.Core
                 return false;
             }
             for (int i = 0; i < units.Count; i++)
-                if (units[i].IsAlive && units[i].IsComboProtected)
+                if (units[i].IsAlive && units[i].PausesDefeatTimer)
                     return false;
             rem = Math.Max(0f, rem - globalDt);
             if (team == 0) Rounds.DefeatRemaining0 = rem;

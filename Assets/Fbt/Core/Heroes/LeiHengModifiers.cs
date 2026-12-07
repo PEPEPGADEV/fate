@@ -29,6 +29,7 @@ namespace Fbt.Core
         public override float BaseShopDiscountPercent => ShopDiscountPct;
         public override int CombatLevelBonus => LevelBonus;
         public override int DefenseLevelBonus => 0;
+        public override bool CombatLevelAppliesToItems => false;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static LeiHengPassiveStatsModifier Of(Unit unit)
@@ -94,7 +95,7 @@ namespace Fbt.Core
                     sim.activeDamageSource = DamageSourceKind.DamageOverTime;
                     try
                     {
-                        sim.ApplyMagicalDamage(Caster, unit, raw, isDirect: false);
+                        sim.ApplyMagicalDamage(Caster, unit, raw, isDirect: false, breaksInvisibility: false);
                     }
                     finally
                     {
@@ -141,6 +142,7 @@ namespace Fbt.Core
 
         public override float IncomingDamageAmpPercent => DamageAmpPercent;
         public override int CasterVsParentLevelBonus => 1;
+        public override bool CombatLevelAppliesToItems => false;
         public override bool PreventsMasterReturn => MasterTrapRemaining > 1e-4f;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs && !Undispellable;
         public override bool RemovedOnMasterReturn => true;
@@ -288,6 +290,7 @@ namespace Fbt.Core
         public override float IncomingDamageReductionPercent => DamageReductionPercent;
         public override int CombatLevelBonus => LeiHengTalents.ShinCombatLevelBonus;
         public override int DefenseLevelBonus => 0;
+        public override bool CombatLevelAppliesToItems => false;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static LeiHengShinModifier Of(Unit unit)

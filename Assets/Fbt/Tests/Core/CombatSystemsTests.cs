@@ -286,13 +286,11 @@ namespace Fbt.Core.Tests
         public void TargetingPolicy_EnforcesDirectOnlyAndComboProtectionAcrossDamageModifiersAndKnockback()
         {
             var ikki = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
-            var enemy = sim.Spawn(1, new Vector2(150f, 0f), 2000f, 350f, Loadouts.Zenitsu);
-            sim.AddTalentCurrency(enemy, TalentTier.Yellow, 1);
-            Assert.IsTrue(sim.UnlockTalent(enemy, ZenitsuTalents.LightningForm));
+            var enemy = sim.Spawn(1, new Vector2(150f, 0f), 2000f, 350f, Loadouts.Ikki);
 
-            // Full-charge Zenitsu Q dash with LightningForm sets IsDirectOnly.
-            Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, new Vector2(800f, 0f))));
-            Run(3.05);
+            // Ikki Book W retreat dash sets IsDirectOnly.
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(enemy, Order.Cast(1, new Vector2(800f, 0f))));
             Assert.IsTrue(enemy.IsDirectOnly);
 
             Assert.IsFalse(sim.CanAffect(ikki, enemy, isDirect: false));

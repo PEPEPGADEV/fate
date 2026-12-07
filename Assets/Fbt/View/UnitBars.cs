@@ -69,7 +69,7 @@ namespace Fbt.View
             public VisualElement Root;
             public VisualElement BadgesRow;
             public Label MarkPill, StatusPill;
-            public StackPill TremorPill, BleedPill, BurnPill;
+            public StackPill TremorPill, BleedPill, BurnPill, ShredPill;
             public VisualElement HeaderRow;
             public Label NameLabel, HpText;
             public VisualElement StunTrack, StunFill;
@@ -266,6 +266,7 @@ namespace Fbt.View
             bar.TremorPill.Reset();
             bar.BleedPill.Reset();
             bar.BurnPill.Reset();
+            bar.ShredPill.Reset();
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
             SetDisplay(bar.Anchor, DisplayStyle.None);
         }
@@ -405,16 +406,18 @@ namespace Fbt.View
                 SetDisplay(bar.StatusPill, DisplayStyle.None);
             }
 
-            HudModifiers.GetOverheadStacks(unit,
+            HudModifiers.GetOverheadStacks(unit, own,
                 out int tremorStacks, out var tremorIcon,
                 out int bleedStacks, out var bleedIcon,
-                out int burnStacks, out var burnIcon);
+                out int burnStacks, out var burnIcon,
+                out int shredStacks, out var shredIcon);
             bool hasTremor = bar.TremorPill.Sync(tremorStacks, tremorIcon);
             bool hasBleed = bar.BleedPill.Sync(bleedStacks, bleedIcon);
             bool hasBurn = bar.BurnPill.Sync(burnStacks, burnIcon);
+            bool hasShred = bar.ShredPill.Sync(shredStacks, shredIcon);
 
             bool hasCounter = UpdateCounterBadge(bar, unit);
-            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasCounter
+            SetDisplay(bar.BadgesRow, hasMark || statusKind != 0 || hasTremor || hasBleed || hasBurn || hasShred || hasCounter
                 ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
@@ -791,8 +794,9 @@ namespace Fbt.View
             var tremorPill = new StackPill("world-tremor");
             var bleedPill = new StackPill("world-bleed");
             var burnPill = new StackPill("world-burn");
+            var shredPill = new StackPill("world-shred");
             badges.Add(mark); badges.Add(status);
-            badges.Add(tremorPill.Root); badges.Add(bleedPill.Root); badges.Add(burnPill.Root);
+            badges.Add(tremorPill.Root); badges.Add(bleedPill.Root); badges.Add(burnPill.Root); badges.Add(shredPill.Root);
             badges.style.display = DisplayStyle.None;
 
             var header = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -842,6 +846,7 @@ namespace Fbt.View
                 TremorPill = tremorPill,
                 BleedPill = bleedPill,
                 BurnPill = burnPill,
+                ShredPill = shredPill,
                 HeaderRow = header,
                 NameLabel = nameLbl,
                 HpText = hpText,

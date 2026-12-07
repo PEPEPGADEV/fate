@@ -1641,6 +1641,9 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .world-burn { flex-direction: row; align-items: center; padding: 1px 5px 1px 3px; border-color: rgb(255, 134, 46); background-color: rgba(64, 24, 8, 0.95); }
 .world-burn-icon { width: 13px; height: 13px; margin-right: 3px; background-size: contain; background-position: center; flex-shrink: 0; }
 .world-burn-count { padding: 0; margin: 0; font-size: 10px; -unity-font-style: bold; color: rgb(255, 210, 146); -unity-text-align: middle-center; text-shadow: 0 1px 2px black; }
+.world-shred { flex-direction: row; align-items: center; padding: 1px 5px 1px 3px; border-color: rgb(214, 198, 160); background-color: rgba(22, 24, 30, 0.95); }
+.world-shred-icon { width: 13px; height: 13px; margin-right: 3px; background-size: contain; background-position: center; flex-shrink: 0; }
+.world-shred-count { padding: 0; margin: 0; font-size: 10px; -unity-font-style: bold; color: rgb(245, 236, 218); -unity-text-align: middle-center; text-shadow: 0 1px 2px black; }
 .world-counter { border-color: rgb(118, 214, 248); color: rgb(224, 247, 255); background-color: rgba(16, 42, 62, 0.94); }
 .world-sword-strip { flex-direction: row; align-items: center; justify-content: center; padding: 1px 4px; margin-left: 2px; margin-right: 2px; border-radius: 4px; border-width: 1px; border-color: rgba(96, 196, 248, 0.72); background-color: rgba(8, 16, 28, 0.84); }
 .world-sword-pip { width: 13px; height: 19px; margin-left: 1px; margin-right: 1px; background-size: contain; background-position: center; }

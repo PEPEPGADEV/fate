@@ -279,7 +279,7 @@ namespace Fbt.View
                         .ToString();
                 case ItemId.Strashilka:
                     return DescriptionBlocks.Create()
-                        .Summary("Устанавливает сундук-мину. Враги внутри оглушаются с блокировкой печатей (длительность зависит от времени ожидания приманки), а сзади выбегает Охотник с серией ударов и броском.")
+                        .Summary("Устанавливает скрытый от врагов сундук-мину (виден союзникам в невидимости). Враги внутри оглушаются с блокировкой печатей (длительность зависит от времени ожидания приманки), а сзади выбегает Охотник с серией ударов и броском.")
                         .Stat("Дальность / радиус", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("· радиус мины")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaRadius, "0"))}")
                         .Stat("Мина", $"оглушение и блок печатей {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(ItemCatalog.StrashilkaMinStunDuration, "0.#")}–{DescriptionBlocks.Sec(ItemCatalog.StrashilkaStunDuration, "0.#")}")} {DescriptionBlocks.Muted($"(полная сила за {DescriptionBlocks.Sec(ItemCatalog.StrashilkaRampDuration, "0")})")}")
                         .Stat("Охотник", $"удары {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaHitDamage, "0"))} {DescriptionBlocks.Muted($"(оглушение {DescriptionBlocks.Sec(ItemCatalog.StrashilkaHitStun, "0.#")})")} · бросок {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaThrowDamage, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(ItemCatalog.StrashilkaThrowDistance, "0")})")}")

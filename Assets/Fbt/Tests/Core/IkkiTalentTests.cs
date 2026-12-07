@@ -100,7 +100,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red1_PodpivasMode_MakesQ_W_T_AndBookQ_AimedAtClickPoint()
+        public void RightClickToggle_MakesQ_W_T_AndBookQ_AimedAtClickPoint_IndependentlyOfEternalShura()
         {
             var q = (IkkiQ)ikki.Abilities[0];
             var w = (IkkiW)ikki.Abilities[1];
@@ -112,11 +112,21 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(t.AimOnHudClickFor(ikki));
             Assert.IsFalse(bookQ.AimOnHudClickFor(ikki));
 
+            // EternalShura alone no longer enables cursor-aiming.
             Unlock(ikki, IkkiTalents.EternalShura);
-            Assert.IsTrue(q.AimOnHudClickFor(ikki));
-            Assert.IsTrue(w.AimOnHudClickFor(ikki));
-            Assert.IsTrue(t.AimOnHudClickFor(ikki));
-            Assert.IsTrue(bookQ.AimOnHudClickFor(ikki));
+            Assert.IsFalse(q.AimOnHudClickFor(ikki));
+            Assert.IsFalse(w.AimOnHudClickFor(ikki));
+            Assert.IsFalse(t.AimOnHudClickFor(ikki));
+            Assert.IsFalse(bookQ.AimOnHudClickFor(ikki));
+
+            // Right-clicking Q, W, T (book closed) and Book Q (book open) toggles each independently.
+            Assert.IsTrue(sim.ToggleAbilityMode(ikki, 0));
+            Assert.IsTrue(sim.ToggleAbilityMode(ikki, 1));
+            Assert.IsTrue(sim.ToggleAbilityMode(ikki, 10));
+            Assert.IsTrue(q.AimOnHudClickFor(ikki) && q.IsToggleOn(ikki));
+            Assert.IsTrue(w.AimOnHudClickFor(ikki) && w.IsToggleOn(ikki));
+            Assert.IsTrue(t.AimOnHudClickFor(ikki) && t.IsToggleOn(ikki));
+            Assert.IsFalse(bookQ.AimOnHudClickFor(ikki));
 
             // Q faces click point (+Y) instead of current facing (+X).
             Simulation.Face(ikki, Vector2.UnitX, instant: true);
@@ -134,9 +144,11 @@ namespace Fbt.Core.Tests
             Assert.Greater(Vector2.Dot(ikki.Facing, -Vector2.UnitX), 0.99f);
             sim.CancelCast(ikki, startCooldown: false);
 
-            // Book Q dashes toward click point (+Y).
+            // Open Book, toggle Book Q via slot 0, and dash toward click point (+Y).
             Simulation.Face(ikki, Vector2.UnitX, instant: true);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(sim.ToggleAbilityMode(ikki, 0));
+            Assert.IsTrue(bookQ.AimOnHudClickFor(ikki) && bookQ.IsToggleOn(ikki));
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, new Vector2(0f, 600f))));
             Assert.Greater(Vector2.Dot(ikki.Facing, Vector2.UnitY), 0.99f);
             Assert.IsNotNull(ikki.Dash);
@@ -787,6 +799,45 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(g.IsLocked(sim, ikki));
             Assert.AreEqual(f.Duration, f.EffectiveDuration(ikki), 1e-4f);
             Assert.AreEqual(f.BonusAgility, f.EffectiveBonusAgility(ikki), 1e-4f);
+        }
+
+        [Test]
+        public void IkkiT_ReactsToChargedSkillSecondPressRelease_AndPhantomStrikeReactsToItems()
+        {
+            var zenitsu = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f, Loadouts.Zenitsu);
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            Simulation.Face(zenitsu, -Vector2.UnitX, instant: true);
+
+            // Zenitsu starts charging Q first, then Ikki starts T (so cast-start happened before T).
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, Vector2.Zero)));
+            Run(0.05);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
+            var ikkiT = IkkiT.Of(ikki);
+            Assert.AreEqual(HeavySlashStage.Preparing, ikkiT.Stage);
+
+            // Zenitsu presses Q a 2nd time to release early -> Ikki T must react immediately!
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, Vector2.Zero)));
+            Assert.Greater(ikkiT.StrikeEvent, 0, "Ikki T must react to 2nd-press early release of a charged skill.");
+            Assert.IsNull(zenitsu.Dash, "Ikki T reaction stun must interrupt Zenitsu's released dash.");
+
+            // Reset for item reaction test: without PhantomStrike, enemy item use does NOT trigger Ikki T.
+            Run(2.5);
+            ikkiT.CooldownRemaining = 0f;
+            zenitsu.Health = 2000f;
+            Assert.IsTrue(sim.TryAddItem(zenitsu, ItemId.TeterivBeer));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
+            int strikeBefore = ikkiT.StrikeEvent;
+            Assert.IsTrue(sim.UseItem(zenitsu, zenitsu.FindItemSlot(ItemId.TeterivBeer)));
+            Assert.AreEqual(strikeBefore, ikkiT.StrikeEvent, "Base Ikki T must not react to enemy item usage without PhantomStrike.");
+
+            // With PhantomStrike unlocked, enemy item usage triggers Ikki T immediately!
+            sim.CancelCast(ikki, startCooldown: false);
+            Unlock(ikki, IkkiTalents.PhantomStrike);
+            Assert.IsTrue(sim.TryAddItem(zenitsu, ItemId.GuardCharm));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
+            Run(0.1);
+            Assert.IsTrue(sim.UseItem(zenitsu, zenitsu.FindItemSlot(ItemId.GuardCharm)));
+            Assert.Greater(ikkiT.StrikeEvent, strikeBefore, "Ikki T with PhantomStrike must react to enemy item usage.");
         }
     }
 }

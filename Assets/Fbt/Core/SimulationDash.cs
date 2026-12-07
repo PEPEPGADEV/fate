@@ -349,8 +349,8 @@ namespace Fbt.Core
                 if (IsDashProtectedFrom(a, b) || IsDashProtectedFrom(b, a)) continue;
                 var ua = a.IsProjectile ? EffectiveProjectileAttacker(a.Projectile, GetUnit(a.Projectile.SourceId)) : units[a.Index];
                 var ub = b.IsProjectile ? EffectiveProjectileAttacker(b.Projectile, GetUnit(b.Projectile.SourceId)) : units[b.Index];
-                la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta, a.IsProjectile ? (a.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1));
-                lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta, b.IsProjectile ? (b.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1));
+                la = BoostLevelAgainst(ua, ub, la, a.IsProjectile ? 0 : units[a.Index].Dash.Params.LevelClampDelta, a.IsProjectile ? (a.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[a.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: a.IsProjectile && a.Projectile.SourceItem != ItemId.None);
+                lb = BoostLevelAgainst(ub, ua, lb, b.IsProjectile ? 0 : units[b.Index].Dash.Params.LevelClampDelta, b.IsProjectile ? (b.Projectile.Params.CollideWithAttacks ? 0 : 1) : (units[b.Index].Dash.Params.ClashesAtZeroLevel ? 0 : 1), isItem: b.IsProjectile && b.Projectile.SourceItem != ItemId.None);
 
                 // Full-charge dashes only clash with attacks of their own LVL or higher (unless the lower projectile opts in, e.g. Stage 7 Shirou swords).
                 if ((!a.IsProjectile && la > lb && IgnoresLowerClash(units[a.Index]) && !(b.IsProjectile && ProjectileEngagesIgnoringHigherClash(b.Projectile)))
@@ -638,6 +638,28 @@ namespace Fbt.Core
 
                 var contact = from + delta * HitProgress(at, from, delta, lengthSquared);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
+                // Lag-compensated dash hits (SeenPosition) can contact an active clashing dash that missed live ResolveAttackClashes; enforce LVL clash rules before unit damage/stun.
+                if ((p.Level > 0 || p.ClashesAtZeroLevel)
+                    && target.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
+                    && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenByItem
+                    && !deflectedDashUnitIds.Contains(target.Id))
+                {
+                    int atkLvl = BoostLevelAgainst(unit, target, p.Level, p.LevelClampDelta, minLevel: p.ClashesAtZeroLevel ? 0 : 1);
+                    int defLvl = BoostLevelAgainst(target, unit, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
+                    if (defLvl >= atkLvl && !(defLvl > atkLvl && IgnoresLowerClash(target)))
+                    {
+                        bool equal = defLvl == atkLvl;
+                        PlaceAtContact(unit, p, from, to, at);
+                        EndDash(unit, DashEnd.Collide);
+                        EmitEvent(unit.Id, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced);
+                        if (equal && target.Dash == td)
+                        {
+                            EndDash(target, DashEnd.Collide);
+                            EmitEvent(target.Id, SimEventKind.AttackClash);
+                        }
+                        return true;
+                    }
+                }
                 bool dashTargeted = dash.TargetUnitId >= 0
                     || (dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count && unit.abilities[dash.AbilityIndex].RequiresUnitTarget);
                 var result = ResolveDefenseInternal(target, p.Level, travel, contact, canParry: true, isProjectile: false, out var normal, out var resolvedDefense, at, unit, p.LevelClampDelta, zeroLevelBlocked: p.ClashesAtZeroLevel, isUnitTargeted: dashTargeted);

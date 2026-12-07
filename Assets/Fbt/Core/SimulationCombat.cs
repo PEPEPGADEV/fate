@@ -129,8 +129,13 @@ namespace Fbt.Core
             if (IsAuthority) return dealt <= 0f;
             if (attacker == null || target == null || !CanAffect(attacker, target, isDirect: true)) return true;
             if (IsCounterBlocked(attacker, target)) return true;
+            float predictedAmount = lastPredictedDamageTick == Tick
+                && lastPredictedDamageSourceId == attacker.Id
+                && lastPredictedDamageTargetId == target.Id
+                ? lastPredictedDamageAmount
+                : float.PositiveInfinity;
             for (int a = 0; a < target.abilities.Count; a++)
-                if (target.abilities[a].WillInterceptDamage(this, target, attacker)) return true;
+                if (target.abilities[a].WillInterceptDamage(this, target, attacker, predictedAmount)) return true;
             return false;
         }
 
@@ -208,23 +213,33 @@ namespace Fbt.Core
                 ? TrainingDummyState.ApplyLevelMode(caster, caster.DefenseLevelBonus != 0 ? Math.Clamp(level + caster.DefenseLevelBonus, 1, 5) : level)
                 : level;
 
-        internal static int MatchupLevelBonus(Unit actor, Unit opponent)
+        public static int BoostItemCombatLevel(Unit caster, int level) =>
+            level >= 1 && level <= 5 && caster != null
+                ? TrainingDummyState.ApplyLevelMode(caster, caster.ItemCombatLevelBonus != 0 ? Math.Clamp(level + caster.ItemCombatLevelBonus, 1, 5) : level)
+                : level;
+
+        public static int BoostItemDefenseLevel(Unit caster, int level) =>
+            level >= 1 && level <= 5 && caster != null
+                ? TrainingDummyState.ApplyLevelMode(caster, caster.ItemDefenseLevelBonus != 0 ? Math.Clamp(level + caster.ItemDefenseLevelBonus, 1, 5) : level)
+                : level;
+
+        internal static int MatchupLevelBonus(Unit actor, Unit opponent, bool isItem = false)
         {
             if (actor == null || opponent == null) return 0;
             int bonus = 0;
             for (int i = 0; i < opponent.modifiers.Count; i++)
             {
                 var m = opponent.modifiers[i];
-                if (m.Caster == actor) bonus += m.CasterVsParentLevelBonus;
+                if (m.Caster == actor && (!isItem || m.CombatLevelAppliesToItems)) bonus += m.CasterVsParentLevelBonus;
             }
             return bonus;
         }
 
-        internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1)
+        internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1, bool isItem = false)
         {
             int lo = Math.Clamp(minLevel, 0, 1);
             if (level < lo || level > 5) return level;
-            int bonus = MatchupLevelBonus(actor, opponent);
+            int bonus = MatchupLevelBonus(actor, opponent, isItem);
             return bonus != 0 || clampDelta != 0 ? Math.Clamp(level + clampDelta + bonus, lo, 5) : level;
         }
 
@@ -242,12 +257,12 @@ namespace Fbt.Core
             return result;
         }
 
-        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
+        internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false)
         {
             normal = default;
             resolvedDefense = null;
             if (attackLevel < 0 || (attackLevel == 0 && !zeroLevelBlocked)) return DefenseResult.NoDefense;
-            int effectiveAttack = BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta, minLevel: zeroLevelBlocked ? 0 : 1);
+            int effectiveAttack = BoostLevelAgainst(attacker, target, attackLevel, attackLevelClampDelta, minLevel: zeroLevelBlocked ? 0 : 1, isItem: isItemAttack);
             DefenseModifier regular = null, persistent = null;
             foreach (var m in target.modifiers)
             {
@@ -259,7 +274,7 @@ namespace Fbt.Core
             }
             var first = regular;
             var second = persistent;
-            if (first == null || (second != null && BoostLevelAgainst(target, attacker, second.Level) > BoostLevelAgainst(target, attacker, first.Level)))
+            if (first == null || (second != null && BoostLevelAgainst(target, attacker, second.Level, isItem: second.SourceAbility < 0) > BoostLevelAgainst(target, attacker, first.Level, isItem: first.SourceAbility < 0)))
             {
                 first = persistent;
                 second = regular;
@@ -303,7 +318,7 @@ namespace Fbt.Core
                 float dot = -Vector2.Dot(target.Facing, travel) / length;
                 if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) return DefenseResult.NoDefense;
             }
-            if (attackLevel > BoostLevelAgainst(target, attacker, d.Level))
+            if (attackLevel > BoostLevelAgainst(target, attacker, d.Level, isItem: d.SourceAbility < 0))
             {
                 if (!d.Persistent) target.modifiers.Remove(d);
                 EmitEvent(target.Id, SimEventKind.DefensePierced);
@@ -579,6 +594,10 @@ namespace Fbt.Core
         }
 
         bool inContractMirrorDamage;
+        int lastPredictedDamageSourceId = -1;
+        int lastPredictedDamageTargetId = -1;
+        long lastPredictedDamageTick = -1;
+        float lastPredictedDamageAmount;
 
         /// <summary>Applies magical damage (reduced by target <see cref="Unit.MagicResistance"/>) while passing raw pre-resistance damage to reaction charms.</summary>
         public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true) =>
@@ -587,13 +606,7 @@ namespace Fbt.Core
         // Returns the damage actually dealt (including damage absorbed by all-damage barriers).
         public float ApplyDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false, float preResistanceAmount = -1f, bool isDirect = true, bool breaksInvisibility = true)
         {
-            if (!IsAuthority || !(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
-            if (!inContractMirrorDamage && source != null && source != target && source.Team != target.Team)
-            {
-                if (IsCounterBlocked(source, target)) return 0f;
-                for (int i = 0; i < target.abilities.Count; i++)
-                    if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
-            }
+            if (!(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
             bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
             var sourceHeroForMult = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
             float mult = !inContractMirrorDamage && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
@@ -607,6 +620,20 @@ namespace Fbt.Core
                 if (dr > 0f) amount *= 1f - dr;
                 float amp = target.IncomingDamageMultiplierFor(source, sourceHeroForMult);
                 if (amp != 1f) amount *= amp;
+            }
+            if (!IsAuthority)
+            {
+                lastPredictedDamageSourceId = source?.Id ?? -1;
+                lastPredictedDamageTargetId = target.Id;
+                lastPredictedDamageTick = Tick;
+                lastPredictedDamageAmount = amount;
+                return 0f;
+            }
+            if (!inContractMirrorDamage && source != null && source != target && source.Team != target.Team)
+            {
+                if (IsCounterBlocked(source, target)) return 0f;
+                for (int i = 0; i < target.abilities.Count; i++)
+                    if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
             }
             // Lua modifier_custom_invisible: dealing damage breaks invisibility (except independent clone hits).
             if (breaksInvisibility && source != null)

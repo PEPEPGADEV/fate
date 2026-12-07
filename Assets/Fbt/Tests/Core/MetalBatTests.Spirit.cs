@@ -274,7 +274,7 @@ namespace Fbt.Core.Tests
             float dmgBase = MeasureSingleTargetConeDamage(false, out float kbCone);
             float dmgUrban = MeasureSingleTargetConeDamage(true, out _);
             Assert.AreEqual(dmgBase, dmgUrban, 0.1f, "Urban Arsenal must NOT increase damage to a single target.");
-            Assert.AreEqual(72f * 0.80f, dmgBase, 1.0f, "Airborne batted Cone must keep Cone's own 0.80x STR damage.");
+            Assert.AreEqual(72f * 0.60f, dmgBase, 1.0f, "Airborne batted Cone must keep Cone's own 0.60x STR damage.");
             Assert.AreEqual(320f, kbCone, 10f, "Airborne batted Cone must keep Cone's own 320 u knockback.");
         }
 
@@ -447,7 +447,7 @@ namespace Fbt.Core.Tests
             sim.Apply(zen, Order.Move(new Vector2(2000f, 0f)));
             Run(sim, 0.72);
             Assert.AreEqual(MetalBatUnbrokenStage.None, tUnbroken.Stage);
-            Assert.Less(zen.Health, zenHpBeforeSlam - 170f, "Staggered Zenitsu must take full Red 1 T Unbroken counter slam damage.");
+            Assert.Less(zen.Health, zenHpBeforeSlam - 125f, "Staggered Zenitsu must take full Red 1 T Unbroken counter slam damage.");
         }
     }
 }

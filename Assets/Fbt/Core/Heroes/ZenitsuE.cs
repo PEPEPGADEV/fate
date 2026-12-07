@@ -43,7 +43,7 @@ namespace Fbt.Core
         public override float EffectiveDistance(Unit caster) =>
             Distance + (ZenitsuTalents.HasFirstFormFlash(caster) ? ZenitsuTalents.FirstFormDashRangeBonus : 0f);
 
-        public bool CanVectorCast(Unit caster) => ZenitsuTalents.HasRicochetFlash(caster);
+        public bool CanVectorCast(Unit caster) => true;
 
         public bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
             out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd) =>

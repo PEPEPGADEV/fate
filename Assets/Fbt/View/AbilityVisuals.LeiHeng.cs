@@ -136,14 +136,14 @@ namespace Fbt.View
                     ? " (с Capo IIII D остаётся контратакой; старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery)"
                     : "";
                 string shinBullet = shinActive
-                    ? $"{DescriptionBlocks.Guard("Shin (心) - Tiantui Star [天退星] активно:")} {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0")}%")} лечения от способностей, {DescriptionBlocks.Val($"+{LeiHengTalents.ShinCombatLevelBonus} LVL")} к атакам и несбиваемые оглушением удары Q/W/E, контратака Capo IIII и прыжок R."
+                    ? $"{DescriptionBlocks.Guard("Shin (心) - Tiantui Star [天退星] активно:")} {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0.#")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0.#")}%")} лечения от способностей, {DescriptionBlocks.Val($"+{LeiHengTalents.ShinCombatLevelBonus} LVL")} к способностям {DescriptionBlocks.Muted("(не влияет на предметы и защиты)")} и несбиваемые оглушением удары Q/W/E, контратака Capo IIII и прыжок R."
                     : $"Потрачено патронов: {DescriptionBlocks.Val($"{d.RoundsSpentThisRound}/{LeiHengTalents.ShinRequiredRoundsSpent}")} до активации Shin (心) - Tiantui Star [天退星].";
                 desc.TalentPoints(
                     "red",
                     "LEI HENG",
                     "Hud/lei_heng_shin",
                     $"Пополнение патронов {DescriptionBlocks.Val("1× за раунд")}{capoClause}.",
-                    $"{DescriptionBlocks.Ctrl($"+{LeiHengTalents.Red1BonusTremor}")} Тремор со всех способностей, Tanglecleaver (R) {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.Red1TanglecleaverBaseBonus, "0.##")} × сила атаки")} к базе, весь урон (кроме Burn) {DescriptionBlocks.Ctrl($"−{dmgDropPct}%")}.",
+                    $"{DescriptionBlocks.Ctrl($"+{LeiHengTalents.Red1BonusTremor}")} Тремор со всех способностей, Tanglecleaver (R) {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.Red1TanglecleaverBaseBonus, "0.###")} × сила атаки")} к базе, весь урон (кроме Burn) {DescriptionBlocks.Ctrl($"−{dmgDropPct}%")}.",
                     shinBullet);
             }
             if (red2)
@@ -154,7 +154,7 @@ namespace Fbt.View
                     "Hud/lei_heng_savage_ammo",
                     $"Перезарядка заряжает Savage Tigermark Round ({DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.SavageDashSpeedBonusPct, "0")}%")} скорости рывков, {DescriptionBlocks.Accent("×2 Burn")}); R тратит лишь {DescriptionBlocks.Val("1")} патрон.",
                     $"Каждый потраченный патрон: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(LeiHengTalents.BulletSpendCooldownReduction, "0.#")}")} КД Q/W/E/R/F и {DescriptionBlocks.Ctrl("+1 Overheat")} {DescriptionBlocks.Muted("(от R и комбо G начисляется после приземления / финала)")}.",
-                    $"С патронами уровни атак {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на уровни защит)")}.");
+                    $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.");
             }
             return desc.ToString();
         }
@@ -615,7 +615,7 @@ namespace Fbt.View
             float totalMult = g.PassCount * g.PassDamageMultiplier + g.FinisherDamageMultiplier;
 
             return DescriptionBlocks.Create()
-                .Summary("Требует реликвию Tributary Cigars (1 раз за раунд). Зажигает 1 кольцо Манг (望) на клинке, заряжает полный барабан Savage Tigermark Round и совершает стремительный рывок. Захватив вражеского героя или активного Мастера, проводит серию сквозных проходов и обрушивает 6-й воздушный удар с детонацией Tremor - Scorch.")
+                .Summary("Требует реликвию Tributary Cigars (1 раз за раунд). Зажигает 1 кольцо Манг (望) на клинке и совершает стремительный рывок. Захватив вражеского героя или активного Мастера, заряжает полный барабан Savage Tigermark Round, проводит серию сквозных проходов и обрушивает 6-й воздушный удар с детонацией Tremor - Scorch (промах патроны не пополняет).")
                 .Stat("Суммарный урон", $"{DescriptionBlocks.Damage(LhApDmg(u, totalMult), LhApFormula(totalMult), isPure: false)} {DescriptionBlocks.Muted($"({g.PassCount} проходов + 6-й удар, без Tremor - Scorch)")}")
                 .Stat("Рывок захвата", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(g.RushDistance, "0"))} · скорость {DescriptionBlocks.Val(DescriptionBlocks.Num(g.RushSpeed, "0"))} · накладывает {DescriptionBlocks.Accent("Prey")} {DescriptionBlocks.Muted("(+1 LVL, 6.5\u00A0с)")}")
                 .Stat($"Серия (×{g.PassCount})", $"{DescriptionBlocks.Damage(LhApDmg(u, g.PassDamageMultiplier), LhApFormula(g.PassDamageMultiplier), isPure: false)} за проход · ширина линии {DescriptionBlocks.Val(DescriptionBlocks.Num(lineWidth, "0"))} · {DescriptionBlocks.Accent($"+{g.PassBurnStacks} Burn")} · {DescriptionBlocks.Ctrl($"+{passTremor}")} Тремор {DescriptionBlocks.Muted("(оставляет на ≥ 1 HP)")}")

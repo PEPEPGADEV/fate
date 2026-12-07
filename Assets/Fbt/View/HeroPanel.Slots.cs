@@ -336,7 +336,23 @@ namespace Fbt.View
 
                 slot.Root.RegisterCallback<PointerDownEvent>(e =>
                 {
-                    if (e.button != 0 || IsReadOnlyInspect) return;
+                    if (IsReadOnlyInspect) return;
+                    if (e.button == 1)
+                    {
+                        if (unit != null && world != null && slot.AbilityIndex < unit.Abilities.Count)
+                        {
+                            var active = world.ActiveForm(unit, slot.AbilityIndex);
+                            if (active is IRightClickToggleAbility tog && tog.CanRightClickToggle(unit))
+                            {
+                                e.StopPropagation();
+                                GameAudioManager.PlayUiClick();
+                                net?.RequestToggleAbilityMode(slot.AbilityIndex);
+                                return;
+                            }
+                        }
+                        return;
+                    }
+                    if (e.button != 0) return;
                     e.StopPropagation();
                     if (unit != null && slot.AbilityIndex < unit.Abilities.Count
                         && unit.Abilities[slot.AbilityIndex] is MasterProvisionPassive prov

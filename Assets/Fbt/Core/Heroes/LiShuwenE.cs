@@ -24,7 +24,7 @@ namespace Fbt.Core
         internal const float CloneEnemyClearance = 110f;
         const float MaxCloneExtraReach = 240f;
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 2;
         public float DashDistance { get; private set; }
         public float DashSpeed { get; private set; }
         public float HitRadius { get; private set; }
@@ -75,7 +75,7 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new LiShuwenE
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
                 CastTime = Kv1.Float(values, "custom_cast_time"),
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 DashDistance = Kv1.Float(values, "dash_distance"),

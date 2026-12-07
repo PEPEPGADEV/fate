@@ -53,9 +53,9 @@ namespace Fbt.Core
         public float FirstSlamDelay { get; private set; } = 0.125f;
         public float SlamRadius { get; private set; } = 420f;
         public float SlamMoveSpeedPct { get; private set; } = -60f;
-        public float SlamDamageMultiplier { get; private set; } = 0.55f;
+        public float SlamDamageMultiplier { get; private set; } = 0.41f;
         public float SlamStunDuration { get; private set; } = 0.28f;
-        public float FinalDamageMultiplier { get; private set; } = 2.2f;
+        public float FinalDamageMultiplier { get; private set; } = 1.65f;
         public float FinalStunDuration { get; private set; } = 0.85f;
         public float FinalKnockbackDistance { get; private set; } = 550f;
         public float FinalKnockbackDuration { get; private set; } = 0.38f;
@@ -93,9 +93,9 @@ namespace Fbt.Core
                 FirstSlamDelay = Math.Max(0.02f, Kv1.Float(v, "first_slam_delay", 0.125f)),
                 SlamRadius = Math.Max(100f, Kv1.Float(v, "slam_radius", 420f)),
                 SlamMoveSpeedPct = Math.Clamp(Kv1.Float(v, "slam_move_speed_pct", -60f), -90f, 0f),
-                SlamDamageMultiplier = Math.Max(0f, Kv1.Float(v, "slam_damage_multiplier", 0.55f)),
+                SlamDamageMultiplier = Math.Max(0f, Kv1.Float(v, "slam_damage_multiplier", 0.41f)),
                 SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.28f)),
-                FinalDamageMultiplier = Math.Max(0f, Kv1.Float(v, "final_damage_multiplier", 2.2f)),
+                FinalDamageMultiplier = Math.Max(0f, Kv1.Float(v, "final_damage_multiplier", 1.65f)),
                 FinalStunDuration = Math.Max(0f, Kv1.Float(v, "final_stun_duration", 0.85f)),
                 FinalKnockbackDistance = Math.Max(0f, Kv1.Float(v, "final_knockback_distance", 550f)),
                 FinalKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "final_knockback_duration", 0.38f)),

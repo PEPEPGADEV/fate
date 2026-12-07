@@ -81,7 +81,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             CollectionAssert.AreEqual(new[] { victim.Id }, F.HitTargets);
             Run(ZenitsuD.FinisherDelay);
-            Assert.Less(victim.Health, 1839.6875f); Assert.IsTrue(victim.IsStunned);
+            Assert.Less(victim.Health, 1839.6875f); Assert.IsFalse(victim.IsStunned);
         }
 
         [Test]

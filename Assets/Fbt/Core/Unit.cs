@@ -255,6 +255,15 @@ namespace Fbt.Core
                 return false;
             }
         }
+        public bool PausesDefeatTimer
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].PausesDefeatTimer(this)) return true;
+                return false;
+            }
+        }
         /// <summary>True while a combo window anchors the unit against stun and forced movement (modifier_combo_window).</summary>
         public bool IsComboAnchored
         {
@@ -772,6 +781,26 @@ namespace Fbt.Core
             {
                 int bonus = 0;
                 foreach (var m in modifiers) bonus += m.DefenseLevelBonus;
+                return bonus;
+            }
+        }
+
+        public int ItemCombatLevelBonus
+        {
+            get
+            {
+                int bonus = 0;
+                foreach (var m in modifiers) if (m.CombatLevelAppliesToItems) bonus += m.CombatLevelBonus;
+                return bonus;
+            }
+        }
+
+        public int ItemDefenseLevelBonus
+        {
+            get
+            {
+                int bonus = 0;
+                foreach (var m in modifiers) if (m.CombatLevelAppliesToItems) bonus += m.DefenseLevelBonus;
                 return bonus;
             }
         }

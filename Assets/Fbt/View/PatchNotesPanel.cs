@@ -94,6 +94,153 @@ namespace Fbt.View
         static readonly PatchVersion[] Versions =
         {
             new PatchVersion(
+                "0.6.2",
+                "2026-12-08",
+                "Реворк Зеницу и его Красного №2, ПКМ-переключение наведения у Икки, правки Ли Шувэня, нерф Стальной Биты и Лэй Хэна, LVL только на способности и откат КД в смерти",
+                new[]
+                {
+                    new PatchGroup(
+                        "Агацума Зеницу",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/zenitsu_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Базовая ловкость повышена до 70 (Белый 1: +4 ЛОВ до 74), урон от талантов снижен (Белый 4: +0.25 × ЛОВ до 2.0 × ЛОВ; Белый 7: +0.05 × ЛОВ за прыжок W; Белый 8: +0.25 × ЛОВ на финал R/T); из «Формы молнии» (Жёлтый 2) убрана защита от способностей по площади (чистый урон и проход сквозь препятствия сохранены).",
+                                "Hud/zenitsu_w"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Векторный отскок Q, E и R от стен и зданий доступен по умолчанию без таланта («Отражённая вспышка» Жёлтый 4 открывает F «Божественная скорость»); скорость рывка W повышена на +25% (875–6750).",
+                                "Hud/zenitsu_q"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Красный 2 «Бесконечный гром»: пассивный прирост заряда повышен (0.1 → 0.25/с); прок метки D бьёт врага молнией с неба (3% макс. ХП чистым уроном, микрооглушение 0.1 с, +1 заряд, −5 с КД круга); раз в 20 с в радиусе 1200 появляется видимый только Зеницу круг радиусом 300 на 10 с — клик ПКМ телепортирует туда с ударом молнии, даёт +1 заряд и снижает КД умений на −3 с.",
+                                "Hud/zenitsu_f"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Убраны оглушения со способностей и талантов (Q, W, D, R, F, G, «Усиленное добивание», «Громовой отпор» — сохранены стан E 0.325–1.625 с, подбрасывания полных E/R и микрооглушения на T: 0.195 с импульсы, 0.15 с проходы и финал); метки D снимаются обычным развеиванием.",
+                                "Hud/zenitsu_d"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Взрыв метки D ускорен (0.6 → 0.3 с) и замедляет врага на 80% на 1 с; полёт комбо G больше не замораживает таймер раунда и отсчёт поражения.",
+                                "Hud/zenitsu_e"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Zenitsu }),
+
+                    new PatchGroup(
+                        "Куроганэ Икки",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/ikki_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Наведение по курсору (Q, W, T и R → Q) перенесено на ПКМ-переключение по кнопкам способностей в HUD; Красный 1 («Вечная Шура») оставляет только постоянную пассивную Шуру.",
+                                "Hud/ikki_q"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Реакция T теперь срабатывает также на повторное нажатие (выпуск) заряжаемых способностей, а с талантом «Инстинкт и выпад» — ещё и на применение вражеских предметов.",
+                                "Hud/ikki_t"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Бонус +1 LVL Итто Расэцу теперь действует только на способности Икки и их защиты и не повышает LVL предметов.",
+                                "Hud/ikki_f"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Ikki }),
+
+                    new PatchGroup(
+                        "Ли Шувэнь",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/li_shuwen_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "E («Сокрушающее плечо» и клон «Встречного тарана») повышена до LVL 2; очки Гармонии и Разрушения сохраняются между раундами и не спадают в фазе закупки; над врагом отображаются стаки ослабления Ли Шувэня (видно только ему).",
+                                "Hud/li_shuwen_e"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Путь гармонии (D): лимит стаков ослабления повышен (50 → 100); контрстойка F срабатывает от ≥ 50 входящего урона и восстанавливает +100 Гармонии.",
+                                "Hud/li_shuwen_d_harmony"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Путь разрушения (D): комбо G сохраняет LVL 3 (описание G переведено на китайский по умолчанию); скейл урона в спину на R повышен до ×1.5.",
+                                "Hud/li_shuwen_d_destruction"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LiShuwen }),
+
+                    new PatchGroup(
+                        "Лэй Хэн",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/lei_heng_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Комбо G больше не пополняет барабан при промахе или срыве подготовки — патроны Savage заряжаются только при захвате цели.",
+                                "Hud/lei_heng_g"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Красный талант «Lei Heng» ослаблен на −30%: маг. защита Extreme Strength 0.5% → 0.35% за стак, скорость рывков 1.5% → 1.05% за стак, реген вне боя 1% → 0.7% макс. ХП/с, бонус к базе R +0.75× → +0.525×, Shin DR 15% → 10.5% и лечение от способностей 20% → 14%.",
+                                "Hud/lei_heng_shin"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Бонусы LVL Лэй Хэна (Shin, Звезда Тяньтуй и метка Prey) теперь влияют только на его способности и не повышают LVL предметов.",
+                                "Hud/lei_heng_prey"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LeiHeng }),
+
+                    new PatchGroup(
+                        "Стальная Бита",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/metal_bat_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Скейлы урона всех способностей, столкновений и запущенных объектов снижены на −25%; все запускаемые битой уличные объекты (включая машины, деревья и подброшенные W/R) имеют LVL 1.",
+                                "Hud/metal_bat_r"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.MetalBat }),
+
+                    new PatchGroup(
+                        "Мастера, предметы и система",
+                        "СИСТЕМА",
+                        "cat-system",
+                        "Hud/item_zelretch_sword",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Тосака Рин: базовая перезарядка Меча Зельретча снижена вдвое (360 → 180 с).",
+                                "Hud/item_zelretch_sword",
+                                loadoutTag: Loadouts.Rin,
+                                affectedItems: new[] { ItemId.ZelretchSword }),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Страшилка: сундук-приманка скрыт от врагов до срабатывания (союзники видят его в невидимости).",
+                                "Hud/item_ward_sentry",
+                                affectedItems: new[] { ItemId.Strashilka }),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Перезарядка всех способностей продолжает идти, пока герой мёртв; исправлены столкновения LVL (LVL 1 снаряд больше не пробивает LVL 2+ рывки при лаг-компенсации) и откаты Часов Данте при гибели от горения.",
+                                null),
+                        }),
+                }),
+
+            new PatchVersion(
                 "0.6.1",
                 "2026-12-07",
                 "Новый Слуга Стальная Бита и разрушаемые объекты Фуюки, «Контракт (НЕ СВО)» и «Даст прозрения», лавка базы и варды, реворк «Стража реакции», баланс Мастеров и всех Слуг",

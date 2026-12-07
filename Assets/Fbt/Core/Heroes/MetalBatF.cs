@@ -28,7 +28,7 @@ namespace Fbt.Core
         public float SpinTickInterval { get; private set; } = 0.30f;
         public float SpinRadius { get; private set; } = 380f;
         public float SpinMoveSpeedPct { get; private set; } = 25f;
-        public float TickDamageMultiplier { get; private set; } = 0.40f;
+        public float TickDamageMultiplier { get; private set; } = 0.30f;
         public float PullDistance { get; private set; } = 95f;
         public float PullDuration { get; private set; } = 0.16f;
         public float FinalStunDuration { get; private set; } = 0.65f;
@@ -56,7 +56,7 @@ namespace Fbt.Core
                 SpinTickInterval = Math.Max(0.05f, Kv1.Float(v, "spin_tick_interval", 0.30f)),
                 SpinRadius = Math.Max(60f, Kv1.Float(v, "spin_radius", 380f)),
                 SpinMoveSpeedPct = Math.Max(0f, Kv1.Float(v, "spin_move_speed_pct", 25f)),
-                TickDamageMultiplier = Kv1.Float(v, "tick_damage_multiplier", 0.40f),
+                TickDamageMultiplier = Kv1.Float(v, "tick_damage_multiplier", 0.30f),
                 PullDistance = Math.Max(0f, Kv1.Float(v, "pull_distance", 95f)),
                 PullDuration = Math.Max(0.05f, Kv1.Float(v, "pull_duration", 0.16f)),
                 FinalStunDuration = Math.Max(0f, Kv1.Float(v, "final_stun_duration", 0.65f)),

@@ -587,6 +587,68 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     dash corridor (`min(baseReach, 2 * along)`, clearance `110`) so caster and clone collide simultaneously on close targets.
   - **Economy & Zenitsu**: raised `ShiroProjection.BlackMarketCostBonusPercent` from `+50%` to `+75%` (`black_market_cost_bonus_pct`),
     and lowered `ZenitsuD` base `finisher_damage_multiplier` from `2.0` to `1.75` (`2.25` with `ZenitsuTalents.ThunderclapFinisher`).
+- 2026-12-07 — Zenitsu stun removal, basic-dispel marks & faster `ZenitsuD` finisher (`zenitsu_abilities.kv.txt`,
+  `ZenitsuChargedDash.cs`, `ZenitsuD.cs`, `ZenitsuF.cs`, `ZenitsuR.cs`, `ZenitsuT.cs`, `ZenitsuTalents.cs`,
+  `AbilityVisuals.Zenitsu.cs`, `TalentVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`):
+  - Removed all hit stuns across `ZenitsuQ`, `ZenitsuW`, `ZenitsuE` dash hits, `ZenitsuD` mark bursts, `ZenitsuR`
+    approach/final hits, `ZenitsuF`, `ZenitsuTalents.ThunderclapFinisher` (`FinisherStunBonus = 0`), and
+    `ZenitsuTalents.ThunderRetaliation` (`RetaliationStunDuration = 0`), keeping only airborne knockup disables on
+    full-charge `ZenitsuE` (`ZenitsuE.AirDuration`) / charged `ZenitsuR` (`ZenitsuR.AirDuration`) and micro-stuns on
+    `ZenitsuT` (`0.195 s` charge pulses, `0.15 s` close passes and close/distant final dashes).
+  - Made `ZenitsuD` marks removable by basic debuff dispels (`ZenitsuD.OnEnemyDispelled` no longer requires `strong`),
+    clearing `ZenitsuD.Finishing` when the last mark is dispelled.
+  - Sped up `ZenitsuD` mark detonation by 25%: `ZenitsuD.FinisherDelay` `0.6 -> 0.45 s` with `ZenitsuD.FinisherRate`
+    `0.75 -> 1.0` so `spell17` still reaches the exact `0.45 s` clip pose on burst.
+  - Rebalanced Zenitsu base vs talent damage and `ZenitsuTalents.LightningForm` (`zenitsu.kv.txt`,
+    `ZenitsuChargedDash.cs`, `ZenitsuTalents.cs`): raised base Agility `57 -> 64` (+12.3% base damage), lowered
+    damage talent scaling (`ZenitsuTalents.LightningAgilityBonus` `12 -> 4`, `ZenitsuTalents.FinisherDamageBonus`
+    `0.5 -> 0.25`, `ZenitsuTalents.ZigzagDamagePerJumpBonus` `0.10 -> 0.05`, `ZenitsuTalents.TempestFinalDamageBonus`
+    `0.5625 -> 0.25`), kept Pure damage and wall pass-through on `ZenitsuTalents.LightningForm`, and removed AoE
+    immunity (`Ability.IsDirectOnlyActive`) from `ZenitsuChargedDash`.
+- 2026-12-07 — Li Shuwen E LVL 2 & round-persistent Harmony/Destruction (`li_shuwen_abilities.kv.txt`,
+  `LiShuwenE.cs`, `LiShuwenD.cs`, `AbilityVisuals.LiShuwen.cs`, `PatchNotesPanel.cs`, `LiShuwenBalanceTests.cs`):
+  - Raised `LiShuwenE` default combat level (`LiShuwenE.BaseCombatLevel`) from `1` to `2`
+    (`LiShuwenTalents.LethalShadow` still caps non-zero skills to `1`).
+  - Preserved `LiShuwenD.Harmony`, `LiShuwenD.Destruction`, and matching `LiShuwenD.HarmonyStealthActive` across
+    `LiShuwenD.OnRoundReset` (keeping `LiShuwenD.ResetSnapshotState` zeroing them on fresh match / rematch) and paused
+    `LiShuwenD` meditation while `sim.Rounds.Enabled && (!sim.Rounds.Active || sim.Rounds.InBuyPhase)` so standing
+    idle during round intermission or Buy Phase never decays Destruction before combat starts.
+  - Reverted `+20%` `LiShuwenTalents.RelentlessAdvance` E damage buff back to dash-only (`+100 u`); kept `LiShuwenE` at LVL 2.
+- 2026-12-07 — Zenitsu base Agility `54` & Red 2 (`ZenitsuTalents.EndlessThunder`) rework (`zenitsu.kv.txt`,
+  `Order.cs`, `NetPackets.cs`, `Ability.cs`, `SimulationOrders.cs`, `PlayerInput.cs`, `ZenitsuTalents.cs`,
+  `ZenitsuD.cs`, `UnitViews.Zenitsu.cs`):
+  - Lowered Zenitsu base Agility (`Unit.BaseAgility` in `zenitsu.kv.txt`) from `64` to `54` (`58` with White 1 `+4`).
+  - Added hero-agnostic `OrderKind.Interact` + `IGroundZoneInteractAbility` (RMB move-click on active ground zone in
+    `PlayerInput.cs`, zero hero coupling, zero extra `InputPacket` bytes).
+  - Expanded `ZenitsuTalents.EndlessThunder`: D mark bursts strike targets with F-style lightning
+    (`ZenitsuD.CueEndlessMarkLightning`, `zenitsu_strike.vpcf`), dealing `3%` enemy max HP pure damage, `0.1 s`
+    micro-stun, `+1` charge, and `-5 s` to the beacon CD; every `20 s` spawns a Zenitsu-only (`ownHeroUnit`)
+    clickable `300 u` circle within `300..1200 u` lasting `10 s` (RMB click teleports there with lightning cues,
+    `+1` charge, and `-3 s` non-combo CDs; serialized in `ZenitsuD` snapshot state); restored `ZenitsuE` dash-hit
+    stun (`0.325–1.625 s`).
+- 2026-12-07 — Ikki per-ability RMB cursor-aim toggle & Eternal Shura cleanup (`Ability.cs`, `SimulationOrders.cs`,
+  `GameNet.cs`, `HeroPanel.Slots.cs`, `Ikki.cs`, `IkkiBook.cs`, `IkkiT.cs`, `AbilityVisuals.Ikki.cs`,
+  `TalentVisuals.Ikki.cs`, `PatchNotesPanel.cs`, `IkkiTalentTests.cs`):
+  - Added hero-agnostic `IRightClickToggleAbility`, `Simulation.ToggleAbilityMode`, and reliable
+    `MatchActionKind.ToggleAbilityMode` triggered by RMB on HUD ability slots (`HeroPanel.Slots.cs`).
+  - Moved cursor-aiming (`IkkiQ.CursorAim` serialized in snapshots, shown via `.toggled` HUD highlight) from
+    `IkkiTalents.EternalShura` onto independent RMB toggles for `IkkiQ`, `IkkiW`, `IkkiT`, and `IkkiBookDash` (Q);
+    `IkkiTalents.EternalShura` («Вечная Шура») now solely grants passive permanent Shura.
+- 2026-12-07 — `IkkiT` charged-release & item reactions, `StrashilkaMineAbility` stealth, and `DanteClockModifier` audit
+  (`SimulationOrders.cs`, `SimulationItems.cs`, `SimulationItems.Deployables.cs`, `SimulationMatch.cs`, `Strashilka.cs`,
+  `FogOfWarView.cs`, `IkkiT.cs`, `ZenitsuChargedDash.cs`, `ZenitsuF.cs`, `LiShuwen.cs`, `LeiHengQ.cs`,
+  `LeiHengModifiers.cs`):
+  - `Simulation.CompleteCast` accepts `notifyReaction` so 2nd-press early releases of charged abilities
+    (`ZenitsuChargedDash`, `ZenitsuF`, `LiShuwenQ`, `LeiHengQ`, `IkkiT`) trigger `IkkiT.React` without double-firing
+    `ZenitsuW`.
+  - Added `Simulation.NotifyItemUsed` (`SimulationItems.cs`) so `IkkiT` with `IkkiTalents.PhantomStrike` also reacts
+    to enemy item activations (including pre-teleport hook for `ItemId.BlinkDagger` and `BatRecastModifier`).
+  - Made armed `Loadouts.StrashilkaMine` hidden from enemies (`Simulation.IsVisibleToTeam` / `FogOfWarView` until
+    `StrashilkaMineStage.Opening`) and persistently invisible (`IPassiveStatsAbility.GrantsPersistentInvisibility`) so
+    allies render the chest in stealth (`UnitViews.Items.cs`).
+  - Hardened `Simulation.FinishDanteClock` (reset lag history & call `Simulation.SyncTimeScales` on revive),
+    `SimulationMatch.cs` round stepping (defensive defeat-timer arming when all team heroes are dead after
+    `Unit.RoundRevivePending` clears), and `LeiHengBurnModifier` (`breaksInvisibility: false` on burn DoT ticks).
 
 ## Networking
 
@@ -2075,3 +2137,12 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-07 — Tighten WC3 MDX `_SoftFade` (`0.90 → 0.25 m`), exclude `Wc3RibbonTrail` & `MdxFilterMode.Modulate`/`MdxFilterMode.Modulate2x`, and preserve HDR peak in ShiftHueLinear (`MdxDefinition.cs`, `VfxPlayer.Wc3.cs`, `VfxPlayer.Collect.cs`, `VfxPlayer.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`):
   - A/B captures on Heracles (`HeraclesCharge` dash dust & slam) showed `0.90 m` soft-fade washing out low-to-ground dust puffs (`cf.mdx`, `dustwindfaster3.mdx`) and dimming hero-adjacent weapon ribbons/slashes, while `0.0 m` left sharper curb/ground intersections on vertical rings (`white-qiquan.mdx`, `LiShuwenT`). Lowered soft-fade to `0.25 m`, restricted it to depth-tested `MdxFilterMode.Blend`/`MdxFilterMode.Additive`/`MdxFilterMode.AddAlpha` MDX layers (keeping `MdxFilterMode.Modulate`/`MdxFilterMode.Modulate2x` dark smoke and `Wc3RibbonTrail` blade ribbons crisp without triggering `VfxPlayer.WantsSceneDepth`), and normalized HDR peak inside `Assets/Fbt/View/Vfx/Wc3Mdx.shader` ShiftHueLinear so `MdxInstance.Tint > 1` + `MdxInstance.HueShift` stay accurate. (Rejected: keeping `0.90 m` everywhere, or removing soft-fade completely.)
 
+- 2026-12-07 — Zenitsu follow-up tuning (AGI 70, default Q/E/R vector ricochet, W +25% speed, D `0.3` s burst + `80%` `1.0` s slow, Red 2 `0.25/s`), `ZenitsuCombo` flight timer fix & LVL clash audit (`zenitsu.kv.txt`, `zenitsu_abilities.kv.txt`, `Ability.cs`, `Unit.cs`, `Modifier.cs`, `SimulationDash.cs`, `SimulationProjectile.cs`, `SimulationMatch.cs`, `ZenitsuChargedDash.cs`, `ZenitsuQ.cs`, `ZenitsuE.cs`, `ZenitsuR.cs`, `ZenitsuD.cs`, `ZenitsuTalents.cs`, `ZenitsuCombo.cs`, `HudModifiers.cs`, `AbilityVisuals.Zenitsu.cs`, `TalentVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`, `CombatAuditFixTests.cs`, `ProjectileCombatTests.cs`, `ZenitsuTalentTests.cs`, `ZenitsuWhiteTalentTests.cs`):
+  - **Zenitsu tuning**: raised base Agility `54 → 70` (`74` with `ZenitsuTalents.LightningAgility`), raised `ZenitsuTalents.PassiveChargePerSecond` `0.1 → 0.25/s`, moved Q/E/R vector obstacle ricochet (`IVectorBounceAbility`) from `ZenitsuTalents.RicochetFlash` to baseline (Yellow 4 now only unlocks `ZenitsuF`), increased `zenitsu_w` dash speed by `+25%` (`700–5400 → 875–6750`), sped up `ZenitsuD.FinisherDelay` `0.45 → 0.3` s (`ZenitsuD.FinisherRate` `1.5`), and applied a dispellable `ZenitsuMarkSlowModifier` (`-80%` move speed for `1.0` s) on `ZenitsuD` mark bursts.
+  - **`ZenitsuCombo` flight no longer freezes round/defeat timers**: extracted `Ability.PausesDefeatTimer` / `Unit.PausesDefeatTimer` (defaulting to `Ability.IsComboProtectedActive`) for `SimulationMatch.cs`, overridden by `ZenitsuCombo` to `Protected && !InFlight` so the 30 s aerial flight no longer blocks `RoundState.DefeatRemaining0`/`RoundState.DefeatRemaining1` or freezes `RoundState.Remaining` after a team wipe.
+  - **LVL clash & lag-comp fixes**: removed `Ability.IgnoresLowerLevelClash` from `ZenitsuChargedDash` (leaving it only on invulnerable `LiShuwenCombo` / `ZenitsuCombo` dashes) so full-charge Zenitsu LVL 2/3 dashes destroy lower-LVL projectiles (including LVL 1 `ItemId.PigBrick` / `ItemId.PigBrickPoint`) and cancel lower-LVL dashes instead of skipping clash and getting stunned by them; added clash-level enforcement in `SimulationProjectile.cs` and `SimulationDash.cs` hit loops before defense resolution so lag-compensated hits can never let a LVL 1 projectile or dash hit/stun an active LVL 2+ dasher. (Rejected: keeping `Ability.IgnoresLowerLevelClash` on non-invulnerable `ZenitsuChargedDash` after removing `ZenitsuTalents.LightningForm` AoE immunity.)
+- 2026-12-07 — Rin Zelretch base CD `360 → 180` s, Li Shuwen G stays LVL 3 under Destruction + Chinese tooltip & R `1.5×` backstab (`zelretch_sword.kv.txt`, `Items.cs`, `LiShuwenCombo.cs`, `LiShuwenR.cs`, `AbilityVisuals.LiShuwen.cs`, `TalentVisuals.LiShuwen.cs`, `GameHud.cs`, `PatchNotesPanel.cs`, `MatchEconomyTests.cs`, `LiShuwenBalanceTests.cs`):
+  - Halved base `ItemCatalog.ZelretchCooldown` (`360 → 180` s; upgraded Rin sum-of-refreshed-cooldowns behavior unchanged).
+  - Kept `LiShuwenCombo.EffectiveCombatLevel` at base LVL 3 (via `Simulation.BoostCombatLevel`) even with `LiShuwenTalents.LethalShadow`, raised `LiShuwenR.BackstabMultiplier` `1.25 → 1.5`, translated `LiShuwenCombo` title & tooltip to Chinese by default, and attached a runtime OS CJK fallback font (Microsoft YaHei / SimHei) on `GameHud` `PanelTextSettings` so CJK tooltips render cleanly without bundling a multi-megabyte font asset.
+- 2026-12-08 — Li Shuwen Harmony shred cap `100`, `LiShuwenF` `+100` Harmony restore & `50` min damage proc threshold (`li_shuwen_abilities.kv.txt`, `LiShuwenD.cs`, `LiShuwenF.cs`, `SimulationCombat.cs`, `LiShuwenCombo.cs`, `AbilityVisuals.LiShuwen.cs`, `TalentVisuals.LiShuwen.cs`, `PatchNotesPanel.cs`, `LiShuwenFTests.cs`, `LiShuwenBalanceTests.cs`):
+  - Added `LiShuwenD.Red2ShredMaxStacks` (`100` under `LiShuwenTalents.GrandmasterFlow`, while base and `LiShuwenTalents.LethalShadow` remain `50`), raised `LiShuwenF.ProcHarmonyRestore` `50 → 100`, and added `LiShuwenF.ProcMinDamage` (`50`) evaluated against post-mitigation final damage in `Simulation.ApplyDamage` so small DoT/bleed/multi-tick chips (`< 50`) no longer trigger F while `LiShuwenCombo` counter-stance probes pass real combo damage so G still procs enemy F cleanly. (Rejected: checking pre-MR raw damage or blocking sub-50 damage without letting it pass through.)

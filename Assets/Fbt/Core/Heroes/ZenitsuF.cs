@@ -97,7 +97,7 @@ namespace Fbt.Core
         internal bool RouteOrder(Simulation sim, Unit caster, bool release, Vector2 target)
         {
             if (caster.Casting != this || !caster.IsAlive || caster.IsStunned || !Simulation.IsFinite(target)) return false;
-            if (release) { sim.CompleteCast(caster); return true; }
+            if (release) { sim.CompleteCast(caster, notifyReaction: true); return true; }
             if (points.Count >= MaxAllowedSegments(caster)) return false;
             var start = points.Count > 0 ? points[points.Count - 1] : Origin;
             if (!Simulation.TryDirection(start, target, out var dir, out double distance) || distance < 16.0) return false;
@@ -183,7 +183,8 @@ namespace Fbt.Core
                 : sim.ApplyMagicalDamage(caster, target, raw);
             if (sim.WasHitCountered(caster, target, dealt)) return;
             if (!sim.SurvivedHit(caster, target, hpBefore, damage * caster.OutgoingDamageMultiplier)) return;
-            sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
+            float stun = MinStun + (MaxStun - MinStun) * progress;
+            if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.
             var passive = ZenitsuD.Of(caster);
             passive?.MarkTarget(caster, target, passive.MarkMinCharge);

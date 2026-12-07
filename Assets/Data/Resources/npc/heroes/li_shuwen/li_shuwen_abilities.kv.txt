@@ -75,6 +75,7 @@
 			"red2_meditation_cd_per_second" "0.5"
 			"red2_shred_stat_per_tick" "1.5"
 			"red2_shred_mr_percent_per_tick" "0.5"
+			"red2_shred_max_stacks"	"100"
 			"red2_multi_hit_ticks"	"3"
 			"harmony_max"			"100"
 			"harmony_gain_per_second" "12.5"
@@ -134,7 +135,7 @@
 
 	"li_shuwen_e"
 	{
-		"CombatLevel"				"1"
+		"CombatLevel"				"2"
 		"AbilityValues"
 		{
 			"custom_cast_time"		"0.2"
@@ -190,7 +191,8 @@
 			"custom_cast_time"		"0.0"
 			"custom_cooldown"		"30.0"
 			"stance_duration"		"1.0"
-			"proc_harmony_restore"	"50"
+			"proc_harmony_restore"	"100"
+			"proc_min_damage"		"50"
 			"behind_offset"			"120"
 			"strike_delay"			"0.30"
 			"burst_delay"			"0.60"

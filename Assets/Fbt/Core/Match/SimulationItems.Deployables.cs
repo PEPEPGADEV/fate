@@ -541,6 +541,8 @@ namespace Fbt.Core
         {
             if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
             if (target.Team == viewerTeam) return true;
+            if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
+                return false;
             bool selfRevealed = (target.RevealsOwnerToEnemies && !HasLenStealth(target)) || HasTeamTargetReveal(target, viewerTeam);
             bool modFogReveal = HasModifierFogReveal(target, viewerTeam);
             bool fogBypass = selfRevealed || modFogReveal || (target.Kind != UnitKind.Ward

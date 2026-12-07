@@ -29,7 +29,8 @@ namespace Fbt.Core
 
         public int CombatLevel { get; private set; }
         public float StanceDuration { get; private set; }
-        public float ProcHarmonyRestore { get; private set; } = 50f;
+        public float ProcHarmonyRestore { get; private set; } = 100f;
+        public float ProcMinDamage { get; private set; } = 50f;
         public float BehindOffset { get; private set; }
         public float StrikeDelay { get; private set; }
         public float BurstDelay { get; private set; }
@@ -86,7 +87,8 @@ namespace Fbt.Core
                 Cooldown = Kv1.Float(values, "custom_cooldown"),
                 CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 2f),
                 StanceDuration = Kv1.Float(values, "stance_duration"),
-                ProcHarmonyRestore = Math.Max(0f, Kv1.Float(values, "proc_harmony_restore", 50f)),
+                ProcHarmonyRestore = Math.Max(0f, Kv1.Float(values, "proc_harmony_restore", 100f)),
+                ProcMinDamage = Math.Max(0f, Kv1.Float(values, "proc_min_damage", 50f)),
                 BehindOffset = Kv1.Float(values, "behind_offset"),
                 StrikeDelay = Kv1.Float(values, "strike_delay"),
                 BurstDelay = Kv1.Float(values, "burst_delay"),
@@ -143,8 +145,9 @@ namespace Fbt.Core
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             procTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
-        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) =>
-            Stage == LiShuwenFStage.Stance && owner.IsAlive && source != null && source.Team != owner.Team;
+        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
+            Stage == LiShuwenFStage.Stance && owner.IsAlive && source != null && source.Team != owner.Team
+            && (ProcMinDamage <= 0f || expectedDamage >= ProcMinDamage - 1e-4f);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -158,6 +161,8 @@ namespace Fbt.Core
         internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
         {
             if (Stage != LiShuwenFStage.Stance || !owner.IsAlive || source == null || source == owner || source.Team == owner.Team)
+                return false;
+            if (ProcMinDamage > 0f && amount < ProcMinDamage - 1e-4f)
                 return false;
 
             Unit attacker = source.IsAlive && source.IsTargetable && !source.IsComboProtected ? source : null;

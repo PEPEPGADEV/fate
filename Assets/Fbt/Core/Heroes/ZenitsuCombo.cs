@@ -122,6 +122,7 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) =>
             Active && (order.Kind != OrderKind.Cast || order.AbilityIndex != 0 && order.AbilityIndex != caster.abilities.IndexOf(DashAbility));
         internal override bool IsComboProtectedActive(Unit caster) => Protected;
+        internal override bool PausesDefeatTimer(Unit caster) => Protected && !InFlight;
         public bool IsExcludedFromCaptureZone(Unit caster) => Hidden;
         internal override bool IsComboAnchoredActive(Unit caster) => Active || (caster.IsAlive && caster.Casting == this);
         internal override bool GrantsEnemyFogVisionActive(Unit caster) => Protected;

@@ -185,20 +185,20 @@ namespace Fbt.View
                         "EXTREME STRENGTH [極力] (F)",
                         "Hud/lei_heng_inner_strength",
                         $"Inner Strength [底力] становится Extreme Strength [極力]: стаки не убывают, предел увеличен до {DescriptionBlocks.Val(LeiHengTalents.ExtremeStrengthMaxStacks.ToString())} {DescriptionBlocks.Muted("(вместо 15)")}.",
-                        $"Каждый стак дополнительно даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(LeiHengTalents.ExtremeStrengthMrPerStack * 100f, "0.#")}%")} маг. защиты и {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack, "0.#")}%")} скорости рывков.",
-                        $"Через {DescriptionBlocks.Val(DescriptionBlocks.Sec(LeiHengTalents.OutOfCombatRegenDelay, "0.#"))} вне боя восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.OutOfCombatRegenPctPerSec, "0.#")}% макс. HP/с")}.")
+                        $"Каждый стак дополнительно даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(LeiHengTalents.ExtremeStrengthMrPerStack * 100f, "0.##")}%")} маг. защиты и {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack, "0.##")}%")} скорости рывков.",
+                        $"Через {DescriptionBlocks.Val(DescriptionBlocks.Sec(LeiHengTalents.OutOfCombatRegenDelay, "0.#"))} вне боя восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.OutOfCombatRegenPctPerSec, "0.##")}% макс. HP/с")}.")
                     .TalentPoints(
                         "red",
                         "ПЕРЕЗАРЯДКА И УРОН (D / R)",
                         "Hud/lei_heng_d",
                         "Пополнение патронов перезарядкой (D) доступно 1× за раунд (с Capo IIII D остаётся контратакой; старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery).",
-                        $"Все способности накладывают {DescriptionBlocks.Ctrl($"+{LeiHengTalents.Red1BonusTremor}")} Тремор; базовый урон Tanglecleaver (R) увеличен на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.Red1TanglecleaverBaseBonus, "0.##")} × сила атаки")} {DescriptionBlocks.Muted("(1.55 → 2.3)")}.",
+                        $"Все способности накладывают {DescriptionBlocks.Ctrl($"+{LeiHengTalents.Red1BonusTremor}")} Тремор; базовый урон Tanglecleaver (R) увеличен на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.Red1TanglecleaverBaseBonus, "0.###")} × сила атаки")} {DescriptionBlocks.Muted("(1.55 → 2.075)")}.",
                         $"Весь наносимый урон Лэй Хэна (кроме Burn) снижен на {DescriptionBlocks.Ctrl($"{red1DropPct}%")}.")
                     .TalentPoints(
                         "red",
                         "SHIN (心) - TIANTUI STAR [天退星]",
                         "Hud/lei_heng_shin",
-                        $"Активируется на весь раунд после траты {DescriptionBlocks.Val(LeiHengTalents.ShinRequiredRoundsSpent.ToString())} патронов: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0")}%")} лечения от способностей и {DescriptionBlocks.Val($"+{LeiHengTalents.ShinCombatLevelBonus} LVL")} к атакам {DescriptionBlocks.Muted("(не влияет на уровни защит)")}.",
+                        $"Активируется на весь раунд после траты {DescriptionBlocks.Val(LeiHengTalents.ShinRequiredRoundsSpent.ToString())} патронов: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0.#")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0.#")}%")} лечения от способностей и {DescriptionBlocks.Val($"+{LeiHengTalents.ShinCombatLevelBonus} LVL")} к способностям {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.",
                         "Удары ближней серии Q/W, рекасты Q2/W2, рывки Q/W, серия E, контратака Capo IIII и прыжок R не прерываются оглушением (зарядка рывков Q/W и подготовка R на земле по-прежнему сбиваются).")
                     .ToString(),
                 LeiHengTalents.TiantuiStar => DescriptionBlocks.Create()
@@ -211,7 +211,7 @@ namespace Fbt.View
                         "Hud/lei_heng_savage_ammo",
                         $"Перезарядка (D) заряжает Savage Tigermark Round: {DescriptionBlocks.Guard("+50%")} скорости рывков {DescriptionBlocks.Muted("(вместо +30%)")} и {DescriptionBlocks.Accent("×2 Burn")}.",
                         $"Tanglecleaver (R) тратит только {DescriptionBlocks.Val("1")} патрон вместо всего барабана ({DescriptionBlocks.Accent("+0.9 × сила атаки")} и {DescriptionBlocks.Accent("+6 Burn")} с Savage), сохраняя оставшиеся патроны.",
-                        $"С патронами уровни атак {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на уровни защит)")}.")
+                        $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.")
                     .TalentPoints(
                         "red",
                         "OVERHEAT И УСКОРЕНИЕ КД",

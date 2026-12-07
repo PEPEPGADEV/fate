@@ -24,7 +24,7 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 2;
         public float CastRange { get; private set; } = 350f;
-        public float DamageMultiplier { get; private set; } = 1.2f;
+        public float DamageMultiplier { get; private set; } = 0.9f;
         public float LaunchDuration { get; private set; } = MetalBatTalents.HeavyBallLaunchDuration;
         public float LaunchPeakHeight { get; private set; } = MetalBatTalents.HeavyBallPeakHeight;
 
@@ -40,7 +40,7 @@ namespace Fbt.Core
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.26f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 12.0f),
                 CastRange = Math.Max(100f, Kv1.Float(v, "cast_range", 350f)),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.2f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 0.9f),
                 LaunchDuration = Math.Max(0.4f, Kv1.Float(v, "launch_duration", MetalBatTalents.HeavyBallLaunchDuration)),
                 LaunchPeakHeight = Math.Max(60f, Kv1.Float(v, "launch_peak_height", MetalBatTalents.HeavyBallPeakHeight)),
             };
@@ -148,8 +148,8 @@ namespace Fbt.Core
         public float BehindOffset { get; private set; } = 92f;
         public float SlamForwardOffset { get; private set; } = 105f;
         public float SlamRadius { get; private set; } = 310f;
-        public float MinDamageMultiplier { get; private set; } = 2.2f;
-        public float MaxDamageMultiplier { get; private set; } = 5.2f;
+        public float MinDamageMultiplier { get; private set; } = 1.65f;
+        public float MaxDamageMultiplier { get; private set; } = 3.9f;
         public float SpiritDamagePctPerPoint { get; private set; } = 0.75f;
         public float StunDuration { get; private set; } = 1.05f;
         public float KnockbackDistance { get; private set; } = 320f;
@@ -183,8 +183,8 @@ namespace Fbt.Core
                 BehindOffset = Math.Max(40f, Kv1.Float(v, "behind_offset", 92f)),
                 SlamForwardOffset = Math.Max(0f, Kv1.Float(v, "slam_forward_offset", 105f)),
                 SlamRadius = Math.Max(100f, Kv1.Float(v, "slam_radius", 310f)),
-                MinDamageMultiplier = Kv1.Float(v, "min_damage_multiplier", 2.2f),
-                MaxDamageMultiplier = Kv1.Float(v, "max_damage_multiplier", 5.2f),
+                MinDamageMultiplier = Kv1.Float(v, "min_damage_multiplier", 1.65f),
+                MaxDamageMultiplier = Kv1.Float(v, "max_damage_multiplier", 3.9f),
                 SpiritDamagePctPerPoint = Math.Max(0f, Kv1.Float(v, "spirit_damage_pct_per_point", 0.75f)),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 1.05f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 320f)),
@@ -266,7 +266,7 @@ namespace Fbt.Core
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             procTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
-        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) =>
+        internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
             Stage == MetalBatUnbrokenStage.Stance && owner.IsAlive && source != null && source != owner && source.Team != owner.Team;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
@@ -580,11 +580,11 @@ namespace Fbt.Core
         public int CombatLevel { get; set; } = 2;
         public float MaxCatchRange { get; private set; } = 1650f;
         public float SlamRadius { get; private set; } = 280f;
-        public float SlamDamageMultiplier { get; private set; } = 1.8f;
+        public float SlamDamageMultiplier { get; private set; } = 1.35f;
         public float SlamStunDuration { get; private set; } = 0.65f;
         public float SlamKnockbackDistance { get; private set; } = 300f;
         public float SlamKnockbackDuration { get; private set; } = 0.28f;
-        public float ReverseDamageMultiplier { get; private set; } = 1.2f;
+        public float ReverseDamageMultiplier { get; private set; } = 0.9f;
         public float ReverseStunDuration { get; private set; } = 0.30f;
         public float ReverseKnockbackDistance { get; private set; } = 620f;
         public float ReverseKnockbackDuration { get; private set; } = 0.42f;
@@ -613,11 +613,11 @@ namespace Fbt.Core
                 Cooldown = Kv1.Float(v, "custom_cooldown", 15.0f),
                 MaxCatchRange = Math.Max(300f, Kv1.Float(v, "max_catch_range", 1650f)),
                 SlamRadius = Math.Max(80f, Kv1.Float(v, "slam_radius", 280f)),
-                SlamDamageMultiplier = Kv1.Float(v, "slam_damage_multiplier", 1.8f),
+                SlamDamageMultiplier = Kv1.Float(v, "slam_damage_multiplier", 1.35f),
                 SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.65f)),
                 SlamKnockbackDistance = Math.Max(0f, Kv1.Float(v, "slam_knockback_distance", 300f)),
                 SlamKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "slam_knockback_duration", 0.28f)),
-                ReverseDamageMultiplier = Kv1.Float(v, "reverse_damage_multiplier", 1.2f),
+                ReverseDamageMultiplier = Kv1.Float(v, "reverse_damage_multiplier", 0.9f),
                 ReverseStunDuration = Math.Max(0f, Kv1.Float(v, "reverse_stun_duration", 0.30f)),
                 ReverseKnockbackDistance = Math.Max(0f, Kv1.Float(v, "reverse_knockback_distance", 620f)),
                 ReverseKnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "reverse_knockback_duration", 0.42f)),

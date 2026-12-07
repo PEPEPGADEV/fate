@@ -23,12 +23,13 @@ namespace Fbt.Core
     /// stuns + revokes seals for a duration scaling with how long the bait lay armed before proccing
     /// (min 0.5 s up to 4.5 s over 20 s), opens the chest, and summons Bashenan behind the closest victim.
     /// </summary>
-    public sealed class StrashilkaMineAbility : Ability
+    public sealed class StrashilkaMineAbility : Ability, IPassiveStatsAbility
     {
         public const float CheckInterval = 0.1f;
         public const float OpenDuration = 3f;
 
         public override bool IsPassive => true;
+        bool IPassiveStatsAbility.GrantsPersistentInvisibility(Unit owner) => Stage == StrashilkaMineStage.Armed;
         public StrashilkaMineStage Stage { get; private set; }
         public float Timer { get; private set; }
         public float ArmedElapsed { get; private set; }

@@ -19,7 +19,7 @@ namespace Fbt.Core
         public const int OneInchPower = 3;
         /// <summary>+12 Agility and +25 Move Speed (persists through passive break).</summary>
         public const int SwiftStep = 4;
-        /// <summary>+100 E dash distance.</summary>
+        /// <summary>+100 E dash distance and +20% E damage.</summary>
         public const int RelentlessAdvance = 5;
         /// <summary>+50 W and R cast range, and +0.21 x AGI per R strike.</summary>
         public const int CloseQuarters = 6;

@@ -533,7 +533,7 @@ namespace Fbt.View
                 LiShuwenTalents.TwinBarge => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/li_shuwen_e", "Сокрушающее плечо")
                     .Summary("«Сокрушающее плечо» (E) призывает клона зеркально за ближайшим врагом на линии рывка (или на противоположном конце, сквозь препятствия), который сталкивается с целью одновременно с Ли Шувэнем.")
-                    .Stat("Удар клона", $"{DescriptionBlocks.Val("LVL 1")} · {DescriptionBlocks.Accent("1.21 × СИЛ")}")
+                    .Stat("Удар клона", $"{DescriptionBlocks.Val("LVL 2")} · {DescriptionBlocks.Accent("1.21 × СИЛ")}")
                     .Stat("Сжатие между ними", $"{DescriptionBlocks.Accent("+1.1 × СИЛ")} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl("1.0\u00A0с")} {DescriptionBlocks.Muted("(удар о стену и в спину)")}")
                     .Note("Клон появляется и проходит сквозь стены; сжатие гасит отбрасывание, засчитывается как удар в спину и усиливается талантом «Сокрушение о стену».")
                     .ToString(),
@@ -558,8 +558,8 @@ namespace Fbt.View
                         $"Вместо лечения в медитации — рывок по атаке-перемещению на {DescriptionBlocks.Val("500")} после попадания способностью {DescriptionBlocks.Muted("(кроме G)")} или применения F {DescriptionBlocks.Muted("(при 100% проходит сквозь здания)")}.",
                         $"Ослабление: {DescriptionBlocks.Val("1")} стак за {DescriptionBlocks.Val("2%")} макс. HP {DescriptionBlocks.Muted("(10\u00A0с, до 50; без усиления отбрасывания)")} — {DescriptionBlocks.Accent("+1%")} входящего урона, {DescriptionBlocks.Ctrl("−1%")} бега и поворота {DescriptionBlocks.Muted("(до 50%)")}.")
                     .TalentPoints("red", "ВСЕ СПОСОБНОСТИ", null,
-                        $"Способности с уровнем становятся {DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("(способности без LVL остаются без уровня)")}.",
-                        $"Весь урон становится {DescriptionBlocks.Accent("чистым")}; удары в спину наносят {DescriptionBlocks.Accent("×2")} {DescriptionBlocks.Muted("(T — ×1.5, R — ×1.25)")}.")
+                        $"Способности с уровнем (кроме G) становятся {DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("(комбо G сохраняет LVL 3; способности без LVL остаются без уровня)")}.",
+                        $"Весь урон становится {DescriptionBlocks.Accent("чистым")}; удары в спину наносят {DescriptionBlocks.Accent("×2")} {DescriptionBlocks.Muted("(T и R — ×1.5)")}.")
                     .TalentPoints("red", "F · ТЕНЕВОЙ ДВОЙНИК", "Hud/li_shuwen_f_destruction",
                         $"Активно: подготовка {DescriptionBlocks.Val("0\u00A0с")} · КД {DescriptionBlocks.Val("20\u00A0с")} · {DescriptionBlocks.Val("LVL 1")} · невидимость {DescriptionBlocks.Guard("3\u00A0с")} {DescriptionBlocks.Muted("(заряжает рывок D)")}.",
                         $"Клон сквозь препятствия до {DescriptionBlocks.Val("950")}: {DescriptionBlocks.Accent("1.1 × ЛОВ")} {DescriptionBlocks.Muted("(чист., не снимает невидимость)")}.",
@@ -578,13 +578,13 @@ namespace Fbt.View
                         $"Медитация вне обзора: {DescriptionBlocks.Guard("+67.5 HP/с")}, {DescriptionBlocks.Guard("+12.5")} Гармонии/с и {DescriptionBlocks.Val("−0.5\u00A0с/с")} КД всем способностям {DescriptionBlocks.Muted("(кроме G)")}.",
                         $"При {DescriptionBlocks.Val("100")} Гармонии: невидимость и {DescriptionBlocks.Guard("+50")} скорости {DescriptionBlocks.Muted("(раскрывается на 0.25\u00A0с при уроне; спадает на 50 или от G)")}.",
                         $"Попадание способностью {DescriptionBlocks.Muted("(включая G)")} режет её КД на {DescriptionBlocks.Val("1%")} от максимума за каждый стак ослабления на цели.",
-                        $"Ослабление усилено до {DescriptionBlocks.Val("−1.5")} к статам и {DescriptionBlocks.Val("−0.5%")} маг. защиты; Q, Q2, W и E бьют в {DescriptionBlocks.Val("3")} удара.")
+                        $"Ослабление усилено до {DescriptionBlocks.Val("−1.5")} к статам и {DescriptionBlocks.Val("−0.5%")} маг. защиты {DescriptionBlocks.Muted("(до 100 стаков)")}; Q, Q2, W и E бьют в {DescriptionBlocks.Val("3")} удара.")
                     .TalentPoints("red", "ТЕНЕВОЙ ШАГ (D)", "Hud/li_shuwen_d_harmony",
                         $"Атака по врагу в радиусе {DescriptionBlocks.Val("450")} из медитации или вне его обзора {DescriptionBlocks.Muted("(до 5\u00A0с, КД 15\u00A0с)")} мгновенно переносит за спину.",
                         "Бесшумно ведёт за целью под маскировкой с сохранением медитации (скрыта полоска здоровья, нельзя выделить, защита от способностей по площади).",
                         "Сбивается получением урона; при истинном зрении цель видит Ли Шувэня, а следование замедляется.")
                     .TalentPoints("red", "F · ОТВЕТНЫЙ ПОТОК", "Hud/li_shuwen_f",
-                        $"Контрстойка {DescriptionBlocks.Guard("1\u00A0с")} {DescriptionBlocks.Muted("(подготовка 0\u00A0с, КД 30\u00A0с, LVL 2)")}: гасит вражеский удар и даёт {DescriptionBlocks.Guard("+50")} Гармонии.",
+                        $"Контрстойка {DescriptionBlocks.Guard("1\u00A0с")} {DescriptionBlocks.Muted("(подготовка 0\u00A0с, КД 30\u00A0с, LVL 2, порог ≥ 50 урона)")}: гасит вражеский удар и даёт {DescriptionBlocks.Guard("+100")} Гармонии.",
                         $"Перенос за спину: контрудар {DescriptionBlocks.Accent("1.38 × ЛОВ")} {DescriptionBlocks.Muted("(заморозка 0.6\u00A0с)")}, отталкивание {DescriptionBlocks.Accent("1.92 × ЛОВ")}.",
                         $"Вихревое торнадо на {DescriptionBlocks.Val("1.8\u00A0с")}: {DescriptionBlocks.Accent("2.2 × ЛОВ")}.")
                     .TalentPoints("red", "Q · БЕЗ ВТОРОГО УДАРА", "Hud/li_shuwen_q",

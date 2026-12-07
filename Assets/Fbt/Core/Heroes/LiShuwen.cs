@@ -166,7 +166,7 @@ namespace Fbt.Core
         {
             if (caster.Casting == this && caster.IsAlive && !caster.IsStunned)
             {
-                sim.CompleteCast(caster);
+                sim.CompleteCast(caster, notifyReaction: true);
                 handled = true;
                 return true;
             }

@@ -70,7 +70,7 @@ namespace Fbt.Core
         public const int BaseballMaxPenaltySteps = 3;
         public const float HeavyBallLaunchDuration = 1.15f;
         public const float HeavyBallPeakHeight = 200f;
-        public const float HeavyBallQBonusDamageMult = 0.60f;
+        public const float HeavyBallQBonusDamageMult = 0.45f;
         public const float HeavyBallQKnockbackDistance = 960f;
         public const float HeavyBallQKnockbackDuration = 0.54f;
         public const float HeavyBallQKnockbackHeight = 110f;
@@ -100,7 +100,7 @@ namespace Fbt.Core
         public const int TechnicalityBonusProps = 1;
         public const int TechnicalityBonusRPopProps = 1;
         public const float TechnicalityQCooldownReduction = 1.5f;
-        public const float TechnicalityQDamageMultiplier = 2.0f;
+        public const float TechnicalityQDamageMultiplier = 1.5f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.MetalBat && unit.HasTalent(index);

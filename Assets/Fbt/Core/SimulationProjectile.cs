@@ -634,7 +634,34 @@ namespace Fbt.Core
                     }
                 }
                 if (reflectedByAbility || p.PendingEnd != null) break;
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source), zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0);
+                // Lag-compensated projectile hits (SeenPosition) can contact an active clashing dash that missed live ResolveAttackClashes; enforce LVL clash rules before unit damage/stun.
+                if (p.Params.CollideWithAttacks && p.Params.Level >= 0
+                    && target.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
+                    && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenByItem
+                    && !deflectedDashUnitIds.Contains(target.Id))
+                {
+                    var attacker = EffectiveProjectileAttacker(p, source);
+                    int projLvl = BoostLevelAgainst(attacker, target, p.Params.Level, 0, minLevel: 0, isItem: p.SourceItem != ItemId.None);
+                    int dashLvl = BoostLevelAgainst(target, attacker, td.Params.Level, td.Params.LevelClampDelta, minLevel: td.Params.ClashesAtZeroLevel ? 0 : 1);
+                    if (dashLvl >= projLvl)
+                    {
+                        float hitT = p.TargetUnitId >= 0 ? 1f : HitProgress(at, p.From, delta, lengthSq);
+                        if (DashDeflectProjectile(target, p, hitT, dashLvl, projLvl))
+                            break;
+                        bool equal = dashLvl == projLvl;
+                        bool silent = !equal && NotifyProjectileLostClash(p, null, target, hitT);
+                        p.PendingEnd = ProjectileEnd.Collide;
+                        p.Position = contact;
+                        if (!silent) EmitEvent(p.SourceId, equal ? SimEventKind.AttackClash : SimEventKind.DefensePierced, position: p.Position);
+                        if (equal)
+                        {
+                            td.PendingEnd = DashEnd.Collide;
+                            EmitEvent(target.Id, SimEventKind.AttackClash);
+                        }
+                        break;
+                    }
+                }
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source), zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0, isItemAttack: p.SourceItem != ItemId.None);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {

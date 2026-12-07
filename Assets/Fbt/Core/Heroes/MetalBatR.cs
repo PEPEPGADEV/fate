@@ -28,7 +28,7 @@ namespace Fbt.Core
         public int PopPropCount { get; private set; } = 2;
         public float PopAirDuration { get; private set; } = 1.25f;
         public float PopPeakHeight { get; private set; } = 220f;
-        public float DamageMultiplier { get; private set; } = 2.0f;
+        public float DamageMultiplier { get; private set; } = 1.5f;
         public float StunDuration { get; private set; } = 0.65f;
         public float KnockbackDistance { get; private set; } = 460f;
         public float KnockbackDuration { get; private set; } = 0.36f;
@@ -55,7 +55,7 @@ namespace Fbt.Core
                 PopPropCount = Math.Clamp((int)Kv1.Float(v, "pop_prop_count", 2f), 0, 6),
                 PopAirDuration = Math.Max(0.3f, Kv1.Float(v, "pop_air_duration", 1.25f)),
                 PopPeakHeight = Math.Max(40f, Kv1.Float(v, "pop_peak_height", 220f)),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 2.0f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.5f),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 0.65f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 460f)),
                 KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.36f)),

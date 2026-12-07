@@ -48,6 +48,7 @@ namespace Fbt.Net
         ToggleMasterPassive = 10,
         BuyMasterSeal = 11,
         RefreshMasterSeals = 12,
+        ToggleAbilityMode = 13,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -338,6 +339,7 @@ namespace Fbt.Net
         public void RequestToggleMasterPassive() => SendMatchAction(MatchActionKind.ToggleMasterPassive, 0, 0);
         public void RequestBuyMasterSeal() => SendMatchAction(MatchActionKind.BuyMasterSeal, 0, 0);
         public void RequestRefreshMasterSeals() => SendMatchAction(MatchActionKind.RefreshMasterSeals, 0, 0);
+        public void RequestToggleAbilityMode(int abilityIndex) => SendMatchAction(MatchActionKind.ToggleAbilityMode, abilityIndex, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
@@ -463,6 +465,7 @@ namespace Fbt.Net
                     MatchActionKind.ToggleMasterPassive => server.ToggleMasterPassive(actionUnit),
                     MatchActionKind.BuyMasterSeal => server.BuyMasterSeal(actionUnit),
                     MatchActionKind.RefreshMasterSeals => server.RefreshMasterSeals(actionUnit),
+                    MatchActionKind.ToggleAbilityMode => server.ToggleAbilityMode(actionUnit, msg.Arg0),
                     _ => false,
                 };
                 if (changed)

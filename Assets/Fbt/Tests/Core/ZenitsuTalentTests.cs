@@ -136,9 +136,7 @@ namespace Fbt.Core.Tests
 
             float expectedDmg = zen.Agility * ZenitsuCombo.Of(zen).LightningDamage * (1f - enemy.MagicResistance);
             Assert.AreEqual(4000f - expectedDmg, enemy.Health, 0.05f, "Enemy takes lightning damage once.");
-            Assert.IsTrue(enemy.IsStunned);
-            Assert.AreEqual(ZenitsuTalents.RetaliationStunDuration, enemy.MaxStunRemaining, 0.02f,
-                "Retaliation stun uses RetaliationStunDuration independently of Combo's 0 stun.");
+            Assert.IsFalse(enemy.IsStunned, "Retaliation lightnings must not stun.");
             Assert.IsNull(enemy.Knockback, "Retaliation must no longer knock enemies back.");
             Assert.AreEqual(ZenitsuTalents.RetaliationCooldown, d.RetaliationCooldownRemaining, 1e-4f);
 
@@ -206,10 +204,71 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, sim.Rounds.RoundNumber);
             Assert.AreEqual(d.MaxCharge, d.StoredCharge, 0.001f);
 
-            // Passive 0.1 charge/s regen when below max.
+            // Passive 0.25 charge/s regen when below max.
             d.StoredCharge = 0f;
             Run(sim, 5.0);
-            Assert.AreEqual(0.5f, d.StoredCharge, 0.01f);
+            Assert.AreEqual(1.25f, d.StoredCharge, 0.02f);
+        }
+
+        [Test]
+        public void Red2_EndlessThunder_MarkLightningAndClickableTeleportBeacon_AndRoundTripsSnapshot()
+        {
+            var sim = new Simulation();
+            var zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
+            var enemy = sim.Spawn(1, new Vector2(300f, 0f), 4000f, 0f);
+            var d = ZenitsuD.Of(zen);
+            var q = (ZenitsuQ)zen.Abilities[0];
+            var combo = ZenitsuCombo.Of(zen);
+
+            Unlock(sim, zen, ZenitsuTalents.EndlessThunder);
+            sim.Step();
+
+            // 1. Beacon spawns within 300..1200 u, lives 10 s, sets 20 s cooldown, and survives snapshot round-trip.
+            Assert.IsTrue(d.BeaconActive);
+            float dist = Vector2.Distance(zen.Position, d.BeaconPosition);
+            Assert.GreaterOrEqual(dist, ZenitsuTalents.EndlessBeaconMinSpawnRadius - 1f);
+            Assert.LessOrEqual(dist, ZenitsuTalents.EndlessBeaconSpawnRadius + 1f);
+            Assert.AreEqual(ZenitsuTalents.EndlessBeaconDuration, d.BeaconRemaining, 0.05f);
+            Assert.AreEqual(ZenitsuTalents.EndlessBeaconCooldown, d.BeaconCooldownRemaining, 0.05f);
+
+            var snap = Snapshot(sim);
+            var mirror = Restore(snap, authority: true);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+
+            // 2. Clicking outside the 300u beacon fails; clicking inside teleports, grants +1 charge, -3s non-combo CDs (not G), emits F lightning cues.
+            d.StoredCharge = 2f;
+            q.CooldownRemaining = 10f;
+            combo.CooldownRemaining = 200f;
+            Assert.IsFalse(sim.Apply(zen, Order.Interact(d.BeaconPosition + new Vector2(ZenitsuTalents.EndlessBeaconRadius + 50f, 0f))));
+            var clickPoint = d.BeaconPosition + new Vector2(50f, 0f);
+            Assert.IsTrue(sim.Apply(zen, Order.Interact(clickPoint)));
+            Assert.IsFalse(d.BeaconActive);
+            Assert.AreEqual(clickPoint.X, zen.Position.X, 1f);
+            Assert.AreEqual(clickPoint.Y, zen.Position.Y, 1f);
+            Assert.AreEqual(3f, d.StoredCharge, 0.05f, "Beacon teleport must grant +1 charge.");
+            Assert.AreEqual(7f, q.CooldownRemaining, 0.05f, "Beacon teleport must reduce non-combo CDs by 3 s.");
+            Assert.AreEqual(200f, combo.CooldownRemaining, 0.05f, "Beacon teleport must NOT reduce Combo G cooldown.");
+
+            // 3. D mark burst strikes enemy with F lightning: 3% enemy max HP, 0.1 s micro-stun, +1 charge, and -5 s beacon CD.
+            zen.Position = Vector2.Zero;
+            q.CooldownRemaining = 0f;
+            d.StoredCharge = 3f;
+            float beaconCdBeforeMark = d.BeaconCooldownRemaining;
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f))));
+            for (int i = Ticks(0.6); i > 0 && zen.Dash != null; i--) sim.Step();
+            Assert.IsTrue(d.Finishing);
+            float hpBeforeBurst = enemy.Health;
+            float chargeBeforeBurst = d.StoredCharge;
+            for (int i = Ticks(1.0); i > 0 && d.LastBurstTick < 0; i--) sim.Step();
+            Assert.AreEqual(sim.Tick, d.LastBurstTick);
+
+            float expectedBurstAndBolt = zen.Agility * d.EffectiveDamageMultiplier(zen) + enemy.MaxHealth * ZenitsuTalents.EndlessMarkLightningMaxHpPct;
+            Assert.AreEqual(hpBeforeBurst - expectedBurstAndBolt, enemy.Health, 0.1f, "Red 2 mark burst must add 3% enemy max HP lightning damage.");
+            Assert.IsTrue(enemy.IsStunned, "Red 2 mark lightning must apply 0.1 s micro-stun.");
+            Assert.AreEqual(ZenitsuTalents.EndlessMarkLightningStun, enemy.MaxStunRemaining, 0.02f);
+            Assert.GreaterOrEqual(d.StoredCharge, chargeBeforeBurst + 0.99f, "Red 2 mark burst must grant +1 charge.");
+            Assert.LessOrEqual(d.BeaconCooldownRemaining, beaconCdBeforeMark - ZenitsuTalents.EndlessBeaconCooldownReductionOnMark + 0.05f,
+                "Red 2 mark proc must reduce 20 s beacon CD by 5 s.");
         }
 
         [Test]
@@ -280,7 +339,7 @@ namespace Fbt.Core.Tests
             ZenitsuD.Of(zenLight).StoredCharge = 3f;
             Assert.IsTrue(sim.Apply(zenLight, Order.Cast(0, new Vector2(1500f, zenLight.Position.Y))));
             Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, zenLight.Dash.Params.TerrainMode);
-            Assert.IsTrue(zenLight.IsDirectOnly, "Yellow 2 full Q must grant AoE immunity.");
+            Assert.IsFalse(zenLight.IsDirectOnly, "Yellow 2 full Q must NOT grant AoE immunity.");
             for (int i = Ticks(1); i > 0 && zenLight.Dash != null; i--) sim.Step();
             Assert.Greater(zenLight.Position.X, 8f * nav.Cell, "Yellow 2 Q must pass through the building.");
             float expectedPure = zenLight.Agility * 2.625f;
@@ -413,7 +472,11 @@ namespace Fbt.Core.Tests
 
             var sim = new Simulation(isAuthority: true, nav: nav);
             var zen = sim.Spawn(0, nav.CellCenter(14, 16), 2000f, 350f, Loadouts.Zenitsu);
-            Unlock(sim, zen, ZenitsuTalents.RicochetFlash, ZenitsuTalents.LightningForm);
+            // Q/E/R vector ricochet is baseline (no RicochetFlash required).
+            Assert.IsTrue(((ZenitsuQ)zen.Abilities[0]).CanVectorCast(zen));
+            Assert.IsTrue(ZenitsuE.Of(zen).CanVectorCast(zen));
+            Assert.IsTrue(ZenitsuR.Of(zen).CanVectorCast(zen));
+            Unlock(sim, zen, ZenitsuTalents.LightningForm);
 
             // Victim placed along the bounce-back path north-west of the wall hit point (well inside the 40x32 grid).
             var wallAim = new Vector2(nav.CellCenter(23, 16).X, zen.Position.Y);

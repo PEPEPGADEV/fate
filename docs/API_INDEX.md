@@ -137,6 +137,7 @@ internal virtual void OnRoundStarted(Simulation sim, Unit caster)
 internal virtual void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
 virtual float OuterAreaHintFor(Unit caster)
 protected internal virtual Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot)
+internal virtual bool PausesDefeatTimer(Unit caster)
 protected internal virtual void PrepareCast(Simulation sim, Unit caster, CastTarget target)
 virtual int QueuedOrderCount(Unit caster, int abilityIndex)
 virtual float RangeHintFor(Unit caster)
@@ -162,7 +163,7 @@ internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit so
 virtual float UnitCastRangeFor(Unit caster)
 internal virtual float UnitHeight(Simulation sim, Unit owner, Unit unit)
 internal virtual void ValidateSnapshotState(Unit caster)
-internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source)
+internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = Infinityf)
 internal virtual void WriteState(BinaryWriter w)
 ```
 
@@ -476,6 +477,7 @@ virtual float BarrierMaxAmount { get; }
 virtual float BaseShopDiscountPercent { get; }
 virtual bool BlocksActions { get; }
 virtual int CasterVsParentLevelBonus { get; }
+virtual bool CombatLevelAppliesToItems { get; }
 virtual int CombatLevelBonus { get; }
 virtual float CooldownPercent { get; }
 virtual float DashSpeedPercent { get; }
@@ -543,6 +545,7 @@ static Order Cast(int abilityIndex, Vector2 point)
 static Order CastLine(int abilityIndex, Vector2 point, float angle)
 static Order CastOn(int abilityIndex, int unitId, Vector2 point)
 static Order CastVector(int abilityIndex, Vector2 point, float angle)
+static Order Interact(Vector2 point)
 static Order Move(Vector2 point)
 static Order Stop()
 static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
@@ -655,7 +658,9 @@ const float WardAttackRange = 200f
 static int BoostCombatLevel(Unit caster, int level)
 static int BoostCombatLevel(Unit caster, int level, out int clampDelta)
 static int BoostDefenseLevel(Unit caster, int level)
-internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1)
+static int BoostItemCombatLevel(Unit caster, int level)
+static int BoostItemDefenseLevel(Unit caster, int level)
+internal static int BoostLevelAgainst(Unit actor, Unit opponent, int level, int clampDelta = 0, int minLevel = 1, bool isItem = false)
 static int BoostWeakCombatLevel(Unit caster, int level)
 static int BoostWeakCombatLevel(Unit caster, int level, out int clampDelta)
 internal static bool CanAct(Unit unit)
@@ -674,7 +679,7 @@ internal static bool IgnoresActiveStun(Unit unit)
 static bool IsEffectivelyStunned(Unit unit)
 internal static bool IsFinite(Vector2 v)
 static bool IsRoundHero(Unit u)
-internal static int MatchupLevelBonus(Unit actor, Unit opponent)
+internal static int MatchupLevelBonus(Unit actor, Unit opponent, bool isItem = false)
 internal static Order ReadBufferedOrder(BinaryReader r, Simulation sim, Unit caster, bool allowNone = false, bool allowPassiveCast = false, string errMsg = "Bad buffered order.")
 internal static void ReadTargetIds(BinaryReader r, Simulation sim, List<int> ids, int forbidId = -1, bool unique = false, bool strictLessThanUnitCount = false, string errMsg = "Bad target id.")
 internal static float RouteLength(Vector2 from, List<Vector2> points)
@@ -721,7 +726,7 @@ internal void CancelAbilityShadow(Unit unit)
 void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
-void CompleteCast(Unit unit)
+void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
 void DestroyProjectile(Projectile p, bool silent = true, ProjectileEnd reason = ProjectileEnd.Manual)
 internal float DetonateTremorBurst(Unit burster, Unit target, bool allowFriendly, bool forceScorch, float maxStunDuration, out bool triggeredScorch)
@@ -791,6 +796,7 @@ Projectile LaunchTrackingProjectile(Unit source, Ability ability, Unit target, f
 internal Vector2 MasterHoldingOrigin(int slot, int team)
 internal void NotifyCastStarted(Unit caster)
 internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, float blockedDamage, bool parried, Ability attackerAbility = null, Unit attacker = null)
+internal void NotifyItemUsed(Unit caster)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
 void OnRoundStart()
 internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier)
@@ -818,7 +824,7 @@ bool ResetTalents(Unit hero, bool refundCurrency = true)
 internal void ResetUnitTransientEventsAndProjectiles(Unit u)
 void ResolveBlackMarketAuction()
 DefenseResult ResolveDefense(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, out Vector2 normal, Vector2? targetPosition = null, bool isProjectile = false, float blockedDamage = 0f, Ability attackerAbility = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
-internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false)
+internal DefenseResult ResolveDefenseInternal(Unit target, int attackLevel, Vector2 travel, Vector2 attackPosition, bool canParry, bool isProjectile, out Vector2 normal, out DefenseModifier resolvedDefense, Vector2? targetPosition = null, Unit attacker = null, int attackLevelClampDelta = 0, bool zeroLevelBlocked = false, bool isUnitTargeted = false, bool isItemAttack = false)
 void RestartRound()
 void RestoreTrainingUnits()
 Vector2 SeenPosition(Unit attacker, Unit target)
@@ -850,6 +856,7 @@ internal void SyncHistoryFrom(RemoteInterpolation remote, int ownUnitId)
 internal void SyncTimeScales()
 void SyncZelretchSword(Unit master)
 DynamicMapProp TakeMapPropForLaunch(int propId, out bool wasAirborne)
+bool ToggleAbilityMode(Unit unit, int abilityIndex)
 bool ToggleMasterPassive(Unit hero)
 bool TransferStashToInventory(Unit hero)
 internal void TriggerBleedOnSkillCast(Unit unit)
@@ -959,6 +966,8 @@ bool IsProtected { get; }
 bool IsSilenced { get; }
 bool IsStunned { get; }
 bool IsTargetable { get; }
+int ItemCombatLevelBonus { get; }
+int ItemDefenseLevelBonus { get; }
 float MagicResistance { get; }
 float MaxBarrier { get; }
 float MaxHealth { get; }
@@ -967,6 +976,7 @@ IReadOnlyList<Modifier> Modifiers { get; }
 Vector2? MoveTarget { get; }
 IReadOnlyList<Vector2> MoveWaypoints { get; }
 float OutgoingDamageMultiplier { get; }
+bool PausesDefeatTimer { get; }
 bool PreventsMasterReturn { get; }
 float ResourceGainMultiplier { get; }
 bool RevealsOwnerToEnemies { get; }
@@ -1031,6 +1041,7 @@ void RequestSpendGrailBoon(int boon)
 void RequestStartDraft()
 void RequestStartImmediate()
 void RequestSwapItemSlots(int fromSlot, int toSlot)
+void RequestToggleAbilityMode(int abilityIndex)
 void RequestToggleMasterPassive()
 void RequestTogglePause()
 void RequestTransferStash()
@@ -1299,7 +1310,7 @@ void Update(Simulation world, Simulation remote, Unit own, bool visible)
 ```csharp
 internal static void AddLiShuwenRVisionBuff(List<HudBuffInfo> results, LiShuwenRVisionModifier vision, bool includeTooltipText)
 static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true)
-internal static void GetOverheadStacks(Unit unit, out int tremorStacks, out Texture2D tremorIcon, out int bleedStacks, out Texture2D bleedIcon, out int burnStacks, out Texture2D burnIcon)
+internal static void GetOverheadStacks(Unit unit, Unit viewer, out int tremorStacks, out Texture2D tremorIcon, out int bleedStacks, out Texture2D bleedIcon, out int burnStacks, out Texture2D burnIcon, out int shredStacks, out Texture2D shredIcon)
 ```
 
 ### ItemVisual

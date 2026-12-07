@@ -208,7 +208,7 @@ namespace Fbt.Core
             {
                 float passDealt = Damage(sim, caster, target, InitialDamage);
                 if (sim.WasHitCountered(caster, target, passDealt)) return;
-                sim.ApplyModifier<StunModifier>(target, caster, passStun);
+                if (passStun > 0f) sim.ApplyModifier<StunModifier>(target, caster, passStun);
                 if (caster.Dash != null && !caster.Dash.Parried && CloseTargetLost(sim, caster)) Cancel(sim, caster);
                 return;
             }
@@ -223,7 +223,8 @@ namespace Fbt.Core
             float finalDealt = Damage(sim, caster, target, mult, isDirect: direct);
             if (sim.WasHitCountered(caster, target, finalDealt)) return;
             if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
-            sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress, isDirect: direct);
+            float stun = close ? closeFinalStun : MaxStunDuration * ChargeProgress;
+            if (stun > 0f) sim.ApplyModifier<StunModifier>(target, caster, stun, isDirect: direct);
             ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
         }
 
@@ -279,7 +280,7 @@ namespace Fbt.Core
                             if (caster.Casting != this || !caster.IsAlive || Simulation.IsEffectivelyStunned(caster)) break;
                             continue;
                         }
-                        sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);
+                        if (PulseStun > 0f) sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);
                     }
                 }
             }

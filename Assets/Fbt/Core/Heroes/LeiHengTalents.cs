@@ -43,16 +43,16 @@ namespace Fbt.Core
 
         // Red 1 tuning
         public const int ExtremeStrengthMaxStacks = 20;
-        public const float ExtremeStrengthMrPerStack = 0.005f;
-        public const float ExtremeStrengthDashSpeedPctPerStack = 1.5f;
+        public const float ExtremeStrengthMrPerStack = 0.0035f;
+        public const float ExtremeStrengthDashSpeedPctPerStack = 1.05f;
         public const float OutOfCombatRegenDelay = 5f;
-        public const float OutOfCombatRegenPctPerSec = 1.0f;
+        public const float OutOfCombatRegenPctPerSec = 0.7f;
         public const int Red1BonusTremor = 1;
         public const float Red1DamageFactor = 0.85f;
-        public const float Red1TanglecleaverBaseBonus = 0.75f;
+        public const float Red1TanglecleaverBaseBonus = 0.525f;
         public const int ShinRequiredRoundsSpent = 6;
-        public const float ShinDamageReductionPct = 15f;
-        public const float ShinSkillLifestealPct = 20f;
+        public const float ShinDamageReductionPct = 10.5f;
+        public const float ShinSkillLifestealPct = 14f;
         public const int ShinCombatLevelBonus = 1;
 
         // Red 2 tuning

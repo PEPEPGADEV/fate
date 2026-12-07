@@ -25,7 +25,7 @@ namespace Fbt.Core
         public int MaxCharges { get; private set; } = 1;
         public float SwingRadius { get; private set; } = 290f;
         public float SwingAngle { get; private set; } = 195f;
-        public float DamageMultiplier { get; private set; } = 1.6f;
+        public float DamageMultiplier { get; private set; } = 1.2f;
         public float KnockbackDistance { get; private set; } = 400f;
         public float KnockbackDuration { get; private set; } = 0.42f;
         public float KnockbackStunDuration { get; private set; } = 0.20f;
@@ -55,7 +55,7 @@ namespace Fbt.Core
                 lastChargeRestoreTotal = Math.Max(0.5f, cd),
                 SwingRadius = Math.Max(50f, Kv1.Float(v, "swing_radius", 290f)),
                 SwingAngle = Math.Clamp(Kv1.Float(v, "swing_angle", 195f), 30f, 360f),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.6f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.2f),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 400f)),
                 KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.42f)),
                 KnockbackStunDuration = Math.Max(0f, Kv1.Float(v, "knockback_stun_duration", 0.20f)),

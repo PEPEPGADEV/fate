@@ -173,7 +173,9 @@ namespace Fbt.Core.Tests
         {
             var sim = new Simulation();
             var defender = SpawnLiShuwen(sim, 0, 200f, 0f);
-            var attacker = SpawnLiShuwen(sim, 1, 0f, 0f);
+            var attacker = SpawnLiShuwen(sim, 1, 0f, 0f, unlockF: false);
+            sim.AddTalentCurrency(attacker, TalentTier.White, 1);
+            sim.UnlockTalent(attacker, LiShuwenTalents.RelentlessAdvance);
             var defF = LiShuwenF.Of(defender);
             var atkE = LiShuwenE.Of(attacker);
 
@@ -185,6 +187,40 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(LiShuwenFStage.Windup, defF.Stage, "F stance must counter incoming LiShuwen E");
             Assert.AreEqual(0, atkE.HitSeq, "Countered E must not emit hit VFX seq (QQQQQ/nitu/stomp)");
             Assert.IsNull(defender.Knockback, "Countered E must not knock back defender");
+        }
+
+        [Test]
+        public void F_ProcMinDamage50_IgnoresSmallHits_AndRestores100HarmonyOnProc()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var attacker = sim.Spawn(1, new Vector2(300f, 0f), 10000f, 300f, Loadouts.Proto);
+            var f = LiShuwenF.Of(li);
+            var d = LiShuwenD.Of(li);
+            Assert.AreEqual(100f, f.ProcHarmonyRestore, 1e-3f);
+            Assert.AreEqual(50f, f.ProcMinDamage, 1e-3f);
+            Assert.AreEqual(0f, d.Harmony, 1e-3f);
+
+            Assert.IsTrue(sim.Apply(li, Order.Cast(4, Vector2.Zero)));
+            sim.Step();
+
+            // Damage below 50 (e.g. 49) does not proc F: target takes damage and stance stays active.
+            float hpBefore = li.Health;
+            float smallDealt = sim.ApplyDamage(attacker, li, 49f);
+            Assert.AreEqual(49f, smallDealt, 1e-2f, "Sub-50 damage must not be negated by F");
+            Assert.AreEqual(hpBefore - 49f, li.Health, 1e-2f);
+            Assert.AreEqual(LiShuwenFStage.Stance, f.Stage, "F stance must remain active after sub-50 hit");
+            Assert.AreEqual(0, f.ProcSeq);
+
+            // Damage >= 50 procs F, negates the hit, and restores +100 Harmony (activating Harmony stealth).
+            float hpBeforeProc = li.Health;
+            float bigDealt = sim.ApplyDamage(attacker, li, 50f);
+            Assert.AreEqual(0f, bigDealt, "Damage >= 50 must be negated by F");
+            Assert.AreEqual(hpBeforeProc, li.Health, 1e-3f);
+            Assert.AreEqual(LiShuwenFStage.Windup, f.Stage);
+            Assert.AreEqual(1, f.ProcSeq);
+            Assert.AreEqual(100f, d.Harmony, 1e-2f, "F proc must restore +100 Harmony");
+            Assert.IsTrue(d.HarmonyStealthActive, "Reaching 100 Harmony from F proc must activate Harmony stealth");
         }
 
         [Test]

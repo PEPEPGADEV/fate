@@ -158,7 +158,7 @@ namespace Fbt.Core
 
         public override bool IsCombo => true;
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);
         public override float RangeHint => DashDistance;
@@ -298,9 +298,10 @@ namespace Fbt.Core
             // TryInterceptDamage before applying combo hold, while keeping non-countered locks at zero chip damage (single-strike NP).
             if (HasActiveCounterStance(sim, caster, target))
             {
+                float probeRaw = Math.Max(1f, caster.Agility * Math.Max(1f, TotalDamageMultiplier) * StackDamageMultiplier(target));
                 if (sim.IsAuthority)
-                    LiShuwenTalents.DealSkillDamage(sim, caster, target, 1f, out _,
-                        isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false);
+                    LiShuwenTalents.DealSkillDamage(sim, caster, target, probeRaw, out _,
+                        isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false, allowBackstab: false);
                 End(sim, caster);
                 return;
             }
@@ -573,7 +574,8 @@ namespace Fbt.Core
                 // Still let an active counter stance intercept a 1-HP non-lethal opening hit cleanly.
                 if (HasActiveCounterStance(sim, caster, target))
                 {
-                    LiShuwenTalents.DealSkillDamage(sim, caster, target, 1f,
+                    float probeRaw = Math.Max(1f, rawAmount);
+                    LiShuwenTalents.DealSkillDamage(sim, caster, target, probeRaw,
                         isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false, allowBackstab: false);
                     countered = true;
                 }

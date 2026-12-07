@@ -81,7 +81,7 @@ namespace Fbt.Core
     }
 
     // Dota ikki_common.lua BookDashExecute; all three are instant, harmless utility dashes.
-    public sealed class IkkiBookDash : Ability
+    public sealed class IkkiBookDash : Ability, IRightClickToggleAbility
     {
         public const string Q = "ikki_r_q", W = "ikki_r_w", E = "ikki_r_e";
         public string Name { get; private set; }
@@ -107,8 +107,25 @@ namespace Fbt.Core
             Name == W ? IkkiCommon.Level(caster, CombatLevel) : CombatLevel;
         public override float RangeHint => Name == E ? CastRange : Distance;
         public override float RangeHintFor(Unit caster) => Name == E ? EffectiveCastRange(caster) : EffectiveDashDistance(caster);
+        public bool CursorAim { get; internal set; }
+        public override bool IsToggleOn(Unit caster) => Name == Q && CursorAim;
         public override bool AimOnHudClickFor(Unit caster) =>
-            Name == Q && !CanRecastNow(caster) ? IkkiTalents.HasEternalShura(caster) : base.AimOnHudClickFor(caster);
+            Name == Q && !CanRecastNow(caster) ? CursorAim : base.AimOnHudClickFor(caster);
+        public bool CanRightClickToggle(Unit caster) => Name == Q;
+        public bool ToggleRightClickMode(Simulation sim, Unit caster)
+        {
+            if (Name != Q) return false;
+            CursorAim = !CursorAim;
+            return true;
+        }
+        internal override bool HasSnapshotState => Name == Q && CursorAim;
+        internal override void WriteState(System.IO.BinaryWriter w) => w.Write(CursorAim);
+        internal override void ReadState(System.IO.BinaryReader r, Simulation sim, Unit caster)
+        {
+            CursorAim = r.ReadBoolean();
+            if (CursorAim && Name != Q) throw new System.IO.InvalidDataException("Bad IkkiBookDash cursor aim state.");
+        }
+        internal override void ResetSnapshotState() => CursorAim = false;
         public override Ability AltSlotAbility(Simulation sim, Unit caster) => CastFrom?.ActiveForm(sim, caster);
         public bool CanRecastNow(Unit caster) =>
             Name == Q && caster.Dash?.AbilityIndex == caster.abilities.IndexOf(this) && caster.IsAlive && !caster.IsStunned;
@@ -167,14 +184,14 @@ namespace Fbt.Core
             sim.EndDash(caster, DashEnd.Interrupted);
             IkkiR.Of(caster).Open = false;
             CastFrom.CooldownRemaining = 0f;
-            var castTarget = IkkiTalents.HasEternalShura(caster) && target.Point != default ? target : CastTarget.None;
+            var castTarget = CastFrom is IkkiQ q && q.CursorAim && target.Point != default ? target : CastTarget.None;
             return sim.IssueCast(caster, CastFrom, castTarget);
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var direction = IkkiCommon.Forward(caster);
-            if (Name == Q && IkkiTalents.HasEternalShura(caster)
+            if (Name == Q && CursorAim
                 && Simulation.TryDirection(caster.Position, target.Point, out var aimDir, out _))
             {
                 direction = aimDir;

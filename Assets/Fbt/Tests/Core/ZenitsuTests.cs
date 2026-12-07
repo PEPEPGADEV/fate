@@ -40,7 +40,7 @@ namespace Fbt.Core.Tests
             Run(0.1);
             Assert.IsTrue(target.IsStunned);
             Assert.LessOrEqual(target.MaxStunRemaining, E.MinStunDuration + 0.01f);
-            Assert.AreEqual(1935.875f, target.Health, 0.01f);
+            Assert.AreEqual(2000f - zenitsu.Agility * E.MinDamageMultiplier, target.Health, 0.01f);
             Assert.IsFalse(ZenitsuD.Of(zenitsu).HasMark(target.Id));
         }
 
@@ -322,7 +322,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1200f, zenitsu.Position.X, 0.02f);
             Assert.AreEqual(1919.84375f, first.Health, 0.25f);
             Assert.AreEqual(1919.84375f, second.Health, 0.25f);
-            Assert.IsTrue(firstStunned && second.IsStunned);
+            Assert.IsFalse(firstStunned || second.IsStunned);
             Assert.AreEqual(2000f, ally.Health);
             Assert.AreEqual(2000f, behind.Health);
             // Wait out the order buffer before checking normal cooldown rejection.
@@ -344,7 +344,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(zenitsu.Dash);
             Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
             Assert.AreEqual(Q.Distance, zenitsu.Position.X, 0.02f);
-            Assert.AreEqual(1935.875f, enemy.Health, 0.01f);
+            Assert.AreEqual(2000f - zenitsu.Agility * Q.MinDamageMultiplier, enemy.Health, 0.01f);
             Assert.IsFalse(enemy.IsStunned);
         }
 
@@ -362,7 +362,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(zenitsu.Dash);
             Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
             Assert.AreEqual(E.Distance, zenitsu.Position.X, 0.02f);
-            Assert.AreEqual(1948.7f, enemy.Health, 0.01f);
+            Assert.AreEqual(2000f - zenitsu.Agility * E.MinDamageMultiplier, enemy.Health, 0.01f);
             Assert.IsTrue(enemy.IsStunned);
         }
 
@@ -379,10 +379,10 @@ namespace Fbt.Core.Tests
             Assert.IsNull(zenitsu.Casting);
             Assert.AreEqual(5400f, zenitsu.Dash.Speed);
             Assert.AreEqual(2, zenitsu.Dash.Params.Level);
-            Assert.IsTrue(zenitsu.IsDirectOnly);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
             Run(1.1);
-            Assert.AreEqual(1850.375f, enemy.Health, 0.01f);
-            Assert.IsTrue(enemy.IsStunned);
+            Assert.AreEqual(2000f - zenitsu.Agility * Q.MaxDamageMultiplier, enemy.Health, 0.01f);
+            Assert.IsFalse(enemy.IsStunned);
             Assert.IsFalse(zenitsu.IsDirectOnly);
         }
 
@@ -470,7 +470,7 @@ namespace Fbt.Core.Tests
             var reserve = ZenitsuD.Of(zenitsu);
             Assert.AreEqual(0f, reserve.StoredCharge);
             Assert.IsNull(zenitsu.Casting);
-            Assert.IsTrue(zenitsu.IsDirectOnly);
+            Assert.IsFalse(zenitsu.IsDirectOnly);
 
             zenitsu.TimeScale = 60f;
             sim.Step();
@@ -650,20 +650,21 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(0.3); !d.Finishing && i > 0; i--) sim.Step();
             Assert.IsTrue(d.Used && d.Finishing);
             Assert.IsTrue(d.HasMark(first.Id) && d.HasMark(second.Id));
-            Assert.AreEqual(1850.375f, first.Health, 0.001f);
-            Assert.AreEqual(1850.375f, second.Health, 0.001f);
+            Assert.AreEqual(2000f - zenitsu.Agility * Q.MaxDamageMultiplier, first.Health, 0.001f);
+            Assert.AreEqual(2000f - zenitsu.Agility * Q.MaxDamageMultiplier, second.Health, 0.001f);
 
             Assert.IsTrue(sim.Apply(zenitsu, Order.Move(-East)));
             Assert.IsTrue(sim.Apply(zenitsu, Order.Move(East)));
             Assert.IsNull(zenitsu.MoveTarget);
             Assert.AreEqual(2, zenitsu.BufferedOrderCount);
+            float hpBeforeBurst = first.Health;
             zenitsu.BaseAgility = 100f;
             Run(ZenitsuD.FinisherDelay - Simulation.TickDt);
-            Assert.AreEqual(1850.375f, first.Health, 0.001f);
+            Assert.AreEqual(hpBeforeBurst, first.Health, 0.001f);
             sim.Step();
-            Assert.AreEqual(1719.125f, first.Health, 0.001f);
-            Assert.AreEqual(1719.125f, second.Health, 0.001f);
-            Assert.IsTrue(first.IsStunned && second.IsStunned);
+            Assert.AreEqual(hpBeforeBurst - 100f * d.DamageMultiplier * (1f - first.MagicResistance), first.Health, 0.001f);
+            Assert.AreEqual(hpBeforeBurst - 100f * d.DamageMultiplier * (1f - second.MagicResistance), second.Health, 0.001f);
+            Assert.IsFalse(first.IsStunned || second.IsStunned);
             Assert.IsFalse(d.Finishing || d.HasMark(first.Id) || d.HasMark(second.Id));
             CollectionAssert.AreEqual(new[] { first.Id, second.Id }, d.BurstTargets);
             Assert.AreEqual(-East, zenitsu.MoveTarget, "first buffered order replays on release tick");
@@ -686,7 +687,23 @@ namespace Fbt.Core.Tests
             sim.ApplyModifier<StunModifier>(zenitsu, enemy, duringFinisher ? Simulation.TickDt / 3f : 0.25f);
             Run(1);
             Assert.IsFalse(d.Finishing || d.HasMark(enemy.Id));
-            Assert.AreEqual(1850.375f, enemy.Health, 0.001f);
+            Assert.AreEqual(2000f - zenitsu.Agility * Q.MaxDamageMultiplier * (1f - enemy.MagicResistance), enemy.Health, 0.001f);
+            Assert.AreEqual(-1, d.LastBurstTick);
+        }
+
+        [Test]
+        public void BasicDispel_RemovesZenitsuDMarkAndClearsFinisher()
+        {
+            var d = ZenitsuD.Of(zenitsu);
+            var enemy = sim.Spawn(1, new Vector2(350f, 0f), 2000f, 300f);
+            Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
+            Run(3);
+            Run(0.24);
+            Assert.IsTrue(d.Finishing && d.HasMark(enemy.Id));
+            sim.Dispel(enemy, strong: false, buffs: false, debuffs: true);
+            Assert.IsFalse(d.Finishing || d.HasMark(enemy.Id));
+            Assert.AreEqual(0f, zenitsu.LockRemaining);
+            Run(1);
             Assert.AreEqual(-1, d.LastBurstTick);
         }
 

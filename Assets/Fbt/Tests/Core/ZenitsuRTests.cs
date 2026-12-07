@@ -91,7 +91,7 @@ namespace Fbt.Core.Tests
             Start(charge);
             Until(ThunderLaunchStage.Circle);
             Assert.AreEqual(2f * R.CircleRadius * MathF.Sin(MathF.PI / ZenitsuR.CirclePoints) / ZenitsuR.CircleStep, caster.Dash.Speed, 0.01f);
-            Assert.AreEqual(charge >= 4.8d, caster.IsDirectOnly);
+            Assert.IsFalse(caster.IsDirectOnly);
             Assert.IsTrue(caster.Dash.Params.NoUnitHits);
             Until(ThunderLaunchStage.Windup);
             Assert.AreEqual(2000f - damage, first.Health, 0.02f);
@@ -124,11 +124,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target), 0.01f);
             Run(ZenitsuR.RiseDuration);
             Assert.AreEqual(R.AirHeight, ZenitsuE.HeightOf(sim, target), 1f);
+            Assert.IsTrue(target.IsStunned);
             sim.ApplyKnockback(target, caster, Vector2.UnitY, 500f, 0.1f);
             Assert.IsNull(target.Knockback);
             Run(1.2);
             Assert.AreEqual(0f, ZenitsuE.HeightOf(sim, target), 0.01f);
-            Assert.IsTrue(target.IsStunned);
+            Assert.IsFalse(target.IsStunned);
         }
 
         [Test]

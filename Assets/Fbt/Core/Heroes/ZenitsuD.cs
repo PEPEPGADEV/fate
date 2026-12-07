@@ -6,11 +6,16 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>The active reserve refill and the passive follow-up for charged dash hits.</summary>
-    public sealed class ZenitsuD : Ability, IRewindableResourceAbility, IPassiveStatsAbility, ISameTickStunGuardAbility
+    public sealed class ZenitsuD : Ability, IRewindableResourceAbility, IPassiveStatsAbility, ISameTickStunGuardAbility, IGroundZoneInteractAbility
     {
-        public const float FinisherDelay = 0.6f;
-        public const float FinisherRate = 0.75f;
+        public const float FinisherDelay = 0.3f;
+        public const float FinisherRate = 1.5f;
+        public const float MarkBurstSlowPercent = 80f;
+        public const float MarkBurstSlowDuration = 1.0f;
         public const short CueRetaliationLightningBase = 10;
+        public const short CueEndlessTeleportOrigin = 20;
+        public const short CueEndlessTeleportDest = 21;
+        public const short CueEndlessMarkLightning = 30;
 
         public float ChargeGain { get; private set; }
         public float MaxCharge { get; private set; }
@@ -25,6 +30,10 @@ namespace Fbt.Core
         public long LastBurstTick { get; private set; } = -1;
         public long LastRetaliationTick { get; private set; } = -1;
         public float RetaliationCooldownRemaining => retaliationCooldown;
+        public bool BeaconActive { get; private set; }
+        public Vector2 BeaconPosition { get; private set; }
+        public float BeaconRemaining { get; private set; }
+        public float BeaconCooldownRemaining { get; private set; }
         public IReadOnlyList<int> MarkedTargets => marks;
         public IReadOnlyList<int> BurstTargets => burstTargets;
 
@@ -35,6 +44,7 @@ namespace Fbt.Core
         float activeBreathHealRemaining;
         float activeBreathChargeGranted;
         float retaliationCooldown;
+        uint beaconRng;
         readonly List<int> marks = new List<int>();
         readonly List<int> burstTargets = new List<int>();
         readonly List<int> finisherScratch = new List<int>();
@@ -182,6 +192,152 @@ namespace Fbt.Core
 
         internal void ClearRetaliationCooldown() => retaliationCooldown = 0f;
 
+        internal void ClearBeaconState()
+        {
+            BeaconActive = false;
+            BeaconPosition = default;
+            BeaconRemaining = 0f;
+            BeaconCooldownRemaining = 0f;
+        }
+
+        float NextBeaconRandom()
+        {
+            if (beaconRng == 0u) beaconRng = 1u;
+            beaconRng = unchecked(beaconRng * 1664525u + 1013904223u);
+            return (beaconRng >> 8) * (1f / 16777216f);
+        }
+
+        void SpawnBeacon(Simulation sim, Unit caster)
+        {
+            if (beaconRng == 0u)
+                beaconRng = unchecked((uint)sim.Tick * 747796405u + (uint)caster.Id * 2891336453u + 1337u);
+            var origin = caster.Position;
+            bool hasNav = sim.Nav != null && sim.Nav.IsLoaded;
+            byte zone = MapNavGrid.ZoneArena;
+            ushort comp = 0;
+            if (hasNav)
+            {
+                sim.Nav.ResolveZoneAndComponent(origin, out zone, out comp);
+                if (zone == MapNavGrid.ZoneOutside)
+                {
+                    zone = MapNavGrid.ZoneArena;
+                    var snapped = sim.Nav.NearestFree(origin, zone);
+                    comp = sim.Nav.ComponentId(snapped.X, snapped.Y);
+                }
+            }
+
+            Vector2 chosen = origin;
+            bool found = false;
+            float minR = ZenitsuTalents.EndlessBeaconMinSpawnRadius;
+            float maxR = ZenitsuTalents.EndlessBeaconSpawnRadius;
+            float minR2 = minR * minR;
+            float maxR2 = maxR * maxR;
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                float angle = NextBeaconRandom() * MathF.PI * 2f;
+                float radius = MathF.Sqrt(minR2 + (maxR2 - minR2) * NextBeaconRandom());
+                var cand = origin + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * radius;
+                if (hasNav)
+                {
+                    if (sim.Nav.IsWalkablePoint(cand.X, cand.Y) && (comp == 0 || sim.Nav.ComponentId(cand.X, cand.Y) == comp))
+                    {
+                        chosen = cand;
+                        found = true;
+                        break;
+                    }
+                    chosen = cand;
+                }
+                else
+                {
+                    float half = Simulation.DefaultArenaHalfSize;
+                    chosen = Vector2.Clamp(cand, new Vector2(-half), new Vector2(half));
+                    found = true;
+                    break;
+                }
+            }
+            if (!found && hasNav)
+                chosen = sim.Nav.NearestFree(chosen, zone, comp);
+
+            BeaconPosition = chosen;
+            BeaconActive = true;
+            BeaconRemaining = ZenitsuTalents.EndlessBeaconDuration;
+            BeaconCooldownRemaining = sim.Wtf ? 0f : ZenitsuTalents.EndlessBeaconCooldown;
+        }
+
+        bool IGroundZoneInteractAbility.TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius)
+        {
+            if (owner != null && owner.IsAlive && !owner.ArePassivesDisabled
+                && BeaconActive && ZenitsuTalents.HasEndlessThunder(owner) && !Finishing
+                && Simulation.CanAct(owner) && !owner.IsAnchored && !owner.IsHiddenByItem && !owner.IsComboProtected)
+            {
+                center = BeaconPosition;
+                radius = ZenitsuTalents.EndlessBeaconRadius;
+                return true;
+            }
+            center = default;
+            radius = 0f;
+            return false;
+        }
+
+        bool IGroundZoneInteractAbility.TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point)
+        {
+            if (sim == null || owner == null || !BeaconActive || owner.ArePassivesDisabled
+                || !ZenitsuTalents.HasEndlessThunder(owner) || Finishing)
+                return false;
+            if (!Simulation.CanAct(owner) || owner.IsAnchored || owner.IsHiddenByItem || owner.IsComboProtected)
+                return false;
+            float hitR = ZenitsuTalents.EndlessBeaconRadius + 4f;
+            if (Vector2.DistanceSquared(point, BeaconPosition) > hitR * hitR)
+                return false;
+
+            var from = owner.Position;
+            var dest = point;
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                sim.Nav.ResolveZoneAndComponent(from, out byte zone, out ushort comp);
+                if (zone == MapNavGrid.ZoneOutside)
+                {
+                    zone = MapNavGrid.ZoneArena;
+                    var snapped = sim.Nav.NearestFree(from, zone);
+                    comp = sim.Nav.ComponentId(snapped.X, snapped.Y);
+                }
+                dest = sim.SettleOnNav(dest, zone, comp);
+            }
+
+            BeaconActive = false;
+            BeaconRemaining = 0f;
+
+            owner.MoveTarget = null;
+            owner.Knockback = null;
+            owner.AttackWardId = -1;
+            owner.AttackSwingRemaining = 0f;
+            owner.ClearPendingCast();
+            owner.ClearPendingItem();
+            owner.ClearBufferedOrders();
+
+            sim.DisplaceUnit(owner, this);
+            sim.RecordBlink(owner, from);
+            owner.Position = dest;
+            if (Simulation.TryDirection(from, dest, out var dir, out _))
+                Simulation.Face(owner, dir, instant: true);
+
+            AddChargeFor(owner, ZenitsuTalents.EndlessBeaconTeleportChargeGain * owner.ResourceGainMultiplier);
+            for (int i = 0; i < owner.abilities.Count; i++)
+            {
+                var ab = owner.abilities[i];
+                if (!ab.IsCombo && ab.CooldownRemaining > 0f)
+                    ab.CooldownRemaining = Math.Max(0f, ab.CooldownRemaining - ZenitsuTalents.EndlessBeaconTeleportCdr);
+            }
+
+            int myIdx = owner.abilities.IndexOf(this);
+            if (myIdx >= 0)
+            {
+                sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, myIdx, position: from, secondaryId: CueEndlessTeleportOrigin);
+                sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, myIdx, position: dest, secondaryId: CueEndlessTeleportDest);
+            }
+            return true;
+        }
+
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float amount)
         {
             if (owner == null || !owner.IsAlive || owner.ArePassivesDisabled || owner.IsComboProtected
@@ -236,7 +392,7 @@ namespace Fbt.Core
                 }
                 if (!hit) continue;
                 float retDealt = sim.ApplyMagicalDamage(owner, enemy, owner.Agility * dmgMult);
-                if (!sim.WasHitCountered(owner, enemy, retDealt))
+                if (!sim.WasHitCountered(owner, enemy, retDealt) && stunDur > 0f)
                     sim.ApplyModifier<StunModifier>(enemy, owner, stunDur);
             }
         }
@@ -300,6 +456,8 @@ namespace Fbt.Core
             finisherScratch.AddRange(marks);
             marks.Clear();
             LastBurstTick = sim.Tick;
+            bool endless = ZenitsuTalents.HasEndlessThunder(caster);
+            int myIdx = endless ? caster.abilities.IndexOf(this) : -1;
             for (int i = 0; i < finisherScratch.Count; i++)
             {
                 int id = finisherScratch[i];
@@ -313,8 +471,35 @@ namespace Fbt.Core
                 if (landed)
                 {
                     if (ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddChargeFor(caster, gain);
-                    if (!suppressStun)
-                        sim.ApplyModifier<StunModifier>(target, caster, EffectiveStunDuration(caster));
+                    float stunDur = EffectiveStunDuration(caster);
+                    if (!suppressStun && stunDur > 0f)
+                        sim.ApplyModifier<StunModifier>(target, caster, stunDur);
+                    if (target.IsAlive)
+                    {
+                        var slow = sim.ApplyModifier<ZenitsuMarkSlowModifier>(target, caster, MarkBurstSlowDuration);
+                        if (slow != null)
+                        {
+                            slow.SlowPercent = MarkBurstSlowPercent;
+                            slow.TotalDuration = MarkBurstSlowDuration;
+                        }
+                    }
+                    if (endless)
+                    {
+                        float extraGain = ZenitsuTalents.EndlessMarkLightningChargeGain * caster.ResourceGainMultiplier;
+                        if (ZenitsuCombo.Of(caster)?.AddFlightCharge(extraGain) != true) AddChargeFor(caster, extraGain);
+                        if (BeaconCooldownRemaining > 0f)
+                            BeaconCooldownRemaining = Math.Max(0f, BeaconCooldownRemaining - ZenitsuTalents.EndlessBeaconCooldownReductionOnMark);
+                        if (myIdx >= 0)
+                            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, myIdx, position: target.Position,
+                                secondaryId: (short)(CueEndlessMarkLightning + (target.Id & 63)));
+                        if (target.IsAlive)
+                        {
+                            float boltDmg = target.MaxHealth * ZenitsuTalents.EndlessMarkLightningMaxHpPct;
+                            float boltDealt = boltDmg > 0f ? sim.ApplyDamage(caster, target, boltDmg) : 0f;
+                            if (!sim.WasHitCountered(caster, target, boltDealt) && target.IsAlive)
+                                sim.ApplyModifier<StunModifier>(target, caster, ZenitsuTalents.EndlessMarkLightningStun);
+                        }
+                    }
                 }
             }
             finisherScratch.Clear();
@@ -335,6 +520,11 @@ namespace Fbt.Core
             if (retaliationCooldown > 0f)
                 retaliationCooldown = sim.Wtf || retaliationCooldown - dt <= 1e-4f
                     ? 0f : retaliationCooldown - dt;
+            BeaconActive = false;
+            BeaconRemaining = 0f;
+            if (BeaconCooldownRemaining > 0f && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase)))
+                BeaconCooldownRemaining = sim.Wtf || BeaconCooldownRemaining - dt <= 1e-4f
+                    ? 0f : BeaconCooldownRemaining - dt;
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
@@ -355,8 +545,32 @@ namespace Fbt.Core
                     AddChargeFor(caster, rawCharge * caster.ResourceGainMultiplier);
                 }
             }
-            if (caster.IsAlive && !caster.ArePassivesDisabled && ZenitsuTalents.HasEndlessThunder(caster))
-                AddChargeFor(caster, ZenitsuTalents.PassiveChargePerSecond * dt * caster.ResourceGainMultiplier);
+            if (ZenitsuTalents.HasEndlessThunder(caster))
+            {
+                if (caster.IsAlive && !caster.ArePassivesDisabled)
+                    AddChargeFor(caster, ZenitsuTalents.PassiveChargePerSecond * dt * caster.ResourceGainMultiplier);
+                bool combatReady = caster.IsAlive && !caster.ArePassivesDisabled
+                    && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
+                    && ZenitsuCombo.Of(caster)?.InFlight != true;
+                if (BeaconActive)
+                {
+                    BeaconRemaining = Math.Max(0f, BeaconRemaining - dt);
+                    if (BeaconRemaining <= 1e-4f || !combatReady)
+                    {
+                        BeaconActive = false;
+                        BeaconRemaining = 0f;
+                    }
+                }
+                if (BeaconCooldownRemaining > 0f && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase)))
+                    BeaconCooldownRemaining = sim.Wtf || BeaconCooldownRemaining - cdDt <= 1e-4f
+                        ? 0f : BeaconCooldownRemaining - cdDt;
+                if (sim.IsAuthority && combatReady && !BeaconActive && BeaconCooldownRemaining <= 1e-4f)
+                    SpawnBeacon(sim, caster);
+            }
+            else if (BeaconActive || BeaconCooldownRemaining > 0f)
+            {
+                ClearBeaconState();
+            }
         }
 
         internal override void OnRoundStarted(Simulation sim, Unit caster)
@@ -372,6 +586,7 @@ namespace Fbt.Core
             CancelFinisher(caster);
             activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = retaliationCooldown = 0f;
             LastRetaliationTick = -1;
+            ClearBeaconState();
         }
 
         internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) => StepFinisher(sim, caster);
@@ -384,28 +599,41 @@ namespace Fbt.Core
         {
             Used = false;
             retaliationCooldown = 0f;
+            BeaconCooldownRemaining = 0f;
         }
         internal override float ResetRoundUsageCooldown()
         {
-            float rem = retaliationCooldown;
+            float rem = retaliationCooldown > 0f ? retaliationCooldown : BeaconCooldownRemaining;
             ResetRoundUsage();
             return rem;
         }
-        internal override void OnEnemyDispelled(Unit owner, Unit dispelledTarget, bool strong)
-        {
-            if (strong) RemoveMark(owner, dispelledTarget.Id);
-        }
+        internal override void OnEnemyDispelled(Unit owner, Unit dispelledTarget, bool strong) =>
+            RemoveMark(owner, dispelledTarget.Id);
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             CancelFinisher(caster);
             activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = 0f;
+            BeaconActive = false;
+            BeaconRemaining = 0f;
         }
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool IsExhausted(Simulation sim, Unit caster) => !IsAvailable(caster, sim.Wtf);
         public override (float remaining, float total) ChargeCooldown =>
             retaliationCooldown > 0f
                 ? (retaliationCooldown, ZenitsuTalents.RetaliationCooldown)
-                : (0f, 0f);
+                : (!BeaconActive && BeaconCooldownRemaining > 0f)
+                    ? (BeaconCooldownRemaining, ZenitsuTalents.EndlessBeaconCooldown)
+                    : (0f, 0f);
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (BeaconActive && ZenitsuTalents.EndlessBeaconDuration > 0f)
+            {
+                remainingSeconds = Math.Max(0f, BeaconRemaining);
+                return Math.Clamp(remainingSeconds / ZenitsuTalents.EndlessBeaconDuration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
         public override bool HasTargetMark(Unit owner, int targetId, out float remainingSeconds)
         {
             if (!HasMark(targetId)) { remainingSeconds = 0f; return false; }
@@ -441,6 +669,7 @@ namespace Fbt.Core
             || LastRetaliationTick != -1
             || activeBreathCastTime != 0f || activeBreathHealRemaining != 0f || activeBreathChargeGranted != 0f
             || retaliationCooldown != 0f
+            || BeaconActive || BeaconPosition != default || BeaconRemaining != 0f || BeaconCooldownRemaining != 0f || beaconRng != 0u
             || marks.Count != 0 || burstTargets.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
@@ -449,6 +678,8 @@ namespace Fbt.Core
             StoredCharge = 0f; Used = false; Finishing = false; finishNoStun = false; FinishDuration = FinisherDelay;
             LastFinisherTick = LastBurstTick = LastRetaliationTick = -1;
             activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = retaliationCooldown = 0f;
+            ClearBeaconState();
+            beaconRng = 0u;
             marks.Clear(); burstTargets.Clear();
         }
         internal override void ValidateSnapshotState(Unit caster) => ValidateDash(caster);
@@ -461,6 +692,8 @@ namespace Fbt.Core
             w.Write(LastRetaliationTick);
             w.Write(activeBreathCastTime); w.Write(activeBreathHealRemaining); w.Write(activeBreathChargeGranted);
             w.Write(retaliationCooldown);
+            w.Write(BeaconActive); w.Write(BeaconPosition.X); w.Write(BeaconPosition.Y);
+            w.Write(BeaconRemaining); w.Write(BeaconCooldownRemaining); w.Write(beaconRng);
             Simulation.WriteTargetIds(w, marks); Simulation.WriteTargetIds(w, burstTargets);
         }
 
@@ -476,6 +709,11 @@ namespace Fbt.Core
             activeBreathHealRemaining = r.ReadSingle();
             activeBreathChargeGranted = r.ReadSingle();
             retaliationCooldown = r.ReadSingle();
+            BeaconActive = r.ReadBoolean();
+            BeaconPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
+            BeaconRemaining = r.ReadSingle();
+            BeaconCooldownRemaining = r.ReadSingle();
+            beaconRng = r.ReadUInt32();
             float maxStored = MaxCharge + ZenitsuTalents.CapacityMaxChargeBonus;
             float maxBreathCast = Math.Max(CastTime, (MaxCharge * ZenitsuTalents.BreathHpPerCharge) / ZenitsuTalents.BreathHealPerSecond) + 0.01f;
             float maxBreathHeal = MaxCharge * ZenitsuTalents.BreathHpPerCharge + 0.1f;
@@ -488,6 +726,9 @@ namespace Fbt.Core
                 || !(activeBreathHealRemaining >= 0f && activeBreathHealRemaining <= maxBreathHeal)
                 || !(activeBreathChargeGranted >= 0f && activeBreathChargeGranted <= MaxCharge + 0.01f)
                 || !(retaliationCooldown >= 0f && retaliationCooldown <= ZenitsuTalents.RetaliationCooldown + 0.01f)
+                || !Simulation.IsFinite(BeaconPosition)
+                || !(BeaconRemaining >= 0f && BeaconRemaining <= ZenitsuTalents.EndlessBeaconDuration + 0.01f)
+                || !(BeaconCooldownRemaining >= 0f && BeaconCooldownRemaining <= ZenitsuTalents.EndlessBeaconCooldown + 0.01f)
                 || (Finishing && (LastFinisherTick < 0 || !(caster.LockRemaining > 0f && caster.LockRemaining <= FinishDuration))))
                 throw new InvalidDataException("Bad Zenitsu reserve or finisher.");
             Simulation.ReadTargetIds(r, sim, marks, forbidId: caster.Id, unique: true, strictLessThanUnitCount: true, errMsg: "Bad Zenitsu mark target.");
@@ -505,6 +746,30 @@ namespace Fbt.Core
                 || (!Finishing && marks.Count > 0 && !markingDash)
                 || (caster.Casting != this && (activeBreathCastTime != 0f || activeBreathHealRemaining != 0f || activeBreathChargeGranted != 0f)))
                 throw new InvalidDataException("Zenitsu marks without an active dash or finisher.");
+        }
+    }
+
+    public sealed class ZenitsuMarkSlowModifier : Modifier
+    {
+        public float SlowPercent { get; internal set; } = ZenitsuD.MarkBurstSlowPercent;
+        public float TotalDuration { get; internal set; } = ZenitsuD.MarkBurstSlowDuration;
+
+        public static ZenitsuMarkSlowModifier Of(Unit unit) => unit?.FindModifier<ZenitsuMarkSlowModifier>();
+        public override float MoveSpeedPercent => -SlowPercent;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(SlowPercent);
+            w.Write(TotalDuration);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            SlowPercent = r.ReadSingle();
+            TotalDuration = r.ReadSingle();
+            if (!(SlowPercent >= 0f && SlowPercent <= 100f) || !(TotalDuration >= 0f && TotalDuration <= 30f))
+                throw new InvalidDataException("Bad Zenitsu mark slow modifier.");
         }
     }
 }

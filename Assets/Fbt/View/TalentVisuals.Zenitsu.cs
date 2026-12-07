@@ -284,7 +284,7 @@ namespace Fbt.View
                 ZenitsuTalents.LightningAgility => "Молниеносная ловкость",
                 ZenitsuTalents.StormFortitude => "Грозовая стойкость",
                 ZenitsuTalents.GaleStep => "Порыв ветра",
-                ZenitsuTalents.ThunderclapFinisher => "Оглушительное добивание",
+                ZenitsuTalents.ThunderclapFinisher => "Усиленное добивание",
                 ZenitsuTalents.ThunderCapacity => "Ёмкость грома",
                 ZenitsuTalents.FirstFormFlash => "Первый стиль: Быстрый разряд",
                 ZenitsuTalents.ZigzagSurge => "Раскат зигзага",
@@ -306,7 +306,7 @@ namespace Fbt.View
             {
                 ZenitsuTalents.LightningAgility => DescriptionBlocks.Create()
                     .Summary("Повышает базовую Ловкость Зеницу.")
-                    .Stat("Ловкость", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.LightningAgilityBonus, "0")}")} {DescriptionBlocks.Muted("(57 → 69)")}")
+                    .Stat("Ловкость", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.LightningAgilityBonus, "0")}")} {DescriptionBlocks.Muted("(70 → 74)")}")
                     .ToString(),
                 ZenitsuTalents.StormFortitude => DescriptionBlocks.Create()
                     .Summary("Повышает максимальный запас здоровья.")
@@ -319,9 +319,8 @@ namespace Fbt.View
                     .ToString(),
                 ZenitsuTalents.ThunderclapFinisher => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
-                    .Summary("Усиливает урон и оглушение от взрыва меток «Громового добивания» (D).")
-                    .Stat("Урон метки", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.FinisherDamageBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.75 → 2.25 × ЛОВ · маг.)")}")
-                    .Stat("Оглушение", $"{DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(ZenitsuTalents.FinisherStunBonus, "0.####")}")} {DescriptionBlocks.Muted("(0.65 → 0.8125\u00A0с)")}")
+                    .Summary("Усиливает урон от взрыва меток «Громового добивания» (D).")
+                    .Stat("Урон метки", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.FinisherDamageBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.75 → 2.0 × ЛОВ · маг.)")}")
                     .ToString(),
                 ZenitsuTalents.ThunderCapacity => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
@@ -342,7 +341,7 @@ namespace Fbt.View
                     .Summary("Сокращает перезарядку «Громового зигзага» (W), увеличивает его дальность и урон за каждый прыжок.")
                     .Stat("Перезарядка W", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.ZigzagCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(15 → 12.5\u00A0с)")}")
                     .Stat("Макс. дальность", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.ZigzagRangeBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2250)")}")
-                    .Stat("Бонус за прыжок", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.ZigzagDamagePerJumpBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(0.2 → 0.3 × ЛОВ)")}")
+                    .Stat("Бонус за прыжок", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.ZigzagDamagePerJumpBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(0.2 → 0.25 × ЛОВ)")}")
                     .ToString(),
                 ZenitsuTalents.TempestWrath => DescriptionBlocks.Create()
                     .AbilityIcon("R", "Hud/zenitsu_r", "Громовой запуск")
@@ -367,11 +366,10 @@ namespace Fbt.View
                     .AbilityIcon("R", "Hud/zenitsu_r", "Громовой запуск")
                     .AbilityIcon("T", "Hud/zenitsu_t", "Громовой танец")
                     .AbilityIcon("F", "Hud/zenitsu_f", "Божественная скорость")
-                    .Summary("Наделяет рывки Зеницу полной силой молнии: чистый урон, проход сквозь препятствия и защиту от способностей по площади.")
+                    .Summary("Наделяет рывки Зеницу силой молнии: чистый урон на полном заряде и проход сквозь препятствия.")
                     .TalentPoints("yellow", "ФОРМА МОЛНИИ", null,
                         $"{DescriptionBlocks.Accent("Чистый урон:")} при полном заряде способности Q, W, E {DescriptionBlocks.Muted("(включая приземление)")}, R, T и F наносят чистый урон вместо магического.",
-                        $"{DescriptionBlocks.Val("Сквозь препятствия:")} рывки Q, W, E, R, T и F свободно проходят сквозь стены, здания и возвышенности на любом заряде.",
-                        $"{DescriptionBlocks.Guard("Защита в рывке:")} во время молниеносных рывков {DescriptionBlocks.Muted("(полный заряд Q/W/E; от половины заряда R/T)")} по Зеницу попадают только направленные в цель способности.")
+                        $"{DescriptionBlocks.Val("Сквозь препятствия:")} рывки Q, W, E, R, T и F свободно проходят сквозь стены, здания и возвышенности на любом заряде.")
                     .ToString(),
                 ZenitsuTalents.ThunderBreathing => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
@@ -384,15 +382,10 @@ namespace Fbt.View
                     .ToString(),
                 ZenitsuTalents.RicochetFlash => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/zenitsu_f", "Божественная скорость")
-                    .AbilityIcon("Q", "Hud/zenitsu_q", "Громовой рывок")
-                    .AbilityIcon("E", "Hud/zenitsu_e", "Громовой подброс")
-                    .AbilityIcon("R", "Hud/zenitsu_r", "Громовой запуск")
-                    .Summary("Открывает способность «Божественная скорость» (F) и добавляет векторный отскок от препятствий для Q, E и R.")
+                    .Summary("Открывает способность «Божественная скорость» (F).")
                     .TalentPoints("yellow", "F · БОЖЕСТВЕННАЯ СКОРОСТЬ", "Hud/zenitsu_f",
                         $"Перезарядка {DescriptionBlocks.Val("75\u00A0с")} · заряд до {DescriptionBlocks.Val("10")} · {DescriptionBlocks.Val("Q")} добавляет до {DescriptionBlocks.Val("10")} отрезков по {DescriptionBlocks.Val("1000")}, {DescriptionBlocks.Val("W")} запускает рывок {DescriptionBlocks.Val("LVL 3")}.",
-                        $"Урон до {DescriptionBlocks.Accent("8.75 × ЛОВ")} {DescriptionBlocks.Muted("(маг.)")} · оглушение {DescriptionBlocks.Ctrl("0.065–2.275\u00A0с")} · всегда накладывает метки D.")
-                    .TalentPoints("yellow", "ВЕКТОРНЫЙ ОТСКОК (Q / E / R)", null,
-                        $"Зажатие {DescriptionBlocks.Val("Q")}, {DescriptionBlocks.Val("E")} или {DescriptionBlocks.Val("R")} включает векторное наведение: при столкновении со стеной или зданием рывок отскакивает по заданному направлению ещё на {DescriptionBlocks.Val("полную дальность")} {DescriptionBlocks.Muted("(работает и с «Формой молнии»)")}.")
+                        $"Урон до {DescriptionBlocks.Accent("8.75 × ЛОВ")} {DescriptionBlocks.Muted("(маг.)")} · всегда накладывает метки D.")
                     .ToString(),
                 ZenitsuTalents.ThunderRetaliation => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
@@ -400,14 +393,16 @@ namespace Fbt.View
                     .TalentPoints("red", "ГРОМОВОЙ ОТПОР (D)", "Hud/zenitsu_d",
                         $"Получение урона пополняет запас на {DescriptionBlocks.Val("+1")} заряд за каждые {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationDamagePerCharge, "0"))} полученного урона.",
                         $"При получении урона на максимуме заряда {DescriptionBlocks.Muted($"(КД {DescriptionBlocks.Sec(ZenitsuTalents.RetaliationCooldown, "0")})")} применяет {DescriptionBlocks.Guard("сильное развеивание")} негативных эффектов, снимая контроль {DescriptionBlocks.Muted("(включая оглушение от самого удара)")}.",
-                        $"Одновременно вокруг Зеницу бьют {DescriptionBlocks.Val(ZenitsuTalents.RetaliationLightningCount.ToString())} молний {DescriptionBlocks.Muted($"(кольцо {DescriptionBlocks.Num(ZenitsuTalents.RetaliationRingRadius, "0")}, радиус удара 172)")}: {DescriptionBlocks.Accent("3.75 × ЛОВ")} {DescriptionBlocks.Muted("маг. урона")} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ZenitsuTalents.RetaliationStunDuration, "0.###"))}.")
+                        $"Одновременно вокруг Зеницу бьют {DescriptionBlocks.Val(ZenitsuTalents.RetaliationLightningCount.ToString())} молний {DescriptionBlocks.Muted($"(кольцо {DescriptionBlocks.Num(ZenitsuTalents.RetaliationRingRadius, "0")}, радиус удара 172)")}: {DescriptionBlocks.Accent("3.75 × ЛОВ")} {DescriptionBlocks.Muted("маг. урона")}.")
                     .ToString(),
                 ZenitsuTalents.EndlessThunder => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
-                    .Summary("Обеспечивает Зеницу постоянным запасом заряда с первых секунд раунда.")
+                    .Summary("Обеспечивает Зеницу постоянным запасом заряда, усиливает взрывы меток D молнией и открывает точки громового телепорта.")
                     .TalentPoints("red", "БЕСКОНЕЧНЫЙ ГРОМ (D)", "Hud/zenitsu_d",
-                        $"Каждый раунд начинается с полным запасом заряда: {DescriptionBlocks.Val("10")} {DescriptionBlocks.Muted("(или 12 с «Ёмкостью грома»)")}.",
-                        $"Запас заряда пассивно восстанавливается со скоростью {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.#")}/с")}.")
+                        $"Каждый раунд начинается с полным запасом заряда ({DescriptionBlocks.Val("10")}, или {DescriptionBlocks.Val("12")} с «Ёмкостью грома») и пассивным восстановлением {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с")}.",
+                        $"При взрыве метки D по цели бьёт молния: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningMaxHpPct * 100f, "0.#")}%")} от макс. здоровья цели {DescriptionBlocks.Muted("(чист.)")}, микрооглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ZenitsuTalents.EndlessMarkLightningStun, "0.#"))}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningChargeGain, "0")}")} заряд и {DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldownReductionOnMark, "0")}")} к перезарядке громового круга.",
+                        $"Раз в {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldown, "0"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconSpawnRadius, "0"))} вокруг Зеницу появляется круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconRadius, "0"))} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconDuration, "0"))} {DescriptionBlocks.Muted("(виден только Зеницу)")}.",
+                        $"Клик ПКМ по кругу бьёт Зеницу молнией и телепортирует в выбранную точку, даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconTeleportChargeGain, "0")}")} заряд и снижает перезарядку всех умений {DescriptionBlocks.Muted("(кроме G)")} на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconTeleportCdr, "0")}")}.")
                     .ToString(),
                 _ => null,
             };

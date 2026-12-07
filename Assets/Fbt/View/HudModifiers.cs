@@ -200,14 +200,16 @@ namespace Fbt.View
             return MarkTitles[abilityTitle] = "Метка: " + abilityTitle;
         }
 
-        internal static void GetOverheadStacks(Unit unit,
+        internal static void GetOverheadStacks(Unit unit, Unit viewer,
             out int tremorStacks, out Texture2D tremorIcon,
             out int bleedStacks, out Texture2D bleedIcon,
-            out int burnStacks, out Texture2D burnIcon)
+            out int burnStacks, out Texture2D burnIcon,
+            out int shredStacks, out Texture2D shredIcon)
         {
             tremorStacks = 0; tremorIcon = null;
             bleedStacks = 0; bleedIcon = null;
             burnStacks = 0; burnIcon = null;
+            shredStacks = 0; shredIcon = null;
             if (unit == null) return;
 
             var mods = unit.Modifiers;
@@ -226,6 +228,12 @@ namespace Fbt.View
                     case LeiHengBurnModifier burn when burn.Stacks > 0:
                         burnStacks = burn.Stacks;
                         burnIcon = AbilityVisual.LeiHengBurnIcon;
+                        break;
+                    case LiShuwenShredModifier shred when shred.Stacks > 0
+                        && viewer != null && viewer.Team != unit.Team
+                        && shred.Caster != null && shred.Caster.Id == viewer.Id:
+                        shredStacks = shred.Stacks;
+                        shredIcon = AbilityVisual.LiShuwenShredIconFor(viewer, shred);
                         break;
                 }
             }
@@ -730,6 +738,25 @@ namespace Fbt.View
                         AddLiShuwenTSlowBuff(results, tSlow, includeTooltipText);
                         break;
                     }
+                    case ZenitsuMarkSlowModifier zSlow:
+                    {
+                        int slowPct = Mathf.RoundToInt(zSlow.SlowPercent);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "zenitsu-mark-slow",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = AbilityVisual.ZenitsuDIcon,
+                            Glyph = AbilityVisual.ZenitsuDIcon == null ? "ЗАМЕДЛ" : null,
+                            Badge = FormatMinusPct(slowPct),
+                            Remaining = zSlow.Remaining,
+                            Fraction = zSlow.TotalDuration > 0.001f ? Mathf.Clamp01(zSlow.Remaining / zSlow.TotalDuration) : -1f,
+                            Title = "Громовое добивание",
+                            Description = includeTooltipText
+                                ? $"Скорость передвижения снижена на {slowPct}% после взрыва метки D."
+                                : null,
+                        });
+                        break;
+                    }
                     case YellowHarpoonModifier harpoon when harpoon.Stacks > 0:
                     {
                         addedYellowHarpoon = true;
@@ -845,7 +872,7 @@ namespace Fbt.View
             for (int i = 0; i < unit.Abilities.Count; i++)
             {
                 var ability = unit.Abilities[i];
-                if (!ability.IsToggleOn(unit)) continue;
+                if (!ability.IsToggleOn(unit) || ability is IRightClickToggleAbility) continue;
                 var vis = AbilityVisual.For(ability);
                 results.Add(new HudBuffInfo
                 {

@@ -144,54 +144,68 @@ namespace Fbt.Core
 
         bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, int targetUnitId)
         {
+            bool executed;
             switch (id)
             {
                 case ItemId.ZelretchSword:
                     BreakInvisForItem(unit);
                     ExecuteZelretchSword(unit, slot);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.GuardCharm:
                     BreakInvisForItem(unit);
                     ExecuteGuardCharm(unit, slot);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.TohsakaTokiomi:
                 case ItemId.Bat:
                 case ItemId.Kawarimi:
                     BreakInvisForItem(unit);
                     ExecuteReactionCharmCast(unit, slot, id);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.DanteClock:
                     BreakInvisForItem(unit);
                     ExecuteDanteClock(unit, slot);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.TeterivBeer:
                     BreakInvisForItem(unit);
                     ExecuteTeterivBeer(unit, slot);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.Contract:
-                    return ExecuteContract(unit, slot, targetUnitId);
+                    executed = ExecuteContract(unit, slot, targetUnitId);
+                    break;
                 case ItemId.DustOfAppearance:
                     ExecuteDustOfAppearance(unit, slot);
-                    return true;
+                    executed = true;
+                    break;
                 default:
                     return false;
             }
+            if (executed) NotifyItemUsed(unit);
+            return executed;
         }
 
         bool ExecuteNonImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId)
         {
+            bool executed;
             switch (id)
             {
                 case ItemId.PigBrick:
-                    return ExecutePigBrick(unit, slot, targetUnitId);
+                    executed = ExecutePigBrick(unit, slot, targetUnitId);
+                    break;
                 case ItemId.PigBrickPoint:
                     BreakInvisForItem(unit);
                     ExecutePigBrickPoint(unit, slot, point);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.FatePig:
                     BreakInvisForItem(unit);
                     ExecuteFatePig(unit, slot, point);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.VanishStep:
                     if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
@@ -201,16 +215,20 @@ namespace Fbt.Core
                 case ItemId.WardSentry:
                     BreakInvisForItem(unit);
                     ExecutePlantWard(unit, slot, id, point);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.Strashilka:
                     BreakInvisForItem(unit);
                     ExecuteStrashilka(unit, slot, point);
-                    return true;
+                    executed = true;
+                    break;
                 case ItemId.BlinkDagger:
                     return ExecuteBlinkDagger(unit, slot, point);
                 default:
                     return false;
             }
+            if (executed) NotifyItemUsed(unit);
+            return executed;
         }
 
         static void BreakInvisForItem(Unit unit) =>
@@ -344,12 +362,14 @@ namespace Fbt.Core
                 if (IsAuthority) hero.modifiers.Remove(recast);
                 return false;
             }
-            if (target.Team == hero.Team || target.IsComboProtected) return false;
-            var behind = target.Position - MasterCore.SafeForward(target) * ItemCatalog.BatBehindDistance;
-            if (!MasterCore.TryTeleportHero(this, hero, behind)) return false;
-
+            if (target.Team == hero.Team || target.IsComboProtected || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
             hero.modifiers.Remove(recast);
             BreakInvisForItem(hero);
+            NotifyItemUsed(hero);
+            if (!hero.IsAlive) return true;
+            var behind = target.Position - MasterCore.SafeForward(target) * ItemCatalog.BatBehindDistance;
+            if (!MasterCore.TryTeleportHero(this, hero, behind)) return true;
+
             Face(hero, target.Position - hero.Position, instant: true);
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.Bat, position: hero.Position);
             return true;
@@ -367,7 +387,7 @@ namespace Fbt.Core
 
             BreakInvisForItem(hero);
             var p = ProjectileParams.Tracking(target.Id, ItemCatalog.PigBrickRadius,
-                BoostCombatLevel(hero, ItemCatalog.CombatLevelOf(ItemId.PigBrick)));
+                BoostItemCombatLevel(hero, ItemCatalog.CombatLevelOf(ItemId.PigBrick)));
             LaunchTrackingProjectile(hero, null, target, ItemCatalog.PigBrickSpeed,
                 ItemCatalog.PigBrickLifetime, p, sourceItem: ItemId.PigBrick);
             ConsumeItemCharge(hero, slot, ItemId.PigBrick, ItemCatalog.PigBrickCooldown);
@@ -381,7 +401,7 @@ namespace Fbt.Core
             float dist = ItemCatalog.PigBrickPointDistance;
             float speed = ItemCatalog.PigBrickSpeed;
             var p = ProjectileParams.Linear(ItemCatalog.PigBrickRadius,
-                BoostCombatLevel(hero, ItemCatalog.CombatLevelOf(ItemId.PigBrickPoint)), destroyOnHit: true);
+                BoostItemCombatLevel(hero, ItemCatalog.CombatLevelOf(ItemId.PigBrickPoint)), destroyOnHit: true);
             LaunchProjectile(hero, null, dir, speed, dist, dist / Math.Max(1f, speed) + 0.1f, p, sourceItem: ItemId.PigBrickPoint);
             ConsumeItemCharge(hero, slot, ItemId.PigBrickPoint, ItemCatalog.PigBrickCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.PigBrickPoint);
@@ -467,7 +487,7 @@ namespace Fbt.Core
 
         void ExecuteGuardCharm(Unit hero, int slot)
         {
-            int lvl = BoostDefenseLevel(hero, ItemCatalog.GuardCharmLevel);
+            int lvl = BoostItemDefenseLevel(hero, ItemCatalog.GuardCharmLevel);
             ApplyDefense(hero, hero, lvl, ItemCatalog.GuardCharmDuration, 360f, ParryKind.None, persistent: true);
             StartItemCooldown(hero, slot, ItemId.GuardCharm, ItemCatalog.GuardCharmCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.GuardCharm);
@@ -483,6 +503,8 @@ namespace Fbt.Core
 
             StartItemCooldown(hero, slot, ItemId.VanishStep, ItemCatalog.VanishStepCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.VanishStep);
+            NotifyItemUsed(hero);
+            if (!hero.IsAlive) return;
 
             if (hero.Casting != null) CancelCast(hero, startCooldown: true);
             if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
@@ -711,6 +733,7 @@ namespace Fbt.Core
                 var pos = hero.Position;
                 if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
                 hero.Position = FindClearSpace(hero, pos);
+                for (int h = 0; h < hero.history.Length; h++) hero.history[h] = hero.Position;
                 hero.LastTeleportTick = Tick;
                 hero.Casting = null;
                 hero.Dash = null;
@@ -720,6 +743,7 @@ namespace Fbt.Core
                 hero.ClearBufferedOrders();
                 hero.ClearPendingItem();
                 hero.ClearPendingCast();
+                SyncTimeScales();
             }
             if (dante.SavedZenitsuCharge >= 0f)
                 FindRewindableResource(hero)?.RestoreClockResource(dante.SavedZenitsuCharge);
@@ -730,16 +754,17 @@ namespace Fbt.Core
 
         bool ExecuteBlinkDagger(Unit hero, int slot, Vector2 point)
         {
-            if (hero.IsAnchored) return false;
+            if (!hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
             var oldPos = hero.Position;
             var dest = MasterCore.ClampTeleportLocation(hero, point, ItemCatalog.BlinkDaggerRange);
-            if (!MasterCore.TryTeleportHero(this, hero, dest)) return false;
+            ConsumeItemCharge(hero, slot, ItemId.BlinkDagger, ItemCatalog.BlinkDaggerCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BlinkDagger);
+            NotifyItemUsed(hero);
+            if (!hero.IsAlive || !MasterCore.TryTeleportHero(this, hero, dest)) return true;
             if (TryDirection(oldPos, dest, out var dir, out _))
                 Face(hero, dir, instant: true);
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
             hero.modifiers.Add(new InvisibleModifier { Parent = hero, Caster = hero, Remaining = ItemCatalog.BlinkDaggerInvisDuration });
-            ConsumeItemCharge(hero, slot, ItemId.BlinkDagger, ItemCatalog.BlinkDaggerCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BlinkDagger);
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.BlinkDagger, position: oldPos);
             return true;
         }

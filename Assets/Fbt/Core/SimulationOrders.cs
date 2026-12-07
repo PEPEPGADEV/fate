@@ -36,6 +36,18 @@ namespace Fbt.Core
         bool IsMasterWithDeadHero(Unit unit) =>
             unit.Kind == UnitKind.Master && GetHero(unit) is Unit h && !h.IsAlive;
 
+        public bool ToggleAbilityMode(Unit unit, int abilityIndex)
+        {
+            if (!IsAuthority || unit == null || abilityIndex < 0 || abilityIndex >= unit.abilities.Count) return false;
+            var active = ActiveForm(unit, abilityIndex);
+            if (active is IRightClickToggleAbility toggle && toggle.CanRightClickToggle(unit))
+                return toggle.ToggleRightClickMode(this, unit);
+            var baseAb = unit.abilities[abilityIndex];
+            if (baseAb != active && baseAb is IRightClickToggleAbility baseToggle && baseToggle.CanRightClickToggle(unit))
+                return baseToggle.ToggleRightClickMode(this, unit);
+            return false;
+        }
+
         public bool Apply(Unit unit, Order order)
         {
             if (Paused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
@@ -99,6 +111,12 @@ namespace Fbt.Core
                         bufferOnBusy: !slotAbility.BypassesOrderBuffer && !activeAbility.BypassesOrderBuffer,
                         rawOrder: order,
                         allowCancel: allowCancel);
+                case OrderKind.Interact:
+                    if (Rounds.InBuyPhase || IsMasterWithDeadHero(unit)) return false;
+                    for (int i = 0; i < unit.abilities.Count; i++)
+                        if (unit.abilities[i] is IGroundZoneInteractAbility zone && zone.TryInteractGroundZone(this, unit, order.Point))
+                            return true;
+                    return false;
                 default:
                     return false;
             }
@@ -590,12 +608,12 @@ namespace Fbt.Core
         }
 
         /// <summary>Lua CustomCast.Complete: finishes the unit's running cast now.</summary>
-        public void CompleteCast(Unit unit)
+        public void CompleteCast(Unit unit, bool notifyReaction = false)
         {
             var ability = unit.Casting;
             if (ability == null) return;
             unit.Casting = null;
-            Complete(unit, ability, unit.CastTarget);
+            Complete(unit, ability, unit.CastTarget, notifyReaction);
         }
 
         void AbortInvalidCast(Unit unit, Ability ability, CastTarget target)
@@ -631,7 +649,7 @@ namespace Fbt.Core
             }
         }
 
-        void Complete(Unit caster, Ability ability, CastTarget target)
+        void Complete(Unit caster, Ability ability, CastTarget target, bool notifyReaction = false)
         {
             if (!ability.CanCompleteCast(this, caster, target))
             {
@@ -641,7 +659,7 @@ namespace Fbt.Core
                 return;
             }
             ability.ApplyCompleteCooldown(this, caster);
-            if (ability.NotifiesReactionOnComplete)
+            if (ability.NotifiesReactionOnComplete || notifyReaction)
             {
                 NotifyCastStarted(caster);
                 if (!caster.IsAlive || IsEffectivelyStunned(caster))

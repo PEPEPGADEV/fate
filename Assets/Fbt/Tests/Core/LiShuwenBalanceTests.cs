@@ -573,5 +573,81 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(li.Dash);
             Assert.AreEqual(1, li.Dash.Params.Level);
         }
+
+        [Test]
+        public void E_DefaultsToLvl2_CappedToLvl1WithLethalShadow_AndHarmonyDestructionPersistAcrossRoundsAndBuyPhase()
+        {
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, -1500f, 0f);
+            var enemy = sim.Spawn(1, new Vector2(1500f, 0f), 10000f, 300f, Loadouts.Proto);
+            var e = LiShuwenE.Of(li);
+            var d = LiShuwenD.Of(li);
+
+            // 1. Default E is LVL 2, and LethalShadow caps it to LVL 1.
+            Assert.AreEqual(2, e.BaseCombatLevel);
+            Assert.AreEqual(2, e.EffectiveCombatLevel(li));
+            Assert.IsTrue(sim.Apply(li, Order.Cast(2, new Vector2(-1000f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(e.CastTime + 0.05f) && li.Dash == null; i++) sim.Step();
+            Assert.IsNotNull(li.Dash);
+            Assert.AreEqual(2, li.Dash.Params.Level);
+            for (int i = 0; i < TestTime.Ticks(0.5f) && li.Dash != null; i++) sim.Step();
+
+            // 2. Harmony & Destruction persist across round end/start and do not decay in intermission or Buy Phase.
+            sim.StartMatch(new Vector2(-1500f, 0f), new Vector2(1500f, 0f), buyTime: 5f);
+            for (int i = 0; i < TestTime.Ticks(5.1f); i++) sim.Step();
+            Assert.IsFalse(sim.Rounds.InBuyPhase);
+
+            // Build Destruction via skill damage first, then meditate unseen to build Harmony without draining Destruction to 0.
+            d.OnSkillDamageDealt(sim, li, enemy, 2000f, e);
+            for (int i = 0; i < TestTime.Ticks(2.5f); i++) sim.Step();
+            float savedHarmony = d.Harmony;
+            float savedDestruction = d.Destruction;
+            Assert.Greater(savedHarmony, 10f);
+            Assert.Greater(savedDestruction, 20f);
+
+            // End round, sit idle through intermission + next round's full 5s Buy Phase.
+            sim.EndRound(0);
+            for (int i = 0; i < TestTime.Ticks(2.0f); i++) sim.Step();
+            sim.StartRound();
+            Assert.IsTrue(sim.Rounds.InBuyPhase);
+            for (int i = 0; i < TestTime.Ticks(4.5f); i++) sim.Step();
+            Assert.IsFalse(d.IsMeditating, "Meditation must stay paused during Buy Phase");
+            Assert.AreEqual(savedHarmony, d.Harmony, 1e-3f, "Harmony must not reset or drift across round start / Buy Phase");
+            Assert.AreEqual(savedDestruction, d.Destruction, 1e-3f, "Destruction must not reset or decay across round start / Buy Phase");
+
+            // LethalShadow still caps E to LVL 1, while Combo G stays LVL 3 and R backstab multiplier is 1.5x.
+            Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.LethalShadow));
+            Assert.AreEqual(1, e.EffectiveCombatLevel(li));
+            Assert.AreEqual(3, LiShuwenCombo.Of(li).EffectiveCombatLevel(li), "Li Shuwen G combo must remain LVL 3 under Destruction");
+            Assert.AreEqual(1.5f, LiShuwenR.BackstabMultiplier, 1e-4f, "Li Shuwen R backstab multiplier must be 1.5x");
+            Assert.AreEqual(50, d.EffectiveShredMaxStacks(li), "Destruction shred cap must stay 50");
+        }
+
+        [Test]
+        public void Harmony_ShredMaxStacks_Is100_WhileBaseStays50()
+        {
+            var sim = new Simulation();
+            var baseLi = SpawnLiShuwen(sim, 0, -500f, 0f);
+            var harmLi = SpawnLiShuwen(sim, 0, -400f, 0f);
+            var baseEnemy = sim.Spawn(1, new Vector2(500f, 0f), 10000f, 300f, Loadouts.Proto);
+            var harmEnemy = sim.Spawn(1, new Vector2(600f, 0f), 10000f, 300f, Loadouts.Proto);
+
+            Assert.IsTrue(sim.AddTalentCurrency(harmLi, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(harmLi, LiShuwenTalents.GrandmasterFlow));
+
+            var baseD = LiShuwenD.Of(baseLi);
+            var harmD = LiShuwenD.Of(harmLi);
+            Assert.AreEqual(50, baseD.EffectiveShredMaxStacks(baseLi));
+            Assert.AreEqual(100, harmD.EffectiveShredMaxStacks(harmLi));
+
+            for (int i = 0; i < 120; i++)
+            {
+                baseD.OnSkillDamageDealt(sim, baseLi, baseEnemy, 50f);
+                harmD.OnSkillDamageDealt(sim, harmLi, harmEnemy, 50f);
+            }
+            Assert.AreEqual(50, LiShuwenShredModifier.Of(baseEnemy).Stacks, "Base Li Shuwen shred must cap at 50");
+            Assert.AreEqual(100, LiShuwenShredModifier.Of(harmEnemy).Stacks, "Harmony Li Shuwen shred must cap at 100");
+        }
     }
 }
