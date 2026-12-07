@@ -85,13 +85,14 @@ namespace Fbt.Net
 
         static string PickDefaultEnemyLoadout() => Loadouts.Zenitsu;
 
-        Unit SpawnEnemyInFrontOf(Unit home, string loadout, string masterLoadout = null)
+        Unit SpawnHeroInFrontOf(Unit home, int team, string loadout, string masterLoadout = null)
         {
             var forward = Simulation.SafeForward(home);
             var side = new Vec2(-forward.Y, forward.X);
             int extraIndex = Math.Max(0, CountHeroes() - 1);
             float sideOffset = extraIndex == 0 ? 0f : (((extraIndex & 1) == 1 ? 1f : -1f) * 150f * ((extraIndex + 1) / 2));
-            var position = home.Position + forward * 400f + side * sideOffset;
+            bool ally = team == home.Team;
+            var position = home.Position + forward * (ally ? 200f : 400f) + side * sideOffset;
             if (server.Nav != null && server.Nav.IsLoaded)
             {
                 ushort comp = server.Nav.ComponentId(home.Position.X, home.Position.Y);
@@ -99,13 +100,16 @@ namespace Fbt.Net
                 position = server.Nav.NearestFreeInComponent(position, comp, zone);
             }
             string master = Loadouts.IsMaster(masterLoadout) ? masterLoadout : SelectedMaster;
-            var enemy = SpawnHero(home.Team == 0 ? 1 : 0, position, loadout, master);
-            if (server.Rounds.Enabled) enemy.Gold = server.ComputeGoldGain(enemy, RoundState.RoundGold);
-            Simulation.Face(enemy, home.Position - position, instant: true);
+            var spawned = SpawnHero(team, position, loadout, master);
+            if (server.Rounds.Enabled) spawned.Gold = server.ComputeGoldGain(spawned, RoundState.RoundGold);
+            Simulation.Face(spawned, ally ? forward : home.Position - position, instant: true);
             if (server.Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)
                 server.Dummy.SyncEnemyCombatLevels(server);
-            return enemy;
+            return spawned;
         }
+
+        Unit SpawnEnemyInFrontOf(Unit home, string loadout, string masterLoadout = null) =>
+            SpawnHeroInFrontOf(home, home.Team == 0 ? 1 : 0, loadout, masterLoadout);
 
         void SetupDefaultSoloTraining()
         {
@@ -118,15 +122,22 @@ namespace Fbt.Net
             server.Dummy.InfiniteHp = true;
         }
 
-        public bool SpawnTestEnemy(string loadout, string masterLoadout = null)
+        bool SpawnTestHero(string loadout, bool ally, string masterLoadout)
         {
             if (!CanRunSoloTest() || Client.OwnUnit == null || Loadouts.HeroKey(loadout) == null) return false;
             var home = players[0].HomeUnit;
             if (home == null) return false;
-            SpawnEnemyInFrontOf(home, loadout, masterLoadout);
+            int team = ally ? home.Team : (home.Team == 0 ? 1 : 0);
+            SpawnHeroInFrontOf(home, team, loadout, masterLoadout);
             RefreshTestControl(players[0]);
             return true;
         }
+
+        public bool SpawnTestEnemy(string loadout, string masterLoadout = null) =>
+            SpawnTestHero(loadout, ally: false, masterLoadout);
+
+        public bool SpawnTestAlly(string loadout, string masterLoadout = null) =>
+            SpawnTestHero(loadout, ally: true, masterLoadout);
 
         public bool SelectTestHero(int unitId)
         {

@@ -21,7 +21,7 @@ namespace Fbt.Core
     {
         public const string Name = "li_shuwen_e";
         const float MinCloneSpan = 60f;
-        internal const float CloneEnemyClearance = 135f;
+        internal const float CloneEnemyClearance = 110f;
         const float MaxCloneExtraReach = 240f;
 
         public int CombatLevel { get; set; } = 1;
@@ -48,6 +48,8 @@ namespace Fbt.Core
         public Vector2 CloneDir { get; private set; }
         public float CloneElapsed { get; private set; }
         public float CloneDuration { get; private set; }
+        public float CloneDelay { get; private set; }
+        public float CloneSpeed { get; private set; }
         public int CloneCastSeq { get; private set; }
         public int CloneLaunchSeq { get; private set; }
         public int CloneHitSeq { get; private set; }
@@ -100,9 +102,6 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);
-        public override float EffectiveCooldown(Unit caster) =>
-            LiShuwenTalents.EffectiveReducedCooldown(caster, Cooldown,
-                LiShuwenTalents.HasRelentlessAdvance(caster) ? LiShuwenTalents.RelentlessCooldownReduction : 0f);
         public override float RangeHint => DashDistance;
         public override float RangeHintFor(Unit caster) => EffectiveDashDistance(caster);
         public override bool AimOnHudClick => true;
@@ -145,12 +144,12 @@ namespace Fbt.Core
                     if (TrySetupClone(sim, caster, dir))
                     {
                         CloneCastSeq++;
-                        LaunchClone();
+                        LaunchClone(sim, caster, dir);
                     }
                 }
                 else
                 {
-                    LaunchClone();
+                    LaunchClone(sim, caster, dir);
                 }
             }
             else if (CloneStage == LiShuwenECloneStage.Windup)
@@ -175,20 +174,6 @@ namespace Fbt.Core
             sim.StartDash(caster, this, caster.Position + dir * dashDist, DashSpeed, dp);
         }
 
-        static Vector2 ResolveClonePoint(Simulation sim, Vector2 origin, Vector2 desired)
-        {
-            Vector2 pt = desired;
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-            {
-                byte startZone = sim.Nav.ZoneId(origin.X, origin.Y);
-                ushort startComp = sim.Nav.ComponentId(origin.X, origin.Y);
-                if (!sim.Nav.TraceDashSegment(origin, desired, out var safe))
-                    pt = safe;
-                pt = sim.Nav.SettleDashPosition(pt, origin, startZone, startComp);
-            }
-            return pt;
-        }
-
         static bool HasBlockingEnemyNear(Simulation sim, Unit caster, Vector2 point, float minDist)
         {
             float minDistSq = minDist * minDist;
@@ -204,13 +189,38 @@ namespace Fbt.Core
 
         bool TrySetupClone(Simulation sim, Unit caster, Vector2 dir)
         {
-            float reach = EffectiveDashDistance(caster);
-            float maxReach = reach + MaxCloneExtraReach;
-            Vector2 start = ResolveClonePoint(sim, caster.Position, caster.Position + dir * reach);
+            float baseReach = EffectiveDashDistance(caster);
+            var units = sim.Units;
+
+            // Mirror the clone symmetrically across the nearest visible enemy hit by the dash corridor (2 * along),
+            // including enemies within hit-ellipse reach past DashDistance so the clone never spawns on top of them.
+            float combined = HitRadius + Simulation.HullRadius;
+            float combinedSq = combined * combined;
+            float forward = ForwardRadius + Simulation.HullRadius;
+            float nearestAlong = float.MaxValue;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                var rel = sim.SeenPosition(caster, u) - caster.Position;
+                float along = Vector2.Dot(rel, dir);
+                if (along <= 0f) continue;
+                float perpSq = (rel - dir * along).LengthSquared();
+                if (perpSq > combinedSq) continue;
+                float entry = combined > 0f
+                    ? MathF.Sqrt(MathF.Max(0f, combinedSq - perpSq)) * forward / combined
+                    : forward;
+                if (along > baseReach + entry) continue;
+                if (along < nearestAlong) nearestAlong = along;
+            }
+
+            // Shadow clone ignores obstacles so it always spawns symmetrically behind the target and barges straight through walls.
+            float reach = nearestAlong < float.MaxValue ? nearestAlong * 2f : baseReach;
+            float maxReach = MathF.Max(baseReach, reach) + MaxCloneExtraReach;
+            Vector2 start = caster.Position + dir * reach;
 
             // Never spawn the clone directly inside an enemy: push past the enemy's back along +dir.
             float clearSq = CloneEnemyClearance * CloneEnemyClearance;
-            var units = sim.Units;
             for (int pass = 0; pass < 2; pass++)
             {
                 float bestNeeded = reach;
@@ -228,16 +238,15 @@ namespace Fbt.Core
                 }
                 if (bestNeeded <= reach + 1e-3f) break;
                 reach = bestNeeded;
-                start = ResolveClonePoint(sim, caster.Position, caster.Position + dir * reach);
+                start = caster.Position + dir * reach;
             }
 
-            // If a wall directly behind the enemy blocked pushing past them, step slightly sideways to avoid overlap.
             if (HasBlockingEnemyNear(sim, caster, start, CloneEnemyClearance * 0.85f))
             {
                 var perp = new Vector2(-dir.Y, dir.X);
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    var cand = ResolveClonePoint(sim, start, start + perp * (side * CloneEnemyClearance));
+                    var cand = start + perp * (side * CloneEnemyClearance);
                     if (Vector2.DistanceSquared(caster.Position, cand) >= MinCloneSpan * MinCloneSpan
                         && !HasBlockingEnemyNear(sim, caster, cand, CloneEnemyClearance * 0.85f))
                     {
@@ -255,17 +264,76 @@ namespace Fbt.Core
             CloneDir = Simulation.SafeDirection(start, caster.Position, -dir, out _);
             CloneElapsed = 0f;
             CloneDuration = 0f;
+            CloneDelay = 0f;
+            CloneSpeed = DashSpeed;
             return true;
         }
 
-        void LaunchClone()
+        void LaunchClone(Simulation sim, Unit caster, Vector2 dir)
         {
             CloneStage = LiShuwenECloneStage.Dashing;
             ClonePos = CloneStart;
             CloneElapsed = 0f;
+            CloneDelay = 0f;
+            CloneSpeed = DashSpeed;
+
             float span = Vector2.Distance(CloneStart, CloneDestination);
-            CloneDuration = DashSpeed > 0f ? span / DashSpeed + 0.08f : 0.35f;
-            CloneLaunchSeq++;
+            if (DashSpeed > 1e-3f && span > 1e-3f)
+            {
+                // Synchronize clone arrival with real Li Shuwen on the nearest visible corridor enemy
+                // (handles walls clipping CloneStart closer, clearance offsets, or target motion during windup).
+                float baseReach = EffectiveDashDistance(caster);
+                float combined = HitRadius + Simulation.HullRadius;
+                float combinedSq = combined * combined;
+                float forward = ForwardRadius + Simulation.HullRadius;
+                Unit focus = null;
+                float bestAlong = float.MaxValue;
+                float bestEntry = 0f;
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                    var rel = sim.SeenPosition(caster, u) - caster.Position;
+                    float along = Vector2.Dot(rel, dir);
+                    if (along <= 0f) continue;
+                    float perpSq = (rel - dir * along).LengthSquared();
+                    if (perpSq > combinedSq) continue;
+                    float entry = combined > 0f
+                        ? MathF.Sqrt(MathF.Max(0f, combinedSq - perpSq)) * forward / combined
+                        : forward;
+                    if (along > baseReach + entry) continue;
+                    if (along < bestAlong)
+                    {
+                        bestAlong = along;
+                        bestEntry = entry;
+                        focus = u;
+                    }
+                }
+                if (focus != null)
+                {
+                    var seen = sim.SeenPosition(caster, focus);
+                    float dReal = MathF.Max(0f, bestAlong);
+                    float dClone = MathF.Max(0f, Vector2.Dot(seen - CloneStart, CloneDir));
+                    float remReal = MathF.Max(0f, dReal - bestEntry);
+                    float remClone = MathF.Max(0f, dClone - bestEntry);
+                    if (remClone + 1e-2f < remReal)
+                    {
+                        CloneDelay = (remReal - remClone) / DashSpeed;
+                        CloneSpeed = DashSpeed;
+                    }
+                    else if (remClone > remReal + 1e-2f)
+                    {
+                        float tReal = MathF.Max(Simulation.TickDt, remReal / DashSpeed);
+                        CloneSpeed = Math.Clamp(remClone / tReal, DashSpeed, DashSpeed * 3.0f);
+                    }
+                }
+            }
+
+            float effSpeed = CloneSpeed > 1e-3f ? CloneSpeed : DashSpeed;
+            CloneDuration = effSpeed > 0f ? span / effSpeed + 0.08f : 0.35f;
+            if (CloneDelay <= 1e-5f)
+                CloneLaunchSeq++;
         }
 
         internal void CancelClone()
@@ -273,6 +341,42 @@ namespace Fbt.Core
             CloneStage = LiShuwenECloneStage.None;
             CloneElapsed = 0f;
             CloneDuration = 0f;
+            CloneDelay = 0f;
+            CloneSpeed = 0f;
+        }
+
+        bool WillCloneSandwichThisTick(Simulation sim, Unit caster, Unit target)
+        {
+            if (CloneStage != LiShuwenECloneStage.Dashing || target == null || target.Id == CloneHitTargetId)
+                return false;
+            float dt = Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Dash) * caster.DashSpeedMultiplier;
+            if (dt <= 0f) return false;
+            float delay = CloneDelay;
+            if (delay > 0f)
+            {
+                float consume = Math.Min(dt, delay);
+                delay -= consume;
+                dt -= consume;
+                if (delay > 1e-5f) return false;
+            }
+            float speed = CloneSpeed > 1e-3f ? CloneSpeed : DashSpeed;
+            float stepDt = Math.Min(dt, Math.Max(0f, CloneDuration - CloneElapsed));
+            float step = speed * stepDt;
+            var from = ClonePos;
+            var toDest = CloneDestination - from;
+            float dist = toDest.Length();
+            bool arrived = dist <= step || dist - step < 1f || CloneElapsed + dt >= CloneDuration - 1e-4f;
+            var moveDir = dist > 1e-4f ? toDest / dist : CloneDir;
+            var desired = arrived ? CloneDestination : from + moveDir * step;
+            var dp = new DashParams
+            {
+                HitRadius = HitRadius,
+                ForwardRadius = ForwardRadius,
+                CollisionRadius = CollisionRadius,
+                Level = EffectiveCombatLevel(caster),
+                StopOnHit = true,
+            };
+            return Simulation.ContactDistance(dp, from, desired, target.Position, fallbackForward: CloneDir).HasValue;
         }
 
         internal override void FollowAfterDashes(Simulation sim, Unit caster)
@@ -284,13 +388,27 @@ namespace Fbt.Core
                 return;
             }
             if (CloneStage != LiShuwenECloneStage.Dashing) return;
+            // On the cast-completion tick, caster's dash has just started and has not stepped yet;
+            // hold the clone until the next tick so real Li Shuwen and clone dash in exact lockstep.
+            if (CloneElapsed == 0f && caster.Dash != null && !caster.Dash.Moved) return;
 
-            float dt = Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Dash);
+            float dt = Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Dash) * caster.DashSpeedMultiplier;
             if (dt <= 0f) return;
 
+            if (CloneDelay > 0f)
+            {
+                float consume = Math.Min(dt, CloneDelay);
+                CloneDelay = Math.Max(0f, CloneDelay - consume);
+                dt -= consume;
+                if (CloneDelay > 1e-5f) return;
+                CloneDelay = 0f;
+                CloneLaunchSeq++;
+            }
+
+            float speed = CloneSpeed > 1e-3f ? CloneSpeed : DashSpeed;
             float stepDt = Math.Min(dt, Math.Max(0f, CloneDuration - CloneElapsed));
-            float step = DashSpeed * stepDt;
-            CloneElapsed += dt;
+            float step = speed * stepDt;
+            CloneElapsed += Math.Max(dt, 1e-5f);
 
             var from = ClonePos;
             var toDest = CloneDestination - from;
@@ -298,11 +416,6 @@ namespace Fbt.Core
             bool arrived = dist <= step || dist - step < 1f || CloneElapsed >= CloneDuration - 1e-4f;
             var moveDir = dist > 1e-4f ? toDest / dist : CloneDir;
             var desired = arrived ? CloneDestination : from + moveDir * step;
-            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(from, desired, out var safe))
-            {
-                desired = safe;
-                arrived = true;
-            }
             ClonePos = desired;
 
             var dp = new DashParams
@@ -320,7 +433,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (u.Id == CloneHitTargetId || !sim.CanHitEnemy(caster, u, isDirect: true)) continue;
-                if (Simulation.ContactDistance(dp, from, ClonePos, u.Position) is float c && c < bestDist)
+                if (Simulation.ContactDistance(dp, from, ClonePos, u.Position, fallbackForward: CloneDir) is float c && c < bestDist)
                 {
                     bestDist = c;
                     bestTarget = u;
@@ -352,7 +465,7 @@ namespace Fbt.Core
             bool isSandwich = target.Id == RealHitTargetId;
             float dmgMult = isSandwich ? EffectiveWallDamageMultiplier(caster) : DamageMultiplier;
             var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), CloneDir, ClonePos, canParry: false, out _, seen,
-                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, target, caster.Strength * dmgMult, ClonePos), attacker: caster);
+                blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, target, caster.Strength * dmgMult, ClonePos, forceBackstab: isSandwich), attacker: caster);
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             if (isSandwich)
@@ -362,7 +475,7 @@ namespace Fbt.Core
                 if (!WallSlammedThisCast)
                 {
                     target.Knockback = null;
-                    TriggerWallSlam(sim, caster, target, ClonePos);
+                    TriggerWallSlam(sim, caster, target, ClonePos, forceBackstab: true);
                 }
                 return;
             }
@@ -378,9 +491,14 @@ namespace Fbt.Core
                 LiShuwenTalents.ApplyScaledKnockback(sim, target, caster, CloneDir, KnockbackDistance, KnockbackDuration, height: 0f, isDirect: true, source: this);
         }
 
-        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            LiShuwenTalents.EstimateSkillDamage(sim, caster, target,
-                caster.Strength * (target != null && target.Id == CloneHitTargetId ? EffectiveWallDamageMultiplier(caster) : DamageMultiplier));
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
+        {
+            bool isSandwich = target != null && target.Id == CloneHitTargetId;
+            bool forceBackstab = isSandwich || (target != null && WillCloneSandwichThisTick(sim, caster, target));
+            return LiShuwenTalents.EstimateSkillDamage(sim, caster, target,
+                caster.Strength * (isSandwich ? EffectiveWallDamageMultiplier(caster) : DamageMultiplier),
+                forceBackstab: forceBackstab);
+        }
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
@@ -390,12 +508,13 @@ namespace Fbt.Core
                 if (!WallSlammedThisCast)
                 {
                     target.Knockback = null;
-                    TriggerWallSlam(sim, caster, target);
+                    TriggerWallSlam(sim, caster, target, forceBackstab: true);
                 }
                 return;
             }
+            bool simultaneousSandwich = WillCloneSandwichThisTick(sim, caster, target);
             float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * DamageMultiplier,
-                multiTickOnRed2: true, sourceAbility: this);
+                multiTickOnRed2: true, sourceAbility: this, forceBackstab: simultaneousSandwich);
             if (sim.WasHitCountered(caster, target, dealt))
                 return;
             HitTargetId = target.Id;
@@ -410,7 +529,7 @@ namespace Fbt.Core
             TriggerWallSlam(sim, caster, target);
         }
 
-        void TriggerWallSlam(Simulation sim, Unit caster, Unit target, Vector2? attackOrigin = null)
+        void TriggerWallSlam(Simulation sim, Unit caster, Unit target, Vector2? attackOrigin = null, bool forceBackstab = false)
         {
             if (!target.IsAlive) return;
             WallSlammedThisCast = true;
@@ -422,7 +541,7 @@ namespace Fbt.Core
             float wallDmg = EffectiveWallDamageMultiplier(caster);
             if (wallDmg > 0f)
                 LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Strength * wallDmg,
-                    isDirect: false, attackOrigin: attackOrigin, sourceAbility: this);
+                    isDirect: false, attackOrigin: attackOrigin, sourceAbility: this, forceBackstab: forceBackstab);
         }
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
@@ -453,6 +572,8 @@ namespace Fbt.Core
             CloneDir = default;
             CloneElapsed = 0f;
             CloneDuration = 0f;
+            CloneDelay = 0f;
+            CloneSpeed = 0f;
             CloneCastSeq = 0;
             CloneLaunchSeq = 0;
             CloneHitSeq = 0;
@@ -486,6 +607,8 @@ namespace Fbt.Core
             w.Write(CloneDir.Y);
             w.Write(CloneElapsed);
             w.Write(CloneDuration);
+            w.Write(CloneDelay);
+            w.Write(CloneSpeed);
             w.Write(CloneCastSeq);
             w.Write(CloneLaunchSeq);
             w.Write(CloneHitSeq);
@@ -510,6 +633,8 @@ namespace Fbt.Core
             float dirX = r.ReadSingle(), dirY = r.ReadSingle();
             CloneElapsed = r.ReadSingle();
             CloneDuration = r.ReadSingle();
+            CloneDelay = r.ReadSingle();
+            CloneSpeed = r.ReadSingle();
             CloneCastSeq = r.ReadInt32();
             CloneLaunchSeq = r.ReadInt32();
             CloneHitSeq = r.ReadInt32();
@@ -526,6 +651,7 @@ namespace Fbt.Core
                 || !float.IsFinite(dx) || !float.IsFinite(dy) || !float.IsFinite(dirX) || !float.IsFinite(dirY)
                 || !float.IsFinite(hx) || !float.IsFinite(hy)
                 || !(CloneElapsed >= 0f && CloneElapsed <= 10f) || !(CloneDuration >= 0f && CloneDuration <= 10f)
+                || !(CloneDelay >= 0f && CloneDelay <= 10f) || !(CloneSpeed >= 0f && CloneSpeed <= 20000f)
                 || CloneCastSeq < 0 || CloneLaunchSeq < 0 || CloneHitSeq < 0 || CloneEndSeq < 0
                 || CloneHitTargetId < -1 || (CloneHitTargetId >= 0 && sim.GetUnit(CloneHitTargetId) == null)
                 || RealHitTargetId < -1 || (RealHitTargetId >= 0 && sim.GetUnit(RealHitTargetId) == null))

@@ -309,7 +309,9 @@ static float ReactionCharmThreshold { get; }
 static int RelicCost { get; }
 static float StrashilkaHitDamage { get; }
 static float StrashilkaHitStun { get; }
+static float StrashilkaMinStunDuration { get; }
 static float StrashilkaRadius { get; }
+static float StrashilkaRampDuration { get; }
 static float StrashilkaStunDuration { get; }
 static float StrashilkaThrowDamage { get; }
 static float StrashilkaThrowDistance { get; }
@@ -552,7 +554,13 @@ const int GrailGrantRound = 6
 const float GrailStatBonus = 25f
 const int MasterRefreshSealsCost = 5000
 const int MasterSealShopCost = 3000
+const float MaxOvertimeSeconds = 3600f
 const int MaxPendingContracts = 16
+const float OvertimeDamageRampPerSecond = 0.05f
+const float OvertimeGraceDuration = 1.5f
+const float OvertimeMaxShrinkFraction = 0.75f
+const float OvertimeShrinkDelay = 10f
+const float OvertimeShrinkRatePerSecond = 0.05f
 const float RoundDuration = 120f
 const int RoundGold = 2500
 const float RoundStartMoveSpeedBonus = 300f
@@ -561,6 +569,7 @@ const int RoundWinTarget = 12
 const float SellGraceDuration = 10f
 const float ZoneCaptureTime = 20f
 const int ZoneColumnCount = 5
+const float ZoneMaxHeight = 500f
 const int ZoneRowCount = 3
 const int ZoneShiftSmallThreshold = 3
 const int ZoneSlotCount = 15
@@ -569,7 +578,11 @@ static int ZoneSlotIndex(int column, int row)
 bool InBuyPhase { get; }
 bool IsCaptureZoneActive { get; }
 bool MatchEnded { get; }
+int OvertimeDamageBonusPercent { get; }
+float OvertimeDamageMultiplier { get; }
+float OvertimeZoneScale { get; }
 IReadOnlyList<PendingContract> PendingContracts { get; }
+float ZoneRadius { get; }
 ReadOnlySpan<Vector2> ZoneSlots { get; }
 int GetShopStock(int team, ItemId id)
 int GetShopStock(int team, ItemId id, out int maxStock, out float restockRemaining)
@@ -984,6 +997,7 @@ bool RunSoloTest(Action<Simulation, Unit> action)
 bool RunSoloTest(Func<Simulation, Unit, bool> action)
 bool SelectTestHero(int unitId)
 bool SetTestDummyEnabled(bool enabled)
+bool SpawnTestAlly(string loadout, string masterLoadout = null)
 bool SpawnTestEnemy(string loadout, string masterLoadout = null)
 bool StartLobbyRoom()
 bool StartQuickPlay()
@@ -1073,7 +1087,7 @@ void Update(Simulation world, Simulation remote, Unit own)
 internal static void Clear()
 internal static void Dispose()
 internal static void SampleMinimapRect(Rect mapBounds, int width, int height, byte[] rgbaOut)
-internal static bool TrySampleSimPointVisible(Vector2 simPos, out bool visible)
+internal static bool TrySampleSimPointVisible(Vector2 simPos, out bool visible, int expectedTeam = -1)
 internal static void Update(Simulation world, Unit ownUnit, UnitViews views = null, bool active = true)
 ```
 

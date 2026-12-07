@@ -57,7 +57,7 @@
 			"stage_projection_discount_pct"             "5"
 			"stage5_projection_discount_pct"            "25"
 			"max_free_projections"                      "3"
-			"black_market_cost_bonus_pct"               "50"
+			"black_market_cost_bonus_pct"               "75"
 			"seconds_per_mana"                          "1.0"
 			"gold_per_mana"                             "1000"
 			"priceless_gold"                            "20000"

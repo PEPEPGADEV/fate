@@ -20,9 +20,9 @@ namespace Fbt.Core
         public float ShredMagicResistPerTick { get; private set; } = 0.0025f;
         public float ShredDuration { get; private set; } = 10f;
         public int ShredMaxStacks { get; private set; } = 50;
-        public float KnockbackBaseMultiplier { get; private set; } = 0.65f;
-        public float KnockbackDistancePerStack { get; private set; } = 0.03f;
-        public float KnockbackSpeedPerStack { get; private set; } = 0.035f;
+        public float KnockbackBaseMultiplier { get; private set; } = 1.0f;
+        public float KnockbackDistancePerStack { get; private set; } = 0.045f;
+        public float KnockbackSpeedPerStack { get; private set; } = 0.05f;
         public float RedBlinkDestructionCost { get; private set; } = 25f;
         public float RedBlinkRange { get; private set; } = 500f;
         public float RedBlinkSpeed { get; private set; } = 1900f;
@@ -32,6 +32,7 @@ namespace Fbt.Core
         public float Red1ShredMaxTurnRateSlowPercent { get; private set; } = 80f;
         public int Red1ShredMaxStacks { get; private set; } = 50;
         public float Red1ShredDamageAmpPerStack { get; private set; } = 1.0f;
+        public float Red1ShredStacksPerMaxHpPercent { get; private set; } = 0.5f;
         public float Red2MeditationCdPerSecond { get; private set; } = 0.5f;
         public float Red2ShredStatPerTick { get; private set; } = 1.5f;
         public float Red2ShredMagicResistPerTick { get; private set; } = 0.005f;
@@ -53,7 +54,7 @@ namespace Fbt.Core
         public float ShadowTrueSightTurnMultiplier { get; private set; } = 0.18f;
         public float DestructionMax { get; private set; } = 100f;
         public float DestructionGainPer100Damage { get; private set; } = 3.75f;
-        public float DestructionLossPerSecondMeditation { get; private set; } = 12f;
+        public float DestructionLossPerSecondMeditation { get; private set; } = 12.5f;
         public float DestructionLossPer100DamageTaken { get; private set; } = 1.25f;
         public float DestructionStatsPerPoint { get; private set; } = 0.2f;
         public float DestructionMoveSpeedPerPoint { get; private set; } = 2.0f;
@@ -115,7 +116,6 @@ namespace Fbt.Core
             if (owner == null || owner.ArePassivesDisabled) return 0f;
             float bonus = 0f;
             if (HasHarmonyBar(owner)) bonus += Harmony * HarmonyStatsPerPoint;
-            if (HasDestructionBar(owner)) bonus += Destruction * DestructionStatsPerPoint;
             return bonus;
         }
 
@@ -126,7 +126,10 @@ namespace Fbt.Core
             LiShuwenTalents.HasIronFist(owner) ? LiShuwenTalents.IronFistStrengthBonus : 0f;
 
         float IPassiveStatsAbility.AgilityBonus(Unit owner) =>
-            LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepAgilityBonus : 0f;
+            (LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepAgilityBonus : 0f)
+            + (owner != null && !owner.ArePassivesDisabled && HasDestructionBar(owner)
+                ? Destruction * DestructionStatsPerPoint
+                : 0f);
 
         float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
             (LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepMoveSpeedBonus : 0f)
@@ -258,9 +261,9 @@ namespace Fbt.Core
                 ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "shred_mr_percent_per_tick", 0.25f)) / 100f,
                 ShredDuration = Math.Max(0.1f, Kv1.Float(values, "shred_duration", 10f)),
                 ShredMaxStacks = Math.Max(1, (int)Kv1.Float(values, "shred_max_stacks", 50f)),
-                KnockbackBaseMultiplier = Math.Clamp(Kv1.Float(values, "knockback_base_multiplier", 0.65f), 0.1f, 2f),
-                KnockbackDistancePerStack = Math.Max(0f, Kv1.Float(values, "knockback_distance_per_stack", 0.03f)),
-                KnockbackSpeedPerStack = Math.Max(0f, Kv1.Float(values, "knockback_speed_per_stack", 0.035f)),
+                KnockbackBaseMultiplier = Math.Clamp(Kv1.Float(values, "knockback_base_multiplier", 1.0f), 0.1f, 2f),
+                KnockbackDistancePerStack = Math.Max(0f, Kv1.Float(values, "knockback_distance_per_stack", 0.045f)),
+                KnockbackSpeedPerStack = Math.Max(0f, Kv1.Float(values, "knockback_speed_per_stack", 0.05f)),
                 RedBlinkDestructionCost = Math.Max(0f, Kv1.Float(values, "red_blink_destruction_cost", 25f)),
                 RedBlinkRange = Math.Max(50f, Kv1.Float(values, "red_blink_range", 500f)),
                 RedBlinkSpeed = Math.Max(400f, Kv1.Float(values, "red_blink_speed", 1900f)),
@@ -270,6 +273,7 @@ namespace Fbt.Core
                 Red1ShredMaxTurnRateSlowPercent = Math.Clamp(Kv1.Float(values, "red1_shred_max_turn_slow_percent", 80f), 0f, 95f),
                 Red1ShredMaxStacks = Math.Max(1, (int)Kv1.Float(values, "red1_shred_max_stacks", 50f)),
                 Red1ShredDamageAmpPerStack = Math.Max(0f, Kv1.Float(values, "red1_shred_damage_amp_percent_per_stack", 1.0f)),
+                Red1ShredStacksPerMaxHpPercent = Math.Max(0f, Kv1.Float(values, "red1_shred_stacks_per_max_hp_percent", 0.5f)),
                 Red2MeditationCdPerSecond = Math.Max(0f, Kv1.Float(values, "red2_meditation_cd_per_second", 0.5f)),
                 Red2ShredStatPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_stat_per_tick", 1.5f)),
                 Red2ShredMagicResistPerTick = Math.Max(0f, Kv1.Float(values, "red2_shred_mr_percent_per_tick", 0.5f)) / 100f,
@@ -291,7 +295,7 @@ namespace Fbt.Core
                 ShadowTrueSightTurnMultiplier = Math.Clamp(Kv1.Float(values, "shadow_truesight_turn_multiplier", 0.18f), 0.05f, 1f),
                 DestructionMax = Math.Max(1f, Kv1.Float(values, "destruction_max", 100f)),
                 DestructionGainPer100Damage = Math.Max(0f, Kv1.Float(values, "destruction_gain_per_100_damage", 3.75f)),
-                DestructionLossPerSecondMeditation = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_second_meditation", 12f)),
+                DestructionLossPerSecondMeditation = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_second_meditation", 12.5f)),
                 DestructionLossPer100DamageTaken = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_100_damage_taken", 1.25f)),
                 DestructionStatsPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_stats_per_point", 0.2f)),
                 DestructionMoveSpeedPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_ms_per_point", 2.0f)),
@@ -341,15 +345,18 @@ namespace Fbt.Core
 
         internal override void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed)
         {
-            if (caster == null || executed == null || executed.IsPassive || executed.IsCombo)
+            if (caster == null || executed == null || executed.IsPassive)
                 return;
             // Path of Destruction: F (Shadow Clone) always arms the dash even without hitting;
-            // all other skills arm it only on landing damage (OnSkillDamageDealt).
-            if (executed is LiShuwenShadowF && LiShuwenTalents.HasLethalShadow(caster) && !caster.ArePassivesDisabled)
+            // all other non-combo skills arm it only on landing damage (OnSkillDamageDealt).
+            if (!executed.IsCombo && executed is LiShuwenShadowF && LiShuwenTalents.HasLethalShadow(caster) && !caster.ArePassivesDisabled)
                 RedBlinkReady = true;
-            int idx = caster.abilities.IndexOf(executed);
-            if ((uint)idx < 16u)
-                harmonyCdrAppliedMask &= (ushort)~(1 << idx);
+            if (executed.CastFrom == null)
+            {
+                int idx = caster.abilities.IndexOf(executed);
+                if ((uint)idx < 16u)
+                    harmonyCdrAppliedMask &= (ushort)~(1 << idx);
+            }
         }
 
         internal void AddHarmony(Unit caster, float amount)
@@ -572,6 +579,26 @@ namespace Fbt.Core
             return true;
         }
 
+        internal void TryApplyHarmonyCooldownReduction(Simulation sim, Unit owner, Unit target, Ability sourceAbility)
+        {
+            if (!sim.IsAuthority || owner == null || target == null || target == owner || target.Team == owner.Team
+                || owner.ArePassivesDisabled || !LiShuwenTalents.HasGrandmasterFlow(owner)
+                || sourceAbility == null || sourceAbility.IsPassive)
+                return;
+            var cdAbility = sourceAbility.CastFrom ?? sourceAbility;
+            int cdIdx = owner.abilities.IndexOf(cdAbility);
+            if ((uint)cdIdx < 16u && (harmonyCdrAppliedMask & (ushort)(1 << cdIdx)) == 0)
+            {
+                harmonyCdrAppliedMask |= (ushort)(1 << cdIdx);
+                int existingStacks = LiShuwenShredModifier.Of(target)?.Stacks ?? 0;
+                if (existingStacks > 0 && cdAbility.CooldownRemaining > 0f)
+                {
+                    float reduction = cdAbility.EffectiveCooldown(owner) * Math.Min(1f, existingStacks / 100f);
+                    cdAbility.CooldownRemaining = Math.Max(0f, cdAbility.CooldownRemaining - reduction);
+                }
+            }
+        }
+
         internal void OnSkillDamageDealt(Simulation sim, Unit owner, Unit target, float damage, Ability sourceAbility = null)
         {
             if (!sim.IsAuthority || owner == null || target == null || target == owner || target.Team == owner.Team
@@ -585,27 +612,10 @@ namespace Fbt.Core
                 && (sourceAbility == null || (!sourceAbility.IsPassive && !sourceAbility.IsCombo)))
                 RedBlinkReady = true;
 
-            // Path of Harmony (Red #2): hitting an enemy with a non-combo skill reduces that skill's cooldown
-            // by 1% of its max cooldown per existing passive stack on the target (once per skill cast).
-            if (LiShuwenTalents.HasGrandmasterFlow(owner) && sourceAbility != null
-                && !sourceAbility.IsPassive && !sourceAbility.IsCombo)
-            {
-                int srcIdx = owner.abilities.IndexOf(sourceAbility);
-                if ((uint)srcIdx < 16u && (harmonyCdrAppliedMask & (ushort)(1 << srcIdx)) == 0)
-                {
-                    harmonyCdrAppliedMask |= (ushort)(1 << srcIdx);
-                    int existingStacks = mod?.Stacks ?? 0;
-                    if (existingStacks > 0)
-                    {
-                        var cdAbility = sourceAbility.CastFrom ?? sourceAbility;
-                        if (cdAbility.CooldownRemaining > 0f)
-                        {
-                            float reduction = cdAbility.EffectiveCooldown(owner) * Math.Min(1f, existingStacks / 100f);
-                            cdAbility.CooldownRemaining = Math.Max(0f, cdAbility.CooldownRemaining - reduction);
-                        }
-                    }
-                }
-            }
+            // Path of Harmony (Red #2): hitting an enemy with a skill (including G) reduces that skill's cooldown
+            // by 1% of its max cooldown per existing passive stack on the target (once per primary skill cast,
+            // including recasts routed through CastFrom such as Q -> Q2).
+            TryApplyHarmonyCooldownReduction(sim, owner, target, sourceAbility);
 
             float unitsOf100 = damage / 100f;
             if (HasHarmonyBar(owner) && HarmonyLossPer100Damage > 0f)
@@ -635,7 +645,7 @@ namespace Fbt.Core
             float nextRemainder = 0f;
             if (red1)
             {
-                float pct = target.MaxHealth > 1e-3f ? (damage / target.MaxHealth) * 100f : 0f;
+                float pct = target.MaxHealth > 1e-3f ? (damage / target.MaxHealth) * 100f * Red1ShredStacksPerMaxHpPercent : 0f;
                 float total = (mod?.StackRemainder ?? 0f) + pct;
                 gainedStacks = (int)MathF.Floor(total + 1e-4f);
                 nextRemainder = Math.Max(0f, total - gainedStacks);

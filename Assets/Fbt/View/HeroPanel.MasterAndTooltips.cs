@@ -49,6 +49,27 @@ namespace Fbt.View
                 label.text = next;
         }
 
+        void SetTooltipBody(string next)
+        {
+            next ??= "";
+            if (tooltipStructuredBody != null && DescriptionBlocks.IsStructured(next))
+            {
+                SetDisplay(tooltipBody, DisplayStyle.None);
+                SetDisplay(tooltipStructuredBody, DisplayStyle.Flex);
+                if (!string.Equals(lastStructuredTooltipText, next, System.StringComparison.Ordinal))
+                {
+                    lastStructuredTooltipText = next;
+                    DescriptionBlocks.Populate(tooltipStructuredBody, next, compact: false);
+                }
+            }
+            else
+            {
+                SetDisplay(tooltipStructuredBody, DisplayStyle.None);
+                SetDisplay(tooltipBody, DisplayStyle.Flex);
+                SetLabelText(tooltipBody, next);
+            }
+        }
+
         static void SetDisplay(VisualElement el, DisplayStyle next)
         {
             if (el != null && el.style.display != next)
@@ -467,7 +488,7 @@ namespace Fbt.View
             SetDisplay(tooltipCd, string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex);
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
 
-            SetLabelText(tooltipBody, look?.GetDescription(ability, fogged ? null : targetUnit) ?? "");
+            SetTooltipBody(look?.GetDescription(ability, fogged ? null : targetUnit) ?? "");
         }
 
         void OpenBuffTooltip(BuffView view)
@@ -525,10 +546,11 @@ namespace Fbt.View
             bool hideEnemyCd = isInspecting && ownHero != null && itemHero.Team != ownHero.Team && !(net != null && net.CanPreview);
             SetLabelText(tooltipTitle, ItemVisual.TitleOf(item.Id));
             SetLabelText(tooltipKey, IsReadOnlyInspect ? "ОСМОТР" : isStash ? "ТАЙНИК" : ItemCatalog.IsActive(item.Id) ? FormatItemKey(slotIndex) : "ПАССИВ");
-            ApplyLvlBadge(0);
+            ApplyLvlBadge(ItemCatalog.CombatLevelOf(item.Id));
 
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
-            SetLabelText(tooltipType, ItemCatalog.IsActive(item.Id) ? "Активный предмет" : "Реликвия");
+            SetLabelText(tooltipType, ItemCatalog.IsRelic(item.Id) ? "Реликвия"
+                : ItemCatalog.IsActive(item.Id) ? "Активный предмет" : "Пассивный предмет");
             tooltipType.EnableInClassList("dmg-magical", false);
             tooltipType.EnableInClassList("dmg-pure", ItemCatalog.IsRelic(item.Id));
             tooltipType.EnableInClassList("dmg-adaptive", false);
@@ -544,10 +566,13 @@ namespace Fbt.View
             SetDisplay(tooltipCd, string.IsNullOrEmpty(cdText) ? DisplayStyle.None : DisplayStyle.Flex);
 
             string body = item.Projected && item.Id == ItemId.ZelretchSword
-                ? "Воссозданная копия (1 зар., базовый эффект): сбрасывает КД всех способностей и предметов героя, кроме комбо. Исчезает после использования. Нельзя продать."
+                ? DescriptionBlocks.Create()
+                    .Summary("Воссозданная копия (базовый эффект): сбрасывает перезарядку всех способностей и предметов героя, кроме комбо G.")
+                    .Note("1 заряд · исчезает после использования · нельзя продать за золото.")
+                    .ToString()
                 : ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero) ?? "";
             if (item.Projected && item.Id != ItemId.ZelretchSword)
-                body = string.IsNullOrEmpty(body) ? "Воссоздано Широ · нельзя продать за золото." : $"{body}\nВоссоздано Широ · нельзя продать за золото.";
+                body = DescriptionBlocks.AppendHint(body, "Воссоздано Широ · нельзя продать за золото.");
             if (!IsReadOnlyInspect && economyHero != null && world != null)
             {
                 string hint = null;
@@ -562,8 +587,8 @@ namespace Fbt.View
                         int stackRefund = world.GetSellRefund(economyHero, slotIndex, wholeStack: true);
                         string unitSuffix = pack > 1 ? $"/{pack} зар." : "/шт.";
                         hint = grace
-                            ? $"ПКМ: продать (+{refund:N0} зол., 100% · {graceSec} с · стак +{stackRefund:N0} зол.)"
-                            : $"ПКМ: продать (+{refund:N0} зол.{unitSuffix} · стак +{stackRefund:N0} зол.)";
+                            ? $"ПКМ: продать (+{refund:N0} зол., 100% · {graceSec} с · вся стопка +{stackRefund:N0} зол.)"
+                            : $"ПКМ: продать (+{refund:N0} зол.{unitSuffix} · вся стопка +{stackRefund:N0} зол.)";
                     }
                     else
                     {
@@ -581,9 +606,9 @@ namespace Fbt.View
                     hint = "ПКМ: выбросить предмет";
                 }
                 if (hint != null)
-                    body = string.IsNullOrEmpty(body) ? hint : $"{body}\n{hint}";
+                    body = DescriptionBlocks.AppendHint(body, hint);
             }
-            SetLabelText(tooltipBody, body);
+            SetTooltipBody(body);
         }
 
         void OpenGrailTooltip(int boon, VisualElement anchor)
@@ -608,7 +633,7 @@ namespace Fbt.View
             SetLabelText(tooltipKey, hero.HasGrailBoon(boon) ? "ВЗЯТО" : "1 ОСКОЛОК");
             ApplyLvlBadge(0);
             SetDisplay(tooltipMeta, DisplayStyle.None);
-            SetLabelText(tooltipBody, ItemVisual.GrailBoonDescription(boon));
+            SetTooltipBody(ItemVisual.GrailBoonDescription(boon));
         }
 
         void OpenRelicOfferTooltip(VisualElement anchor)
@@ -662,7 +687,19 @@ namespace Fbt.View
             float baseCd = ItemCatalog.BaseCooldown(itemId);
             SetLabelText(tooltipCd, baseCd > 0f ? $"КД: {baseCd:0.#} с" : "");
             SetDisplay(tooltipCd, baseCd > 0f ? DisplayStyle.Flex : DisplayStyle.None);
-            SetLabelText(tooltipBody, ItemVisual.DescribeItem(itemId, world, hero));
+            string body = ItemVisual.DescribeItem(itemId, world, hero) ?? "";
+            if (ItemCatalog.HasShopStock(itemId))
+            {
+                int stock = world.GetShopItemStock(hero.Team, itemId, out int maxStock, out float restockRem);
+                int restockSec = stock < maxStock ? Mathf.Max(1, Mathf.CeilToInt(restockRem)) : 0;
+                string stockHint = restockSec > 0
+                    ? $"В наличии у команды: {stock}/{maxStock} · +1 через {restockSec}\u00A0с"
+                    : $"В наличии у команды: {stock}/{maxStock}";
+                body = DescriptionBlocks.AppendHint(body, stockHint);
+            }
+            if (!world.IsInBaseShop(hero) && !ItemCatalog.IsBuyableAnywhere(itemId))
+                body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе.");
+            SetTooltipBody(body);
         }
 
         internal void OpenMasterServiceTooltip(VisualElement anchor, bool isRefresh)
@@ -698,9 +735,14 @@ namespace Fbt.View
             SetDisplay(tooltipCast, DisplayStyle.None);
             SetLabelText(tooltipCd, "");
             SetDisplay(tooltipCd, DisplayStyle.None);
-            SetLabelText(tooltipBody, isRefresh
-                ? "Мгновенно сбрасывает перезарядку всех печатей и способностей мастера (кроме пассивной регенерации)."
-                : "+1 Командное заклинание мастера (не выше максимума).");
+            SetTooltipBody(isRefresh
+                ? DescriptionBlocks.Create()
+                    .Summary("Мгновенно сбрасывает перезарядку всех Командных Печатей и способностей Мастера.")
+                    .Note("Не затрагивает пассивную регенерацию печатей.")
+                    .ToString()
+                : DescriptionBlocks.Create()
+                    .Summary("Восстанавливает +1 Командную Печать Мастера (не выше максимума).")
+                    .ToString());
         }
 
         void RefreshRelicOfferTooltipContent()
@@ -711,10 +753,24 @@ namespace Fbt.View
             SetLabelText(tooltipTitle, relicId != ItemId.None ? ItemVisual.TitleOf(relicId) : "Реликвия героя");
             SetLabelText(tooltipKey, $"{world.GetHeroRelicCost(hero):N0} з.");
             ApplyLvlBadge(0);
-            SetDisplay(tooltipMeta, DisplayStyle.None);
-            SetLabelText(tooltipBody, relicId != ItemId.None
+            SetDisplay(tooltipMeta, DisplayStyle.Flex);
+            SetLabelText(tooltipType, "Реликвия");
+            tooltipType.EnableInClassList("dmg-magical", false);
+            tooltipType.EnableInClassList("dmg-pure", true);
+            tooltipType.EnableInClassList("dmg-adaptive", false);
+            SetLabelText(tooltipCast, "");
+            SetDisplay(tooltipCast, DisplayStyle.None);
+            SetLabelText(tooltipCd, "");
+            SetDisplay(tooltipCd, DisplayStyle.None);
+            string body = relicId != ItemId.None
                 ? ItemVisual.DescribeItem(relicId, world, hero)
-                : "Персональная реликвия героя (10 000 золота в лавке на базе).");
+                : DescriptionBlocks.Create()
+                    .Summary("Персональная реликвия героя, открывающая комбо G.")
+                    .Note("Покупается в лавке на базе.")
+                    .ToString();
+            if (!world.IsInBaseShop(hero))
+                body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе.");
+            SetTooltipBody(body);
         }
 
         void RefreshBuffTooltipContent(HudBuffInfo info)
@@ -738,7 +794,7 @@ namespace Fbt.View
             {
                 SetDisplay(tooltipMeta, DisplayStyle.None);
             }
-            SetLabelText(tooltipBody, info.Description ?? "");
+            SetTooltipBody(info.Description ?? "");
         }
 
         void ApplyLvlBadge(int level, bool showZero = false)

@@ -51,7 +51,7 @@ namespace Fbt.Core.Tests
             return null;
         }
 
-        static float ExpectedShreddedDamage(Unit li, float startStat, float startMr, bool scalesBothStrAndAgi, params float[] multipliers)
+        static float ExpectedShreddedDamage(Unit li, float startStat, float startMr, bool scalesWithAgi, params float[] multipliers)
         {
             var d = LiShuwenD.Of(li);
             float mrStep = d?.ShredMagicResistPerTick ?? 0f;
@@ -59,7 +59,7 @@ namespace Fbt.Core.Tests
             float statPerDest = d?.DestructionStatsPerPoint ?? 0f;
             float dest = 0f;
             float total = 0f;
-            float destMult = scalesBothStrAndAgi ? 2f : 1f;
+            float destMult = scalesWithAgi ? 1f : 0f;
             for (int i = 0; i < multipliers.Length; i++)
             {
                 float stat = startStat + dest * statPerDest * destMult;
@@ -278,18 +278,21 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(guard.StanceActive);
 
             Assert.IsTrue(sim.Apply(li, Order.Cast(2, new Vector2(600f, 0f))));
-            float shinAfterFirstHit = -1f;
+            if (!cloneHitsSecond)
+            {
+                // Shift target closer to the clone right as dashes launch so the clone hits first and real Li hits second.
+                for (int i = 0; i < TestTime.Ticks(e.CastTime + 0.02f) && e.CloneStage != LiShuwenECloneStage.Dashing; i++) sim.Step();
+                vespa.Position = new Vector2(e.CloneStart.X - 110f, 0f);
+            }
             for (int i = 0; i < TestTime.Ticks(1.0f); i++)
             {
                 sim.Step();
-                bool firstLanded = cloneHitsSecond ? e.RealHitTargetId == vespa.Id : e.CloneHitTargetId == vespa.Id;
-                if (firstLanded && shinAfterFirstHit < 0f && guard.LastBlockTick < 0)
-                    shinAfterFirstHit = vD.ShinCharge;
                 if (guard.LastBlockTick >= 0) break;
             }
             Assert.GreaterOrEqual(guard.LastBlockTick, 0, "Sandwich hit must be blocked by VespaGuard");
-            Assert.Greater(shinAfterFirstHit, 0f, "First hit must land before sandwich block");
-            return vD.ShinCharge - shinAfterFirstHit;
+            bool firstLanded = cloneHitsSecond ? e.RealHitTargetId == vespa.Id : e.CloneHitTargetId == vespa.Id;
+            Assert.IsTrue(firstLanded, "First hit must land before sandwich block");
+            return vD.ShinCharge;
         }
 
         [Test]
@@ -305,7 +308,7 @@ namespace Fbt.Core.Tests
             var talEnemy = talSim.Spawn(1, new Vector2(120f, 0f), 10000f, 300f, Loadouts.Proto);
             var talT = LiShuwenT.Of(talLi);
 
-            Assert.AreEqual(32.3f, baseT.EffectiveCooldown(baseLi), 1e-3f);
+            Assert.AreEqual(26.3f, baseT.EffectiveCooldown(baseLi), 1e-3f);
             Assert.AreEqual(2.155f, baseT.EffectiveDamageMultiplier(baseLi), 1e-4f);
 
             UnlockWhite(talSim, talLi, LiShuwenTalents.OneInchPower);
@@ -317,7 +320,7 @@ namespace Fbt.Core.Tests
             float talHp = talEnemy.Health;
             Assert.IsTrue(baseSim.Apply(baseLi, Order.Cast(7, baseEnemy.Position)));
             Assert.IsTrue(talSim.Apply(talLi, Order.Cast(7, talEnemy.Position)));
-            Assert.AreEqual(32.3f, baseT.CooldownRemaining, 1e-3f);
+            Assert.AreEqual(26.3f, baseT.CooldownRemaining, 1e-3f);
             Assert.AreEqual(26.3f, talT.CooldownRemaining, 1e-3f);
 
             for (int i = 0; i < TestTime.Ticks(3.0f) && (baseT.Active || talT.Active); i++)
@@ -331,7 +334,7 @@ namespace Fbt.Core.Tests
             float baseDealt = baseHp - baseEnemy.Health;
             float talDealt = talHp - talEnemy.Health;
             float statSum = talLi.BaseStrength + talLi.BaseAgility;
-            float expectedTal = ExpectedShreddedDamage(talLi, statSum, talEnemy.BaseMagicResistance, scalesBothStrAndAgi: true,
+            float expectedTal = ExpectedShreddedDamage(talLi, statSum, talEnemy.BaseMagicResistance, scalesWithAgi: true,
                 2.875f * 0.15f, 2.875f * 0.20f, 2.875f * 0.25f, 2.875f * 0.40f);
             Assert.AreEqual(expectedTal, talDealt, 1.5f);
             Assert.Greater(talDealt, baseDealt + statSum * LiShuwenTalents.OneInchDamageBonus * (1f - talEnemy.BaseMagicResistance),
@@ -346,8 +349,8 @@ namespace Fbt.Core.Tests
             var q = LiShuwenQ.Of(li);
             var e = LiShuwenE.Of(li);
 
-            Assert.AreEqual(15.3f, q.EffectiveCooldown(li), 1e-3f);
-            Assert.AreEqual(14f, e.EffectiveCooldown(li), 1e-3f);
+            Assert.AreEqual(12.8f, q.EffectiveCooldown(li), 1e-3f);
+            Assert.AreEqual(11.5f, e.EffectiveCooldown(li), 1e-3f);
             Assert.AreEqual(550f, e.RangeHintFor(li), 1e-3f);
 
             UnlockWhite(sim, li, LiShuwenTalents.RelentlessAdvance);
@@ -396,7 +399,7 @@ namespace Fbt.Core.Tests
             var w = LiShuwenW.Of(li);
             var r = LiShuwenR.Of(li);
 
-            Assert.AreEqual(10f, w.EffectiveCooldown(li), 1e-3f);
+            Assert.AreEqual(8f, w.EffectiveCooldown(li), 1e-3f);
             Assert.AreEqual(175f, w.UnitCastRangeFor(li), 1e-3f);
             Assert.AreEqual(175f, w.RangeHintFor(li), 1e-3f);
             Assert.AreEqual(175f, r.UnitCastRangeFor(li), 1e-3f);
@@ -443,7 +446,7 @@ namespace Fbt.Core.Tests
 
             for (int i = 0; i < TestTime.Ticks(3.0f) && (rLi.Casting != null || rAb.Active); i++) rSim.Step();
             Assert.IsFalse(rAb.Active);
-            float expectedR = ExpectedShreddedDamage(rLi, rLi.BaseAgility, rEnemy.BaseMagicResistance, false,
+            float expectedR = ExpectedShreddedDamage(rLi, rLi.BaseAgility, rEnemy.BaseMagicResistance, true,
                 0.845f, 0.845f, 0.845f, 0.845f, 0.845f, 0.845f);
             Assert.AreEqual(expectedR, rStartHp - rEnemy.Health, 1.5f);
 

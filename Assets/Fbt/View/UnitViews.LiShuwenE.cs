@@ -186,9 +186,10 @@ namespace Fbt.View
         void SampleAndTintLiShuwenEClone(LiShuwenECloneRig rig, Vector3 pos, Quaternion rot, float clipTime, float alpha) =>
             SampleAndTintLiShuwenClone(rig, LiShuwenECloneClip, pos, rot, clipTime, alpha);
 
-        void ShowLiShuwenEClone(Entry e, int entryIndex, LiShuwenLoadoutView lv, Unit unit, LiShuwenE eAb,
-            bool usePredicted, bool hidden, bool own)
+        void ShowLiShuwenEClone(Entry e, int entryIndex, LiShuwenLoadoutView lv, Simulation drawnWorld, Unit unit, LiShuwenE eAb,
+            bool usePredicted, bool hidden, bool own, float interpT)
         {
+            long worldTick = drawnWorld?.Tick ?? -1;
             bool cloneVisible = eAb.CloneStage != LiShuwenECloneStage.None
                 ? (!hidden || IsPointVisible(eAb.ClonePos))
                 : (!hidden || (lv.ECloneHasPos && IsPointVisible(WorldScale.ToSim(lv.ECloneRenderPos))));
@@ -203,7 +204,11 @@ namespace Fbt.View
                 lv.ECloneHoldRemaining = 0f;
                 lv.ECloneFadeRemaining = 0f;
                 lv.ECloneTrail.Reset();
+                lv.EClonePrevSimPos = eAb.CloneStart;
+                lv.ECloneCurrSimPos = eAb.CloneStart;
+                lv.ECloneSampleTick = worldTick;
                 lv.ECloneRenderPos = WorldScale.ToWorld(eAb.CloneStart);
+                lv.ECloneEndTargetPos = lv.ECloneRenderPos;
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, Quaternion.identity);
                 lv.ECloneHasPos = true;
             }
@@ -219,9 +224,13 @@ namespace Fbt.View
                 lv.ECloneHoldRemaining = 0f;
                 lv.ECloneFadeRemaining = 0f;
                 lv.ECloneTrail.Reset();
+                lv.EClonePrevSimPos = eAb.CloneStart;
+                lv.ECloneCurrSimPos = eAb.ClonePos;
+                lv.ECloneSampleTick = worldTick;
                 var startWorld = WorldScale.ToWorld(eAb.CloneStart);
                 var startRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
                 lv.ECloneRenderPos = startWorld;
+                lv.ECloneEndTargetPos = startWorld;
                 lv.ECloneRenderRot = startRot;
                 lv.ECloneHasPos = true;
                 if (!hidden || IsPointVisible(eAb.CloneStart))
@@ -235,9 +244,12 @@ namespace Fbt.View
                 lv.SeenECloneHitSeq = eAb.CloneHitSeq;
                 var hitWorld = WorldScale.ToWorld(eAb.CloneHitPos);
                 var dir3 = new Vector3(eAb.CloneDir.X, 0f, eAb.CloneDir.Y);
-                lv.ECloneRenderPos = hitWorld;
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
-                lv.ECloneHasPos = true;
+                if (!lv.ECloneHasPos)
+                {
+                    lv.ECloneRenderPos = hitWorld;
+                    lv.ECloneHasPos = true;
+                }
                 if (!hidden || IsPointVisible(eAb.CloneHitPos))
                     SpawnLiShuwenEHitAt(!hidden ? e : null, unit, hitWorld, dir3, eAb.CloneHitTargetId, 0.95f, nituOnly: true);
             }
@@ -249,7 +261,10 @@ namespace Fbt.View
                 lv.SeenECloneEndSeq = eAb.CloneEndSeq;
                 if (lv.ECloneHasPos && cloneVisible)
                 {
-                    lv.ECloneRenderPos = WorldScale.ToWorld(eAb.ClonePos);
+                    // Glide smoothly into the contact point at dash speed instead of hard-snapping on impact.
+                    lv.ECloneEndTargetPos = WorldScale.ToWorld(eAb.ClonePos);
+                    float cloneSimSpeed = eAb.CloneSpeed > 1e-3f ? eAb.CloneSpeed : eAb.DashSpeed;
+                    lv.ECloneEndMoveSpeed = Mathf.Max(1f, cloneSimSpeed * unit.DashSpeedMultiplier) * WorldScale.MetersPerUnit;
                     lv.ECloneHoldRemaining = LiShuwenECloneHoldSeconds;
                     lv.ECloneFadeRemaining = LiShuwenECloneFadeSeconds;
                 }
@@ -257,9 +272,13 @@ namespace Fbt.View
 
             float dt = frameDt * unit.TimeScale;
             var stage = eAb.CloneStage;
-            if (stage == LiShuwenECloneStage.Windup)
+            if (stage == LiShuwenECloneStage.Windup || (stage == LiShuwenECloneStage.Dashing && eAb.CloneDelay > 1e-4f))
             {
+                lv.EClonePrevSimPos = eAb.ClonePos;
+                lv.ECloneCurrSimPos = eAb.ClonePos;
+                lv.ECloneSampleTick = worldTick;
                 lv.ECloneRenderPos = WorldScale.ToWorld(eAb.ClonePos);
+                lv.ECloneEndTargetPos = lv.ECloneRenderPos;
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
                 lv.ECloneHasPos = true;
                 lv.ECloneClipTime = Mathf.Min(LiShuwenECloneDashStartTime, lv.ECloneClipTime + dt * LiShuwenECloneWindupRate);
@@ -276,11 +295,18 @@ namespace Fbt.View
             }
             else if (stage == LiShuwenECloneStage.Dashing)
             {
-                var targetWorld = WorldScale.ToWorld(eAb.ClonePos);
-                lv.ECloneRenderPos = lv.ECloneHasPos && dt > 0f
-                    ? Vector3.Lerp(lv.ECloneRenderPos, targetWorld, Mathf.Clamp01(frameDt * 35f))
-                    : targetWorld;
-                lv.ECloneRenderPos.y = WorldScale.GroundY(lv.ECloneRenderPos.x, lv.ECloneRenderPos.z);
+                if (worldTick != lv.ECloneSampleTick)
+                {
+                    if (worldTick < lv.ECloneSampleTick || !lv.ECloneHasPos)
+                        lv.EClonePrevSimPos = eAb.ClonePos;
+                    else
+                        lv.EClonePrevSimPos = lv.ECloneCurrSimPos;
+                    lv.ECloneCurrSimPos = eAb.ClonePos;
+                    lv.ECloneSampleTick = worldTick;
+                }
+                var simPos = System.Numerics.Vector2.Lerp(lv.EClonePrevSimPos, lv.ECloneCurrSimPos, Mathf.Clamp01(interpT));
+                lv.ECloneRenderPos = WorldScale.ToWorld(simPos);
+                lv.ECloneEndTargetPos = lv.ECloneRenderPos;
                 lv.ECloneRenderRot = WorldScale.ToRotation(eAb.CloneDir, lv.ECloneRenderRot);
                 lv.ECloneHasPos = true;
                 lv.ECloneClipTime = Mathf.Max(LiShuwenECloneDashStartTime, lv.ECloneClipTime + dt * LiShuwenECloneDashRate);
@@ -316,6 +342,12 @@ namespace Fbt.View
                     }
                     else
                     {
+                        if (lv.ECloneEndMoveSpeed > 0f && dt > 0f)
+                        {
+                            var next = Vector3.MoveTowards(lv.ECloneRenderPos, lv.ECloneEndTargetPos, lv.ECloneEndMoveSpeed * dt);
+                            next.y = WorldScale.GroundY(next.x, next.z);
+                            lv.ECloneRenderPos = next;
+                        }
                         if (lv.ECloneHoldRemaining > 0f)
                         {
                             lv.ECloneHoldRemaining = Mathf.Max(0f, lv.ECloneHoldRemaining - dt);

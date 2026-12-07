@@ -454,8 +454,7 @@ namespace Fbt.View
         {
             if (IsLeiHengUnitAllied(clockUnitId, viewerTeam)) return true;
             if ((uint)clockUnitId < (uint)entries.Count && entries[clockUnitId]?.HiddenByFog == true) return false;
-            var simPos = WorldScale.ToSim(worldPos);
-            return FogOfWarView.TrySampleSimPointVisible(simPos, out bool fowVis) ? fowVis : IsPointVisible(simPos);
+            return IsPointVisible(WorldScale.ToSim(worldPos));
         }
 
         internal void SpawnLeiHengFlashLight(int clockUnitId, Vector3 pos, Color color, float intensity, float range, float duration)

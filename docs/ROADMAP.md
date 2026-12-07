@@ -23,7 +23,7 @@ docs/STATUS.md.
    particles, model renderers and afterimages done (191/355 effects after F-F).
    2026-11-12: model/hitbox placement and bone locking, original hitbox import and live hidden poses.
    2026-11-29: zero-alloc `VfxPlayer` worker pool, streaming buffers, commutative batching, and `ViewClock` binding implemented; remaining VRF operators ported on demand per ability (docs/DECISIONS.md).
-6. [ ] First ported hero from the Dota addon (Ikki), then masters, rounds, shop.
+6. [x] Heroes, masters, rounds, shop, talents, and match loop. Done 2026-12-07.
    2026-11-08: hero data from the addon KV, Ikki Q. VFX classes are ported by need now.
    2026-11-09: Ikki W, E, F (Combat Boost, no F-F).
    2026-11-10: R book Q/W/E, icons, clips and target orders; book effects are the user's.
@@ -47,7 +47,7 @@ docs/STATUS.md.
    2026-11-29: Lobby/Draft (`LobbyPhase`), 5 s pre-round Buy-Time (`RoundState.InBuyPhase`), DDA Fog of War (`FogOfWarView`) & `ScoreboardPanel`, F10 Smart Dummy (`TrainingDummyState`) & Hitboxes (`GameNet.ShowHitboxes`), LMB unit inspection, and hero melee auto-attack.
    2026-11-30: 20-point codebase audit + fog/pause/VFX/map cleanup; Fuyuki districts, bridges, night lighting (`MapNightLight`), and ground decals (`Assets/Fbt/View/Map/Shaders/FuyukiDecal.shader`); VFX sound (`RenderSound`, `VfxSoundPlayer`), particle lights (`RenderDeferredLight`, `VfxLightPlayer`), and projected decals (`RenderProjected`, `Assets/Fbt/View/Vfx/ParticleProjected.shader`).
    2026-12-01: Vespa Crabro hero kit (`Loadouts.Vespa`, including `VespaF` Lightning Fast, `.vpcf`/`.mdx` VFX, audio, portraits, HUD charge-restore ring), Codex & Kit Inspector (`CodexPanel`, `KitInspectorView`), Unity-native FBX import (`.fbtmodel.json` + direct `.png` materials in `VmdlModelImporter`), runtime hero translucency (`Assets/Fbt/View/Resources/HeroTranslucent.shader` + `HoverOutlineRenderFeature` Pass 4), combat/layer audit fixes (`SimEventKind.AttackClash` / `SimEventKind.DefensePierced`, `PredictedEventFilter`), and Windows release publisher & delta launcher (`ReleasePublisherWindow`, `Tools/Launcher/publish-release.ps1`).
-   Ikki, Zenitsu, Vespa Crabro, Fuyuki, all 4 Masters, Rounds/Economy, Base Shop, Black Market, Lobby/Draft, Codex, Buy-Time, Fog of War, and Smart Dummy/Hitboxes are ported; next hero (Nanaya), Vespa F VFX rework, and live Play Mode feel check remain.
+   2026-12-07: Completed 5 Servants (`Loadouts.Ikki`, `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`) with 14-node talent trees (`TalentCatalog`), 5 Masters (incl. `Loadouts.Shiro` stages 1–6), Base Shop (`ItemId.DustOfAppearance`, `ItemId.TeterivBeer`, ward stock pools), Black Market (`ItemId.BlinkDagger`, `ItemId.Contract`), KOTH overtime & shrink (`RoundState`), 3-style HUD, 3D podium, and Patch Notes. Ongoing polish & future roster/UBW tracked in `docs/STATUS.md`.
 7. [x] WC3 MDX loader (classic SD models only; Reforged PopcornFX is out of scope).
    2026-11-29: pure C# MDX runtime (`Assets/Fbt/Vfx/Wc3`), on-demand map + CASC importer
    (`Wc3MdxImporter`, `Wc3CascReader`, `Wc3BlpDecoder`), procedural URP shader

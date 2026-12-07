@@ -252,7 +252,7 @@ namespace Fbt.View
                 var m = list[k];
                 shiroLiveMatSeqs.Add(m.SeqId);
                 if (ownTeam >= 0 && master.Team != ownTeam && visionWorld != null
-                    && !(FogOfWarView.TrySampleSimPointVisible(m.Position, out bool matVis) ? matVis : visionWorld.HasTeamSight(m.Position, ownTeam)))
+                    && !(FogOfWarView.TrySampleSimPointVisible(m.Position, out bool matVis, ownTeam) ? matVis : visionWorld.HasTeamSight(m.Position, ownTeam)))
                     continue;
 
                 var dir = new Vector3(m.Direction.X, 0f, m.Direction.Y);
@@ -586,7 +586,7 @@ namespace Fbt.View
                 shiroLiveProjIds.Add(p.Id);
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
                 if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
-                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis) ? projVis : visionWorld.HasTeamSight(simPos, ownTeam)))
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam) ? projVis : visionWorld.HasTeamSight(simPos, ownTeam)))
                     continue;
 
                 EnsureShiroWeaponAssets();
@@ -674,7 +674,7 @@ namespace Fbt.View
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
                 if (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
-                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool poseVis) ? poseVis : visionWorld.HasTeamSight(simPos, ownTeam)))
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool poseVis, ownTeam) ? poseVis : visionWorld.HasTeamSight(simPos, ownTeam)))
                     return false;
                 float visualH = source != null ? (Visual(source, p.AbilityIndex)?.ProjectileHeight ?? 0f) * WorldScale.MetersPerUnit : 0f;
                 float h = p.SourceItem != ItemId.None ? 1.60f : (visualH > 0.05f ? visualH : ShiroWeaponHeight);

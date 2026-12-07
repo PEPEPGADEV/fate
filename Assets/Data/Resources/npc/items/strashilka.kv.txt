@@ -13,7 +13,7 @@
 		"AbilityCastPoint" "0.0"
 		"AbilityCooldown" "0"
 		"AbilityManaCost" "0"
-		"ItemCost" "10000"
+		"ItemCost" "12500"
 		"ItemPurchasable" "0"
 		"ItemSellable" "1"
 		"ItemDroppable" "1"
@@ -23,7 +23,9 @@
 		"AbilityValues"
 		{
 			"radius" "300"
+			"min_stun_duration" "0.5"
 			"stun_duration" "4.5"
+			"ramp_duration" "20"
 			"hunter_hit_damage" "35"
 			"hunter_hit_stun_duration" "1"
 			"hunter_throw_damage" "75"

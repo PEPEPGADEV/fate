@@ -76,6 +76,9 @@ namespace Fbt.Core
             Rounds.Team1HadDeath = false;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
             Rounds.SelectZoneForCurrentScore();
 
             PrepareRoundHeroes();
@@ -94,6 +97,9 @@ namespace Fbt.Core
             Rounds.MatchWinner = -1;
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
             ReturnRoundHeroes();
             for (int i = 0; i < units.Count; i++)
             {
@@ -197,6 +203,9 @@ namespace Fbt.Core
             Rounds.DefeatRemaining0 = -1f;
             Rounds.DefeatRemaining1 = -1f;
             Rounds.ZoneContested = false;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
 
             ReturnRoundHeroes();
 
@@ -233,6 +242,9 @@ namespace Fbt.Core
             Rounds.ZoneProgress0 = 0f;
             Rounds.ZoneProgress1 = 0f;
             Rounds.ZoneContested = false;
+            Rounds.OvertimeActive = false;
+            Rounds.OvertimeElapsed = 0f;
+            Rounds.OvertimeGraceRemaining = 0f;
             Rounds.BlackMarket.Reset();
             Rounds.ResetWardStock();
 
@@ -521,18 +533,77 @@ namespace Fbt.Core
             if (StepTeamDefeatTimer(1, globalDt) || !Rounds.Active) return;
 
             // Capture zone: activates after ZoneActivationDuration, then 20 s uncontested wins immediately.
-            if (Rounds.StepCaptureZone(units, globalDt, Epsilon, out int zoneWinner))
+            if (Rounds.StepCaptureZone(this, units, globalDt, Epsilon, out int zoneWinner, out int zoneTeam0, out int zoneTeam1))
             {
                 EndRound(zoneWinner, RoundEndReason.ZoneCapture);
                 return;
             }
 
-            if (!Rounds.NoTimeLimit)
+            if (!Rounds.NoTimeLimit && Rounds.DefeatRemaining0 < 0f && Rounds.DefeatRemaining1 < 0f)
             {
-                Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
-                if (Rounds.Remaining <= Epsilon)
-                    EndRound(-1, RoundEndReason.TimeoutDraw);
+                if (Rounds.Remaining > Epsilon)
+                {
+                    Rounds.Remaining = Math.Max(0f, Rounds.Remaining - globalDt);
+                    if (Rounds.Remaining > Epsilon) return;
+                }
+                bool holdOvertime = Rounds.ShouldHoldOvertime(zoneTeam0, zoneTeam1, Epsilon);
+                if (!Rounds.OvertimeActive)
+                {
+                    if (holdOvertime)
+                    {
+                        Rounds.OvertimeActive = true;
+                        Rounds.OvertimeGraceRemaining = RoundState.OvertimeGraceDuration;
+                        return;
+                    }
+                    ResolveRoundTimeout();
+                    return;
+                }
+
+                Rounds.OvertimeElapsed = Math.Min(RoundState.MaxOvertimeSeconds, Rounds.OvertimeElapsed + globalDt);
+                if (holdOvertime)
+                {
+                    Rounds.OvertimeGraceRemaining = RoundState.OvertimeGraceDuration;
+                    return;
+                }
+                Rounds.OvertimeGraceRemaining = Math.Max(0f, Rounds.OvertimeGraceRemaining - globalDt);
+                if (Rounds.OvertimeGraceRemaining <= Epsilon)
+                    ResolveRoundTimeout();
             }
+        }
+
+        void ResolveRoundTimeout()
+        {
+            bool team0Wiped = Rounds.Team0HadDeath && IsTeamDefeated(0);
+            bool team1Wiped = Rounds.Team1HadDeath && IsTeamDefeated(1);
+            if (team0Wiped && team1Wiped)
+            {
+                EndRound(-1, RoundEndReason.MutualWipeDraw);
+                return;
+            }
+            if (team0Wiped)
+            {
+                EndRound(1, RoundEndReason.Elimination);
+                return;
+            }
+            if (team1Wiped)
+            {
+                EndRound(0, RoundEndReason.Elimination);
+                return;
+            }
+            if (Rounds.HasCaptureZone)
+            {
+                if (Rounds.ZoneProgress0 > Rounds.ZoneProgress1 + Epsilon)
+                {
+                    EndRound(0, RoundEndReason.TimeoutZone);
+                    return;
+                }
+                if (Rounds.ZoneProgress1 > Rounds.ZoneProgress0 + Epsilon)
+                {
+                    EndRound(1, RoundEndReason.TimeoutZone);
+                    return;
+                }
+            }
+            EndRound(-1, RoundEndReason.TimeoutDraw);
         }
 
         bool StepTeamDefeatTimer(int team, float globalDt)

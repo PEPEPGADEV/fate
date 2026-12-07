@@ -545,6 +545,7 @@ namespace Fbt.Vfx
             if (Disabled || frozen) return false;
             if (Definition.NeedsBonePosePerStep) return true;
             if (!Definition.NeedsBonePose) return false;
+            if (Definition.TreeHasRestartOrAutoEndCap) return true;
             return AnyBoneNodeMayEmit();
         }
 

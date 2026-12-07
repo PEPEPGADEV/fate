@@ -199,6 +199,7 @@ namespace Fbt.View
                 int idx = bmLotPicker != null ? Mathf.Clamp(bmLotPicker.index, 0, ItemCatalog.BlackMarketExclusives.Length - 1) : 0;
                 net?.RunSoloTest((sim, u) => u != null && sim.GiveBlackMarketLot(u, ItemCatalog.BlackMarketExclusives[idx]));
             });
+            BindClick(root, "spawn-test-ally", () => net?.SpawnTestAlly(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
             BindClick(root, "spawn-test-enemy", () => net?.SpawnTestEnemy(playable[Mathf.Clamp(enemyHero.index, 0, playable.Count - 1)]));
             BindClick(root, "restore-heroes", () => net?.RestoreTestHeroes());
             BindClick(root, "open-settings", () => { Show(false); openSettings?.Invoke(); });

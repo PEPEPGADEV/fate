@@ -127,8 +127,8 @@ namespace Fbt.View
 
         readonly GameNet net;
         readonly VisualElement overlay, scene, shelf, timerContainer, pageContainer, goldContainer;
-        readonly VisualElement tooltipBox;
-        readonly Label tooltipTitle, tooltipMeta, tooltipBody;
+        readonly VisualElement tooltipBox, tooltipStructuredBody;
+        readonly Label tooltipTitle, tooltipLvl, tooltipMeta, tooltipBody;
         readonly List<SlotEntry> slotEntries = new List<SlotEntry>(BlackMarketState.MaxLots);
         readonly Dictionary<int, int> offers = new Dictionary<int, int>();
 
@@ -251,16 +251,29 @@ namespace Fbt.View
             tooltipBox.style.bottom = 18;
             tooltipBox.style.width = 420;
             tooltipBox.style.display = DisplayStyle.None;
+            var tooltipHeader = new VisualElement { pickingMode = PickingMode.Ignore };
+            tooltipHeader.AddToClassList("tooltip-header");
             tooltipTitle = new Label { pickingMode = PickingMode.Ignore };
             tooltipTitle.AddToClassList("tooltip-title");
+            tooltipLvl = new Label { pickingMode = PickingMode.Ignore };
+            tooltipLvl.AddToClassList("tooltip-lvl");
+            tooltipLvl.style.display = DisplayStyle.None;
+            tooltipHeader.Add(tooltipTitle);
+            tooltipHeader.Add(tooltipLvl);
             tooltipMeta = new Label { pickingMode = PickingMode.Ignore };
             tooltipMeta.AddToClassList("tooltip-meta-item");
-            tooltipMeta.style.marginBottom = 4;
+            tooltipMeta.style.marginBottom = 6;
+            tooltipMeta.style.paddingBottom = 6;
+            tooltipMeta.style.borderBottomWidth = 1;
+            tooltipMeta.style.borderBottomColor = new Color(1f, 1f, 1f, 0.12f);
             tooltipBody = new Label { pickingMode = PickingMode.Ignore };
             tooltipBody.AddToClassList("tooltip-body");
-            tooltipBox.Add(tooltipTitle);
+            tooltipStructuredBody = new VisualElement { pickingMode = PickingMode.Ignore };
+            tooltipStructuredBody.style.display = DisplayStyle.None;
+            tooltipBox.Add(tooltipHeader);
             tooltipBox.Add(tooltipMeta);
             tooltipBox.Add(tooltipBody);
+            tooltipBox.Add(tooltipStructuredBody);
             overlay.Add(tooltipBox);
 
             overlay.RegisterCallback<GeometryChangedEvent>(e => UpdateScale(e.newRect));
@@ -541,8 +554,33 @@ namespace Fbt.View
                 hoveredItem = lot.Item;
                 itemIcon.style.scale = new Scale(new Vector3(1.07f, 1.07f, 1f));
                 tooltipTitle.text = ItemVisual.TitleOf(lot.Item);
-                tooltipMeta.text = $"Тир: {TierName(lot.Tier)}   ·   Текущая цена: {lot.Price:N0} зол.   ·   {(lot.LeaderUnitId == hero.Id ? "Вы лидируете" : lot.LeaderUnitId >= 0 ? "Ставка сделана" : "Без ставок")}";
-                tooltipBody.text = ItemVisual.DescribeItem(lot.Item, currentWorld, currentHero);
+                int lvl = ItemCatalog.CombatLevelOf(lot.Item);
+                for (int l = 0; l <= 6; l++) tooltipLvl.EnableInClassList($"lvl-{l}", l == lvl);
+                if (lvl > 0)
+                {
+                    tooltipLvl.text = $"LVL {lvl}";
+                    tooltipLvl.style.display = DisplayStyle.Flex;
+                }
+                else
+                {
+                    tooltipLvl.style.display = DisplayStyle.None;
+                }
+                float baseCd = ItemCatalog.BaseCooldown(lot.Item);
+                string cdPart = baseCd > 0f ? $"   ·   КД: {baseCd:0.#} с" : "";
+                tooltipMeta.text = $"Тир: {TierName(lot.Tier)}   ·   Цена: {lot.Price:N0} зол.{cdPart}   ·   {(lot.LeaderUnitId == hero.Id ? "Вы лидируете" : lot.LeaderUnitId >= 0 ? "Ставка сделана" : "Без ставок")}";
+                string itemDesc = ItemVisual.DescribeItem(lot.Item, currentWorld, currentHero) ?? "";
+                if (DescriptionBlocks.IsStructured(itemDesc))
+                {
+                    tooltipBody.style.display = DisplayStyle.None;
+                    tooltipStructuredBody.style.display = DisplayStyle.Flex;
+                    DescriptionBlocks.Populate(tooltipStructuredBody, itemDesc, compact: false);
+                }
+                else
+                {
+                    tooltipStructuredBody.style.display = DisplayStyle.None;
+                    tooltipBody.style.display = DisplayStyle.Flex;
+                    tooltipBody.text = itemDesc;
+                }
                 tooltipBox.style.display = DisplayStyle.Flex;
             });
             itemBtn.RegisterCallback<PointerLeaveEvent>(_ =>

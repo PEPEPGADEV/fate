@@ -20,7 +20,8 @@ namespace Fbt.Core
 
     /// <summary>
     /// Strashilka trap chest (items/strashilka.lua): checks enemy heroes every 0.1 s within 300 u,
-    /// stuns + revokes seals for 4.5 s, opens the chest, and summons Bashenan behind the closest victim.
+    /// stuns + revokes seals for a duration scaling with how long the bait lay armed before proccing
+    /// (min 0.5 s up to 4.5 s over 20 s), opens the chest, and summons Bashenan behind the closest victim.
     /// </summary>
     public sealed class StrashilkaMineAbility : Ability
     {
@@ -30,7 +31,20 @@ namespace Fbt.Core
         public override bool IsPassive => true;
         public StrashilkaMineStage Stage { get; private set; }
         public float Timer { get; private set; }
+        public float ArmedElapsed { get; private set; }
         public int OpenEvent { get; private set; }
+
+        public float CurrentStunDuration => ComputeStunDuration(ArmedElapsed);
+
+        public static float ComputeStunDuration(float armedSeconds)
+        {
+            float min = ItemCatalog.StrashilkaMinStunDuration;
+            float max = Math.Max(min, ItemCatalog.StrashilkaStunDuration);
+            float ramp = ItemCatalog.StrashilkaRampDuration;
+            if (ramp <= 1e-4f) return max;
+            float t = Math.Clamp(armedSeconds / ramp, 0f, 1f);
+            return min + (max - min) * t;
+        }
 
         public static StrashilkaMineAbility Of(Unit unit)
         {
@@ -44,12 +58,14 @@ namespace Fbt.Core
         {
             Stage = StrashilkaMineStage.Armed;
             Timer = CheckInterval;
+            ArmedElapsed = 0f;
         }
 
         internal void RemoveNow(Unit mine)
         {
             Stage = StrashilkaMineStage.Idle;
             Timer = 0f;
+            ArmedElapsed = 0f;
             mine.Health = 0f;
         }
 
@@ -59,6 +75,8 @@ namespace Fbt.Core
         internal void Step(Simulation sim, Unit mine, float dt)
         {
             if (!sim.IsAuthority || Stage == StrashilkaMineStage.Idle || !mine.IsAlive) return;
+            if (Stage == StrashilkaMineStage.Armed)
+                ArmedElapsed = Math.Min(ItemCatalog.StrashilkaRampDuration, ArmedElapsed + dt);
             Timer -= dt;
             if (Timer > 1e-4f) return;
 
@@ -73,7 +91,7 @@ namespace Fbt.Core
             Unit closest = null;
             float closestDistSq = float.MaxValue;
             var ownerHero = sim.GetHero(mine);
-            float stunDur = ItemCatalog.StrashilkaStunDuration;
+            float stunDur = CurrentStunDuration;
 
             for (int i = 0; i < sim.Units.Count; i++)
             {
@@ -114,12 +132,13 @@ namespace Fbt.Core
                 sim.SummonStrashilkaHunter(ownerHero, mine, closest);
         }
 
-        internal override bool HasSnapshotState => Stage != StrashilkaMineStage.Idle || Timer != 0f || OpenEvent != 0;
+        internal override bool HasSnapshotState => Stage != StrashilkaMineStage.Idle || Timer != 0f || ArmedElapsed != 0f || OpenEvent != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write((byte)Stage);
             w.Write(Timer);
+            w.Write(ArmedElapsed);
             w.Write(OpenEvent);
         }
 
@@ -127,8 +146,11 @@ namespace Fbt.Core
         {
             byte st = r.ReadByte();
             Timer = r.ReadSingle();
+            ArmedElapsed = r.ReadSingle();
             OpenEvent = r.ReadInt32();
-            if (st > (byte)StrashilkaMineStage.Opening || !float.IsFinite(Timer) || OpenEvent < 0)
+            if (st > (byte)StrashilkaMineStage.Opening || !float.IsFinite(Timer)
+                || !float.IsFinite(ArmedElapsed) || ArmedElapsed < 0f || ArmedElapsed > 600f
+                || OpenEvent < 0)
                 throw new InvalidDataException("Bad strashilka mine state.");
             Stage = (StrashilkaMineStage)st;
         }
@@ -137,6 +159,7 @@ namespace Fbt.Core
         {
             Stage = StrashilkaMineStage.Idle;
             Timer = 0f;
+            ArmedElapsed = 0f;
             OpenEvent = 0;
         }
     }

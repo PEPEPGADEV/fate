@@ -13,6 +13,7 @@ namespace Fbt.Core
         TimeoutDraw = 3,
         MutualWipeDraw = 4,
         Forced = 5,
+        TimeoutZone = 6,
     }
 
     public struct PendingContract
@@ -36,8 +37,21 @@ namespace Fbt.Core
         public const int RoundWinTarget = 12;
         public const float DefeatConfirmDuration = 7f;
         public const float DefaultZoneRadius = 1200f;
+        /// <summary>Maximum vertical height (game units) at which a combo-protected hero still counts inside the capture zone (excludes sky-flying combos only).</summary>
+        public const float ZoneMaxHeight = 500f;
         public const float ZoneCaptureTime = 20f;
         public const float DefaultZoneActivationDelay = 25f;
+        /// <summary>Damage multiplier increase per full second of capture-zone overtime (+5% per second).</summary>
+        public const float OvertimeDamageRampPerSecond = 0.05f;
+        /// <summary>Return-to-zone grace window (simulated seconds) once overtime is active and contest/trailing hold breaks.</summary>
+        public const float OvertimeGraceDuration = 1.5f;
+        /// <summary>Overtime seconds elapsed before the capture zone starts shrinking.</summary>
+        public const float OvertimeShrinkDelay = 10f;
+        /// <summary>Capture-zone radius shrink fraction per second after <see cref="OvertimeShrinkDelay"/> (5% per second).</summary>
+        public const float OvertimeShrinkRatePerSecond = 0.05f;
+        /// <summary>Maximum capture-zone radius shrink fraction (-75%, keeping at least 25% of base radius).</summary>
+        public const float OvertimeMaxShrinkFraction = 0.75f;
+        public const float MaxOvertimeSeconds = 3600f;
         public const int ZoneColumnCount = 5;
         public const int ZoneRowCount = 3;
         public const int ZoneSlotCount = ZoneColumnCount * ZoneRowCount;
@@ -88,7 +102,20 @@ namespace Fbt.Core
         public bool HasCaptureZone { get; internal set; }
         public bool HasZoneLayout { get; private set; }
         public Vector2 ZoneCenter { get; internal set; }
-        public float ZoneRadius { get; internal set; } = DefaultZoneRadius;
+        public float BaseZoneRadius { get; internal set; } = DefaultZoneRadius;
+        /// <summary>Current capture-zone radius multiplier (1.0 normally; shrinks smoothly by 5%/s after 10 s of overtime down to 0.25).</summary>
+        public float OvertimeZoneScale
+        {
+            get
+            {
+                if (!Enabled || !Active || !OvertimeActive || OvertimeElapsed <= OvertimeShrinkDelay)
+                    return 1f;
+                float shrink = Math.Min(OvertimeMaxShrinkFraction, (OvertimeElapsed - OvertimeShrinkDelay) * OvertimeShrinkRatePerSecond);
+                return 1f - shrink;
+            }
+        }
+        /// <summary>Effective capture-zone radius in game units (shrinks smoothly during late overtime).</summary>
+        public float ZoneRadius => BaseZoneRadius * OvertimeZoneScale;
         public float ZoneActivationDuration { get; internal set; }
         public float ZoneActivationRemaining { get; internal set; }
         public sbyte ZoneColumn { get; internal set; } = -1;
@@ -96,6 +123,19 @@ namespace Fbt.Core
         public float ZoneProgress0 { get; internal set; }
         public float ZoneProgress1 { get; internal set; }
         public bool ZoneContested { get; internal set; }
+        public bool OvertimeActive { get; internal set; }
+        public float OvertimeElapsed { get; internal set; }
+        public float OvertimeGraceRemaining { get; internal set; }
+        /// <summary>Whole-percent overtime damage bonus (+5% per full second elapsed in overtime).</summary>
+        public int OvertimeDamageBonusPercent =>
+            Enabled && Active && OvertimeActive
+                ? (int)MathF.Round(MathF.Floor(OvertimeElapsed + 1e-4f) * OvertimeDamageRampPerSecond * 100f)
+                : 0;
+        /// <summary>Current overtime damage multiplier (1.0 outside overtime, +0.05 per full second elapsed in overtime).</summary>
+        public float OvertimeDamageMultiplier =>
+            Enabled && Active && OvertimeActive
+                ? 1f + MathF.Floor(OvertimeElapsed + 1e-4f) * OvertimeDamageRampPerSecond
+                : 1f;
         public bool IsCaptureZoneActive => Enabled && HasCaptureZone && Active && !InBuyPhase && ZoneActivationRemaining <= 0f;
         public ReadOnlySpan<Vector2> ZoneSlots => HasZoneLayout ? zoneSlots : ReadOnlySpan<Vector2>.Empty;
 
@@ -283,7 +323,7 @@ namespace Fbt.Core
                 ? Math.Clamp(activationDelay, 0f, RoundDuration)
                 : DefaultZoneActivationDelay;
             HasCaptureZone = true;
-            ZoneRadius = DefaultZoneRadius;
+            BaseZoneRadius = DefaultZoneRadius;
             ZoneActivationRemaining = ZoneActivationDuration;
 
             bool hasNav = nav != null && nav.IsLoaded;
@@ -379,9 +419,19 @@ namespace Fbt.Core
             ZoneCenter = zoneSlots[ZoneSlotIndex(col, row)];
         }
 
-        internal bool StepCaptureZone(List<Unit> units, float globalDt, float epsilon, out int winner)
+        static bool IsExcludedByAbility(Unit u)
+        {
+            for (int i = 0; i < u.abilities.Count; i++)
+                if (u.abilities[i] is ICaptureZoneExcludedAbility ex && ex.IsExcludedFromCaptureZone(u))
+                    return true;
+            return false;
+        }
+
+        internal bool StepCaptureZone(Simulation sim, List<Unit> units, float globalDt, float epsilon, out int winner, out int team0InZone, out int team1InZone)
         {
             winner = -1;
+            team0InZone = 0;
+            team1InZone = 0;
             if (!HasCaptureZone) return false;
             if (ZoneActivationRemaining > 0f)
             {
@@ -395,7 +445,10 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!Simulation.IsRoundHero(u) || !u.IsAlive || u.IsComboProtected || u.IsHiddenByItem) continue;
+                if (!Simulation.IsRoundHero(u) || !u.IsAlive || u.IsHiddenByItem
+                    || (u.IsComboProtected && sim.UnitHeight(u) > ZoneMaxHeight)
+                    || IsExcludedByAbility(u))
+                    continue;
                 if (Vector2.DistanceSquared(u.Position, ZoneCenter) <= r2)
                 {
                     u.ZoneContestSeconds += globalDt;
@@ -403,6 +456,8 @@ namespace Fbt.Core
                     else if (u.Team == 1) c1++;
                 }
             }
+            team0InZone = c0;
+            team1InZone = c1;
             ZoneContested = c0 > 0 && c1 > 0;
             if (c0 > 0 && c1 == 0)
             {
@@ -415,6 +470,16 @@ namespace Fbt.Core
                 if (ZoneProgress1 >= ZoneCaptureTime - epsilon) { winner = 1; return true; }
             }
             return false;
+        }
+
+        /// <summary>True when capture-zone overtime should stay active: either contested or the non-leading team holds the zone.</summary>
+        internal bool ShouldHoldOvertime(int team0InZone, int team1InZone, float epsilon)
+        {
+            if (!HasCaptureZone) return false;
+            if (team0InZone > 0 && team1InZone > 0) return true;
+            if (team0InZone == 0 && team1InZone == 0) return false;
+            if (team0InZone > 0) return ZoneProgress0 <= ZoneProgress1 + epsilon;
+            return ZoneProgress1 <= ZoneProgress0 + epsilon;
         }
 
         /// <summary>Active defeat countdown for HUD display (returns -1 if none, else team 0 or 1 and remaining seconds).</summary>
@@ -459,7 +524,7 @@ namespace Fbt.Core
             Array.Clear(zoneSlots, 0, zoneSlots.Length);
             ZoneRngState = 0x9E3779B9u;
             ZoneCenter = default;
-            ZoneRadius = DefaultZoneRadius;
+            BaseZoneRadius = DefaultZoneRadius;
             ZoneActivationDuration = 0f;
             ZoneActivationRemaining = 0f;
             ZoneColumn = -1;
@@ -467,6 +532,9 @@ namespace Fbt.Core
             ZoneProgress0 = 0f;
             ZoneProgress1 = 0f;
             ZoneContested = false;
+            OvertimeActive = false;
+            OvertimeElapsed = 0f;
+            OvertimeGraceRemaining = 0f;
             Team0HadDeath = false;
             Team1HadDeath = false;
             DefeatRemaining0 = -1f;
@@ -552,6 +620,7 @@ namespace Fbt.Core
             if (UniversalShop) flags |= 1 << 3;
             if (HasCaptureZone) flags |= 1 << 4;
             if (ZoneContested) flags |= 1 << 5;
+            if (OvertimeActive) flags |= 1 << 6;
             w.Write(flags);
             byte deathFlags = 0;
             if (Team0HadDeath) deathFlags |= 1 << 0;
@@ -569,7 +638,7 @@ namespace Fbt.Core
             if (HasCaptureZone)
             {
                 w.Write(ZoneCenter.X); w.Write(ZoneCenter.Y);
-                w.Write(ZoneRadius);
+                w.Write(BaseZoneRadius);
                 w.Write(ZoneProgress0);
                 w.Write(ZoneProgress1);
                 w.Write(ZoneActivationDuration);
@@ -579,6 +648,11 @@ namespace Fbt.Core
             }
             if (DefeatRemaining0 >= 0f) w.Write(DefeatRemaining0);
             if (DefeatRemaining1 >= 0f) w.Write(DefeatRemaining1);
+            if (OvertimeActive)
+            {
+                w.Write(OvertimeElapsed);
+                w.Write(OvertimeGraceRemaining);
+            }
             BlackMarket.Write(w);
             w.Write(BuyTimeDuration);
             w.Write(BuyTimeRemaining);
@@ -611,6 +685,7 @@ namespace Fbt.Core
             UniversalShop = (flags & (1 << 3)) != 0;
             HasCaptureZone = (flags & (1 << 4)) != 0;
             ZoneContested = (flags & (1 << 5)) != 0;
+            OvertimeActive = (flags & (1 << 6)) != 0;
 
             byte deathFlags = r.ReadByte();
             Team0HadDeath = (deathFlags & (1 << 0)) != 0;
@@ -629,14 +704,14 @@ namespace Fbt.Core
             if (HasCaptureZone)
             {
                 ZoneCenter = new Vector2(r.ReadSingle(), r.ReadSingle());
-                ZoneRadius = r.ReadSingle();
+                BaseZoneRadius = r.ReadSingle();
                 ZoneProgress0 = r.ReadSingle();
                 ZoneProgress1 = r.ReadSingle();
                 ZoneActivationDuration = r.ReadSingle();
                 ZoneActivationRemaining = r.ReadSingle();
                 ZoneColumn = r.ReadSByte();
                 ZoneRow = r.ReadSByte();
-                if (!Simulation.IsFinite(ZoneCenter) || !(ZoneRadius > 0f && ZoneRadius <= 20000f)
+                if (!Simulation.IsFinite(ZoneCenter) || !(BaseZoneRadius > 0f && BaseZoneRadius <= 20000f)
                     || !(ZoneProgress0 >= 0f && ZoneProgress0 <= ZoneCaptureTime + 0.1f)
                     || !(ZoneProgress1 >= 0f && ZoneProgress1 <= ZoneCaptureTime + 0.1f)
                     || !(ZoneActivationDuration >= 0f && ZoneActivationDuration <= RoundDuration + 1f) || float.IsNaN(ZoneActivationDuration)
@@ -649,7 +724,7 @@ namespace Fbt.Core
             else
             {
                 ZoneCenter = default;
-                ZoneRadius = DefaultZoneRadius;
+                BaseZoneRadius = DefaultZoneRadius;
                 ZoneActivationDuration = 0f;
                 ZoneActivationRemaining = 0f;
                 ZoneColumn = -1;
@@ -659,6 +734,16 @@ namespace Fbt.Core
 
             DefeatRemaining0 = hasDefeat0 ? r.ReadSingle() : -1f;
             DefeatRemaining1 = hasDefeat1 ? r.ReadSingle() : -1f;
+            if (OvertimeActive)
+            {
+                OvertimeElapsed = r.ReadSingle();
+                OvertimeGraceRemaining = r.ReadSingle();
+            }
+            else
+            {
+                OvertimeElapsed = 0f;
+                OvertimeGraceRemaining = 0f;
+            }
             BlackMarket.Read(r);
             BuyTimeDuration = r.ReadSingle();
             BuyTimeRemaining = r.ReadSingle();
@@ -669,12 +754,14 @@ namespace Fbt.Core
             if (!(Remaining >= 0f && Remaining <= RoundDuration + 1f) || float.IsNaN(Remaining)
                 || !(BuyTimeDuration >= 0f && BuyTimeDuration <= 60f) || float.IsNaN(BuyTimeDuration)
                 || !(BuyTimeRemaining >= 0f && BuyTimeRemaining <= 60f) || float.IsNaN(BuyTimeRemaining)
-                || endReasonByte > (byte)RoundEndReason.Forced
+                || endReasonByte > (byte)RoundEndReason.TimeoutZone
                 || lastWinner < -1 || lastWinner > 1
                 || MatchWinner < -1 || MatchWinner > 1
                 || !Simulation.IsFinite(Team0Spawn) || !Simulation.IsFinite(Team1Spawn)
                 || (hasDefeat0 && !(DefeatRemaining0 >= 0f && DefeatRemaining0 <= DefeatConfirmDuration + 0.1f))
-                || (hasDefeat1 && !(DefeatRemaining1 >= 0f && DefeatRemaining1 <= DefeatConfirmDuration + 0.1f)))
+                || (hasDefeat1 && !(DefeatRemaining1 >= 0f && DefeatRemaining1 <= DefeatConfirmDuration + 0.1f))
+                || (OvertimeActive && (!(OvertimeElapsed >= 0f && OvertimeElapsed <= MaxOvertimeSeconds + 1f) || float.IsNaN(OvertimeElapsed)
+                    || !(OvertimeGraceRemaining >= 0f && OvertimeGraceRemaining <= OvertimeGraceDuration + 0.1f) || float.IsNaN(OvertimeGraceRemaining))))
                 throw new InvalidDataException("Bad round state.");
             LastEndReason = (RoundEndReason)endReasonByte;
             LastRoundWinner = lastWinner;

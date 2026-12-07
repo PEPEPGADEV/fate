@@ -41,7 +41,7 @@ namespace Fbt.View
                     int discountPct = proj != null
                         ? proj.DiscountPercent(evo.Caster)
                         : Mathf.Clamp(stage * ShiroEvolution.StageDiscountPercent + (evo.HasStage(5) ? ShiroEvolution.Stage5DiscountPercent : 0), 0, 90);
-                    int bmBonus = proj?.BlackMarketCostBonusPercent ?? 50;
+                    int bmBonus = proj?.BlackMarketCostBonusPercent ?? 75;
                     desc = $"Этап {stage}/7 · Потрачено печатей: {evo.TotalManaSpent}/{ShiroEvolution.Stage4SpentThreshold}\n" +
                            $"Статы: {(statsPct >= 0 ? "+" : "")}{statsPct}% · Маг. резист: {(mrPct >= 0 ? "+" : "")}{mrPct}% · КД: {(cdPct >= 0 ? "+" : "")}{cdPct}%\n" +
                            $"Проекция: скидка −{discountPct}% (−{ShiroEvolution.StageDiscountPercent}%/этап{(evo.HasStage(5) ? $" + −{ShiroEvolution.Stage5DiscountPercent}% за 5 этап" : "")}) · ЧР +{bmBonus}%";

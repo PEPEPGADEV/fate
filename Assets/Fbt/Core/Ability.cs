@@ -61,6 +61,12 @@ namespace Fbt.Core
     }
 
     // Numbers come from data; each ability's behavior is a subclass overriding Execute.
+    /// <summary>Role interface for abilities that pull their owner off the ground battlefield (e.g. high-altitude sky flight) so they cannot capture or contest the round zone.</summary>
+    public interface ICaptureZoneExcludedAbility
+    {
+        bool IsExcludedFromCaptureZone(Unit caster);
+    }
+
     public abstract class Ability
     {
         /// <summary>Simulated seconds on the caster's clock; 0 = instant.</summary>

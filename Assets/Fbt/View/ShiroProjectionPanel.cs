@@ -39,7 +39,8 @@ namespace Fbt.View
         readonly VisualElement bpReticleCanvas, bpIcon, bpProgTrack, bpProgFill;
         readonly SealPipsView sealsPips;
         readonly Label stagePill, discountPill, subtitleLabel, sealsLabel, freeLabel, activeBannerText, feedbackLabel;
-        readonly Label bpCategoryLabel, bpTitle, bpPriceVal, bpProgressVal, bpCastVal, bpDesc, bpNote;
+        readonly Label bpCategoryLabel, bpTitle, bpPriceVal, bpProgressVal, bpCastVal, bpNote;
+        readonly VisualElement bpDescHost;
         readonly ScrollView bpDescScroll;
         readonly List<ItemCard> cards = new List<ItemCard>(18);
 
@@ -94,7 +95,7 @@ namespace Fbt.View
             discountPill = Lbl("СКИДКА −25%", "shiro-discount-pill", "shiro-discount-pill");
             titleRow.Add(stagePill);
             titleRow.Add(discountPill);
-            subtitleLabel = Lbl("1 000 з. = 1 п. · −5%/этап · ЧР +50% · +1 беспл./раунд (до 3) · прогресс сохраняется", "shiro-subtitle");
+            subtitleLabel = Lbl("1 000 з. = 1 п. · −5%/этап · ЧР +75% · +1 беспл./раунд (до 3) · прогресс сохраняется", "shiro-subtitle");
             titleCol.Add(titleRow);
             titleCol.Add(subtitleLabel);
             headerLeft.Add(titleCol);
@@ -170,8 +171,8 @@ namespace Fbt.View
 
             bpDescScroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             bpDescScroll.AddToClassList("shiro-bp-desc-scroll");
-            bpDesc = Lbl("", "shiro-bp-desc");
-            bpDescScroll.Add(bpDesc);
+            bpDescHost = new VisualElement { pickingMode = PickingMode.Ignore };
+            bpDescScroll.Add(bpDescHost);
             inspector.Add(bpDescScroll);
 
             bpNote = Lbl("ЛКМ по карточке — начать проекцию · нельзя продать за золото", "shiro-bp-note");
@@ -247,14 +248,15 @@ namespace Fbt.View
             }
         }
 
-        void RebuildGroups(Unit hero)
+        void RebuildGroups(Unit hero, IItemProjectionAbility proj)
         {
             builtHeroLoadout = hero?.Loadout ?? "";
             groupsHost.Clear();
             cards.Clear();
 
+            int bmBonus = proj is ShiroProjection sp ? sp.BlackMarketCostBonusPercent : 75;
             AddGroup("Лавка базы", ItemCatalog.BaseShopItems, ItemCategory.BaseShop, isFirst: true, headClass: null);
-            AddGroup("Чёрный рынок (+50%)", ItemCatalog.BlackMarketExclusives, ItemCategory.BlackMarket, isFirst: false, headClass: "head-market");
+            AddGroup($"Чёрный рынок (+{bmBonus}%)", ItemCatalog.BlackMarketExclusives, ItemCategory.BlackMarket, isFirst: false, headClass: "head-market");
 
             var relic = hero != null ? ItemCatalog.RelicForHero(hero.Loadout) : ItemId.None;
             if (relic != ItemId.None)
@@ -392,7 +394,7 @@ namespace Fbt.View
         {
             var proj = ResolveAbility(master);
             if (proj == null) return;
-            if (hero.Loadout != builtHeroLoadout) RebuildGroups(hero);
+            if (hero.Loadout != builtHeroLoadout) RebuildGroups(hero, proj);
 
             int mana = master.MasterMana, maxMana = Math.Max(1, master.MasterMaxMana);
             int free = proj.FreeProjections, maxFree = Math.Max(0, proj.MaxFreeProjections);
@@ -529,14 +531,22 @@ namespace Fbt.View
                 int disc = proj != null ? proj.DiscountPercent(currentMaster) : 0;
                 int free = proj != null ? proj.FreeProjections : 0;
                 int maxFree = proj != null ? proj.MaxFreeProjections : 3;
-                bpPriceVal.text = "1 000 з. = 1 п. (ЧР +50%)";
+                int idleBmBonus = proj is ShiroProjection spIdle ? spIdle.BlackMarketCostBonusPercent : 75;
+                bpPriceVal.text = $"1 000 з. = 1 п. (ЧР +{idleBmBonus}%)";
                 bpPriceVal.EnableInClassList("val-gold", true);
                 bpProgressVal.text = disc > 0 ? $"Скидка −{disc}%" : "Сохраняется";
                 SetValClass(bpProgressVal, disc > 0 ? "val-cyan" : null);
                 bpProgTrack.style.display = DisplayStyle.None;
                 bpCastVal.text = $"Беспл.: {free} / {maxFree}";
                 SetValClass(bpCastVal, free > 0 ? "val-cyan" : "val-infuse");
-                bpDesc.text = "Наведите на предмет для структурного анализа или нажмите ЛКМ, чтобы Широ появился за спиной героя и влил бесплатные проекции и Командные Печати.\n\nКаждый этап даёт −5% скидки (складывается с −25% на 5 этапе). С 3 этапа: +1 бесплатная проекция каждый раунд (до 3), тратится раньше печатей. Предметы Чёрного рынка стоят на +50% дороже. Прогресс сохраняется.";
+                DescriptionBlocks.Populate(bpDescHost,
+                    DescriptionBlocks.Create()
+                        .Summary("Наведите на предмет для структурного анализа или нажмите ЛКМ, чтобы Широ появился за спиной героя и влил бесплатные проекции и Командные Печати.")
+                        .Stat("Скидка этапов", $"{DescriptionBlocks.Guard("−5%")} за этап {DescriptionBlocks.Muted("(складывается с −25% на 5 этапе)")}")
+                        .Stat("Беспл. проекции", $"с 3 этапа: {DescriptionBlocks.Guard("+1")} каждый раунд {DescriptionBlocks.Muted("(до 3, тратятся раньше печатей)")}")
+                        .Note($"Предметы Чёрного рынка стоят на +{idleBmBonus}% дороже · прогресс проекции сохраняется.")
+                        .ToString(),
+                    compact: true);
                 bpDescScroll.scrollOffset = Vector2.zero;
                 bpNote.text = "ЛКМ по карточке — начать проекцию · Esc — закрыть";
                 UpdateBlueprintReticle(TraceCyan, 0f, false);
@@ -568,7 +578,7 @@ namespace Fbt.View
 
             int effectiveGold = proj.EffectiveGoldCost(item);
             int discount = proj.DiscountPercent(currentMaster);
-            int bmBonus = proj is ShiroProjection spBm ? spBm.BlackMarketCostBonusPercent : 50;
+            int bmBonus = proj is ShiroProjection spBm ? spBm.BlackMarketCostBonusPercent : 75;
             string bmTag = ItemCatalog.IsBlackMarketExclusive(item) && bmBonus > 0 ? $" (+{bmBonus}%)" : "";
             bpPriceVal.text = discount > 0 ? $"{effectiveGold:N0} з.{bmTag} → {cost} п. (−{discount}%)" : $"{effectiveGold:N0} з.{bmTag} → {cost} п.";
             bpPriceVal.EnableInClassList("val-gold", true);
@@ -606,9 +616,13 @@ namespace Fbt.View
 
             if (itemChanged || force)
             {
-                bpDesc.text = item == ItemId.ZelretchSword
-                    ? "Воссозданная копия (1 зар., базовый эффект): сбрасывает КД всех способностей и предметов героя, кроме комбо. Исчезает после использования."
+                string desc = item == ItemId.ZelretchSword
+                    ? DescriptionBlocks.Create()
+                        .Summary("Воссозданная копия (базовый эффект): сбрасывает перезарядку всех способностей и предметов героя, кроме комбо G.")
+                        .Note("1 заряд · исчезает после использования · нельзя продать за золото.")
+                        .ToString()
                     : ItemVisual.DescribeItem(item, currentWorld, currentHero);
+                DescriptionBlocks.Populate(bpDescHost, desc, compact: true);
                 bpDescScroll.scrollOffset = Vector2.zero;
             }
             bpNote.text = canCast ? "ЛКМ по карточке — начать проекцию · нельзя продать за золото" : "Воссозданный предмет нельзя продать за золото";

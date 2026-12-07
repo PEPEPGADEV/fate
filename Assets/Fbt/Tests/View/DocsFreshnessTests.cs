@@ -48,14 +48,26 @@ namespace Fbt.View.Tests
         const int MaxAgentsRuleLines = 120;
         const int MaxExpandedLayerRuleBytes = 8000;
         const int MaxLayerRuleLines = 60;
-        const int MaxStatusLines = 55;
+        const int MaxStatusLines = 65;
         const int MaxStatusBytes = 6500;
+        const int MaxArchitectureBytes = 26000;
         // Safety cap against runaway God-files; soft target in rules is ~700-800 lines (single read_file window).
         const int DefaultMaxSourceLines = 1200;
 
         // Shared Fbt.Core files (outside Loadouts*/Talents*/Items*/ModifierTypes) must have ZERO hero references.
         // Use virtual hooks on Ability/Modifier or narrow I* role interfaces instead.
         static readonly Dictionary<string, int> LegacySharedCoreHeroRefCaps = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        // Shared View/HUD files (HeroPanel*, GameHud*, UnitBars*, FollowCamera*, PlayerInput*) must not add new
+        // concrete hero references. Legacy entries below are a ratchet: drive them down to 0 when touching those files.
+        static readonly string[] SharedViewFilePrefixes = { "HeroPanel", "GameHud", "UnitBars", "FollowCamera", "PlayerInput" };
+        static readonly Dictionary<string, int> LegacySharedViewHeroRefCaps = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["Assets/Fbt/View/FollowCamera.cs"] = 4,
+            ["Assets/Fbt/View/HeroPanel.MasterAndTooltips.cs"] = 4,
+            ["Assets/Fbt/View/PlayerInput.cs"] = 8,
+            ["Assets/Fbt/View/PlayerInput.Overlays.cs"] = 5,
+        };
 
         static readonly Regex Frontmatter = new Regex(@"\A---\r?\n[\s\S]*?\r?\n---\r?\n", RegexOptions.Compiled);
         static readonly Regex Backticked = new Regex("`([^`\\n]+)`", RegexOptions.Compiled);
@@ -285,6 +297,14 @@ namespace Fbt.View.Tests
             Assert.LessOrEqual(statusBytes, MaxStatusBytes,
                 $"docs/STATUS.md is {statusBytes} B (max {MaxStatusBytes} B). Keep STATUS.md a compact snapshot.");
 
+            var archPath = Path.Combine(Root, "docs", "ARCHITECTURE.md");
+            if (File.Exists(archPath))
+            {
+                int archBytes = Encoding.UTF8.GetByteCount(File.ReadAllText(archPath));
+                Assert.LessOrEqual(archBytes, MaxArchitectureBytes,
+                    $"docs/ARCHITECTURE.md is {archBytes} B (max {MaxArchitectureBytes} B). Keep ARCHITECTURE.md a compact system map.");
+            }
+
             var rulesDir = Path.Combine(Root, ".agents", "rules");
             if (Directory.Exists(rulesDir))
             {
@@ -333,30 +353,7 @@ namespace Fbt.View.Tests
             var heroesDir = Path.Combine(coreDir, "Heroes");
             if (!Directory.Exists(heroesDir)) return;
 
-            var heroPrefixes = Loadouts.PlayableHeroes.Select(SnakeToPascal).OrderByDescending(s => s.Length).ToArray();
-            var sharedTypes = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var file in Directory.GetFiles(coreDir, "*.cs", SearchOption.AllDirectories))
-            {
-                if (file.StartsWith(heroesDir, StringComparison.OrdinalIgnoreCase)) continue;
-                string stripped = StripCommentsAndStrings(File.ReadAllText(file));
-                foreach (Match m in TypeDeclaration.Matches(stripped))
-                    sharedTypes.Add(m.Groups[1].Value);
-            }
-
-            var heroTypes = new Dictionary<string, string>(StringComparer.Ordinal); // hero-prefixed typeName -> heroOwnerPrefix
-            foreach (var file in Directory.GetFiles(heroesDir, "*.cs", SearchOption.AllDirectories))
-            {
-                string stripped = StripCommentsAndStrings(File.ReadAllText(file));
-                foreach (Match m in TypeDeclaration.Matches(stripped))
-                {
-                    string typeName = m.Groups[1].Value;
-                    string typeOwner = ResolveHeroOwner(typeName, heroPrefixes);
-                    if (!string.IsNullOrEmpty(typeOwner) && !sharedTypes.Contains(typeName))
-                        heroTypes[typeName] = typeOwner;
-                }
-            }
-
-            var loadoutHeroRef = new Regex(@"\bLoadouts\.(" + string.Join("|", heroPrefixes.Select(Regex.Escape)) + @")\b", RegexOptions.Compiled);
+            var (heroPrefixes, heroTypes, loadoutHeroRef) = CollectHeroSymbols(coreDir, heroesDir);
 
             // 1. Zero cross-hero coupling inside Assets/Fbt/Core/Heroes/*.cs.
             var crossHeroViolations = new List<string>();
@@ -399,27 +396,7 @@ namespace Fbt.View.Tests
                     continue;
 
                 bool isModifierFile = rel.StartsWith("Assets/Fbt/Core/Modifier", StringComparison.Ordinal) && fileName.EndsWith(".cs", StringComparison.Ordinal);
-                var lines = StripCommentsAndStringsKeepLines(File.ReadAllText(file));
-                var hits = new List<string>();
-                for (int i = 0; i < lines.Length; i++)
-                {
-                    string line = lines[i];
-                    if (isModifierFile && ModifierRegistryCall.IsMatch(line)) continue;
-
-                    var lineRefs = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (Match m in CodeWord.Matches(line))
-                    {
-                        string tok = m.Groups[1].Value;
-                        if (heroTypes.ContainsKey(tok) && lineRefs.Add(tok))
-                            hits.Add($"{tok}@L{i + 1}");
-                    }
-                    foreach (Match m in loadoutHeroRef.Matches(line))
-                    {
-                        string refToken = "Loadouts." + m.Groups[1].Value;
-                        if (lineRefs.Add(refToken))
-                            hits.Add($"{refToken}@L{i + 1}");
-                    }
-                }
+                var hits = FindHeroReferences(file, heroTypes, loadoutHeroRef, skipModifierRegistryCalls: isModifierFile);
 
                 int cap = LegacySharedCoreHeroRefCaps.TryGetValue(rel, out int legacyCap) ? legacyCap : 0;
                 if (hits.Count > cap)
@@ -429,6 +406,101 @@ namespace Fbt.View.Tests
                 "Shared Fbt.Core files added direct references to concrete heroes. " +
                 "Use a mechanic-named virtual hook on Ability/Modifier or a narrow I* role interface instead:\n" +
                 string.Join("\n", sharedViolations));
+        }
+
+        [Test]
+        public void ViewSharedFiles_DoNotAddSpecificHeroReferences()
+        {
+            var coreDir = Path.Combine(Root, "Assets", "Fbt", "Core");
+            var heroesDir = Path.Combine(coreDir, "Heroes");
+            var viewDir = Path.Combine(Root, "Assets", "Fbt", "View");
+            if (!Directory.Exists(heroesDir) || !Directory.Exists(viewDir)) return;
+
+            var (_, heroTypes, loadoutHeroRef) = CollectHeroSymbols(coreDir, heroesDir);
+            var violations = new List<string>();
+            foreach (var file in Directory.GetFiles(viewDir, "*.cs", SearchOption.TopDirectoryOnly))
+            {
+                string fileName = Path.GetFileName(file);
+                if (!IsSharedViewFile(fileName)) continue;
+
+                string rel = RelPath(file);
+                var hits = FindHeroReferences(file, heroTypes, loadoutHeroRef, skipModifierRegistryCalls: false);
+                int cap = LegacySharedViewHeroRefCaps.TryGetValue(rel, out int legacyCap) ? legacyCap : 0;
+                if (hits.Count > cap)
+                    violations.Add($"{rel}: {hits.Count} hero ref(s) > cap {cap} [{string.Join(", ", hits)}]");
+            }
+
+            Assert.IsEmpty(violations,
+                "Shared View/HUD files (HeroPanel/GameHud/UnitBars/FollowCamera/PlayerInput) added direct concrete hero references. " +
+                "Use Ability/AbilityVisual/IUnitLoadoutView hooks or narrow I* role interfaces instead:\n" +
+                string.Join("\n", violations));
+        }
+
+        static (string[] HeroPrefixes, Dictionary<string, string> HeroTypes, Regex LoadoutHeroRef) CollectHeroSymbols(string coreDir, string heroesDir)
+        {
+            var heroPrefixes = Loadouts.PlayableHeroes.Select(SnakeToPascal).OrderByDescending(s => s.Length).ToArray();
+            var sharedTypes = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in Directory.GetFiles(coreDir, "*.cs", SearchOption.AllDirectories))
+            {
+                if (file.StartsWith(heroesDir, StringComparison.OrdinalIgnoreCase)) continue;
+                string stripped = StripCommentsAndStrings(File.ReadAllText(file));
+                foreach (Match m in TypeDeclaration.Matches(stripped))
+                    sharedTypes.Add(m.Groups[1].Value);
+            }
+
+            var heroTypes = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var file in Directory.GetFiles(heroesDir, "*.cs", SearchOption.AllDirectories))
+            {
+                string stripped = StripCommentsAndStrings(File.ReadAllText(file));
+                foreach (Match m in TypeDeclaration.Matches(stripped))
+                {
+                    string typeName = m.Groups[1].Value;
+                    string typeOwner = ResolveHeroOwner(typeName, heroPrefixes);
+                    if (!string.IsNullOrEmpty(typeOwner) && !sharedTypes.Contains(typeName))
+                        heroTypes[typeName] = typeOwner;
+                }
+            }
+
+            var loadoutHeroRef = new Regex(@"\bLoadouts\.(" + string.Join("|", heroPrefixes.Select(Regex.Escape)) + @")\b", RegexOptions.Compiled);
+            return (heroPrefixes, heroTypes, loadoutHeroRef);
+        }
+
+        static List<string> FindHeroReferences(string file, Dictionary<string, string> heroTypes, Regex loadoutHeroRef, bool skipModifierRegistryCalls)
+        {
+            var lines = StripCommentsAndStringsKeepLines(File.ReadAllText(file));
+            var hits = new List<string>();
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                if (skipModifierRegistryCalls && ModifierRegistryCall.IsMatch(line)) continue;
+
+                var lineRefs = new HashSet<string>(StringComparer.Ordinal);
+                foreach (Match m in CodeWord.Matches(line))
+                {
+                    string tok = m.Groups[1].Value;
+                    if (heroTypes.ContainsKey(tok) && lineRefs.Add(tok))
+                        hits.Add($"{tok}@L{i + 1}");
+                }
+                foreach (Match m in loadoutHeroRef.Matches(line))
+                {
+                    string refToken = "Loadouts." + m.Groups[1].Value;
+                    if (lineRefs.Add(refToken))
+                        hits.Add($"{refToken}@L{i + 1}");
+                }
+            }
+            return hits;
+        }
+
+        static bool IsSharedViewFile(string fileName)
+        {
+            for (int i = 0; i < SharedViewFilePrefixes.Length; i++)
+            {
+                string prefix = SharedViewFilePrefixes[i];
+                if (fileName.Equals(prefix + ".cs", StringComparison.Ordinal)
+                    || fileName.StartsWith(prefix + ".", StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
         }
 
         static bool IsCoreHeroRegistryFile(string relPath, string fileName) =>

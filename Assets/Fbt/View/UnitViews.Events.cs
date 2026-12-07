@@ -604,7 +604,7 @@ namespace Fbt.View
                         fx.Scale = visual.ProjectileScale;
                     fx?.BindClock(p.SourceId, p.Clock.Scale);
                     if (fx != null && ownTeam >= 0 && p.Team != ownTeam && visionWorld != null)
-                        fx.Hidden = !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis)
+                        fx.Hidden = !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis, ownTeam)
                             ? spawnVis
                             : visionWorld.HasTeamSight(p.Position, ownTeam));
                     view = new ProjectileView
@@ -629,7 +629,7 @@ namespace Fbt.View
                 view.Effect.ClockMultiplier = p.Clock.Scale;
                 view.Effect.TimeScale = scale;
                 view.Effect.Hidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
-                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis)
+                    && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
                         ? projVis
                         : visionWorld.HasTeamSight(simPos, ownTeam));
                 EvaluateProjectileSlopeLookAhead(

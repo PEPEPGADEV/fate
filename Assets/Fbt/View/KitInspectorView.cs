@@ -423,9 +423,16 @@ namespace Fbt.View
 
             if (!string.IsNullOrEmpty(node.Description))
             {
-                var desc = new Label(node.Description);
-                desc.AddToClassList("kit-card-desc");
-                content.Add(desc);
+                if (DescriptionBlocks.IsStructured(node.Description))
+                {
+                    content.Add(DescriptionBlocks.Build(node.Description, compact: true));
+                }
+                else
+                {
+                    var desc = new Label(node.Description);
+                    desc.AddToClassList("kit-card-desc");
+                    content.Add(desc);
+                }
             }
 
             if (node.Tags.Count > 0)
@@ -527,8 +534,7 @@ namespace Fbt.View
             head.Add(title);
             head.Add(costLbl);
 
-            var body = new Label(description ?? "");
-            body.AddToClassList("kit-card-desc");
+            var body = DescriptionBlocks.Build(description, compact: true);
 
             info.Add(head);
             info.Add(body);

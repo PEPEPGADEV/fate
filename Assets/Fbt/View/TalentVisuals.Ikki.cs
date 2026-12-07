@@ -513,47 +513,127 @@ namespace Fbt.View
         {
             desc = node.Index switch
             {
-                IkkiTalents.HonedTechnique =>
-                    $"Увеличивает Ловкость на +{IkkiTalents.HonedTechniqueAgilityBonus:0} (65 → 77).",
-                IkkiTalents.SwordsmanVigor =>
-                    $"Увеличивает макс. ХП на +{IkkiTalents.SwordsmanVigorMaxHealthBonus:0} (2000 → 2300).",
-                IkkiTalents.ShuraStride =>
-                    $"Увеличивает скорость бега на +{IkkiTalents.ShuraStrideMoveSpeedBonus:0} (включая Шуру (F): 650 → 690 / 725 → 765 с «Итто Расэцу»), " +
-                    $"дальность блинка Шуры на +{IkkiTalents.ShuraStrideBlinkRangeBonus:0} (500 → 625) и сокращает его КД на {IkkiTalents.ShuraStrideBlinkCdReduction:0.#} с (8 → 6 с).",
-                IkkiTalents.KeenEdge =>
-                    $"Усиливает Удар (Q): +{IkkiTalents.KeenEdgeQDamageBonus:0.###} × ЛОВ урона (1.869 → 2.243 × ЛОВ), " +
-                    $"−{IkkiTalents.KeenEdgeQCooldownReduction:0.#} с КД (3.5 → 3.0 с) и +{IkkiTalents.KeenEdgeQRadiusBonus:0} к радиусу (260 → 290).",
-                IkkiTalents.PiercingLunge =>
-                    $"Усиливает Рывок (W): −{IkkiTalents.PiercingLungeWCooldownReduction:0.#} с КД (18 → 15 с), " +
-                    $"+{IkkiTalents.PiercingLungeWDashBonus:0} к дальности (650 → 775) и +{IkkiTalents.PiercingLungeWDamageBonus:0.###} × ЛОВ урона (2.224 → 2.598 × ЛОВ).",
-                IkkiTalents.ElusiveShadow =>
-                    $"Усиливает Метку и Прыжок (E / E2): −{IkkiTalents.ElusiveShadowECooldownReduction:0.#} с КД E (22 → 19 с), " +
-                    $"+{IkkiTalents.ElusiveShadowEInvisBonus:0.#} с невидимости E (1.0 → 1.5 с) и +{IkkiTalents.ElusiveShadowE2DamageBonus:0.###} × ЛОВ урона E2 (3.177 → 3.7 × ЛОВ).",
-                IkkiTalents.MasterPages =>
-                    $"Усиливает все приёмы Книги (R): −{IkkiTalents.MasterPagesBookCdReduction:0.#} с КД (10 → 7.5 с) " +
-                    $"и +{IkkiTalents.MasterPagesBookRangeBonus:0} к дальности (Q/W: 550 → 650, E: 800 → 900).",
-                IkkiTalents.FirstLevelEye =>
-                    $"Увеличивает радиус Первого уровня (D) на +{IkkiTalents.FirstLevelEyeDRadiusBonus:0} (750 → 900) и длительность замедления на +{IkkiTalents.FirstLevelEyeDSlowDurationBonus:0.##} с (1.0 → 1.25 с), " +
-                    $"а также сокращает КД Тяжёлого удара (T) на {IkkiTalents.FirstLevelEyeTCooldownReduction:0.#} с (50 → 42 с).",
-                IkkiTalents.PhantomStrike =>
-                    $"• T (Тяжёлый удар): заряжает радиус поиска до {IkkiT.MaxTeleportSearchRadius:0} и позволяет отпустить досрочно повторным нажатием — телепортирует Икки за спину ближайшего врага (на {IkkiT.TeleportBehindDistance:0}) и мгновенно наносит удар без замаха.\n" +
-                    "• D (Первый уровень): открывает активное применение (КД 45 с, независимо от пассивки) — на 3 с убирает КД срабатываний (−0.5 с длительности за каждый прок). КД пассивки снижен с 20 до 15 с.",
-                IkkiTalents.BladeParry =>
-                    "• Q (Удар): наносит чистый урон вместо магического; любое успешное парирование Икки мгновенно сбрасывает КД Q.\n" +
-                    "• W / E2 / T (Рывок, Прыжок, Тяжёлый удар): защитные стойки получают парирование с отражением (вместо обычного блока); парирование в стойке W разворачивает рывок на атакующего с +1 LVL.",
-                IkkiTalents.ShuraMastery =>
-                    "Открывает Последний рывок (F-F, LVL 3) во время действия Шуры (F): после короткого разгона прорезает врагов на 900 (6.5 × ЛОВ + 22.75% недостающего ХП Икки; при промахе снимает 35% тек. ХП и оглушает на 2 с). " +
-                    "Блинк Шуры мгновенно перезаряжается при попадании не только Ударом (Q), но и Рывком (W), Прыжком (E2) и Тяжёлым ударом (T).",
-                IkkiTalents.BookMastery =>
-                    "Рывки Вперёд (R → Q) и Сближение (R → E) в Книге дают 1 с невидимости. " +
-                    "Все активные парирования Икки (Q, а с «Мастером парирования» — также W, E2 и T) получают максимальный уровень защиты LVL 5.",
-                IkkiTalents.EternalShura =>
-                    "• F (Шура): становится пассивной и действует постоянно (не расходуется при F-F и Итто Шура (G), не снимается развеиванием).\n" +
-                    "• Q / W / T / R → Q (Удар, Рывок, Тяжёлый удар, Вперёд): применяются по направлению к клику (Икки мгновенно разворачивается к курсору вместо удара по взгляду).",
-                IkkiTalents.CursedShura =>
-                    $"• F (Шура): автоматически и неотменяемо кастуется в начале каждого раунда и длится до его конца. Даёт +{IkkiTalents.CursedShuraAllStatsBonus:0.#} ко всем характеристикам (+{30f + IkkiTalents.CursedShuraAllStatsBonus:0.#} ЛОВ суммарно), +{IkkiTalents.CursedShuraMoveSpeedBonus:0} скорости бега (725), дополнительно +{IkkiTalents.CursedShuraLevelBonus} к LVL всех способностей и защит и −{IkkiTalents.CursedShuraCastReduction:0.#} с времени каста всех способностей.\n" +
-                    $"• G (Итто Шура): поднимает лимит замедления времени с {IkkiCombo.BaseSlowCap:0}% до {IkkiCombo.CursedShuraSlowCap:0}%.\n" +
-                    $"• Проклятие: запрещает лечение, отнимает {IkkiTalents.CursedShuraHpDrainPct * 100f:0.###}% тек. ХП/с (не убивает) и каждую секунду накладывает неразвеиваемый дебафф: −{IkkiTalents.CursedShuraStatsDrainPerStack:0.####} ко всем статам, −{IkkiTalents.CursedShuraMoveSpeedDrainPerStack:0.###} скорости бега, −{IkkiTalents.CursedShuraDashSlowPctPerStack:0.###}% скорости всех рывков и +{IkkiTalents.CursedShuraCastPenaltyStep:0.#####} с к времени каста каждые {IkkiTalents.CursedShuraCastPenaltyIntervalStacks} с (не затрагивает комбо G и мгновенные скиллы).",
+                IkkiTalents.HonedTechnique => DescriptionBlocks.Create()
+                    .Summary("Повышает базовую Ловкость Икки.")
+                    .Stat("Ловкость", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.HonedTechniqueAgilityBonus, "0")}")} {DescriptionBlocks.Muted("(65 → 77)")}")
+                    .ToString(),
+                IkkiTalents.SwordsmanVigor => DescriptionBlocks.Create()
+                    .Summary("Повышает максимальный запас здоровья Икки.")
+                    .Stat("Макс. здоровье", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.SwordsmanVigorMaxHealthBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2300)")}")
+                    .ToString(),
+                IkkiTalents.ShuraStride => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/ikki_f", "Шура")
+                    .Summary("Увеличивает скорость передвижения Икки и усиливает телепортацию Шуры (F).")
+                    .Stat("Скорость", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.ShuraStrideMoveSpeedBonus, "0")}")} {DescriptionBlocks.Muted("(300 → 340 · под F: 650 → 690 / 725 → 765)")}")
+                    .Stat("Дальность телепортации", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.ShuraStrideBlinkRangeBonus, "0")}")} {DescriptionBlocks.Muted("(500 → 625)")}")
+                    .Stat("КД телепортации", $"{DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(IkkiTalents.ShuraStrideBlinkCdReduction, "0.#")}")} {DescriptionBlocks.Muted("(8 → 6\u00A0с)")}")
+                    .ToString(),
+                IkkiTalents.KeenEdge => DescriptionBlocks.Create()
+                    .AbilityIcon("Q", "Hud/ikki_q", "Удар")
+                    .Summary("Усиливает «Удар» (Q): повышает урон, расширяет радиус и сокращает перезарядку.")
+                    .Stat("Урон Q", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.KeenEdgeQDamageBonus, "0.###")} × ЛОВ")} {DescriptionBlocks.Muted("(1.869 → 2.243 × ЛОВ)")}")
+                    .Stat("Перезарядка Q", $"{DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(IkkiTalents.KeenEdgeQCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(3.5 → 3\u00A0с)")}")
+                    .Stat("Радиус Q", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.KeenEdgeQRadiusBonus, "0")}")} {DescriptionBlocks.Muted("(260 → 290)")}")
+                    .ToString(),
+                IkkiTalents.PiercingLunge => DescriptionBlocks.Create()
+                    .AbilityIcon("W", "Hud/ikki_w", "Рывок")
+                    .Summary("Усиливает «Рывок» (W): сокращает перезарядку, увеличивает дальность и урон.")
+                    .Stat("Перезарядка W", $"{DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(IkkiTalents.PiercingLungeWCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(18 → 15\u00A0с)")}")
+                    .Stat("Дальность W", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.PiercingLungeWDashBonus, "0")}")} {DescriptionBlocks.Muted("(650 → 775)")}")
+                    .Stat("Урон W", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.PiercingLungeWDamageBonus, "0.###")} × ЛОВ")} {DescriptionBlocks.Muted("(2.224 → 2.598 × ЛОВ)")}")
+                    .ToString(),
+                IkkiTalents.ElusiveShadow => DescriptionBlocks.Create()
+                    .AbilityIcon("E", "Hud/ikki_e", "Метка / Прыжок")
+                    .Summary("Усиливает «Метку» (E) и «Прыжок» (E2): продлевает невидимость, снижает КД и повышает урон.")
+                    .Stat("Перезарядка E", $"{DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(IkkiTalents.ElusiveShadowECooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(22 → 19\u00A0с)")}")
+                    .Stat("Невидимость E", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(IkkiTalents.ElusiveShadowEInvisBonus, "0.#")}")} {DescriptionBlocks.Muted("(1 → 1.5\u00A0с)")}")
+                    .Stat("Урон E2", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.ElusiveShadowE2DamageBonus, "0.###")} × ЛОВ")} {DescriptionBlocks.Muted("(3.177 → 3.7 × ЛОВ)")}")
+                    .ToString(),
+                IkkiTalents.MasterPages => DescriptionBlocks.Create()
+                    .AbilityIcon("R", "Hud/ikki_r", "Книга")
+                    .Summary("Усиливает все приёмы перемещения в «Книге» (R).")
+                    .Stat("Перезарядка", $"{DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(IkkiTalents.MasterPagesBookCdReduction, "0.#")}")} {DescriptionBlocks.Muted("(10 → 7.5\u00A0с)")}")
+                    .Stat("Дальность", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.MasterPagesBookRangeBonus, "0")}")} {DescriptionBlocks.Muted("(Q/W: 550 → 650 · E: 800 → 900)")}")
+                    .ToString(),
+                IkkiTalents.FirstLevelEye => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/ikki_d", "Первый уровень")
+                    .AbilityIcon("T", "Hud/ikki_t", "Тяжёлый удар")
+                    .Summary("Расширяет область и замедление «Первого уровня» (D), а также сокращает перезарядку «Тяжёлого удара» (T).")
+                    .Stat("Радиус D", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.FirstLevelEyeDRadiusBonus, "0")}")} {DescriptionBlocks.Muted("(750 → 900)")}")
+                    .Stat("Замедление D", $"{DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(IkkiTalents.FirstLevelEyeDSlowDurationBonus)}")} {DescriptionBlocks.Muted("(1 → 1.25\u00A0с)")}")
+                    .Stat("Перезарядка T", $"{DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(IkkiTalents.FirstLevelEyeTCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(50 → 42\u00A0с)")}")
+                    .ToString(),
+                IkkiTalents.PhantomStrike => DescriptionBlocks.Create()
+                    .AbilityIcon("T", "Hud/ikki_t", "Тяжёлый удар")
+                    .AbilityIcon("D", "Hud/ikki_d", "Первый уровень")
+                    .Summary("Превращает «Тяжёлый удар» (T) в мгновенный телепорт за спину и открывает активный режим «Первого уровня» (D).")
+                    .TalentPoints("yellow", "T · ТЯЖЁЛЫЙ УДАР", "Hud/ikki_t",
+                        $"Заряжает радиус поиска до {DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.MaxTeleportSearchRadius, "0"))} и позволяет отпустить досрочно повторным нажатием T.",
+                        $"Телепортирует за спину ближайшего видимого врага ({DescriptionBlocks.Val(DescriptionBlocks.Num(IkkiT.TeleportBehindDistance, "0"))} позади) и {DescriptionBlocks.Accent("мгновенно бьёт без замаха")}.")
+                    .TalentPoints("yellow", "D · ПЕРВЫЙ УРОВЕНЬ", "Hud/ikki_d",
+                        $"Открывает мгновенную активацию {DescriptionBlocks.Muted("(КД 45\u00A0с, независимо от пассивки)")}: на {DescriptionBlocks.Guard("3\u00A0с")} снимает КД и лимит целей ({DescriptionBlocks.Ctrl("−0.5\u00A0с")} длительности за срабатывание).",
+                        $"Пассивная перезарядка снижена с {DescriptionBlocks.Muted("20\u00A0с")} до {DescriptionBlocks.Val("15\u00A0с")}.")
+                    .ToString(),
+                IkkiTalents.BladeParry => DescriptionBlocks.Create()
+                    .AbilityIcon("Q", "Hud/ikki_q", "Удар")
+                    .AbilityIcon("W", "Hud/ikki_w", "Рывок")
+                    .AbilityIcon("E", "Hud/ikki_e", "Прыжок")
+                    .AbilityIcon("T", "Hud/ikki_t", "Тяжёлый удар")
+                    .Summary("Усиливает «Удар» (Q) чистым уроном и превращает защитные стойки Икки в полноценное парирование.")
+                    .TalentPoints("yellow", "Q · УДАР", "Hud/ikki_q",
+                        $"Наносит {DescriptionBlocks.Accent("чистый урон")} вместо магического.",
+                        $"Любое успешное парирование Икки {DescriptionBlocks.Guard("мгновенно сбрасывает КД Q")}.")
+                    .TalentPoints("yellow", "W / E2 / T · ЗАЩИТНЫЕ СТОЙКИ", "Hud/ikki_w",
+                        $"Защитные стойки W (при подготовке и в конце рывка), E2 и T получают {DescriptionBlocks.Guard("парирование с отражением")} вместо обычного блока.",
+                        $"Парирование в стойке W сразу разворачивает рывок на атакующего с {DescriptionBlocks.Accent("+1 LVL")}.")
+                    .ToString(),
+                IkkiTalents.ShuraMastery => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/ikki_f", "Шура")
+                    .AbilityIcon("F2", "Hud/ikki_f2", "Последний рывок")
+                    .Summary("Открывает приём «Последний рывок» (F2) во время действия Шуры и расширяет сброс её телепортации.")
+                    .TalentPoints("yellow", "F2 · ПОСЛЕДНИЙ РЫВОК", "Hud/ikki_f2",
+                        $"Доступно под Шурой {DescriptionBlocks.Muted("(LVL 3 · КД 25\u00A0с)")}: разгон {DescriptionBlocks.Val("1.2\u00A0с")} с защитой от способностей по площади, затем сквозной рывок на {DescriptionBlocks.Val("900")} {DescriptionBlocks.Muted("(при ≤ 50% HP сквозь стены)")}.",
+                        $"Урон каждому врагу на пути: {DescriptionBlocks.Accent("6.5 × ЛОВ + 22.75%")} недостающего HP Икки {DescriptionBlocks.Muted("(маг.)")}.",
+                        $"Промах: потеря {DescriptionBlocks.Ctrl("35%")} текущего HP {DescriptionBlocks.Muted("(мин. 1)")} и оглушение {DescriptionBlocks.Ctrl("2\u00A0с")}. Расходует Шуру {DescriptionBlocks.Muted("(если не постоянная)")}.")
+                    .TalentPoints("yellow", "F · ТЕЛЕПОРТАЦИЯ ШУРЫ", "Hud/ikki_f",
+                        $"Перезарядка телепортации мгновенно сбрасывается при попадании не только Q, но и {DescriptionBlocks.Guard("W, E2 и T")}.")
+                    .ToString(),
+                IkkiTalents.BookMastery => DescriptionBlocks.Create()
+                    .AbilityIcon("R", "Hud/ikki_r", "Книга")
+                    .AbilityIcon("Q", "Hud/ikki_q", "Удар")
+                    .Summary("Добавляет невидимость приёмам Книги и поднимает уровень всех активных парирований Икки до максимума.")
+                    .TalentPoints("yellow", "КНИГА · Q И E", "Hud/ikki_r",
+                        $"Рывки «Вперёд» (R → Q) и «Сближение» (R → E) дают {DescriptionBlocks.Guard("невидимость на 1\u00A0с")}.")
+                    .TalentPoints("yellow", "АКТИВНЫЕ ПАРИРОВАНИЯ", "Hud/ikki_q",
+                        $"Все активные парирования Икки (Q, а с «Мастером парирования» — также W, E2 и T) получают максимальный уровень защиты {DescriptionBlocks.Guard("LVL 5")}.")
+                    .ToString(),
+                IkkiTalents.EternalShura => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/ikki_f", "Шура")
+                    .AbilityIcon("Q", "Hud/ikki_q", "Удар")
+                    .AbilityIcon("W", "Hud/ikki_w", "Рывок")
+                    .AbilityIcon("T", "Hud/ikki_t", "Тяжёлый удар")
+                    .Summary("Делает Шуру постоянной пассивной способностью и переводит направленные удары на наведение по курсору.")
+                    .TalentPoints("red", "F · ВЕЧНАЯ ШУРА", "Hud/ikki_f",
+                        $"Шура становится {DescriptionBlocks.Accent("пассивной")} и действует постоянно.",
+                        "Не расходуется при применении «Последнего рывка» (F2) и «Итто Шура» (G), не снимается развеиванием.")
+                    .TalentPoints("red", "НАПРАВЛЕНИЕ ПО КУРСОРУ", "Hud/ikki_q",
+                        $"Способности {DescriptionBlocks.Val("Q, W, T и R → Q")} применяются в точку клика: Икки мгновенно разворачивается к курсору вместо направления взгляда.")
+                    .ToString(),
+                IkkiTalents.CursedShura => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/ikki_f", "Шура")
+                    .AbilityIcon("G", "Hud/ikki_g", "Итто Шура")
+                    .Summary("Принудительно включает предельно усиленную Шуру в каждом раунде ценой непрерывного истощения и запрета лечения.")
+                    .TalentPoints("red", "F · НЕОТВРАТИМАЯ ШУРА", "Hud/ikki_f",
+                        "Автоматически и неотменяемо применяется в начале каждого раунда и действует до его конца (не расходуется при F2 и G, не снимается развеиванием).",
+                        $"Бонусы: {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.CursedShuraAllStatsBonus, "0.#")}")} ко всем характеристикам {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Num(30f + IkkiTalents.CursedShuraAllStatsBonus, "0.#")} ЛОВ суммарно)")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.CursedShuraMoveSpeedBonus, "0")}")} скорости {DescriptionBlocks.Muted("(725)")}.",
+                        $"Дополнительно {DescriptionBlocks.Accent($"+{IkkiTalents.CursedShuraLevelBonus} LVL")} ко всем способностям и защитам {DescriptionBlocks.Muted("(+2 с Шурой; F2 — LVL 4)")} и {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastReduction, "0.#")}")} времени подготовки всех способностей.")
+                    .TalentPoints("red", "G · ИТТО ШУРА", "Hud/ikki_g",
+                        $"Поднимает предел замедления времени с {DescriptionBlocks.Muted($"{DescriptionBlocks.Num(IkkiCombo.BaseSlowCap, "0")}%")} до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(IkkiCombo.CursedShuraSlowCap, "0")}%")}.")
+                    .TalentPoints("red", "ПРОКЛЯТИЕ", null,
+                        $"Запрещает лечение и отнимает {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(IkkiTalents.CursedShuraHpDrainPct * 100f, "0.###")}%")} текущего HP/с {DescriptionBlocks.Muted("(не убивает, минимум 1 HP)")}.",
+                        $"Каждую секунду накладывает неразвеиваемое ослабление: {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraStatsDrainPerStack, "0.####")}")} ко всем характеристикам, {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraMoveSpeedDrainPerStack, "0.###")}")} скорости и {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraDashSlowPctPerStack, "0.###")}%")} скорости всех рывков.",
+                        $"Каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastPenaltyIntervalStacks, "0"))} увеличивает время подготовки способностей на {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastPenaltyStep, "0.#####")}")} {DescriptionBlocks.Muted("(кроме комбо G и мгновенных способностей)")}.")
+                    .ToString(),
                 _ => null,
             };
             return desc != null;

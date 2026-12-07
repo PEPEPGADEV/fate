@@ -91,7 +91,14 @@ namespace Fbt.View
                 style = { flexGrow = 1, minHeight = 0, justifyContent = Justify.SpaceBetween, display = DisplayStyle.None },
             };
 
-            // 1. Top Versus Draft Header (Sapphire Wing | Central Countdown Shield | Crimson Wing + Utilities)
+            // 1. Top Utility Strip + Full-Width Symmetric Versus Draft Header (Sapphire Wing | Central Shield | Crimson Wing)
+            var headerStack = new VisualElement { name = "draft-header-stack", pickingMode = PickingMode.Ignore };
+            headerStack.AddToClassList("draft-header-stack");
+
+            var utilRow = new VisualElement { pickingMode = PickingMode.Ignore };
+            utilRow.AddToClassList("draft-utility-row");
+            utilRow.Add(BuildRoomUtilityActions());
+
             var topHeader = new VisualElement { name = "draft-versus-header", pickingMode = PickingMode.Ignore };
             topHeader.AddToClassList("draft-versus-header");
 
@@ -115,14 +122,12 @@ namespace Fbt.View
             centerShield.Add(draftTimerLabel);
             centerShield.Add(draftRuleLabel);
 
-            var rightGroup = new VisualElement { pickingMode = PickingMode.Ignore };
-            rightGroup.AddToClassList("draft-header-right-group");
-            rightGroup.Add(redWing);
-            rightGroup.Add(BuildRoomUtilityActions());
-
             topHeader.Add(blueWing);
             topHeader.Add(centerShield);
-            topHeader.Add(rightGroup);
+            topHeader.Add(redWing);
+
+            headerStack.Add(utilRow);
+            headerStack.Add(topHeader);
 
             // 2. Middle Zone: Left-Center Open 3D Fuyuki Stage + Right Floating Contract & Kit Dossier
             var midZone = new VisualElement { name = "draft-mid-zone", pickingMode = PickingMode.Ignore };
@@ -332,7 +337,7 @@ namespace Fbt.View
             bottomDock.Add(rosterPod);
             bottomDock.Add(lockPod);
 
-            draftView.Add(topHeader);
+            draftView.Add(headerStack);
             draftView.Add(midZone);
             draftView.Add(bottomDock);
             lobbyRoomPanel.Add(draftView);

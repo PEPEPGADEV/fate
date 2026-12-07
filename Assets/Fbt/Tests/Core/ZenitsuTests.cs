@@ -309,7 +309,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, Q.CooldownRemaining);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, -East)));
             Assert.AreEqual(3050f, zenitsu.Dash.Speed, 0.03f);
-            Assert.AreEqual(2, zenitsu.Dash.Params.Level);
+            Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Assert.AreEqual(15f, Q.CooldownRemaining);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             // Ikki's D slows the first second of this dash, even though the charge is already over.
@@ -362,7 +362,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(zenitsu.Dash);
             Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
             Assert.AreEqual(E.Distance, zenitsu.Position.X, 0.02f);
-            Assert.AreEqual(1935.875f, enemy.Health, 0.01f);
+            Assert.AreEqual(1948.7f, enemy.Health, 0.01f);
             Assert.IsTrue(enemy.IsStunned);
         }
 
@@ -378,7 +378,7 @@ namespace Fbt.Core.Tests
             sim.Step();
             Assert.IsNull(zenitsu.Casting);
             Assert.AreEqual(5400f, zenitsu.Dash.Speed);
-            Assert.AreEqual(3, zenitsu.Dash.Params.Level);
+            Assert.AreEqual(2, zenitsu.Dash.Params.Level);
             Assert.IsTrue(zenitsu.IsDirectOnly);
             Run(1.1);
             Assert.AreEqual(1850.375f, enemy.Health, 0.01f);
@@ -387,9 +387,9 @@ namespace Fbt.Core.Tests
         }
 
         [TestCase(1)]
+        [TestCase(2)]
         [TestCase(3)]
-        [TestCase(4)]
-        public void FullCharge_ClashesOnlyWithLevelThreeAndUp(int level)
+        public void FullCharge_ClashesOnlyWithLevelTwoAndUp(int level)
         {
             var enemy = sim.Spawn(1, new Vector2(700f, 180f), 2000f, 300f);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
@@ -398,8 +398,8 @@ namespace Fbt.Core.Tests
             p.Level = level;
             sim.StartDash(enemy, null, new Vector2(-1000f, 180f), 3000f, p);
             Run(0.3);
-            Assert.AreEqual(level >= 3 ? DashEnd.Collide : DashEnd.Completed, zenitsu.LastDashEnd);
-            Assert.AreEqual(level != 3, enemy.Dash != null);
+            Assert.AreEqual(level >= 2 ? DashEnd.Collide : DashEnd.Completed, zenitsu.LastDashEnd);
+            Assert.AreEqual(level != 2, enemy.Dash != null);
             Assert.AreEqual(2000f, zenitsu.Health);
         }
 
@@ -444,14 +444,14 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, aim)));
             Run(1.5);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(2, -aim)));
-            Assert.AreEqual(2, zenitsu.Dash.Params.Level);
+            Assert.AreEqual(1, zenitsu.Dash.Params.Level);
             Assert.AreEqual(route[0], zenitsu.Dash.Destination);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             Run(0.48);
             Assert.AreEqual(route[2], zenitsu.Position);
             Assert.AreEqual(DashEnd.Completed, zenitsu.LastDashEnd);
-            Assert.AreEqual(1931.8671875f, first.Health, 0.02f, "the overlap with the second leg cannot hit again");
-            Assert.AreEqual(1901.94226f, last.Health, 0.02f);
+            Assert.AreEqual(1948.7f, first.Health, 0.02f, "the overlap with the second leg cannot hit again");
+            Assert.AreEqual(1931.6f, last.Health, 0.02f);
             Assert.IsTrue(ZenitsuD.Of(zenitsu).Finishing);
             CollectionAssert.AreEquivalent(new[] { first.Id, last.Id }, ZenitsuD.Of(zenitsu).MarkedTargets);
         }
@@ -477,18 +477,18 @@ namespace Fbt.Core.Tests
             zenitsu.TimeScale = 1f;
             Assert.AreEqual(aim, zenitsu.Position);
             Assert.AreEqual(Vector2.Normalize(new Vector2(200f, -320f)), zenitsu.Facing);
-            Assert.AreEqual(1872.81875f, first.Health, 0.01f);
-            Assert.AreEqual(1773.06875f, last.Health, 0.01f);
+            Assert.AreEqual(1905.95f, first.Health, 0.01f);
+            Assert.AreEqual(1848.95f, last.Health, 0.01f);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             Assert.IsTrue(reserve.Finishing);
             Run(ZenitsuD.FinisherDelay);
-            Assert.AreEqual(1808.69375f, first.Health, 0.01f);
-            Assert.AreEqual(1708.94375f, last.Health, 0.01f);
+            Assert.AreEqual(1820.45f, first.Health, 0.01f);
+            Assert.AreEqual(1763.45f, last.Health, 0.01f);
         }
 
         [TestCase(1)]
+        [TestCase(2)]
         [TestCase(3)]
-        [TestCase(4)]
         public void FullW_ClashesOnTheBendOnlyWithEqualOrHigherLevel(int level)
         {
             var aim = new Vector2(1200f, 0f);
@@ -501,14 +501,14 @@ namespace Fbt.Core.Tests
             zenitsu.TimeScale = 60f;
             sim.Step();
 
-            Assert.AreEqual(level >= 3 ? DashEnd.Collide : DashEnd.Completed, zenitsu.LastDashEnd);
-            if (level >= 3)
+            Assert.AreEqual(level >= 2 ? DashEnd.Collide : DashEnd.Completed, zenitsu.LastDashEnd);
+            if (level >= 2)
             {
                 Assert.Greater(zenitsu.Position.Y, 200f);
                 Assert.AreEqual(2000f, enemy.Health);
                 Assert.IsFalse(ZenitsuD.Of(zenitsu).Finishing);
             }
-            Assert.AreEqual(level != 3, enemy.Dash != null);
+            Assert.AreEqual(level != 2, enemy.Dash != null);
         }
 
         [Test]
@@ -661,8 +661,8 @@ namespace Fbt.Core.Tests
             Run(ZenitsuD.FinisherDelay - Simulation.TickDt);
             Assert.AreEqual(1850.375f, first.Health, 0.001f);
             sim.Step();
-            Assert.AreEqual(1737.875f, first.Health, 0.001f);
-            Assert.AreEqual(1737.875f, second.Health, 0.001f);
+            Assert.AreEqual(1719.125f, first.Health, 0.001f);
+            Assert.AreEqual(1719.125f, second.Health, 0.001f);
             Assert.IsTrue(first.IsStunned && second.IsStunned);
             Assert.IsFalse(d.Finishing || d.HasMark(first.Id) || d.HasMark(second.Id));
             CollectionAssert.AreEqual(new[] { first.Id, second.Id }, d.BurstTargets);
@@ -702,7 +702,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(link.Client.OwnUnit).Finishing);
             link.Tick(Order.Move(East));
             for (int i = Ticks(1); i > 0; i--) link.Tick(Order.None);
-            Assert.AreEqual(823.65625f, link.ServerRemote.Health, 0.001f);
+            Assert.AreEqual(812.96875f, link.ServerRemote.Health, 0.001f);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.Greater(link.ServerUnit.Position.X, 1200f);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);

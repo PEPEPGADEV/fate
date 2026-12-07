@@ -504,23 +504,66 @@ namespace Fbt.Core.Tests
         [Test]
         public void Strashilka_ArmsMine_StunsEnemy_AndSummonsHunterComboWithThrow()
         {
+            Assert.AreEqual(12500, ItemCatalog.Cost(ItemId.Strashilka), "Strashilka cost must be 12500");
+            Assert.AreEqual(0.5f, ItemCatalog.StrashilkaMinStunDuration, 1e-3f);
+            Assert.AreEqual(4.5f, ItemCatalog.StrashilkaStunDuration, 1e-3f);
+            Assert.AreEqual(20f, ItemCatalog.StrashilkaRampDuration, 1e-3f);
+
             var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu);
             var (enemy, _) = SpawnPair(1, new Vector2(600f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
-            sim.TryAddItem(ikki, ItemId.Strashilka);
 
+            // 1. Freshly planted mine triggered right away applies short scaled stun/revoke (~0.5s, far below 4.5s).
+            sim.TryAddItem(ikki, ItemId.Strashilka);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(200f, 0f))));
             Assert.IsTrue(ikki.Inventory[0].IsEmpty);
 
-            // Enemy walks onto the chest mine.
             sim.IssueMove(enemy, new Vector2(220f, 0f));
-            Run(1.5);
-            Assert.IsTrue(enemy.IsStunned, "Mine stuns enemy for 4.5s");
-            Assert.IsNotNull(RevokeModifier.Of(enemy), "Mine revokes seals");
+            for (int i = 0; i < TestTime.Ticks(1.5f) && !enemy.IsStunned; i++) sim.Step();
+            Assert.IsTrue(enemy.IsStunned, "Fresh mine must still apply brief stun");
+            var freshRevoke = RevokeModifier.Of(enemy);
+            Assert.IsNotNull(freshRevoke, "Fresh mine must still apply brief revoke");
+            Assert.GreaterOrEqual(freshRevoke.Remaining, 0.45f);
+            Assert.Less(freshRevoke.Remaining, 1.0f, "Fresh mine debuff must be much shorter than full 4.5s");
+
+            // Let first mine/hunter clear and reset enemy outside trigger radius.
+            Run(7.0);
+            enemy.Position = new Vector2(1200f, 0f);
+            enemy.MoveTarget = null;
+            enemy.Knockback = null;
+            enemy.Health = enemy.MaxHealth;
+            enemy.modifiers.Clear();
+
+            // 2. Mature mine (armed >= 20s) preserves ArmedElapsed across snapshot round-trip,
+            //    applies full 4.5s stun/revoke, and lets hunter complete the 9-step combo + throw.
+            sim.TryAddItem(ikki, ItemId.Strashilka);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(200f, 0f))));
+            Run(10.0);
+            Unit mineUnit = null;
+            for (int i = 0; i < sim.Units.Count; i++)
+                if (sim.Units[i].Loadout == Loadouts.StrashilkaMine && sim.Units[i].IsAlive) mineUnit = sim.Units[i];
+            Assert.IsNotNull(mineUnit);
+            var mineAb = StrashilkaMineAbility.Of(mineUnit);
+            Assert.AreEqual(10f, mineAb.ArmedElapsed, 0.25f);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, Snapshot(sim));
+            Assert.AreEqual(mineAb.ArmedElapsed, StrashilkaMineAbility.Of(mirror.GetUnit(mineUnit.Id)).ArmedElapsed, 1e-4f);
+
+            Run(10.5);
+            Assert.AreEqual(ItemCatalog.StrashilkaRampDuration, mineAb.ArmedElapsed, 1e-3f);
+            Assert.AreEqual(4.5f, mineAb.CurrentStunDuration, 1e-3f);
+
+            enemy.Position = new Vector2(600f, 0f);
+            sim.IssueMove(enemy, new Vector2(220f, 0f));
+            for (int i = 0; i < TestTime.Ticks(1.5f) && !enemy.IsStunned; i++) sim.Step();
+            Assert.IsTrue(enemy.IsStunned, "Mature mine stuns enemy for 4.5s");
+            var fullRevoke = RevokeModifier.Of(enemy);
+            Assert.IsNotNull(fullRevoke, "Mature mine revokes seals");
+            Assert.AreEqual(4.5f, fullRevoke.Remaining, 0.1f);
 
             // Hunter spawns 1800u behind and reaches victim in ~2.5s, then runs 9-step combo + 2.72s throw.
             float hpBeforeCombo = enemy.Health;
             var triggerPos = enemy.Position;
-            Run(5.5);
+            Run(6.5);
             Assert.Less(enemy.Health, hpBeforeCombo - 200f, "Hunter combo deals 7x35 + 75 magic damage");
             Assert.Greater(Vector2.Distance(enemy.Position, triggerPos), 100f, "Hunter throw knocks victim away");
         }

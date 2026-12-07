@@ -121,9 +121,6 @@ namespace Fbt.Core
         public override float UnitCastRangeFor(Unit caster) => EffectiveCastRange(caster);
         public override float RangeHint => CastRange;
         public override float RangeHintFor(Unit caster) => EffectiveCastRange(caster);
-        public override float EffectiveCooldown(Unit caster) =>
-            LiShuwenTalents.EffectiveReducedCooldown(caster, Cooldown,
-                LiShuwenTalents.HasCloseQuarters(caster) ? LiShuwenTalents.CloseQuartersWCooldownReduction : 0f);
         public override bool AimOnHudClick => true;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);

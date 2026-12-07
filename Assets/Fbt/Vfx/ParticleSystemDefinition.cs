@@ -354,12 +354,19 @@ namespace Fbt.Vfx
 
             bool needsBonePose = needsBonePoseOnEmit || needsBonePosePerStep;
             bool needsMainThread = false, hasModelRenderer = false, hasSoundRenderer = false, hasLightRenderer = false, hasProjectedRenderer = false, depth = false, color = false, hasKillChildren = false;
-            bool childSubtreeWritesParentCp = false, anyChildReadsParentParticles = false;
-            int enabledChildCount = 0, nonEndCapChildCount = 0;
+            bool childSubtreeWritesParentCp = false, anyChildReadsParentParticles = false, treeHasRestartOrAutoEndCap = false;
+            int enabledChildCount = 0, nonEndCapChildCount = 0, endCapChildCount = 0;
             int treeNodes = 1;
+            for (int i = 0; i < PreEmissionOperators.Count; i++)
+                if (PreEmissionOperators[i] is StopAfterCPDuration || PreEmissionOperators[i] is PlayEndCapWhenFinished)
+                { treeHasRestartOrAutoEndCap = true; break; }
             for (int i = 0; i < Operators.Count; i++)
+            {
                 if (Operators[i] is SetControlPointsToModelParticles m && m.FollowAttachment && !string.IsNullOrEmpty(m.Attachment))
-                { needsMainThread = true; break; }
+                    needsMainThread = true;
+                else if (Operators[i] is RestartAfterDuration)
+                    treeHasRestartOrAutoEndCap = true;
+            }
             for (int i = 0; i < Renderers.Count; i++)
             {
                 var r = Renderers[i];
@@ -375,7 +382,8 @@ namespace Fbt.Vfx
                 if (c.Disabled || c.Definition == null) continue;
                 var d = c.Definition;
                 enabledChildCount++;
-                if (!c.EndCap) nonEndCapChildCount++;
+                if (c.EndCap) endCapChildCount++;
+                else nonEndCapChildCount++;
                 treeNodes += d.TreeNodeCount;
                 needsMainThread |= d.NeedsMainThreadStep;
                 hasModelRenderer |= d.HasModelRenderer;
@@ -385,6 +393,7 @@ namespace Fbt.Vfx
                 usesCpModel |= d.UsesControlPointModel;
                 needsBonePose |= d.NeedsBonePose;
                 needsBonePosePerStep |= d.NeedsBonePosePerStep;
+                treeHasRestartOrAutoEndCap |= d.TreeHasRestartOrAutoEndCap;
                 depth |= d.TreeWantsSceneDepth;
                 color |= d.TreeWantsSceneColor;
                 hasKillChildren |= d.EmitsOnParentKill;
@@ -400,6 +409,7 @@ namespace Fbt.Vfx
             UsesControlPointModel = usesCpModel;
             NeedsBonePose = needsBonePose;
             NeedsBonePosePerStep = needsBonePosePerStep;
+            TreeHasRestartOrAutoEndCap = treeHasRestartOrAutoEndCap;
             TreeWantsSceneDepth = depth;
             TreeWantsSceneColor = color;
             HasKillListeningChildren = hasKillChildren;
@@ -409,6 +419,7 @@ namespace Fbt.Vfx
             SkipEmission = allRenderersDisabled
                 && hasContinuousEmitter
                 && nonEndCapChildCount > 0
+                && endCapChildCount == 0
                 && Unsupported.Count == 0
                 && !writesCpOrLifecycle
                 && !hasKillChildren
@@ -431,6 +442,8 @@ namespace Fbt.Vfx
         public readonly bool NeedsBonePose;
         /// <summary>True when any operator, force generator, constraint, pre-emission operator, or renderer in this tree reads live bone poses per step.</summary>
         public readonly bool NeedsBonePosePerStep;
+        /// <summary>True when any operator in this tree may restart emission or trigger EndCap mid-step.</summary>
+        internal readonly bool TreeHasRestartOrAutoEndCap;
         /// <summary>True when this node has 2+ enabled children and no enabled child subtree writes a parent/root control point.</summary>
         public readonly bool CanStepChildrenInParallel;
         /// <summary>Total enabled nodes in this definition tree including self.</summary>

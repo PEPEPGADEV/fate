@@ -21,13 +21,9 @@ globs: "**/Assets/Fbt/Core/**"
 - New modifier: register append-only in `ModifierTypes` (index = network id); override `Modifier.Write`/`Modifier.Read`.
 - New ability: subclass `Ability`, override `Ability.Execute` (`Ability.OnDashHit` for dashes), wire in `Loadouts`,
   and load KV numbers via `HeroData` (`Assets/Data/Resources/npc` `.kv.txt`).
-- **Extension & anti-duplication**:
-  - Check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `Modifier`, `MapNavGrid`, `SimEventKind`) first.
-  - Shared `Fbt.Core` files outside registries (`Loadouts`, `TalentCatalog`, `ItemCatalog`, `ModifierTypes`) must NEVER
-    reference concrete hero classes (`Ikki*`, `Zenitsu*`, `Vespa*`, `LiShuwen*`) or cross-couple heroes (`DocsFreshnessTests` enforced).
-    Put reusable combat contracts on `Ability`/`Modifier` (named by mechanic, never per-skill) and use narrow role interfaces (`I*`) for rare 1–2-skill mechanics instead of bloating `Ability.cs` with one-off virtual flags.
-  - For one-shot View cues, emit `SimEvent` (`Simulation.EmitEvent`) instead of adding serialized `*Seq` or `Last*Tick` counters.
-  - Split large classes via `partial` or dedicated types; aim for ~700–800 lines per `.cs` file (hard cap 1200 in `DocsFreshnessTests`; avoid line-cramming or artificial splits).
+- **Core extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and `.cs` line-cap rules):
+  - Search the `Fbt.Core` section of `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `Modifier`, `MapNavGrid`, `SimEventKind`) before adding helpers.
+  - Shared `Fbt.Core` files outside registries (`Loadouts`, `TalentCatalog`, `ItemCatalog`, `ModifierTypes`) must have zero references to concrete hero classes (`Loadouts.PlayableHeroes`), and hero files must never cross-couple (`DocsFreshnessTests` enforced).
 - Step order: time scales, dash/projectile tick resets, passive & item cooldowns, `Ability.StepAlways`,
   dead-unit `Ability.StepWhileDead` + `Modifier.SurvivesDeath`; live units in spawn order (StepUnit:
   modifiers, cooldowns, lock, knockback, stun, turn, dash/cast/move/attack); projectiles, watched attacks,

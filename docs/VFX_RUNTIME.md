@@ -111,10 +111,10 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   is now only for `SetControlPointsToModelParticles`, and heavy roots with `ParticleSystemDefinition.CanStepChildrenInParallel`
   fan out independent child subtrees across workers via `ParticleSystem.BeginParallelChildStep` / `ParticleSystem.StepAsChild`). Workers fill per-worker buffers, share
   identical or scaled sibling `RenderRopes` vertex slices (`RenderRopes.TryShareGeometry` / `RenderRopes.TryCopyScaledGeometry`), compute tree
-  bounds for frustum culling (including parallel per-child bounds on split multi-child roots), cache per-camera frustum planes & `VfxPlayer.CameraWantsSceneColor` once per frame, and upload per-camera records directly from per-worker slices via `GraphicsBuffer.UsageFlags.LockBufferForWrite` (zero intermediate per-camera CPU `FastList` copies) into a shared quad index buffer plus 5
+  bounds for frustum culling (including parallel per-child bounds on split multi-child roots), cache per-camera frustum planes & `VfxPlayer.CameraWantsSceneColor` once per frame, and merge per-worker slices into per-camera staging lists uploaded via Unity-synchronized `GraphicsBuffer.SetData` into a shared quad index buffer plus 5
   streaming buffers (`VfxPlayer.CameraBatch.CardBuffer`, `VfxPlayer.CameraBatch.TrailBuffer`,
   `VfxPlayer.CameraBatch.RopeBuffer`, `VfxPlayer.CameraBatch.Wc3Buffer`,
-  `VfxPlayer.CameraBatch.DecalBuffer`) in `VfxPlayer.Collect`.
+  `VfxPlayer.CameraBatch.DecalBuffer`) in `VfxPlayer.Collect` (bound per-pass via `VfxPlayer.BindGlobals` / `VfxRenderFeature` global buffers with deferred old-buffer retirement on resize/camera teardown).
 - **4-Phase Sorting & URP Pass**:
   - Phase 0: `RenderProjected` depth-projected decals (`VfxPlayer.CollectProjectedDecals`, 36-vertex
     cube-backface draws via `Assets/Fbt/View/Vfx/ParticleProjected.shader`, `.vmat` parsed through
@@ -240,7 +240,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   `VfxPlayer.Play` transparently plays `.mdx` paths via pooled `MdxInstance`s with
   `MdxInstance.UnitScale` set to `VfxPlayer.Wc3UnitScale` (`0.65f`; `VfxPlayer.Effect.SetUniformScale`
   when uniformly resizing pure-particle effects), seeds initial camera orientation via `MdxInstance.SetCamera`,
-  steps and fills them in parallel on the worker pool (`MdxInstance.Fill`, emitting 4-vertex indexed quads via `Wc3DrawCommand.IsIndexedQuads` and the shared quad index buffer for emitters/ribbons, and precaching materials deterministically via `MdxDefinition.CollectMaterialKeys`), streams `Wc3Vertex` slices directly into `VfxPlayer.CameraBatch.Wc3Buffer`,
+  steps and fills them in parallel on the worker pool (`MdxInstance.Fill`, emitting 4-vertex indexed quads via `Wc3DrawCommand.IsIndexedQuads` and the shared quad index buffer for emitters/ribbons, and precaching materials deterministically via `MdxDefinition.CollectMaterialKeys`), merges `Wc3Vertex` slices into `VfxPlayer.CameraBatch.Wc3Buffer` via `GraphicsBuffer.SetData`,
   and issues procedural draws in `VfxRenderFeature` sorted by `Wc3DrawCommand.CompareSortOrder`
   (opaque `MdxFilterMode.None`/`MdxFilterMode.Transparent` 1-bit cutout with `ZWrite = 1` first, then
   `Wc3DrawCommand.PriorityPlane`, with translucent geoset layers sorted by `Wc3DrawCommand.FilterMode`

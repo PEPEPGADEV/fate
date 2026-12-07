@@ -25,6 +25,11 @@ namespace Fbt.View
             public float ECloneFadeRemaining;
             public LiShuwenTrailState ECloneTrail;
             public Vector3 ECloneRenderPos;
+            public Vector3 ECloneEndTargetPos;
+            public float ECloneEndMoveSpeed;
+            public long ECloneSampleTick = -1;
+            public System.Numerics.Vector2 EClonePrevSimPos;
+            public System.Numerics.Vector2 ECloneCurrSimPos;
             public Quaternion ECloneRenderRot = Quaternion.identity;
             public bool ECloneHasPos;
             public int SeenQRecastTeleportSeq;
@@ -607,7 +612,7 @@ namespace Fbt.View
                     if (twinBargeCast && own && !hidden) FollowCamera.Shake(8.5f, 0.20f);
                 }
 
-                ShowLiShuwenEClone(e, entryIndex, lv, unit, eAb, usePredicted, hidden, own);
+                ShowLiShuwenEClone(e, entryIndex, lv, drawnWorld, unit, eAb, usePredicted, hidden, own, interpT);
             }
 
             if (r != null)

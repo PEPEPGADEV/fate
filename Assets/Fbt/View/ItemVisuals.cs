@@ -101,64 +101,195 @@ namespace Fbt.View
             switch (id)
             {
                 case ItemId.IkkiRelic:
-                    return "Открывает комбо Итто Шура (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                    return DescribeRelic("Итто Шура (G)");
                 case ItemId.ZenitsuRelic:
-                    return "Открывает комбо Восхождение грома (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                    return DescribeRelic("Восхождение грома (G)");
                 case ItemId.VespaRelic:
-                    return "Открывает комбо Rend Space (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                    return DescribeRelic("Rend Space (G)");
                 case ItemId.LiShuwenRelic:
-                    return "Открывает комбо Без второго удара (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                    return DescribeRelic("Без второго удара (G)");
                 case ItemId.LeiHengRelic:
-                    return "Открывает комбо Безупречный Шквал Истребителя Тигров (G) и при получении даёт +1 жёлтый и +1 красный талант на выбор. Не передаётся.";
+                    return DescribeRelic("Безупречный Шквал Истребителя Тигров (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);
                     bool upg = master?.MasterUpgraded == true;
                     bool comboOff = upg && MasterProvisionPassive.Of(master)?.DisableZelretchComboRefresh == true;
-                    return upg
-                        ? (comboOff
-                            ? $"Улучшенная Рин (обновление комбо G отключено пассивкой Рин): сбрасывает КД всех способностей и предметов, кроме комбо, и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было)."
-                            : $"Улучшенная Рин: сбрасывает КД всех способностей и предметов (включая комбо; можно отключить кликом по пассивке Рин) и восстанавливает умения «раз за раунд». Свой КД равен сумме сброшенных КД (или {ItemCatalog.ZelretchEmptyCooldown:0} с, если КД не было).")
-                        : $"Сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча. Перезарядка {ItemCatalog.ZelretchCooldown:0} с.";
+                    var desc = DescriptionBlocks.Create()
+                        .Summary("Мгновенно сбрасывает перезарядку всех способностей и предметов героя.");
+                    if (upg)
+                    {
+                        desc.Stat("Своя перезарядка", $"сумма сброшенных КД {DescriptionBlocks.Muted($"(минимум {DescriptionBlocks.Sec(ItemCatalog.ZelretchEmptyCooldown, "0")})")}")
+                            .Talent("yellow", "УЛУЧШЕННАЯ РИН",
+                                comboOff
+                                    ? "Сбрасывает умения «раз за раунд»; обновление комбо G отключено пассивной способностью Рин."
+                                    : "Сбрасывает также комбо G и умения «раз за раунд» (обновление комбо отключается кликом по пассивной способности Рин).");
+                    }
+                    else
+                    {
+                        desc.Stat("Перезарядка", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ZelretchCooldown, "0")))
+                            .Note("Не сбрасывает комбо G и самого меча.");
+                    }
+                    return desc.ToString();
                 }
                 case ItemId.PigBrick:
-                    return $"LVL 1 (наведённый, дальность {ItemCatalog.CastRange(id):0}, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает. Складывается в стопку.";
+                    return DescriptionBlocks.Create()
+                        .Summary("Выпускает наведённый снаряд в выбранного врага.")
+                        .Stat("Урон", DescriptionBlocks.Damage(ItemCatalog.PigBrickDamage, null, isPure: false))
+                        .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.PigBrickStunDuration, "0.#"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.PigBrickKnockbackDistance, "0"))}")
+                        .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
+                        .Note($"Общая перезарядка с направленным кирпичом ({DescriptionBlocks.Sec(ItemCatalog.PigBrickCooldown, "0")}) · складывается в стопку.")
+                        .ToString();
                 case ItemId.PigBrickPoint:
-                    return $"LVL 1 (скиллшот {ItemCatalog.PigBrickPointDistance:0} u, {ItemCatalog.PigBrickCharges} зар., общий КД {ItemCatalog.PigBrickCooldown:0} с): летит в точку, наносит {ItemCatalog.PigBrickDamage:0} маг. урона, оглушает на {ItemCatalog.PigBrickStunDuration:0.#} с и слегка отталкивает. Складывается в стопку.";
+                    return DescriptionBlocks.Create()
+                        .Summary("Выпускает снаряд в указанном направлении и поражает первого врага на пути.")
+                        .Stat("Урон", DescriptionBlocks.Damage(ItemCatalog.PigBrickDamage, null, isPure: false))
+                        .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.PigBrickStunDuration, "0.#"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.PigBrickKnockbackDistance, "0"))}")
+                        .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.PigBrickPointDistance, "0")))
+                        .Note($"Общая перезарядка с наведённым кирпичом ({DescriptionBlocks.Sec(ItemCatalog.PigBrickCooldown, "0")}) · складывается в стопку.")
+                        .ToString();
                 case ItemId.GuardCharm:
-                    return $"Постоянная круговая защита LVL {ItemCatalog.GuardCharmLevel} на {ItemCatalog.GuardCharmDuration:0} с (КД {ItemCatalog.GuardCharmCooldown:0} с). Не заменяет защиту способностей и не ломается при пробитии.";
+                    return DescriptionBlocks.Create()
+                        .Summary("Накладывает постоянную круговую защиту вокруг героя.")
+                        .Stat("Защита", $"{DescriptionBlocks.Guard($"LVL {ItemCatalog.GuardCharmLevel}")} {DescriptionBlocks.Muted("· круговая (360°)")}")
+                        .Stat("Длительность", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.GuardCharmDuration, "0.#")))
+                        .Note("Не заменяет защиту способностей и не ломается при пробитии.")
+                        .ToString();
                 case ItemId.VanishStep:
-                    return $"Задержка {ItemCatalog.VanishStepHideDelay:0.#} с (сбивается оглушением), затем скрывает героя с неуязвимостью на {ItemCatalog.VanishStepHideDuration:0} с и переносит на {ItemCatalog.VanishStepBlinkRange:0} u к точке (КД {ItemCatalog.VanishStepCooldown:0} с).";
+                    return DescriptionBlocks.Create()
+                        .Summary("После короткой задержки скрывает героя с полной неуязвимостью и переносит в выбранную точку.")
+                        .Stat("Задержка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.VanishStepHideDelay, "0.#"))} {DescriptionBlocks.Muted("(прерывается оглушением)")}")
+                        .Stat("Скрытие", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.VanishStepHideDuration, "0.#"))} {DescriptionBlocks.Muted("· полная неуязвимость")}")
+                        .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.VanishStepBlinkRange, "0")))
+                        .ToString();
                 case ItemId.TohsakaTokiomi:
-                    return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и оглушает врагов в радиусе {ItemCatalog.TohsakaRadius:0} u на {ItemCatalog.TohsakaStunDuration:0.#} с.";
+                {
+                    var desc = DescriptionBlocks.Create()
+                        .Summary("При получении существенного урона снимает негативные эффекты и оглушает всех врагов вокруг героя.")
+                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог урона > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")}")}")
+                        .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.TohsakaStunDuration, "0.#"))} {DescriptionBlocks.Muted("· радиус")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.TohsakaRadius, "0"))}")
+                        .Note($"Общая перезарядка всех талисманов реакции ({DescriptionBlocks.Sec(ItemCatalog.ReactionCharmCooldown, "0")}).");
+                    if (hero != null && hero.HasBlackMarketGuard)
+                        desc.Talent("yellow", "УСИЛЕНИЕ · СТРАЖ РЕАКЦИИ",
+                            $"Восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(ItemCatalog.TohsakaGuardHealFraction * 100f, "0")}%")} макс. здоровья и даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.TohsakaGuardMagicResist * 100f, "0")}%")} маг. сопротивления на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.TohsakaGuardDuration, "0"))}.",
+                            "Hud/item_black_market_guard");
+                    return desc.ToString();
+                }
                 case ItemId.Bat:
-                    return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и телепортирует героя за спину атакующего ({ItemCatalog.BatBehindDistance:0} u).";
+                {
+                    var desc = DescriptionBlocks.Create()
+                        .Summary("При получении существенного урона снимает негативные эффекты и переносит героя за спину атакующего.")
+                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог урона > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")}")}")
+                        .Stat("Перенос", $"за спину атакующего {DescriptionBlocks.Muted($"(дистанция {DescriptionBlocks.Num(ItemCatalog.BatBehindDistance, "0")})")}")
+                        .Note($"Общая перезарядка всех талисманов реакции ({DescriptionBlocks.Sec(ItemCatalog.ReactionCharmCooldown, "0")}).");
+                    if (hero != null && hero.HasBlackMarketGuard)
+                        desc.Talent("yellow", "УСИЛЕНИЕ · СТРАЖ РЕАКЦИИ",
+                            $"Оглушает атакующего на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.BatGuardMicroStunDuration, "0.##"))}, раскрывает его на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.BatGuardVisionDuration, "0"))} и открывает повторный перенос через {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.BatGuardRecastLockout, "0"))}.",
+                            "Hud/item_black_market_guard");
+                    return desc.ToString();
+                }
                 case ItemId.Kawarimi:
-                    return $"Реакция ({ItemCatalog.ReactionCharmDuration:0.#} с, общий КД {ItemCatalog.ReactionCharmCooldown:0} с): урон > {ItemCatalog.ReactionCharmThreshold:0} снимает дебаффы и мгновенно переносит в случайную точку ({ItemCatalog.KawarimiMinRadius:0}–{ItemCatalog.KawarimiMaxRadius:0} u).";
+                {
+                    var desc = DescriptionBlocks.Create()
+                        .Summary("При получении существенного урона снимает негативные эффекты и мгновенно переносит героя в случайную точку поблизости.")
+                        .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог урона > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")}")}")
+                        .Stat("Дальность переноса", DescriptionBlocks.Val($"{DescriptionBlocks.Num(ItemCatalog.KawarimiMinRadius, "0")}–{DescriptionBlocks.Num(ItemCatalog.KawarimiMaxRadius, "0")}"))
+                        .Note($"Общая перезарядка всех талисманов реакции ({DescriptionBlocks.Sec(ItemCatalog.ReactionCharmCooldown, "0")}).");
+                    if (hero != null && hero.HasBlackMarketGuard)
+                        desc.Talent("yellow", "УСИЛЕНИЕ · СТРАЖ РЕАКЦИИ",
+                            $"Даёт {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.KawarimiGuardDuration, "0.#"))} несбиваемой действиями невидимости, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.KawarimiGuardMoveSpeedPercent, "0")}%")} скорости передвижения и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.KawarimiGuardVisionPercent, "0")}%")} обзора.",
+                            "Hud/item_black_market_guard");
+                    return desc.ToString();
+                }
                 case ItemId.WardObserver:
-                    return $"Устанавливает Observer Ward в точке (цена {ItemCatalog.Cost(id):N0}, запас команды {ItemCatalog.ObserverWardMaxStock} шт., +1 каждые {ItemCatalog.WardRestockInterval:0} с; дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardObserverLifetime:0} с, 3 удара для уничтожения, пропадает в конце раунда). Складывается в стопку. Можно покупать в любой точке карты.";
+                    return DescriptionBlocks.Create()
+                        .Summary("Устанавливает в точке наблюдательный вард, дающий обзор команде.")
+                        .Stat("Дальность / жизнь", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.WardObserverLifetime, "0"))}")
+                        .Stat("Прочность", $"{DescriptionBlocks.Val("3")} удара для уничтожения")
+                        .Stat("Запас команды", $"{DescriptionBlocks.Val($"{ItemCatalog.ObserverWardMaxStock} шт.")} {DescriptionBlocks.Muted($"· +1 каждые {DescriptionBlocks.Sec(ItemCatalog.WardRestockInterval, "0")}")}")
+                        .Note("Пропадает в конце раунда · складывается в стопку · покупается в любой точке карты.")
+                        .ToString();
                 case ItemId.WardSentry:
-                    return $"Устанавливает Sentry Ward (цена {ItemCatalog.Cost(id):N0}, запас команды {ItemCatalog.SentryWardMaxStock} шт., +1 каждые {ItemCatalog.WardRestockInterval:0} с; дальность {ItemCatalog.CastRange(id):0}, живёт {ItemCatalog.WardSentryLifetime:0} с, 2 удара для уничтожения, пропадает в конце раунда): раскрывает невидимых врагов в радиусе {ItemCatalog.WardSentryTrueSightRange:0} u. Складывается в стопку. Можно покупать в любой точке карты.";
+                    return DescriptionBlocks.Create()
+                        .Summary("Устанавливает сторожевой вард, раскрывающий невидимых врагов и вражеские варды.")
+                        .Stat("Истинное зрение", $"радиус {DescriptionBlocks.Guard(DescriptionBlocks.Num(ItemCatalog.WardSentryTrueSightRange, "0"))}")
+                        .Stat("Дальность / жизнь", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.WardSentryLifetime, "0"))}")
+                        .Stat("Прочность / запас", $"{DescriptionBlocks.Val("2")} удара · запас {DescriptionBlocks.Val($"{ItemCatalog.SentryWardMaxStock} шт.")} {DescriptionBlocks.Muted($"(+1 / {DescriptionBlocks.Sec(ItemCatalog.WardRestockInterval, "0")})")}")
+                        .Note("Пропадает в конце раунда · складывается в стопку · покупается в любой точке карты.")
+                        .ToString();
                 case ItemId.DustOfAppearance:
-                    return $"Расходник (складывается в стопку, КД {ItemCatalog.DustCooldown:0} с, можно купить везде): раскрывает невидимых врагов в радиусе {ItemCatalog.DustRadius:0} u на {ItemCatalog.DustDuration:0} с (5 с против улучшенной Лен).";
-                case ItemId.FatePig:
-                    return $"Чёрный рынок · всегда LVL 3 (1 зар.): летит к точке {ItemCatalog.FatePigChargeTime:0} с, накапливая заряд, затем взрывается по ВСЕМ юнитам (до {ItemCatalog.FatePigMaxDamage:0} урона, {ItemCatalog.FatePigMaxRadius:0} u, {ItemCatalog.FatePigMaxStun:0} с стана). При парировании отражается без взрыва. Складывается в стопку.";
-                case ItemId.DanteClock:
-                    return $"Чёрный рынок (КД {ItemCatalog.DanteClockCooldown:0} с): запоминает текущее ХП (и заряд Зеницу) на {ItemCatalog.DanteClockDuration:0} с. По истечении возвращает ХП и воскрешает на месте гибели, если не развеять сильным диспелом.";
-                case ItemId.BlackMarketGuard:
-                    return "Чёрный рынок (постоянный бафф, нельзя скопировать Проекцией Широ): усиливает талисманы реакции — Тосака лечит на 25% макс. ХП и даёт +15% маг. сопротивления на 10 с; Каварими даёт 3.5 с несбиваемой действиями невидимости, +30% скорости и +30% обзора; Летучая мышь оглушает атакующего на 0.35 с, даёт 5 с обзора по нему и повторный блинк через 1 с (игнорируя КД 20 с).";
-                case ItemId.BlinkDagger:
-                    return $"Чёрный рынок (1 зар., КД {ItemCatalog.BlinkDaggerCooldown:0} с): мгновенно телепортирует к точке на расстояние до {ItemCatalog.BlinkDaggerRange:0} и даёт невидимость на {ItemCatalog.BlinkDaggerInvisDuration:0.#} с. Ломается и исчезает после использования или получения урона.";
-                case ItemId.Contract:
-                    return $"Чёрный рынок (фиолетовый тир, 1 зар., КД {ItemCatalog.ContractCooldown:0} с, можно применить в фазу закупки): выбор вражеского героя на следующий раунд. Исчезает после использования (КД сохраняется на герое). Оба героя видят друг друга в тумане войны (без обзора союзников вокруг цели), получают ×2 урона от союзников партнёра по контракту, а при нанесении урона друг другу получают {ItemCatalog.ContractMirrorDamagePercent:0}% зеркального урона (может убить).";
-                case ItemId.Strashilka:
-                    return $"Чёрный рынок (1 зар., дальность {ItemCatalog.CastRange(id):0}): ставит сундук-мину (радиус {ItemCatalog.StrashilkaRadius:0} u). Враги внутри получают {ItemCatalog.StrashilkaStunDuration:0.#} с стана и блок печатей, а сзади прибегает Охотник с серией ударов и броском.";
+                    return DescriptionBlocks.Create()
+                        .Summary("Раскрывает всех невидимых врагов вокруг героя.")
+                        .Stat("Радиус", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DustRadius, "0")))
+                        .Stat("Длительность", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DustDuration, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Sec(ItemCatalog.DustDuration * 0.5f, "0")} против улучшенной Лен)")}")
+                        .Note("Складывается в стопку · покупается в любой точке карты.")
+                        .ToString();
                 case ItemId.TeterivBeer:
-                    return $"Расходник (складывается в стопку, КД {ItemCatalog.TeterivBeerCooldown:0} с): восстанавливает {ItemCatalog.TeterivBeerHealTotal:0} ХП за {ItemCatalog.TeterivBeerDuration:0.#} с. Эффект сбивается при получении урона. Можно покупать в любой точке карты.";
+                    return DescriptionBlocks.Create()
+                        .Summary("Постепенно восстанавливает здоровье героя.")
+                        .Stat("Лечение", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.TeterivBeerHealTotal, "0")} HP")} {DescriptionBlocks.Muted($"за {DescriptionBlocks.Sec(ItemCatalog.TeterivBeerDuration, "0.#")}")}")
+                        .Note("Прерывается при получении урона · складывается в стопку · покупается в любой точке карты.")
+                        .ToString();
+                case ItemId.FatePig:
+                    return DescriptionBlocks.Create()
+                        .Summary("Летит к выбранной точке, накапливая заряд, затем взрывается и поражает всех вокруг (включая союзников).")
+                        .Stat("Накопление", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.FatePigChargeTime, "0.#")))
+                        .Stat("Макс. урон", $"до {DescriptionBlocks.Damage(ItemCatalog.FatePigMaxDamage, null, isPure: false)}")
+                        .Stat("Зона и контроль", $"радиус до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.FatePigMaxRadius, "0"))} {DescriptionBlocks.Muted("· оглушение до")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.FatePigMaxStun, "0.#"))}")
+                        .Note("Всегда LVL 3 · при парировании отражается без взрыва · складывается в стопку.")
+                        .ToString();
+                case ItemId.DanteClock:
+                    return DescriptionBlocks.Create()
+                        .Summary("Запоминает текущее здоровье (и заряд Зеницу) и по окончании действия возвращает его, воскрешая героя на месте гибели.")
+                        .Stat("Длительность", DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DanteClockDuration, "0.#")))
+                        .Note("Снимается только сильным развеиванием.")
+                        .ToString();
+                case ItemId.BlackMarketGuard:
+                    return DescriptionBlocks.Create()
+                        .Summary("Постоянно усиливает все три талисмана реакции героя.")
+                        .TalentPoints("yellow", "ТАЛИСМАН ТОСАКИ", "Hud/item_tohsaka_tokiomi",
+                            $"Восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(ItemCatalog.TohsakaGuardHealFraction * 100f, "0")}%")} макс. здоровья.",
+                            $"Даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.TohsakaGuardMagicResist * 100f, "0")}%")} маг. сопротивления на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.TohsakaGuardDuration, "0"))}.")
+                        .TalentPoints("yellow", "КАВАРИМИ", "Hud/item_kawarimi",
+                            $"Несбиваемая действиями невидимость на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.KawarimiGuardDuration, "0.#"))}.",
+                            $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.KawarimiGuardMoveSpeedPercent, "0")}%")} скорости передвижения и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.KawarimiGuardVisionPercent, "0")}%")} обзора.")
+                        .TalentPoints("yellow", "ЛЕТУЧАЯ МЫШЬ", "Hud/item_bat",
+                            $"Оглушает атакующего на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.BatGuardMicroStunDuration, "0.##"))} и раскрывает его на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.BatGuardVisionDuration, "0"))}.",
+                            $"Открывает повторный перенос через {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.BatGuardRecastLockout, "0"))} {DescriptionBlocks.Muted("(игнорируя КД 20\u00A0с)")}.")
+                        .Note("Постоянный эффект · нельзя скопировать Проекцией Широ.")
+                        .ToString();
+                case ItemId.BlinkDagger:
+                    return DescriptionBlocks.Create()
+                        .Summary("Мгновенно переносит героя к выбранной точке и даёт короткую невидимость.")
+                        .Stat("Дальность", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.BlinkDaggerRange, "0"))}")
+                        .Stat("Невидимость", DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.BlinkDaggerInvisDuration, "0.#")))
+                        .Note("Ломается и исчезает после применения или получения урона.")
+                        .ToString();
+                case ItemId.Contract:
+                    return DescriptionBlocks.Create()
+                        .Summary("Назначает вражеского героя целью контракта на следующий раунд. После применения исчезает (перезарядка сохраняется на герое).")
+                        .Stat("Взаимный обзор", "видят друг друга сквозь туман войны (без области вокруг)")
+                        .Stat("Урон от союзников", $"{DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(ItemCatalog.ContractAllyDamageMultiplier, "0.#")}")} от союзников партнёра по контракту")
+                        .Stat("Зеркальный урон", $"{DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(ItemCatalog.ContractMirrorDamagePercent, "0")}%")} друг другу {DescriptionBlocks.Muted("(может убить)")}")
+                        .Note("Можно применять в фазе закупки.")
+                        .ToString();
+                case ItemId.Strashilka:
+                    return DescriptionBlocks.Create()
+                        .Summary("Устанавливает сундук-мину. Враги внутри оглушаются с блокировкой печатей (длительность зависит от времени ожидания приманки), а сзади выбегает Охотник с серией ударов и броском.")
+                        .Stat("Дальность / радиус", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("· радиус мины")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaRadius, "0"))}")
+                        .Stat("Мина", $"оглушение и блок печатей {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(ItemCatalog.StrashilkaMinStunDuration, "0.#")}–{DescriptionBlocks.Sec(ItemCatalog.StrashilkaStunDuration, "0.#")}")} {DescriptionBlocks.Muted($"(полная сила за {DescriptionBlocks.Sec(ItemCatalog.StrashilkaRampDuration, "0")})")}")
+                        .Stat("Охотник", $"удары {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaHitDamage, "0"))} {DescriptionBlocks.Muted($"(оглушение {DescriptionBlocks.Sec(ItemCatalog.StrashilkaHitStun, "0.#")})")} · бросок {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaThrowDamage, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(ItemCatalog.StrashilkaThrowDistance, "0")})")}")
+                        .ToString();
                 default:
                     return "";
             }
         }
+
+        static string DescribeRelic(string comboName) => DescriptionBlocks.Create()
+            .Summary($"Открывает комбо «{comboName}».")
+            .Stat("Таланты", $"{DescriptionBlocks.Accent("+1 жёлтый")} · {DescriptionBlocks.Ctrl("+1 красный")} {DescriptionBlocks.Muted("при получении")}")
+            .Note("Персональная реликвия · не передаётся.")
+            .ToString();
 
         public static Texture2D GrailBoonIcon(int boon) => boon switch
         {
@@ -178,9 +309,20 @@ namespace Fbt.View
 
         public static string GrailBoonDescription(int boon) => boon switch
         {
-            RoundState.BoonStats => $"1 осколок: навсегда +{RoundState.GrailStatBonus:0} ко всем атрибутам героя (Сила, Ловкость, Интеллект).",
-            RoundState.BoonEmpoweredSeals => "1 осколок: усиливает Командные Печати (стоимость −1, Q без лимита дальности, W вдвое дальше, E вдвое сильнее, D длится 1 с, сильный диспел).",
-            RoundState.BoonMasterUpgrade => "1 осколок: открывает улучшение вашего Мастера.",
+            RoundState.BoonStats => DescriptionBlocks.Create()
+                .Summary("Навсегда повышает основные характеристики героя.")
+                .Stat("Атрибуты", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(RoundState.GrailStatBonus, "0")}")} к Силе, Ловкости и Интеллекту")
+                .ToString(),
+            RoundState.BoonEmpoweredSeals => DescriptionBlocks.Create()
+                .Summary("Усиливает все базовые Командные Печати Мастера и снижает их стоимость.")
+                .TalentPoints("yellow", "УСИЛЕННЫЕ ПЕЧАТИ", "Hud/cmd_seal_3",
+                    $"Стоимость всех печатей {DescriptionBlocks.Guard("−1")}.",
+                    $"Q: перенос без ограничения дальности · W: дальность {DescriptionBlocks.Val("×2")} и сильное развеивание.",
+                    $"E: лечение и бонус характеристик {DescriptionBlocks.Val("×2")} · D: неуязвимость {DescriptionBlocks.Guard("1\u00A0с")}.")
+                .ToString(),
+            RoundState.BoonMasterUpgrade => DescriptionBlocks.Create()
+                .Summary("Открывает постоянное улучшение вашего Мастера и его уникальных способностей.")
+                .ToString(),
             _ => "",
         };
     }

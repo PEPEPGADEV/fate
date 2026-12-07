@@ -7,7 +7,7 @@ namespace Fbt.Core
 {
     public enum ThunderComboStage : byte { None, Charging, Overcharge, Teleport, Cinematic, Flight, DashPrecast, Blink, Dash, Return }
 
-    public sealed class ZenitsuCombo : Ability
+    public sealed class ZenitsuCombo : Ability, ICaptureZoneExcludedAbility
     {
         public const float LaunchDuration = 1.5f, TeleportDuration = 0.3f, CameraDuration = 3f;
         public const float DashPrecastDuration = 0.25f, BlinkDuration = 0.3f, ReturnDuration = 0.1f, FallDuration = 1f;
@@ -122,6 +122,7 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) =>
             Active && (order.Kind != OrderKind.Cast || order.AbilityIndex != 0 && order.AbilityIndex != caster.abilities.IndexOf(DashAbility));
         internal override bool IsComboProtectedActive(Unit caster) => Protected;
+        public bool IsExcludedFromCaptureZone(Unit caster) => Hidden;
         internal override bool IsComboAnchoredActive(Unit caster) => Active || (caster.IsAlive && caster.Casting == this);
         internal override bool GrantsEnemyFogVisionActive(Unit caster) => Protected;
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => End(sim, caster);
@@ -153,6 +154,7 @@ namespace Fbt.Core
         {
             // The cooldown already started with the charge, including its elapsed three seconds.
             CooldownRemaining = sim.Wtf ? 0f : Math.Max(0f, Cooldown - CastTime);
+            caster.Knockback = null;
             Stage = ThunderComboStage.Overcharge; StageRemaining = LaunchDuration;
             LastBlastTick = sim.Tick; LaunchOrigin = caster.Position;
             UpdateArenaBounds(sim);
@@ -208,14 +210,32 @@ namespace Fbt.Core
             return Vector2.Distance(from, to) >= 128f;
         }
 
+        void ResolveLaunchNav(Simulation sim, out byte zone, out ushort component)
+        {
+            if (sim?.Nav == null || !sim.Nav.IsLoaded) { zone = MapNavGrid.ZoneOutside; component = 0; return; }
+            sim.Nav.ResolveZoneAndComponent(LaunchOrigin, out zone, out component);
+            if (zone == MapNavGrid.ZoneOutside)
+            {
+                zone = MapNavGrid.ZoneArena;
+                var snapped = sim.Nav.NearestFree(LaunchOrigin, zone);
+                component = sim.Nav.ComponentId(snapped.X, snapped.Y);
+            }
+        }
+
+        void SettleToLaunchNav(Simulation sim, Unit caster)
+        {
+            if (sim?.Nav == null || !sim.Nav.IsLoaded) return;
+            ResolveLaunchNav(sim, out byte zone, out ushort comp);
+            caster.Position = sim.SettleOnNav(caster.Position, zone, comp);
+        }
+
         void UpdateArenaBounds(Simulation sim)
         {
             if (sim?.Nav != null && sim.Nav.IsLoaded)
             {
                 sim.GetArenaBounds(LaunchOrigin, out arenaMin, out arenaMax);
-                byte zone = sim.Nav.ZoneId(LaunchOrigin.X, LaunchOrigin.Y);
-                if (zone == MapNavGrid.ZoneOutside) zone = MapNavGrid.ZoneArena;
-                arenaCenter = sim.Nav.NearestFree((arenaMin + arenaMax) * 0.5f, zone);
+                ResolveLaunchNav(sim, out byte zone, out ushort comp);
+                arenaCenter = sim.Nav.NearestFree((arenaMin + arenaMax) * 0.5f, zone, comp);
             }
             else
             {
@@ -271,7 +291,13 @@ namespace Fbt.Core
                 FlightRemaining = Math.Max(0f, FlightRemaining - dt); ChargeRemaining = Math.Max(0f, ChargeRemaining - dt);
                 if (FlightRemaining <= 0.001f) { End(sim, caster); return; }
             }
-            if (Stage == ThunderComboStage.Flight || Stage == ThunderComboStage.Dash) return;
+            if (Stage == ThunderComboStage.Flight) return;
+            if (Stage == ThunderComboStage.Dash)
+            {
+                if (caster.Dash == null || caster.Dash.AbilityIndex != caster.abilities.IndexOf(DashAbility))
+                    FinishDash(sim, caster, DashEnd.Interrupted);
+                return;
+            }
             StageRemaining = Math.Max(0f, StageRemaining - dt);
             if (StageRemaining > 1e-4f) return;
             switch (Stage)
@@ -294,16 +320,23 @@ namespace Fbt.Core
                     break;
                 case ThunderComboStage.Blink:
                     Stage = ThunderComboStage.Dash; LastDashTick = sim.Tick;
+                    caster.Knockback = null;
                     caster.Position = RouteStart;
                     var p = DashParams.Default(DashAbility.Radius);
                     p.Level = DashAbility.EffectiveCombatLevel(caster); p.FrontOnly = true;
                     p.Duration = DashAbility.Duration + Simulation.TickDt;
-                    p.TerrainMode = DashTerrainMode.PassThrough;
+                    p.TerrainMode = DashTerrainMode.PassThroughAndSettle;
                     sim.StartDash(caster, DashAbility, RouteEnd, Vector2.Distance(RouteStart, RouteEnd) / DashAbility.Duration, p);
                     if (caster.Dash == null || caster.Dash.AbilityIndex != caster.abilities.IndexOf(DashAbility))
                     {
                         if (EndAfterDash) End(sim, caster);
                         else { caster.Position = arenaCenter; Simulation.Face(caster, Vector2.UnitY, true); Stage = ThunderComboStage.Flight; StageRemaining = 0f; }
+                    }
+                    else if (sim?.Nav != null && sim.Nav.IsLoaded)
+                    {
+                        ResolveLaunchNav(sim, out byte zone, out ushort comp);
+                        caster.Dash.StartZone = zone;
+                        caster.Dash.StartComponent = comp;
                     }
                     break;
                 case ThunderComboStage.Return:
@@ -318,6 +351,7 @@ namespace Fbt.Core
         internal void FinishDash(Simulation sim, Unit caster, DashEnd reason)
         {
             if (Stage != ThunderComboStage.Dash) return;
+            SettleToLaunchNav(sim, caster);
             ZenitsuD.Of(caster).FinishDash(sim, caster, reason, suppressStun: true);
             Stage = ThunderComboStage.Return;
             StageRemaining = reason == DashEnd.Completed ? ReturnDuration : 0f;
@@ -335,12 +369,7 @@ namespace Fbt.Core
                 sim.EndDash(caster, DashEnd.Interrupted);
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, DashEnd.Interrupted);
             }
-            if (sim?.Nav != null && sim.Nav.IsLoaded)
-            {
-                byte z = sim.Nav.ZoneId(LaunchOrigin.X, LaunchOrigin.Y);
-                if (z == MapNavGrid.ZoneOutside) z = MapNavGrid.ZoneArena;
-                caster.Position = sim.Nav.NearestFree(caster.Position, z);
-            }
+            SettleToLaunchNav(sim, caster);
             sim?.SettleUnit(caster);
         }
 

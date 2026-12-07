@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Fbt.Vfx;
-using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Num = System.Numerics;
@@ -13,23 +12,17 @@ namespace Fbt.View
     {
         /// <summary>WC3 map distance/model units to FBT simulation units (docs/WC3_PORTING.md: 1 WC3 u = 0.65 sim u).</summary>
         public const float Wc3UnitScale = 0.65f;
-        const byte Wc3Variant = 3;
+        internal const byte Wc3Variant = 3;
         const MdxShadingFlags RelevantWc3Shading =
             MdxShadingFlags.Unshaded | MdxShadingFlags.TwoSided | MdxShadingFlags.NoDepthTest | MdxShadingFlags.NoDepthSet;
 
         static readonly int Wc3Stride = Marshal.SizeOf<Wc3Vertex>();
-        static readonly int IdWc3Vertices = Shader.PropertyToID("_Wc3Vertices");
+        internal static readonly int IdWc3Vertices = Shader.PropertyToID("_Wc3Vertices");
         static readonly int IdWc3MainTex = Shader.PropertyToID("_MainTex");
         static readonly int IdWc3WrapMode = Shader.PropertyToID("_WrapMode");
         static readonly int IdWc3HueShift = Shader.PropertyToID("_HueShift");
         static readonly Comparison<(Wc3DrawCommand cmd, int index)> CompareWc3DrawOrder =
             (a, b) => Wc3DrawCommand.CompareSortOrder(in a.cmd, a.index, in b.cmd, b.index);
-
-        sealed class Wc3BlockEntry
-        {
-            public MaterialPropertyBlock Block;
-            public GraphicsBuffer BoundBuffer;
-        }
 
         public sealed partial class Effect
         {
@@ -234,11 +227,8 @@ namespace Fbt.View
             for (int w = 0; w < workerFills.Count; w++)
                 workerFills[w].Wc3Vertices.EnsureCapacity(1024);
             bladeRibbonVertices.EnsureCapacity(512);
-            if (batch.Wc3Buffer == null || batch.Wc3Buffer.count < wc3Cap)
-            {
-                batch.Wc3Buffer?.Release();
-                batch.Wc3Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, wc3Cap, Wc3Stride);
-            }
+            batch.Wc3Vertices.EnsureCapacity(wc3Cap);
+            PrewarmBuffer(ref batch.Wc3Buffer, wc3Cap, Wc3Stride);
         }
 
         Effect PlayWc3(string path, Vector3 position, Quaternion rotation, bool boneAttachment)
@@ -294,7 +284,7 @@ namespace Fbt.View
             wc3PruneKeys.Clear();
         }
 
-        void EmitSortedWc3Draws(CameraBatch batch, ref MappedBatchBuffers mapped, Wc3Vertex[] srcVerts, List<Wc3DrawCommand> draws, float hueShift = 0f)
+        void EmitSortedWc3Draws(CameraBatch batch, Wc3Vertex[] srcVerts, List<Wc3DrawCommand> draws, float hueShift = 0f)
         {
             int cmdCount = draws.Count;
             if (cmdCount == 0) return;
@@ -313,15 +303,15 @@ namespace Fbt.View
                 wc3SortedDraws.Clear();
                 for (int i = 0; i < cmdCount; i++) wc3SortedDraws.Add((draws[i], i));
                 wc3SortedDraws.Sort(CompareWc3DrawOrder);
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, ref mapped, srcVerts, wc3SortedDraws[i].cmd, hueShift);
+                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, srcVerts, wc3SortedDraws[i].cmd, hueShift);
             }
             else
             {
-                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, ref mapped, srcVerts, draws[i], hueShift);
+                for (int i = 0; i < cmdCount; i++) EmitWc3Command(batch, srcVerts, draws[i], hueShift);
             }
         }
 
-        void EmitWc3Command(CameraBatch batch, ref MappedBatchBuffers mapped, Wc3Vertex[] srcVerts, in Wc3DrawCommand cmd, float hueShift = 0f)
+        void EmitWc3Command(CameraBatch batch, Wc3Vertex[] srcVerts, in Wc3DrawCommand cmd, float hueShift = 0f)
         {
             if (cmd.VertexCount <= 0) return;
             bool indexed = cmd.IsIndexedQuads;
@@ -337,9 +327,7 @@ namespace Fbt.View
                 tex = VfxLibrary.Wc3Texture(cmd.TexturePath);
                 if (tex == null) return;
             }
-            int globalStart = mapped.WrittenWc3;
-            NativeArray<Wc3Vertex>.Copy(srcVerts, cmd.VertexStart, mapped.Wc3, globalStart, cmd.VertexCount);
-            mapped.WrittenWc3 = globalStart + cmd.VertexCount;
+            int globalStart = batch.Wc3Vertices.AppendSlice(srcVerts, cmd.VertexStart, cmd.VertexCount);
 
             byte wrapMode = (byte)(cmd.TextureFlags & (MdxTextureFlags.WrapWidth | MdxTextureFlags.WrapHeight));
             var mat = MaterialForWc3(cmd.FilterMode, cmd.Shading);
@@ -376,32 +364,13 @@ namespace Fbt.View
             float wrapped = Mathf.Abs(hueShift) > 1e-4f ? Mathf.Repeat(hueShift, 1f) : 0f;
             ushort hueKey = wrapped > 1e-4f ? (ushort)Mathf.Clamp(Mathf.RoundToInt(wrapped * 1000f), 1, 999) : (ushort)0;
             var key = (tex, wrapMode, hueKey);
-            if (batch.Wc3Blocks.TryGetValue(key, out var entry)) return entry.Block;
-            var block = new MaterialPropertyBlock();
+            if (batch.Wc3Blocks.TryGetValue(key, out var block)) return block;
+            block = new MaterialPropertyBlock();
             block.SetTexture(IdWc3MainTex, tex);
             block.SetFloat(IdWc3WrapMode, wrapMode);
             block.SetFloat(IdWc3HueShift, hueKey * 0.001f);
-            entry = new Wc3BlockEntry { Block = block };
-            if (batch.Wc3Buffer != null)
-            {
-                block.SetBuffer(IdWc3Vertices, batch.Wc3Buffer);
-                entry.BoundBuffer = batch.Wc3Buffer;
-            }
-            batch.Wc3Blocks[key] = entry;
+            batch.Wc3Blocks[key] = block;
             return block;
-        }
-
-        static void RebindWc3Entries(CameraBatch batch)
-        {
-            if (batch.Wc3Buffer == null) return;
-            foreach (var entry in batch.Wc3Blocks.Values)
-            {
-                if (!ReferenceEquals(entry.BoundBuffer, batch.Wc3Buffer))
-                {
-                    entry.Block.SetBuffer(IdWc3Vertices, batch.Wc3Buffer);
-                    entry.BoundBuffer = batch.Wc3Buffer;
-                }
-            }
         }
 
         static bool Wc3WritesDepth(MdxFilterMode filterMode, MdxShadingFlags shading) =>

@@ -26,7 +26,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
   SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
   `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
-  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`), `HeroData`, `TrainingDummyState`.
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`), `HeroData`, `TrainingDummyState`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -116,7 +116,17 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **World View**: `UnitViews` (UnitViews.cs, UnitViews.Events.cs, `UnitViews.FxHelpers.cs`, UnitViews.StatusFx.cs,
   UnitViews.Ikki.cs, UnitViews.IkkiAfterimages.cs, UnitViews.Zenitsu.cs, `UnitViews.Vespa.cs`,
-  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`, `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`, `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`, `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`, `UnitViews.LiShuwenGCombo.cs`, `UnitViews.LiShuwenGComboFx.cs`, `UnitViews.LiShuwenGlasses.cs`, `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`, `UnitViews.LeiHengThrusters.cs`, `UnitViews.LeiHengSwordTrail.cs`, `UnitViews.LeiHengCigar.cs`, `UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`, `UnitViews.LeiHengAudio.cs`, `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`, `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.VespaFx.cs`, `UnitViews.VespaHarpoon.cs`, `UnitViews.VespaHarpoonPose.cs`,
+  `UnitViews.VespaGuardPose.cs`, `UnitViews.VespaHwando.cs`, `UnitViews.VespaHwandoPose.cs`,
+  `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`,
+  `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`,
+  `UnitViews.LiShuwenGCombo.cs`, `UnitViews.LiShuwenGComboFx.cs`, `UnitViews.LiShuwenGlasses.cs`,
+  `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`,
+  `UnitViews.LeiHengThrusters.cs`, `UnitViews.LeiHengSwordTrail.cs`, `UnitViews.LeiHengCigar.cs`,
+  `UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`,
+  `UnitViews.LeiHengAudio.cs`, `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`,
+  `MeshBisector.cs`, `MeshBisector.Caps.cs`, `Assets/Fbt/View/Resources/BisectionCut.shader`,
+  UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
@@ -136,7 +146,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
   Hero/Master switching.
 - **Visual Definitions & Settings**: `AbilityVisual` (`AbilityVisuals.cs` and hero/master partials),
-  `HeroVisual`, `ItemVisual`, and `HudModifiers` store view/HUD descriptors outside Core.
+  `HeroVisual`, `ItemVisual`, `DescriptionBlocks` (`DescriptionBlocks.cs`: reusable structured tooltip/Codex/talent
+  cards with ability-icon chips, 2-column stat grids, blue recast blocks, and tier-colored talent callouts), and
+  `HudModifiers` store view/HUD descriptors outside Core.
   `GameSettings` (InputBind.cs, GameSettings.cs, GameSettings.Storage.cs, GameSettings.Bindings.cs,
   GameSettings.Runtime.cs) persists `InputBind` hotkeys (including `ActionBinding.Scoreboard` and
   `ActionBinding.PauseMatch`), `HudVisualStyle` (`GameSettings.UiStyle`), camera, audio, UI scale, and URP runtime graphics with Play-exit
@@ -159,8 +171,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   (`HudStyleEngine.cs`: `HudStyleEngine`, `DuelHeaderChrome`, `OrnamentDivider`, `ArcaneCrestElement`; `HudSurfaceTextures.cs`:
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
-  `BlackMarketPanel`, `TalentTreePanel`
-  (`TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`), and `UnitBars`, projects
+  `BlackMarketPanel`, fullscreen `TalentTreePanel` (right-column inspector;
+  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`), and `UnitBars`, projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).

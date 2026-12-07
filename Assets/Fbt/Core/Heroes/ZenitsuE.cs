@@ -140,7 +140,7 @@ namespace Fbt.Core
                 if (OwnTarget && target?.IsAlive == true)
                 {
                     SyncDrag(caster, target);
-                    target.Position = sim.SettleOnNav(target.Position);
+                    target.Position = sim.SettleOnNav(target.Position, dash.StartZone, dash.StartComponent);
                 }
                 OwnTarget = false;
                 ZenitsuD.Of(caster)?.FinishDash(sim, caster, DashEnd.Interrupted);

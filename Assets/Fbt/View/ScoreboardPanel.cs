@@ -377,6 +377,7 @@ namespace Fbt.View
             {
                 RoundEndReason.Elimination => $"{team} · УБИЙСТВО",
                 RoundEndReason.ZoneCapture => $"{team} · ЗАХВАТ ЗОНЫ",
+                RoundEndReason.TimeoutZone => $"{team} · ПРЕИМУЩЕСТВО В ЗОНЕ",
                 RoundEndReason.TimeoutDraw => "НИЧЬЯ · ВРЕМЯ РАУНДА ИСТЕКЛО",
                 RoundEndReason.MutualWipeDraw => "НИЧЬЯ · ОБОЮДНОЕ ПОРАЖЕНИЕ",
                 _ => null,

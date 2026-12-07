@@ -145,7 +145,7 @@ namespace Fbt.Core.Tests
             var d = ZenitsuD.Of(zen);
             Unlock(sim, zen, ZenitsuTalents.ThunderclapFinisher);
 
-            Assert.AreEqual(2.85f, d.EffectiveDamageMultiplier(zen), 1e-4f);
+            Assert.AreEqual(2.25f, d.EffectiveDamageMultiplier(zen), 1e-4f);
             Assert.AreEqual(0.8125f, d.EffectiveStunDuration(zen), 1e-4f);
 
             // Charge Q to 1.2 s (progress 0.4 -> Q stun = 0.52 s, expires before D bursts after dash + 0.6 s delay).
@@ -159,8 +159,8 @@ namespace Fbt.Core.Tests
             // Step until the exact tick the mark bursts.
             for (int i = Ticks(1.0); i > 0 && d.LastBurstTick < 0; i--) sim.Step();
             Assert.AreEqual(sim.Tick, d.LastBurstTick);
-            Assert.AreEqual(hpBeforeBurst - zen.Agility * 2.85f, enemy.Health, 0.05f,
-                "White 4 mark burst must deal 2.85 x AGI magical damage (0 MR dummy).");
+            Assert.AreEqual(hpBeforeBurst - zen.Agility * 2.25f, enemy.Health, 0.05f,
+                "White 4 mark burst must deal 2.25 x AGI magical damage (0 MR dummy).");
             Assert.AreEqual(0.8125f, enemy.MaxStunRemaining, 0.02f,
                 "White 4 mark burst must stun for 0.8125 s.");
         }
@@ -337,33 +337,33 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(12.5f, w.EffectiveCooldown(zen), 1e-4f);
             Assert.AreEqual(2250f, w.EffectiveDistance(zen), 1e-4f);
             Assert.AreEqual(2250f, w.RangeHintFor(zen), 1e-4f);
-            Assert.AreEqual(0.8925f, w.EffectiveDamagePerJump(zen), 1e-4f);
+            Assert.AreEqual(0.30f, w.EffectiveDamagePerJump(zen), 1e-4f);
 
             var route = new List<Vector2>();
             w.BuildRoute(sim, zen, Vector2.Zero, East, Vector2.UnitX, 1f, route);
             Assert.AreEqual(w.MaxJumps, route.Count);
             Assert.AreEqual(2250f, route[route.Count - 1].X, 0.1f, "W final waypoint must reach 2250u.");
 
-            // Place victim on final leg (index 5) and verify +0.8925 x AGI per jump (base 2.23125 + 5 * 0.8925 = 6.69375 x AGI).
+            // Place victim on final leg (index 5) and verify +0.30 x AGI per jump (base 1.65 + 5 * 0.30 = 3.15 x AGI).
             int lastSeg = route.Count - 1;
             var victim = sim.Spawn(1, Vector2.Lerp(route[lastSeg - 1], route[lastSeg], 0.5f), 5000f, 0f);
             ZenitsuD.Of(zen).StoredCharge = 3f;
             Assert.IsTrue(sim.Apply(zen, Order.Cast(2, East)));
             Assert.AreEqual(12.5f, w.CooldownRemaining, 1e-4f);
             for (int i = Ticks(1.5); i > 0 && zen.Dash != null; i--) sim.Step();
-            float expectedMult = w.MaxDamageMultiplier + 0.8925f * lastSeg;
+            float expectedMult = w.MaxDamageMultiplier + 0.30f * lastSeg;
             Assert.AreEqual(5000f - zen.Agility * expectedMult, victim.Health, 0.1f,
-                "White 7 W must add +0.8925 x AGI per jump.");
+                "White 7 W must add +0.30 x AGI per jump.");
 
-            // Yellow 4 no longer alters W jump damage (stays 0.6375 + 0.255 = 0.8925 per jump).
+            // Yellow 4 no longer alters W jump damage (stays 0.20 + 0.10 = 0.30 per jump).
             Unlock(sim, zen, ZenitsuTalents.RicochetFlash);
-            Assert.AreEqual(0.8925f, w.EffectiveDamagePerJump(zen), 1e-4f);
+            Assert.AreEqual(0.30f, w.EffectiveDamagePerJump(zen), 1e-4f);
         }
 
         [Test]
         public void White8_TempestWrath_ReducesRTFCooldowns_AndBoostsFinalDashDamageOfRAndT()
         {
-            // 1. R: 25 s CD, approach unchanged (2.625), final dash boosted (+0.5625 -> 3.1875).
+            // 1. R: 25 s CD, approach unchanged (2.25), final dash boosted (+0.5625 -> 2.8125).
             var simR = new Simulation();
             var zenR = simR.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
             var targetR = simR.Spawn(1, new Vector2(350f, 0f), 5000f, 0f);
@@ -380,16 +380,16 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simR.Apply(zenR, Order.Cast(7, East)));
             Assert.AreEqual(25f, r.CooldownRemaining, 1e-4f);
             for (int i = Ticks(1.0); i > 0 && r.Stage == ThunderLaunchStage.Approach; i--) simR.Step();
-            Assert.AreEqual(5000f - zenR.Agility * 2.625f, targetR.Health, 0.1f, "R approach dash must stay 2.625 x AGI.");
+            Assert.AreEqual(5000f - zenR.Agility * 2.25f, targetR.Health, 0.1f, "R approach dash must stay 2.25 x AGI.");
 
             float hpBeforeRFinal = targetR.Health;
             for (int i = Ticks(3.0); i > 0 && r.Stage != ThunderLaunchStage.Final; i--) simR.Step();
             Assert.AreEqual(ThunderLaunchStage.Final, r.Stage);
-            Assert.AreEqual(zenR.Agility * 3.1875f, r.EstimateDashHitDamage(simR, zenR, zenR.Dash, targetR), 0.05f);
+            Assert.AreEqual(zenR.Agility * 2.8125f, r.EstimateDashHitDamage(simR, zenR, zenR.Dash, targetR), 0.05f);
             for (int i = Ticks(1.0); i > 0 && r.Stage == ThunderLaunchStage.Final; i--) simR.Step();
-            Assert.AreEqual(hpBeforeRFinal - zenR.Agility * 3.1875f, targetR.Health, 0.1f, "R final dash must deal 3.1875 x AGI.");
+            Assert.AreEqual(hpBeforeRFinal - zenR.Agility * 2.8125f, targetR.Health, 0.1f, "R final dash must deal 2.8125 x AGI.");
 
-            // 2. T Close finisher: 25 s CD, final dash boosted (1.4625 -> 2.025 x AGI).
+            // 2. T Close finisher: 25 s CD, final dash boosted (1.6 -> 2.1625 x AGI).
             var simTC = new Simulation();
             var zenTC = simTC.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
             var targetTC = simTC.Spawn(1, new Vector2(250f, 0f), 10000f, 0f);
@@ -402,12 +402,12 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(3.0); i > 0 && tC.Stage != ThunderDanceStage.CloseWindup; i--) simTC.Step();
             float hpBeforeCloseFinal = targetTC.Health;
             for (int i = Ticks(2.0); i > 0 && tC.Stage != ThunderDanceStage.Final; i--) simTC.Step();
-            Assert.AreEqual(zenTC.Agility * 2.025f, tC.EstimateDashHitDamage(simTC, zenTC, zenTC.Dash, targetTC), 0.05f);
+            Assert.AreEqual(zenTC.Agility * 2.1625f, tC.EstimateDashHitDamage(simTC, zenTC, zenTC.Dash, targetTC), 0.05f);
             for (int i = Ticks(1.0); i > 0 && tC.Stage == ThunderDanceStage.Final; i--) simTC.Step();
-            Assert.AreEqual(hpBeforeCloseFinal - zenTC.Agility * 2.025f, targetTC.Health, 0.1f,
-                "T close final dash must deal 2.025 x AGI.");
+            Assert.AreEqual(hpBeforeCloseFinal - zenTC.Agility * 2.1625f, targetTC.Health, 0.1f,
+                "T close final dash must deal 2.1625 x AGI.");
 
-            // 3. T Distant final dash: boosted (2.925 -> 3.4875 x AGI at full charge).
+            // 3. T Distant final dash: boosted (4.5 -> 5.0625 x AGI at full charge).
             var simTD = new Simulation();
             var zenTD = simTD.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
             var targetTD = simTD.Spawn(1, new Vector2(1600f, 0f), 10000f, 0f);
@@ -418,10 +418,10 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simTD.Apply(zenTD, Order.CastOn(8, targetTD.Id, targetTD.Position)));
             for (int i = Ticks(3.0); i > 0 && tD.Stage != ThunderDanceStage.Final; i--) simTD.Step();
             Assert.AreEqual(10000f, targetTD.Health, 0.01f);
-            Assert.AreEqual(zenTD.Agility * 3.4875f, tD.EstimateDashHitDamage(simTD, zenTD, zenTD.Dash, targetTD), 0.05f);
+            Assert.AreEqual(zenTD.Agility * 5.0625f, tD.EstimateDashHitDamage(simTD, zenTD, zenTD.Dash, targetTD), 0.05f);
             for (int i = Ticks(1.0); i > 0 && tD.Stage == ThunderDanceStage.Final; i--) simTD.Step();
-            Assert.AreEqual(10000f - zenTD.Agility * 3.4875f, targetTD.Health, 0.1f,
-                "T distant final dash must deal 3.4875 x AGI.");
+            Assert.AreEqual(10000f - zenTD.Agility * 5.0625f, targetTD.Health, 0.1f,
+                "T distant final dash must deal 5.0625 x AGI.");
 
             // 4. F cooldown: 75 -> 65 s.
             var simF = new Simulation();

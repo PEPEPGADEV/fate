@@ -309,14 +309,14 @@ namespace Fbt.Core.Tests
             float baseDealt = 10000f - target0.Health;
 
             // Same setup with Red #1 (pure damage, zero MR/stat shred) and 20 passive stacks (20% MaxHP dealt):
-            // 20 stacks grant both +20% G bonus damage AND +20% Destruction incoming damage amp (1.20 * 1.20 = 1.44x).
+            // 20 Destruction stacks already grant +20% incoming damage amp, so G must NOT double-scale (1.20x total, not 1.44x).
             var sim20 = new Simulation();
             var li20 = SpawnLiShuwen(sim20, 0, 0f, 0f);
             Assert.IsTrue(sim20.AddTalentCurrency(li20, TalentTier.Red, 1));
             Assert.IsTrue(sim20.UnlockTalent(li20, LiShuwenTalents.LethalShadow));
             var target20 = sim20.Spawn(1, new Vector2(360f, 0f), 10000f, 300f, Loadouts.Proto);
             Simulation.Face(target20, -Vector2.UnitX, instant: true); // frontal so no x2 backstab
-            LiShuwenTalents.DealSkillDamage(sim20, li20, target20, 2000f, out _); // 20% of 10000 MaxHP -> 20 stacks
+            LiShuwenTalents.DealSkillDamage(sim20, li20, target20, 4000f, out _); // 40% of 10000 MaxHP * 0.5 -> 20 stacks
             Assert.AreEqual(20, LiShuwenShredModifier.Of(target20).Stacks);
             float hpBeforeG = target20.Health;
 
@@ -326,9 +326,9 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < TestTime.Ticks(11.0f) && combo20.Active; i++) sim20.Step();
             float stackedDealt = hpBeforeG - target20.Health;
 
-            Assert.AreEqual(agiBeforeG * combo20.TotalDamageMultiplier * 1.20f * 1.20f, stackedDealt, 1.5f,
-                "20 Destruction stacks must grant +20% G stack bonus and +20% incoming damage amp");
-            Assert.Greater(stackedDealt, baseDealt * 1.40f);
+            Assert.AreEqual(agiBeforeG * combo20.TotalDamageMultiplier * 1.20f, stackedDealt, 1.5f,
+                "20 Destruction stacks must grant single +20% damage scaling on G (no double-scaling)");
+            Assert.Greater(stackedDealt, baseDealt * 1.18f);
         }
 
         [Test]
@@ -427,6 +427,54 @@ namespace Fbt.Core.Tests
             float backW = RunW(Vector2.UnitX, expectBackstabGeometry: true);
             Assert.AreEqual(55f * 1.54f, frontW, 0.5f);
             Assert.AreEqual(frontW * 2f, backW, 0.5f, "Regular skills like W must still double from behind under LethalShadow");
+        }
+
+        [Test]
+        public void G_HarmonyTalent_ReducesGCooldownFromShredStacksOnHit_IncludingLethalFinish()
+        {
+            // 1. With Harmony talent (GrandmasterFlow), landing G on a target with 30 shred stacks
+            //    cuts G's cooldown by 30% of max CD (72s out of 240s), even when G kills the target.
+            var sim = new Simulation();
+            var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+            var target = sim.Spawn(1, new Vector2(360f, 0f), 400f, 300f, Loadouts.Proto);
+            Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.GrandmasterFlow));
+
+            for (int i = 0; i < 30; i++)
+            {
+                target.Health = 400f;
+                LiShuwenTalents.DealSkillDamage(sim, li, target, 1f);
+            }
+            Assert.AreEqual(30, LiShuwenShredModifier.Of(target).Stacks);
+
+            var combo = LiShuwenCombo.Of(li);
+            Assert.IsTrue(sim.Apply(li, Order.Cast(LiShuwenCombo.AbilitySlotIndex, new Vector2(800f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(2.0f) && combo.Stage != LiShuwenComboStage.Chamber; i++) sim.Step();
+            Assert.AreEqual(LiShuwenComboStage.Chamber, combo.Stage);
+
+            float expectedCdAtLock = combo.EffectiveCooldown(li) * 0.70f - combo.CastTime;
+            Assert.AreEqual(expectedCdAtLock, combo.CooldownRemaining, 1.0f,
+                "30 shred stacks must cut G's max cooldown by 30% on hit under Harmony talent");
+
+            // Complete lethal finish: CD must NOT double-trigger when StrikeImpact deals damage.
+            float cdAtLock = combo.CooldownRemaining;
+            for (int i = 0; i < TestTime.Ticks(10.0f) && combo.Active; i++) sim.Step();
+            Assert.IsFalse(target.IsAlive);
+            Assert.Greater(combo.CooldownRemaining, cdAtLock - 8.5f,
+                "Harmony CDR on G must apply once per cast, not double-trigger on StrikeImpact");
+
+            // 2. Without Harmony talent, shred stacks do NOT reduce G's cooldown.
+            var baseSim = new Simulation();
+            var baseLi = SpawnLiShuwen(baseSim, 0, 0f, 0f);
+            var baseTarget = baseSim.Spawn(1, new Vector2(360f, 0f), 10000f, 300f, Loadouts.Proto);
+            for (int i = 0; i < 30; i++)
+                LiShuwenTalents.DealSkillDamage(baseSim, baseLi, baseTarget, 1f);
+            var baseCombo = LiShuwenCombo.Of(baseLi);
+            Assert.IsTrue(baseSim.Apply(baseLi, Order.Cast(LiShuwenCombo.AbilitySlotIndex, new Vector2(800f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(2.0f) && baseCombo.Stage != LiShuwenComboStage.Chamber; i++) baseSim.Step();
+            Assert.AreEqual(LiShuwenComboStage.Chamber, baseCombo.Stage);
+            Assert.Greater(baseCombo.CooldownRemaining, baseCombo.Cooldown - 3.0f,
+                "Base Li Shuwen without Harmony talent must not receive G stack CDR");
         }
     }
 }

@@ -25,16 +25,16 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(t);
             Assert.AreEqual(7, Loadouts.Slots(Loadouts.LiShuwen)[6], "LiShuwen T must occupy slot T (index 6)");
             Assert.AreEqual(LiShuwenCombo.AbilitySlotIndex, Loadouts.Slots(Loadouts.LiShuwen)[7], "Slot G must map to LiShuwenCombo");
-            Assert.AreEqual(340f, t.ConeLength, 1e-3f, "Shortened T cone length must match KV");
+            Assert.AreEqual(400f, t.ConeLength, 1e-3f, "T cone length must match KV (400)");
             Assert.AreEqual(0, t.CombatLevel, "T must have no CombatLevel");
             Assert.AreEqual(0, t.EffectiveCombatLevel(li));
-            Assert.AreEqual(32.3f, t.Cooldown, 1e-3f, "T cooldown must match KV (32.3s)");
+            Assert.AreEqual(26.3f, t.Cooldown, 1e-3f, "T cooldown must match KV (26.3s)");
             Assert.AreEqual(25.5f, LiShuwenR.Of(li).Cooldown, 1e-3f, "R cooldown must match KV (25.5s)");
             Assert.AreEqual(0f, t.DamageReduction, 1e-4f, "T must have no damage reduction");
 
             Assert.IsTrue(sim.Apply(li, Order.Cast(7, new Vector2(500f, 0f))));
             Assert.AreEqual(LiShuwenTStage.Charge, t.Stage, "Pressing T must immediately begin Charge without Walk stage");
-            Assert.Greater(t.CooldownRemaining, 30f, "Cooldown must start immediately on direct cast");
+            Assert.Greater(t.CooldownRemaining, 25f, "Cooldown must start immediately on direct cast");
             Assert.AreEqual(0f, li.IncomingDamageReduction, 1e-4f);
             Assert.IsNull(LiShuwenTStanceModifier.Of(li));
             Assert.AreEqual(-1f, t.ActiveWindowFraction(sim, li, out _), 1e-4f);
@@ -175,18 +175,18 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void PassiveStacks_ScaleKnockbackDistanceAndSpeed_From65PercentBase()
+        public void PassiveStacks_ScaleKnockbackDistanceAndSpeed_From100PercentBase()
         {
             var sim = new Simulation();
             var li = SpawnLiShuwen(sim, 0, 0f, 0f);
             var lowStacks = sim.Spawn(1, new Vector2(150f, 0f), 10000f, 300f, Loadouts.Proto);
             var highStacks = sim.Spawn(1, new Vector2(150f, 400f), 10000f, 300f, Loadouts.Proto);
             var d = LiShuwenD.Of(li);
-            Assert.AreEqual(0.65f, d.KnockbackBaseMultiplier, 1e-4f);
+            Assert.AreEqual(1.0f, d.KnockbackBaseMultiplier, 1e-4f);
 
-            // At 0 stacks: base cut by 35% (0.65x distance and speed).
-            Assert.AreEqual(0.65f, LiShuwenTalents.KnockbackDistanceMultiplier(li, lowStacks), 1e-4f);
-            Assert.AreEqual(0.65f, LiShuwenTalents.KnockbackSpeedMultiplier(li, lowStacks), 1e-4f);
+            // At 0 stacks: full 1.0x base distance and speed (base KV values already reflect the 65% baseline).
+            Assert.AreEqual(1.0f, LiShuwenTalents.KnockbackDistanceMultiplier(li, lowStacks), 1e-4f);
+            Assert.AreEqual(1.0f, LiShuwenTalents.KnockbackSpeedMultiplier(li, lowStacks), 1e-4f);
 
             // Stack 25 LiShuwenShredModifier stacks on highStacks enemy.
             for (int i = 0; i < 25; i++)
@@ -197,8 +197,8 @@ namespace Fbt.Core.Tests
             float highDistMult = LiShuwenTalents.KnockbackDistanceMultiplier(li, highStacks);
             float lowSpeedMult = LiShuwenTalents.KnockbackSpeedMultiplier(li, lowStacks);
             float highSpeedMult = LiShuwenTalents.KnockbackSpeedMultiplier(li, highStacks);
-            Assert.Greater(highDistMult, 1.35f);
-            Assert.Greater(highSpeedMult, 1.45f);
+            Assert.Greater(highDistMult, 2.0f);
+            Assert.Greater(highSpeedMult, 2.2f);
             Assert.Greater(highDistMult, lowDistMult);
             Assert.Greater(highSpeedMult, lowSpeedMult);
 
@@ -360,12 +360,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(350f + d.Destruction * 2.0f, li.CurrentMoveSpeed, 1e-2f);
             Assert.AreEqual(1f + d.Destruction * 0.01f, li.IncomingDamageMultiplier, 1e-3f);
 
-            // Max Destruction (100) grants +20 all stats, +200 MS (550 total), and doubles incoming damage (+100%, 1:1).
+            // Max Destruction (100) grants +20 Agility only, +200 MS (550 total), and doubles incoming damage (+100%, 1:1).
             LiShuwenTalents.DealSkillDamage(sim, li, enemy, 5000f / (1f - enemy.MagicResistance));
             Assert.AreEqual(100f, d.Destruction, 1e-3f);
-            Assert.AreEqual(baseStr + 20f, li.Strength, 1e-2f);
-            Assert.AreEqual(baseAgi + 20f, li.Agility, 1e-2f);
-            Assert.AreEqual(baseInt + 20f, li.Intelligence, 1e-2f);
+            Assert.AreEqual(baseStr, li.Strength, 1e-2f, "Destruction must NOT boost Strength");
+            Assert.AreEqual(baseAgi + 20f, li.Agility, 1e-2f, "100 Destruction must grant +20 Agility");
+            Assert.AreEqual(baseInt, li.Intelligence, 1e-2f, "Destruction must NOT boost Intelligence");
             Assert.AreEqual(550f, li.CurrentMoveSpeed, 1e-2f);
             Assert.AreEqual(2.0f, li.IncomingDamageMultiplier, 1e-3f);
             li.Health = li.MaxHealth;
@@ -645,7 +645,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, coneBurstCues, "Locked Destruction T must not emit frontal cone shockwave cues");
             Assert.AreEqual(bystanderHpBefore, bystander.Health, 1e-2f, "Locked single-target strikes must not hit other units in the cone");
             Assert.Greater(enemyHpBefore - enemy.Health, 100f, "Fled locked target must take all 4 pure ticks from afar");
-            int expectedRed1Stacks = (int)System.MathF.Floor(((enemyHpBefore - enemy.Health) / enemy.MaxHealth) * 100f + 1e-4f);
+            int expectedRed1Stacks = (int)System.MathF.Floor(((enemyHpBefore - enemy.Health) / enemy.MaxHealth) * 100f * LiShuwenD.Of(li).Red1ShredStacksPerMaxHpPercent + 1e-4f);
             Assert.AreEqual(expectedRed1Stacks, LiShuwenShredModifier.Of(enemy)?.Stacks ?? 0, "Destruction locked ticks must accumulate % Max HP stacks");
             Assert.IsNotNull(enemy.Knockback, "Final locked tick must still knock back the locked enemy");
 
@@ -677,6 +677,41 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-1, t.LockedTargetId);
             Assert.AreEqual(4, fallbackConeCues, "Missed first jab must fall back to normal cone burst");
             Assert.AreEqual(fledHp, enemy.Health, 1e-2f, "Enemy who dodged before first jab must not be hit");
+
+            // 3. Distant enemy inside the 400u cone (280u > DestructionJabRange 150u) must NOT trigger locked remote pokes
+            //    and must NOT be stunned by the point-blank first jab; burst shockwave still hits at range.
+            t.CooldownRemaining = 0f;
+            li.Position = Vector2.Zero;
+            enemy.Position = new Vector2(280f, 0f);
+            enemy.Knockback = null;
+            enemy.Health = enemy.MaxHealth;
+            enemy.modifiers.Clear();
+            Assert.IsTrue(sim.Apply(li, Order.Cast(7, new Vector2(400f, 0f))));
+            for (int i = 0; i < TestTime.Ticks(0.60f) && !t.JabEmitted; i++) sim.Step();
+            Assert.IsTrue(t.JabEmitted);
+            Assert.AreEqual(-1, t.LockedTargetId, "Distant enemy (> 150u) in cone must NOT lock Destruction T");
+            Assert.IsFalse(enemy.IsStunned, "Point-blank first jab must NOT stun distant enemies (> 150u)");
+
+            float distHpBefore = enemy.Health;
+            int distConeCues = 0, distLockedCues = 0, distLockedVictimCues = 0;
+            lastEvId = sim.Events.Count > 0 ? sim.Events[sim.Events.Count - 1].Id : 0;
+            for (int i = 0; i < TestTime.Ticks(1.5f) && t.Active; i++)
+            {
+                sim.Step();
+                foreach (var ev in sim.Events)
+                {
+                    if (ev.Id <= lastEvId) continue;
+                    lastEvId = ev.Id;
+                    if (ev.Kind != SimEventKind.AbilityCue || ev.UnitId != li.Id || ev.AbilityIndex != 7) continue;
+                    if (ev.SecondaryId >= LiShuwenT.CueLockedVictimHitBase) distLockedVictimCues++;
+                    else if (ev.SecondaryId >= LiShuwenT.CueLockedBurstTickBase && ev.SecondaryId <= LiShuwenT.CueLockedBurstFinal) distLockedCues++;
+                    else if (ev.SecondaryId >= LiShuwenT.CueBurstTickBase && ev.SecondaryId <= LiShuwenT.CueBurstFinal) distConeCues++;
+                }
+            }
+            Assert.AreEqual(4, distConeCues, "Distant Destruction T must fire normal 4-tick cone wave");
+            Assert.AreEqual(0, distLockedCues, "Distant Destruction T must NOT emit locked burst cues");
+            Assert.AreEqual(0, distLockedVictimCues, "Distant Destruction T must NOT emit locked victim pokes");
+            Assert.Less(enemy.Health, distHpBefore, "Distant enemy staying in cone still takes normal cone wave damage");
         }
 
         [Test]
@@ -777,21 +812,21 @@ namespace Fbt.Core.Tests
             var t = LiShuwenT.Of(li);
             var g = LiShuwenCombo.Of(li);
 
-            // 1. Cooldowns (Q = 15.3s, F = 30s, ShadowF = 20s, R = 25.5s, T = 32.3s).
-            Assert.AreEqual(15.3f, q.Cooldown, 1e-3f);
-            Assert.AreEqual(10f, w.Cooldown, 1e-3f);
-            Assert.AreEqual(14f, e.Cooldown, 1e-3f);
+            // 1. Cooldowns (Q = 12.8s, W = 8s, E = 11.5s, F = 30s, ShadowF = 20s, R = 25.5s, T = 26.3s).
+            Assert.AreEqual(12.8f, q.Cooldown, 1e-3f);
+            Assert.AreEqual(8f, w.Cooldown, 1e-3f);
+            Assert.AreEqual(11.5f, e.Cooldown, 1e-3f);
             Assert.AreEqual(25.5f, r.Cooldown, 1e-3f);
             Assert.AreEqual(30f, f.Cooldown, 1e-3f);
             Assert.AreEqual(20f, sf.Cooldown, 1e-3f);
-            Assert.AreEqual(32.3f, t.Cooldown, 1e-3f);
+            Assert.AreEqual(26.3f, t.Cooldown, 1e-3f);
             Assert.AreEqual(240f, g.Cooldown, 1e-3f);
 
             // 1b. Stat scaling multipliers (unified KV scalings across Base, Harmony, and Destruction).
             Assert.AreEqual(1.1f, q.MinDamageMultiplier, 1e-4f);
             Assert.AreEqual(3.02f, q.MaxDamageMultiplier, 1e-4f);
             Assert.AreEqual(1.1f, q.WallDamageMultiplier, 1e-4f);
-            Assert.AreEqual(0.99f, q2.DamageMultiplier, 1e-4f);
+            Assert.AreEqual(1.0f, q2.DamageMultiplier, 1e-4f);
             Assert.AreEqual(1.54f, w.DamageMultiplier, 1e-4f);
             Assert.AreEqual(1.1f, w.WallDamageMultiplier, 1e-4f);
             Assert.AreEqual(0.465f, w.FlurryStrikeDamageMultiplier, 1e-4f);
@@ -806,8 +841,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2.155f, t.DamageMultiplier, 1e-4f);
             Assert.AreEqual(7.15f, g.FinisherDamageMultiplier, 1e-4f);
 
-            // 2. W, R strikes, and T have no CombatLevel (0 even with Ilyasviel Blessing or Red #1 LethalShadow),
+            // 2. Q2, W, R strikes, and T have no CombatLevel (0 even with Ilyasviel Blessing or Red #1 LethalShadow),
             //    while R's PhantomAssault glasses projectile is LVL 1.
+            Assert.AreEqual(0, q2.BaseCombatLevel);
+            Assert.AreEqual(0, q2.EffectiveCombatLevel(li));
             Assert.AreEqual(0, w.BaseCombatLevel);
             Assert.AreEqual(0, w.EffectiveCombatLevel(li));
             Assert.AreEqual(0, r.BaseCombatLevel);
@@ -1037,16 +1074,16 @@ namespace Fbt.Core.Tests
             var dInfo = LiShuwenD.Of(destTLi);
             for (int i = 0; i < weights.Length; i++)
             {
-                float curStatSum = statSum + simDest * dInfo.DestructionStatsPerPoint * 2f;
+                float curStatSum = statSum + simDest * dInfo.DestructionStatsPerPoint;
                 float hit = curStatSum * 2.155f * weights[i] * (1f + simStacks * dInfo.Red1ShredDamageAmpPerStack / 100f);
                 expectedDestT += hit;
                 simDest = System.Math.Min(dInfo.DestructionMax, simDest + (hit / 100f) * dInfo.DestructionGainPer100Damage);
-                float totalPct = simRem + (hit / destTEnemy.MaxHealth) * 100f;
+                float totalPct = simRem + (hit / destTEnemy.MaxHealth) * 100f * dInfo.Red1ShredStacksPerMaxHpPercent;
                 int gained = (int)System.MathF.Floor(totalPct + 1e-4f);
                 simStacks = System.Math.Min(dInfo.Red1ShredMaxStacks, simStacks + gained);
                 simRem = System.Math.Max(0f, totalPct - gained);
             }
-            Assert.AreEqual(expectedDestT, destTDealt, 0.5f, "Destruction frontal T must deal 1.0x of 2.155x Pure damage with 0.3 stats/Destruction and +1%/stack amp");
+            Assert.AreEqual(expectedDestT, destTDealt, 0.5f, "Destruction frontal T must deal 1.0x of 2.155x Pure damage with 0.2 stats/Destruction and +1%/stack amp");
             Assert.Greater(baseTHp - baseTEnemy.Health, 150f);
         }
     }

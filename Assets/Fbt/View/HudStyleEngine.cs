@@ -277,6 +277,7 @@ namespace Fbt.View
     {
         readonly Vector2[] wingPts = new Vector2[8];
         readonly Vector2[] shieldPts = new Vector2[8];
+        VisualElement clockBox;
 
         public DuelHeaderChrome()
         {
@@ -293,7 +294,7 @@ namespace Fbt.View
         public static DuelHeaderChrome Attach(VisualElement host)
         {
             if (host == null) return null;
-            var el = new DuelHeaderChrome();
+            var el = new DuelHeaderChrome { clockBox = host.Q("clock-box") };
             host.Insert(0, el);
             return el;
         }
@@ -305,7 +306,9 @@ namespace Fbt.View
 
             ref readonly var spec = ref HudStyleEngine.Current;
             var p = ctx.painter2D;
-            float cx = r.center.x;
+            float cx = clockBox != null && clockBox.layout.width > 0f
+                ? clockBox.layout.center.x
+                : r.center.x;
             float shieldHalfW = 78f;
             float wingBottom = r.yMax - 12f;
             float shieldDrop = spec.Style == HudVisualStyle.Chaldea ? 0f : 6f;

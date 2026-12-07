@@ -82,8 +82,8 @@ namespace Fbt.View
         long shownSeconds = -1;
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
-        int shownDefeatSec = -1, shownDefeatTeam = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
-        bool shownNoTimeLimit, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud;
+        int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
+        bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud;
         float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
         float fpsTimer;
         int fpsFrames;
@@ -722,6 +722,9 @@ namespace Fbt.View
                 if (roundCountdown != null) roundCountdown.style.display = DisplayStyle.None;
                 shownZoneMode = -1;
                 shownZoneActSec = -1;
+                shownOvertimeActive = false;
+                shownOvertimePct = -1;
+                shownOvertimeGraceTenths = -1;
                 lastSkyRound = 0;
                 return;
             }
@@ -729,7 +732,7 @@ namespace Fbt.View
             var rounds = world.Rounds;
             int ownTeam = own?.Team ?? 0;
 
-            int phaseKind = world.Paused ? 3 : rounds.MatchEnded ? 2 : rounds.InBuyPhase ? 1 : 0;
+            int phaseKind = world.Paused ? 3 : rounds.MatchEnded ? 2 : rounds.InBuyPhase ? 1 : rounds.OvertimeActive ? 4 : 0;
             if (rounds.RoundNumber != shownRoundNumber || phaseKind != shownPhaseKind || !shownMatchMode)
             {
                 shownRoundNumber = rounds.RoundNumber;
@@ -741,6 +744,7 @@ namespace Fbt.View
                     phaseLabel.text = phaseKind == 3 ? "ПАУЗА"
                         : phaseKind == 2 ? "КОНЕЦ МАТЧА"
                         : phaseKind == 1 ? "ЗАКУПКА"
+                        : phaseKind == 4 ? "ОВЕРТАЙМ"
                         : "БОЙ";
                 }
                 if (goalLabel != null)
@@ -757,14 +761,20 @@ namespace Fbt.View
                 if (mapSky != null) mapSky.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
             }
 
+            bool inOvertime = !rounds.InBuyPhase && !rounds.NoTimeLimit && rounds.OvertimeActive;
             long remSec = rounds.InBuyPhase
                 ? Mathf.CeilToInt(Mathf.Max(0f, rounds.BuyTimeRemaining))
-                : rounds.NoTimeLimit ? -2 : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
-            if (remSec != shownSeconds || rounds.NoTimeLimit != shownNoTimeLimit)
+                : rounds.NoTimeLimit ? -2
+                : inOvertime ? Mathf.FloorToInt(Mathf.Max(0f, rounds.OvertimeElapsed))
+                : Mathf.CeilToInt(Mathf.Max(0f, rounds.Remaining));
+            if (remSec != shownSeconds || rounds.NoTimeLimit != shownNoTimeLimit || inOvertime != shownOvertimeActive)
             {
                 shownSeconds = remSec;
                 shownNoTimeLimit = rounds.NoTimeLimit;
-                clock.text = !rounds.InBuyPhase && rounds.NoTimeLimit ? "∞" : $"{remSec / 60}:{remSec % 60:00}";
+                shownOvertimeActive = inOvertime;
+                clock.text = !rounds.InBuyPhase && rounds.NoTimeLimit ? "∞"
+                    : inOvertime ? $"+{remSec / 60}:{remSec % 60:00}"
+                    : $"{remSec / 60}:{remSec % 60:00}";
             }
 
             UpdateRoundZoneBar(rounds, ownTeam);
@@ -775,17 +785,50 @@ namespace Fbt.View
                 {
                     int sec = Mathf.Max(1, Mathf.CeilToInt(defeatRem));
                     roundCountdown.style.display = DisplayStyle.Flex;
-                    if (sec != shownDefeatSec || losingTeam != shownDefeatTeam)
+                    roundCountdown.EnableInClassList("overtime", false);
+                    if (sec != shownDefeatSec || losingTeam != shownDefeatTeam || shownOvertimePct >= 0)
                     {
                         shownDefeatSec = sec;
                         shownDefeatTeam = losingTeam;
+                        shownOvertimePct = -1;
+                        shownOvertimeGraceTenths = -1;
                         roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ СИНИХ: {sec}" : $"ПОРАЖЕНИЕ КРАСНЫХ: {sec}";
+                    }
+                }
+                else if (rounds.OvertimeActive && rounds.Active && !rounds.MatchEnded)
+                {
+                    int bonusPct = rounds.OvertimeDamageBonusPercent;
+                    bool burning = rounds.OvertimeGraceRemaining < RoundState.OvertimeGraceDuration - 0.05f;
+                    int graceTenths = burning ? Mathf.Clamp(Mathf.CeilToInt(rounds.OvertimeGraceRemaining * 10f), 0, 15) : -1;
+                    roundCountdown.style.display = DisplayStyle.Flex;
+                    roundCountdown.EnableInClassList("overtime", true);
+                    if (bonusPct != shownOvertimePct || graceTenths != shownOvertimeGraceTenths || shownDefeatSec >= 0)
+                    {
+                        shownOvertimePct = bonusPct;
+                        shownOvertimeGraceTenths = graceTenths;
+                        shownDefeatSec = -1;
+                        if (burning)
+                        {
+                            string timerText = (graceTenths * 0.1f).ToString("0.0");
+                            roundCountdown.text = bonusPct > 0
+                                ? $"ОВЕРТАЙМ · {timerText} с · УРОН +{bonusPct}%"
+                                : $"ОВЕРТАЙМ · {timerText} с";
+                        }
+                        else
+                        {
+                            roundCountdown.text = bonusPct > 0
+                                ? $"ОВЕРТАЙМ · УРОН +{bonusPct}%"
+                                : "ОВЕРТАЙМ · КОНТЕСТ ЗОНЫ";
+                        }
                     }
                 }
                 else
                 {
                     roundCountdown.style.display = DisplayStyle.None;
+                    roundCountdown.EnableInClassList("overtime", false);
                     shownDefeatSec = -1;
+                    shownOvertimePct = -1;
+                    shownOvertimeGraceTenths = -1;
                 }
             }
         }

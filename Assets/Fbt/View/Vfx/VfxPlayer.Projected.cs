@@ -44,7 +44,6 @@ namespace Fbt.View
         {
             public Material Material;
             public MaterialPropertyBlock Block;
-            public GraphicsBuffer BoundBuffer;
         }
 
         static readonly int ProjectedStride = Marshal.SizeOf<ProjectedDecalRecord>();
@@ -84,11 +83,7 @@ namespace Fbt.View
         {
             const int decalCap = 64;
             batch.Decals.EnsureCapacity(decalCap);
-            if (batch.DecalBuffer == null || batch.DecalBuffer.count < decalCap)
-            {
-                batch.DecalBuffer?.Release();
-                batch.DecalBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, decalCap, ProjectedStride);
-            }
+            PrewarmBuffer(ref batch.DecalBuffer, decalCap, ProjectedStride);
             foreach (var kv in projectedMaterials)
                 if (kv.Value.Valid) GetOrCreateProjectedBlock(batch, kv.Key);
         }
@@ -163,12 +158,10 @@ namespace Fbt.View
             var block = new MaterialPropertyBlock();
             block.SetTexture(IdBaseMap, asset.ColorTexture);
             block.SetTexture(IdMaskMap, asset.MaskTexture);
-            if (batch.DecalBuffer != null) block.SetBuffer(IdRecords, batch.DecalBuffer);
             var entry = new ProjectedBlockEntry
             {
                 Material = asset.Material,
                 Block = block,
-                BoundBuffer = batch.DecalBuffer,
             };
             batch.ProjectedBlocks[vmatPath] = entry;
             return entry;
@@ -248,19 +241,6 @@ namespace Fbt.View
             var children = s.Children;
             for (int c = 0; c < children.Count; c++)
                 CollectProjectedTree(batch, children[c]);
-        }
-
-        static void RebindProjectedEntries(CameraBatch batch)
-        {
-            if (batch.DecalBuffer == null) return;
-            foreach (var entry in batch.ProjectedBlocks.Values)
-            {
-                if (!ReferenceEquals(entry.BoundBuffer, batch.DecalBuffer))
-                {
-                    entry.Block.SetBuffer(IdRecords, batch.DecalBuffer);
-                    entry.BoundBuffer = batch.DecalBuffer;
-                }
-            }
         }
 
         static Num.Vector3 SafeInvAxis(Num.Vector3 axis)

@@ -377,8 +377,8 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Shirou R (unlocked at Stage 3): Shiro's Projection — selects any game item (Base Shop,
-    /// Black Market +50% gold cost, one-use base Zelretch Sword, or own hero Relic) and channels
+    /// Shirou R (unlocked at Stage 1): Shiro's Projection — selects any game item (Base Shop,
+    /// Black Market +75% gold cost, one-use base Zelretch Sword, or own hero Relic) and channels
     /// Command Seals at 1 s per seal (ceil(effectiveGold / 1000), priceless = 20000;
     /// -5%/stage discount stacking with Stage 5 -25%, plus +1 free projection/round up to 3 from Stage 3).
     /// Partial progress persists per item across casts, interrupts, and rounds.
@@ -395,7 +395,7 @@ namespace Fbt.Core
         public int GoldPerMana { get; set; } = 1000;
         public int PricelessGold { get; set; } = 20000;
         public int MaxFreeProjections { get; set; } = 3;
-        public int BlackMarketCostBonusPercent { get; set; } = 50;
+        public int BlackMarketCostBonusPercent { get; set; } = 75;
 
         public int FreeProjections { get; private set; }
         public ItemId ActiveItem { get; private set; }
@@ -431,7 +431,7 @@ namespace Fbt.Core
             int goldPerMana = block != null ? (int)Kv1.Float(block, "gold_per_mana", 1000f) : 1000;
             int pricelessGold = block != null ? (int)Kv1.Float(block, "priceless_gold", 20000f) : 20000;
             int maxFree = block != null ? (int)Kv1.Float(block, "max_free_projections", 3f) : 3;
-            int bmBonus = block != null ? (int)Kv1.Float(block, "black_market_cost_bonus_pct", 50f) : 50;
+            int bmBonus = block != null ? (int)Kv1.Float(block, "black_market_cost_bonus_pct", 75f) : 75;
             return new ShiroProjection
             {
                 CastTime = secPerMana,

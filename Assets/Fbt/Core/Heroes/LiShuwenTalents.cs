@@ -15,13 +15,13 @@ namespace Fbt.Core
         public const int TemperedBody = 1;
         /// <summary>+1.0 x STR damage and +0.35s stun when slamming an enemy into an obstacle (Q/W/E &amp; TwinBarge sandwich).</summary>
         public const int WallCrusher = 2;
-        /// <summary>-6s T cooldown and +0.72 x (STR + AGI) total T damage.</summary>
+        /// <summary>+0.72 x (STR + AGI) total T damage.</summary>
         public const int OneInchPower = 3;
         /// <summary>+12 Agility and +25 Move Speed (persists through passive break).</summary>
         public const int SwiftStep = 4;
-        /// <summary>-2.5s Q and E cooldowns and +100 E dash distance.</summary>
+        /// <summary>+100 E dash distance.</summary>
         public const int RelentlessAdvance = 5;
-        /// <summary>-2s W cooldown, +50 W and R cast range, and +0.21 x AGI per R strike.</summary>
+        /// <summary>+50 W and R cast range, and +0.21 x AGI per R strike.</summary>
         public const int CloseQuarters = 6;
         /// <summary>+2s D shred duration, +15% Harmony gain in Meditation, and +15% Destruction gain from damage dealt.</summary>
         public const int YinYangFlow = 7;
@@ -47,13 +47,10 @@ namespace Fbt.Core
         public const float TemperedBodyMaxHealthBonus = 300f;
         public const float WallCrusherDamageBonus = 1.0f;
         public const float WallCrusherStunBonus = 0.35f;
-        public const float OneInchCooldownReduction = 6f;
         public const float OneInchDamageBonus = 0.72f;
         public const float SwiftStepAgilityBonus = 12f;
         public const float SwiftStepMoveSpeedBonus = 25f;
-        public const float RelentlessCooldownReduction = 2.5f;
         public const float RelentlessEDashBonus = 100f;
-        public const float CloseQuartersWCooldownReduction = 2f;
         public const float CloseQuartersCastRangeBonus = 50f;
         public const float CloseQuartersRStrikeDamageBonus = 0.21f;
         public const float YinYangFlowShredDurationBonus = 2f;
@@ -77,12 +74,6 @@ namespace Fbt.Core
         public static bool HasGhostLunge(Unit unit) => Has(unit, GhostLunge);
         public static bool HasLethalShadow(Unit unit) => Has(unit, LethalShadow);
         public static bool HasGrandmasterFlow(Unit unit) => Has(unit, GrandmasterFlow);
-
-        public static float EffectiveReducedCooldown(Unit caster, float baseCooldown, float reduction)
-        {
-            float cd = reduction > 0f ? Math.Max(0.5f, baseCooldown - reduction) : baseCooldown;
-            return caster != null ? cd * caster.CooldownMultiplier : cd;
-        }
 
         public static float EffectiveWallDamageMultiplier(Unit caster, float baseMultiplier) =>
             baseMultiplier > 0f && HasWallCrusher(caster) ? baseMultiplier + WallCrusherDamageBonus : baseMultiplier;
@@ -110,20 +101,22 @@ namespace Fbt.Core
         }
 
         internal static float EstimateSkillDamage(Simulation sim, Unit caster, Unit target, float rawAmount,
-            Vector2? attackOrigin = null, bool allowBackstab = true)
+            Vector2? attackOrigin = null, bool allowBackstab = true, float backstabMultiplier = 2f, bool forceBackstab = false)
         {
             bool red1 = HasLethalShadow(caster);
-            if (red1 && allowBackstab && IsBackstab(caster, target, attackOrigin)) rawAmount *= 2f;
+            if (red1 && allowBackstab && backstabMultiplier > 1f && (forceBackstab || IsBackstab(caster, target, attackOrigin)))
+                rawAmount *= backstabMultiplier;
             return sim.EstimateHitDamage(caster, target, rawAmount, magical: !red1);
         }
 
         internal static float DealSkillDamage(Simulation sim, Unit caster, Unit target, float rawAmount,
             out bool landedHit, bool isDirect = true, Vector2? attackOrigin = null,
             bool multiTickOnRed2 = false, bool breaksInvisibility = true, bool allowBackstab = true,
-            Ability sourceAbility = null)
+            Ability sourceAbility = null, float backstabMultiplier = 2f, bool forceBackstab = false)
         {
             bool red1 = HasLethalShadow(caster);
-            if (red1 && allowBackstab && IsBackstab(caster, target, attackOrigin)) rawAmount *= 2f;
+            if (red1 && allowBackstab && backstabMultiplier > 1f && (forceBackstab || IsBackstab(caster, target, attackOrigin)))
+                rawAmount *= backstabMultiplier;
 
             if (!red1 && multiTickOnRed2 && HasGrandmasterFlow(caster))
             {
@@ -160,15 +153,16 @@ namespace Fbt.Core
 
         internal static float DealSkillDamage(Simulation sim, Unit caster, Unit target, float rawAmount,
             bool isDirect = true, Vector2? attackOrigin = null, bool multiTickOnRed2 = false,
-            bool breaksInvisibility = true, bool allowBackstab = true, Ability sourceAbility = null) =>
-            DealSkillDamage(sim, caster, target, rawAmount, out _, isDirect, attackOrigin, multiTickOnRed2, breaksInvisibility, allowBackstab, sourceAbility);
+            bool breaksInvisibility = true, bool allowBackstab = true, Ability sourceAbility = null,
+            float backstabMultiplier = 2f, bool forceBackstab = false) =>
+            DealSkillDamage(sim, caster, target, rawAmount, out _, isDirect, attackOrigin, multiTickOnRed2, breaksInvisibility, allowBackstab, sourceAbility, backstabMultiplier, forceBackstab);
 
         public static float KnockbackDistanceMultiplier(Unit caster, Unit target)
         {
             var d = LiShuwenD.Of(caster);
-            float baseMult = d != null ? d.KnockbackBaseMultiplier : 0.65f;
+            float baseMult = d != null ? d.KnockbackBaseMultiplier : 1.0f;
             if (HasLethalShadow(caster)) return Math.Max(0.1f, baseMult);
-            float perStack = d != null ? d.KnockbackDistancePerStack : 0.03f;
+            float perStack = d != null ? d.KnockbackDistancePerStack : 0.045f;
             int stacks = target != null ? (LiShuwenShredModifier.Of(target)?.Stacks ?? 0) : 0;
             return Math.Max(0.1f, baseMult + stacks * perStack);
         }
@@ -176,9 +170,9 @@ namespace Fbt.Core
         public static float KnockbackSpeedMultiplier(Unit caster, Unit target)
         {
             var d = LiShuwenD.Of(caster);
-            float baseMult = d != null ? d.KnockbackBaseMultiplier : 0.65f;
+            float baseMult = d != null ? d.KnockbackBaseMultiplier : 1.0f;
             if (HasLethalShadow(caster)) return Math.Max(0.1f, baseMult);
-            float perStack = d != null ? d.KnockbackSpeedPerStack : 0.035f;
+            float perStack = d != null ? d.KnockbackSpeedPerStack : 0.05f;
             int stacks = target != null ? (LiShuwenShredModifier.Of(target)?.Stacks ?? 0) : 0;
             return Math.Max(0.1f, baseMult + stacks * perStack);
         }

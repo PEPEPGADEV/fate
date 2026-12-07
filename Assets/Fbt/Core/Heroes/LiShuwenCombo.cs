@@ -264,8 +264,15 @@ namespace Fbt.Core
             EmitCue(sim, caster, CueDashLaunch, caster.Position);
         }
 
-        float StackDamageMultiplier(Unit target) =>
-            1f + (target != null ? (LiShuwenShredModifier.Of(target)?.Stacks ?? 0) : 0) * BonusDamagePercentPerStack;
+        float StackDamageMultiplier(Unit target)
+        {
+            var shred = target != null ? LiShuwenShredModifier.Of(target) : null;
+            // Destruction (Red #1) shred stacks already apply +1%/stack via target IncomingDamageMultiplier;
+            // skip G's own per-stack multiplier there so stacks never double-scale.
+            if (shred == null || shred.Stacks <= 0 || shred.DamageAmpPercentPerStack > 1e-4f)
+                return 1f;
+            return 1f + shred.Stacks * BonusDamagePercentPerStack;
+        }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
             LiShuwenTalents.EstimateSkillDamage(sim, caster, target, caster.Agility * Math.Max(1f, TotalDamageMultiplier) * StackDamageMultiplier(target), allowBackstab: false);
@@ -278,7 +285,12 @@ namespace Fbt.Core
             {
                 LiShuwenTalents.DealSkillDamage(sim, caster, target, caster.Agility * Math.Max(1f, HitDamageMultiplier),
                     out bool landed, isDirect: true, allowBackstab: false);
-                if (landed) LiShuwenD.Of(caster)?.BreakHarmonyStealth();
+                if (landed)
+                {
+                    var d = LiShuwenD.Of(caster);
+                    d?.BreakHarmonyStealth();
+                    d?.TryApplyHarmonyCooldownReduction(sim, caster, target, this);
+                }
                 return;
             }
 
@@ -301,7 +313,9 @@ namespace Fbt.Core
                     return;
                 }
             }
-            LiShuwenD.Of(caster)?.BreakHarmonyStealth();
+            var liD = LiShuwenD.Of(caster);
+            liD?.BreakHarmonyStealth();
+            liD?.TryApplyHarmonyCooldownReduction(sim, caster, target, this);
             ApplyComboHold(sim, caster, target);
 
             var lockDir = Simulation.SafeDirection(caster.Position, target.Position, AttackDir, out _);

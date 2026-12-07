@@ -114,7 +114,7 @@ namespace Fbt.View
                 if (ev.SecondaryId >= ZenitsuD.CueRetaliationLightningBase
                     && ev.SecondaryId < ZenitsuD.CueRetaliationLightningBase + ZenitsuTalents.RetaliationLightningCount)
                 {
-                    if (!own && !(FogOfWarView.TrySampleSimPointVisible(ev.Position, out bool cueVis) ? cueVis : owner.IsPointVisible(ev.Position))) return;
+                    if (!own && !owner.IsPointVisible(ev.Position)) return;
                     var at = WorldScale.ToWorld(ev.Position);
                     var fx = owner.SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null,
                         ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
@@ -471,7 +471,7 @@ namespace Fbt.View
                 for (int i = 0; i < lightningPositions.Count; i++)
                 {
                     var position = lightningPositions[i];
-                    if (!own && !(FogOfWarView.TrySampleSimPointVisible(position, out bool boltVis) ? boltVis : IsPointVisible(position))) continue;
+                    if (!own && !IsPointVisible(position)) continue;
                     var at = WorldScale.ToWorld(position);
                     var fx = SpawnTimed(root + "zenitsu_g/zenitsu_lighting_strike.vpcf", unit, -1, null, ComboLightningVisualDuration, at, Quaternion.identity, destroyImmediate: true);
                     if (fx != null)

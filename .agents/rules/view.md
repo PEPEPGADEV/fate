@@ -11,17 +11,13 @@ globs: "**/Assets/Fbt/View/**"
   (`ClientPrediction.World` + 1-tick `VisualSmoothing` on local host; 60 Hz `ClientPrediction.Remote` /
   `RemoteInterpolation.World` on remote clients). Only positional grabs (`ZenitsuE`, `HeraclesCharge`,
   `LiShuwenR`) smoothly blend remote pose onto predicted coordinates without switching state/event/HUD timelines.
-- **Anti-duplication & clean boundaries**:
-  - Check `docs/API_INDEX.md` (`WorldScale`, `UnitViews`, `HudChrome`, `HudModifiers`, `PredictedEventFilter`,
-    `AbilityVisual`, `VfxPlayer`) and existing `UnitViews.Events.cs` helpers (`UnitViews.SyncLoopEffect`,
+- **View extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and `.cs` line-cap rules):
+  - Search the `Fbt.View` section of `docs/API_INDEX.md` and `UnitViews.Events.cs` helpers (`UnitViews.SyncLoopEffect`,
     `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`, `UnitViews.HitPos`)
-    before writing local helpers.
-  - Consume `SimEvent` (`PredictedEventFilter.IsTracked` for rollback-safe one-shots); never infer hits from
-    `Unit.LastDamagedTick` + distance or poll new per-ability `*Seq` / `Last*Tick` fields.
-  - Keep hero names/types out of shared HUD/View (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput`): drive
-    slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, numbers/flags from `Ability`, and bespoke camera/rig hooks through `IUnitLoadoutView` or narrow role interfaces (`I*`).
-  - Put new hero views into dedicated `IUnitLoadoutView` classes; never dump hero or shared helpers into
-    another hero's or skill's `UnitViews.*.cs` partial file to bypass the 1200-line cap (`DocsFreshnessTests`; soft target ~700–800 lines).
+    before writing local helpers; deduplicate rollback-safe one-shots via `PredictedEventFilter.IsTracked`.
+  - Keep hero types out of shared View/HUD (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput` — ratcheted
+    in `DocsFreshnessTests`): drive slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, and bespoke
+    per-hero presentation/hooks via dedicated `IUnitLoadoutView` classes or narrow `I*` role interfaces.
 - HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root.
 - Models import via `VmdlModelImporter` (`.fbtmodel.json` + `.png`, or `.vmdl`/`.vmat`/`.png` beside FBX; portrait cameras stripped).
   Read FBX take metadata in OnPreprocessAnimation and verify clips move skinned bones; prefer exact vmdl parent name before space fallback.
@@ -37,3 +33,18 @@ globs: "**/Assets/Fbt/View/**"
   and keep 3D `AudioSource` + `AudioLowPassFilter` on child `"Audio"` so 2D `Entry.ComboMusic` is never muffled.
 - Gate dead/downed enemy inspection (`HeroPanel`, `FollowCamera.CenterOn`), `DuelTopBar` round HP resets, `FogOfWarView`
   summon vision (`Loadouts.StrashilkaMine`/`Loadouts.StrashilkaHunter` give 0), and looping/trail/bone VFX strictly on fog visibility.
+- **Structured descriptions & strict Russian copy (`DescriptionBlocks`, reference: `AbilityVisuals.LiShuwen.cs`, `TalentVisuals.LiShuwen.cs`)**:
+  - Build ability, talent, and item descriptions via `DescriptionBlocks.Create` (rendered uniformly by `HeroPanel`, `KitInspectorView`,
+    and fullscreen right-inspector `TalentTreePanel` with string-cached rebuilds; legacy plain strings still fall back to `Label`).
+  - Layout order: `.AbilityIcon` chips (on talents modifying specific skills) -> `.Summary` (1–2 crisp sentences without repeating
+    header LVL/damage-kind/cast/CD pills; if a skill has both Active and Passive parts, always split them into two separate `.Summary`
+    blocks with highlighted `Активно:` / `Пассивно:`) -> `.Stat` key-value rows (`DescriptionBlocks.Damage`, `DescriptionBlocks.DamageRange`,
+    `DescriptionBlocks.Sec`, `DescriptionBlocks.Num`, `DescriptionBlocks.Ctrl`, `DescriptionBlocks.Guard`; dynamic LVL scaling belongs
+    here uniformly, not mixed between summary and note) -> `.Note` (stance/caveats)
+    -> `.Recast` (blue card inside any primary skill that has a recast/2nd form, pulling live stats from the recast ability so players
+    can read it in combat) -> `.Talent` / `.TalentPoints` (`white`/`yellow`/`red` callouts with optional skill icon; always split
+    multi-effect talent cards into short highlighted `.TalentPoints` bullets instead of multi-sentence prose walls).
+  - Strict Russian prose: no slang or anglicisms in mechanic text (use оглушение, отбрасывание, удар, отскок назад, применение способностей,
+    направленные в цель, по площади — never тычка/стан/отброс/бекдеш/скиллы/прожектайлы/таргетные/AoE/unit `u`); state exact area geometry
+    (e.g. `длина X · ширина A → B`, never vague «конус»); show real KV/Core rates and losses instead of «слегка» or hidden base multipliers;
+    omit self-evident non-effects players already infer visually.

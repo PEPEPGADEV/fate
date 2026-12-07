@@ -108,7 +108,8 @@ namespace Fbt.Vfx
         internal override void InitState(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: true);
         public override void Restart(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: false);
         public override void InitializeParticles(ParticleSystem s, int first) => EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: true);
-        public override void Simulate(ParticleSystem s) => EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: allTrailInputsLiteral);
+        public override void Simulate(ParticleSystem s) =>
+            EvaluateTrailInputs(s, s.State<TrailState>(this), allowSkip: allTrailInputsLiteral && tailColorLiteral && headColorLiteral);
 
         void EvaluateTrailInputs(ParticleSystem s, TrailState tst, bool allowSkip)
         {

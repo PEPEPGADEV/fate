@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using Fbt.Vfx;
-using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
@@ -24,22 +22,6 @@ namespace Fbt.View
             }
         }
 
-        struct MappedBatchBuffers
-        {
-            public NativeArray<CardInstance> Cards;
-            public NativeArray<TrailInstance> Trails;
-            public NativeArray<RopeVertex> Ropes;
-            public NativeArray<Wc3Vertex> Wc3;
-            public int WrittenCards;
-            public int WrittenTrails;
-            public int WrittenRopes;
-            public int WrittenWc3;
-            public bool CardLocked;
-            public bool TrailLocked;
-            public bool RopeLocked;
-            public bool Wc3Locked;
-        }
-
         static readonly Vector4 ScreenCamPos = Vector4.zero;
         static readonly Vector4 ScreenCamFwd = new Vector4(0f, 0f, -1f, 0f);
         static readonly Comparison<(float distance, Effect effect)> CompareOrderDesc = (a, b) => b.distance.CompareTo(a.distance);
@@ -53,7 +35,7 @@ namespace Fbt.View
             if (quadIndexBuffer != null && quadIndexBuffer.count >= neededIndices) return;
             int capQuads = Mathf.NextPowerOfTwo(Mathf.Max(maxQuads, 256));
             int indexCount = capQuads * 6;
-            quadIndexBuffer?.Release();
+            if (quadIndexBuffer != null) retiredBuffers.Add((quadIndexBuffer, Time.frameCount + BufferRetireFrames));
             quadIndexBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Index, indexCount, 4);
             var indices = new uint[indexCount];
             for (int q = 0; q < capQuads; q++)
@@ -157,6 +139,7 @@ namespace Fbt.View
             cmd.SetGlobalFloat(IdVfxMetersPerUnit, g.MetersPerUnit);
             cmd.SetGlobalFloat(IdVfxScreenSpace, 0f);
             cmd.SetGlobalFloat(IdSheetCacheHeight, g.SheetCacheHeight);
+            if (g.Wc3Buffer != null) cmd.SetGlobalBuffer(IdWc3Vertices, g.Wc3Buffer);
         }
 
         /// <summary>
@@ -322,204 +305,179 @@ namespace Fbt.View
             if (hasActiveRibbons) FillWc3Ribbons(planes);
             else { bladeRibbonVertices.Clear(); wc3RibbonDraws.Clear(); }
 
-            int totalCards = 0, totalTrails = 0, maxRopes = 0, totalWc3Verts = bladeRibbonVertices.Count;
-            for (int w = 0; w < usedWorkers; w++)
-            {
-                var wf = workerFills[w];
-                totalCards += wf.Cards.Count;
-                totalTrails += wf.Trails.Count;
-                maxRopes += wf.DrawRopeRecords;
-                totalWc3Verts += wf.Wc3Vertices.Count;
-            }
+            batch.Cards.Clear();
+            batch.Trails.Clear();
+            batch.Ropes.Clear();
+            batch.Wc3Vertices.Clear();
 
             // Phase 0: Projected decals draw onto opaque scene depth beneath world-space sprites/trails.
             if (hasVisibleProjected) CollectProjectedDecals(batch);
 
-            bool cardChanged = EnsureStreamingBuffer(ref batch.CardBuffer, totalCards, CardStride);
-            bool trailChanged = EnsureStreamingBuffer(ref batch.TrailBuffer, totalTrails, TrailStride);
-            bool ropeChanged = EnsureStreamingBuffer(ref batch.RopeBuffer, maxRopes, RopeStride);
-            bool wc3Changed = EnsureStreamingBuffer(ref batch.Wc3Buffer, totalWc3Verts, Wc3Stride);
+            // Phase 1: Pack non-commutative world-space draws and WC3 MDX draws in exact back-to-front camera order;
+            // collect commutative ADD/LIGHTEN static-uniform spritecard draws into Phase 2.
+            // shortcut: batched ADD/LIGHTEN draws render after ALPHA/MOD2X draws so 32+ interleaved lightning bolts batch instead of flushing per bolt.
+            bool hasScreenSpace = false;
+            int nodeCursor = 0;
 
-            var mapped = default(MappedBatchBuffers);
-            try
+            for (int e = 0; e < visibleEffects.Count; e++)
             {
-                if (totalCards > 0) { mapped.Cards = batch.CardBuffer.LockBufferForWrite<CardInstance>(0, totalCards); mapped.CardLocked = true; }
-                if (totalTrails > 0) { mapped.Trails = batch.TrailBuffer.LockBufferForWrite<TrailInstance>(0, totalTrails); mapped.TrailLocked = true; }
-                if (maxRopes > 0) { mapped.Ropes = batch.RopeBuffer.LockBufferForWrite<RopeVertex>(0, maxRopes); mapped.RopeLocked = true; }
-                if (totalWc3Verts > 0) { mapped.Wc3 = batch.Wc3Buffer.LockBufferForWrite<Wc3Vertex>(0, totalWc3Verts); mapped.Wc3Locked = true; }
-
-                // Phase 1: Pack non-commutative world-space draws and WC3 MDX draws in exact back-to-front camera order;
-                // collect commutative ADD/LIGHTEN static-uniform spritecard draws into Phase 2.
-                // shortcut: batched ADD/LIGHTEN draws render after ALPHA/MOD2X draws so 32+ interleaved lightning bolts batch instead of flushing per bolt.
-                bool hasScreenSpace = false;
-                int nodeCursor = 0;
-
-                for (int e = 0; e < visibleEffects.Count; e++)
+                var (visEffect, visAlpha) = visibleEffects[e];
+                if (visEffect.Mdx != null)
                 {
-                    var (visEffect, visAlpha) = visibleEffects[e];
-                    if (visEffect.Mdx != null)
-                    {
-                        if (nodeCursor < fillNodes.Count && fillNodes[nodeCursor].EffectIndex == e)
-                        {
-                            int n = nodeCursor++;
-                            var slot = mdxFillSlots[fillNodes[n].MdxSlot];
-                            EmitSortedWc3Draws(batch, ref mapped, workerFills[slot.Worker].Wc3Vertices.Items, slot.Draws, visEffect.Mdx.HueShift);
-                        }
-                        continue;
-                    }
-                    while (nodeCursor < fillNodes.Count && fillNodes[nodeCursor].EffectIndex == e)
+                    if (nodeCursor < fillNodes.Count && fillNodes[nodeCursor].EffectIndex == e)
                     {
                         int n = nodeCursor++;
-                        var draws = nodeDraws[n];
-                        for (int d = 0; d < draws.Count; d++)
+                        var slot = mdxFillSlots[fillNodes[n].MdxSlot];
+                        EmitSortedWc3Draws(batch, workerFills[slot.Worker].Wc3Vertices.Items, slot.Draws, visEffect.Mdx.HueShift);
+                    }
+                    continue;
+                }
+                while (nodeCursor < fillNodes.Count && fillNodes[nodeCursor].EffectIndex == e)
+                {
+                    int n = nodeCursor++;
+                    var draws = nodeDraws[n];
+                    for (int d = 0; d < draws.Count; d++)
+                    {
+                        var fd = draws[d];
+                        if (fd.ScreenSpace)
                         {
-                            var fd = draws[d];
-                            if (fd.ScreenSpace)
-                            {
-                                hasScreenSpace = true;
-                                unbatchedDraws.Add((n, fd));
-                                continue;
-                            }
-                            if (fd.Card.CanBatch && !visEffect.DisableDepthTest)
-                            {
-                                if (!activeBatchMap.TryGetValue(fd.Card, out var group))
-                                {
-                                    if (batchGroupPool.Count > 0)
-                                    {
-                                        int last = batchGroupPool.Count - 1;
-                                        group = batchGroupPool[last];
-                                        batchGroupPool.RemoveAt(last);
-                                    }
-                                    else group = new BatchGroup();
-                                    group.Card = fd.Card;
-                                    group.SampleSystem = fd.System;
-                                    group.Variant = fd.Variant;
-                                    group.TotalVertices = 0;
-                                    activeBatchMap[fd.Card] = group;
-                                    activeBatches.Add(group);
-                                }
-                                group.TotalVertices += fd.VertexCount;
-                                group.Slices.Add(new BatchSlice { NodeIndex = n, Worker = fd.Worker, LocalStart = fd.LocalStart, LocalCount = fd.LocalCount });
-                                continue;
-                            }
-                            bool opaqueDraw = fd.Card is RenderRopes ro && ro.DrawAsOpaque;
-                            var entry = fd.Card.HasStaticUniforms
-                                ? GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant)
-                                : AcquireDynamicBlock(batch, fd.Card, fd.System, fd.Variant, visAlpha);
-                            if (entry == null) continue;
-                            var wf = workerFills[fd.Worker];
-                            int globalStart = WriteOrShareSlice(ref mapped, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
-                            if (opaqueDraw) batch.HasDepthWrite = true;
-                            var mat = visEffect.DisableDepthTest
-                                ? MaterialFor(fd.Card.BlendMode, opaqueDraw, depthTest: false, reverseDepthTest: false, fd.Variant, fd.Card.IsSimpleFastPath)
-                                : entry.Material;
-                            if (batch.Draws.Count > 0)
-                            {
-                                int last = batch.Draws.Count - 1;
-                                var prev = batch.Draws[last];
-                                int prevRecords = prev.Variant == 0 ? prev.VertexCount / 3 : prev.VertexCount / 6;
-                                if (prev.Indexed && prev.Variant == fd.Variant
-                                    && ReferenceEquals(prev.Material, mat)
-                                    && ReferenceEquals(prev.Properties, entry.Block)
-                                    && prev.RecordBase + prevRecords == globalStart)
-                                {
-                                    prev.VertexCount += fd.VertexCount;
-                                    batch.Draws[last] = prev;
-                                    continue;
-                                }
-                            }
-                            batch.Draws.Add(new DrawCall { Material = mat, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true, Indexed = true });
+                            hasScreenSpace = true;
+                            unbatchedDraws.Add((n, fd));
+                            continue;
                         }
-                    }
-                }
-
-                // Phase 2: Emit WC3 blade ribbons + batched commutative ADD/LIGHTEN draws (1 DrawCall per SpriteCard, sorted by material & texture).
-                if (wc3RibbonDraws.Count > 0)
-                    EmitSortedWc3Draws(batch, ref mapped, bladeRibbonVertices.Items, wc3RibbonDraws);
-                for (int g = 0; g < activeBatches.Count; g++)
-                {
-                    var group = activeBatches[g];
-                    var entry = GetOrCreateStaticBlock(batch, group.Card, group.SampleSystem, group.Variant);
-                    group.ResolvedEntry = entry;
-                    if (entry != null)
-                    {
-                        group.MaterialSortKey = entry.Material != null ? entry.Material.GetInstanceID() : 0;
-                        group.TextureSortKey = entry.BaseTexture != null ? entry.BaseTexture.GetInstanceID() : 0;
-                    }
-                    else
-                    {
-                        group.MaterialSortKey = int.MaxValue;
-                        group.TextureSortKey = int.MaxValue;
-                    }
-                }
-                if (activeBatches.Count > 1) activeBatches.Sort(BatchGroupComparer.Instance);
-                for (int g = 0; g < activeBatches.Count; g++)
-                {
-                    var group = activeBatches[g];
-                    var entry = group.ResolvedEntry;
-                    if (entry == null) continue;
-                    int globalStart;
-                    if (group.Variant == 0 && group.Slices.Count == 1)
-                    {
-                        var sl = group.Slices[0];
-                        globalStart = WriteOrShareSlice(ref mapped, sl.NodeIndex, workerFills[sl.Worker], 0, sl.LocalStart, sl.LocalCount);
-                    }
-                    else
-                    {
-                        globalStart = GroupStart(in mapped, group.Variant);
-                        for (int s = 0; s < group.Slices.Count; s++)
+                        if (fd.Card.CanBatch && !visEffect.DisableDepthTest)
                         {
-                            var sl = group.Slices[s];
-                            int st = WriteSlice(ref mapped, workerFills[sl.Worker], group.Variant, sl.LocalStart, sl.LocalCount);
-                            if (group.Variant == 0) sharedRopeStarts.TryAdd((sl.NodeIndex, sl.LocalStart), st);
+                            if (!activeBatchMap.TryGetValue(fd.Card, out var group))
+                            {
+                                if (batchGroupPool.Count > 0)
+                                {
+                                    int last = batchGroupPool.Count - 1;
+                                    group = batchGroupPool[last];
+                                    batchGroupPool.RemoveAt(last);
+                                }
+                                else group = new BatchGroup();
+                                group.Card = fd.Card;
+                                group.SampleSystem = fd.System;
+                                group.Variant = fd.Variant;
+                                group.TotalVertices = 0;
+                                activeBatchMap[fd.Card] = group;
+                                activeBatches.Add(group);
+                            }
+                            group.TotalVertices += fd.VertexCount;
+                            group.Slices.Add(new BatchSlice { NodeIndex = n, Worker = fd.Worker, LocalStart = fd.LocalStart, LocalCount = fd.LocalCount });
+                            continue;
                         }
-                    }
-                    if (group.Card is RenderRopes ro && ro.DrawAsOpaque) batch.HasDepthWrite = true;
-                    batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = group.TotalVertices, RecordBase = globalStart, Variant = (byte)group.Variant, Static = true, Indexed = true });
-                }
-
-                // Phase 3: Screen-space effects last, over the scene.
-                if (hasScreenSpace)
-                {
-                    Matrix4x4 screenViewProj = default;
-                    bool screenProjReady = false;
-                    for (int i = 0; i < unbatchedDraws.Count; i++)
-                    {
-                        var (n, fd) = unbatchedDraws[i];
-                        int e = fillNodes[n].EffectIndex;
-                        var entry = AcquireScreenBlock(batch, fd.Card, fd.System, fd.Variant, visibleEffects[e].alpha, in screenView, ref screenViewProj, ref screenProjReady);
+                        bool opaqueDraw = fd.Card is RenderRopes ro && ro.DrawAsOpaque;
+                        var entry = fd.Card.HasStaticUniforms
+                            ? GetOrCreateStaticBlock(batch, fd.Card, fd.System, fd.Variant)
+                            : AcquireDynamicBlock(batch, fd.Card, fd.System, fd.Variant, visAlpha);
                         if (entry == null) continue;
                         var wf = workerFills[fd.Worker];
-                        int globalStart = WriteOrShareSlice(ref mapped, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
-                        if (entry.Opaque) batch.HasDepthWrite = true;
-                        batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true, Indexed = true });
+                        int globalStart = WriteOrShareSlice(batch, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
+                        if (opaqueDraw) batch.HasDepthWrite = true;
+                        var mat = visEffect.DisableDepthTest
+                            ? MaterialFor(fd.Card.BlendMode, opaqueDraw, depthTest: false, reverseDepthTest: false, fd.Variant, fd.Card.IsSimpleFastPath)
+                            : entry.Material;
+                        if (batch.Draws.Count > 0)
+                        {
+                            int last = batch.Draws.Count - 1;
+                            var prev = batch.Draws[last];
+                            int prevRecords = prev.Variant == 0 ? prev.VertexCount / 3 : prev.VertexCount / 6;
+                            if (prev.Indexed && prev.Variant == fd.Variant
+                                && ReferenceEquals(prev.Material, mat)
+                                && ReferenceEquals(prev.Properties, entry.Block)
+                                && prev.RecordBase + prevRecords == globalStart)
+                            {
+                                prev.VertexCount += fd.VertexCount;
+                                batch.Draws[last] = prev;
+                                continue;
+                            }
+                        }
+                        batch.Draws.Add(new DrawCall { Material = mat, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true, Indexed = true });
                     }
                 }
             }
-            finally
+
+            // Phase 2: Emit WC3 blade ribbons + batched commutative ADD/LIGHTEN draws (1 DrawCall per SpriteCard, sorted by material & texture).
+            if (wc3RibbonDraws.Count > 0)
+                EmitSortedWc3Draws(batch, bladeRibbonVertices.Items, wc3RibbonDraws);
+            for (int g = 0; g < activeBatches.Count; g++)
             {
-                if (mapped.Wc3Locked) batch.Wc3Buffer.UnlockBufferAfterWrite<Wc3Vertex>(mapped.WrittenWc3);
-                if (mapped.RopeLocked) batch.RopeBuffer.UnlockBufferAfterWrite<RopeVertex>(mapped.WrittenRopes);
-                if (mapped.TrailLocked) batch.TrailBuffer.UnlockBufferAfterWrite<TrailInstance>(mapped.WrittenTrails);
-                if (mapped.CardLocked) batch.CardBuffer.UnlockBufferAfterWrite<CardInstance>(mapped.WrittenCards);
+                var group = activeBatches[g];
+                var entry = GetOrCreateStaticBlock(batch, group.Card, group.SampleSystem, group.Variant);
+                group.ResolvedEntry = entry;
+                if (entry != null)
+                {
+                    group.MaterialSortKey = entry.Material != null ? entry.Material.GetInstanceID() : 0;
+                    group.TextureSortKey = entry.BaseTexture != null ? entry.BaseTexture.GetInstanceID() : 0;
+                }
+                else
+                {
+                    group.MaterialSortKey = int.MaxValue;
+                    group.TextureSortKey = int.MaxValue;
+                }
+            }
+            if (activeBatches.Count > 1) activeBatches.Sort(BatchGroupComparer.Instance);
+            for (int g = 0; g < activeBatches.Count; g++)
+            {
+                var group = activeBatches[g];
+                var entry = group.ResolvedEntry;
+                if (entry == null) continue;
+                int globalStart;
+                if (group.Variant == 0 && group.Slices.Count == 1)
+                {
+                    var sl = group.Slices[0];
+                    globalStart = WriteOrShareSlice(batch, sl.NodeIndex, workerFills[sl.Worker], 0, sl.LocalStart, sl.LocalCount);
+                }
+                else
+                {
+                    globalStart = GroupStart(batch, group.Variant);
+                    for (int s = 0; s < group.Slices.Count; s++)
+                    {
+                        var sl = group.Slices[s];
+                        int st = WriteSlice(batch, workerFills[sl.Worker], group.Variant, sl.LocalStart, sl.LocalCount);
+                        if (group.Variant == 0) sharedRopeStarts.TryAdd((sl.NodeIndex, sl.LocalStart), st);
+                    }
+                }
+                if (group.Card is RenderRopes ro && ro.DrawAsOpaque) batch.HasDepthWrite = true;
+                batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = group.TotalVertices, RecordBase = globalStart, Variant = (byte)group.Variant, Static = true, Indexed = true });
             }
 
-            bool decalChanged = Upload(ref batch.DecalBuffer, batch.Decals, ProjectedStride);
+            // Phase 3: Screen-space effects last, over the scene.
+            if (hasScreenSpace)
+            {
+                Matrix4x4 screenViewProj = default;
+                bool screenProjReady = false;
+                for (int i = 0; i < unbatchedDraws.Count; i++)
+                {
+                    var (n, fd) = unbatchedDraws[i];
+                    int e = fillNodes[n].EffectIndex;
+                    var entry = AcquireScreenBlock(batch, fd.Card, fd.System, fd.Variant, visibleEffects[e].alpha, in screenView, ref screenViewProj, ref screenProjReady);
+                    if (entry == null) continue;
+                    var wf = workerFills[fd.Worker];
+                    int globalStart = WriteOrShareSlice(batch, n, wf, fd.Variant, fd.LocalStart, fd.LocalCount);
+                    if (entry.Opaque) batch.HasDepthWrite = true;
+                    batch.Draws.Add(new DrawCall { Material = entry.Material, Properties = entry.Block, VertexCount = fd.VertexCount, RecordBase = globalStart, Variant = (byte)fd.Variant, Static = true, Indexed = true });
+                }
+            }
+
+            Upload(ref batch.CardBuffer, batch.Cards, CardStride);
+            Upload(ref batch.TrailBuffer, batch.Trails, TrailStride);
+            Upload(ref batch.RopeBuffer, batch.Ropes, RopeStride);
+            Upload(ref batch.Wc3Buffer, batch.Wc3Vertices, Wc3Stride);
+            Upload(ref batch.DecalBuffer, batch.Decals, ProjectedStride);
             bool sheetChanged = UploadSheetCache();
             bool sheetRebind = sheetChanged || !ReferenceEquals(batch.BoundSheet, sheetTexture);
 
-            if (wc3Changed) RebindWc3Entries(batch);
-            if (decalChanged) RebindProjectedEntries(batch);
-
-            // Rebind cached static, dynamic, and screen-space blocks when a GraphicsBuffer or sheetTexture was created or grew.
-            if (cardChanged || trailChanged || ropeChanged || sheetRebind)
+            // Rebind cached static, dynamic, and screen-space blocks when sheetTexture was created or resized.
+            if (sheetRebind)
             {
-                foreach (var entry in batch.StaticBlocks.Values) RebindEntry(batch, entry);
+                foreach (var entry in batch.StaticBlocks.Values) RebindSheet(entry);
                 foreach (var pool in batch.DynamicBlocks.Values)
-                    for (int i = 0; i < pool.Entries.Count; i++) RebindEntry(batch, pool.Entries[i]);
-                foreach (var entry in batch.ScreenStaticBlocks.Values) RebindEntry(batch, entry);
+                    for (int i = 0; i < pool.Entries.Count; i++) RebindSheet(pool.Entries[i]);
+                foreach (var entry in batch.ScreenStaticBlocks.Values) RebindSheet(entry);
                 foreach (var pool in batch.ScreenDynamicBlocks.Values)
-                    for (int i = 0; i < pool.Entries.Count; i++) RebindEntry(batch, pool.Entries[i]);
+                    for (int i = 0; i < pool.Entries.Count; i++) RebindSheet(pool.Entries[i]);
                 batch.BoundSheet = sheetTexture;
             }
 
@@ -543,19 +501,18 @@ namespace Fbt.View
                 SheetCache = sheetTexture,
                 SheetCacheHeight = sheetTexture != null ? sheetTexture.height : 1f,
                 QuadIndexBuffer = quadIndexBuffer,
+                CardBuffer = batch.Cards.Count > 0 ? batch.CardBuffer : null,
+                TrailBuffer = batch.Trails.Count > 0 ? batch.TrailBuffer : null,
+                RopeBuffer = batch.Ropes.Count > 0 ? batch.RopeBuffer : null,
+                Wc3Buffer = batch.Wc3Vertices.Count > 0 ? batch.Wc3Buffer : null,
+                DecalBuffer = batch.Decals.Count > 0 ? batch.DecalBuffer : null,
                 HasDepthWrite = batch.HasDepthWrite,
             };
             return batch.Draws;
         }
 
-        void RebindEntry(CameraBatch batch, StaticBatchEntry entry)
+        void RebindSheet(StaticBatchEntry entry)
         {
-            var buf = entry.Variant == 1 ? batch.CardBuffer : entry.Variant == 2 ? batch.TrailBuffer : batch.RopeBuffer;
-            if (buf != null && !ReferenceEquals(entry.BoundBuffer, buf))
-            {
-                entry.Block.SetBuffer(IdRecords, buf);
-                entry.BoundBuffer = buf;
-            }
             if (sheetTexture != null && !ReferenceEquals(entry.BoundSheet, sheetTexture))
             {
                 entry.Block.SetTexture(IdSheetCache, sheetTexture);
@@ -563,38 +520,19 @@ namespace Fbt.View
             }
         }
 
-        static int GroupStart(in MappedBatchBuffers mapped, int variant) =>
-            variant == 1 ? mapped.WrittenCards : variant == 2 ? mapped.WrittenTrails : mapped.WrittenRopes;
+        static int GroupStart(CameraBatch batch, int variant) =>
+            variant == 1 ? batch.Cards.Count : variant == 2 ? batch.Trails.Count : batch.Ropes.Count;
 
-        static int WriteSlice(ref MappedBatchBuffers mapped, WorkerFill wf, int variant, int localStart, int localCount)
-        {
-            if (variant == 1)
-            {
-                int start = mapped.WrittenCards;
-                NativeArray<CardInstance>.Copy(wf.Cards.Items, localStart, mapped.Cards, start, localCount);
-                mapped.WrittenCards = start + localCount;
-                return start;
-            }
-            if (variant == 2)
-            {
-                int start = mapped.WrittenTrails;
-                NativeArray<TrailInstance>.Copy(wf.Trails.Items, localStart, mapped.Trails, start, localCount);
-                mapped.WrittenTrails = start + localCount;
-                return start;
-            }
-            {
-                int start = mapped.WrittenRopes;
-                NativeArray<RopeVertex>.Copy(wf.Ropes.Items, localStart, mapped.Ropes, start, localCount);
-                mapped.WrittenRopes = start + localCount;
-                return start;
-            }
-        }
+        static int WriteSlice(CameraBatch batch, WorkerFill wf, int variant, int localStart, int localCount) =>
+            variant == 1 ? batch.Cards.AppendSlice(wf.Cards.Items, localStart, localCount)
+            : variant == 2 ? batch.Trails.AppendSlice(wf.Trails.Items, localStart, localCount)
+            : batch.Ropes.AppendSlice(wf.Ropes.Items, localStart, localCount);
 
-        int WriteOrShareSlice(ref MappedBatchBuffers mapped, int nodeIndex, WorkerFill wf, int variant, int localStart, int localCount)
+        int WriteOrShareSlice(CameraBatch batch, int nodeIndex, WorkerFill wf, int variant, int localStart, int localCount)
         {
-            if (variant != 0) return WriteSlice(ref mapped, wf, variant, localStart, localCount);
+            if (variant != 0) return WriteSlice(batch, wf, variant, localStart, localCount);
             if (sharedRopeStarts.TryGetValue((nodeIndex, localStart), out int existing)) return existing;
-            int start = WriteSlice(ref mapped, wf, 0, localStart, localCount);
+            int start = WriteSlice(batch, wf, 0, localStart, localCount);
             sharedRopeStarts[(nodeIndex, localStart)] = start;
             return start;
         }
@@ -659,13 +597,6 @@ namespace Fbt.View
             entry.Opaque = u.Opaque;
             entry.ScreenWidth = -1f;
             entry.ScreenHeight = -1f;
-            var existingBuf = variant == 1 ? batch.CardBuffer : variant == 2 ? batch.TrailBuffer : batch.RopeBuffer;
-            if (existingBuf != null)
-            {
-                p.SetBuffer(IdRecords, existingBuf);
-                entry.BoundBuffer = existingBuf;
-            }
-            else entry.BoundBuffer = null;
             if (sheetTexture != null)
             {
                 p.SetTexture(IdSheetCache, sheetTexture);
@@ -786,35 +717,16 @@ namespace Fbt.View
             return entry;
         }
 
-        static bool EnsureStreamingBuffer(ref GraphicsBuffer buffer, int needed, int stride)
-        {
-            if (needed <= 0) return false;
-            if (buffer != null && buffer.count >= needed && buffer.stride == stride
-                && (buffer.usageFlags & GraphicsBuffer.UsageFlags.LockBufferForWrite) != 0)
-                return false;
-            buffer?.Release();
-            buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite,
-                Mathf.NextPowerOfTwo(Mathf.Max(needed, 256)), stride);
-            return true;
-        }
-
-        static bool Upload<T>(ref GraphicsBuffer buffer, FastList<T> records, int stride) where T : struct
+        void Upload<T>(ref GraphicsBuffer buffer, FastList<T> records, int stride) where T : struct
         {
             int count = records.Count;
-            if (count == 0) return false;
-            bool reallocated = EnsureStreamingBuffer(ref buffer, count, stride);
-            var mapped = buffer.LockBufferForWrite<T>(0, count);
-            int written = 0;
-            try
+            if (count == 0) return;
+            if (buffer == null || buffer.count < count || buffer.stride != stride)
             {
-                NativeArray<T>.Copy(records.Items, 0, mapped, 0, count);
-                written = count;
+                if (buffer != null) retiredBuffers.Add((buffer, Time.frameCount + BufferRetireFrames));
+                buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Mathf.NextPowerOfTwo(Mathf.Max(count, 256)), stride);
             }
-            finally
-            {
-                buffer.UnlockBufferAfterWrite<T>(written);
-            }
-            return reallocated;
+            buffer.SetData(records.Items, 0, 0, count);
         }
 
         /// <summary>Binds each layer's texture; false when the base texture is missing (nothing to draw).</summary>

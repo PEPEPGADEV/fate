@@ -304,43 +304,111 @@ namespace Fbt.View
         {
             desc = node.Index switch
             {
-                ZenitsuTalents.LightningAgility =>
-                    $"Увеличивает ловкость Зеницу на +{ZenitsuTalents.LightningAgilityBonus:0} (57 → 69).",
-                ZenitsuTalents.StormFortitude =>
-                    $"Увеличивает максимальное здоровье на +{ZenitsuTalents.StormFortitudeMaxHealthBonus:0} (2000 → 2300).",
-                ZenitsuTalents.GaleStep =>
-                    $"Увеличивает скорость бега на +{ZenitsuTalents.GaleStepMoveSpeedBonus:0} (350 → 385) и ускоряет ручную зарядку способностей (Q, W, E, R, T, F) на +{ZenitsuTalents.GaleStepCastRateBonus * 100f:0}%.",
-                ZenitsuTalents.ThunderclapFinisher =>
-                    $"Усиливает взрыв меток Громового добивания (D): +{ZenitsuTalents.FinisherDamageBonus:0.##} × ЛОВ маг. урона (1.5 → 2.0 × ЛОВ) и +{ZenitsuTalents.FinisherStunBonus:0.####} с к оглушению (0.65 → 0.8125 с).",
-                ZenitsuTalents.ThunderCapacity =>
-                    $"Увеличивает максимальный запас заряда на +{ZenitsuTalents.CapacityMaxChargeBonus:0} (10 → 12) и базовый заряд от Громового добивания (D) на +{ZenitsuTalents.CapacityGainBonus:0} (3 → 4, складывается с зарядом от лечения в «Дыхании грома»; старт с 12 в «Бесконечном громе»).",
-                ZenitsuTalents.FirstFormFlash =>
-                    $"Снижает перезарядку Громового рывка (Q) и Громового подброса (E) на {ZenitsuTalents.FirstFormCooldownReduction:0.#} с (15 → 12.5 с) и увеличивает дальность их рывков на +{ZenitsuTalents.FirstFormDashRangeBonus:0} (1200 → 1400).",
-                ZenitsuTalents.ZigzagSurge =>
-                    $"Снижает перезарядку Громового зигзага (W) на {ZenitsuTalents.ZigzagCooldownReduction:0.#} с (15 → 12.5 с), увеличивает макс. дальность на +{ZenitsuTalents.ZigzagRangeBonus:0} (2000 → 2250) и добавляет +{ZenitsuTalents.ZigzagDamagePerJumpBonus:0.###} × ЛОВ урона за каждый прыжок (0.35 → 0.5 × ЛОВ).",
-                ZenitsuTalents.TempestWrath =>
-                    $"Снижает перезарядку Громового запуска (R) и Громового танца (T) на {ZenitsuTalents.TempestRTCooldownReduction:0.#} с (30 → 25 с), Божественной скорости (F) — на {ZenitsuTalents.TempestFCooldownReduction:0.#} с (75 → 65 с), и добавляет +{ZenitsuTalents.TempestFinalDamageBonus:0.####} × ЛОВ к урону финальных рывков R и T.",
-                ZenitsuTalents.OverchargedMarks =>
-                    $"• Метки (D): каждый взрыв метки Громового добивания (D) даёт +{ZenitsuTalents.MarkBurstChargeGain:0.#} заряда в запас (или продлевает полёт Громового комбо (G)).\n" +
-                    "• Пороги заряда: снижает требуемый заряд всех способностей на 25% (Q/W: 3 → 2.25, E: 3.9 → 2.925, R/T: 6 → 4.5, F: 10 → 7.5, порог метки D: 1 → 0.75).",
-                ZenitsuTalents.LightningForm =>
-                    "• Чистый урон: способности с полным зарядом (Q, W, E вместе с приземлением, R, T, F) наносят чистый урон вместо магического.\n" +
-                    "• Проход сквозь препятствия: рывки Зеницу (Q, W, E, R, T, F) свободно проходят сквозь стены, здания и возвышенности.\n" +
-                    "• Защита от AoE: во время молниеносных рывков (полный заряд Q/W/E, от половины заряда R/T) по Зеницу попадают только таргетные способности.",
-                ZenitsuTalents.ThunderBreathing =>
-                    $"• Перезарядка (D): Громовое добивание (D) теряет ограничение «раз за раунд» и получает КД {ZenitsuTalents.BreathCooldown:0} с.\n" +
-                    $"• Лечение и зарядка: время каста растёт от потерянного здоровья (до 1000 ХП / 10 с); во время каста постепенно восстанавливает {ZenitsuTalents.BreathHealPerSecond:0} ХП/с и даёт +1 заряд за каждые {ZenitsuTalents.BreathHpPerCharge:0} ХП.\n" +
-                    "• Завершение и отмена: по окончании каста дополнительно даёт базовый заряд D (+3, или +4 с «Ёмкостью грома») сверх заряда от лечения. Каст можно прервать движением, другим навыком или повторным D — сохраняет накопленное лечение и заряд (без финального бонуса) и запускает КД.",
-                ZenitsuTalents.RicochetFlash =>
-                    "• F (Божественная скорость): открывает способность (КД 75 с) — заряд до 10 ед., Q прокладывает маршрут (до 10 отрезков по 1000), W запускает рывок LVL 3 (до 7.5 × ЛОВ урона, стан до 2.28 с, ставит метки D).\n" +
-                    "• Векторный отскок (Q / E / R): зажатие кнопки включает векторное наведение — если первый путь упирается в стену или здание, рывок отскакивает по заданному вектору ещё на полную дальность (работает и с «Формой молнии»).",
-                ZenitsuTalents.ThunderRetaliation =>
-                    $"• Заряд от урона (D): получение урона пополняет запас заряда (+1 заряд за каждые {ZenitsuTalents.RetaliationDamagePerCharge:0} полученного урона).\n" +
-                    $"• Срабатывание на максимуме (КД {ZenitsuTalents.RetaliationCooldown:0} с): получение урона на максимуме заряда (или при достижении максимума) применяет на Зеницу сильный диспел дебаффов, снимая контроль (включая оглушение от самого удара).\n" +
-                    $"• Кольцо молний: вместе с диспелом вокруг Зеницу бьют {ZenitsuTalents.RetaliationLightningCount} молний (как в Громовом комбо (G)), нанося задетым врагам 3.75 × ЛОВ маг. урона и оглушая на {ZenitsuTalents.RetaliationStunDuration:0.###} с.",
-                ZenitsuTalents.EndlessThunder =>
-                    "• Старт раунда (D): Зеницу начинает каждый раунд с полным запасом заряда (10, или 12 с «Ёмкостью грома»).\n" +
-                    $"• Пассивное восстановление (D): запас заряда пассивно восстанавливается со скоростью +{ZenitsuTalents.PassiveChargePerSecond:0.#} заряда/с.",
+                ZenitsuTalents.LightningAgility => DescriptionBlocks.Create()
+                    .Summary("Повышает базовую Ловкость Зеницу.")
+                    .Stat("Ловкость", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.LightningAgilityBonus, "0")}")} {DescriptionBlocks.Muted("(57 → 69)")}")
+                    .ToString(),
+                ZenitsuTalents.StormFortitude => DescriptionBlocks.Create()
+                    .Summary("Повышает максимальный запас здоровья.")
+                    .Stat("Макс. здоровье", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.StormFortitudeMaxHealthBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2300)")}")
+                    .ToString(),
+                ZenitsuTalents.GaleStep => DescriptionBlocks.Create()
+                    .Summary("Повышает скорость передвижения и ускоряет ручную зарядку способностей Q, W, E, R, T и F.")
+                    .Stat("Скорость передвижения", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.GaleStepMoveSpeedBonus, "0")}")} {DescriptionBlocks.Muted("(350 → 385)")}")
+                    .Stat("Скорость зарядки", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.GaleStepCastRateBonus * 100f, "0")}%")} {DescriptionBlocks.Muted("Q, W, E, R, T, F")}")
+                    .ToString(),
+                ZenitsuTalents.ThunderclapFinisher => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
+                    .Summary("Усиливает урон и оглушение от взрыва меток «Громового добивания» (D).")
+                    .Stat("Урон метки", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.FinisherDamageBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.75 → 2.25 × ЛОВ · маг.)")}")
+                    .Stat("Оглушение", $"{DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(ZenitsuTalents.FinisherStunBonus, "0.####")}")} {DescriptionBlocks.Muted("(0.65 → 0.8125\u00A0с)")}")
+                    .ToString(),
+                ZenitsuTalents.ThunderCapacity => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
+                    .Summary("Увеличивает предельный запас заряда и базовый заряд от активного «Громового добивания» (D).")
+                    .Stat("Макс. запас заряда", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.CapacityMaxChargeBonus, "0")}")} {DescriptionBlocks.Muted("(10 → 12)")}")
+                    .Stat("Заряд от D", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.CapacityGainBonus, "0")}")} {DescriptionBlocks.Muted("(3 → 4)")}")
+                    .Note("Складывается с зарядом от лечения в «Дыхании грома»; в «Бесконечном громе» раунд начинается с 12 ед. заряда.")
+                    .ToString(),
+                ZenitsuTalents.FirstFormFlash => DescriptionBlocks.Create()
+                    .AbilityIcon("Q", "Hud/zenitsu_q", "Громовой рывок")
+                    .AbilityIcon("E", "Hud/zenitsu_e", "Громовой подброс")
+                    .Summary("Сокращает перезарядку и увеличивает дальность рывков Q и E.")
+                    .Stat("Перезарядка Q и E", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.FirstFormCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(15 → 12.5\u00A0с)")}")
+                    .Stat("Дальность рывка", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.FirstFormDashRangeBonus, "0")}")} {DescriptionBlocks.Muted("(1200 → 1400)")}")
+                    .ToString(),
+                ZenitsuTalents.ZigzagSurge => DescriptionBlocks.Create()
+                    .AbilityIcon("W", "Hud/zenitsu_w", "Громовой зигзаг")
+                    .Summary("Сокращает перезарядку «Громового зигзага» (W), увеличивает его дальность и урон за каждый прыжок.")
+                    .Stat("Перезарядка W", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.ZigzagCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(15 → 12.5\u00A0с)")}")
+                    .Stat("Макс. дальность", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.ZigzagRangeBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2250)")}")
+                    .Stat("Бонус за прыжок", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.ZigzagDamagePerJumpBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(0.2 → 0.3 × ЛОВ)")}")
+                    .ToString(),
+                ZenitsuTalents.TempestWrath => DescriptionBlocks.Create()
+                    .AbilityIcon("R", "Hud/zenitsu_r", "Громовой запуск")
+                    .AbilityIcon("T", "Hud/zenitsu_t", "Громовой танец")
+                    .AbilityIcon("F", "Hud/zenitsu_f", "Божественная скорость")
+                    .Summary("Сокращает перезарядку R, T и F и усиливает финальные рывки R и T.")
+                    .Stat("Перезарядка R и T", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.TempestRTCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(30 → 25\u00A0с)")}")
+                    .Stat("Перезарядка F", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.TempestFCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(75 → 65\u00A0с)")}")
+                    .Stat("Финальные рывки R и T", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.TempestFinalDamageBonus, "0.####")} × ЛОВ")} {DescriptionBlocks.Muted("к урону финального рывка")}")
+                    .ToString(),
+                ZenitsuTalents.OverchargedMarks => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
+                    .Summary("Взрывы меток D возвращают заряд, а все заряжаемые способности быстрее достигают максимума.")
+                    .TalentPoints("yellow", "ПЕРЕГРУЗКА ЗАРЯДА", "Hud/zenitsu_d",
+                        $"Каждый взрыв метки D возвращает {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.MarkBurstChargeGain, "0.#")}")} заряда в запас {DescriptionBlocks.Muted($"(или продлевает полёт Громового комбо G на +{DescriptionBlocks.Sec(ZenitsuTalents.MarkBurstChargeGain, "0.#")})")}.",
+                        $"Снижает требуемый заряд всех способностей на {DescriptionBlocks.Val("25%")}: Q/W/E {DescriptionBlocks.Muted("3 → 2.25")}, R/T {DescriptionBlocks.Muted("6 → 4.5")}, F {DescriptionBlocks.Muted("10 → 7.5")}, порог метки D {DescriptionBlocks.Muted("1 → 0.75")}.")
+                    .ToString(),
+                ZenitsuTalents.LightningForm => DescriptionBlocks.Create()
+                    .AbilityIcon("Q", "Hud/zenitsu_q", "Громовой рывок")
+                    .AbilityIcon("W", "Hud/zenitsu_w", "Громовой зигзаг")
+                    .AbilityIcon("E", "Hud/zenitsu_e", "Громовой подброс")
+                    .AbilityIcon("R", "Hud/zenitsu_r", "Громовой запуск")
+                    .AbilityIcon("T", "Hud/zenitsu_t", "Громовой танец")
+                    .AbilityIcon("F", "Hud/zenitsu_f", "Божественная скорость")
+                    .Summary("Наделяет рывки Зеницу полной силой молнии: чистый урон, проход сквозь препятствия и защиту от способностей по площади.")
+                    .TalentPoints("yellow", "ФОРМА МОЛНИИ", null,
+                        $"{DescriptionBlocks.Accent("Чистый урон:")} при полном заряде способности Q, W, E {DescriptionBlocks.Muted("(включая приземление)")}, R, T и F наносят чистый урон вместо магического.",
+                        $"{DescriptionBlocks.Val("Сквозь препятствия:")} рывки Q, W, E, R, T и F свободно проходят сквозь стены, здания и возвышенности на любом заряде.",
+                        $"{DescriptionBlocks.Guard("Защита в рывке:")} во время молниеносных рывков {DescriptionBlocks.Muted("(полный заряд Q/W/E; от половины заряда R/T)")} по Зеницу попадают только направленные в цель способности.")
+                    .ToString(),
+                ZenitsuTalents.ThunderBreathing => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
+                    .Summary("Превращает «Громовое добивание» (D) в повторяемое восстановление здоровья и заряда.")
+                    .TalentPoints("yellow", "ДЫХАНИЕ ГРОМА (D)", "Hud/zenitsu_d",
+                        $"Снимает ограничение «раз за раунд» и задаёт перезарядку {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.BreathCooldown, "0"))}.",
+                        $"Длительность подготовки растёт от потерянного здоровья {DescriptionBlocks.Muted("(0.4–10\u00A0с, до 1000 HP)")}: восстанавливает {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.BreathHealPerSecond, "0")} HP/с")} и даёт {DescriptionBlocks.Val("+1")} заряд за каждые {DescriptionBlocks.Val($"{DescriptionBlocks.Num(ZenitsuTalents.BreathHpPerCharge, "0")} HP")}.",
+                        $"При полном завершении дополнительно даёт базовый заряд D {DescriptionBlocks.Val("+3")} {DescriptionBlocks.Muted("(+4 с «Ёмкостью грома»)")}.",
+                        "Подготовку можно прервать движением, другой способностью или повторным D — накопленное лечение и заряд сохраняются (без финального бонуса), запускается перезарядка.")
+                    .ToString(),
+                ZenitsuTalents.RicochetFlash => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/zenitsu_f", "Божественная скорость")
+                    .AbilityIcon("Q", "Hud/zenitsu_q", "Громовой рывок")
+                    .AbilityIcon("E", "Hud/zenitsu_e", "Громовой подброс")
+                    .AbilityIcon("R", "Hud/zenitsu_r", "Громовой запуск")
+                    .Summary("Открывает способность «Божественная скорость» (F) и добавляет векторный отскок от препятствий для Q, E и R.")
+                    .TalentPoints("yellow", "F · БОЖЕСТВЕННАЯ СКОРОСТЬ", "Hud/zenitsu_f",
+                        $"Перезарядка {DescriptionBlocks.Val("75\u00A0с")} · заряд до {DescriptionBlocks.Val("10")} · {DescriptionBlocks.Val("Q")} добавляет до {DescriptionBlocks.Val("10")} отрезков по {DescriptionBlocks.Val("1000")}, {DescriptionBlocks.Val("W")} запускает рывок {DescriptionBlocks.Val("LVL 3")}.",
+                        $"Урон до {DescriptionBlocks.Accent("8.75 × ЛОВ")} {DescriptionBlocks.Muted("(маг.)")} · оглушение {DescriptionBlocks.Ctrl("0.065–2.275\u00A0с")} · всегда накладывает метки D.")
+                    .TalentPoints("yellow", "ВЕКТОРНЫЙ ОТСКОК (Q / E / R)", null,
+                        $"Зажатие {DescriptionBlocks.Val("Q")}, {DescriptionBlocks.Val("E")} или {DescriptionBlocks.Val("R")} включает векторное наведение: при столкновении со стеной или зданием рывок отскакивает по заданному направлению ещё на {DescriptionBlocks.Val("полную дальность")} {DescriptionBlocks.Muted("(работает и с «Формой молнии»)")}.")
+                    .ToString(),
+                ZenitsuTalents.ThunderRetaliation => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
+                    .Summary("Накапливает заряд при получении урона и автоматически сбрасывает контроль с кольцом молний при переполнении.")
+                    .TalentPoints("red", "ГРОМОВОЙ ОТПОР (D)", "Hud/zenitsu_d",
+                        $"Получение урона пополняет запас на {DescriptionBlocks.Val("+1")} заряд за каждые {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationDamagePerCharge, "0"))} полученного урона.",
+                        $"При получении урона на максимуме заряда {DescriptionBlocks.Muted($"(КД {DescriptionBlocks.Sec(ZenitsuTalents.RetaliationCooldown, "0")})")} применяет {DescriptionBlocks.Guard("сильное развеивание")} негативных эффектов, снимая контроль {DescriptionBlocks.Muted("(включая оглушение от самого удара)")}.",
+                        $"Одновременно вокруг Зеницу бьют {DescriptionBlocks.Val(ZenitsuTalents.RetaliationLightningCount.ToString())} молний {DescriptionBlocks.Muted($"(кольцо {DescriptionBlocks.Num(ZenitsuTalents.RetaliationRingRadius, "0")}, радиус удара 172)")}: {DescriptionBlocks.Accent("3.75 × ЛОВ")} {DescriptionBlocks.Muted("маг. урона")} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ZenitsuTalents.RetaliationStunDuration, "0.###"))}.")
+                    .ToString(),
+                ZenitsuTalents.EndlessThunder => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
+                    .Summary("Обеспечивает Зеницу постоянным запасом заряда с первых секунд раунда.")
+                    .TalentPoints("red", "БЕСКОНЕЧНЫЙ ГРОМ (D)", "Hud/zenitsu_d",
+                        $"Каждый раунд начинается с полным запасом заряда: {DescriptionBlocks.Val("10")} {DescriptionBlocks.Muted("(или 12 с «Ёмкостью грома»)")}.",
+                        $"Запас заряда пассивно восстанавливается со скоростью {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.#")}/с")}.")
+                    .ToString(),
                 _ => null,
             };
             return desc != null;

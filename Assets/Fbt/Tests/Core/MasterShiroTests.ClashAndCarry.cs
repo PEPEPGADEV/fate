@@ -640,57 +640,57 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Projection_BlackMarketExclusives_Cost50PercentMore_WhileBaseShopAndRelicStayUnchanged()
+        public void Projection_BlackMarketExclusives_Cost75PercentMore_WhileBaseShopAndRelicStayUnchanged()
         {
             var (sim, hero, master, _, proj, _, _) = SpawnShiro(Loadouts.Ikki);
 
-            Assert.AreEqual(50, proj.BlackMarketCostBonusPercent);
+            Assert.AreEqual(75, proj.BlackMarketCostBonusPercent);
 
-            // EffectiveGoldCost: Black Market exclusives get +50%, others unchanged
-            Assert.AreEqual(4500, proj.EffectiveGoldCost(ItemId.BlinkDagger));
-            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.FatePig));
-            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.DanteClock));
-            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.BlackMarketGuard));
-            Assert.AreEqual(15000, proj.EffectiveGoldCost(ItemId.Strashilka));
+            // EffectiveGoldCost: Black Market exclusives get +75%, others unchanged
+            Assert.AreEqual(5250, proj.EffectiveGoldCost(ItemId.BlinkDagger));
+            Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.FatePig));
+            Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.DanteClock));
+            Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.BlackMarketGuard));
+            Assert.AreEqual(21875, proj.EffectiveGoldCost(ItemId.Strashilka));
             Assert.AreEqual(5000, proj.EffectiveGoldCost(ItemId.GuardCharm));
             Assert.AreEqual(2500, proj.EffectiveGoldCost(ItemId.WardObserver));
             Assert.AreEqual(1500, proj.EffectiveGoldCost(ItemId.WardSentry));
             Assert.AreEqual(1000, proj.EffectiveGoldCost(ItemId.DustOfAppearance));
-            Assert.AreEqual(9000, proj.EffectiveGoldCost(ItemId.Contract));
+            Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.Contract));
             Assert.AreEqual(10000, proj.EffectiveGoldCost(ItemId.IkkiRelic));
             Assert.AreEqual(20000, proj.EffectiveGoldCost(ItemId.ZelretchSword));
 
             // Undiscounted (caster == null) base seal costs
-            Assert.AreEqual(5, proj.CostInSeals(ItemId.BlinkDagger), "4500g -> 5 base seals");
-            Assert.AreEqual(9, proj.CostInSeals(ItemId.FatePig), "9000g -> 9 base seals");
-            Assert.AreEqual(9, proj.CostInSeals(ItemId.DanteClock), "9000g -> 9 base seals");
-            Assert.AreEqual(9, proj.CostInSeals(ItemId.BlackMarketGuard), "9000g -> 9 base seals");
-            Assert.AreEqual(15, proj.CostInSeals(ItemId.Strashilka), "15000g -> 15 base seals");
+            Assert.AreEqual(6, proj.CostInSeals(ItemId.BlinkDagger), "5250g -> 6 base seals");
+            Assert.AreEqual(11, proj.CostInSeals(ItemId.FatePig), "10500g -> 11 base seals");
+            Assert.AreEqual(11, proj.CostInSeals(ItemId.DanteClock), "10500g -> 11 base seals");
+            Assert.AreEqual(11, proj.CostInSeals(ItemId.BlackMarketGuard), "10500g -> 11 base seals");
+            Assert.AreEqual(22, proj.CostInSeals(ItemId.Strashilka), "21875g -> 22 base seals");
             Assert.AreEqual(5, proj.CostInSeals(ItemId.GuardCharm));
             Assert.AreEqual(10, proj.CostInSeals(ItemId.IkkiRelic));
             Assert.AreEqual(20, proj.CostInSeals(ItemId.ZelretchSword));
 
             // Stage 3 (15% discount)
             AdvanceToEffectiveSeals(sim, master, 3);
-            Assert.AreEqual(5, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(5 * 0.85) = 5");
-            Assert.AreEqual(8, proj.CostInSeals(ItemId.DanteClock, master), "ceil(9 * 0.85) = 8");
-            Assert.AreEqual(13, proj.CostInSeals(ItemId.Strashilka, master), "ceil(15 * 0.85) = 13");
+            Assert.AreEqual(6, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(6 * 0.85) = 6");
+            Assert.AreEqual(10, proj.CostInSeals(ItemId.DanteClock, master), "ceil(11 * 0.85) = 10");
+            Assert.AreEqual(19, proj.CostInSeals(ItemId.Strashilka, master), "ceil(22 * 0.85) = 19");
 
             // Stage 5 (50% discount)
             master.MasterMana = 20;
             SpendSeals(sim, master, 20);
             AdvanceToEffectiveSeals(sim, master, 4);
-            Assert.AreEqual(3, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(5 * 0.50) = 3");
-            Assert.AreEqual(5, proj.CostInSeals(ItemId.DanteClock, master), "ceil(9 * 0.50) = 5");
-            Assert.AreEqual(8, proj.CostInSeals(ItemId.Strashilka, master), "ceil(15 * 0.50) = 8");
+            Assert.AreEqual(3, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(6 * 0.50) = 3");
+            Assert.AreEqual(6, proj.CostInSeals(ItemId.DanteClock, master), "ceil(11 * 0.50) = 6");
+            Assert.AreEqual(11, proj.CostInSeals(ItemId.Strashilka, master), "ceil(22 * 0.50) = 11");
 
             // Stage 7 (60% discount)
             AdvanceToEffectiveSeals(sim, master, 5);
             sim.AddHolyGrailShards(hero, 1);
             Assert.IsTrue(sim.SpendHolyGrailShard(hero, RoundState.BoonMasterUpgrade));
-            Assert.AreEqual(2, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(5 * 0.40) = 2");
-            Assert.AreEqual(4, proj.CostInSeals(ItemId.DanteClock, master), "ceil(9 * 0.40) = 4");
-            Assert.AreEqual(6, proj.CostInSeals(ItemId.Strashilka, master), "ceil(15 * 0.40) = 6");
+            Assert.AreEqual(3, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(6 * 0.40) = 3");
+            Assert.AreEqual(5, proj.CostInSeals(ItemId.DanteClock, master), "ceil(11 * 0.40) = 5");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.Strashilka, master), "ceil(22 * 0.40) = 9");
         }
     }
 }

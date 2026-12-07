@@ -37,23 +37,25 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(350f, li.MoveSpeed, 1e-3f, "Li Shuwen base MS must be 350");
             Assert.AreEqual(350f, li.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(2.0f, d.DestructionMoveSpeedPerPoint, 1e-4f);
-            Assert.AreEqual(0.3f, d.DestructionStatsPerPoint, 1e-4f);
+            Assert.AreEqual(0.2f, d.DestructionStatsPerPoint, 1e-4f);
             Assert.AreEqual(3.75f, d.DestructionGainPer100Damage, 1e-4f);
             Assert.AreEqual(1.25f, d.DestructionLossPer100DamageTaken, 1e-4f);
             Assert.AreEqual(50, d.Red1ShredMaxStacks);
             Assert.AreEqual(1.0f, d.Red1ShredMoveSpeedPercentPerTick, 1e-4f);
             Assert.AreEqual(1.0f, d.Red1ShredTurnRatePercentPerTick, 1e-4f);
 
-            // Build 50 Destruction (1333.33 damage dealt at 3.75 per 100 dmg) -> +100 MS (450 total) and +15 all stats.
+            // Build 50 Destruction (1333.33 damage dealt at 3.75 per 100 dmg) -> +100 MS (450 total) and +10 Agility only.
             LiShuwenTalents.DealSkillDamage(sim, li, enemy, (50f / 3.75f * 100f) / (1f - enemy.MagicResistance));
             Assert.AreEqual(50f, d.Destruction, 0.2f);
             Assert.AreEqual(350f + d.Destruction * 2.0f, li.CurrentMoveSpeed, 0.5f);
-            Assert.AreEqual(li.BaseStrength + d.Destruction * 0.3f, li.Strength, 0.1f);
+            Assert.AreEqual(li.BaseStrength, li.Strength, 1e-3f);
+            Assert.AreEqual(li.BaseAgility + d.Destruction * 0.2f, li.Agility, 0.1f);
 
-            // Passive break disables Destruction MS & stats (KiritsuguBulletModifier applies -99% MS, so 350 * 0.01 = 3.5 instead of 430 * 0.01).
+            // Passive break disables Destruction MS & Agility (KiritsuguBulletModifier applies -99% MS, so 350 * 0.01 = 3.5 instead of 450 * 0.01).
             sim.ApplyModifier<KiritsuguBulletModifier>(li, enemy, 1.0f);
             Assert.IsTrue(li.ArePassivesDisabled);
             Assert.AreEqual(li.BaseStrength, li.Strength, 1e-3f);
+            Assert.AreEqual(li.BaseAgility, li.Agility, 1e-3f);
             Assert.AreEqual(350f * 0.01f, li.CurrentMoveSpeed, 1e-3f, "Passive break must disable Destruction MS bonus");
         }
 
@@ -67,8 +69,8 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(150f, 0f), 2000f, 300f, Loadouts.Proto);
             Simulation.Face(enemy, -Vector2.UnitX, instant: true);
 
-            // 1. Sub-1% damage (10 dmg on 2000 MaxHP = 0.5%): creates modifier with 0 stacks and 0.5 remainder.
-            LiShuwenTalents.DealSkillDamage(sim, li, enemy, 10f);
+            // 1. Sub-stack damage (20 dmg on 2000 MaxHP = 1% * 0.5 = 0.5 stack): creates modifier with 0 stacks and 0.5 remainder.
+            LiShuwenTalents.DealSkillDamage(sim, li, enemy, 20f);
             var shred = LiShuwenShredModifier.Of(enemy);
             Assert.IsNotNull(shred);
             Assert.AreEqual(0, shred.Stacks);
@@ -84,15 +86,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.5f, mShred.StackRemainder, 1e-3f);
             Assert.AreEqual(1.0f, mShred.DamageAmpPercentPerStack, 1e-4f);
 
-            // 2. Another 15 dmg (0.75%): 0.5 + 0.75 = 1.25% -> 1 stack + 0.25 remainder, +1% incoming damage amp!
-            LiShuwenTalents.DealSkillDamage(sim, li, enemy, 15f);
+            // 2. Another 30 dmg (1.5% * 0.5 = 0.75): 0.5 + 0.75 = 1.25 -> 1 stack + 0.25 remainder, +1% incoming damage amp!
+            LiShuwenTalents.DealSkillDamage(sim, li, enemy, 30f);
             Assert.AreEqual(1, shred.Stacks);
             Assert.AreEqual(0.25f, shred.StackRemainder, 1e-3f);
             Assert.AreEqual(1.01f, enemy.IncomingDamageMultiplier, 1e-4f);
 
-            // 3. Deal 195 raw pure dmg -> amplified by 1.01x = 196.95 dealt (9.8475% of 2000) + 0.25% rem = 10.0975% -> +10 stacks (total 11).
-            float dealt = LiShuwenTalents.DealSkillDamage(sim, li, enemy, 195f);
-            Assert.AreEqual(195f * 1.01f, dealt, 0.2f);
+            // 3. Deal 390 raw pure dmg -> amplified by 1.01x = 393.9 dealt (19.695% * 0.5 = 9.8475) + 0.25 rem = 10.0975 -> +10 stacks (total 11).
+            float dealt = LiShuwenTalents.DealSkillDamage(sim, li, enemy, 390f);
+            Assert.AreEqual(390f * 1.01f, dealt, 0.2f);
             Assert.AreEqual(11, shred.Stacks);
             Assert.AreEqual(1.11f, enemy.IncomingDamageMultiplier, 1e-4f);
         }
@@ -174,7 +176,7 @@ namespace Fbt.Core.Tests
             Assert.Greater(r.CooldownRemaining, cdAfterStrike1 - 2.0f,
                 "R strikes 2..6 must NOT re-trigger Harmony CDR");
 
-            // 3. Q hits (reduces Q CD once), then Q2 hits (reduces Q CD once more via CastFrom, NOT 3x!).
+            // 3. Q hits (reduces Q CD once), then Q2 hits (shares Q's primary CastFrom slot so it must NOT double-reduce Q CD).
             q.CooldownRemaining = 0f;
             li.Position = Vector2.Zero;
             enemy.Position = new Vector2(260f, 0f);
@@ -189,12 +191,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(q.EffectiveCooldown(li) * (1f - stacksBeforeQ / 100f), qCdAfterQ1, 0.30f,
                 "Q hit must reduce Q cooldown by stacks% once");
 
-            int stacksBeforeQ2 = LiShuwenShredModifier.Of(enemy).Stacks;
             Assert.IsTrue(sim.Apply(li, Order.Cast(0, Vector2.Zero)));
             for (int i = 0; i < TestTime.Ticks(0.35f) && li.Dash != null; i++) sim.Step();
-            float expectedAfterQ2 = Math.Max(0f, qCdAfterQ1 - q.EffectiveCooldown(li) * (stacksBeforeQ2 / 100f));
-            Assert.AreEqual(expectedAfterQ2, q.CooldownRemaining, 0.35f,
-                "Q2 hit must reduce Q cooldown once via CastFrom");
+            Assert.AreEqual(qCdAfterQ1, q.CooldownRemaining, 0.45f,
+                "Q2 recast must NOT re-trigger Harmony CDR for Q after Q already reduced its own cooldown");
 
             // 4. Taking damage reduces Harmony (2.5 per 100 damage taken) and drops HarmonyStealthActive at <= 50.
             li.Position = Vector2.Zero;

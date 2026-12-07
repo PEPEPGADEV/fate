@@ -335,6 +335,8 @@ namespace Fbt.Core
             if (target == null || !(rawAmount > 0f)) return 0f;
             float amount = magical ? rawAmount * (1f - target.MagicResistance) : rawAmount;
             amount *= source != null ? source.OutgoingDamageMultiplierFor(target) : 1f;
+            float overtimeMult = Rounds.OvertimeDamageMultiplier;
+            if (overtimeMult > 1f) amount *= overtimeMult;
             float dr = target.IncomingDamageReduction;
             if (dr > 0f) amount *= 1f - dr;
             var sourceHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
@@ -585,6 +587,8 @@ namespace Fbt.Core
             bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
             var sourceHeroForMult = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
             float mult = !inContractMirrorDamage && source != null ? source.OutgoingDamageMultiplierFor(target, isDoT) : 1f;
+            float overtimeMult = !inContractMirrorDamage ? Rounds.OvertimeDamageMultiplier : 1f;
+            if (overtimeMult > 1f) mult *= overtimeMult;
             float charmAmount = (preResistanceAmount >= 0f ? preResistanceAmount : amount) * mult;
             amount *= mult;
             if (!inContractMirrorDamage)

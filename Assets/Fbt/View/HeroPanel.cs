@@ -94,6 +94,8 @@ namespace Fbt.View
         readonly Label statAgi, statStr, statInt, statSpd, statMr, statTurn;
         readonly Label comboKeycap, comboStatus;
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
+        readonly VisualElement tooltipStructuredBody;
+        string lastStructuredTooltipText;
 
         readonly List<Slot> slots = new List<Slot>();
         readonly List<MasterSlotView> masterSlots = new List<MasterSlotView>(6);
@@ -284,6 +286,12 @@ namespace Fbt.View
             tooltipCast = root.Q<Label>("tooltip-cast");
             tooltipCd = root.Q<Label>("tooltip-cd");
             tooltipBody = root.Q<Label>("tooltip-body");
+            if (tooltip != null)
+            {
+                tooltipStructuredBody = new VisualElement { name = "tooltip-structured-body", pickingMode = PickingMode.Ignore };
+                tooltipStructuredBody.style.display = DisplayStyle.None;
+                tooltip.Add(tooltipStructuredBody);
+            }
 
             masterCard = root.Q("master-card");
             masterFrame = ChamferFrame.Attach(masterCard, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);

@@ -225,7 +225,8 @@ namespace Fbt.View
                         if (ab is MasterProvisionPassive mp && mp.ActiveProjection != null)
                         {
                             var projNode = CreateNode(mp.ActiveProjection, master, -1, "R (этап 3)", "ПРОЕКЦИЯ · 3 макс. печати", CodexLinkKind.MasterAction);
-                            projNode.Tags.Add(new CodexTag("1000 з. = 1 п. · −5%/этап (+25% на 5) · ЧР +50%", CodexTagKind.Synergy));
+                            int bmBonus = (mp.ActiveProjection as ShiroProjection)?.BlackMarketCostBonusPercent ?? 75;
+                            projNode.Tags.Add(new CodexTag($"1000 з. = 1 п. · −5%/этап (+25% на 5) · ЧР +{bmBonus}%", CodexTagKind.Synergy));
                             projNode.Tags.Add(new CodexTag("+1 беспл. проекция/раунд (до 3) · Зельретч: 1 заряд", CodexTagKind.Relic));
                             pNode.Children.Add(projNode);
                         }
@@ -742,9 +743,12 @@ namespace Fbt.View
         public static List<CodexItemEntry> GetSpecialItems()
         {
             var zelretch = CreateItemEntry(ItemId.ZelretchSword);
-            zelretch.Description =
-                $"Базовый эффект: сбрасывает КД всех способностей и предметов героя, кроме комбо и самого меча (КД {ItemCatalog.ZelretchCooldown:0} с).\n" +
-                $"Улучшенная Рин: сбрасывает также Комбо и умения «раз за раунд»; свой КД становится равен сумме сброшенных КД (минимум {ItemCatalog.ZelretchEmptyCooldown:0} с).";
+            zelretch.Description = DescriptionBlocks.Create()
+                .Summary("Мгновенно сбрасывает перезарядку всех способностей и предметов героя, кроме комбо G и самого меча.")
+                .Stat("Перезарядка", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ZelretchCooldown, "0")))
+                .Talent("yellow", "УЛУЧШЕННАЯ РИН",
+                    $"Сбрасывает также комбо G и умения «раз за раунд»; своя перезарядка равна сумме сброшенных КД {DescriptionBlocks.Muted($"(минимум {DescriptionBlocks.Sec(ItemCatalog.ZelretchEmptyCooldown, "0")})")}.")
+                .ToString();
             zelretch.Tags.Add(new CodexTag($"Мастер: {HeroVisual.For(Loadouts.Rin).ShortName}", CodexTagKind.Upgrade));
 
             return new List<CodexItemEntry> { zelretch };

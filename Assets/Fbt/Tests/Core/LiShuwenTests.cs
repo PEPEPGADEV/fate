@@ -166,7 +166,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(nearEnemy.Id, w.HitTargetId);
             Assert.IsTrue(nearEnemy.IsStunned);
             Assert.IsNotNull(nearEnemy.Knockback);
-            Assert.AreEqual(350f, w.KnockbackDistance, 1e-3f);
+            Assert.AreEqual(230f, w.KnockbackDistance, 1e-3f);
             Assert.Greater(w.CooldownRemaining, 0f);
 
             var mirror = new Simulation(isAuthority: false);
@@ -339,16 +339,16 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, r.StrikeSeq);
             Assert.AreEqual(0f, li.Position.X, 1e-3f);
 
-            // Crossing 0.5s castpoint teleports past enemy along castDir and starts strike 0 windup.
+            // Crossing 0.5s castpoint teleports in front of enemy (-castDir) and starts strike 0 windup.
             sim.Step();
             Assert.IsNull(li.Casting);
             Assert.IsTrue(r.Active);
             Assert.AreEqual(0, r.StrikeIndex);
             Assert.IsTrue(r.WaitingHit);
             Assert.AreEqual(1, r.StrikeSeq);
-            Assert.Greater(li.Position.X, enemy.Position.X, "Phase 1 must teleport past enemy along cast direction");
-            Assert.AreEqual(startEnemyX + r.TeleportOffset, li.Position.X, 1e-2f);
-            Assert.Less(li.Facing.X, -0.99f);
+            Assert.Less(li.Position.X, enemy.Position.X, "Phase 1 must start in front of enemy");
+            Assert.AreEqual(startEnemyX - r.TeleportOffset, li.Position.X, 1e-2f);
+            Assert.Greater(li.Facing.X, 0.99f);
             Assert.AreEqual(sim.Tick, li.LastTeleportTick);
 
             var anims = new List<int> { r.CurrentAnimIndex };
@@ -379,7 +379,7 @@ namespace Fbt.Core.Tests
 
                     if (r.StrikeIndex < r.StrikesPerPhase)
                     {
-                        Assert.Greater(li.Position.X, enemy.Position.X, $"Strike {r.StrikeIndex} must be from far side of enemy");
+                        Assert.Less(li.Position.X, enemy.Position.X, $"Strike {r.StrikeIndex} must be from front side of enemy");
                     }
                     else
                     {
@@ -388,10 +388,10 @@ namespace Fbt.Core.Tests
                             enemyXBeforePhase2Teleport = enemy.Position.X;
                             checkedPhase2Teleport = true;
                             Assert.AreEqual(sim.Tick, li.LastTeleportTick, "Phase 2 transition must teleport");
-                            Assert.AreEqual(enemy.Position.X - r.TeleportOffset, li.Position.X, 1e-2f);
-                            Assert.Greater(li.Facing.X, 0.99f);
+                            Assert.AreEqual(enemy.Position.X + r.TeleportOffset, li.Position.X, 1e-2f);
+                            Assert.Less(li.Facing.X, -0.99f);
                         }
-                        Assert.Less(li.Position.X, enemy.Position.X, $"Strike {r.StrikeIndex} must be from opposite side of enemy");
+                        Assert.Greater(li.Position.X, enemy.Position.X, $"Strike {r.StrikeIndex} must be from behind enemy");
                     }
                 }
             }
@@ -411,8 +411,8 @@ namespace Fbt.Core.Tests
                         $"Interval before strike {i} should match KV");
             }
 
-            // Phase 1 pushes enemy along -X with passive-stack-scaled knockback (stacks 1, 2, 3);
-            // Phase 2 pushes enemy back along +X (stacks 4, 5, 6 -> slightly further than Phase 1).
+            // Phase 1 pushes enemy along +X with passive-stack-scaled knockback (stacks 1, 2, 3);
+            // Phase 2 pushes enemy back along -X (stacks 4, 5, 6 -> slightly further than Phase 1).
             var d = LiShuwenD.Of(li);
             float p1Mult = (d.KnockbackBaseMultiplier + 1f * d.KnockbackDistancePerStack)
                          + (d.KnockbackBaseMultiplier + 2f * d.KnockbackDistancePerStack)
@@ -420,13 +420,13 @@ namespace Fbt.Core.Tests
             float p2Mult = (d.KnockbackBaseMultiplier + 4f * d.KnockbackDistancePerStack)
                          + (d.KnockbackBaseMultiplier + 5f * d.KnockbackDistancePerStack)
                          + (d.KnockbackBaseMultiplier + 6f * d.KnockbackDistancePerStack);
-            Assert.AreEqual(startEnemyX - p1Mult * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 6f,
-                "Phase 1 should knock enemy back by 3 x stack-scaled strike knockback");
+            Assert.AreEqual(startEnemyX + p1Mult * r.StrikeKnockbackDistance, enemyXBeforePhase2Teleport, 6f,
+                "Phase 1 should knock enemy back along +X by 3 x stack-scaled strike knockback");
 
             for (int i = 0; i < TestTime.Ticks(0.3f) && enemy.Knockback != null; i++) sim.Step();
             Assert.IsNull(enemy.Knockback);
-            Assert.AreEqual(startEnemyX + (p2Mult - p1Mult) * r.StrikeKnockbackDistance, enemy.Position.X, 6f,
-                "Phase 2 should knock enemy back along +X with higher stack-scaled knockback");
+            Assert.AreEqual(startEnemyX - (p2Mult - p1Mult) * r.StrikeKnockbackDistance, enemy.Position.X, 6f,
+                "Phase 2 should knock enemy back along -X with higher stack-scaled knockback");
 
             float expectedTotal = ExpectedShreddedDamage(li, enemy.BaseMagicResistance,
                 r.StrikeDamageMultiplier, r.StrikeDamageMultiplier, r.StrikeDamageMultiplier,

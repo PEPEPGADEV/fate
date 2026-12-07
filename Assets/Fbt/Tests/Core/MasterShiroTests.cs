@@ -347,6 +347,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ShiroEvolution.HasStage(master, 5));
             Assert.AreEqual(2, ShiroEvolution.SwordCount(master));
             Assert.AreEqual(50, proj.DiscountPercent(master), "Stage 5: 5*5% + 25% = 50% discount");
+            Assert.AreEqual(75, proj.BlackMarketCostBonusPercent, "Black Market crafting surcharge must be +75%");
+            Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.FatePig), "6000 * 1.75 = 10500");
+            Assert.AreEqual(21875, proj.EffectiveGoldCost(ItemId.Strashilka), "12500 * 1.75 = 21875");
             Assert.AreEqual(3, proj.CostInSeals(ItemId.GuardCharm, master), "5 * 0.50 = 2.5 -> ceil 3");
             Assert.AreEqual(10, proj.CostInSeals(ItemId.ZelretchSword, master), "20 * 0.50 = 10");
             Assert.IsFalse(barrage.AllowsOptionalUnitTarget(master), "Self-orbit must stay locked until Shirou is upgraded");

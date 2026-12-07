@@ -61,7 +61,7 @@ namespace Fbt.View
                 detailTitle.text = "Выберите талант в древе";
                 detailTier.style.display = DisplayStyle.None;
                 detailReq.style.display = DisplayStyle.None;
-                detailDesc.text = TalentVisual.StageHint(loadout, IsPreviewMode);
+                SetDetailDescription(TalentVisual.StageHint(loadout, IsPreviewMode));
                 detailStatus.EnableInClassList("status-unlocked", false);
                 detailStatus.EnableInClassList("status-available", false);
                 detailStatus.EnableInClassList("status-preview", false);
@@ -106,7 +106,7 @@ namespace Fbt.View
                 {
                     detailReq.style.display = DisplayStyle.None;
                 }
-                detailDesc.text = TalentVisual.DescriptionOf(def, loadout);
+                SetDetailDescription(TalentVisual.DescriptionOf(def, loadout));
                 if (selectionChanged) detailScroll.scrollOffset = Vector2.zero;
                 return;
             }
@@ -148,8 +148,31 @@ namespace Fbt.View
             {
                 detailReq.style.display = DisplayStyle.None;
             }
-            detailDesc.text = TalentVisual.DescriptionOf(def, loadout);
+            SetDetailDescription(TalentVisual.DescriptionOf(def, loadout));
             if (selectionChanged) detailScroll.scrollOffset = Vector2.zero;
+        }
+
+        void SetDetailDescription(string text)
+        {
+            text ??= "";
+            if (detailStructuredDesc != null && DescriptionBlocks.IsStructured(text))
+            {
+                detailDesc.style.display = DisplayStyle.None;
+                detailStructuredDesc.style.display = DisplayStyle.Flex;
+                if (!string.Equals(lastStructuredDetailText, text, System.StringComparison.Ordinal))
+                {
+                    lastStructuredDetailText = text;
+                    DescriptionBlocks.Populate(detailStructuredDesc, text, compact: true);
+                }
+            }
+            else
+            {
+                if (detailStructuredDesc != null)
+                    detailStructuredDesc.style.display = DisplayStyle.None;
+                detailDesc.style.display = DisplayStyle.Flex;
+                if (detailDesc.text != text)
+                    detailDesc.text = text;
+            }
         }
 
         string FormatExclusiveSiblings(TalentNodeDef def, string loadout)

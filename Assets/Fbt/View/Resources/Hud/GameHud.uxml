@@ -476,10 +476,13 @@
                                 </ui:VisualElement>
                             </ui:VisualElement>
                             <ui:VisualElement class="drawer-card">
-                                <ui:Label text="ДОБАВИТЬ ВРАГА" class="drawer-title" />
+                                <ui:Label text="ДОБАВИТЬ ГЕРОЯ" class="drawer-title" />
                                 <ui:VisualElement class="drawer-create">
-                                    <ui:DropdownField name="enemy-hero" tooltip="Вражеский герой" />
-                                    <ui:Button name="spawn-test-enemy" text="+ ВРАГ" class="drawer-accent" tooltip="Создать вражеского героя" />
+                                    <ui:DropdownField name="enemy-hero" tooltip="Герой для спавна" />
+                                </ui:VisualElement>
+                                <ui:VisualElement class="drawer-btn-row drawer-btn-row-last drawer-spawn-row">
+                                    <ui:Button name="spawn-test-ally" text="+ СОЮЗНИК" class="drawer-team-blue" tooltip="Создать союзного героя" />
+                                    <ui:Button name="spawn-test-enemy" text="+ ВРАГ" class="drawer-team-red" tooltip="Создать вражеского героя" />
                                 </ui:VisualElement>
                             </ui:VisualElement>
                         </ui:VisualElement>

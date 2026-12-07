@@ -196,5 +196,65 @@ namespace Fbt.Core.Tests
             Assert.IsNull(hero.MoveTarget);
             Assert.LessOrEqual(Vec2.Distance(hero.Position, goal), 2f);
         }
+
+        [Test]
+        public void FuyukiZenitsuComboGQ_NeverSticksOutsideMainComponent()
+        {
+            var nav = fuyukiNav;
+            var spawn = new Vec2(-5357.255f, 504.23538f);
+            ushort mainComp = nav.ComponentId(spawn.X, spawn.Y);
+            Assert.AreNotEqual(0, mainComp);
+
+            var probeSim = new Simulation(isAuthority: true, nav: nav);
+            probeSim.GetArenaBounds(spawn, out var bMin, out var bMax);
+            var bCenter = (bMin + bMax) * 0.5f;
+            var bHalf = (bMax - bMin) * 0.5f;
+            var angles = new[] { 0f, 35f, 75f, 120f, 165f, 210f, 255f, 310f };
+            var aims = new[]
+            {
+                bCenter,
+                bCenter + new Vec2(-bHalf.X * 0.7f, bHalf.Y * 0.7f),
+                bCenter + new Vec2(bHalf.X * 0.7f, bHalf.Y * 0.7f),
+                bCenter + new Vec2(bHalf.X * 0.7f, -bHalf.Y * 0.7f),
+            };
+            var pathfinder = new NavPathfinder();
+            var pathScratch = new List<Vec2>();
+
+            for (int a = 0; a < angles.Length; a++)
+            {
+                bool finalDash = (a % 2) == 0;
+                var sim = new Simulation(isAuthority: true, nav: nav);
+                var zen = sim.Spawn(0, spawn, 100000f, 450f, Loadouts.Zenitsu);
+                var combo = ZenitsuCombo.Of(zen);
+
+                Assert.IsTrue(sim.Apply(zen, Order.Cast(9, spawn + new Vec2(500f, 0f))));
+                for (int i = TestTime.Ticks(12); i > 0 && combo.Stage != ThunderComboStage.Flight; i--) sim.Step();
+                Assert.AreEqual(ThunderComboStage.Flight, combo.Stage);
+                Assert.AreEqual(mainComp, nav.ComponentId(zen.Position.X, zen.Position.Y),
+                    $"Flight anchor left main component at {zen.Position}.");
+
+                double burn = finalDash ? 28.5 : 26.25;
+                for (int i = TestTime.Ticks(burn); i > 0; i--) sim.Step();
+                Assert.AreEqual(ThunderComboStage.Flight, combo.Stage);
+
+                var aim = aims[a % aims.Length];
+                float rad = angles[a] * (MathF.PI / 180f);
+                Assert.IsTrue(sim.Apply(zen, Order.CastLine(0, aim, rad)),
+                    $"G-Q order rejected for aim={aim}, deg={angles[a]}.");
+
+                for (int i = TestTime.Ticks(6); i > 0 && combo.Stage != ThunderComboStage.None; i--) sim.Step();
+                Assert.AreEqual(ThunderComboStage.None, combo.Stage, $"Combo failed to end for deg={angles[a]}.");
+                Assert.IsTrue(nav.IsWalkablePoint(zen.Position.X, zen.Position.Y),
+                    $"Landing not walkable at {zen.Position} (deg={angles[a]}, final={finalDash}).");
+                Assert.AreEqual(MapNavGrid.ZoneArena, nav.ZoneId(zen.Position.X, zen.Position.Y),
+                    $"Landing left ZoneArena at {zen.Position} (deg={angles[a]}, final={finalDash}).");
+                Assert.AreEqual(mainComp, nav.ComponentId(zen.Position.X, zen.Position.Y),
+                    $"Landing trapped on disconnected component at {zen.Position} (deg={angles[a]}, final={finalDash}).");
+
+                pathScratch.Clear();
+                Assert.IsTrue(pathfinder.FindPath(nav, zen.Position, spawn, pathScratch, out _),
+                    $"No path back to spawn from {zen.Position} (deg={angles[a]}, final={finalDash}).");
+            }
+        }
     }
 }

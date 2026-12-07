@@ -111,6 +111,7 @@ namespace Fbt.Core
             master.ClearAbilities();
             master.SetLoadout(masterLoadout);
             Loadouts.Apply(master);
+            RefreshCachedFlags();
             if (MasterCoreAbility.Of(master) is MasterCoreAbility core)
                 core.HoldingPosition = hold;
             MasterCore.SnapUnit(this, master, hold);

@@ -11,7 +11,7 @@ namespace Fbt.View
 {
     public sealed partial class VfxPlayer
     {
-        /// <summary>Array-backed growable list supporting zero-alloc direct buffer copies.</summary>
+        /// <summary>Array-backed growable list supporting zero-alloc Array.Copy slice merges and direct GraphicsBuffer.SetData.</summary>
         sealed class FastList<T>
         {
             public T[] Items = Array.Empty<T>();
@@ -25,6 +25,15 @@ namespace Fbt.View
                 int cap = Items.Length == 0 ? 64 : Items.Length * 2;
                 while (cap < needed) cap *= 2;
                 Array.Resize(ref Items, cap);
+            }
+
+            public int AppendSlice(T[] src, int srcOffset, int n)
+            {
+                int start = Count;
+                EnsureCapacity(start + n);
+                Array.Copy(src, srcOffset, Items, start, n);
+                Count = start + n;
+                return start;
             }
         }
 
@@ -307,7 +316,6 @@ namespace Fbt.View
                             if (prev.Variant == 0 && prev.Card is RenderRopes prevRope && ropes.TryShareGeometry(prevRope, s, wf.Context))
                             {
                                 draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = prev.LocalStart, LocalCount = prev.LocalCount, VertexCount = prev.VertexCount, Worker = wByte, ScreenSpace = screenSpace });
-                                wf.DrawRopeRecords += prev.LocalCount;
                                 shared = true;
                                 break;
                             }
@@ -322,10 +330,7 @@ namespace Fbt.View
                             {
                                 int copied = wf.Ropes.Count - start;
                                 if (copied > 0)
-                                {
                                     draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = start, LocalCount = copied, VertexCount = (copied / 2) * 6, Worker = wByte, ScreenSpace = screenSpace });
-                                    wf.DrawRopeRecords += copied;
-                                }
                                 shared = true;
                                 break;
                             }
@@ -334,10 +339,7 @@ namespace Fbt.View
                         ropes.FillSamplesRaw(s, wf.Context, ref wf.Ropes.Items, ref wf.Ropes.Count);
                         int count = wf.Ropes.Count - start;
                         if (count > 0)
-                        {
                             draws.Add(new FilledDraw { System = s, Card = card, Variant = 0, LocalStart = start, LocalCount = count, VertexCount = (count / 2) * 6, Worker = wByte, ScreenSpace = screenSpace });
-                            wf.DrawRopeRecords += count;
-                        }
                         break;
                     }
                 }

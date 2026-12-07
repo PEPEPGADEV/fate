@@ -165,7 +165,7 @@ namespace Fbt.Core
         static float wardObserverLifetime, wardSentryLifetime, wardSentryTrueSightRange;
         static float danteClockCooldown, danteClockDuration;
         static float blinkDaggerCooldown, blinkDaggerRange, blinkDaggerInvisDuration;
-        static float strashilkaRadius, strashilkaStunDuration, strashilkaHitDamage, strashilkaHitStun, strashilkaThrowDamage, strashilkaThrowDistance;
+        static float strashilkaRadius, strashilkaMinStunDuration, strashilkaStunDuration, strashilkaRampDuration, strashilkaHitDamage, strashilkaHitStun, strashilkaThrowDamage, strashilkaThrowDistance;
         static float teterivBeerCooldown, teterivBeerHealTotal, teterivBeerDuration;
         static float contractCooldown, contractAllyDamageMultiplier, contractMirrorDamagePercent;
         static float dustCooldown, dustDuration, dustRadius;
@@ -240,7 +240,9 @@ namespace Fbt.Core
             blinkDaggerInvisDuration = AbilityVal(BlinkDaggerKey, "invisibility_duration", 1f);
 
             strashilkaRadius = AbilityVal(StrashilkaKey, "radius", 300f);
+            strashilkaMinStunDuration = Math.Max(0f, AbilityVal(StrashilkaKey, "min_stun_duration", 0.5f));
             strashilkaStunDuration = AbilityVal(StrashilkaKey, "stun_duration", 4.5f);
+            strashilkaRampDuration = Math.Max(0f, AbilityVal(StrashilkaKey, "ramp_duration", 20f));
             strashilkaHitDamage = AbilityVal(StrashilkaKey, "hunter_hit_damage", 35f);
             strashilkaHitStun = AbilityVal(StrashilkaKey, "hunter_hit_stun_duration", 1f);
             strashilkaThrowDamage = AbilityVal(StrashilkaKey, "hunter_throw_damage", 75f);
@@ -275,7 +277,7 @@ namespace Fbt.Core
             costs[(int)ItemId.BlackMarketGuard] = (int)KvFloat(BlackMarketGuardKey, "ItemCost", 6000f);
             costs[(int)ItemId.BlinkDagger] = (int)KvFloat(BlinkDaggerKey, "ItemCost", 3000f);
             costs[(int)ItemId.Contract] = (int)KvFloat(ContractKey, "ItemCost", 6000f);
-            costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 10000f);
+            costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 12500f);
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
             costs[(int)ItemId.VespaRelic] = relicCost;
@@ -500,7 +502,9 @@ namespace Fbt.Core
         public static float BlinkDaggerInvisDuration { get { EnsureCache(); return blinkDaggerInvisDuration; } }
 
         public static float StrashilkaRadius { get { EnsureCache(); return strashilkaRadius; } }
+        public static float StrashilkaMinStunDuration { get { EnsureCache(); return strashilkaMinStunDuration; } }
         public static float StrashilkaStunDuration { get { EnsureCache(); return strashilkaStunDuration; } }
+        public static float StrashilkaRampDuration { get { EnsureCache(); return strashilkaRampDuration; } }
         public static float StrashilkaHitDamage { get { EnsureCache(); return strashilkaHitDamage; } }
         public static float StrashilkaHitStun { get { EnsureCache(); return strashilkaHitStun; } }
         public static float StrashilkaThrowDamage { get { EnsureCache(); return strashilkaThrowDamage; } }

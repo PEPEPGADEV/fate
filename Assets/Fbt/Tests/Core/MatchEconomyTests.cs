@@ -151,6 +151,310 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void DefeatConfirmation_PausesRoundTimer_WhenKillOccursInFinalFiveSeconds()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Kill Team 1 with only 4 s remaining on the round clock -> round clock pauses during 7 s defeat confirm.
+            Run(116.0);
+            Assert.AreEqual(4f, sim.Rounds.Remaining, 0.1f);
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Assert.AreEqual(RoundState.DefeatConfirmDuration, sim.Rounds.DefeatRemaining1, 0.05f);
+
+            Run(5.0);
+            Assert.AreEqual(1, sim.Rounds.RoundNumber, "Round must not time out while defeat confirmation is running");
+            Assert.AreEqual(4f, sim.Rounds.Remaining, 0.15f, "Round clock stays paused during defeat confirmation");
+            Assert.AreEqual(2f, sim.Rounds.DefeatRemaining1, 0.15f);
+
+            Run(2.2);
+            Assert.AreEqual(RoundEndReason.Elimination, sim.Rounds.LastEndReason);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+
+            // Mutual wipe with 3 s left on round clock still resolves as MutualWipeDraw after 7 s.
+            Run(117.0);
+            sim.ApplyDamage(ikki, zen, 9999f);
+            Run(1.0);
+            sim.ApplyDamage(zen, ikki, 9999f);
+            Run(6.5);
+            Assert.AreEqual(RoundEndReason.MutualWipeDraw, sim.Rounds.LastEndReason);
+            Assert.AreEqual(-1, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(0, sim.Rounds.Team1Score);
+            Assert.AreEqual(3, sim.Rounds.RoundNumber);
+        }
+
+        [Test]
+        public void RoundTimeout_AwardsZoneProgressLeader_AndDrawsOnTie()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, speed: 4000f);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, speed: 4000f);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Round 1: Team 0 builds 6 s capture progress vs Team 1's 2 s, then time runs out -> Team 0 wins via TimeoutZone.
+            Run(RoundState.DefaultZoneActivationDelay + 0.1);
+            ikki.Position = Vector2.Zero;
+            Run(6.0);
+            ikki.Position = s0;
+            zen.Position = Vector2.Zero;
+            Run(2.0);
+            zen.Position = s1;
+            Assert.Greater(sim.Rounds.ZoneProgress0, sim.Rounds.ZoneProgress1 + 3f);
+
+            Run(RoundState.RoundDuration - RoundState.DefaultZoneActivationDelay - 7.5);
+            Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(0, sim.Rounds.Team1Score);
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            Assert.AreEqual(RoundEndReason.TimeoutZone, mirror.Rounds.LastEndReason);
+            Assert.AreEqual(0, mirror.Rounds.LastRoundWinner);
+
+            // Round 2: equal non-zero capture progress (4 s vs 4 s) -> TimeoutDraw.
+            Run(RoundState.DefaultZoneActivationDelay + 0.1);
+            ikki.Position = Vector2.Zero;
+            Run(4.0);
+            ikki.Position = s0;
+            zen.Position = Vector2.Zero;
+            Run(4.0);
+            zen.Position = s1;
+            Assert.AreEqual(sim.Rounds.ZoneProgress0, sim.Rounds.ZoneProgress1, 0.05f);
+
+            Run(RoundState.RoundDuration - RoundState.DefaultZoneActivationDelay - 7.5);
+            Assert.AreEqual(RoundEndReason.TimeoutDraw, sim.Rounds.LastEndReason);
+            Assert.AreEqual(-1, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.AreEqual(0, sim.Rounds.Team1Score);
+            Assert.AreEqual(3, sim.Rounds.RoundNumber);
+        }
+
+        [Test]
+        public void ZoneOvertime_HoldsForContestOrTrailingTeam_RampsFivePercentPerSecond_AndUsesReturnGraceWick()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Kiritsugu, maxHp: 5000f);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin, maxHp: 5000f);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Round 1: Team 0 builds 5 s capture progress vs Team 1's 2 s, then both contest when clock hits 0.
+            Run(RoundState.DefaultZoneActivationDelay + 0.1);
+            ikki.Position = Vector2.Zero;
+            Run(5.0);
+            ikki.Position = s0;
+            zen.Position = Vector2.Zero;
+            Run(2.0);
+            ikki.Position = Vector2.Zero;
+
+            Run(RoundState.RoundDuration - RoundState.DefaultZoneActivationDelay - 7.1);
+            Assert.IsTrue(sim.Rounds.Active, "Round must stay active during zone contest overtime");
+            Assert.AreEqual(1, sim.Rounds.RoundNumber);
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+            Assert.AreEqual(0f, sim.Rounds.Remaining, 0.01f);
+            Assert.AreEqual(RoundState.OvertimeGraceDuration, sim.Rounds.OvertimeGraceRemaining, 0.05f);
+            Assert.AreEqual(1.0f, sim.Rounds.OvertimeDamageMultiplier, 1e-4f);
+            Assert.AreEqual(100f, sim.ApplyDamage(ikki, zen, 100f), 0.05f);
+
+            // After 1.0 s of overtime -> +5% damage (1.05x).
+            Run(1.0);
+            Assert.AreEqual(1.05f, sim.Rounds.OvertimeDamageMultiplier, 1e-4f);
+            Assert.AreEqual(5, sim.Rounds.OvertimeDamageBonusPercent);
+            Assert.AreEqual(105f, sim.ApplyDamage(ikki, zen, 100f), 0.05f);
+
+            // Leader (Team 0) leaves zone while trailing Team 1 stays inside -> overtime MUST continue and Team 1 gains progress!
+            ikki.Position = s0;
+            float p1BeforeLeaderLeft = sim.Rounds.ZoneProgress1;
+            Run(2.0);
+            Assert.IsTrue(sim.Rounds.Active, "Leader leaving zone cannot force instant victory while trailing team is inside");
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+            Assert.AreEqual(RoundState.OvertimeGraceDuration, sim.Rounds.OvertimeGraceRemaining, 0.05f);
+            Assert.Greater(sim.Rounds.ZoneProgress1, p1BeforeLeaderLeft + 1.8f);
+            Assert.AreEqual(1.15f, sim.Rounds.OvertimeDamageMultiplier, 1e-4f);
+            Assert.AreEqual(15, sim.Rounds.OvertimeDamageBonusPercent);
+            Assert.AreEqual(115f, sim.ApplyDamage(ikki, zen, 100f), 0.05f);
+            Assert.AreEqual(115f, sim.EstimateHitDamage(ikki, zen, 100f, magical: false), 0.05f);
+
+            // Trailing Team 1 steps out for 1.0 s (< 1.5 s grace wick) -> wick burns, then refills on return!
+            zen.Position = s1;
+            Run(1.0);
+            Assert.IsTrue(sim.Rounds.Active, "1.5 s return grace keeps overtime alive after brief knockback/exit");
+            Assert.AreEqual(0.5f, sim.Rounds.OvertimeGraceRemaining, 0.1f);
+
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.IsTrue(mirror.Rounds.OvertimeActive);
+            Assert.AreEqual(sim.Rounds.OvertimeElapsed, mirror.Rounds.OvertimeElapsed, 1e-4f);
+            Assert.AreEqual(sim.Rounds.OvertimeGraceRemaining, mirror.Rounds.OvertimeGraceRemaining, 1e-4f);
+
+            zen.Position = Vector2.Zero;
+            sim.Step();
+            Assert.AreEqual(RoundState.OvertimeGraceDuration, sim.Rounds.OvertimeGraceRemaining, 0.05f, "Returning to zone refills 1.5 s grace");
+
+            // Trailing Team 1 stays outside for > 1.5 s -> grace expires and Team 0 (still ahead 5 s vs ~4 s) wins via TimeoutZone.
+            zen.Position = s1;
+            Run(1.6);
+            Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(1, sim.Rounds.Team0Score);
+            Assert.IsFalse(sim.Rounds.OvertimeActive);
+            Assert.AreEqual(0f, sim.Rounds.OvertimeElapsed, 1e-4f);
+            Assert.AreEqual(0f, sim.Rounds.OvertimeGraceRemaining, 1e-4f);
+
+            // Round 2: Team 0 leads (4 s vs 0 s) and hides outside; Team 1 enters zone 1 s before 0:00 -> overtime triggers,
+            // Team 1 overtakes past 4 s, then 1.5 s later Team 1 wins via TimeoutZone!
+            sim.Step(); // PendingNextRound -> Round 2
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Run(RoundState.DefaultZoneActivationDelay + 0.1);
+            ikki.Position = Vector2.Zero;
+            Run(4.0);
+            ikki.Position = s0;
+            Run(RoundState.RoundDuration - RoundState.DefaultZoneActivationDelay - 5.1);
+            zen.Position = Vector2.Zero;
+            Run(1.0);
+            Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Assert.IsTrue(sim.Rounds.Active, "Trailing team alone in zone at 0:00 must trigger overtime");
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+
+            // Wait for Team 1 to surpass 4 s (3 s more) + 1.5 s grace -> Team 1 wins!
+            Run(4.8);
+            Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
+            Assert.AreEqual(1, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(1, sim.Rounds.Team1Score);
+            Assert.AreEqual(3, sim.Rounds.RoundNumber);
+
+            // Round 3: Team 0 leads in zone (5 s vs 0 s), enters overtime, but Team 1 kills Team 0 -> Team 1 wins Elimination after 7 s.
+            Run(RoundState.DefaultZoneActivationDelay + 0.1);
+            ikki.Position = Vector2.Zero;
+            Run(5.0);
+            zen.Position = Vector2.Zero;
+            Run(RoundState.RoundDuration - RoundState.DefaultZoneActivationDelay - 4.0);
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+
+            sim.ApplyDamage(zen, ikki, 99999f);
+            Assert.AreEqual(RoundState.DefeatConfirmDuration, sim.Rounds.DefeatRemaining0, 0.05f);
+            Run(7.2);
+            Assert.AreEqual(RoundEndReason.Elimination, sim.Rounds.LastEndReason);
+            Assert.AreEqual(1, sim.Rounds.LastRoundWinner);
+            Assert.AreEqual(2, sim.Rounds.Team1Score);
+            Assert.AreEqual(4, sim.Rounds.RoundNumber);
+            Assert.IsFalse(sim.Rounds.OvertimeActive);
+        }
+
+        [Test]
+        public void CaptureZone_CountsGroundCombosAndHighNonComboLaunches_ButExcludesSkyFlightCombos()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (li, _) = SpawnPair(0, Vector2.Zero, Loadouts.LiShuwen, Loadouts.Kiritsugu, maxHp: 50000f);
+            var (zen, _) = SpawnPair(1, new Vector2(120f, 0f), Loadouts.Zenitsu, Loadouts.Rin, maxHp: 50000f);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            Run(RoundState.DefaultZoneActivationDelay + 0.1);
+            Assert.IsTrue(sim.Rounds.IsCaptureZoneActive);
+            Assert.IsTrue(sim.Rounds.ZoneContested);
+
+            // Li Shuwen ground G combo (IsComboProtected = true, height 0) MUST still contest the zone.
+            Assert.IsTrue(sim.GiveHeroRelic(li));
+            Assert.IsTrue(sim.Apply(li, Order.Cast(8, zen.Position))); // LiShuwenCombo (slot G)
+            Run(1.5);
+            Assert.IsTrue(li.IsComboProtected, "Li Shuwen should be in protected ground combo");
+            float p1Before = sim.Rounds.ZoneProgress1;
+            Run(1.0);
+            Assert.IsTrue(sim.Rounds.ZoneContested, "Ground combo hero must still contest the capture zone");
+            Assert.AreEqual(p1Before, sim.Rounds.ZoneProgress1, 0.05f, "Victim must not gain capture progress during Li Shuwen ground combo");
+
+            // Non-combo high launch (e.g. knockup/Zenitsu E/R > 500 u) MUST still count in the zone.
+            sim.ForceEndHeroCombos(li);
+            li.Position = Vector2.Zero;
+            zen.Position = s1;
+            sim.ApplyKnockback(li, zen, Vector2.UnitX, 10f, 2.0f, height: 800f);
+            Run(0.6);
+            Assert.Greater(sim.UnitHeight(li), RoundState.ZoneMaxHeight);
+            Assert.IsFalse(li.IsComboProtected);
+            float p0HighStart = sim.Rounds.ZoneProgress0;
+            Run(0.5);
+            Assert.Greater(sim.Rounds.ZoneProgress0, p0HighStart + 0.4f, "Non-combo high launch (> 500 u) must still count in zone");
+
+            // Sky-flying combo (Zenitsu G flight) MUST NOT contest the zone.
+            Run(1.0);
+            li.Position = Vector2.Zero;
+            zen.Position = new Vector2(120f, 0f);
+            Assert.IsTrue(sim.GiveHeroRelic(zen));
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(9, Vector2.Zero)));
+            Run(8.5); // past Charging (3s) + Overcharge (1.5s) + Teleport (0.3s) + Cinematic (3s) -> Flight (4123 u)
+            Assert.IsTrue(zen.IsComboProtected);
+            Assert.Greater(sim.UnitHeight(zen), RoundState.ZoneMaxHeight);
+            float p0BeforeSky = sim.Rounds.ZoneProgress0;
+            Run(1.0);
+            Assert.IsFalse(sim.Rounds.ZoneContested, "Sky-flying combo must not contest capture zone");
+            Assert.Greater(sim.Rounds.ZoneProgress0, p0BeforeSky + 0.8f);
+        }
+
+        [Test]
+        public void ZoneOvertime_ShrinksSmoothlyAfterTenSeconds_ByFivePercentPerSecond_DownToMinusSeventyFivePercent()
+        {
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var (ikki, _) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Kiritsugu, maxHp: 5000f);
+            var (zen, _) = SpawnPair(1, new Vector2(100f, 0f), Loadouts.Zenitsu, Loadouts.Rin, maxHp: 5000f);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            // Enter overtime contested at center.
+            Run(RoundState.RoundDuration);
+            Assert.IsTrue(sim.Rounds.OvertimeActive);
+            Assert.AreEqual(RoundState.DefaultZoneRadius, sim.Rounds.ZoneRadius, 0.01f);
+
+            // First 10 s of overtime: zone stays at 100% (1200 u).
+            Run(10.0);
+            Assert.AreEqual(1.0f, sim.Rounds.OvertimeZoneScale, 1e-3f);
+            Assert.AreEqual(RoundState.DefaultZoneRadius, sim.Rounds.ZoneRadius, 0.5f);
+
+            // 10.5 s (half-second check for smooth continuous shrink, not 1 s steps): -2.5% -> 1170 u.
+            Run(0.5);
+            Assert.AreEqual(0.975f, sim.Rounds.OvertimeZoneScale, 0.005f, "Zone radius must shrink continuously rather than in 1 s jumps");
+            Assert.AreEqual(RoundState.DefaultZoneRadius * 0.975f, sim.Rounds.ZoneRadius, 6f);
+
+            // 15.0 s (5 s into shrink): -25% -> 900 u; verify hero at 1000 u is now outside shrunk zone and snapshot round-trips!
+            Run(4.5);
+            Assert.AreEqual(0.75f, sim.Rounds.OvertimeZoneScale, 0.005f);
+            Assert.AreEqual(900f, sim.Rounds.ZoneRadius, 6f);
+            var snap = Snapshot(sim);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.AreEqual(sim.Rounds.ZoneRadius, mirror.Rounds.ZoneRadius, 1e-3f);
+
+            // 25.0 s (15 s into shrink) and 30.0 s: clamped at -75% (25% size = 300 u).
+            Run(10.0);
+            Assert.AreEqual(0.25f, sim.Rounds.OvertimeZoneScale, 1e-4f);
+            Assert.AreEqual(300f, sim.Rounds.ZoneRadius, 0.5f);
+            Run(5.0);
+            Assert.AreEqual(0.25f, sim.Rounds.OvertimeZoneScale, 1e-4f);
+            Assert.AreEqual(300f, sim.Rounds.ZoneRadius, 0.5f);
+
+            // Hero pushed to 400 u (inside original 1200 u, outside shrunk 300 u) leaves zone -> 1.5 s grace expires -> Team 0 wins!
+            zen.Position = new Vector2(400f, 0f);
+            Run(1.6);
+            Assert.AreEqual(RoundEndReason.TimeoutZone, sim.Rounds.LastEndReason);
+            Assert.AreEqual(0, sim.Rounds.LastRoundWinner);
+            sim.Step(); // Next round restores full 1200 u radius.
+            Assert.AreEqual(RoundState.DefaultZoneRadius, sim.Rounds.ZoneRadius, 0.01f);
+        }
+
+        [Test]
         public void CaptureZone_ActivatesAfterDelay_WinsAtTwentySeconds_FreezesContested_IgnoresComboProtected_AndNoDecay()
         {
             var s0 = new Vector2(-2000f, 0f);

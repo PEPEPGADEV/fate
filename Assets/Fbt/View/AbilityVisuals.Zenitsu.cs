@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 
@@ -6,6 +5,9 @@ namespace Fbt.View
 {
     public sealed partial class AbilityVisual
     {
+        static float ZenitsuMarkThreshold(Unit u) =>
+            (Core.ZenitsuD.Of(u)?.MarkMinCharge ?? 1f) * ZenitsuTalents.ChargeScale(u);
+
         // Combat Boost staging from WC3 (B00A branches): Q at 1.5 with a 0.12 s pause (Trig_YH_Q); W's dash
         // end resumes at 2 with a 0.06 s pause (Trig_YH_W_Duang); E2 at 1.75 (Trig_YH_E2).
         static readonly AbilityVisual ZenitsuQ = new AbilityVisual
@@ -20,16 +22,37 @@ namespace Fbt.View
         static string DescribeZenitsuQ(Ability a, Unit u)
         {
             if (!(a is Core.ZenitsuQ q)) return null;
-            float castTime = q.CastTimeFor(u);
-            string fullNote = ZenitsuTalents.HasLightningForm(u)
-                ? "Полный заряд даёт чистый урон, проход сквозь препятствия и защиту от ударов по площади."
-                : "Магический урон (чистый урон, проход сквозь стены и защита от ударов по площади — с талантом «Форма молнии»).";
-            string vecNote = ZenitsuTalents.HasRicochetFlash(u)
-                ? " Зажатие Q включает векторный отскок от здания (второй путь на полную дальность)."
-                : "";
-            return $"Q выбирает направление и начинает зарядку до {castTime:0.##} с; повторное Q выпускает рывок досрочно. Дальность до {q.EffectiveDistance(u):0}. " +
-                   $"Заряд повышает скорость {q.MinSpeed:0}–{q.MaxSpeed:0}, урон {q.MinDamageMultiplier:0.##}–{q.MaxDamageMultiplier:0.##} × ЛОВ{DmgRange(u, q.MinDamageMultiplier, q.MaxDamageMultiplier)}, LVL и оглушение до {q.MaxStunDuration:0.##} с. " +
-                   $"От {Core.ZenitsuD.Of(u)?.MarkMinCharge * ZenitsuTalents.ChargeScale(u) ?? 1f:0.##} ед. заряда ставит метки D. {fullNote}{vecNote}";
+            bool lightning = ZenitsuTalents.HasLightningForm(u);
+            bool ricochet = ZenitsuTalents.HasRicochetFlash(u);
+            float dist = q.EffectiveDistance(u);
+            float markMin = ZenitsuMarkThreshold(u);
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Заряжается в выбранном направлении из запаса D (повторное Q выпускает рывок раньше; при прерывании накопленный заряд возвращается в D).")
+                .Stat("Урон", DescriptionBlocks.DamageRange(
+                    AgiDmg(u, q.MinDamageMultiplier),
+                    AgiDmg(u, q.MaxDamageMultiplier),
+                    $"{DescriptionBlocks.Num(q.MinDamageMultiplier, "0.###")}–{DescriptionBlocks.Num(q.MaxDamageMultiplier, "0.###")} × ЛОВ",
+                    isPure: false))
+                .Stat("Дальность и скорость", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))} {DescriptionBlocks.Muted(lightning ? "· сквозь препятствия · скорость" : "· до препятствия · скорость")} {DescriptionBlocks.Val($"{DescriptionBlocks.Num(q.MinSpeed, "0")}–{DescriptionBlocks.Num(q.MaxSpeed, "0")}")}")
+                .Stat("Оглушение", $"до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(q.MaxStunDuration, "0.###"))} {DescriptionBlocks.Muted($"· метка D от {DescriptionBlocks.Num(markMin, "0.##")} заряда")}")
+                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Guard("LVL 2")} {DescriptionBlocks.Muted("на полном заряде")}");
+
+            if (lightning)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ФОРМА МОЛНИИ",
+                    "Рывок проходит сквозь стены, здания и возвышенности. При полном заряде наносит чистый урон и защищает от способностей по площади (попадают только направленные в цель).");
+            }
+            if (ricochet)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ОТРАЖЁННАЯ ВСПЫШКА",
+                    $"Зажатие Q включает векторный отскок от стены или здания: второй отрезок проходит ещё на {DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))} по заданному направлению.");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual ZenitsuW = new AbilityVisual
@@ -43,12 +66,31 @@ namespace Fbt.View
         static string DescribeZenitsuW(Ability a, Unit u)
         {
             if (!(a is Core.ZenitsuW w)) return null;
-            float castTime = w.CastTimeFor(u);
+            bool lightning = ZenitsuTalents.HasLightningForm(u);
+            float dist = w.EffectiveDistance(u);
             float perJump = w.EffectiveDamagePerJump(u);
-            string fullDmg = ZenitsuTalents.HasLightningForm(u) ? "полный заряд — чистый урон, проход сквозь препятствия и защита от ударов по площади." : "урон магический.";
-            return $"Удерживайте W для прицеливания и отпустите для зарядки до {castTime:0.##} с; повторное W выпускает зигзаг досрочно. " +
-                   $"Заряд даёт до {w.MaxJumps} прыжков, дальность {w.MinDistance:0}–{w.EffectiveDistance(u):0}, урон {w.MinDamageMultiplier:0.##}–{w.MaxDamageMultiplier:0.##} × ЛОВ{DmgRange(u, w.MinDamageMultiplier, w.MaxDamageMultiplier)} " +
-                   $"(+{perJump:0.##} × ЛОВ за прыжок) и оглушение до {w.MaxStunDuration:0.##} с. Ставит метки D; {fullDmg}";
+            float markMin = ZenitsuMarkThreshold(u);
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Зажмите W для выбора направления и дальности зигзага, затем отпустите для зарядки из запаса D (повторное W выпускает рывок раньше).")
+                .Stat("Базовый урон", DescriptionBlocks.DamageRange(
+                    AgiDmg(u, w.MinDamageMultiplier),
+                    AgiDmg(u, w.MaxDamageMultiplier),
+                    $"{DescriptionBlocks.Num(w.MinDamageMultiplier, "0.##")}–{DescriptionBlocks.Num(w.MaxDamageMultiplier, "0.##")} × ЛОВ",
+                    isPure: false))
+                .Stat("Бонус за прыжок", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(perJump, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted($"за каждый следующий из 1–{w.MaxJumps} прыжков")}")
+                .Stat("Дальность и скорость", $"{DescriptionBlocks.Val($"{DescriptionBlocks.Num(w.MinDistance, "0")}–{DescriptionBlocks.Num(dist, "0")}")} {DescriptionBlocks.Muted(lightning ? "· сквозь препятствия · скорость" : "· до препятствия · скорость")} {DescriptionBlocks.Val($"{DescriptionBlocks.Num(w.MinSpeed, "0")}–{DescriptionBlocks.Num(w.MaxSpeed, "0")}")}")
+                .Stat("Оглушение", $"до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.MaxStunDuration, "0.###"))} {DescriptionBlocks.Muted($"· метка D от {DescriptionBlocks.Num(markMin, "0.##")} заряда")}")
+                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Guard("LVL 2")} {DescriptionBlocks.Muted("на полном заряде")}");
+
+            if (lightning)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ФОРМА МОЛНИИ",
+                    "Зигзаг проходит сквозь стены, здания и возвышенности. При полном заряде наносит чистый урон и защищает от способностей по площади (попадают только направленные в цель).");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual ZenitsuE = new AbilityVisual
@@ -61,12 +103,39 @@ namespace Fbt.View
         static string DescribeZenitsuE(Ability a, Unit u)
         {
             if (!(a is Core.ZenitsuE e)) return null;
-            float castTime = e.CastTimeFor(u);
-            string landKind = ZenitsuTalents.HasLightningForm(u) ? "чистого" : "магического";
-            string vecNote = ZenitsuTalents.HasRicochetFlash(u) ? " Зажатие E включает векторный отскок от здания." : "";
-            return $"Зарядка до {castTime:0.##} с по направлению; повторное E выпускает рывок на {e.EffectiveDistance(u):0}.{vecNote} " +
-                   $"Урон {e.MinDamageMultiplier:0.##}–{e.MaxDamageMultiplier:0.##} × ЛОВ{DmgRange(u, e.MinDamageMultiplier, e.MaxDamageMultiplier)}, стан {e.MinStunDuration:0.##}–{e.MaxStunDuration:0.##} с. " +
-                   $"Полный заряд тащит и подбрасывает первого врага на {Core.ZenitsuE.AirDuration:0.##} с, нанося при приземлении {e.LandingDamageMultiplier:0.##} × ЛОВ{Dmg(u, e.LandingDamageMultiplier)} {landKind} урона и взрывая метку D.";
+            bool lightning = ZenitsuTalents.HasLightningForm(u);
+            bool ricochet = ZenitsuTalents.HasRicochetFlash(u);
+            float dist = e.EffectiveDistance(u);
+            float markMin = ZenitsuMarkThreshold(u);
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Заряжается в выбранном направлении из запаса D (повторное E выпускает рывок раньше). При полном заряде захватывает первого врага на пути, протаскивает его до конца рывка и подбрасывает в воздух с ударом при приземлении.")
+                .Stat("Урон рывка", DescriptionBlocks.DamageRange(
+                    AgiDmg(u, e.MinDamageMultiplier),
+                    AgiDmg(u, e.MaxDamageMultiplier),
+                    $"{DescriptionBlocks.Num(e.MinDamageMultiplier, "0.##")}–{DescriptionBlocks.Num(e.MaxDamageMultiplier, "0.##")} × ЛОВ",
+                    isPure: false))
+                .Stat("Оглушение", $"{DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(e.MinStunDuration, "0.###")}–{DescriptionBlocks.Sec(e.MaxStunDuration, "0.###")}")} {DescriptionBlocks.Muted($"· метка D от {DescriptionBlocks.Num(markMin, "0.##")} заряда")}")
+                .Stat("Полный заряд", $"подбрасывание {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(Core.ZenitsuE.AirDuration))} {DescriptionBlocks.Muted("· приземление")} {DescriptionBlocks.Damage(AgiDmg(u, e.LandingDamageMultiplier), $"{DescriptionBlocks.Num(e.LandingDamageMultiplier, "0.##")} × ЛОВ", isPure: lightning)} {DescriptionBlocks.Muted("+ взрыв метки D")}")
+                .Stat("Дальность и скорость", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))} {DescriptionBlocks.Muted(lightning ? "· сквозь препятствия · скорость" : "· до препятствия · скорость")} {DescriptionBlocks.Val($"{DescriptionBlocks.Num(e.MinSpeed, "0")}–{DescriptionBlocks.Num(e.MaxSpeed, "0")}")}")
+                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Guard("LVL 2")} {DescriptionBlocks.Muted("на полном заряде")}")
+                .Note("При оглушении Зеницу в воздухе падение прерывается без урона приземления и взрыва метки.");
+
+            if (lightning)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ФОРМА МОЛНИИ",
+                    "Рывок проходит сквозь стены, здания и возвышенности. При полном заряде рывок и приземление наносят чистый урон, а во время рывка попадают только направленные в цель способности.");
+            }
+            if (ricochet)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ОТРАЖЁННАЯ ВСПЫШКА",
+                    $"Зажатие E включает векторный отскок от стены или здания: второй отрезок проходит ещё на {DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0"))} по заданному направлению.");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual ZenitsuR = new AbilityVisual
@@ -80,17 +149,40 @@ namespace Fbt.View
         static string DescribeZenitsuR(Ability a, Unit u)
         {
             if (!(a is Core.ZenitsuR r)) return null;
-            float castTime = r.CastTimeFor(u);
-            float knockup = r.KnockupCharge * ZenitsuTalents.ChargeScale(u);
-            string fullNote = ZenitsuTalents.HasLightningForm(u) ? "Полный заряд — чистый урон, проход сквозь препятствия и защита от ударов по площади." : "Урон магический.";
-            string vecNote = ZenitsuTalents.HasRicochetFlash(u) ? " Зажатие R включает векторный отскок от здания." : "";
+            bool lightning = ZenitsuTalents.HasLightningForm(u);
+            bool ricochet = ZenitsuTalents.HasRicochetFlash(u);
+            float scale = ZenitsuTalents.ChargeScale(u);
+            float knockup = r.KnockupCharge * scale;
+            float markMin = ZenitsuMarkThreshold(u);
             float finalBonus = r.FinalDamageBonus(u);
-            string finalNote = finalBonus > 0f
-                ? $" (финальный рывок: {r.MinDamageMultiplier + finalBonus:0.##}–{r.MaxDamageMultiplier + finalBonus:0.##} × ЛОВ{DmgRange(u, r.MinDamageMultiplier + finalBonus, r.MaxDamageMultiplier + finalBonus)})"
-                : "";
-            return $"Зарядка до {castTime:0.##} с из запаса D; повторное R выпускает рывок на {r.EffectiveDistance(u):0}.{vecNote} " +
-                   $"Урон {r.MinDamageMultiplier:0.##}–{r.MaxDamageMultiplier:0.##} × ЛОВ{DmgRange(u, r.MinDamageMultiplier, r.MaxDamageMultiplier)}{finalNote}. " +
-                   $"От {knockup:0.##} заряда подбрасывает первого врага, заходит за спину и вторым рывком оглушает всех на пути на {r.FinalStun:0.##} с, ставя метки D. {fullNote}";
+            float knockupFrac = r.CastTime > 1e-4f ? Mathf.Clamp01(r.KnockupCharge / r.CastTime) : 0.5f;
+            float finalMin = r.MinDamageMultiplier + (r.MaxDamageMultiplier - r.MinDamageMultiplier) * knockupFrac + finalBonus;
+            float finalMax = r.MaxDamageMultiplier + finalBonus;
+            string finalFmt = finalBonus > 0f ? "0.##" : "0.###";
+
+            var desc = DescriptionBlocks.Create()
+                .Summary($"Заряжается в выбранном направлении из запаса D (повторное R выпускает рывок раньше). При заряде от {DescriptionBlocks.Val(DescriptionBlocks.Num(knockup, "0.##"))} подбрасывает первого врага, обходит его по кругу и наносит сквозной финальный рывок.")
+                .Stat("Первый рывок", $"{DescriptionBlocks.DamageRange(AgiDmg(u, r.MinDamageMultiplier), AgiDmg(u, r.MaxDamageMultiplier), $"{DescriptionBlocks.Num(r.MinDamageMultiplier, "0.##")}–{DescriptionBlocks.Num(r.MaxDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· дальность")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.EffectiveDistance(u), "0"))}")
+                .Stat("Финальный рывок", $"{DescriptionBlocks.DamageRange(AgiDmg(u, finalMin), AgiDmg(u, finalMax), $"{DescriptionBlocks.Num(finalMin, finalFmt)}–{DescriptionBlocks.Num(finalMax, finalFmt)} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.FinalStun, "0.###"))}")
+                .Stat("Подбрасывание", $"от {DescriptionBlocks.Val(DescriptionBlocks.Num(knockup, "0.##"))} заряда {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val($"{DescriptionBlocks.Num(r.KnockupMinSpeed, "0")}–{DescriptionBlocks.Num(r.KnockupMaxSpeed, "0")}")} {DescriptionBlocks.Muted("· радиус обхода")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.CircleRadius, "0"))}")
+                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("→")} {DescriptionBlocks.Val("LVL 2")} {DescriptionBlocks.Muted("(от 50%) →")} {DescriptionBlocks.Guard("LVL 3")} {DescriptionBlocks.Muted("(полный заряд)")}")
+                .Note($"До порога подбрасывания рывок оглушает до {DescriptionBlocks.Sec(r.MaxStunDuration * knockupFrac, "0.##")} и ставит метку D от {DescriptionBlocks.Num(markMin, "0.##")} заряда; при подбрасывании метки D накладывает финальный рывок.");
+
+            if (lightning)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ФОРМА МОЛНИИ",
+                    $"Рывки проходят сквозь стены, здания и возвышенности. От {DescriptionBlocks.Val(DescriptionBlocks.Num(knockup, "0.##"))} заряда во время рывков попадают только направленные в цель способности; полный заряд делает урон чистым.");
+            }
+            if (ricochet)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ОТРАЖЁННАЯ ВСПЫШКА",
+                    $"Зажатие R включает векторный отскок первого рывка от стены или здания (второй отрезок ещё на {DescriptionBlocks.Val(DescriptionBlocks.Num(r.EffectiveDistance(u), "0"))}).");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual ZenitsuT = new AbilityVisual
@@ -103,16 +195,43 @@ namespace Fbt.View
         static string DescribeZenitsuT(Ability a, Unit u)
         {
             if (!(a is Core.ZenitsuT t)) return null;
+            bool lightning = ZenitsuTalents.HasLightningForm(u);
             float scale = ZenitsuTalents.ChargeScale(u);
-            float castTime = t.CastTimeFor(u);
+            float pulseStart = t.PulseStart * scale;
+            float chargedTime = t.ChargedTime * scale;
+            float markMin = ZenitsuMarkThreshold(u);
             float finalBonus = t.FinalDamageBonus(u);
             float closeFinal = t.CloseFinalDamageMultiplier + finalBonus;
             float distMin = t.MinDamageMultiplier + finalBonus;
             float distMax = t.MaxDamageMultiplier + finalBonus;
-            return $"Выбор врага в радиусе {t.CastRange:0}, заряд до {castTime:0.##} с (повторная T выпускает). " +
-                   $"От {t.PulseStart * scale:0.##} заряда каждые {t.PulseInterval:0.##} с бьёт вокруг на {t.PulseDamage:0.###} × ЛОВ{Dmg(u, t.PulseDamage)}. " +
-                   $"Вблизи ({t.CloseRange:0}): 4–8 проходов по {t.InitialDamage:0.###} × ЛОВ{Dmg(u, t.InitialDamage)} и финал {closeFinal:0.###} × ЛОВ{Dmg(u, closeFinal)} от {t.ChargedTime * scale:0.##} заряда. " +
-                   $"Издалека: рывок на {t.FinalRange:0} с уроном {distMin:0.###}–{distMax:0.###} × ЛОВ{DmgRange(u, distMin, distMax)}.";
+            int minSegs = t.MinPasses / 2 + 2;
+            int maxSegs = t.MaxPasses / 2 + 2;
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Выбирает видимого врага и заряжается из запаса D (повторная T выпускает раньше). Характер атаки зависит от дистанции до цели в момент выпуска.")
+                .Stat("Дальность и порог", $"применение {DescriptionBlocks.Val(DescriptionBlocks.Num(t.CastRange, "0"))} {DescriptionBlocks.Muted("· ближний режим ≤")} {DescriptionBlocks.Val(DescriptionBlocks.Num(t.CloseRange, "0"))}")
+                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("→")} {DescriptionBlocks.Val("LVL 2")} {DescriptionBlocks.Muted("(от 50%) →")} {DescriptionBlocks.Guard("LVL 3")} {DescriptionBlocks.Muted("(полный заряд)")}")
+                .Stat("Импульсы зарядки", $"от {DescriptionBlocks.Val(DescriptionBlocks.Num(pulseStart, "0.##"))} заряда каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(t.PulseInterval))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(t.PulseRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, t.PulseDamage), $"{DescriptionBlocks.Num(t.PulseDamage, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.PulseStun, "0.###"))}")
+                .Recast(
+                    $"БЛИЖНИЙ РЕЖИМ (≤ {DescriptionBlocks.Num(t.CloseRange, "0")})",
+                    $"Наносит мгновенный удар и выполняет {DescriptionBlocks.Val($"{minSegs}–{maxSegs}")} перекрёстных проходов сквозь препятствия по {DescriptionBlocks.Damage(AgiDmg(u, t.InitialDamage), $"{DescriptionBlocks.Num(t.InitialDamage, "0.##")} × ЛОВ", isPure: false)} с оглушением {DescriptionBlocks.Ctrl("0.65\u00A0с")} " +
+                    $"(серия прерывается, если цель отойдёт на {DescriptionBlocks.Val(DescriptionBlocks.Num(t.BreakDistance, "0"))} или уйдёт в невидимость). " +
+                    $"От {DescriptionBlocks.Val(DescriptionBlocks.Num(chargedTime, "0.##"))} заряда после паузы {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ZenitsuT.CloseWindupDuration))} завершает серию финальным рывком на {DescriptionBlocks.Val(DescriptionBlocks.Num(t.FinalRange, "0"))}: " +
+                    $"{DescriptionBlocks.Damage(AgiDmg(u, closeFinal), $"{DescriptionBlocks.Num(closeFinal, "0.##")} × ЛОВ", isPure: false)}, оглушение {DescriptionBlocks.Ctrl("0.975\u00A0с")} и метка D.")
+                .Recast(
+                    $"ДАЛЬНИЙ РЕЖИМ (> {DescriptionBlocks.Num(t.CloseRange, "0")})",
+                    $"Сближается с целью зигзагом (до {DescriptionBlocks.Val(t.MaxApproachSegments.ToString())} прыжков; если цель уже в пределах рывка — бьёт сразу), после паузы {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ZenitsuT.DistantWindupDuration))} выполняет финальный рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(t.FinalRange, "0"))}: " +
+                    $"{DescriptionBlocks.DamageRange(AgiDmg(u, distMin), AgiDmg(u, distMax), $"{DescriptionBlocks.Num(distMin, "0.##")}–{DescriptionBlocks.Num(distMax, "0.##")} × ЛОВ", isPure: false)}, " +
+                    $"оглушение до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.MaxStunDuration, "0.###"))} и метка D от {DescriptionBlocks.Num(markMin, "0.##")} заряда.");
+
+            if (lightning)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ФОРМА МОЛНИИ",
+                    $"Дальнее сближение и финальный рывок проходят сквозь стены и здания. От {DescriptionBlocks.Val(DescriptionBlocks.Num(chargedTime, "0.##"))} заряда во время серии и рывков попадают только направленные в цель способности; полный заряд делает урон серии и финала чистым (импульсы зарядки остаются магическими).");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual ZenitsuD = new AbilityVisual
@@ -131,17 +250,61 @@ namespace Fbt.View
             float maxCharge = d.EffectiveMaxCharge(u);
             float dmgMult = d.EffectiveDamageMultiplier(u);
             float stunDur = d.EffectiveStunDuration(u);
-            string activeLine = ZenitsuTalents.HasThunderBreathing(u)
-                ? $"Активно (КД {d.EffectiveCooldown(u):0.#} с): время каста {d.CastTimeFor(u):0.##} с (зависит от потерянного ХП; можно отменить). Постепенно восстанавливает {ZenitsuTalents.BreathHealPerSecond:0} ХП/с (до 1000) и даёт +1 заряд за каждые {ZenitsuTalents.BreathHpPerCharge:0} ХП, а при завершении каста дополнительно даёт базовые +{chargeGain:0.##} заряда (макс. {maxCharge:0})."
-                : $"Активно (раз за раунд): за {d.CastTime:0.##} с пополняет запас на {chargeGain:0.##} заряда (макс. {maxCharge:0}).";
-            string extraRed = ZenitsuTalents.HasThunderRetaliation(u)
-                ? $"\nТалант «Громовой отпор»: +{100f / ZenitsuTalents.RetaliationDamagePerCharge:0.#} заряда за 100 полученного урона; урон на максимуме заряда снимает дебаффы сильным диспелом и выпускает {ZenitsuTalents.RetaliationLightningCount} молний (КД {ZenitsuTalents.RetaliationCooldown:0} с)."
-                : ZenitsuTalents.HasEndlessThunder(u)
-                    ? $"\nТалант «Бесконечный гром»: полный заряд ({maxCharge:0}) в начале раунда и +{ZenitsuTalents.PassiveChargePerSecond:0.#} заряда/с."
-                    : "";
-            return $"{activeLine}\n\n" +
-                   $"Пассивно: попадания Q, W, E, F и финала R с зарядом от {d.MarkMinCharge * ZenitsuTalents.ChargeScale(u):0.##} ставят метки. Через {Core.ZenitsuD.FinisherDelay:0.##} с после рывка они взрываются: " +
-                   $"{dmgMult:0.##} × ЛОВ{Dmg(u, dmgMult)} магического урона, стан {stunDur:0.##} с и +{d.EffectiveMarkChargeGain(u):0.#} заряда.{extraRed}";
+            float markGain = d.EffectiveMarkChargeGain(u);
+            float markMin = d.MarkMinCharge * ZenitsuTalents.ChargeScale(u);
+            bool breath = ZenitsuTalents.HasThunderBreathing(u);
+
+            var desc = DescriptionBlocks.Create()
+                .Summary(breath
+                    ? $"{DescriptionBlocks.Accent("Активно:")} восстанавливает здоровье и постепенно накапливает запас заряда (длительность растёт от потерянного здоровья; прерывается движением, другой способностью или повторным D)."
+                    : $"{DescriptionBlocks.Accent("Активно:")} пополняет запас заряда для мгновенной зарядки способностей.")
+                .Summary($"{DescriptionBlocks.Guard("Пассивно:")} заряженные рывки накладывают на врагов метки, взрывающиеся через {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ZenitsuD.FinisherDelay))} после завершения рывка.");
+            if (breath)
+            {
+                desc.Stat(
+                    "Лечение и заряд",
+                    $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.BreathHealPerSecond, "0")} HP/с")} {DescriptionBlocks.Muted("(до 1000 HP) ·")} {DescriptionBlocks.Val("+1")} заряд за {DescriptionBlocks.Val($"{DescriptionBlocks.Num(ZenitsuTalents.BreathHpPerCharge, "0")} HP")} {DescriptionBlocks.Muted($"· финал +{DescriptionBlocks.Num(chargeGain, "0.##")} (макс. {DescriptionBlocks.Num(maxCharge, "0")})")}");
+            }
+            else
+            {
+                desc.Stat(
+                    "Пополнение запаса",
+                    $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(chargeGain, "0.##")}")} заряда {DescriptionBlocks.Muted($"(макс. {DescriptionBlocks.Num(maxCharge, "0")} · 1 раз за раунд)")}");
+            }
+
+            desc.Stat(
+                    "Взрыв метки",
+                    $"{DescriptionBlocks.Damage(AgiDmg(u, dmgMult), $"{DescriptionBlocks.Num(dmgMult, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(stunDur, "0.####"))}")
+                .Stat(
+                    "Наложение метки",
+                    $"от {DescriptionBlocks.Val(DescriptionBlocks.Num(markMin, "0.##"))} заряда {DescriptionBlocks.Muted("(Q, W, E, R, T; F и G всегда)")}" +
+                    (markGain > 0f ? $" {DescriptionBlocks.Muted("· возврат")} {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(markGain, "0.#")}")} заряда" : ""))
+                .Note("Взрыв метки отменяется при оглушении Зеницу во время паузы добивания или при сильном развеивании на цели.");
+
+            if (breath)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ДЫХАНИЕ ГРОМА",
+                    $"Прерывание сохраняет накопленное лечение и заряд (без финального бонуса +{DescriptionBlocks.Num(chargeGain, "0.##")}) и запускает перезарядку {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.EffectiveCooldown(u), "0.#"))}.");
+            }
+            if (ZenitsuTalents.HasThunderRetaliation(u))
+            {
+                desc.Talent(
+                    "red",
+                    "ГРОМОВОЙ ОТПОР",
+                    $"Получение урона даёт {DescriptionBlocks.Val("+1")} заряд за каждые {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationDamagePerCharge, "0"))} урона. " +
+                    $"Урон на максимуме заряда (КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.RetaliationCooldown, "0"))}) применяет {DescriptionBlocks.Guard("сильное развеивание")} негативных эффектов на Зеницу и бьёт {DescriptionBlocks.Val(ZenitsuTalents.RetaliationLightningCount.ToString())} молниями вокруг (радиус кольца {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.RetaliationRingRadius, "0"))}, радиус удара {DescriptionBlocks.Val("172")}): " +
+                    $"{DescriptionBlocks.Damage(AgiDmg(u, 3.75f), "3.75 × ЛОВ", isPure: false)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ZenitsuTalents.RetaliationStunDuration, "0.###"))}.");
+            }
+            else if (ZenitsuTalents.HasEndlessThunder(u))
+            {
+                desc.Talent(
+                    "red",
+                    "БЕСКОНЕЧНЫЙ ГРОМ",
+                    $"Полный запас заряда ({DescriptionBlocks.Val(DescriptionBlocks.Num(maxCharge, "0"))}) в начале каждого раунда и пассивное восстановление {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.#")}/с")}.");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual ZenitsuF = new AbilityVisual
@@ -151,25 +314,62 @@ namespace Fbt.View
             Describe = a => DescribeZenitsuF(a, null),
             DescribeWithUnit = DescribeZenitsuF,
         };
-        static string DescribeZenitsuF(Ability a, Unit u) => a is Core.ZenitsuF f
-            ? $"Открывается талантом «Отражённая вспышка». Зарядка до {f.CastTimeFor(u):0.##} с (до {f.EffectiveMaxCharge(u):0.##} заряда с учётом запаса D). " +
-              $"Q добавляет точку маршрута (до {f.MaxSegments} отрезков по {f.RouteRange:0}), W выпускает маршрут. ПКМ отменяет и возвращает запас. " +
-              $"Рывок LVL 3: скорость {f.MinSpeed:0}–{f.MaxSpeed:0}, урон до {f.DamageMultiplier:0.##} × ЛОВ{Dmg(u, f.DamageMultiplier)}, стан {f.MinStun:0.##}–{f.MaxStun:0.##} с и метки D."
-            : null;
+        static string DescribeZenitsuF(Ability a, Unit u)
+        {
+            if (!(a is Core.ZenitsuF f)) return null;
+            bool lightning = ZenitsuTalents.HasLightningForm(u);
+            float maxCharge = f.EffectiveMaxCharge(u);
+            float segStep = ZenitsuTalents.ChargeScale(u);
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Открывается талантом «Отражённая вспышка». Поглощает запас D и накапливает заряд, позволяя проложить ломаный маршрут из отрезков и пронестись по нему со сверхзвуковой скоростью.")
+                .Stat("Урон", $"до {DescriptionBlocks.Damage(AgiDmg(u, f.DamageMultiplier), $"{DescriptionBlocks.Num(f.DamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("(растёт от заряда)")}")
+                .Stat("Оглушение", $"{DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(f.MinStun, "0.###")}–{DescriptionBlocks.Sec(f.MaxStun, "0.###")}")} {DescriptionBlocks.Muted("· всегда накладывает метку D")}")
+                .Stat("Скорость и маршрут", $"{DescriptionBlocks.Val($"{DescriptionBlocks.Num(f.MinSpeed, "0")}–{DescriptionBlocks.Num(f.MaxSpeed, "0")}")} {DescriptionBlocks.Muted($"· макс. заряд {DescriptionBlocks.Num(maxCharge, "0.##")} · до")} {DescriptionBlocks.Val(f.MaxSegments.ToString())} отрезков по {DescriptionBlocks.Val(DescriptionBlocks.Num(f.RouteRange, "0"))}")
+                .Recast(
+                    "ПЛАНИРОВАНИЕ МАРШРУТА · Q / W / ПКМ",
+                    $"{DescriptionBlocks.Val("Q")} — добавить следующую точку маршрута (до {DescriptionBlocks.Val(DescriptionBlocks.Num(f.RouteRange, "0"))} от предыдущей; по 1 отрезку за каждые {DescriptionBlocks.Val(DescriptionBlocks.Num(segStep, "0.##"))} заряда). " +
+                    $"{DescriptionBlocks.Val("W")} — завершить планирование, отбросить врагов в радиусе {DescriptionBlocks.Val("400")} на {DescriptionBlocks.Val("350")} и после паузы {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ZenitsuF.ReleaseDuration))} запустить рывок. " +
+                    $"{DescriptionBlocks.Val("ПКМ")} (движение) или другая способность отменяет зарядку, возвращает накопленный заряд в D и запускает перезарядку.",
+                    "Hud/zenitsu_start");
+
+            if (lightning)
+            {
+                desc.Talent(
+                    "yellow",
+                    "ФОРМА МОЛНИИ",
+                    "Рывок проходит сквозь стены, здания и возвышенности; при полном заряде наносит чистый урон.");
+            }
+            return desc.ToString();
+        }
 
         static readonly AbilityVisual ZenitsuRouteQ = new AbilityVisual
         {
             Icon = "Hud/zenitsu_f",
             Title = "Точка маршрута",
-            Describe = a => a is ZenitsuRouteOrder ro
-                ? $"Q добавляет следующий отрезок до {ro.Owner.RouteRange:0}. Доступно по одному отрезку на каждую целую единицу накопленного заряда F."
-                : null,
+            Describe = a => DescribeZenitsuRouteQ(a, null),
+            DescribeWithUnit = DescribeZenitsuRouteQ,
         };
+        static string DescribeZenitsuRouteQ(Ability a, Unit u)
+        {
+            if (!(a is ZenitsuRouteOrder ro)) return null;
+            float segStep = ZenitsuTalents.ChargeScale(u);
+            return DescriptionBlocks.Create()
+                .Summary("Добавляет следующую точку маршрута «Божественной скорости» (F) от текущей конечной точки.")
+                .Stat("Длина отрезка", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(ro.Owner.RouteRange, "0"))}")
+                .Stat("Лимит отрезков", $"1 за каждые {DescriptionBlocks.Val(DescriptionBlocks.Num(segStep, "0.##"))} заряда {DescriptionBlocks.Muted($"(макс. {ro.Owner.MaxSegments})")}")
+                .ToString();
+        }
+
         static readonly AbilityVisual ZenitsuRouteW = new AbilityVisual
         {
             Icon = "Hud/zenitsu_start",
             Title = "Выпустить маршрут",
-            Describe = _ => "W завершает планирование F и запускает записанный маршрут после импульса и подготовки. Без точек рывка не будет.",
+            Describe = _ => DescriptionBlocks.Create()
+                .Summary("Завершает планирование «Божественной скорости» (F), отбрасывает ближайших врагов импульсом и запускает рывок по записанному маршруту.")
+                .Stat("Импульс выпуска", $"радиус {DescriptionBlocks.Val("400")} · отбрасывание {DescriptionBlocks.Val("350")} {DescriptionBlocks.Muted($"· пауза {DescriptionBlocks.Sec(Core.ZenitsuF.ReleaseDuration)}")}")
+                .Note("Если не добавлено ни одной точки маршрута, рывок не выполняется.")
+                .ToString(),
         };
 
         static readonly AbilityVisual ZenitsuCombo = new AbilityVisual
@@ -178,11 +378,31 @@ namespace Fbt.View
             Title = "Громовое комбо",
             UnavailableStatus = "нужна рел.",
             Clip = "spell9",
-            Describe = a => a is Core.ZenitsuCombo g
-                ? $"Зарядка {g.CastTime:0.#} с с защитой от контроля, затем взрыв, неуязвимость, обзор врагов в тумане войны и полёт на {g.FlightDuration:0} с (все эффекты комбо без оглушения). " +
-                  $"По арене бьют молнии (наносят урон и союзникам). Q — рывок через всю арену за {g.DashCost:0} заряда; колесо мыши поворачивает линию. Бонус от меток D продлевает полёт."
-                : null,
+            Describe = a => DescribeZenitsuCombo(a, null),
+            DescribeWithUnit = DescribeZenitsuCombo,
         };
+        static string DescribeZenitsuCombo(Ability a, Unit u)
+        {
+            if (!(a is Core.ZenitsuCombo g)) return null;
+            var dash = g.DashAbility;
+            string dashBody = dash != null
+                ? $"Наведите курсор, поверните линию колесом мыши и нажмите {DescriptionBlocks.Val("Q")} (тратит {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.DashCost, "0"))} полёта): " +
+                  $"рывок {DescriptionBlocks.Val($"LVL {dash.EffectiveCombatLevel(u)}")} от края до края арены сквозь препятствия за {DescriptionBlocks.Val(DescriptionBlocks.Sec(dash.Duration))} " +
+                  $"(радиус попадания {DescriptionBlocks.Val(DescriptionBlocks.Num(dash.Radius, "0"))}), наносящий {DescriptionBlocks.Damage(AgiDmg(u, dash.DamageMultiplier), $"{DescriptionBlocks.Num(dash.DamageMultiplier, "0.##")} × ЛОВ", isPure: false)} " +
+                  "и накладывающий метки D без оглушения (включая взрыв меток). Во время рывка попадают только направленные в цель способности."
+                : $"Наведите курсор, поверните линию колесом мыши и нажмите {DescriptionBlocks.Val("Q")} (тратит {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.DashCost, "0"))} полёта): рывок от края до края арены сквозь препятствия с наложением меток D без оглушения.";
+
+            return DescriptionBlocks.Create()
+                .Summary("После защищённой от контроля подготовки вызывает взрыв вокруг себя и взлетает над ареной с неуязвимостью и обзором врагов сквозь туман войны, обрушивая на поле грозу.")
+                .Stat("Импульсы подготовки", $"каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.PulseInterval))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PulseRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, g.PulseDamage), $"{DescriptionBlocks.Num(g.PulseDamage, "0.###")} × ЛОВ", isPure: false)}")
+                .Stat("Взрыв взлёта", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.BlastRadius, "0"))} · {DescriptionBlocks.Damage(AgiDmg(u, g.BlastDamage), $"{DescriptionBlocks.Num(g.BlastDamage, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(g.KnockbackDistance, "0"))}")
+                .Stat("Молнии арены", $"каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.LightningInterval, "0.#"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.LightningRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, g.LightningDamage), $"{DescriptionBlocks.Num(g.LightningDamage, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("(бьют и союзников)")}")
+                .Stat("Полёт", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(g.FlightDuration, "0"))} {DescriptionBlocks.Muted("· неуязвимость и обзор врагов · без оглушения")}")
+                .Note("Не обновляется сбросом перезарядок; во время полёта Зеницу не засчитывается в зоне захвата. Бонус заряда от меток D продлевает полёт.")
+                .Recast("В ПОЛЁТЕ · Q · ГРОМОВАЯ ЛИНИЯ", dashBody, "Hud/zenitsu_start")
+                .ToString();
+        }
+
         static readonly AbilityVisual ZenitsuComboQ = new AbilityVisual
         {
             Icon = "Hud/zenitsu_start",
@@ -190,10 +410,16 @@ namespace Fbt.View
             Describe = a => DescribeZenitsuComboQ(a, null),
             DescribeWithUnit = DescribeZenitsuComboQ,
         };
-        static string DescribeZenitsuComboQ(Ability a, Unit u) => a is ZenitsuComboDash q
-            ? $"Рывок от края до края арены за {q.Duration:0.##} с: ловкость × {q.DamageMultiplier:0.##}{Dmg(u, q.DamageMultiplier)} магического урона и метки D без оглушения (включая взрыв меток). " +
-              "Направьте линию курсором, поверните колесом мыши и нажмите Q."
-            : null;
-
+        static string DescribeZenitsuComboQ(Ability a, Unit u)
+        {
+            if (!(a is ZenitsuComboDash q)) return null;
+            float cost = q.Owner?.DashCost ?? 3f;
+            return DescriptionBlocks.Create()
+                .Summary("Рывок от края до края арены сквозь препятствия по выбранной линии. Наведите курсор, поверните линию колесом мыши и нажмите Q.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, q.DamageMultiplier), $"{DescriptionBlocks.Num(q.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Рывок", $"длительность {DescriptionBlocks.Val(DescriptionBlocks.Sec(q.Duration))} · радиус попадания {DescriptionBlocks.Val(DescriptionBlocks.Num(q.Radius, "0"))} {DescriptionBlocks.Muted($"· расход {DescriptionBlocks.Sec(cost, "0")} полёта")}")
+                .Note("Накладывает метки D без оглушения (включая взрыв меток). Во время рывка попадают только направленные в цель способности.")
+                .ToString();
+        }
     }
 }

@@ -12,6 +12,7 @@ namespace Fbt.Core
     {
         public const string Name = "li_shuwen_r";
         public const int AnimCount = 5;
+        public const float BackstabMultiplier = 1.25f;
         // Fixed 6-hit kata: attack_1 -> zp2 -> cc | [teleport] | attack_1 -> zp -> attack_2 (finisher).
         static readonly int[] StrikeAnimOrder = { 0, 4, 2, 0, 3, 1 };
 
@@ -179,7 +180,7 @@ namespace Fbt.Core
         {
             var normApproach = approachDir.LengthSquared() > 1e-6f ? Vector2.Normalize(approachDir) : Simulation.SafeForward(caster);
             TargetId = victim.Id;
-            // Negated approach direction so Phase 1 teleports past the target (+approachDir) and strikes back along -approachDir.
+            // Negated approach direction so Phase 1 starts in front of the target (-approachDir) and Phase 2 teleports behind (+approachDir).
             SavedTargetFacing = -normApproach;
 
             caster.ClearPendingCast();
@@ -190,13 +191,13 @@ namespace Fbt.Core
             Active = true;
             IsProjectileCombo = fromProjectile;
             StrikeIndex = 0;
-            TeleportRelativeToTarget(sim, caster, victim, behind: true);
+            TeleportRelativeToTarget(sim, caster, victim, behind: false);
             BeginStrike();
         }
 
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target) =>
             source != null && target != null
-                ? LiShuwenTalents.EstimateSkillDamage(sim, source, target, source.Agility * EffectiveStrikeDamageMultiplier(source))
+                ? LiShuwenTalents.EstimateSkillDamage(sim, source, target, source.Agility * EffectiveStrikeDamageMultiplier(source), backstabMultiplier: BackstabMultiplier)
                 : 0f;
 
         protected internal override bool OnProjectileParried(Simulation sim, Unit source, Projectile projectile, Unit parrier)
@@ -246,7 +247,7 @@ namespace Fbt.Core
             if (WaitingHit && windup > 1e-4f)
             {
                 var axis = SavedTargetFacing.LengthSquared() > 1e-6f ? SavedTargetFacing : -Simulation.SafeForward(caster);
-                var strikeAxis = StrikeIndex < StrikesPerPhase ? axis : -axis;
+                var strikeAxis = StrikeIndex < StrikesPerPhase ? -axis : axis;
                 var toVictimDir = Simulation.SafeDirection(caster.Position, victim.Position, strikeAxis, out double distToVictim);
                 const float contactSep = 105f;
                 float budget = (float)distToVictim - contactSep;
@@ -279,10 +280,10 @@ namespace Fbt.Core
                 Simulation.Face(caster, strikeDir, instant: true);
                 float strikeDmg = caster.Agility * EffectiveStrikeDamageMultiplier(caster);
                 var def = sim.ResolveDefense(victim, EffectiveCombatLevel(caster), strikeDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, strikeDmg), attacker: caster);
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, victim, strikeDmg, backstabMultiplier: BackstabMultiplier), attacker: caster);
                 if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                 {
-                    float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, strikeDmg, sourceAbility: this);
+                    float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, victim, strikeDmg, sourceAbility: this, backstabMultiplier: BackstabMultiplier);
                     bool countered = sim.WasHitCountered(caster, victim, dealt);
                     if (!countered)
                     {
@@ -311,7 +312,7 @@ namespace Fbt.Core
 
             StrikeIndex++;
             if (StrikeIndex == StrikesPerPhase)
-                TeleportRelativeToTarget(sim, caster, victim, behind: false);
+                TeleportRelativeToTarget(sim, caster, victim, behind: true);
             BeginStrike();
             return true;
         }

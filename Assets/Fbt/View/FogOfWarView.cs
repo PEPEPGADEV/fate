@@ -50,6 +50,7 @@ namespace Fbt.View
             public VisionProfile Vision;
             public int Qx, Qy, Qr, Qfr, Qfx, Qfy;
             public bool Unobstructed;
+            public bool IsAllied;
         }
 
         static readonly Color FogColor = new Color(0.008f, 0.014f, 0.030f, 0.78f);
@@ -67,6 +68,7 @@ namespace Fbt.View
         static bool reloadHooked;
 #endif
         static byte[] targetMask;
+        static byte[] teamSightMask;
         static float[] smoothMask;
         static byte[] uploadBytes;
 
@@ -97,9 +99,20 @@ namespace Fbt.View
         internal static int TextureVersion { get; private set; }
         internal static int MinimapVersion { get; private set; }
 
-        internal static bool TrySampleSimPointVisible(Num.Vector2 simPos, out bool visible)
+        internal static bool TrySampleSimPointVisible(Num.Vector2 simPos, out bool visible, int expectedTeam = -1)
         {
-            if (!IsActive || boundNav == null || targetMask == null)
+            if (!IsActive || boundNav == null || boundWorld == null || teamSightMask == null)
+            {
+                visible = false;
+                return false;
+            }
+            if (expectedTeam >= 0 && expectedTeam != boundTeam)
+            {
+                visible = false;
+                return false;
+            }
+            int curRound = boundWorld.Rounds.Enabled ? boundWorld.Rounds.RoundNumber : 0;
+            if (curRound != boundRound)
             {
                 visible = false;
                 return false;
@@ -110,7 +123,7 @@ namespace Fbt.View
             if ((uint)c < (uint)w && (uint)r < (uint)h)
             {
                 int idx = r * w + c;
-                visible = (uint)idx < (uint)targetMask.Length && targetMask[idx] > 0;
+                visible = (uint)idx < (uint)teamSightMask.Length && teamSightMask[idx] > 0;
             }
             else
             {
@@ -151,6 +164,7 @@ namespace Fbt.View
             EnemyVisionConeView.Dispose();
             DestroyTexture();
             targetMask = null;
+            teamSightMask = null;
             smoothMask = null;
             uploadBytes = null;
             TextureVersion++;
@@ -219,6 +233,12 @@ namespace Fbt.View
             if (targetMask == null || targetMask.Length != ncells)
             {
                 targetMask = new byte[ncells];
+                teamSightMask = new byte[ncells];
+                hasSnapped = false;
+            }
+            else if (teamSightMask == null || teamSightMask.Length != ncells)
+            {
+                teamSightMask = new byte[ncells];
                 hasSnapped = false;
             }
             if (smoothMask == null || smoothMask.Length != ncells)
@@ -433,7 +453,8 @@ namespace Fbt.View
                 if (u == null || !u.IsAlive || u.IsHiddenByItem) continue;
                 VisionProfile vision;
                 bool unobstructed;
-                if (u.Team == ownTeam)
+                bool isAllied = u.Team == ownTeam;
+                if (isAllied)
                 {
                     vision = world.GetUnitVision(u);
                     unobstructed = vision.Unobstructed;
@@ -465,6 +486,7 @@ namespace Fbt.View
                     Qfx = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardDir.X * 256f) : 0,
                     Qfy = vision.IsDirectional ? Mathf.RoundToInt(vision.ForwardDir.Y * 256f) : 0,
                     Unobstructed = unobstructed,
+                    IsAllied = isAllied,
                 });
             }
         }
@@ -478,7 +500,7 @@ namespace Fbt.View
                 var a = curSources[i];
                 var b = prevSources[i];
                 if (a.Id != b.Id || a.Qx != b.Qx || a.Qy != b.Qy || a.Qr != b.Qr
-                    || a.Qfr != b.Qfr || a.Qfx != b.Qfx || a.Qfy != b.Qfy || a.Unobstructed != b.Unobstructed)
+                    || a.Qfr != b.Qfr || a.Qfx != b.Qfx || a.Qfy != b.Qfy || a.Unobstructed != b.Unobstructed || a.IsAllied != b.IsAllied)
                     return false;
             }
             return true;
@@ -527,6 +549,7 @@ namespace Fbt.View
             for (int i = 0; i < curSources.Count; i++)
             {
                 var src = curSources[i];
+                if (!src.IsAllied) continue;
                 if (src.Unobstructed && !src.Vision.IsDirectional)
                 {
                     nav.StampCircleMask(src.Pos, src.Vision.Radius, targetMask, FeatherUnits);
@@ -537,6 +560,15 @@ namespace Fbt.View
                     nav.StampSightMask(src.Pos, in src.Vision, targetMask, FeatherUnits);
                     ExpandStampBounds(nav, src.Pos, in src.Vision, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
                 }
+            }
+            // Snapshot allied-only team sight before stamping enemy-reveal circles so gameplay VFX/projectile queries match Simulation.HasTeamSight.
+            Buffer.BlockCopy(targetMask, 0, teamSightMask, 0, ncells);
+            for (int i = 0; i < curSources.Count; i++)
+            {
+                var src = curSources[i];
+                if (src.IsAllied) continue;
+                nav.StampCircleMask(src.Pos, src.Vision.Radius, targetMask, FeatherUnits);
+                ExpandStampBounds(nav, src.Pos, src.Vision.Radius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
             }
 
             if (!fullClear)

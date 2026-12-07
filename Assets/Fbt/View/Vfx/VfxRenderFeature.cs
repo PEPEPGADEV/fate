@@ -42,9 +42,16 @@ namespace Fbt.View
                 {
                     VfxPlayer.BindGlobals(ctx.cmd, d.Globals);
                     int lastBase = -1;
+                    int lastRecordsVariant = -1;
                     for (int i = 0; i < d.Draws.Count; i++)
                     {
                         var draw = d.Draws[i];
+                        if (draw.Variant != VfxPlayer.Wc3Variant && draw.Variant != lastRecordsVariant)
+                        {
+                            var buf = d.Globals.RecordsBuffer(draw.Variant);
+                            if (buf != null) ctx.cmd.SetGlobalBuffer(VfxPlayer.IdRecords, buf);
+                            lastRecordsVariant = draw.Variant;
+                        }
                         if (draw.RecordBase != lastBase)
                         {
                             ctx.cmd.SetGlobalFloat(VfxPlayer.IdRecordBase, draw.RecordBase);

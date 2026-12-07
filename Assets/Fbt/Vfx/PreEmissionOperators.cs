@@ -58,6 +58,8 @@ namespace Fbt.Vfx
             playEndCap = kv.Bool("m_bPlayEndCap", true);
         }
 
+        internal override bool WritesControlPointOrLifecycle => true;
+
         public override void Operate(ParticleSystem s, float strength)
         {
             if (s.EmissionStopped) return;

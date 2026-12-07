@@ -34,20 +34,22 @@ namespace Fbt.Core
 
         static readonly float[] EscalatingWeights = { 0.15f, 0.20f, 0.25f, 0.40f };
 
+        public const float BackstabMultiplier = 1.5f;
+
         public int CombatLevel { get; set; } = 0;
         public float WalkDuration { get; private set; } = 3.0f;
         public float WalkMoveSpeed { get; private set; } = 170f;
         public float DamageReduction { get; private set; } = 0f;
         public float TriggerRadius { get; private set; } = 105f;
-        public float ManualSnapRadius { get; private set; } = 200f;
+        public float ManualSnapRadius { get; private set; } = 250f;
         public float ChargeDuration { get; private set; } = 0.928f;
         public float ChargeFlashDelay { get; private set; } = 0.064f;
         public float PostJabDelay { get; private set; } = 0.48f;
-        public float ChargeLeashRange { get; private set; } = 280f;
+        public float ChargeLeashRange { get; private set; } = 330f;
         public int BurstTicks { get; private set; } = 4;
         public float BurstTickInterval { get; private set; } = 0.068f;
         public float RecoveryDuration { get; private set; } = 0.208f;
-        public float ConeLength { get; private set; } = 340f;
+        public float ConeLength { get; private set; } = 400f;
         public float ConeNearWidth { get; private set; } = 135f;
         public float ConeFarWidth { get; private set; } = 220f;
         public float DamageMultiplier { get; private set; } = 6.0f;
@@ -68,6 +70,8 @@ namespace Fbt.Core
         public int PrimaryTargetId { get; private set; } = -1;
         public int LockedTargetId { get; private set; } = -1;
         public Vector2 StrikeDir { get; private set; }
+
+        public float DestructionJabRange => TriggerRadius + 45f;
 
         public float HarmonySlowPercentFor(Unit caster)
         {
@@ -93,20 +97,20 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(0, (int)Kv1.Float(kv, "CombatLevel", 0f)),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0f),
-                Cooldown = Kv1.Float(values, "custom_cooldown", 32.3f),
+                Cooldown = Kv1.Float(values, "custom_cooldown", 26.3f),
                 WalkDuration = Math.Max(0.2f, Kv1.Float(values, "walk_duration", 3.0f)),
                 WalkMoveSpeed = Math.Max(40f, Kv1.Float(values, "walk_move_speed", 170f)),
                 DamageReduction = Math.Clamp(Kv1.Float(values, "damage_reduction_percent", 0f) / 100f, 0f, 0.9f),
                 TriggerRadius = Math.Max(40f, Kv1.Float(values, "trigger_radius", 105f)),
-                ManualSnapRadius = Math.Max(60f, Kv1.Float(values, "manual_snap_radius", 200f)),
+                ManualSnapRadius = Math.Max(60f, Kv1.Float(values, "manual_snap_radius", 250f)),
                 ChargeDuration = Math.Max(0.1f, Kv1.Float(values, "charge_duration", 0.928f)),
                 ChargeFlashDelay = Math.Max(0.04f, Kv1.Float(values, "charge_flash_delay", 0.064f)),
                 PostJabDelay = Math.Max(0.05f, Kv1.Float(values, "post_jab_delay", 0.48f)),
-                ChargeLeashRange = Math.Max(80f, Kv1.Float(values, "charge_leash_range", 280f)),
+                ChargeLeashRange = Math.Max(80f, Kv1.Float(values, "charge_leash_range", 330f)),
                 BurstTicks = Math.Clamp((int)Kv1.Float(values, "burst_ticks", 4f), 1, 8),
                 BurstTickInterval = Math.Max(0.03f, Kv1.Float(values, "burst_tick_interval", 0.068f)),
                 RecoveryDuration = Math.Max(0f, Kv1.Float(values, "recovery_duration", 0.208f)),
-                ConeLength = Math.Max(120f, Kv1.Float(values, "cone_length", 340f)),
+                ConeLength = Math.Max(120f, Kv1.Float(values, "cone_length", 400f)),
                 ConeNearWidth = Math.Max(60f, Kv1.Float(values, "cone_near_width", 135f)),
                 ConeFarWidth = Math.Max(80f, Kv1.Float(values, "cone_far_width", 220f)),
                 DamageMultiplier = Math.Max(0f, Kv1.Float(values, "damage_multiplier", 6.0f)),
@@ -127,9 +131,6 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);
-        public override float EffectiveCooldown(Unit caster) =>
-            LiShuwenTalents.EffectiveReducedCooldown(caster, Cooldown,
-                LiShuwenTalents.HasOneInchPower(caster) ? LiShuwenTalents.OneInchCooldownReduction : 0f);
         public override bool RequiresUnitTarget => true;
         public override bool RequiresUnitTargetFor(Unit caster) => true;
         public override bool AllowsPointTarget(Unit caster) => true;
@@ -232,18 +233,20 @@ namespace Fbt.Core
                 if (!JabEmitted && newElapsed >= jabTime - 1e-4f && elapsed < ChargeDuration)
                 {
                     JabEmitted = true;
+                    bool lockedDestructionTarget = false;
                     if (LiShuwenTalents.HasLethalShadow(caster))
                     {
                         var locked = FindDestructionJabTarget(sim, caster);
                         if (locked != null)
                         {
+                            lockedDestructionTarget = true;
                             LockedTargetId = locked.Id;
                             StopCaughtKnockback(sim, locked);
                             if (FirstHitStunDuration > 0f)
                                 sim.ApplyModifier<StunModifier>(locked, caster, FirstHitStunDuration, isDirect: true);
                         }
                     }
-                    else if (FirstHitStunDuration > 0f)
+                    if (!lockedDestructionTarget && FirstHitStunDuration > 0f)
                     {
                         var dir = Simulation.SafeForwardOr(StrikeDir, Simulation.SafeForward(caster));
                         var right = new Vector2(-dir.Y, dir.X);
@@ -251,12 +254,10 @@ namespace Fbt.Core
                         for (int i = 0; i < units.Count; i++)
                         {
                             var enemy = units[i];
-                            if (!enemy.IsAlive) continue;
-                            if (!IsInCone(sim, caster, enemy, dir, right, out float along)) continue;
-                            bool isDirect = enemy.Id == PrimaryTargetId || along <= TriggerRadius + 45f;
-                            if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirect)) continue;
+                            if (!enemy.IsAlive || !sim.CanHitEnemy(caster, enemy, isDirect: true)) continue;
+                            if (!IsInPointBlankJabRange(sim, caster, enemy, dir, right)) continue;
                             StopCaughtKnockback(sim, enemy);
-                            sim.ApplyModifier<StunModifier>(enemy, caster, FirstHitStunDuration, isDirect: isDirect);
+                            sim.ApplyModifier<StunModifier>(enemy, caster, FirstHitStunDuration, isDirect: true);
                         }
                     }
                     EmitCue(sim, caster, CuePunchJab, caster.Position + StrikeDir * 58f);
@@ -362,11 +363,11 @@ namespace Fbt.Core
                     var seen = sim.SeenPosition(caster, locked);
                     var hitDir = Simulation.SafeDirection(caster.Position, seen, dir, out _);
                     var def = sim.ResolveDefense(locked, defenseAttackLevel, hitDir, caster.Position, canParry: false, out _, seen,
-                        blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, locked, tickRaw, caster.Position), attacker: caster);
+                        blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, locked, tickRaw, caster.Position, backstabMultiplier: BackstabMultiplier), attacker: caster);
                     if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                     {
                         float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, locked, tickRaw,
-                            isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false, sourceAbility: this);
+                            isDirect: true, attackOrigin: caster.Position, multiTickOnRed2: false, sourceAbility: this, backstabMultiplier: BackstabMultiplier);
                         bool countered = sim.WasHitCountered(caster, locked, dealt);
                         if (!countered)
                         {
@@ -402,11 +403,11 @@ namespace Fbt.Core
 
                 var seen = sim.SeenPosition(caster, enemy);
                 var def = sim.ResolveDefense(enemy, defenseAttackLevel, dir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, tickRaw, caster.Position), attacker: caster);
+                    blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, enemy, tickRaw, caster.Position, backstabMultiplier: BackstabMultiplier), attacker: caster);
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = LiShuwenTalents.DealSkillDamage(sim, caster, enemy, tickRaw,
-                    isDirect: isDirect, attackOrigin: caster.Position, multiTickOnRed2: false, sourceAbility: this);
+                    isDirect: isDirect, attackOrigin: caster.Position, multiTickOnRed2: false, sourceAbility: this, backstabMultiplier: BackstabMultiplier);
                 bool countered = sim.WasHitCountered(caster, enemy, dealt);
                 if (countered) continue;
 
@@ -477,6 +478,15 @@ namespace Fbt.Core
             Simulation.Face(caster, faceDir, instant: true);
         }
 
+        bool IsInPointBlankJabRange(Simulation sim, Unit caster, Unit enemy, Vector2 dir, Vector2 right)
+        {
+            if (!IsInCone(sim, caster, enemy, dir, right, out float along)) return false;
+            float maxRange = DestructionJabRange;
+            if (along > maxRange) return false;
+            var seen = sim.SeenPosition(caster, enemy);
+            return Vector2.DistanceSquared(caster.Position, seen) <= maxRange * maxRange;
+        }
+
         Unit FindDestructionJabTarget(Simulation sim, Unit caster)
         {
             var dir = Simulation.SafeForwardOr(StrikeDir, Simulation.SafeForward(caster));
@@ -485,7 +495,7 @@ namespace Fbt.Core
             {
                 var primary = sim.GetUnit(PrimaryTargetId);
                 if (primary != null && primary.IsAlive && sim.CanHitEnemy(caster, primary, isDirect: true)
-                    && IsInCone(sim, caster, primary, dir, right, out _))
+                    && IsInPointBlankJabRange(sim, caster, primary, dir, right))
                     return primary;
             }
             float bestDistSq = float.MaxValue;
@@ -495,7 +505,7 @@ namespace Fbt.Core
             {
                 var enemy = units[i];
                 if (!enemy.IsAlive || !sim.CanHitEnemy(caster, enemy, isDirect: true)) continue;
-                if (!IsInCone(sim, caster, enemy, dir, right, out _)) continue;
+                if (!IsInPointBlankJabRange(sim, caster, enemy, dir, right)) continue;
                 float dSq = Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, enemy));
                 if (dSq < bestDistSq)
                 {

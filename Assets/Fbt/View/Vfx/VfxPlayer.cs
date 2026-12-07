@@ -159,7 +159,20 @@ namespace Fbt.View
             public Texture2D SheetCache;
             public float SheetCacheHeight;
             public GraphicsBuffer QuadIndexBuffer;
+            internal GraphicsBuffer CardBuffer;
+            internal GraphicsBuffer TrailBuffer;
+            internal GraphicsBuffer RopeBuffer;
+            internal GraphicsBuffer Wc3Buffer;
+            internal GraphicsBuffer DecalBuffer;
             internal bool HasDepthWrite;
+
+            internal GraphicsBuffer RecordsBuffer(byte variant) => variant switch
+            {
+                1 => CardBuffer,
+                2 => TrailBuffer,
+                4 => DecalBuffer,
+                _ => RopeBuffer,
+            };
         }
 
         /// <summary>One draw of one renderer, issued by the render feature in this order.</summary>
@@ -210,7 +223,6 @@ namespace Fbt.View
             public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
             public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
             public readonly FastList<Wc3Vertex> Wc3Vertices = new FastList<Wc3Vertex>();
-            public int DrawRopeRecords;
 
             public void Clear()
             {
@@ -218,7 +230,6 @@ namespace Fbt.View
                 Trails.Clear();
                 Ropes.Clear();
                 Wc3Vertices.Clear();
-                DrawRopeRecords = 0;
             }
         }
 
@@ -247,7 +258,6 @@ namespace Fbt.View
             public Material Material;
             public MaterialPropertyBlock Block;
             public Texture2D BaseTexture;
-            public GraphicsBuffer BoundBuffer;
             public Texture2D BoundSheet;
             public byte Variant;
             public bool Opaque;
@@ -261,17 +271,23 @@ namespace Fbt.View
             public readonly List<StaticBatchEntry> Entries = new List<StaticBatchEntry>();
         }
 
-        /// <summary>Per-camera shared streaming buffers (direct LockBufferForWrite upload from worker fills).</summary>
+        const int BufferRetireFrames = 4;
+
+        /// <summary>Per-camera shared streaming buffers (Unity-synchronized GraphicsBuffer.SetData upload).</summary>
         sealed class CameraBatch
         {
             public GraphicsBuffer CardBuffer, TrailBuffer, RopeBuffer, Wc3Buffer, DecalBuffer;
-            public Texture2D BoundSheet;
+            public readonly FastList<CardInstance> Cards = new FastList<CardInstance>();
+            public readonly FastList<TrailInstance> Trails = new FastList<TrailInstance>();
+            public readonly FastList<RopeVertex> Ropes = new FastList<RopeVertex>();
+            public readonly FastList<Wc3Vertex> Wc3Vertices = new FastList<Wc3Vertex>();
             public readonly FastList<ProjectedDecalRecord> Decals = new FastList<ProjectedDecalRecord>();
+            public Texture2D BoundSheet;
             public readonly Dictionary<SpriteCard, StaticBatchEntry> StaticBlocks = new Dictionary<SpriteCard, StaticBatchEntry>();
             public readonly Dictionary<SpriteCard, DynamicBlockPool> DynamicBlocks = new Dictionary<SpriteCard, DynamicBlockPool>();
             public readonly Dictionary<SpriteCard, StaticBatchEntry> ScreenStaticBlocks = new Dictionary<SpriteCard, StaticBatchEntry>();
             public readonly Dictionary<SpriteCard, DynamicBlockPool> ScreenDynamicBlocks = new Dictionary<SpriteCard, DynamicBlockPool>();
-            public readonly Dictionary<(Texture2D, byte, ushort), Wc3BlockEntry> Wc3Blocks = new Dictionary<(Texture2D, byte, ushort), Wc3BlockEntry>();
+            public readonly Dictionary<(Texture2D, byte, ushort), MaterialPropertyBlock> Wc3Blocks = new Dictionary<(Texture2D, byte, ushort), MaterialPropertyBlock>();
             public readonly Dictionary<string, ProjectedBlockEntry> ProjectedBlocks = new Dictionary<string, ProjectedBlockEntry>();
             public readonly List<DrawCall> Draws = new List<DrawCall>();
             public readonly Plane[] FrustumPlanes = new Plane[6];
@@ -284,13 +300,13 @@ namespace Fbt.View
             public bool WantsSceneColorResult;
             public bool HasDepthWrite;
 
-            public void Release()
+            public void Release(List<(GraphicsBuffer buf, int releaseFrame)> retired = null)
             {
-                CardBuffer?.Release(); CardBuffer = null;
-                TrailBuffer?.Release(); TrailBuffer = null;
-                RopeBuffer?.Release(); RopeBuffer = null;
-                Wc3Buffer?.Release(); Wc3Buffer = null;
-                DecalBuffer?.Release(); DecalBuffer = null;
+                ReleaseBuffer(ref CardBuffer, retired);
+                ReleaseBuffer(ref TrailBuffer, retired);
+                ReleaseBuffer(ref RopeBuffer, retired);
+                ReleaseBuffer(ref Wc3Buffer, retired);
+                ReleaseBuffer(ref DecalBuffer, retired);
                 BoundSheet = null;
                 StaticBlocks.Clear();
                 DynamicBlocks.Clear();
@@ -298,6 +314,14 @@ namespace Fbt.View
                 ScreenDynamicBlocks.Clear();
                 Wc3Blocks.Clear();
                 ProjectedBlocks.Clear();
+            }
+
+            static void ReleaseBuffer(ref GraphicsBuffer buf, List<(GraphicsBuffer buf, int releaseFrame)> retired)
+            {
+                if (buf == null) return;
+                if (retired != null) retired.Add((buf, Time.frameCount + BufferRetireFrames));
+                else buf.Release();
+                buf = null;
             }
         }
 
@@ -313,7 +337,7 @@ namespace Fbt.View
         static readonly int IdVfxScreenViewProj = Shader.PropertyToID("_VfxScreenViewProj");
         static readonly int IdSheetCache = Shader.PropertyToID("uSheetCache");
         static readonly int IdSheetCacheHeight = Shader.PropertyToID("uSheetCacheHeight");
-        static readonly int IdRecords = Shader.PropertyToID("_Records");
+        internal static readonly int IdRecords = Shader.PropertyToID("_Records");
         internal static readonly int IdRecordBase = Shader.PropertyToID("_RecordBase");
 
         static readonly int IdGammaCorrectVertexColors = Shader.PropertyToID("uGammaCorrectVertexColors");
@@ -426,6 +450,7 @@ namespace Fbt.View
         readonly float[] scratchFloat = new float[TextureLayer.MaxLayers];
         Texture2D sheetTexture;
         readonly List<Texture2D> retiredSheets = new List<Texture2D>();
+        readonly List<(GraphicsBuffer buf, int releaseFrame)> retiredBuffers = new List<(GraphicsBuffer, int)>();
         int sheetVersion = -1;
         int seed = 1;
         int snapshotFrame;
@@ -475,6 +500,8 @@ namespace Fbt.View
             lightPlayer?.Dispose();
             quadIndexBuffer?.Release();
             quadIndexBuffer = null;
+            for (int i = 0; i < retiredBuffers.Count; i++) retiredBuffers[i].buf?.Release();
+            retiredBuffers.Clear();
             foreach (var batch in batches.Values) batch.Release();
             batches.Clear();
             foreach (var mat in materials.Values) if (mat != null) Destroy(mat);
@@ -537,22 +564,23 @@ namespace Fbt.View
             if (cam == null) return;
             if (!batches.TryGetValue(cam, out var batch)) batches[cam] = batch = new CameraBatch();
             int cardCap = heavyBurst ? 16384 : 2048;
-            int ropeCap = heavyBurst ? 131072 : 8192;
-            if (batch.CardBuffer == null || batch.CardBuffer.count < cardCap)
-            {
-                batch.CardBuffer?.Release();
-                batch.CardBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, cardCap, CardStride);
-            }
-            if (batch.TrailBuffer == null)
-                batch.TrailBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, 1024, TrailStride);
-            if (batch.RopeBuffer == null || batch.RopeBuffer.count < ropeCap)
-            {
-                batch.RopeBuffer?.Release();
-                batch.RopeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, GraphicsBuffer.UsageFlags.LockBufferForWrite, ropeCap, RopeStride);
-            }
+            int ropeCap = heavyBurst ? 65536 : 8192;
+            batch.Cards.EnsureCapacity(cardCap);
+            batch.Trails.EnsureCapacity(1024);
+            batch.Ropes.EnsureCapacity(ropeCap);
+            PrewarmBuffer(ref batch.CardBuffer, cardCap, CardStride);
+            PrewarmBuffer(ref batch.TrailBuffer, 1024, TrailStride);
+            PrewarmBuffer(ref batch.RopeBuffer, ropeCap, RopeStride);
             EnsureQuadIndexBuffer(Mathf.Max(cardCap, ropeCap / 2));
             PrewarmWc3Batch(batch);
             PrewarmProjectedBatch(batch);
+        }
+
+        void PrewarmBuffer(ref GraphicsBuffer buffer, int capacity, int stride)
+        {
+            if (buffer != null && buffer.count >= capacity && buffer.stride == stride) return;
+            if (buffer != null) retiredBuffers.Add((buffer, Time.frameCount + BufferRetireFrames));
+            buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, stride);
         }
 
         void PrecacheOne(string path, int count)
@@ -736,11 +764,23 @@ namespace Fbt.View
                 for (int i = 0; i < retiredSheets.Count; i++) if (retiredSheets[i] != null) Destroy(retiredSheets[i]);
                 retiredSheets.Clear();
             }
+            if (retiredBuffers.Count > 0)
+            {
+                int nowFrame = Time.frameCount;
+                for (int i = retiredBuffers.Count - 1; i >= 0; i--)
+                {
+                    if (nowFrame >= retiredBuffers[i].releaseFrame)
+                    {
+                        retiredBuffers[i].buf?.Release();
+                        retiredBuffers.RemoveAt(i);
+                    }
+                }
+            }
             if (batches.Count > 0)
             {
                 deadCameras.Clear();
                 foreach (var kv in batches) if (kv.Key == null) deadCameras.Add(kv.Key);
-                for (int i = 0; i < deadCameras.Count; i++) { batches[deadCameras[i]].Release(); batches.Remove(deadCameras[i]); }
+                for (int i = 0; i < deadCameras.Count; i++) { batches[deadCameras[i]].Release(retiredBuffers); batches.Remove(deadCameras[i]); }
             }
 
             float dt = Paused ? (stepOnce ? 1f / 60f : 0f) : Mathf.Min(Time.deltaTime, 0.1f) * TimeScale;

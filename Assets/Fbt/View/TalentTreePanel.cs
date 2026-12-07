@@ -31,6 +31,8 @@ namespace Fbt.View
         readonly Label subtitleLabel, previewBadge, currWhiteLabel, currYellowLabel, currRedLabel;
         readonly Label countWhiteLabel, countYellowLabel, countRedLabel;
         readonly Label detailTitle, detailTier, detailStatus, detailReq, detailDesc;
+        readonly VisualElement detailStructuredDesc;
+        string lastStructuredDetailText;
         readonly ScrollView detailScroll;
         readonly List<NodeView> nodeViews = new List<NodeView>(TalentCatalog.TotalCount);
 
@@ -150,9 +152,8 @@ namespace Fbt.View
                 ClearStickyInspection();
             });
             body.Add(stage);
-            window.Add(body);
 
-            // Bottom Detail / Inspector Bar
+            // Right Detail / Inspector Column (fullscreen layout)
             var detailBar = El("talent-detail-bar", "talent-detail-bar", ignorePick: false);
             var detailHead = El("talent-detail-head");
             var detailLeft = El("talent-detail-left");
@@ -173,11 +174,15 @@ namespace Fbt.View
             };
             detailScroll.AddToClassList("talent-detail-scroll");
             detailDesc = Lbl("", "talent-detail-desc", "talent-detail-desc");
+            detailStructuredDesc = new VisualElement { name = "talent-detail-structured", pickingMode = PickingMode.Ignore };
+            detailStructuredDesc.style.display = DisplayStyle.None;
             detailScroll.Add(detailDesc);
+            detailScroll.Add(detailStructuredDesc);
             detailBar.Add(detailHead);
             detailBar.Add(detailReq);
             detailBar.Add(detailScroll);
-            window.Add(detailBar);
+            body.Add(detailBar);
+            window.Add(body);
 
             overlay.Add(window);
 

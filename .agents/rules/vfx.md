@@ -29,21 +29,13 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
   Per-draw offsets live in `VfxPlayer.DrawCall`. Never bind a hero model to CP0 on world-origin timed effects (`targetId == -1`).
 - VMDL bone attachments (`VmdlModelImporter`) use FBX bone space (`-X` forward, `+Y` left, `+Z` up): pass
   `boneAttachment: true` / `VfxPlayer.ToBoneAttachmentControlPoint` (`VfxPlayer.Effect.AttachmentIsBone = true`).
-- WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, `VfxPlayer.Wc3UnitScale`; never invent WC3 rules — use `mdx-m3-viewer`
-  as primary MDX/particle spec, cross-check Warsmash for `War3.exe` game behavior, and mind known upstream bugs in
-  `docs/VFX_RUNTIME.md`, plus `war3map.j` for staging):
-  KGAC is BGR while GEOA/PRE2/RIBB are RGB;
-  TXAN pivots at `(0.5, 0.5)`; DontInherit strips model-space parent bones only; PRE2 HEAD quad size scales only by
-  `MdxInstance.UnitScale` (`VfxPlayer.Effect.SetUniformScale` for pure-particle resize), never `MdxInstance.Scale`/KGSC,
-  PRE2 TAIL width uses spawn-time X-axis world scale (`nodeScale.X * MdxInstance.Scale * MdxInstance.UnitScale`) with
-  unnormalized camera cross-product foreshortening, Both-mode PRE2 renders coupled head + tail quads from one particle,
-  non-LineEmitter Latitude uses WC3 2D gimbal `Ry * Rx` cone sampling, model-space PRE2 integrates unscaled local
-  gravity (transformed once via `emitterMat`), and `Wc3DrawCommand.CompareSortOrder` matches `mdx-m3-viewer`
-  `setupgroups.ts` (opaque first, then `Wc3DrawCommand.PriorityPlane`, geosets by `Wc3DrawCommand.FilterMode` before
-  emitters, emitters in authored order);
-  origin timed effects play full `VfxPlayer.Effect.Stop` Death;
-  `Wc3RibbonStrip.cs` is the single shared ribbon core for `MdxInstance` and `Wc3RibbonTrail` (constant WC3 vertex alpha,
-  `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` on teleports); `Wc3BlpDecoder` raw BC7 load + GetPixels32 already preserves DDS top-down row order.
+- WC3 classic `.mdx` (`Assets/Fbt/Vfx/Wc3`, full spec & upstream bug list in `docs/VFX_RUNTIME.md` — never invent rules;
+  use `mdx-m3-viewer` as primary MDX/particle spec, cross-check Warsmash for `War3.exe` behavior, `war3map.j` for staging):
+  - `VfxPlayer.Wc3UnitScale` (`MdxInstance.UnitScale`) scales PRE2 HEAD quads (`VfxPlayer.Effect.SetUniformScale` for pure-particle
+    resize), never `MdxInstance.Scale`/KGSC; origin timed effects play full `VfxPlayer.Effect.Stop` Death.
+  - `Wc3RibbonStrip.cs` is the single shared ribbon core for `MdxInstance` and `Wc3RibbonTrail` (call
+    `MdxInstance.BreakRibbons` / `VfxPlayer.Effect.BreakRibbons` on teleports); `Wc3BlpDecoder` raw BC7 + GetPixels32 preserves top-down order.
+  - Keep `Wc3DrawCommand.CompareSortOrder` aligned with `mdx-m3-viewer` `setupgroups.ts` and preserve KGAC BGR vs GEOA/PRE2/RIBB RGB.
 - 4-phase draw order (`VfxPlayer.Collect.cs`): Phase 0 `RenderProjected` decals (`VfxPlayer.Projected.cs`,
   `Assets/Fbt/View/Vfx/ParticleProjected.shader`, `.vmat` imported via `m_hMaterial`) -> Phase 1 non-commutative
   spritecards / `VfxPlayer.Effect.DisableDepthTest` / WC3 MDX -> Phase 2 `Wc3RibbonTrail` + batched ADD/LIGHTEN
@@ -53,3 +45,7 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
   lights) and sounds (`RenderSound` / `VfxSoundPlayer`, 24 3D voices, `ViewClock.ApplyBulletTimeAudio`).
 - Keep `Fbt/ParticleModel` (`VfxModelDrawer` driving `Bodygroups.ApplyAt`) for C_OP_RenderModels only; live
   hero translucency belongs to `Assets/Fbt/View/Resources/HeroTranslucent.shader` (`.agents/rules/view.md`).
+- Streaming GPU buffers (`VfxPlayer.Collect.cs`): always upload via `GraphicsBuffer.SetData` (never
+  `GraphicsBuffer.UsageFlags.LockBufferForWrite` — project runs on Direct3D 12 with async queued frames) and defer old buffer release on resize/teardown.
+- Pipeline verification: after changing VFX GPU upload, rendering, threading, or shaders (`VfxPlayer.Collect.cs`,
+  `VfxPlayer.Workers.cs`, `VfxPlayer.Wc3.cs`, `VfxRenderFeature.cs`, `MdxInstance.Fill`, VFX shaders), run an async multi-frame `Camera.Render` check (no per-frame `Texture2D.ReadPixels` flushes; editor idle) on WC3 `.mdx` + Dota `.vpcf` (`EditMode` tests miss GPU sync/shader bugs).

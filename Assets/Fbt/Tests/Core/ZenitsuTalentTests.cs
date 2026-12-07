@@ -226,16 +226,16 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(1.5f, d.EffectiveMarkChargeGain(zen), 0.001f);
             Assert.AreEqual(2.25f, q.CastTimeFor(zen), 0.001f);
-            Assert.AreEqual(3.6f, r.CastTimeFor(zen), 0.001f);
+            Assert.AreEqual(4.5f, r.CastTimeFor(zen), 0.001f);
             Assert.AreEqual(7.5f, f.EffectiveMaxCharge(zen), 0.001f);
 
-            // 3.0 reserve -> casting Q consumes only 2.25 (leaving 0.75) and immediately launches a full LVL 3 dash.
+            // 3.0 reserve -> casting Q consumes only 2.25 (leaving 0.75) and immediately launches a full LVL 2 dash.
             d.StoredCharge = 3f;
             Assert.IsTrue(sim.Apply(zen, Order.Cast(0, East)));
             Assert.IsNull(zen.Casting);
             Assert.AreEqual(0.75f, d.StoredCharge, 0.001f);
             Assert.AreEqual(q.MaxSpeed, zen.Dash.Speed, 0.01f);
-            Assert.AreEqual(3, zen.Dash.Params.Level);
+            Assert.AreEqual(2, zen.Dash.Params.Level);
 
             // Dash completes & D mark bursts -> +1.5 charge (0.75 + 1.5 = 2.25).
             Run(sim, 1.0);

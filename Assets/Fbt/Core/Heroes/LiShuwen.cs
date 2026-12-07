@@ -130,9 +130,6 @@ namespace Fbt.Core
             LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override DamageKind DamageKindFor(Unit caster) => LiShuwenTalents.SkillDamageKind(caster);
-        public override float EffectiveCooldown(Unit caster) =>
-            LiShuwenTalents.EffectiveReducedCooldown(caster, Cooldown,
-                LiShuwenTalents.HasRelentlessAdvance(caster) ? LiShuwenTalents.RelentlessCooldownReduction : 0f);
         public float EffectiveWallDamageMultiplier(Unit caster) =>
             LiShuwenTalents.EffectiveWallDamageMultiplier(caster, WallDamageMultiplier);
         public float EffectiveWallStunDuration(Unit caster) =>
@@ -384,11 +381,11 @@ namespace Fbt.Core
     {
         public const string Name = "li_shuwen_q_recast";
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 0;
         public float BackdashDistance { get; private set; } = 300f;
         public float BackdashSpeed { get; private set; } = 3000f;
         public float ArriveOffset { get; private set; } = 100f;
-        public float DamageMultiplier { get; private set; } = 1.8f;
+        public float DamageMultiplier { get; private set; } = 1.0f;
         public float StunDuration { get; private set; } = 0.45f;
         public LiShuwenQ Primary { get; internal set; }
 
@@ -414,13 +411,13 @@ namespace Fbt.Core
             var values = Kv1.Block(kv, "AbilityValues");
             return new LiShuwenQRecast
             {
-                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 1f),
+                CombatLevel = (int)Kv1.Float(kv, "CombatLevel", 0f),
                 CastTime = Kv1.Float(values, "custom_cast_time", 0f),
                 Cooldown = Kv1.Float(values, "custom_cooldown", 0f),
                 BackdashDistance = Kv1.Float(values, "backdash_distance", 300f),
                 BackdashSpeed = Kv1.Float(values, "backdash_speed", 3000f),
                 ArriveOffset = Kv1.Float(values, "arrive_offset", 100f),
-                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.8f),
+                DamageMultiplier = Kv1.Float(values, "damage_multiplier", 1.0f),
                 StunDuration = Kv1.Float(values, "stun_duration", 0.45f),
             };
         }

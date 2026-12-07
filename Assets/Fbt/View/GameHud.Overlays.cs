@@ -23,6 +23,7 @@ namespace Fbt.View
         bool cachedHasCap, cachedCapActive;
         System.Numerics.Vector2 cachedCapCenter;
         float cachedCapRadius;
+        float displayedCapRadius;
         Color32 cachedCapColor;
         readonly List<ProjectedArc> cachedWardArcs = new List<ProjectedArc>(8);
         readonly List<Vector2> cachedWardPoints = new List<Vector2>(256);
@@ -178,7 +179,21 @@ namespace Fbt.View
             if (!hasCap) return;
 
             var capCenter = world.Rounds.ZoneCenter;
-            float capRadius = world.Rounds.ZoneRadius;
+            float targetCapRadius = world.Rounds.ZoneRadius;
+            float capRadius = targetCapRadius;
+            if (staticZonesValid && cachedHasCap && cachedCapCenter == capCenter
+                && Mathf.Abs(displayedCapRadius - targetCapRadius) <= 120f)
+            {
+                float alpha = 1f - Mathf.Exp(-24f * Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f));
+                displayedCapRadius = Mathf.Abs(displayedCapRadius - targetCapRadius) < 0.05f
+                    ? targetCapRadius
+                    : Mathf.Lerp(displayedCapRadius, targetCapRadius, alpha);
+                capRadius = displayedCapRadius;
+            }
+            else
+            {
+                displayedCapRadius = targetCapRadius;
+            }
             bool capActive = world.Rounds.IsCaptureZoneActive;
             int ownTeam = own?.Team ?? 0;
             float ownProg = world.Rounds.ZoneProgressOf(ownTeam);

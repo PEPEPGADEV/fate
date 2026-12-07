@@ -15,19 +15,19 @@ namespace Fbt.Core
         public const int StormFortitude = 1;
         /// <summary>White 3: +35 Move Speed (350 -> 385) and +15% manual skill charge rate.</summary>
         public const int GaleStep = 2;
-        /// <summary>White 4: +0.5 x AGI D mark burst damage (1.5 -> 2.0) and +0.1625 s mark burst stun (0.65 -> 0.8125 s).</summary>
+        /// <summary>White 4: +0.5 x AGI D mark burst damage (1.75 -> 2.25) and +0.1625 s mark burst stun (0.65 -> 0.8125 s).</summary>
         public const int ThunderclapFinisher = 3;
         /// <summary>White 5: +2 Max stored charge (10 -> 12) and +1 D active completion charge gain (3 -> 4; stacks with Thunder Breathing heal charge; 12 start with Endless Thunder).</summary>
         public const int ThunderCapacity = 4;
         /// <summary>White 6: -2.5 s Q/E cooldown (15 -> 12.5 s) and +200 Q/E dash range (1200 -> 1400).</summary>
         public const int FirstFormFlash = 5;
-        /// <summary>White 7: -2.5 s W cooldown (15 -> 12.5 s), +250 W max range (2000 -> 2250), and +0.15 x AGI damage per jump.</summary>
+        /// <summary>White 7: -2.5 s W cooldown (15 -> 12.5 s), +250 W max range (2000 -> 2250), and +0.10 x AGI damage per jump.</summary>
         public const int ZigzagSurge = 6;
         /// <summary>White 8: -5 s R/T cooldown (30 -> 25 s), -10 s F cooldown (75 -> 65 s), and +0.5625 x AGI damage on final dashes of R and T.</summary>
         public const int TempestWrath = 7;
 
         // Yellow talents (8..11, unrestricted)
-        /// <summary>Yellow 1: +1.5 charge on D mark burst; -25% charge required for max effect on skills (e.g. Q/W 3 s -> 2.25 s, E 3.9 s -> 2.925 s).</summary>
+        /// <summary>Yellow 1: +1.5 charge on D mark burst; -25% charge required for max effect on skills (e.g. Q/W/E 3 s -> 2.25 s, R/T 6 s -> 4.5 s).</summary>
         public const int OverchargedMarks = 8;
         /// <summary>Yellow 2: grants the full Lightning effect — full-charge skills deal Pure damage, dashes pass through obstacles, and Lightning dashes gain AoE immunity (<see cref="Unit.IsDirectOnly"/>).</summary>
         public const int LightningForm = 9;
@@ -54,7 +54,7 @@ namespace Fbt.Core
         public const float FirstFormDashRangeBonus = 200f;
         public const float ZigzagCooldownReduction = 2.5f;
         public const float ZigzagRangeBonus = 250f;
-        public const float ZigzagDamagePerJumpBonus = 0.15f;
+        public const float ZigzagDamagePerJumpBonus = 0.10f;
         public const float TempestRTCooldownReduction = 5f;
         public const float TempestFCooldownReduction = 10f;
         public const float TempestFinalDamageBonus = 0.5625f;

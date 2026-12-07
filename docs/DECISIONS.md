@@ -1,9 +1,14 @@
 # Decisions
 
-Why things are the way they are. One entry per decision: date — decision. Why.
-(Rejected alternatives.) When a decision is replaced, edit its entry in place and keep
-the old choice in the rejected list with the reason; do not append a contradicting
-entry. Read before re-opening a settled question.
+Why things are the way they are. Search by section heading or keyword rather than reading
+end-to-end. One entry per decision: date — decision. Why. (Rejected alternatives.) When a
+decision is replaced, edit its entry in place and keep the old choice in the rejected list
+with the reason; do not append a contradicting entry. Read the relevant section before
+re-opening a settled question.
+
+Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core simulation & combat** ·
+**Heroes, masters & match systems** · **Networking** · **Content pipeline & VFX** ·
+**HUD, camera & controls** · **Map & navigation**.
 
 ## Engine and tools
 
@@ -25,21 +30,31 @@ entry. Read before re-opening a settled question.
 - 2026-11-08 — The agent makes design decisions and edits the roadmap itself,
   asking only when unsure or when a choice is hard to undo. VFX design (step 5)
   needs agreement.
-- 2026-11-08 (updated 2026-12-03) — Knowledge for future agent sessions lives in
+- 2026-11-08 (updated 2026-12-07) — Knowledge for future agent sessions lives in
   the repo, one place per fact: code and EditMode tests (`Fbt.Core.Tests`,
-  `Fbt.View.Tests`), `docs/STATUS.md` (read explicitly at task start and kept ≤ 50
-  lines — never `@`-inlined in `AGENTS.md`), `.agents/rules` (`*.md` files with
-  `trigger: glob` frontmatter, also read explicitly before planning/subagents),
-  `docs/ARCHITECTURE.md`, `docs/API_INDEX.md` (`ApiIndexGenerator` including
-  `Ability`/`Modifier` extension hooks and `Simulation`/`HudChrome`/`PredictedEventFilter`
-  facades), `docs/VFX_RUNTIME.md`, `docs/ABILITIES.md`, this file, and explicit
-  `git status --short` checks. `/handoff` refreshes them; `DocsFreshnessTests`
-  verifies backticked identifiers/paths, `docs/API_INDEX.md` freshness, expanded rule
-  and `docs/STATUS.md` size caps, `.cs` line caps, and shared-`Fbt.Core` hero isolation.
+  `Fbt.View.Tests`), `docs/STATUS.md` (read explicitly at task start; byte-capped at
+  6500 B / 65 lines with readable line wrapping — never `@`-inlined in `AGENTS.md`),
+  `.agents/rules` (`*.md` files with `trigger: glob` frontmatter containing only
+  layer-specific traps without duplicating `AGENTS.md`, also read explicitly before
+  planning/subagents), `docs/ARCHITECTURE.md` (byte-capped at 26 KB), `docs/API_INDEX.md`
+  (searched by layer section rather than read end-to-end; regenerated via
+  `ApiIndexGenerator`), `docs/VFX_RUNTIME.md`, `docs/ABILITIES.md`, this file
+  (section-indexed for keyword search rather than capped at an arbitrary line count),
+  and explicit `git status --short` checks. `/handoff` refreshes them;
+  `DocsFreshnessTests` verifies backticked identifiers/paths, `docs/API_INDEX.md`
+  freshness, byte/line budgets, `.cs` line caps, shared-`Fbt.Core` hero isolation,
+  and a shared-View/HUD hero-reference ratchet (`DocsFreshnessTests.ViewSharedFiles_DoNotAddSpecificHeroReferences`).
   (Rejected: `@[docs/STATUS.md]` inside `AGENTS.md` — Antigravity's 24 KB per-rule cap
-  truncated all rules below line 9 once `STATUS.md` grew, and inline changelogs primed
-  agents to copy ad-hoc `*Seq`/partial workarounds; rejected: agent auto-memory, vector
-  RAG, or raw chat history.)
+  truncated all rules below line 9 once `STATUS.md` grew; strict 50-line prose caps that
+  encouraged 800-char single-line walls; reading the full 69 KB `docs/API_INDEX.md` or
+  293 KB `docs/DECISIONS.md` linearly; duplicating `AGENTS.md` policies in every layer
+  rule file; agent auto-memory, vector RAG, or raw chat history.)
+- 2026-12-07 — Rolling pre-release Patch Notes & Codex sync: every balance or gameplay-mechanics
+  change updates the top entry in `PatchNotesPanel.cs` (`PatchNotesPanel.Versions` `[0]`, which
+  also feeds Codex `"НОВОЕ"` badges) and keeps Codex/tooltip descriptions (`AbilityVisual`,
+  `TalentVisual`, `ItemVisual`, `CodexCatalog`) synchronized; the patch version number is bumped
+  only right before a release. (Rejected: bumping version numbers per session — fragments release
+  changelogs; leaving `PatchNotesPanel.cs` manual-only — drifts out of sync with live balance.)
 - 2026-12-06 — Raised `DocsFreshnessTests.DefaultMaxSourceLines` from `800` (with
   per-file legacy ratchet overrides) to `1200`, keeping `~700–800` lines as a soft
   guideline in `AGENTS.md` and `.agents/rules`. Why: a hard 800-line ceiling caused
@@ -548,6 +563,30 @@ entry. Read before re-opening a settled question.
     2 split stinger blades) plus post-factum conduit paths traced strictly along the crest geometry that
     ignite together once both connected talents are learned. (Rejected: prerequisite-gated DAG locks,
     wing-level yellow exclusion on Vespa, large opaque squares covering the logo, or importing a static raster JPG.)
+- 2026-12-07 — Li Shuwen Q2, Harmony CDR & knockback cleanup (`li_shuwen_abilities.kv.txt`, `LiShuwen.cs`,
+  `LiShuwenD.cs`, `LiShuwenTalents.cs`): set `LiShuwenQRecast` to no-LVL (`CombatLevel = 0`) and `1.0` multiplier
+  (was `LVL 1`, `0.99`); fixed `LiShuwenD` Harmony CDR bitmask to key by `Ability.CastFrom ?? sourceAbility` and
+  clear only on primary casts (`CastFrom == null`) so Q + Q2 cuts Q's cooldown once (up to `-50%` at 50 stacks)
+  instead of twice (`-100%`); normalized `LiShuwenD.KnockbackBaseMultiplier` from `0.65` to `1.0` by baking the
+  `0.65` baseline directly into Li Shuwen's KV knockback distances and tornado push speed (rescaling per-stack growth
+  to `+4.5%` distance / `+5%` speed so 0-stack, Destruction, and 50-stack knockback stay unchanged while tooltips no
+  longer explain a hidden `-35%` base penalty); aligned `LiShuwenD.DestructionLossPerSecondMeditation` to `12.5/s`
+  (matching `+12.5/s` Harmony gain). (Rejected: keeping `-35%` hidden base knockback multiplier in tooltips.)
+- 2026-12-07 — Strashilka armed-time ramp, Li Shuwen G/T/E fixes, Shirou BM surcharge & Zenitsu D (`Strashilka.cs`,
+  `Items.cs`, `strashilka.kv.txt`, `LiShuwenD.cs`, `LiShuwenCombo.cs`, `LiShuwenT.cs`, `LiShuwenE.cs`, `MasterShiro.cs`,
+  `shiro.kv.txt`, `zenitsu_abilities.kv.txt`):
+  - **Strashilka (`StrashilkaMineAbility`)**: raised price `10000 -> 12500` and tracked serialized `StrashilkaMineAbility.ArmedElapsed`
+    while `StrashilkaMineStage.Armed` so stun + revoke duration scales linearly from `0.5 s` (`ItemCatalog.StrashilkaMinStunDuration`)
+    up to `4.5 s` (`ItemCatalog.StrashilkaStunDuration`) over `20 s` (`ItemCatalog.StrashilkaRampDuration`, crossing the hunter's
+    `2.5 s` dash arrival at `10 s`), preventing instant point-blank drop cheese while preserving full trap reward.
+  - **Li Shuwen**: enabled Harmony on-hit stack CDR (`LiShuwenD.TryApplyHarmonyCooldownReduction`) for `LiShuwenCombo` (G) on
+    non-countered dash hit (deduplicated per cast via `harmonyCdrAppliedMask` so lethal G finishes still refund CD; meditation
+    passive CDR still skips G); restricted `LiShuwenT` Destruction target-lock (`LiShuwenT.DestructionJabRange`, `TriggerRadius + 45 = 150`)
+    to point-blank jab hits so distant enemies in the cone trigger the normal shockwave cone + jab stun instead of remote locked pokes;
+    updated `LiShuwenE` TwinBarge (`LiShuwenTalents.TwinBarge`) to mirror clone spawn distance across the nearest visible enemy in the
+    dash corridor (`min(baseReach, 2 * along)`, clearance `110`) so caster and clone collide simultaneously on close targets.
+  - **Economy & Zenitsu**: raised `ShiroProjection.BlackMarketCostBonusPercent` from `+50%` to `+75%` (`black_market_cost_bonus_pct`),
+    and lowered `ZenitsuD` base `finisher_damage_multiplier` from `2.0` to `1.75` (`2.25` with `ZenitsuTalents.ThunderclapFinisher`).
 
 ## Networking
 
@@ -983,6 +1022,18 @@ entry. Read before re-opening a settled question.
     `HudVisualStyle.NocturneSakura` «Ночная сакура» night amethyst/sakura/violet), and
     `HudVisualStyle.Chaldea` («Атлас Халдеи» — frameless smoked-glass planes with `+` corner
     registration reticles, luminous top telemetry strips, `01..04` numbered Swiss navigation, Unbounded display).
+- 2026-12-07 — Unified structured descriptions (`DescriptionBlocks`) & fullscreen `TalentTreePanel`
+  (`DescriptionBlocks.cs`, `HeroPanel.cs`, `HeroPanel.MasterAndTooltips.cs`, `KitInspectorView.cs`,
+  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `GameHud.uss`, `AbilityVisuals.LiShuwen.cs`,
+  `TalentVisuals.LiShuwen.cs`): replaced monochrome single-`Label` walls of text with a reusable 3-part
+  builder (`.AbilityIcon` chips -> `.Summary` -> recessed 2-column `.Stat` table with color-coded damage/control/guard
+  values and non-breaking `DescriptionBlocks.Sec` units -> `.Note` -> blue `.Recast` card inside primary skills so players can read
+  short-window recasts in combat -> tier-colored `.Talent` callout cards with optional skill icons). Made
+  `TalentTreePanel` fullscreen (`100% × 100%`) with the inspector moved from a cramped 134px bottom bar into a
+  full-height right column (`37%`, `380–560px`). Standardized strict Russian mechanic copy (no slang/anglicisms,
+  exact area geometry, live KV rates) with Li Shuwen as the reference migration; legacy plain strings keep falling
+  back to `Label` until the remaining heroes/masters/items are migrated. (Rejected: single Rich Text `Label` without
+  visual cards; leaving recasts readable only in Codex; keeping a 134px bottom talent inspector.)
 
 ## Map & navigation
 
@@ -1962,3 +2013,10 @@ entry. Read before re-opening a settled question.
   - **Follow-up UX, audio & balance adjustments (`GameHud.cs`, `SettingsMenu.cs`, `HeroPanel.Economy.cs`, `HeroPanel.ItemMenu.cs`, `ZenitsuE.cs`, `ZenitsuR.cs`, `LiShuwenD.cs`, `Assets/Art/Audio/Resources/Audio/Ikki`)**: hid F10 sandbox drawer (`MatchMenu`) outside solo preview (`GameNet.CanPreview`) and moved Leave Match (`settings-leave-match`) into `SettingsMenu`; kept stash hidden when empty and revealed it on item drag in Base Shop alongside `"В тайник"` / `"В инвентарь"` RMB menu actions so items can be placed into an empty stash; replaced all 17 Ikki audio clips with the new `.mp3` assets (removing 5 superseded `.wav` files); accelerated `ZenitsuE` staging `+30%` from original (`2.31` s cast, `AirDuration = 1.35 / 1.3`, dash speed kept) and `ZenitsuR` staging `+25%` (`4.8` s cast, `2.4` s knockup threshold, `CircleDelay 0.24`, `CircleStep 0.08`, `WindupDuration 0.48`, `FlightDuration 1.6`, `RiseDuration 0.656`, `AirDuration 1.68`); tuned Li Shuwen Destruction (`LiShuwenD.Red1ShredMaxStacks` `100 → 50`, `-1%` MS & turn rate per stack, `LiShuwenD.DestructionLossPer100DamageTaken` `2.5 → 1.25`, `LiShuwenD.DestructionGainPer100Damage` `3.125 → 3.75`).
   - **Contract, Dust VFX, Ikki R-E point-blank, Ward attack speed & Audio filter fix (`Items.cs`, `SimulationItems.cs`, `SimulationCombat.cs`, `Unit.cs`, `Simulation.cs`, `SimulationState.Units.cs`, `IkkiBook.cs`, `ZenitsuT.cs`, `UnitViews.cs`, `UnitViews.StatusFx.cs`, `UnitViews.Events.cs`, `UnitViews.Ikki.cs`, `UnitViews.VespaVoice.cs`, `UnitViews.LeiHengAudio.cs`, `UnitViews.Items.cs`, `AbilityVisuals.Ikki.cs`, `FogOfWarView.cs`, `ContractTargetPanel.cs`)**: kept `ItemId.Contract` a 1-charge consumable that disappears on use while persisting its `180` s cooldown (`ItemCatalog.ContractCooldown`) on `Unit` across snapshots so re-acquired copies inherit remaining cooldown, raised mirror damage to `150%` (`ItemCatalog.ContractMirrorDamagePercent`), wired `Assets/Art/Audio/Resources/Audio/Items/contract.ogg`, and tightened `FogOfWarView` `modRevealed` visual circle (`360 → 140` u) so Contract only clears fog on the hero silhouette without illuminating surroundings; replaced `ItemId.DustOfAppearance`'s smoke placeholder with expanding `1050` u True Sight ground-decal waves + magic chime; set `Simulation.WardAttackInterval` equal to `Simulation.HeroAttackInterval` (`1.5` s); made point-blank `IkkiBookDash` E face the target, grant `IkkiTalents.BookMastery` invisibility, and moved `"YH-R-Q"` onto `AbilityVisual.ExecuteSound`; allowed close `ZenitsuT` to strike across thin terrain obstacles within range; eliminated Unity 6 `"Only custom filters can be played"` warnings by pre-creating a dedicated voice `AudioSource` on inactive `"Audio"` before attaching `AudioLowPassFilter` and guarding pause/unpause on `clip != null`.
   - **Balance & UX polish (Ikki Shura drain, Li Shuwen Destruction/Harmony/Q/R/T/F, Zenitsu W/D, Shirou Round 1 Projection, Ward `!` alert, unified `v0.6.1` patch notes)** (`IkkiTalents.cs`, `zenitsu_abilities.kv.txt`, `ZenitsuTalents.cs`, `li_shuwen_abilities.kv.txt`, `LiShuwenD.cs`, `LiShuwenTalents.cs`, `LiShuwenF.cs`, `LiShuwenShadowF.cs`, `LiShuwenR.cs`, `LiShuwenT.cs`, `MasterShiro.cs`, `SimulationItems.Deployables.cs`, `Modifier.cs`, `UnitViews.cs`, `UnitViews.Events.cs`, `UnitBars.cs`, `GameHud.uss`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenCombo.cs`, `PatchNotesPanel.cs`): restored `IkkiTalents.CursedShura` drain to baseline (`1%` HP/s, `-0.5` stats/s, `-0.2%` dash/s, `+0.05` s cast per `10` s) with `-3` MS/s; cut Zenitsu W `damage_per_jump` (`0.6375 → 0.35`, `ZenitsuTalents.ZigzagDamagePerJumpBonus` `0.255 → 0.15`) and D `finisher_damage_multiplier` (`2.25 → 1.5`, `ZenitsuTalents.FinisherDamageBonus` `0.6 → 0.5`); changed `LiShuwenD` Destruction dash to arm on skill hit (`LiShuwenShadowF` still arms on cast), sped up `LiShuwenShadowF` `+30%` (`1560 → 2028`) and range `+100` (`850 → 950`), added ally-only growing Q charge-range ground corridor in `UnitViews.LiShuwenCombo.cs`, disabled shred-stack knockback scaling under `LiShuwenTalents.LethalShadow`, lowered Destruction stats (`0.3 → 0.2`/pt, `20` at `100`), made `LiShuwenT` accept both unit targets and point casts (`Ability.AllowsPointTarget`), shortened `LiShuwenR.VisionReductionDuration` (`3 → 2` s), added `+50` Harmony restore on `LiShuwenF` counter proc (`LiShuwenF.ProcHarmonyRestore`), raised Harmony gain `+25%` (`10 → 12.5`/s), Meditation heal `+35%` (`50 → 67.5` HP/s), and added `+50` MS during Harmony stealth (`LiShuwenD.HarmonyStealthMoveSpeedBonus`); unlocked `ShiroProjection` and `+1` free projection/round from Stage `1` (Round `1`); added `CombatCalloutKind.WardDestroyed` (`!`) overhead alert on ward kill/expiry; consolidated iterative `v0.6.1–v0.6.3` notes into a single accurate `v0.6.1` entry in `PatchNotesPanel`.
+- 2026-12-07 — Revert `VfxPlayer` streaming buffers from `GraphicsBuffer.UsageFlags.LockBufferForWrite` back to Unity-managed `GraphicsBuffer.SetData` & fix post-optimization audit issues (`VfxPlayer.cs`, `VfxPlayer.Collect.cs`, `VfxPlayer.Wc3.cs`, `VfxPlayer.Projected.cs`, `VfxPlayer.Workers.cs`, `VfxRenderFeature.cs`, `SimulationMasters.cs`, `FogOfWarView.cs`, `UnitViews.cs`, `UnitViews.Events.cs`, `UnitViews.Shiro.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.Zenitsu.cs`, `ParticleSystem.cs`, `ParticleSystemDefinition.cs`, `PreEmissionOperators.cs`, `RenderTrails.cs`):
+  - **VFX streaming buffers (`GraphicsBuffer.SetData`)**: single-buffered `GraphicsBuffer.UsageFlags.LockBufferForWrite` caused a Direct3D 12 CPU-GPU overwrite race on Master W (`huifuhudun_shousun.mdx` `textures/white` reading next-frame `textures/flare` / `funengfuhuo.mdx` `textures/shockwave10` vertices as flashing solid blue squares). Restored Unity-managed `GraphicsBuffer.SetData` across all 5 streaming buffers (`VfxPlayer.CameraBatch.CardBuffer`, `VfxPlayer.CameraBatch.TrailBuffer`, `VfxPlayer.CameraBatch.RopeBuffer`, `VfxPlayer.CameraBatch.Wc3Buffer`, `VfxPlayer.CameraBatch.DecalBuffer`) for backend-independent GPU sync while keeping per-pass global buffer binding (`VfxPlayer.BindGlobals` / `VfxRenderFeature`), 4-frame deferred buffer retirement on resize/camera teardown, parallel `MdxInstance.Fill`, and 4-vertex indexed WC3 quads.
+  - **Post-optimization regression fixes**: called `Simulation.RefreshCachedFlags` in `SimulationMasters.cs` (`Simulation.SetMasterLoadout`) so switching to `MasterRin.cs` updates height-ability caching on host/server; separated allied-only `teamSightMask` from enemy-reveal circles and gated `FogOfWarView.TrySampleSimPointVisible` on matching team & round so Contract/BatMark/self-reveal circles never expose enemy projectiles/VFX through fog; marked `StopAfterCPDuration` as lifecycle-writing, disqualified `ParticleSystemDefinition.SkipEmission` when enabled EndCap children exist, guarded `ParticleSystem.NeedsBonePoseNow` for auto-restart/auto-EndCap trees, and guarded `RenderTrails.Simulate` skip on literal head/tail colors.
+- 2026-12-07 — Round timeout zone-lead tiebreaker, capture-zone overtime, smooth overtime shrink, ground-combo zone presence & defeat-confirm clock pause (`Ability.cs`, `ZenitsuCombo.cs`, `RoundState.cs`, `SimulationMatch.cs`, `SimulationCombat.cs`, `ScoreboardPanel.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `MatchEconomyTests.cs`): paused `RoundState.Remaining` while `RoundState.DefeatRemaining0 >= 0` or `RoundState.DefeatRemaining1 >= 0` so killing the last enemy in the final 7 seconds lets the defeat-confirmation window finish (`RoundEndReason.Elimination` or `RoundEndReason.MutualWipeDraw`) instead of prematurely ending as `RoundEndReason.TimeoutDraw`; replaced the blanket `!Unit.IsComboProtected` capture-zone exclusion with `(Unit.IsComboProtected && Simulation.UnitHeight > RoundState.ZoneMaxHeight)` (`500` u) plus the narrow `ICaptureZoneExcludedAbility` role interface (`ZenitsuCombo.Hidden`), so ground combos (`LiShuwenCombo`, `VespaCombo`, `LeiHengCombo`) and regular non-combo launches (`ZenitsuE` `600` u, `ZenitsuR` `1000` u) still hold/contest the zone while sky-flying combos (`ZenitsuCombo`) do not; when `RoundState.Remaining` reaches `0` while either contested or held by the non-leading team, entered serialized KOTH capture-zone overtime (`RoundState.OvertimeActive`, `RoundState.OvertimeElapsed`, `RoundState.OvertimeGraceRemaining` `1.5` s return-to-zone wick via `RoundState.OvertimeGraceDuration` refilling when contest/trailing hold resumes, `+5%` damage per full second via `RoundState.OvertimeDamageRampPerSecond` / `RoundState.OvertimeDamageMultiplier` applied in `Simulation.ApplyDamage` and `Simulation.EstimateHitDamage` excluding Contract mirror re-entry, continuous zone shrink after `RoundState.OvertimeShrinkDelay` (`10` s) at `RoundState.OvertimeShrinkRatePerSecond` (`5%`/s) down to `-75%` via `RoundState.OvertimeMaxShrinkFraction` / `RoundState.OvertimeZoneScale` / `RoundState.ZoneRadius` with frame-smoothed rendering in `GameHud.Overlays.cs`, shown in `GameHud` as `"ОВЕРТАЙМ"` + `+0:XX` clock + `"ОВЕРТАЙМ · [X.X с ·] УРОН +X%"`); once the wick expires (or on uncontested leader/empty timeout), award victory to the surviving team if the other was wiped, else to the team with strictly higher capture zone progress (`RoundState.ZoneProgress0` vs `RoundState.ZoneProgress1`, `RoundEndReason.TimeoutZone` = `6`, HUD banner `"ПРЕИМУЩЕСТВО В ЗОНЕ"`), and draw (`RoundEndReason.TimeoutDraw`) only on equal progress.
+- 2026-12-07 — Draft & top-HUD 3v3+ visibility fix (`MatchMenu.Draft.cs`, `GameHud.uss`, `HudStyleEngine.cs`): moved Draft utility buttons (`СПРАВОЧНИК` / `НАСТРОЙКИ` / `ПОКИНУТЬ`) into a dedicated right-aligned `.draft-utility-row` above `.draft-versus-header` so Blue and Red draft wings share full width symmetrically (`~546` px per slot container instead of Red being squeezed to `~202` px), and switched `.draft-roster-card` from rigid `min-width: 152px` to flexible `flex: 1 1 0; min-width: 84px; max-width: 196px; overflow: hidden` so 3v3–5v5 rosters never clip off the 3rd+ player; added `flex-shrink: 0` on `.top-card` / `.team-info` / `.team-score` / `.clock-box` and aligned `DuelHeaderChrome` central shield to `clock-box` center for uneven teams.
+- 2026-12-07 — Fix `ZenitsuCombo` (`G-Q`) & `ZenitsuE` getting trapped on disconnected NavGrid components (`ZenitsuCombo.cs`, `ZenitsuE.cs`, `ZenitsuComboTests.cs`, `MapNavigationTests.Fuyuki.cs`): `ZenitsuCombo` previously used raw `DashTerrainMode.PassThrough` (leaving `Simulation.EndDash` to snap out-of-bounds `ZenitsuCombo.RouteEnd` onto any nearby component via unconstrained `Simulation.SettleUnit`) and resolved `arenaCenter`/`ZenitsuCombo.End` via `MapNavGrid.NearestFree` without `requiredComponent`, trapping Zenitsu on isolated Fuyuki rooftops/courtyards inside `MapNavGrid.ZoneArena`. Switched `ZenitsuComboDash` to `DashTerrainMode.PassThroughAndSettle`, preserved `ZenitsuCombo.LaunchOrigin`'s `(zone, component)` via `MapNavGrid.ResolveZoneAndComponent` on `DashState.StartZone`/`DashState.StartComponent`, hover `arenaCenter`, `ZenitsuCombo.FinishDash`, and `ZenitsuCombo.End`, added lost-dash recovery in `ThunderComboStage.Dash`, cleared `Unit.Knockback` on `ZenitsuCombo.Execute`/blink, and passed `(dash.StartZone, dash.StartComponent)` when settling an interrupted `ZenitsuE` dragged target.
+- 2026-12-07 — Li Shuwen E (`LiShuwenTalents.TwinBarge`) & T first-jab fixes (`LiShuwenE.cs`, `LiShuwenTalents.cs`, `LiShuwenT.cs`, `UnitViews.LiShuwenE.cs`, `AbilityVisuals.LiShuwen.cs`, `TalentVisuals.LiShuwen.cs`, `PatchNotesPanel.cs`): extended `LiShuwenE` clone corridor detection to full hit-ellipse reach (`baseReach + entry`, matching `Simulation.ContactDistance`), uncapped clone mirror span (`2 * along`), allowed the shadow clone to spawn and dash straight through obstacles (no wall-clip wait behind enemies), added serialized `LiShuwenE.CloneDelay` / `LiShuwenE.CloneSpeed` arrival sync (with `Unit.DashSpeedMultiplier`) + `interpT`/`MoveTowards` smoothing in `UnitViews.LiShuwenE.cs` (eliminating impact snap), and forced backstab (`forceBackstab: true`) on simultaneous/sandwich `LiShuwenTalents.TwinBarge` collisions regardless of victim facing; restricted `LiShuwenT`'s first-jab `0.3` s stun to point-blank (`<= 150` u, matching `LiShuwenT.DestructionJabRange`) so distant cone enemies only take the burst shockwave. Kept `LiShuwenW.OnUnitDisplaced` aborting talented W on any external target displacement (including knockbacks).

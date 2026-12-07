@@ -266,7 +266,7 @@ namespace Fbt.View
             if (world == null || boundClient.OwnUnitId < 0) return true;
             var ownUnit = world.GetUnit(boundClient.OwnUnitId);
             if (ownUnit == null) return true;
-            return FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis)
+            return FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis, ownUnit.Team)
                 ? vis
                 : world.HasTeamSight(simPos, ownUnit.Team);
         }
