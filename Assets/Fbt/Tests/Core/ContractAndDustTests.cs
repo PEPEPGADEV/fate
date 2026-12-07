@@ -206,13 +206,14 @@ namespace Fbt.Core.Tests
             farEnemy.Position = new Vector2(1500f, 0f);
             Assert.IsFalse(sim.IsInBaseShop(caster));
 
-            // Buy 2 Dust anywhere -> stacks into 1 slot.
+            // Buy 2 Dust outside base -> costs 1.5x (1500 each) and stacks into 1 main inventory slot.
             caster.Gold = 5000;
+            Assert.AreEqual(1500, sim.GetBaseShopItemCost(caster, ItemId.DustOfAppearance));
             Assert.IsTrue(sim.BuyShopItem(caster, ItemId.DustOfAppearance));
             Assert.IsTrue(sim.BuyShopItem(caster, ItemId.DustOfAppearance));
             int dustSlot = caster.FindItemSlot(ItemId.DustOfAppearance);
             Assert.AreEqual(2, caster.Inventory[dustSlot].Charges);
-            Assert.AreEqual(3000, caster.Gold);
+            Assert.AreEqual(2000, caster.Gold);
 
             // Make everyone invisible, then cast Dust: caster stays invisible, nearby enemies get True Sight (10s normal, 5s upgraded Len).
             sim.ApplyModifier<InvisibleModifier>(caster, caster, 10f);

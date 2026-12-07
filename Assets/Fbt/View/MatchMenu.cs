@@ -32,7 +32,7 @@ namespace Fbt.View
         readonly Action toggleTalentTree;
         readonly Func<bool> isTalentTreeOpen;
         readonly Action openSettingsAction;
-        readonly VisualElement hudRoot, lobby, lobbySidebar, lobbyPlayPanel, menu, tooltip, tooltipMeta;
+        readonly VisualElement hudRoot, lobby, lobbySidebar, lobbyPlayPanel, menu, tooltip, tooltipMeta, tooltipStructuredBody;
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
         readonly VisualElement menuPanel;
         readonly Button menuButton, lobbyModeHost, lobbyModeJoin, lobbyStart;
@@ -117,6 +117,7 @@ namespace Fbt.View
             tooltipCast = root.Q<Label>("tooltip-cast");
             tooltipCd = root.Q<Label>("tooltip-cd");
             tooltipBody = root.Q<Label>("tooltip-body");
+            tooltipStructuredBody = DescriptionBlocks.EnsureStructuredHost(tooltip);
 
             address = root.Q<TextField>("address");
             addressLabel = root.Q<Label>("lobby-address-label");
@@ -582,15 +583,25 @@ namespace Fbt.View
                 : n.IsOncePerRound ? "Раз за раунд"
                 : n.Cooldown > 0f ? $"КД: {n.Cooldown:0.#} с" : "";
 
-            var sb = new StringBuilder(n.Description ?? "");
-            for (int c = 0; c < n.Children.Count; c++)
+            string bodyText;
+            if (DescriptionBlocks.IsStructured(n.Description))
             {
-                var ch = n.Children[c];
-                if (sb.Length > 0) sb.Append('\n');
-                sb.Append("↳ ").Append(ch.Title).Append(": ").Append(ch.Description);
+                bodyText = n.Description;
+            }
+            else
+            {
+                var sb = new StringBuilder(n.Description ?? "");
+                for (int c = 0; c < n.Children.Count; c++)
+                {
+                    var ch = n.Children[c];
+                    if (DescriptionBlocks.IsStructured(ch.Description)) continue;
+                    if (sb.Length > 0) sb.Append('\n');
+                    sb.Append("↳ ").Append(ch.Title).Append(": ").Append(ch.Description);
+                }
+                bodyText = sb.ToString();
             }
 
-            ShowShowcaseCustomTooltip(anchor, n.Title ?? "Умение", keyBadge, n.CombatLevel, dmgPill, castMeta, cdText, sb.ToString(), n.DamageKind, n.HasCombatLevel);
+            ShowShowcaseCustomTooltip(anchor, n.Title ?? "Умение", keyBadge, n.CombatLevel, dmgPill, castMeta, cdText, bodyText, n.DamageKind, n.HasCombatLevel);
         }
 
         void ShowShowcaseCustomTooltip(
@@ -652,7 +663,7 @@ namespace Fbt.View
                 tooltipCd.style.display = !string.IsNullOrEmpty(cdMeta) ? DisplayStyle.Flex : DisplayStyle.None;
             }
             if (tooltipMeta != null) tooltipMeta.style.display = DisplayStyle.Flex;
-            if (tooltipBody != null) tooltipBody.text = body;
+            DescriptionBlocks.PopulateHost(tooltipStructuredBody, tooltipBody, body, compact: false);
 
             tooltip.style.display = DisplayStyle.Flex;
             PositionShowcaseTooltip();
@@ -675,7 +686,7 @@ namespace Fbt.View
 
             var cb = showcaseCardBounds.width > 0f ? showcaseCardBounds : ab;
 
-            float w = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 368f;
+            float w = tooltip.resolvedStyle.width > 10f ? tooltip.resolvedStyle.width : 388f;
             float h = tooltip.resolvedStyle.height > 10f ? tooltip.resolvedStyle.height : 220f;
             float leftOfCard = (cb.xMin - rb.xMin) - w - 14f;
             float left = Mathf.Round(leftOfCard >= 14f

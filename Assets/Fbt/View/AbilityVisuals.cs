@@ -106,12 +106,6 @@ namespace Fbt.View
             return v;
         }
 
-        static string Dmg(Unit u, float mult) =>
-            u != null && u.Agility > 0f ? $" ({Mathf.RoundToInt(u.Agility * mult)})" : "";
-
-        static string DmgRange(Unit u, float minMult, float maxMult) =>
-            u != null && u.Agility > 0f ? $" ({Mathf.RoundToInt(u.Agility * minMult)}–{Mathf.RoundToInt(u.Agility * maxMult)})" : "";
-
         const string Slash = "particles/main/heroes/ikki/ikki_q/ikki_slash.vpcf";
 
         // ikki_q.lua PlaySlashParticle: CP2 = (facing angle in degrees, 0, variant); W uses variant 0.1.

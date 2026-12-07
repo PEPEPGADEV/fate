@@ -9,9 +9,11 @@ namespace Fbt.View
         public bool ClosePopovers()
         {
             bool closedCtx = CloseItemContextMenu();
-            if (!shopOpen && !grailOpen && !closedCtx) return false;
+            if (!shopOpen && !grailOpen && !stashOpen && !closedCtx) return false;
             shopOpen = false;
             grailOpen = false;
+            stashOpen = false;
+            ResetStashDockShift();
             HideTooltip();
             return true;
         }
@@ -49,26 +51,8 @@ namespace Fbt.View
                 label.text = next;
         }
 
-        void SetTooltipBody(string next)
-        {
-            next ??= "";
-            if (tooltipStructuredBody != null && DescriptionBlocks.IsStructured(next))
-            {
-                SetDisplay(tooltipBody, DisplayStyle.None);
-                SetDisplay(tooltipStructuredBody, DisplayStyle.Flex);
-                if (!string.Equals(lastStructuredTooltipText, next, System.StringComparison.Ordinal))
-                {
-                    lastStructuredTooltipText = next;
-                    DescriptionBlocks.Populate(tooltipStructuredBody, next, compact: false);
-                }
-            }
-            else
-            {
-                SetDisplay(tooltipStructuredBody, DisplayStyle.None);
-                SetDisplay(tooltipBody, DisplayStyle.Flex);
-                SetLabelText(tooltipBody, next);
-            }
-        }
+        void SetTooltipBody(string next) =>
+            DescriptionBlocks.PopulateHost(tooltipStructuredBody, tooltipBody, next, compact: false);
 
         static void SetDisplay(VisualElement el, DisplayStyle next)
         {
@@ -597,11 +581,12 @@ namespace Fbt.View
                             : $"ПКМ: продать (+{refund:N0} зол.)";
                     }
                 }
-                else if (!world.IsInBaseShop(economyHero) && !item.Projected && ItemCatalog.IsDroppable(item.Id) && ItemCatalog.IsSellable(item.Id))
+                else if (!(isStash ? world.IsInOwnBase(economyHero) : world.IsInBaseShop(economyHero))
+                    && !item.Projected && ItemCatalog.IsDroppable(item.Id) && ItemCatalog.IsSellable(item.Id))
                 {
-                    hint = "ПКМ: меню (продажа только на базе)";
+                    hint = isStash ? "ПКМ: меню (тайник доступен на своей базе)" : "ПКМ: меню (продажа только на базе)";
                 }
-                else if (ItemCatalog.IsDroppable(item.Id) && (!isStash || world.IsInBaseShop(economyHero)))
+                else if (ItemCatalog.IsDroppable(item.Id) && (!isStash || world.IsInOwnBase(economyHero)))
                 {
                     hint = "ПКМ: выбросить предмет";
                 }
@@ -670,11 +655,13 @@ namespace Fbt.View
             var hero = economyHero ?? ownHero;
             if (hero == null || world == null) return;
             SetLabelText(tooltipTitle, ItemVisual.TitleOf(itemId));
+            bool inBaseShop = world.IsInBaseShop(hero);
+            bool inOwnBase = world.IsInOwnBase(hero);
             int shownCost = ItemCatalog.IsBaseShopItem(itemId) ? world.GetBaseShopItemCost(hero, itemId) : ItemCatalog.Cost(itemId);
             SetLabelText(tooltipKey, $"{shownCost:N0} з.");
             ApplyLvlBadge(ItemCatalog.CombatLevelOf(itemId));
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
-            string shopKind = ItemCatalog.IsBuyableAnywhere(itemId) ? "Лавка (везде)"
+            string shopKind = ItemCatalog.IsBuyableAnywhere(itemId) ? "Расходник (вне базы ×1.5)"
                 : ItemCatalog.IsBaseShopItem(itemId) ? "Лавка базы"
                 : "Чёрный рынок";
             SetLabelText(tooltipType, shopKind);
@@ -697,8 +684,24 @@ namespace Fbt.View
                     : $"В наличии у команды: {stock}/{maxStock}";
                 body = DescriptionBlocks.AppendHint(body, stockHint);
             }
-            if (!world.IsInBaseShop(hero) && !ItemCatalog.IsBuyableAnywhere(itemId))
-                body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе.");
+            if (!inBaseShop)
+            {
+                if (ItemCatalog.IsBuyableAnywhere(itemId))
+                {
+                    int baseCost = world.GetBaseShopBaseCost(hero, itemId);
+                    body = DescriptionBlocks.AppendHint(body, $"Вне базы: наценка ×1.5 (на базе {baseCost:N0}\u00A0з.) · только в основной инвентарь.");
+                    if (!world.CanReceiveItem(hero, itemId, projected: false, allowStash: false))
+                        body = DescriptionBlocks.AppendHint(body, "Нет свободного слота в инвентаре.");
+                }
+                else
+                {
+                    body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе (своей или чужой).");
+                }
+            }
+            else if (!inOwnBase && !world.CanReceiveItem(hero, itemId, projected: false, allowStash: false))
+            {
+                body = DescriptionBlocks.AppendHint(body, "На чужой базе тайник недоступен — нужен свободный слот в инвентаре.");
+            }
             SetTooltipBody(body);
         }
 
@@ -735,14 +738,17 @@ namespace Fbt.View
             SetDisplay(tooltipCast, DisplayStyle.None);
             SetLabelText(tooltipCd, "");
             SetDisplay(tooltipCd, DisplayStyle.None);
-            SetTooltipBody(isRefresh
+            string body = isRefresh
                 ? DescriptionBlocks.Create()
                     .Summary("Мгновенно сбрасывает перезарядку всех Командных Печатей и способностей Мастера.")
                     .Note("Не затрагивает пассивную регенерацию печатей.")
                     .ToString()
                 : DescriptionBlocks.Create()
                     .Summary("Восстанавливает +1 Командную Печать Мастера (не выше максимума).")
-                    .ToString());
+                    .ToString();
+            if (!world.IsInBaseShop(hero))
+                body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе (своей или чужой).");
+            SetTooltipBody(body);
         }
 
         void RefreshRelicOfferTooltipContent()
@@ -769,7 +775,10 @@ namespace Fbt.View
                     .Note("Покупается в лавке на базе.")
                     .ToString();
             if (!world.IsInBaseShop(hero))
-                body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе.");
+                body = DescriptionBlocks.AppendHint(body, "Покупка доступна только на базе (своей или чужой).");
+            else if (!world.IsInOwnBase(hero) && relicId != ItemId.None && !hero.HasItem(relicId)
+                && !world.CanReceiveItem(hero, relicId, projected: false, allowStash: false))
+                body = DescriptionBlocks.AppendHint(body, "На чужой базе тайник недоступен — нужен свободный слот в инвентаре.");
             SetTooltipBody(body);
         }
 

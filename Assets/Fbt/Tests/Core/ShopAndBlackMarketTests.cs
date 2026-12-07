@@ -66,12 +66,18 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, ikki.Inventory[0].Charges);
             Assert.IsTrue(ikki.Inventory[1].IsEmpty);
 
-            // Away from base: regular shop items fail, while Wards, Dust, and Teteriv Beer can be bought anywhere.
-            ikki.Gold = 10000;
+            // Away from both bases: non-consumables fail, while all 6 consumables (Wards, Dust, Beer, PigBricks) cost 1.5x.
+            ikki.Gold = 20000;
             sim.IssueMove(ikki, Vector2.Zero);
             Run(4.0);
             Assert.IsFalse(sim.IsInBaseShop(ikki));
+            Assert.IsFalse(sim.IsInOwnBase(ikki));
+            Assert.IsFalse(sim.IsInEnemyBase(ikki));
             Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.GuardCharm));
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.VanishStep));
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.TohsakaTokiomi));
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.Bat));
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.Kawarimi));
             Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver));
             Assert.AreEqual(3, ikki.Inventory[0].Charges);
             Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardSentry));
@@ -80,7 +86,143 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ikki.HasItem(ItemId.DustOfAppearance));
             Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.TeterivBeer));
             Assert.IsTrue(ikki.HasItem(ItemId.TeterivBeer));
-            Assert.AreEqual(10000 - 2500 - 1500 - 1000 - 500, ikki.Gold);
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.PigBrick));
+            Assert.IsTrue(ikki.HasItem(ItemId.PigBrick));
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.PigBrickPoint));
+            Assert.IsTrue(ikki.HasItem(ItemId.PigBrickPoint));
+            Assert.AreEqual(20000 - 3750 - 2250 - 1500 - 750 - 1500 - 900, ikki.Gold);
+        }
+
+        [Test]
+        public void BaseShop_Remote15x_MainInventoryOnly_EnemyBase1xAndSell_OwnBaseStashOnly()
+        {
+            var s0 = new Vector2(-3000f, 0f);
+            var s1 = new Vector2(3000f, 0f);
+            var (ikki, rin) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Rin);
+            var (lei, _) = SpawnPair(0, s0, Loadouts.LeiHeng, Loadouts.Kiritsugu);
+            SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Kiritsugu);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 0f);
+
+            // Place an item in Ikki's stash while on own base (slot 6) so we can verify stash lock outside own base.
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.TeterivBeer, preferMain: false));
+            Assert.AreEqual(ItemId.TeterivBeer, ikki.Inventory[ItemCatalog.MainSlotCount].Id);
+
+            // Fill all 6 main inventory slots: slot 0 is ZelretchSword (Rin), slots 1..4 GuardCharm, slot 5 WardObserver x1.
+            for (int i = 0; i < 4; i++) Assert.IsTrue(sim.TryAddItem(ikki, ItemId.GuardCharm, preferMain: true));
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.WardObserver, preferMain: true));
+            Assert.AreEqual(-1, ikki.FindOpenSlot(includeStash: false), "All 6 main slots must be occupied");
+            int obsSlot = ikki.FindItemSlot(ItemId.WardObserver);
+            Assert.Less(obsSlot, ItemCatalog.MainSlotCount);
+
+            // Move outside both bases.
+            ikki.Position = Vector2.Zero;
+            lei.Position = Vector2.Zero;
+            Assert.IsFalse(sim.IsInOwnBase(ikki));
+            Assert.IsFalse(sim.IsInEnemyBase(ikki));
+            Assert.IsFalse(sim.IsInBaseShop(ikki));
+
+            // 1. Outside base with full main inventory:
+            //    - New consumable (PigBrick) cannot overflow into stash.
+            //    - Consumable that only has a stack in STASH (TeterivBeer at slot 6) CANNOT stack into stash from outside base.
+            //    - Consumable that ALREADY has a stack in MAIN inventory (WardObserver) CAN stack at 1.5x.
+            //    - Relic and Master services are blocked outside base.
+            ikki.Gold = 50000;
+            Assert.IsFalse(sim.CanReceiveItem(ikki, ItemId.PigBrick, projected: false, allowStash: false));
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.PigBrick), "Full main inventory blocks buying new consumable outside base");
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.TeterivBeer), "Must never stack into stash from outside base");
+            Assert.AreEqual(1, ikki.Inventory[ItemCatalog.MainSlotCount].Charges);
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver), "Stacking into existing main-inventory slot succeeds outside base");
+            Assert.AreEqual(2, ikki.Inventory[obsSlot].Charges);
+            Assert.AreEqual(50000 - 3750, ikki.Gold);
+            Assert.IsFalse(sim.BuyHeroRelic(ikki), "Relic cannot be bought outside base");
+            rin.MasterMana = 1;
+            rin.Abilities[2].CooldownRemaining = 10f;
+            Assert.IsFalse(sim.BuyMasterSeal(ikki), "Master seal cannot be bought outside base");
+            Assert.IsFalse(sim.RefreshMasterSeals(ikki), "Master seal refresh cannot be bought outside base");
+
+            // Lei Heng The Thumb (-20%) combines cleanly with 1.5x outside base (0.8 * 1.5 = 1.2x).
+            sim.AddTalentCurrency(lei, TalentTier.White, 1);
+            Assert.IsTrue(sim.UnlockTalent(lei, LeiHengTalents.TheThumb));
+            Assert.AreEqual(1200, sim.GetBaseShopItemCost(lei, ItemId.PigBrick));
+            Assert.AreEqual(720, sim.GetBaseShopItemCost(lei, ItemId.PigBrickPoint));
+            Assert.AreEqual(3000, sim.GetBaseShopItemCost(lei, ItemId.WardObserver));
+            Assert.AreEqual(1800, sim.GetBaseShopItemCost(lei, ItemId.WardSentry));
+            Assert.AreEqual(1200, sim.GetBaseShopItemCost(lei, ItemId.DustOfAppearance));
+            Assert.AreEqual(600, sim.GetBaseShopItemCost(lei, ItemId.TeterivBeer));
+
+            // Free 1 main slot via DiscardItem outside base -> now remote consumable buy succeeds at 1.5x into that main slot.
+            int guardSlot = ikki.FindItemSlot(ItemId.GuardCharm);
+            Assert.IsTrue(sim.DiscardItem(ikki, guardSlot));
+            int goldBeforeBrick = ikki.Gold;
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.PigBrick));
+            Assert.AreEqual(goldBeforeBrick - 1500, ikki.Gold);
+            int brickSlot = ikki.FindItemSlot(ItemId.PigBrick);
+            Assert.Less(brickSlot, ItemCatalog.MainSlotCount, "Remote purchase must land in main inventory");
+
+            // 2. Enemy base: 1x pricing for all shop items, Relic & Master services; main-slot selling works;
+            //    stash stays completely inaccessible (no transfer, no swap, no sell, no discard, no stash overflow).
+            ikki.Position = s1;
+            Assert.IsFalse(sim.IsInOwnBase(ikki));
+            Assert.IsTrue(sim.IsInEnemyBase(ikki));
+            Assert.IsTrue(sim.IsInBaseShop(ikki));
+
+            // Full main inventory on enemy base blocks buying non-stacked items (no overflow into home stash).
+            Assert.AreEqual(-1, ikki.FindOpenSlot(includeStash: false));
+            Assert.IsFalse(sim.BuyShopItem(ikki, ItemId.VanishStep), "Enemy base must not overflow into home stash");
+            Assert.IsFalse(sim.BuyHeroRelic(ikki), "Relic on enemy base requires empty main slot");
+            Assert.IsFalse(sim.TransferStashToInventory(ikki), "Cannot retrieve stash on enemy base");
+            Assert.IsFalse(sim.SwapItemSlots(ikki, brickSlot, ItemCatalog.MainSlotCount), "Cannot swap with stash on enemy base");
+            Assert.AreEqual(0, sim.GetSellRefund(ikki, ItemCatalog.MainSlotCount), "Cannot sell stash item on enemy base");
+            Assert.IsFalse(sim.SellItem(ikki, ItemCatalog.MainSlotCount));
+            Assert.IsFalse(sim.DiscardItem(ikki, ItemCatalog.MainSlotCount), "Cannot discard stash item on enemy base");
+
+            // Wait past 10s grace so remotely bought PigBrick (paid 1500) sells on enemy base for 50% of 1x base cost (500, NOT 750).
+            Run(RoundState.SellGraceDuration + 0.5);
+            Assert.AreEqual(500, sim.GetSellRefund(ikki, brickSlot), "Post-grace sell must pay 50% of 1x base cost");
+            int goldBeforeEnemySell = ikki.Gold;
+            Assert.IsTrue(sim.SellItem(ikki, brickSlot));
+            Assert.AreEqual(goldBeforeEnemySell + 500, ikki.Gold);
+
+            // With an empty main slot on enemy base, buying permanent items, consumables, Relic & Master services all work at 1x!
+            int goldBeforeEnemyBuys = ikki.Gold;
+            Assert.AreEqual(5000, sim.GetBaseShopItemCost(ikki, ItemId.VanishStep));
+            Assert.AreEqual(1000, sim.GetBaseShopItemCost(ikki, ItemId.PigBrick));
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.VanishStep));
+            Assert.AreEqual(goldBeforeEnemyBuys - 5000, ikki.Gold);
+            Assert.IsTrue(sim.SellItem(ikki, ikki.FindItemSlot(ItemId.VanishStep)), "Grace undo on enemy base returns 100%");
+            Assert.AreEqual(goldBeforeEnemyBuys, ikki.Gold);
+
+            Assert.IsTrue(sim.BuyHeroRelic(ikki));
+            Assert.AreEqual(goldBeforeEnemyBuys - ItemCatalog.RelicCost, ikki.Gold);
+            rin.MasterMana = 1;
+            rin.Abilities[2].CooldownRemaining = 15f;
+            Assert.IsTrue(sim.BuyMasterSeal(ikki));
+            Assert.IsTrue(sim.RefreshMasterSeals(ikki));
+            Assert.AreEqual(goldBeforeEnemyBuys - ItemCatalog.RelicCost - RoundState.MasterSealShopCost - RoundState.MasterRefreshSealsCost, ikki.Gold);
+
+            // 3. Own base: full stash access + buying with full main inventory overflows to stash at 1x.
+            ikki.Position = s0;
+            Assert.IsTrue(sim.IsInOwnBase(ikki));
+            Assert.IsFalse(sim.IsInEnemyBase(ikki));
+            Assert.IsTrue(sim.IsInBaseShop(ikki));
+            Assert.AreEqual(-1, ikki.FindOpenSlot(includeStash: false));
+            int goldBeforeOwnStashBuy = ikki.Gold;
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.VanishStep), "Own base allows overflow into stash");
+            Assert.AreEqual(goldBeforeOwnStashBuy - 5000, ikki.Gold);
+            Assert.GreaterOrEqual(ikki.FindItemSlot(ItemId.VanishStep), ItemCatalog.MainSlotCount);
+            Assert.IsTrue(sim.SellItem(ikki, ItemCatalog.MainSlotCount), "Can sell stash item on own base");
+            Assert.IsTrue(sim.DiscardItem(ikki, ikki.FindItemSlot(ItemId.VanishStep)), "Can discard stash item on own base");
+
+            // 4. Mixed grace anti-exploit: buy 1 Ward on own base (2500), step out, buy 1 Ward remotely (3750) -> refund capped at min(2500, 3750).
+            Assert.IsTrue(sim.DiscardItem(ikki, obsSlot));
+            ikki.Gold = 10000;
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver)); // 2500
+            ikki.Position = Vector2.Zero;
+            Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.WardObserver)); // 3750
+            Assert.AreEqual(10000 - 2500 - 3750, ikki.Gold);
+            ikki.Position = s0;
+            int mixedObsSlot = ikki.FindItemSlot(ItemId.WardObserver);
+            Assert.AreEqual(5000, sim.GetSellRefund(ikki, mixedObsSlot, wholeStack: true), "Mixed base+remote grace stack must never refund more than paid");
         }
 
         [Test]

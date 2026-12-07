@@ -60,6 +60,8 @@ namespace Fbt.Core
         public const float GrailStatBonus = 25f;
         public const int GrailBoonCount = 3;
         public const float BaseShopRadius = 900f;
+        /// <summary>Price multiplier when buying remote-eligible consumables outside both bases (1.5×).</summary>
+        public const float RemoteShopPriceMultiplier = 1.5f;
         public const int MasterSealShopCost = 3000;
         public const int MasterRefreshSealsCost = 5000;
         /// <summary>Full-refund undo window (seconds) after buying a Base Shop item.</summary>

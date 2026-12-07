@@ -580,6 +580,7 @@ const float OvertimeGraceDuration = 1.5f
 const float OvertimeMaxShrinkFraction = 0.75f
 const float OvertimeShrinkDelay = 10f
 const float OvertimeShrinkRatePerSecond = 0.05f
+const float RemoteShopPriceMultiplier = 1.5f
 const float RoundDuration = 120f
 const int RoundGold = 2500
 const float RoundStartMoveSpeedBonus = 300f
@@ -715,7 +716,7 @@ bool BuyShopItem(Unit hero, ItemId id)
 bool CanAffect(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
 internal bool CanDisplaceAfterHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
-bool CanReceiveItem(Unit hero, ItemId id, bool projected = false)
+bool CanReceiveItem(Unit hero, ItemId id, bool projected = false, bool allowStash = true)
 internal void CancelAbilityShadow(Unit unit)
 void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
@@ -739,6 +740,7 @@ internal void FinishDanteClock(Unit hero, DanteClockModifier dante)
 void ForceEndHeroCombos(Unit hero)
 internal void ForceKill(Unit unit)
 void GetArenaBounds(Vector2 referencePos, out Vector2 min, out Vector2 max)
+int GetBaseShopBaseCost(Unit hero, ItemId id)
 int GetBaseShopItemCost(Unit hero, ItemId id)
 Unit GetHero(Unit unit)
 int GetHeroRelicCost(Unit hero)
@@ -771,6 +773,8 @@ bool IsCamouflagedFrom(Unit target, int viewerTeam)
 internal bool IsCounterBlocked(Unit attacker, Unit target)
 bool IsDirectOnlyFrom(Unit target, int attackerTeam)
 bool IsInBaseShop(Unit hero)
+bool IsInEnemyBase(Unit hero)
+bool IsInOwnBase(Unit hero)
 bool IsMapPropAtOrigin(int propId)
 bool IsMapPropAvailable(int propId)
 bool IsSlotVisible(Unit unit, int abilityIndex)

@@ -243,25 +243,40 @@
                         <ui:Button name="black-market-btn" text="РЫНОК" class="market-top-btn" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="economy-card" class="economy-card chamfer-host">
-                        <ui:VisualElement name="inventory-grid" class="inventory-grid" />
-                        <ui:Button name="shop-toggle-btn" text="" class="shop-bar-btn">
-                            <ui:VisualElement class="shop-bar-inner" picking-mode="Ignore">
-                                <ui:VisualElement name="shop-bar-left" class="shop-bar-left" picking-mode="Ignore">
-                                    <ui:Label text="ЛАВКА" class="shop-bar-title" picking-mode="Ignore" />
-                                    <ui:Label name="shop-zone-label" text="" class="shop-zone-label" picking-mode="Ignore" />
+                    <ui:VisualElement name="economy-row" class="economy-row" picking-mode="Ignore">
+                        <ui:VisualElement name="economy-card" class="economy-card chamfer-host">
+                            <ui:VisualElement name="inventory-grid" class="inventory-grid" />
+                            <ui:Button name="shop-toggle-btn" text="" class="shop-bar-btn">
+                                <ui:VisualElement class="shop-bar-inner" picking-mode="Ignore">
+                                    <ui:VisualElement name="shop-bar-left" class="shop-bar-left" picking-mode="Ignore">
+                                        <ui:Label text="ЛАВКА" class="shop-bar-title" picking-mode="Ignore" />
+                                        <ui:Label name="shop-zone-label" text="" class="shop-zone-label" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:VisualElement name="shop-bar-right" class="shop-bar-right" picking-mode="Ignore">
+                                        <ui:Label name="gold-label" text="0" class="gold-label" picking-mode="Ignore" />
+                                    </ui:VisualElement>
                                 </ui:VisualElement>
-                                <ui:VisualElement name="shop-bar-right" class="shop-bar-right" picking-mode="Ignore">
-                                    <ui:Label name="gold-label" text="0" class="gold-label" picking-mode="Ignore" />
+                            </ui:Button>
+                        </ui:VisualElement>
+
+                        <ui:VisualElement name="stash-dock" class="stash-dock" picking-mode="Ignore">
+                            <ui:Button name="stash-toggle-btn" text="" class="stash-toggle-btn chamfer-host" tooltip="Тайник пуст">
+                                <ui:Label name="stash-toggle-arrow" text="›" class="stash-toggle-arrow" picking-mode="Ignore" />
+                                <ui:VisualElement name="stash-toggle-letters" class="stash-toggle-letters" picking-mode="Ignore">
+                                    <ui:Label text="Т" class="stash-toggle-char" picking-mode="Ignore" />
+                                    <ui:Label text="А" class="stash-toggle-char" picking-mode="Ignore" />
+                                    <ui:Label text="Й" class="stash-toggle-char" picking-mode="Ignore" />
+                                    <ui:Label text="Н" class="stash-toggle-char" picking-mode="Ignore" />
+                                    <ui:Label text="И" class="stash-toggle-char" picking-mode="Ignore" />
+                                    <ui:Label text="К" class="stash-toggle-char" picking-mode="Ignore" />
                                 </ui:VisualElement>
+                                <ui:Label name="stash-toggle-count" text="" class="stash-toggle-count" picking-mode="Ignore" />
+                            </ui:Button>
+
+                            <ui:VisualElement name="stash-panel" class="stash-panel chamfer-host">
+                                <ui:VisualElement name="stash-grid" class="stash-grid" />
+                                <ui:Button name="stash-transfer-btn" text="ЗАБРАТЬ" class="stash-transfer-btn" tooltip="Перенести предметы из тайника (на базе)" />
                             </ui:VisualElement>
-                        </ui:Button>
-                        <ui:VisualElement name="stash-panel" class="stash-panel">
-                            <ui:VisualElement class="stash-header">
-                                <ui:Label text="ТАЙНИК" class="stash-caption" picking-mode="Ignore" />
-                                <ui:Button name="stash-transfer-btn" text="Забрать" class="economy-mini-btn" tooltip="Перенести предметы из тайника (на базе)" />
-                            </ui:VisualElement>
-                            <ui:VisualElement name="stash-grid" class="stash-grid" />
                         </ui:VisualElement>
                     </ui:VisualElement>
                 </ui:VisualElement>

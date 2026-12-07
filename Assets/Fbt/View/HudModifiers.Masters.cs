@@ -43,15 +43,15 @@ namespace Fbt.View
                         : Mathf.Clamp(stage * ShiroEvolution.StageDiscountPercent + (evo.HasStage(5) ? ShiroEvolution.Stage5DiscountPercent : 0), 0, 90);
                     int bmBonus = proj?.BlackMarketCostBonusPercent ?? 75;
                     desc = $"Этап {stage}/7 · Потрачено печатей: {evo.TotalManaSpent}/{ShiroEvolution.Stage4SpentThreshold}\n" +
-                           $"Статы: {(statsPct >= 0 ? "+" : "")}{statsPct}% · Маг. резист: {(mrPct >= 0 ? "+" : "")}{mrPct}% · КД: {(cdPct >= 0 ? "+" : "")}{cdPct}%\n" +
-                           $"Проекция: скидка −{discountPct}% (−{ShiroEvolution.StageDiscountPercent}%/этап{(evo.HasStage(5) ? $" + −{ShiroEvolution.Stage5DiscountPercent}% за 5 этап" : "")}) · ЧР +{bmBonus}%";
+                           $"Атрибуты: {(statsPct >= 0 ? "+" : "")}{statsPct}% · Маг. защита: {(mrPct >= 0 ? "+" : "")}{mrPct}% · Перезарядка: {(cdPct >= 0 ? "+" : "")}{cdPct}%\n" +
+                           $"Проекция: скидка −{discountPct}% (−{ShiroEvolution.StageDiscountPercent}%/этап{(evo.HasStage(5) ? $" + −{ShiroEvolution.Stage5DiscountPercent}% за 5 этап" : "")}) · Чёрный рынок +{bmBonus}%";
                     if (evo.HasStage(1))
                     {
                         int freeCur = proj?.FreeProjections ?? 0;
                         int freeMax = proj?.MaxFreeProjections ?? 3;
-                        desc += $"\nБеспл. проекции: {freeCur}/{freeMax} (+1/раунд с 1 раунда)";
+                        desc += $"\nБесплатные проекции: {freeCur}/{freeMax} (+1/раунд с 1-го раунда)";
                     }
-                    if (evo.HasMaxSealPenalty) desc += "\nМакс. печати Широ: −1 (снимается улучшением мастера)";
+                    if (evo.HasMaxSealPenalty) desc += "\nМакс. печати Широ: −1 (снимается Улучшением Мастера)";
                 }
                 var icon = evo.HasAllStages
                     ? LoadShiroIcon(ref shiroPassiveCompleteIcon, ref shiroPassiveCompleteTried, "Hud/shiro_passive_complete")

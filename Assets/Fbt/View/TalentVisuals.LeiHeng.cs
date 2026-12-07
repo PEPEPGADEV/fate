@@ -68,50 +68,158 @@ namespace Fbt.View
 
         static bool TryGetLeiHengDescription(TalentNodeDef node, out string desc)
         {
+            int fullDrum = 6 + LeiHengTalents.BiggerWeaponsBonusAmmo;
+            int red1DropPct = Mathf.RoundToInt((1f - LeiHengTalents.Red1DamageFactor) * 100f);
+            float speedDmgPer10 = LeiHengSlashDashBase.SpeedBonusDamageRatio * 10f;
+
             desc = node.Index switch
             {
-                LeiHengTalents.ReloadMastery =>
-                    $"Фактическое пополнение патронов перезарядкой (D) уменьшает текущее время восстановления Q, W, E и R на {LeiHengTalents.ReloadMasteryCooldownReduction:0.#} с (контр-D без пополнения не срабатывает).",
-                LeiHengTalents.BeastlyInstinct =>
-                    $"Увеличивает наносимый урон по целям, текущее здоровье которых больше, чем у Лэй Хэна, на {LeiHengTalents.BeastlyInstinctDamageBonusPct:0}%.",
-                LeiHengTalents.LetsDance =>
-                    $"Полная зарядка Q и W дополнительно увеличивает скорость рывка на {LeiHengTalents.LetsDanceDashSpeedBonusPct:0}% (каждые +10% бонусной скорости рывка дают +{LeiHengSlashDashBase.SpeedBonusDamageRatio * 10f:0.#}% урона, до +{LeiHengSlashDashBase.MaxSpeedBonusDamagePct:0}%).",
-                LeiHengTalents.TheThumb =>
-                    $"Даёт скидку {LeiHengTalents.TheThumbShopDiscountPct:0}% в лавке базы (включая личную реликвию: 8 000 зол.). Чёрный рынок не учитывается.",
-                LeiHengTalents.BiggerWeapons =>
-                    $"В барабане помещается {6 + LeiHengTalents.BiggerWeaponsBonusAmmo} патронов вместо 6; перезарядка (D) восстанавливает все {6 + LeiHengTalents.BiggerWeaponsBonusAmmo}.",
-                LeiHengTalents.StaggeringStrength =>
-                    $"Рывок от Q и W оглушает задетых врагов на {LeiHengTalents.StaggeringStrengthStunDuration:0.#} с.",
-                LeiHengTalents.BladeDeflection =>
-                    $"Удары Лэй Хэна клинком (ближние серии Q/W, рекасты Q2/W2, E, контр Capo IIII и удар R; не рывки) отражают вражеские снаряды LVL {LeiHengTalents.BladeDeflectionMaxLevel}.",
-                LeiHengTalents.PowderChoke =>
-                    $"Враги под эффектом Burn получают −{LeiHengTalents.PowderChokeMoveSlowPct:0}% скорости передвижения и −{LeiHengTalents.PowderChokeHealReductionPct:0}% получаемого лечения.",
-                LeiHengTalents.CapoIIII =>
-                    $"Во время перезарядки (D) Лэй Хэн получает защиту от прожектайлов LVL {LeiHengTalents.CapoProjectileDefenseLevel}. " +
-                    $"Любая ближняя атака с уроном любого LVL (в радиусе {LeiHengTalents.CapoCounterTriggerRange:0} u) полностью обнуляется (без урона и эффектов, прерывая рывок/каст врага) и запускает контратаку Double Slash LVL {LeiHengTalents.CapoCounterCombatLevel} " +
-                    $"(с быстрым дорывом, если враг дальше {LeiHengTalents.CapoCounterInstantSlashRange:0} u; пробивает щиты ниже LVL {LeiHengTalents.CapoCounterCombatLevel}): " +
-                    $"2 удара со станами {LeiHengTalents.CapoCounterStunHit1:0.##} с и {LeiHengTalents.CapoCounterStunHit2:0.0#} с и отталкиванием, после чего завершает перезарядку " +
-                    "(если пополнение патронов уже исчерпано талантом Lei Heng, контр-D не запускает Reload Mastery).",
-                LeiHengTalents.TiantuiStarsBlade =>
-                    "Перекрашивает накладываемый Тремор в Tremor - Scorch. При каждом Tremor Burst наносит доп. маг. урон " +
-                    $"в зависимости от стаков Burn на цели (20 за стак) и накладывает +{LeiHengTalents.ScorchBonusBurnStacks} Burn. " +
-                    "Полностью стакается с другими типами Тремора (Amplitude Entanglement).",
-                LeiHengTalents.WingedTiger =>
-                    "Открывает умение T (Winged Tiger): тратит 1 патрон для быстрого рывка в указанном направлении " +
-                    $"(без КД, отменяет активный рывок Q/W, до {LeiHengTalents.WingedTigerMaxUses} применений до перезарядки). " +
-                    $"Под Shin (心) перестаёт тратить патроны и лимит до перезарядки, получая обычный КД {LeiHengTalents.WingedTigerShinCooldown:0.#} с.",
-                LeiHengTalents.UnrelentingHunt =>
-                    $"F больше не ограничено 1 разом за раунд (КД {LeiHengTalents.UnrelentingHuntCooldown:0.#} с). Цель под меткой Prey видна сквозь туман войны, " +
-                    $"метка не снимается развеиванием, и её можно применить на вражеского Мастера — он не сможет сбежать из боя {LeiHengTalents.PreyMasterTrapDuration:0.#} с даже без стана.",
-                LeiHengTalents.LeiHengRed =>
-                    $"• Inner Strength [底力] становится Extreme Strength [極力] (не уменьшается, до {LeiHengTalents.ExtremeStrengthMaxStacks} стаков, даёт +{LeiHengTalents.ExtremeStrengthMrPerStack * 100f:0.#}% маг. защиты и +{LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack:0.#}% скорости рывков за стак). Вне боя {LeiHengTalents.OutOfCombatRegenDelay:0.#} с — регенерация {LeiHengTalents.OutOfCombatRegenPctPerSec:0.#}% HP/с.\n" +
-                    $"• Перезарядка (D) пополняет патроны только 1× за раунд (с Capo IIII всё ещё можно нажимать D как контр, а старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery), но все скиллы накладывают на +{LeiHengTalents.Red1BonusTremor} больше Тремора, а Tanglecleaver (R) получает +{LeiHengTalents.Red1TanglecleaverBaseBonus:0.##}× к базовому множителю урона. Весь наносимый урон Лэй Хэна (кроме Burn) снижен на {Mathf.RoundToInt((1f - LeiHengTalents.Red1DamageFactor) * 100f)}%.\n" +
-                    $"• После траты {LeiHengTalents.ShinRequiredRoundsSpent} патронов получает Shin (心) - Tiantui Star [天退星]: −{LeiHengTalents.ShinDamageReductionPct:0}% получаемого урона, {LeiHengTalents.ShinSkillLifestealPct:0}% лечения со скиллов, +{LeiHengTalents.ShinCombatLevelBonus} к уровням атак (не влияет на уровни защит) и несбиваемые станом удары Q, W, E и прыжок R (рывки Q/W сбиваются на зарядке, R — на подготовке).",
-                LeiHengTalents.TiantuiStar =>
-                    "• Перезарядка (D) заряжает усиленные Savage Tigermark Round (+50% скорости рывков, ×2 Burn). " +
-                    "Tanglecleaver (R) тратит только 1 патрон вместо всего барабана (+1× к базе и +6 Burn с Savage), сохраняя оставшиеся пули.\n" +
-                    $"• За каждый потраченный патрон Лэй Хэн получает 1 стак Overheat (−{LeiHengTalents.OverheatOutgoingPctPerStack:0}% наносимого, кроме Burn, и +{LeiHengTalents.OverheatIncomingAmpPctPerStack:0}% получаемого урона; снимается через {LeiHengTalents.OverheatOutOfCombatClearTime:0.#} с вне боя) и сокращает КД Q/W/E/R/F на {LeiHengTalents.BulletSpendCooldownReduction:0.#} с (кроме D и G). Overheat от R и комбо G начисляется уже после приземления/финишера.\n" +
-                    $"• Пока есть патроны — уровни атак Лэй Хэна +{LeiHengTalents.LoadedLevelBonus}; без патронов — {LeiHengTalents.EmptyLevelPenalty} (не влияет на уровни защит).",
+                LeiHengTalents.ReloadMastery => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/lei_heng_d", "Reloading Tiantui Star's Blade")
+                    .AbilityIcon("Q", "Hud/lei_heng_q", "Double Slash - Blast [爆]")
+                    .AbilityIcon("W", "Hud/lei_heng_w", "Triple Slash - Blast [爆]")
+                    .AbilityIcon("E", "Hud/lei_heng_e", "Blasting Shatterslash [爆碎斬]")
+                    .AbilityIcon("R", "Hud/lei_heng_r", "Tanglecleaver [快刀亂麻]")
+                    .Summary("Фактическое пополнение патронов перезарядкой (D) сокращает текущую перезарядку Q, W, E и R.")
+                    .Stat("Сокращение КД", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(LeiHengTalents.ReloadMasteryCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(0 → −3\u00A0с · Q, W, E, R)")}")
+                    .Note("Контратака D (Capo IIII) без фактического пополнения патронов эффект не запускает.")
+                    .ToString(),
+                LeiHengTalents.BeastlyInstinct => DescriptionBlocks.Create()
+                    .Summary("Увеличивает наносимый урон по врагам, текущее здоровье которых выше, чем у Лэй Хэна.")
+                    .Stat("Урон по цели", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.BeastlyInstinctDamageBonusPct, "0")}%")} {DescriptionBlocks.Muted("(100% → 110% при HP цели > HP Лэй Хэна)")}")
+                    .Note("Не влияет на периодический урон Burn.")
+                    .ToString(),
+                LeiHengTalents.LetsDance => DescriptionBlocks.Create()
+                    .AbilityIcon("Q", "Hud/lei_heng_q", "Double Slash - Blast [爆]")
+                    .AbilityIcon("W", "Hud/lei_heng_w", "Triple Slash - Blast [爆]")
+                    .Summary("Полная зарядка Q и W дополнительно ускоряет рывок и усиливает бонусный урон от скорости.")
+                    .Stat("Рывок Q и W", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(LeiHengTalents.LetsDanceDashSpeedBonusPct, "0")}%")} скорости {DescriptionBlocks.Muted("(с Tigermark: +30% → +50%)")}")
+                    .Stat("Бонус скорости", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(speedDmgPer10, "0.#")}%")} урона {DescriptionBlocks.Muted($"за каждые +10% бонусной скорости (до +{DescriptionBlocks.Num(LeiHengSlashDashBase.MaxSpeedBonusDamagePct, "0")}%)")}")
+                    .ToString(),
+                LeiHengTalents.TheThumb => DescriptionBlocks.Create()
+                    .Summary("Даёт постоянную скидку на все покупки в лавке базы, включая личную реликвию Tributary Cigars.")
+                    .Stat("Скидка в лавке", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.TheThumbShopDiscountPct, "0")}%")} {DescriptionBlocks.Muted("(0% → 20%)")}")
+                    .Stat("Реликвия", $"{DescriptionBlocks.Accent("8 000 зол.")} {DescriptionBlocks.Muted("(10 000 → 8 000)")}")
+                    .Note("На Чёрный рынок скидка не распространяется.")
+                    .ToString(),
+                LeiHengTalents.BiggerWeapons => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/lei_heng_d", "Reloading Tiantui Star's Blade")
+                    .Summary("Увеличивает вместимость барабана; перезарядка (D) восстанавливает весь запас патронов.")
+                    .Stat("Ёмкость барабана", $"{DescriptionBlocks.Val($"+{LeiHengTalents.BiggerWeaponsBonusAmmo}")} патрона {DescriptionBlocks.Muted($"(6 → {fullDrum})")}")
+                    .ToString(),
+                LeiHengTalents.StaggeringStrength => DescriptionBlocks.Create()
+                    .AbilityIcon("Q", "Hud/lei_heng_q", "Double Slash - Blast [爆]")
+                    .AbilityIcon("W", "Hud/lei_heng_w", "Triple Slash - Blast [爆]")
+                    .Summary("Рывки от Q и W оглушают всех поражённых врагов на пути.")
+                    .Stat("Оглушение рывка", $"{DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.StaggeringStrengthStunDuration, "0.#"))} {DescriptionBlocks.Muted("(0 → 0.3\u00A0с)")}")
+                    .ToString(),
+                LeiHengTalents.BladeDeflection => DescriptionBlocks.Create()
+                    .AbilityIcon("Q", "Hud/lei_heng_q", "Double Slash - Blast [爆]")
+                    .AbilityIcon("W", "Hud/lei_heng_w", "Triple Slash - Blast [爆]")
+                    .AbilityIcon("E", "Hud/lei_heng_e", "Blasting Shatterslash [爆碎斬]")
+                    .AbilityIcon("R", "Hud/lei_heng_r", "Tanglecleaver [快刀亂麻]")
+                    .Summary("Удары Лэй Хэна клинком отражают вражеские снаряды в зоне разреза.")
+                    .Stat("Отражение", $"{DescriptionBlocks.Guard($"LVL {LeiHengTalents.BladeDeflectionMaxLevel}")} {DescriptionBlocks.Muted($"(нет → LVL {LeiHengTalents.BladeDeflectionMaxLevel} · окно {DescriptionBlocks.Sec(LeiHengTalents.BladeDeflectionWindow, "0.##")})")}")
+                    .Note("Работает на ближних сериях Q/W, рекастах Q2/W2, ударах E, приземлении R и контратаке Capo IIII; не работает на рывках.")
+                    .ToString(),
+                LeiHengTalents.PowderChoke => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/lei_heng_d", "Reloading Tiantui Star's Blade")
+                    .Summary("Усиливает Burn: горящие враги замедляются и получают меньше лечения.")
+                    .Stat("Замедление", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(LeiHengTalents.PowderChokeMoveSlowPct, "0")}%")} {DescriptionBlocks.Muted("(0% → −10% под Burn)")}")
+                    .Stat("Снижение лечения", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(LeiHengTalents.PowderChokeHealReductionPct, "0")}%")} {DescriptionBlocks.Muted("(0% → −25%)")}")
+                    .ToString(),
+                LeiHengTalents.CapoIIII => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/lei_heng_d", "Reloading Tiantui Star's Blade")
+                    .Summary("Превращает перезарядку (D) в защитную стойку против снарядов и контратаку против ближних способностей.")
+                    .TalentPoints(
+                        "yellow",
+                        "THE THUMB'S OFFICER, CAPO IIII (D)",
+                        "Hud/lei_heng_d",
+                        $"Во время перезарядки получает круговую защиту от снарядов {DescriptionBlocks.Guard($"LVL {LeiHengTalents.CapoProjectileDefenseLevel}")} {DescriptionBlocks.Muted("(360°)")}.",
+                        $"Любая ближняя способность с уроном в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(LeiHengTalents.CapoCounterTriggerRange, "0"))} (любого LVL) полностью обнуляется без урона и эффектов, прерывая рывок и подготовку врага.",
+                        $"Контратака Double Slash {DescriptionBlocks.Val($"LVL {LeiHengTalents.CapoCounterCombatLevel}")} {DescriptionBlocks.Muted($"(с дорывом при дистанции > {DescriptionBlocks.Num(LeiHengTalents.CapoCounterInstantSlashRange, "0")}; пробивает щиты ниже LVL {LeiHengTalents.CapoCounterCombatLevel})")}: 2 удара по {DescriptionBlocks.Accent("1.1 × сила атаки")} {DescriptionBlocks.Muted("(+0.25 × с патроном)")} с оглушением {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.CapoCounterStunHit1, "0.##"))} и {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.CapoCounterStunHit2, "0.##"))} и отбрасыванием {DescriptionBlocks.Val("100 / 160")}.",
+                        "После завершения контратаки пополняет барабан (D можно нажимать и при полном барабане; с талантом Lei Heng контр-D без пополнения не тратит перезарядку раунда и не запускает Reload Mastery).")
+                    .ToString(),
+                LeiHengTalents.TiantuiStarsBlade => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/lei_heng_d", "Reloading Tiantui Star's Blade")
+                    .AbilityIcon("E", "Hud/lei_heng_e", "Blasting Shatterslash [爆碎斬]")
+                    .AbilityIcon("R", "Hud/lei_heng_r", "Tanglecleaver [快刀亂麻]")
+                    .Summary("Преобразует накладываемый Лэй Хэном Тремор в Tremor - Scorch, усиливая каждый Tremor Burst от стаков Burn.")
+                    .TalentPoints(
+                        "yellow",
+                        "TREMOR - SCORCH",
+                        "Hud/lei_heng_tremor_scorch",
+                        $"При каждом Tremor Burst наносит дополнительно {DescriptionBlocks.Damage(20f, "за каждый стак Burn", isPure: false)}.",
+                        $"Дополнительно накладывает {DescriptionBlocks.Accent($"+{LeiHengTalents.ScorchBonusBurnStacks} Burn")} при срабатывании Tremor Burst.",
+                        "Полностью складывается с другими типами Тремора (Amplitude Entanglement).")
+                    .ToString(),
+                LeiHengTalents.WingedTiger => DescriptionBlocks.Create()
+                    .AbilityIcon("T", "Hud/lei_heng_t", "Winged Tiger")
+                    .Summary("Открывает способность Winged Tiger (T) — мгновенный направленный рывок за счёт патронов с отменой рывков Q и W.")
+                    .TalentPoints(
+                        "yellow",
+                        "T · WINGED TIGER",
+                        "Hud/lei_heng_t",
+                        $"Рывок в указанном направлении на {DescriptionBlocks.Val("520")} со скоростью {DescriptionBlocks.Val("2400")} {DescriptionBlocks.Muted("(ускоряется бонусами скорости рывка)")}; при нажатии отменяет активный рывок Q или W в текущей точке.",
+                        $"Тратит {DescriptionBlocks.Val("1")} патрон · без перезарядки · до {DescriptionBlocks.Val(LeiHengTalents.WingedTigerMaxUses.ToString())} применений до следующей перезарядки (D).",
+                        $"Под действием Shin (心) перестаёт тратить патроны и лимит до перезарядки, получая перезарядку {DescriptionBlocks.Val(DescriptionBlocks.Sec(LeiHengTalents.WingedTigerShinCooldown, "0.#"))}.")
+                    .ToString(),
+                LeiHengTalents.UnrelentingHunt => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/lei_heng_f", "Chachihu [揷翅虎]")
+                    .Summary("Превращает метку Prey (F) в повторяемую охоту с истинным обзором и ловушкой для вражеского Мастера.")
+                    .TalentPoints(
+                        "yellow",
+                        "F · CHACHIHU'S HUNT [揷翅虎]",
+                        "Hud/lei_heng_prey",
+                        $"Снимает ограничение «1× за раунд» и задаёт перезарядку {DescriptionBlocks.Val(DescriptionBlocks.Sec(LeiHengTalents.UnrelentingHuntCooldown, "0.#"))}.",
+                        "Метка Prey не снимается развеиванием и раскрывает цель сквозь туман войны и невидимость.",
+                        $"Можно применять на вражеского Мастера — он не сможет покинуть бой {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(LeiHengTalents.PreyMasterTrapDuration, "0.#"))} даже без оглушения.")
+                    .ToString(),
+                LeiHengTalents.LeiHengRed => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/lei_heng_d", "Reloading Tiantui Star's Blade")
+                    .AbilityIcon("F", "Hud/lei_heng_f", "Chachihu [揷翅虎]")
+                    .AbilityIcon("R", "Hud/lei_heng_r", "Tanglecleaver [快刀亂麻]")
+                    .Summary("Переводит Лэй Хэна в выносливый стиль Extreme Strength [極力] и Shin (心): нарастающие характеристики, усиленный Тремор и несбиваемые удары.")
+                    .TalentPoints(
+                        "red",
+                        "EXTREME STRENGTH [極力] (F)",
+                        "Hud/lei_heng_inner_strength",
+                        $"Inner Strength [底力] становится Extreme Strength [極力]: стаки не убывают, предел увеличен до {DescriptionBlocks.Val(LeiHengTalents.ExtremeStrengthMaxStacks.ToString())} {DescriptionBlocks.Muted("(вместо 15)")}.",
+                        $"Каждый стак дополнительно даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(LeiHengTalents.ExtremeStrengthMrPerStack * 100f, "0.#")}%")} маг. защиты и {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.ExtremeStrengthDashSpeedPctPerStack, "0.#")}%")} скорости рывков.",
+                        $"Через {DescriptionBlocks.Val(DescriptionBlocks.Sec(LeiHengTalents.OutOfCombatRegenDelay, "0.#"))} вне боя восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.OutOfCombatRegenPctPerSec, "0.#")}% макс. HP/с")}.")
+                    .TalentPoints(
+                        "red",
+                        "ПЕРЕЗАРЯДКА И УРОН (D / R)",
+                        "Hud/lei_heng_d",
+                        "Пополнение патронов перезарядкой (D) доступно 1× за раунд (с Capo IIII D остаётся контратакой; старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery).",
+                        $"Все способности накладывают {DescriptionBlocks.Ctrl($"+{LeiHengTalents.Red1BonusTremor}")} Тремор; базовый урон Tanglecleaver (R) увеличен на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(LeiHengTalents.Red1TanglecleaverBaseBonus, "0.##")} × сила атаки")} {DescriptionBlocks.Muted("(1.55 → 2.3)")}.",
+                        $"Весь наносимый урон Лэй Хэна (кроме Burn) снижен на {DescriptionBlocks.Ctrl($"{red1DropPct}%")}.")
+                    .TalentPoints(
+                        "red",
+                        "SHIN (心) - TIANTUI STAR [天退星]",
+                        "Hud/lei_heng_shin",
+                        $"Активируется на весь раунд после траты {DescriptionBlocks.Val(LeiHengTalents.ShinRequiredRoundsSpent.ToString())} патронов: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0")}%")} лечения от способностей и {DescriptionBlocks.Val($"+{LeiHengTalents.ShinCombatLevelBonus} LVL")} к атакам {DescriptionBlocks.Muted("(не влияет на уровни защит)")}.",
+                        "Удары ближней серии Q/W, рекасты Q2/W2, рывки Q/W, серия E, контратака Capo IIII и прыжок R не прерываются оглушением (зарядка рывков Q/W и подготовка R на земле по-прежнему сбиваются).")
+                    .ToString(),
+                LeiHengTalents.TiantuiStar => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/lei_heng_savage_ammo", "Savage Tigermark Round")
+                    .AbilityIcon("R", "Hud/lei_heng_r", "Tanglecleaver [快刀亂麻]")
+                    .Summary("Открывает усиленные Savage Tigermark Round, сокращает перезарядки за каждый потраченный патрон и вводит механику Overheat.")
+                    .TalentPoints(
+                        "red",
+                        "SAVAGE TIGERMARK ROUND (D / R)",
+                        "Hud/lei_heng_savage_ammo",
+                        $"Перезарядка (D) заряжает Savage Tigermark Round: {DescriptionBlocks.Guard("+50%")} скорости рывков {DescriptionBlocks.Muted("(вместо +30%)")} и {DescriptionBlocks.Accent("×2 Burn")}.",
+                        $"Tanglecleaver (R) тратит только {DescriptionBlocks.Val("1")} патрон вместо всего барабана ({DescriptionBlocks.Accent("+0.9 × сила атаки")} и {DescriptionBlocks.Accent("+6 Burn")} с Savage), сохраняя оставшиеся патроны.",
+                        $"С патронами уровни атак {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на уровни защит)")}.")
+                    .TalentPoints(
+                        "red",
+                        "OVERHEAT И УСКОРЕНИЕ КД",
+                        "Hud/lei_heng_overheat",
+                        $"Каждый потраченный патрон сокращает текущую перезарядку Q, W, E, R и F на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(LeiHengTalents.BulletSpendCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(кроме D, T и G)")}.",
+                        $"Каждый потраченный патрон даёт {DescriptionBlocks.Ctrl("+1 Overheat")}: {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(LeiHengTalents.OverheatOutgoingPctPerStack, "0")}%")} наносимого урона (кроме Burn) и {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(LeiHengTalents.OverheatIncomingAmpPctPerStack, "0")}%")} получаемого урона за стак; снимается через {DescriptionBlocks.Val(DescriptionBlocks.Sec(LeiHengTalents.OverheatOutOfCombatClearTime, "0.#"))} вне боя.",
+                        "Overheat от R и комбо G начисляется уже после приземления / финального удара.")
+                    .ToString(),
                 _ => null,
             };
             return desc != null;
