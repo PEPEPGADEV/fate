@@ -217,7 +217,7 @@ namespace Fbt.View
                         $"До {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionStatsPerPoint, "0.#")}")} ловкости, " +
                         $"до {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionMoveSpeedPerPoint, "0")}")} скорости передвижения и " +
                         $"+{DescriptionBlocks.Num(d.DestructionIncomingDamagePercentPerPoint, "0.#")}% входящего урона за очко. " +
-                        $"Ускоряет рывок D (атака-перемещение) и клона F на +1% за очко (до {DescriptionBlocks.Accent("×2")} при 100%); при 100% рывок D проходит сквозь здания. Сохраняется между раундами.")
+                        $"Ускоряет рывок D (атака-перемещение) и клона F на +1% за очко (до {DescriptionBlocks.Accent("×2")} при 100%); при 100% рывок D проходит сквозь здания. Сохраняется между раундами, но сбрасывается при смерти.")
                     .ToString();
             }
 
@@ -247,7 +247,7 @@ namespace Fbt.View
                 .Stat("Отбрасывание", kbStat)
                 .Talent("white", $"ГАРМОНИЯ (0–{DescriptionBlocks.Num(d.HarmonyMax, "0")})", harmonyCard)
                 .Talent("white", $"РАЗРУШЕНИЕ (0–{DescriptionBlocks.Num(d.DestructionMax, "0")})", destructionBaseCard)
-                .Note("Очки Гармонии и Разрушения сохраняются между раундами.")
+                .Note("Очки Гармонии и Разрушения сохраняются между раундами (Разрушение сбрасывается при смерти).")
                 .ToString();
         }
 

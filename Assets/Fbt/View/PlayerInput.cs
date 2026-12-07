@@ -870,8 +870,9 @@ namespace Fbt.View
             for (int i = 0; i < unit.Abilities.Count; i++)
             {
                 if (unit.Abilities[i] is IGroundZoneInteractAbility zone
-                    && zone.TryGetInteractiveZone(unit, out var center, out float radius)
-                    && System.Numerics.Vector2.DistanceSquared(point, center) <= radius * radius)
+                    && zone.TryGetInteractiveZone(unit, out var center, out float radius, out float maxClickRange)
+                    && System.Numerics.Vector2.DistanceSquared(point, center) <= radius * radius
+                    && (maxClickRange <= 0f || System.Numerics.Vector2.DistanceSquared(unit.Position, point) <= maxClickRange * maxClickRange))
                 {
                     QueueCommandOrder(Order.Interact(point));
                     return true;

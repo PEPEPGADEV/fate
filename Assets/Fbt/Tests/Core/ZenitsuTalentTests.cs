@@ -223,7 +223,7 @@ namespace Fbt.Core.Tests
             Unlock(sim, zen, ZenitsuTalents.EndlessThunder);
             sim.Step();
 
-            // 1. Beacon spawns within 300..1200 u, lives 10 s, sets 20 s cooldown, and survives snapshot round-trip.
+            // 1. Beacon spawns within 300..1000 u, lives 10 s, sets 20 s cooldown, and survives snapshot round-trip.
             Assert.IsTrue(d.BeaconActive);
             float dist = Vector2.Distance(zen.Position, d.BeaconPosition);
             Assert.GreaterOrEqual(dist, ZenitsuTalents.EndlessBeaconMinSpawnRadius - 1f);
@@ -235,12 +235,21 @@ namespace Fbt.Core.Tests
             var mirror = Restore(snap, authority: true);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
 
-            // 2. Clicking outside the 300u beacon fails; clicking inside teleports, grants +1 charge, -3s non-combo CDs (not G), emits F lightning cues.
+            // 2. Clicking outside the 300u beacon OR beyond 1000u click range fails; clicking inside within 1000u teleports, grants +1 charge, -3s non-combo CDs (not G).
             d.StoredCharge = 2f;
             q.CooldownRemaining = 10f;
             combo.CooldownRemaining = 200f;
             Assert.IsFalse(sim.Apply(zen, Order.Interact(d.BeaconPosition + new Vector2(ZenitsuTalents.EndlessBeaconRadius + 50f, 0f))));
-            var clickPoint = d.BeaconPosition + new Vector2(50f, 0f);
+
+            var savedPos = zen.Position;
+            zen.Position = d.BeaconPosition + new Vector2(ZenitsuTalents.EndlessBeaconInteractRange + 120f, 0f);
+            Assert.IsFalse(sim.Apply(zen, Order.Interact(d.BeaconPosition)),
+                "Beacon click beyond EndlessBeaconInteractRange (1000 u) must be rejected.");
+            Assert.IsTrue(d.BeaconActive, "Rejected out-of-range click must leave beacon active.");
+
+            zen.Position = savedPos;
+            var toBeacon = Vector2.Normalize(d.BeaconPosition - zen.Position);
+            var clickPoint = d.BeaconPosition - toBeacon * 50f;
             Assert.IsTrue(sim.Apply(zen, Order.Interact(clickPoint)));
             Assert.IsFalse(d.BeaconActive);
             Assert.AreEqual(clickPoint.X, zen.Position.X, 1f);

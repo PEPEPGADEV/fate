@@ -554,7 +554,7 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Dante's Clock (items/dante_clock.lua): snapshots HP &amp; Zenitsu charge, revives in place on expiry unless strongly dispelled.</summary>
+    /// <summary>Dante's Clock (items/dante_clock.lua): snapshots HP &amp; rewindable hero resource, revives in place on expiry unless strongly dispelled.</summary>
     public sealed class DanteClockModifier : Modifier
     {
         public float SavedHealth { get; internal set; }
@@ -592,7 +592,7 @@ namespace Fbt.Core
             SavedZenitsuCharge = r.ReadSingle();
             TotalDuration = r.ReadSingle();
             if (!(SavedHealth >= 0f && SavedHealth <= 100000f)
-                || !float.IsFinite(SavedZenitsuCharge) || SavedZenitsuCharge < -1f || SavedZenitsuCharge > 100f
+                || !float.IsFinite(SavedZenitsuCharge) || SavedZenitsuCharge < -1f || SavedZenitsuCharge > 10000f
                 || !(TotalDuration > 0f && TotalDuration <= 60f))
                 throw new InvalidDataException("Bad Dante clock modifier.");
         }

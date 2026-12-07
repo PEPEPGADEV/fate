@@ -926,6 +926,8 @@ namespace Fbt.Core
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             ClearState();
+            Destruction = 0f;
+            RedBlinkReady = false;
             HarmonyStealthActive = false;
             HarmonyStealthBreakRemaining = 0f;
         }

@@ -94,6 +94,61 @@ namespace Fbt.View
         static readonly PatchVersion[] Versions =
         {
             new PatchVersion(
+                "0.6.3",
+                "2026-12-08",
+                "Хотфикс Часов Данте, сброс Разрушения Ли Шувэня при смерти, правки Зеницу (R и Красный №2)",
+                new[]
+                {
+                    new PatchGroup(
+                        "Агацума Зеницу",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/zenitsu_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Ультимейт R: длительность подбрасывания (оглушения) и всей воздушной серии сокращена на 25% (1.68 → 1.26 с).",
+                                "Hud/zenitsu_r"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Красный 2 «Бесконечный гром»: радиус появления громового круга снижен до 1000 и добавлено ограничение радиуса клика 1000 с отображаемым кольцом дальности вокруг Зеницу (видно только ему).",
+                                "Hud/zenitsu_f"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.Zenitsu }),
+
+                    new PatchGroup(
+                        "Ли Шувэнь",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/li_shuwen_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Очки Разрушения (и заряженный рывок D) теперь сбрасываются до 0 при смерти; при выживании в раунде по-прежнему сохраняются.",
+                                "Hud/li_shuwen_d_destruction"),
+                        },
+                        affectedLoadouts: new[] { Loadouts.LiShuwen }),
+
+                    new PatchGroup(
+                        "Предметы и сеть",
+                        "СИСТЕМА",
+                        "cat-systems",
+                        "Hud/item_dante_clock",
+                        isPortrait: false,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Исправлена ошибка синхронизации снапшота при активации Часов Данте Стальной Битой с Боевым Духом выше 100 (с красным талантом №1).",
+                                "Hud/item_dante_clock"),
+                        }),
+                }),
+
+            new PatchVersion(
                 "0.6.2",
                 "2026-12-08",
                 "Реворк Зеницу и его Красного №2, ПКМ-переключение наведения у Икки, правки Ли Шувэня, нерф Стальной Биты и Лэй Хэна, LVL только на способности и откат КД в смерти",

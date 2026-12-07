@@ -98,7 +98,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2000f, second.Health);
             Assert.AreEqual(850f, caster.Position.X, 0.02f);
             Assert.Less(caster.Facing.X, -0.99f);
-            Run(0.35);
+            Run(ZenitsuR.WindupDuration * 0.7);
             Assert.AreEqual(ThunderLaunchStage.Windup, R.Stage);
             Until(ThunderLaunchStage.Final);
             Assert.AreEqual(charge == 4.8d ? 6000f : 3600f, caster.Dash.Speed, 0.05f);

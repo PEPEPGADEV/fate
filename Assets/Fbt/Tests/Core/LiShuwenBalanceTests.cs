@@ -622,6 +622,28 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3, LiShuwenCombo.Of(li).EffectiveCombatLevel(li), "Li Shuwen G combo must remain LVL 3 under Destruction");
             Assert.AreEqual(1.5f, LiShuwenR.BackstabMultiplier, 1e-4f, "Li Shuwen R backstab multiplier must be 1.5x");
             Assert.AreEqual(50, d.EffectiveShredMaxStacks(li), "Destruction shred cap must stay 50");
+
+            // 3. Death resets Destruction (and armed RedBlinkReady) while keeping Harmony on base Li Shuwen.
+            d.OnSkillDamageDealt(sim, li, enemy, 2000f, e);
+            Assert.Greater(d.Destruction, 10f);
+            Assert.IsTrue(d.RedBlinkReady);
+            sim.ApplyDamage(enemy, li, li.MaxHealth * 10f);
+            Assert.IsFalse(li.IsAlive);
+            Assert.AreEqual(0f, d.Destruction, 1e-4f, "Destruction must reset to 0 on death");
+            Assert.IsFalse(d.RedBlinkReady, "RedBlinkReady must clear on death");
+
+            var baseLi = SpawnLiShuwen(sim, 0, -1200f, 0f);
+            var baseD = LiShuwenD.Of(baseLi);
+            var baseE = LiShuwenE.Of(baseLi);
+            baseD.OnSkillDamageDealt(sim, baseLi, enemy, 2000f, baseE);
+            baseD.AddHarmony(baseLi, 100f);
+            float baseHarmonyBeforeDeath = baseD.Harmony;
+            Assert.Greater(baseHarmonyBeforeDeath, 50f);
+            Assert.Greater(baseD.Destruction, 50f);
+            sim.ApplyDamage(enemy, baseLi, baseLi.Health);
+            Assert.IsFalse(baseLi.IsAlive);
+            Assert.AreEqual(0f, baseD.Destruction, 1e-4f, "Base Li Shuwen Destruction must also reset on death");
+            Assert.Greater(baseD.Harmony, 0f, "Harmony must not be wiped to 0 by death");
         }
 
         [Test]

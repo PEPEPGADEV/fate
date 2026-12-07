@@ -391,7 +391,7 @@ namespace Fbt.Core
     /// <summary>Role interface for abilities that spawn a clickable ground zone the owner can interact with.</summary>
     public interface IGroundZoneInteractAbility
     {
-        bool TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius);
+        bool TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius, out float maxClickRange);
         bool TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point);
     }
 

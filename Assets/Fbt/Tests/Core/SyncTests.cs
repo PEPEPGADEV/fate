@@ -958,5 +958,52 @@ namespace Fbt.Core.Tests
             q.ApplyTick(sim, u);
             Assert.IsNotNull(u.Casting, "Overflow burst must not apply Move in the same tick as Cast and cancel it");
         }
+
+        [Test]
+        public void DanteClock_MetalBatHighSpirit_RoundTripsSnapshotAndRestoresSpirit()
+        {
+            TestData.EnsureNpcLoaded();
+            var server = new Simulation(isAuthority: true);
+            var bat = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.MetalBat);
+            Assert.IsTrue(server.AddTalentCurrency(bat, TalentTier.Red, 1));
+            Assert.IsTrue(server.UnlockTalent(bat, MetalBatTalents.UnbrokenSpirit));
+            var d = MetalBatD.Of(bat);
+            Assert.IsNotNull(d);
+            d.AddSpirit(bat, MetalBatTalents.UnbrokenSpiritMaxSpirit);
+            Assert.AreEqual(MetalBatTalents.UnbrokenSpiritMaxSpirit, d.Spirit, 0.01f, "Red 1 allows Spirit up to 150");
+
+            Assert.IsTrue(server.TryAddItem(bat, ItemId.DanteClock));
+            int slot = bat.FindItemSlot(ItemId.DanteClock);
+            Assert.GreaterOrEqual(slot, 0);
+
+            server.Apply(bat, Order.UseItem(slot));
+            server.Step();
+
+            var clock = DanteClockModifier.Of(bat);
+            Assert.IsNotNull(clock);
+            Assert.AreEqual(MetalBatTalents.UnbrokenSpiritMaxSpirit, clock.SavedZenitsuCharge, 0.01f);
+
+            // Must round-trip cleanly through both direct ReadState and LocalHost sync without throwing InvalidDataException.
+            byte[] snap = Snapshot(server);
+            var mirror = new Simulation(isAuthority: false);
+            Assert.DoesNotThrow(() => Restore(mirror, snap));
+            var mirroredClock = DanteClockModifier.Of(mirror.GetUnit(bat.Id));
+            Assert.IsNotNull(mirroredClock);
+            Assert.AreEqual(MetalBatTalents.UnbrokenSpiritMaxSpirit, mirroredClock.SavedZenitsuCharge, 0.01f);
+
+            var hostClient = new ClientPrediction();
+            Assert.DoesNotThrow(() => hostClient.SyncLocalHost(snap, snap.Length, bat.Id));
+            Assert.AreEqual(server.Tick, hostClient.World.Tick);
+
+            // Drain Spirit before clock expires (as if taking/dealing hits), then verify expiry restores full 150 Spirit.
+            d.Spirit = 20f;
+            for (int i = 0; i < Ticks(ItemCatalog.DanteClockDuration + 0.2) && DanteClockModifier.Of(bat) != null; i++)
+            {
+                d.OutOfCombatElapsed = 0f;
+                server.Step();
+            }
+            Assert.IsNull(DanteClockModifier.Of(bat));
+            Assert.AreEqual(MetalBatTalents.UnbrokenSpiritMaxSpirit, d.Spirit, 0.01f);
+        }
     }
 }

@@ -264,7 +264,7 @@ namespace Fbt.Core
             BeaconCooldownRemaining = sim.Wtf ? 0f : ZenitsuTalents.EndlessBeaconCooldown;
         }
 
-        bool IGroundZoneInteractAbility.TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius)
+        bool IGroundZoneInteractAbility.TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius, out float maxClickRange)
         {
             if (owner != null && owner.IsAlive && !owner.ArePassivesDisabled
                 && BeaconActive && ZenitsuTalents.HasEndlessThunder(owner) && !Finishing
@@ -272,10 +272,12 @@ namespace Fbt.Core
             {
                 center = BeaconPosition;
                 radius = ZenitsuTalents.EndlessBeaconRadius;
+                maxClickRange = ZenitsuTalents.EndlessBeaconInteractRange;
                 return true;
             }
             center = default;
             radius = 0f;
+            maxClickRange = 0f;
             return false;
         }
 
@@ -288,6 +290,9 @@ namespace Fbt.Core
                 return false;
             float hitR = ZenitsuTalents.EndlessBeaconRadius + 4f;
             if (Vector2.DistanceSquared(point, BeaconPosition) > hitR * hitR)
+                return false;
+            float maxRange = ZenitsuTalents.EndlessBeaconInteractRange + 4f;
+            if (Vector2.DistanceSquared(owner.Position, point) > maxRange * maxRange)
                 return false;
 
             var from = owner.Position;

@@ -49,7 +49,7 @@ namespace Fbt.View
             public int ShownRouteCount;
             public long SeenFRelease = -1, SeenFStrike = -1;
             public GameObject BeaconRoot;
-            public LineRenderer BeaconOuter, BeaconTimerArc, BeaconCore;
+            public LineRenderer BeaconOuter, BeaconTimerArc, BeaconCore, BeaconRangeRing;
             public Material BeaconMaterial;
 
             public void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive)
@@ -109,7 +109,7 @@ namespace Fbt.View
                 ZenitsuEffect = null;
                 ZenitsuEffectPath = null;
                 if (BeaconRoot != null) { Destroy(BeaconRoot); BeaconRoot = null; }
-                BeaconOuter = BeaconTimerArc = BeaconCore = null;
+                BeaconOuter = BeaconTimerArc = BeaconCore = BeaconRangeRing = null;
                 if (BeaconMaterial != null) { Destroy(BeaconMaterial); BeaconMaterial = null; }
             }
 
@@ -769,22 +769,34 @@ namespace Fbt.View
                 zk.BeaconOuter = CreateBeaconLine(zk.BeaconRoot.transform, "Outer", zk.BeaconMaterial, 0.14f, loop: true);
                 zk.BeaconTimerArc = CreateBeaconLine(zk.BeaconRoot.transform, "TimerArc", zk.BeaconMaterial, 0.09f, loop: false);
                 zk.BeaconCore = CreateBeaconLine(zk.BeaconRoot.transform, "Core", zk.BeaconMaterial, 0.08f, loop: true);
+                zk.BeaconRangeRing = CreateBeaconLine(zk.BeaconRoot.transform, "ClickRange", zk.BeaconMaterial, 0.08f, loop: true);
             }
             if (!zk.BeaconRoot.activeSelf) zk.BeaconRoot.SetActive(true);
 
             var center = WorldScale.ToWorld(d.BeaconPosition);
+            var heroCenter = e.Transform != null ? e.Transform.position : WorldScale.ToWorld(unit.Position);
             float frac = Mathf.Clamp01(d.BeaconRemaining / Mathf.Max(0.01f, ZenitsuTalents.EndlessBeaconDuration));
             float fade = d.BeaconRemaining < 1.2f ? Mathf.Clamp01(d.BeaconRemaining / 1.2f) : 1f;
             float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 7.5f);
             float outerR = ZenitsuTalents.EndlessBeaconRadius * WorldScale.MetersPerUnit;
+            float clickR = ZenitsuTalents.EndlessBeaconInteractRange * WorldScale.MetersPerUnit;
+            float distToBeacon = System.Numerics.Vector2.Distance(unit.Position, d.BeaconPosition);
+            bool anyReachable = distToBeacon <= ZenitsuTalents.EndlessBeaconInteractRange + ZenitsuTalents.EndlessBeaconRadius;
+            float reachDim = anyReachable ? 1f : 0.45f;
 
-            var outerCol = new Color(1.00f, 0.88f, 0.24f, 0.88f * pulse * fade);
-            var arcCol = new Color(0.42f, 0.90f, 1.00f, 0.92f * fade);
-            var coreCol = new Color(1.00f, 0.96f, 0.62f, 0.80f * pulse * fade);
+            var outerCol = anyReachable
+                ? new Color(1.00f, 0.88f, 0.24f, 0.88f * pulse * fade)
+                : new Color(0.75f, 0.72f, 0.56f, 0.50f * fade);
+            var arcCol = new Color(0.42f, 0.90f, 1.00f, 0.92f * fade * reachDim);
+            var coreCol = new Color(1.00f, 0.96f, 0.62f, 0.80f * pulse * fade * reachDim);
+            var rangeCol = anyReachable
+                ? new Color(0.95f, 0.86f, 0.35f, 0.48f * fade)
+                : new Color(0.85f, 0.55f, 0.35f, 0.36f * fade);
 
             UpdateBeaconRing(zk.BeaconOuter, center, outerR, 48, 1f, 0.09f, outerCol);
             UpdateBeaconRing(zk.BeaconTimerArc, center, outerR * 0.90f, 48, frac, 0.11f, arcCol);
             UpdateBeaconRing(zk.BeaconCore, center, 0.55f * (0.90f + 0.14f * pulse), 24, 1f, 0.12f, coreCol);
+            UpdateBeaconRing(zk.BeaconRangeRing, heroCenter, clickR, 72, 1f, 0.07f, rangeCol);
         }
 
         static LineRenderer CreateBeaconLine(Transform parent, string name, Material mat, float width, bool loop)
