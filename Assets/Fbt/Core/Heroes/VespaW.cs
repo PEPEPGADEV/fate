@@ -293,7 +293,7 @@ namespace Fbt.Core
 
             DeliverHwandoSlash(sim, caster, target);
             FlurryRemainingHits--;
-            if (FlurryRemainingHits > 0 && target.IsAlive && sim.CanHitEnemy(caster, target, isDirect: false))
+            if (FlurryRemainingHits > 0 && caster.IsAlive && !caster.IsStunned && target.IsAlive && sim.CanHitEnemy(caster, target, isDirect: false))
                 FlurryTimer = HwandoSlashInterval;
             else
                 CancelHwandoFlurry(sim, caster);
@@ -316,6 +316,7 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
+            if (sim.WasHitCountered(caster, victim, dealt)) return;
             if (!flurryReducedF && VespaF.HitDealtSkillDamage(sim, caster, victim, dealt, raw))
             {
                 flurryReducedF = true;
@@ -369,6 +370,7 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
+            if (sim.WasHitCountered(caster, victim, dealt)) return;
             if (VespaF.HitDealtSkillDamage(sim, caster, victim, dealt, raw))
                 VespaF.OnSkillDamageDealt(caster);
             VespaD.ApplyTremor(sim, caster, victim, TremorStacks);

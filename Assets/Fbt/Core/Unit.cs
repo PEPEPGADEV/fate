@@ -334,19 +334,29 @@ namespace Fbt.Core
         {
             get
             {
+                bool ignoreSlows = false;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].IgnoresMoveSpeedSlowsActive(this)) { ignoreSlows = true; break; }
                 float absolute = -1f, flat = 0f, percent = 0f;
                 float cap = Math.Max(DefaultMoveSpeedCap, MoveSpeed);
                 for (int i = 0; i < abilities.Count; i++)
-                    if (abilities[i] is IPassiveStatsAbility ps) flat += ps.MoveSpeedBonus(this);
+                {
+                    if (abilities[i] is IPassiveStatsAbility ps)
+                    {
+                        float bonus = ps.MoveSpeedBonus(this);
+                        if (!ignoreSlows || bonus > 0f) flat += bonus;
+                    }
+                }
                 foreach (var m in modifiers)
                 {
                     absolute = Math.Max(absolute, m.MoveSpeedAbsolute);
-                    flat += m.MoveSpeedBonus;
-                    percent += m.MoveSpeedPercent;
+                    if (!ignoreSlows || m.MoveSpeedBonus > 0f) flat += m.MoveSpeedBonus;
+                    if (!ignoreSlows || m.MoveSpeedPercent > 0f) percent += m.MoveSpeedPercent;
                     if (m.MoveSpeedCap > cap) cap = m.MoveSpeedCap;
                 }
-                if (absolute >= 0f) return absolute;
-                return Math.Clamp((MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f), 0f, cap);
+                float normal = Math.Clamp((MoveSpeed + flat) * Math.Max(0f, 1f + percent / 100f), 0f, cap);
+                if (absolute >= 0f) return ignoreSlows ? Math.Max(absolute, normal) : absolute;
+                return normal;
             }
         }
         // Percent turn slows never change cast or dash speeds.

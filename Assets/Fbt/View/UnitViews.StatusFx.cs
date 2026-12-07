@@ -531,10 +531,11 @@ namespace Fbt.View
             FollowCamera.ClearShake();
             FollowCamera.ClearDisorient();
             foreach (var source in lightningPool) if (source != null) source.Stop();
-            foreach (var v in ownProjectiles.Values) v.Effect?.Destroy();
-            foreach (var v in remoteProjectiles.Values) v.Effect?.Destroy();
+            foreach (var v in ownProjectiles.Values) { v.Effect?.Destroy(); v.BoostTrailFx?.Destroy(); }
+            foreach (var v in remoteProjectiles.Values) { v.Effect?.Destroy(); v.BoostTrailFx?.Destroy(); }
             ownProjectiles.Clear();
             remoteProjectiles.Clear();
+            mapPropViews.ClearFlyingOnly();
             foreach (var f in follows) f.effect?.Destroy();
             follows.Clear();
             for (int i = 0; i < entries.Count; i++)
@@ -616,7 +617,7 @@ namespace Fbt.View
             if (precachedLoadouts.Add(loadout ?? ""))
             {
                 VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
-                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa || loadout == Loadouts.LeiHeng || loadout == Loadouts.LiShuwen)
+                if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa || loadout == Loadouts.LeiHeng || loadout == Loadouts.LiShuwen || loadout == Loadouts.MetalBat)
                     VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
                 if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
                 if (loadout == Loadouts.LeiHeng)
@@ -633,6 +634,11 @@ namespace Fbt.View
                 {
                     EnsureSharedLiShuwenGlassesAssets(entry.ModelPrefab);
                     EnsureLiShuwenGComboFxAssets();
+                }
+                if (loadout == Loadouts.MetalBat)
+                {
+                    PrewarmMetalBatAudio();
+                    EnsureMetalBatDemonAuraAssets();
                 }
                 if (loadout == Loadouts.Shiro) EnsureShiroWeaponAssets();
             }

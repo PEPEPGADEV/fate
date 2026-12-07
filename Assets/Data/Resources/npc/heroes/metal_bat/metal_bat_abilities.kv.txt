@@ -1,0 +1,230 @@
+"DOTAAbilities"
+{
+	//=================================================================================================================
+	// HERO: Metal Bat («Стальная Бита») — Silver-Steel Fighting Spirit & Batting Kit (v3)
+	//=================================================================================================================
+	"metal_bat_d"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"AbilityValues"
+		{
+			"slow_radius"				"360"
+			"slow_angle"				"160"
+			"slow_speed_scale"			"0.12"
+			"max_spirit"				"100"
+			"spirit_decay_delay"		"5.0"
+			"spirit_decay_per_sec"		"8.0"
+			"spirit_per_damage_divisor"	"20"
+			"spirit_on_ability_hit"		"4"
+			"spirit_on_bat"				"8"
+			"spirit_strength_per_10"	"1.5"
+			"max_spirit_move_speed"		"95"
+			"max_spirit_cast_speed_pct"	"30"
+			"wall_slam_damage_mult"		"1.0"
+			"wall_slam_stun"			"0.50"
+			"unit_collision_damage_mult" "1.0"
+			"unit_collision_stun"		"0.50"
+			"unit_collision_bump_dist"	"280"
+			"unit_collision_bump_dur"	"0.26"
+			"prop_collision_damage_mult" "1.0"
+			"prop_collision_stun"		"0.50"
+		}
+	}
+
+	"metal_bat_d_heavy_ball"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_UNIT_TARGET"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.26"
+			"custom_cooldown"			"12.0"
+			"cast_range"				"350"
+			"damage_multiplier"			"1.2"
+			"launch_duration"			"1.15"
+			"launch_peak_height"		"200"
+		}
+	}
+
+	"metal_bat_q"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.28"
+			"custom_cooldown"			"4.5"
+			"swing_radius"				"290"
+			"swing_angle"				"195"
+			"damage_multiplier"			"1.6"
+			"knockback_distance"		"400"
+			"knockback_duration"		"0.42"
+			"knockback_stun_duration"	"0.20"
+			"spirit_on_hit"				"6"
+		}
+	}
+
+	"metal_bat_w"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"0.25"
+			"max_charges"				"2"
+			"charge_restore_time"		"6.0"
+			"toss_forward_offset"		"135"
+			"air_duration"				"1.0"
+			"peak_height"				"195"
+		}
+	}
+
+	"metal_bat_e"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.24"
+			"custom_cooldown"			"9.0"
+			"dash_distance"				"900"
+			"dash_speed"				"2200"
+			"hit_radius"				"125"
+			"collision_radius"			"105"
+			"damage_multiplier"			"1.45"
+			"knockback_distance"		"480"
+			"knockback_duration"		"0.36"
+			"knockback_stun_duration"	"0.25"
+			"ram_bat_radius"			"120"
+			"ram_bat_angle"				"140"
+		}
+	}
+
+	"metal_bat_f"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.26"
+			"custom_cooldown"			"20.0"
+			"deflect_level"				"2"
+			"spin_duration"				"2.4"
+			"spin_tick_interval"		"0.30"
+			"spin_radius"				"380"
+			"spin_move_speed_pct"		"25"
+			"tick_damage_multiplier"	"0.40"
+			"pull_distance"				"95"
+			"pull_duration"				"0.16"
+			"final_stun_duration"		"0.65"
+			"final_knockback_distance"	"450"
+			"final_knockback_duration"	"0.34"
+		}
+	}
+
+	"metal_bat_r"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.46"
+			"custom_cooldown"			"20.0"
+			"line_length"				"620"
+			"line_width"				"220"
+			"crater_center_offset"		"330"
+			"crater_radius"				"330"
+			"prop_launch_radius"		"460"
+			"pop_prop_count"			"2"
+			"pop_air_duration"			"1.25"
+			"pop_peak_height"			"220"
+			"damage_multiplier"			"2.0"
+			"stun_duration"				"0.65"
+			"knockback_distance"		"460"
+			"knockback_duration"		"0.36"
+			"knockback_height"			"160"
+		}
+	}
+
+	"metal_bat_t_unbroken"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"20.0"
+			"stance_duration"			"1.0"
+			"charge_duration"			"0.58"
+			"charge_defense_level"		"3"
+			"behind_offset"				"92"
+			"slam_forward_offset"		"105"
+			"slam_radius"				"310"
+			"min_damage_multiplier"		"2.2"
+			"max_damage_multiplier"		"5.2"
+			"spirit_damage_pct_per_point" "0.75"
+			"stun_duration"				"1.05"
+			"knockback_distance"		"320"
+			"knockback_duration"		"0.28"
+		}
+	}
+
+	"metal_bat_t_catch"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.14"
+			"custom_cooldown"			"15.0"
+			"max_catch_range"			"1650"
+			"slam_radius"				"280"
+			"slam_damage_multiplier"	"1.8"
+			"slam_stun_duration"		"0.65"
+			"slam_knockback_distance"	"300"
+			"slam_knockback_duration"	"0.28"
+			"reverse_damage_multiplier"	"1.2"
+			"reverse_stun_duration"		"0.30"
+			"reverse_knockback_distance" "620"
+			"reverse_knockback_duration" "0.42"
+			"grace_duration"			"0.75"
+		}
+	}
+
+	"metal_bat_combo"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"1.0"
+			"custom_cooldown"			"240.0"
+			"defense_level"				"3"
+			"slam_duration"				"6.0"
+			"slam_interval"				"0.25"
+			"first_slam_delay"			"0.125"
+			"slam_radius"				"420"
+			"slam_move_speed_pct"		"-60"
+			"slam_damage_multiplier"	"0.55"
+			"slam_stun_duration"		"0.28"
+			"final_damage_multiplier"	"2.2"
+			"final_stun_duration"		"0.85"
+			"final_knockback_distance"	"550"
+			"final_knockback_duration"	"0.38"
+			"final_knockback_height"	"150"
+			"finisher_hold_duration"	"0.42"
+			"camera_hold_after_hit"		"1.15"
+		}
+	}
+}

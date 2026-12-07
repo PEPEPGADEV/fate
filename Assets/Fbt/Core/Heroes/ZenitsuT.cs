@@ -115,7 +115,11 @@ namespace Fbt.Core
             {
                 LastOpeningTick = sim.Tick; OpeningPosition = caster.Position;
                 Simulation.Face(caster, Aim(caster.Position, center, caster.Facing, out _), instant: true);
-                if (!sim.IsDirectOnlyFrom(victim, caster.Team)) Damage(sim, caster, victim, InitialDamage);
+                if (!sim.IsDirectOnlyFrom(victim, caster.Team))
+                {
+                    float openDealt = Damage(sim, caster, victim, InitialDamage);
+                    if (sim.WasHitCountered(caster, victim, openDealt)) return;
+                }
                 if (Lost(sim, caster, victim) || !caster.IsAlive || caster.IsStunned) return;
                 int originalPasses = MinPasses + (int)MathF.Floor((MaxPasses - MinPasses) * progress + 1e-5f);
                 var points = new Vector2[originalPasses / 2 + 2];
@@ -179,11 +183,12 @@ namespace Fbt.Core
                 Cancel(sim, caster);
         }
 
-        void Damage(Simulation sim, Unit caster, Unit victim, float multiplier, bool isDirect = false)
+        float Damage(Simulation sim, Unit caster, Unit victim, float multiplier, bool isDirect = false)
         {
             float raw = caster.Agility * multiplier;
-            if (ZenitsuTalents.DealsPureLightning(caster, ChargeProgress)) sim.ApplyDamage(caster, victim, raw, isDirect: isDirect);
-            else sim.ApplyMagicalDamage(caster, victim, raw, isDirect: isDirect);
+            return ZenitsuTalents.DealsPureLightning(caster, ChargeProgress)
+                ? sim.ApplyDamage(caster, victim, raw, isDirect: isDirect)
+                : sim.ApplyMagicalDamage(caster, victim, raw, isDirect: isDirect);
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
@@ -201,9 +206,10 @@ namespace Fbt.Core
         {
             if (Stage == ThunderDanceStage.Passes)
             {
-                Damage(sim, caster, target, InitialDamage);
+                float passDealt = Damage(sim, caster, target, InitialDamage);
+                if (sim.WasHitCountered(caster, target, passDealt)) return;
                 sim.ApplyModifier<StunModifier>(target, caster, passStun);
-                if (!caster.Dash.Parried && CloseTargetLost(sim, caster)) Cancel(sim, caster);
+                if (caster.Dash != null && !caster.Dash.Parried && CloseTargetLost(sim, caster)) Cancel(sim, caster);
                 return;
             }
             if (Stage != ThunderDanceStage.Final) return;
@@ -214,7 +220,8 @@ namespace Fbt.Core
             bool pure = ZenitsuTalents.DealsPureLightning(caster, ChargeProgress);
             float dmg = caster.Agility * mult * (pure ? 1f : 1f - target.MagicResistance);
             float hpBefore = target.Health;
-            Damage(sim, caster, target, mult, isDirect: direct);
+            float finalDealt = Damage(sim, caster, target, mult, isDirect: direct);
+            if (sim.WasHitCountered(caster, target, finalDealt)) return;
             if (!sim.SurvivedHit(caster, target, hpBefore, dmg * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, close ? closeFinalStun : MaxStunDuration * ChargeProgress, isDirect: direct);
             ZenitsuD.Of(caster)?.MarkTarget(caster, target, ChargeProgress * CastTime);
@@ -266,7 +273,12 @@ namespace Fbt.Core
                     {
                         if (!sim.CanHitEnemy(caster, victim, isDirect: false)
                             || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, victim)) > PulseRadius * PulseRadius) continue;
-                        sim.ApplyMagicalDamage(caster, victim, caster.Agility * PulseDamage);
+                        float pulseDealt = sim.ApplyMagicalDamage(caster, victim, caster.Agility * PulseDamage);
+                        if (sim.WasHitCountered(caster, victim, pulseDealt))
+                        {
+                            if (caster.Casting != this || !caster.IsAlive || Simulation.IsEffectivelyStunned(caster)) break;
+                            continue;
+                        }
                         sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);
                     }
                 }

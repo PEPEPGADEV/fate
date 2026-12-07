@@ -1,0 +1,534 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public sealed partial class Simulation
+    {
+        public const int MaxTemporaryDynamicProps = 32;
+
+        readonly List<DynamicMapProp> dynamicProps = new List<DynamicMapProp>(16);
+        int nextTempPropId = DynamicMapProp.TempIdBase;
+
+        public IReadOnlyList<DynamicMapProp> DynamicProps => dynamicProps;
+
+        public DynamicMapProp FindDynamicProp(int propId)
+        {
+            for (int i = 0; i < dynamicProps.Count; i++)
+                if (dynamicProps[i].Id == propId) return dynamicProps[i];
+            return null;
+        }
+
+        /// <summary>True when at least one hero in the match can bat interactive street props (enables extra non-blocking street clutter).</summary>
+        public bool HasInteractivePropBatter()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || u.Kind != UnitKind.Hero) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a].InteractivePropReach(u) > 0f) return true;
+            }
+            return false;
+        }
+
+        /// <summary>True when a static or dynamic prop is currently resting or airborne (available to bat/collide with).</summary>
+        public bool IsMapPropAvailable(int propId)
+        {
+            var dp = FindDynamicProp(propId);
+            if (dp != null) return dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken;
+            if (Nav == null || propId < 0 || propId >= Nav.PropCount) return false;
+            var def = Nav.Props[propId];
+            return !MapPropDef.IsProceduralClutterKind(def.Kind) || HasInteractivePropBatter();
+        }
+
+        /// <summary>True when a static map prop is still untouched at its original baked location.</summary>
+        public bool IsMapPropAtOrigin(int propId) =>
+            Nav != null && propId >= 0 && propId < Nav.PropCount && FindDynamicProp(propId) == null;
+
+        /// <summary>Reads current live kind, position, radius, and airborne state for any valid static or dynamic prop.</summary>
+        public bool TryGetMapPropInfo(int propId, out MapPropKind kind, out Vector2 position, out float radius, out bool isAirborne)
+        {
+            var dp = FindDynamicProp(propId);
+            if (dp != null)
+            {
+                kind = dp.Kind;
+                position = dp.Position;
+                radius = dp.Radius;
+                isAirborne = dp.State == DynamicPropState.Airborne;
+                return dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken;
+            }
+            if (Nav != null && propId >= 0 && propId < Nav.PropCount)
+            {
+                var def = Nav.Props[propId];
+                if (MapPropDef.IsProceduralClutterKind(def.Kind) && !HasInteractivePropBatter())
+                {
+                    kind = default; position = default; radius = 0f; isAirborne = false;
+                    return false;
+                }
+                kind = def.Kind;
+                position = def.Position;
+                radius = def.Radius;
+                isAirborne = false;
+                return true;
+            }
+            kind = default;
+            position = default;
+            radius = 0f;
+            isAirborne = false;
+            return false;
+        }
+
+        /// <summary>Gets the prop kind for any static or dynamic prop id (even while currently in flight).</summary>
+        public MapPropKind GetMapPropKind(int propId)
+        {
+            var dp = FindDynamicProp(propId);
+            if (dp != null) return dp.Kind;
+            if (Nav != null && propId >= 0 && propId < Nav.PropCount)
+                return Nav.Props[propId].Kind;
+            return MapPropKind.TrashBin;
+        }
+
+        /// <summary>Marks a static or dynamic prop as currently in flight, returning its live record (or null if unavailable).</summary>
+        public DynamicMapProp TakeMapPropForLaunch(int propId, out bool wasAirborne)
+        {
+            wasAirborne = false;
+            var dp = FindDynamicProp(propId);
+            if (dp != null)
+            {
+                if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) return null;
+                wasAirborne = dp.State == DynamicPropState.Airborne;
+                dp.State = DynamicPropState.InFlight;
+                dp.ShieldLevel = 0;
+                dp.AirElapsed = dp.AirDuration;
+                return dp;
+            }
+            if (Nav == null || propId < 0 || propId >= Nav.PropCount) return null;
+            var def = Nav.Props[propId];
+            dp = new DynamicMapProp
+            {
+                Id = def.Id,
+                Kind = def.Kind,
+                State = DynamicPropState.InFlight,
+                Position = def.Position,
+                YawRad = def.YawRad,
+                Radius = def.Radius,
+            };
+            dynamicProps.Add(dp);
+            return dp;
+        }
+
+        /// <summary>Lands a launched prop permanently at its impact/stop position so it stays on the map and can be batted again.</summary>
+        public void LandMapProp(int propId, Vector2 landingPos, float yawRad)
+        {
+            if (propId < 0) return;
+            var dp = FindDynamicProp(propId);
+            if (dp == null)
+            {
+                if (Nav != null && propId < Nav.PropCount)
+                {
+                    var def = Nav.Props[propId];
+                    dp = new DynamicMapProp
+                    {
+                        Id = def.Id,
+                        Kind = def.Kind,
+                        Radius = def.Radius,
+                    };
+                    dynamicProps.Add(dp);
+                }
+                else
+                {
+                    return;
+                }
+            }
+            if (!IsFinite(landingPos)) landingPos = dp.Position;
+            if (Nav != null && Nav.IsLoaded && Nav.IsExterior(landingPos.X, landingPos.Y, MapNavGrid.ZoneArena))
+                landingPos = SettleOnNav(landingPos, MapNavGrid.ZoneArena);
+            dp.Position = landingPos;
+            dp.YawRad = float.IsFinite(yawRad) ? yawRad : dp.YawRad;
+            dp.State = DynamicPropState.Resting;
+            dp.ShieldLevel = 0;
+            dp.AirElapsed = dp.AirDuration;
+        }
+
+        /// <summary>Shatters a launched prop after hitting an enemy (removes temporary props; marks static props Broken until round reset).</summary>
+        public void BreakMapProp(int propId)
+        {
+            if (propId < 0) return;
+            var dp = FindDynamicProp(propId);
+            if (dp != null)
+            {
+                if (dp.IsTemporary)
+                {
+                    dynamicProps.Remove(dp);
+                    return;
+                }
+                dp.State = DynamicPropState.Broken;
+                dp.ShieldLevel = 0;
+                dp.AirElapsed = dp.AirDuration;
+                return;
+            }
+            if (Nav != null && propId < Nav.PropCount)
+            {
+                var def = Nav.Props[propId];
+                dynamicProps.Add(new DynamicMapProp
+                {
+                    Id = def.Id,
+                    Kind = def.Kind,
+                    State = DynamicPropState.Broken,
+                    Position = def.Position,
+                    YawRad = def.YawRad,
+                    Radius = def.Radius,
+                });
+            }
+        }
+
+        /// <summary>Spawns a temporary airborne street prop (e.g. tossed by an ability) that floats for <paramref name="airDuration"/> as a combat-level shield.</summary>
+        public DynamicMapProp SpawnAirborneProp(Unit owner, MapPropKind kind, Vector2 position, float yawRad,
+            float airDuration, float peakHeight, byte shieldLevel)
+        {
+            if (!IsFinite(position)) position = owner?.Position ?? Vector2.Zero;
+            if (Nav != null && Nav.IsLoaded && Nav.IsExterior(position.X, position.Y, MapNavGrid.ZoneArena))
+                position = SettleOnNav(position, MapNavGrid.ZoneArena);
+
+            // Evict the oldest resting temporary prop if we hit the per-round cap (never evicting active airborne/in-flight props unless full).
+            int tempCount = 0;
+            int oldestRestingIdx = -1;
+            int oldestTempIdx = -1;
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                if (!dynamicProps[i].IsTemporary) continue;
+                tempCount++;
+                if (oldestTempIdx < 0) oldestTempIdx = i;
+                if (oldestRestingIdx < 0 && dynamicProps[i].State == DynamicPropState.Resting)
+                    oldestRestingIdx = i;
+            }
+            if (tempCount >= MaxTemporaryDynamicProps)
+            {
+                int evict = oldestRestingIdx >= 0 ? oldestRestingIdx : oldestTempIdx;
+                if (evict >= 0) dynamicProps.RemoveAt(evict);
+            }
+
+            var dp = new DynamicMapProp
+            {
+                Id = nextTempPropId++,
+                Kind = kind,
+                State = DynamicPropState.Airborne,
+                Position = position,
+                YawRad = float.IsFinite(yawRad) ? yawRad : 0f,
+                Radius = MapPropDef.DefaultRadius(kind),
+                AirElapsed = 0f,
+                AirDuration = Math.Max(0.1f, airDuration),
+                PeakHeight = Math.Max(0f, peakHeight),
+                ShieldLevel = shieldLevel,
+                OwnerId = owner?.Id ?? -1,
+                Team = owner?.Team ?? -1,
+            };
+            dynamicProps.Add(dp);
+            return dp;
+        }
+
+        internal void ResetMapProps()
+        {
+            dynamicProps.Clear();
+            nextTempPropId = DynamicMapProp.TempIdBase;
+        }
+
+        void StepDynamicProps()
+        {
+            if (dynamicProps.Count == 0) return;
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                var dp = dynamicProps[i];
+                if (dp.State != DynamicPropState.Airborne) continue;
+                var owner = dp.OwnerId >= 0 ? GetUnit(dp.OwnerId) : null;
+                float dt = TickDt * (owner != null ? owner.TimeScale : GlobalTimeScale);
+                dp.AirElapsed += dt;
+                if (dp.AirElapsed >= dp.AirDuration - Epsilon)
+                {
+                    dp.AirElapsed = dp.AirDuration;
+                    dp.State = DynamicPropState.Resting;
+                    dp.ShieldLevel = 0;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Resolves airborne shield-prop interception against enemy projectiles and enemy dashes:
+        /// attacks with effective combat LVL &lt;= ShieldLevel are blocked/stopped at the prop;
+        /// attacks with effective LVL &gt; ShieldLevel pierce and knock the prop down to Resting.
+        /// </summary>
+        void ResolveAirbornePropShields()
+        {
+            if (dynamicProps.Count == 0) return;
+
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                var prop = dynamicProps[i];
+                if (prop.State != DynamicPropState.Airborne || prop.ShieldLevel == 0) continue;
+
+                var owner = prop.OwnerId >= 0 ? GetUnit(prop.OwnerId) : null;
+                int cueUnitId = owner != null ? owner.Id : 0;
+
+                // 1. Intercept enemy projectiles.
+                for (int pi = 0; pi < projectiles.Count && prop.State == DynamicPropState.Airborne; pi++)
+                {
+                    var p = projectiles[pi];
+                    if (p.PendingEnd != null || !p.Params.HitUnits || p.Team == prop.Team) continue;
+                    float hitDist = p.Params.Radius + prop.Radius + 18f;
+                    if (DistanceToSegment(prop.Position, p.From, p.Position) > hitDist) continue;
+
+                    var attacker = EffectiveProjectileAttacker(p, GetUnit(p.SourceId));
+                    int effAtkLvl = BoostLevelAgainst(attacker, owner, p.Params.Level,
+                        minLevel: p.Params.CollideWithAttacks ? 0 : 1);
+                    int effDefLvl = BoostLevelAgainst(owner, attacker, prop.ShieldLevel);
+
+                    if (effAtkLvl <= effDefLvl)
+                    {
+                        p.Position = ClosestPointOnSegment(prop.Position, p.From, p.Position);
+                        p.PendingEnd = ProjectileEnd.Blocked;
+                        EmitEvent(cueUnitId, SimEventKind.DefenseBlocked, position: prop.Position);
+                    }
+                    else
+                    {
+                        prop.State = DynamicPropState.Resting;
+                        prop.ShieldLevel = 0;
+                        prop.AirElapsed = prop.AirDuration;
+                        EmitEvent(cueUnitId, SimEventKind.DefensePierced, position: prop.Position);
+                    }
+                }
+
+                if (prop.State != DynamicPropState.Airborne) continue;
+
+                // 2. Intercept enemy dashes.
+                for (int ui = 0; ui < units.Count && prop.State == DynamicPropState.Airborne; ui++)
+                {
+                    var u = units[ui];
+                    if (!u.IsAlive || u.Team == prop.Team || u.Dash is not DashState dash) continue;
+                    if (!dash.Moved || dash.PendingEnd != null) continue;
+                    if (dash.Params.Level <= 0 && !dash.Params.ClashesAtZeroLevel) continue;
+
+                    float hitDist = dash.Params.HitRadius + prop.Radius + 10f;
+                    if (DistanceToSegment(prop.Position, dash.From, u.Position) > hitDist) continue;
+
+                    int effAtkLvl = BoostLevelAgainst(u, owner, dash.Params.Level, dash.Params.LevelClampDelta,
+                        minLevel: dash.Params.ClashesAtZeroLevel ? 0 : 1);
+                    int effDefLvl = BoostLevelAgainst(owner, u, prop.ShieldLevel);
+
+                    if (effAtkLvl <= effDefLvl)
+                    {
+                        u.Position = ClosestPointOnSegment(prop.Position, dash.From, u.Position);
+                        dash.PendingEnd = DashEnd.Blocked;
+                        EmitEvent(cueUnitId, SimEventKind.DefenseBlocked, position: prop.Position);
+                    }
+                    else
+                    {
+                        prop.State = DynamicPropState.Resting;
+                        prop.ShieldLevel = 0;
+                        prop.AirElapsed = prop.AirDuration;
+                        EmitEvent(cueUnitId, SimEventKind.DefensePierced, position: prop.Position);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Checks whether an allied airborne shield prop sits between <paramref name="attackPosition"/> and
+        /// <paramref name="target"/> to block or be pierced by non-projectile melee/AoE skills.
+        /// </summary>
+        internal DefenseResult TryResolveAirbornePropShield(Unit target, int effectiveAttack, Unit attacker, Vector2 attackPosition, Vector2? targetPosition)
+        {
+            if (target == null || dynamicProps.Count == 0) return DefenseResult.NoDefense;
+            var targetPos = targetPosition ?? target.Position;
+            var seg = targetPos - attackPosition;
+            float segLenSq = seg.LengthSquared();
+
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                var prop = dynamicProps[i];
+                if (prop.State != DynamicPropState.Airborne || prop.ShieldLevel == 0 || prop.Team != target.Team)
+                    continue;
+
+                float hitR = prop.Radius + HullRadius + 35f;
+                bool shields;
+                if (segLenSq > 1e-4f)
+                {
+                    float segLen = MathF.Sqrt(segLenSq);
+                    shields = DistanceToSegment(prop.Position, attackPosition, targetPos) <= hitR
+                        && Vector2.Dot(prop.Position - attackPosition, seg) >= -prop.Radius * segLen;
+                }
+                else
+                {
+                    shields = Vector2.DistanceSquared(prop.Position, targetPos) <= hitR * hitR;
+                }
+                if (!shields) continue;
+
+                var owner = prop.OwnerId >= 0 ? GetUnit(prop.OwnerId) : target;
+                int cueUnitId = owner != null ? owner.Id : target.Id;
+                int effDefLvl = BoostLevelAgainst(owner, attacker, prop.ShieldLevel);
+                if (effectiveAttack <= effDefLvl)
+                {
+                    EmitEvent(cueUnitId, SimEventKind.DefenseBlocked, position: prop.Position);
+                    return DefenseResult.Blocked;
+                }
+
+                prop.State = DynamicPropState.Resting;
+                prop.ShieldLevel = 0;
+                prop.AirElapsed = prop.AirDuration;
+                EmitEvent(cueUnitId, SimEventKind.DefensePierced, position: prop.Position);
+                return DefenseResult.Pierced;
+            }
+            return DefenseResult.NoDefense;
+        }
+
+        static Vector2 ClosestPointOnSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            float ls = ab.LengthSquared();
+            if (ls <= 1e-6f) return a;
+            float t = Math.Clamp(Vector2.Dot(point - a, ab) / ls, 0f, 1f);
+            return a + ab * t;
+        }
+
+        static bool BlocksHeroKnockbackProp(MapPropKind kind, DynamicPropState state) =>
+            state == DynamicPropState.Airborne
+            || kind == MapPropKind.Car
+            || kind == MapPropKind.Tree
+            || kind == MapPropKind.VendingMachine
+            || kind == MapPropKind.Bench
+            || kind == MapPropKind.StreetLamp;
+
+        /// <summary>Finds the first heavy or airborne prop along a knockback step that the knocked unit is actively moving TOWARD.</summary>
+        internal bool TryFindKnockbackPropHit(Vector2 prevPos, Vector2 desired, out int hitPropId, out Vector2 hitPos)
+        {
+            hitPropId = -1;
+            hitPos = default;
+            var move = desired - prevPos;
+            if (move.LengthSquared() <= 1e-6f) return false;
+
+            float bestDistSq = float.MaxValue;
+
+            // Check dynamic resting/airborne props first (skip tiny ground clutter like flat manholes/tires/cones).
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                var dp = dynamicProps[i];
+                if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
+                if (!BlocksHeroKnockbackProp(dp.Kind, dp.State)) continue;
+                var toProp = dp.Position - prevPos;
+                if (Vector2.Dot(toProp, move) <= 0f) continue;
+                float hitR = dp.Radius + HullRadius + 8f;
+                if (DistanceToSegment(dp.Position, prevPos, desired) <= hitR)
+                {
+                    float d2 = toProp.LengthSquared();
+                    if (d2 < bestDistSq)
+                    {
+                        bestDistSq = d2;
+                        hitPropId = dp.Id;
+                        hitPos = dp.Position;
+                    }
+                }
+            }
+
+            // Check untouched static heavy map props.
+            if (Nav != null && Nav.PropCount > 0)
+            {
+                var props = Nav.Props;
+                for (int i = 0; i < props.Length; i++)
+                {
+                    var pr = props[i];
+                    if (FindDynamicProp(pr.Id) != null) continue;
+                    if (!BlocksHeroKnockbackProp(pr.Kind, DynamicPropState.Resting)) continue;
+                    var toProp = pr.Position - prevPos;
+                    if (Vector2.Dot(toProp, move) <= 0f) continue;
+                    float hitR = pr.Radius + HullRadius + 8f;
+                    if (DistanceToSegment(pr.Position, prevPos, desired) <= hitR)
+                    {
+                        float d2 = toProp.LengthSquared();
+                        if (d2 < bestDistSq)
+                        {
+                            bestDistSq = d2;
+                            hitPropId = pr.Id;
+                            hitPos = pr.Position;
+                        }
+                    }
+                }
+            }
+
+            return hitPropId >= 0;
+        }
+
+        internal void WriteDynamicProps(BinaryWriter w)
+        {
+            w.Write(nextTempPropId);
+            w.Write((ushort)dynamicProps.Count);
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                var dp = dynamicProps[i];
+                w.Write(dp.Id);
+                w.Write((byte)dp.Kind);
+                w.Write((byte)dp.State);
+                Write(w, dp.Position);
+                w.Write(dp.YawRad);
+                w.Write(dp.Radius);
+                if (dp.State == DynamicPropState.Airborne)
+                {
+                    w.Write(dp.AirElapsed);
+                    w.Write(dp.AirDuration);
+                    w.Write(dp.PeakHeight);
+                    w.Write(dp.ShieldLevel);
+                    w.Write(dp.OwnerId);
+                    w.Write((sbyte)dp.Team);
+                }
+            }
+        }
+
+        internal void ReadDynamicProps(BinaryReader r)
+        {
+            int nextTemp = r.ReadInt32();
+            if (nextTemp < DynamicMapProp.TempIdBase)
+                throw new InvalidDataException("Bad temp prop sequence.");
+            nextTempPropId = nextTemp;
+
+            int count = r.ReadUInt16();
+            if (count > MapNavGrid.MaxProps + MaxTemporaryDynamicProps + 16)
+                throw new InvalidDataException("Bad dynamic prop count.");
+
+            dynamicProps.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                int id = r.ReadInt32();
+                byte kindRaw = r.ReadByte();
+                byte stateRaw = r.ReadByte();
+                var pos = ReadFiniteVector(r, "dynamic prop position");
+                float yaw = r.ReadSingle();
+                float radius = ReadFiniteNonNegative(r, "dynamic prop radius");
+                if (id < 0 || kindRaw > (byte)MapPropKind.Manhole || stateRaw > (byte)DynamicPropState.Broken || !float.IsFinite(yaw))
+                    throw new InvalidDataException("Bad dynamic prop header.");
+
+                var dp = new DynamicMapProp
+                {
+                    Id = id,
+                    Kind = (MapPropKind)kindRaw,
+                    State = (DynamicPropState)stateRaw,
+                    Position = pos,
+                    YawRad = yaw,
+                    Radius = radius,
+                };
+                if (dp.State == DynamicPropState.Airborne)
+                {
+                    dp.AirElapsed = ReadFiniteNonNegative(r, "prop air elapsed");
+                    dp.AirDuration = ReadFiniteNonNegative(r, "prop air duration");
+                    dp.PeakHeight = ReadFiniteNonNegative(r, "prop peak height");
+                    dp.ShieldLevel = r.ReadByte();
+                    dp.OwnerId = r.ReadInt32();
+                    dp.Team = r.ReadSByte();
+                    if (dp.AirDuration > 30f || dp.ShieldLevel > 6 || (dp.OwnerId != -1 && GetUnit(dp.OwnerId) == null))
+                        throw new InvalidDataException("Bad airborne prop state.");
+                }
+                dynamicProps.Add(dp);
+            }
+        }
+    }
+}

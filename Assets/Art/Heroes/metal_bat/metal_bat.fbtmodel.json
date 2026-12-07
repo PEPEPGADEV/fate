@@ -1,0 +1,247 @@
+{
+  "primaryMeshSource": "metal_bat.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "metal_bat_mat",
+      "texture": "Hero_Tex_Metal_Bat.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [
+    "mesh_bat_dropped",
+    "mesh_bat_blur"
+  ],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "metal_bat.fbx",
+      "startFrame": 0,
+      "endFrame": 50,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_1",
+      "source": "metal_bat.fbx",
+      "startFrame": 62,
+      "endFrame": 82,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_2",
+      "source": "metal_bat.fbx",
+      "startFrame": 94,
+      "endFrame": 114,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam",
+      "source": "metal_bat.fbx",
+      "startFrame": 126,
+      "endFrame": 152,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_slam",
+      "source": "metal_bat.fbx",
+      "startFrame": 164,
+      "endFrame": 186,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_dash",
+      "source": "metal_bat.fbx",
+      "startFrame": 198,
+      "endFrame": 208,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_two",
+      "source": "metal_bat.fbx",
+      "startFrame": 220,
+      "endFrame": 235,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "metal_bat.fbx",
+      "startFrame": 247,
+      "endFrame": 270,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "metal_bat.fbx",
+      "startFrame": 282,
+      "endFrame": 306,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [
+        {
+          "frame": 0,
+          "node": "mesh_bat",
+          "visible": true
+        },
+        {
+          "frame": 4,
+          "node": "mesh_bat",
+          "visible": false
+        },
+        {
+          "frame": 0,
+          "node": "mesh_bat_dropped",
+          "visible": false
+        },
+        {
+          "frame": 4,
+          "node": "mesh_bat_dropped",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "name": "spell_channel",
+      "source": "metal_bat.fbx",
+      "startFrame": 318,
+      "endFrame": 342,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "spin",
+      "source": "metal_bat.fbx",
+      "startFrame": 354,
+      "endFrame": 364,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": false,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": [
+        {
+          "frame": 0,
+          "node": "mesh_bat_dropped",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "name": "spell_swim_one",
+      "source": "metal_bat.fbx",
+      "startFrame": 376,
+      "endFrame": 388,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_swim_two",
+      "source": "metal_bat.fbx",
+      "startFrame": 400,
+      "endFrame": 412,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [
+        {
+          "frame": 0,
+          "node": "mesh_bat",
+          "visible": true
+        },
+        {
+          "frame": 0,
+          "node": "mesh_bat_dropped",
+          "visible": false
+        }
+      ]
+    },
+    {
+      "name": "stand_channel",
+      "source": "metal_bat.fbx",
+      "startFrame": 424,
+      "endFrame": 448,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_three",
+      "source": "metal_bat.fbx",
+      "startFrame": 460,
+      "endFrame": 490,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.1,
+      "fadeOut": 0.14,
+      "bodygroups": [
+        {
+          "frame": 0,
+          "node": "mesh_bat",
+          "visible": true
+        },
+        {
+          "frame": 0,
+          "node": "mesh_bat_dropped",
+          "visible": false
+        }
+      ]
+    }
+  ]
+}

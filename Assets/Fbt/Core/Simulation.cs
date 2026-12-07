@@ -261,7 +261,9 @@ namespace Fbt.Core
             int activeCount = units.Count;
             for (int i = 0; i < activeCount; i++)
                 if (units[i].IsAlive) StepUnit(units[i]);
+            StepDynamicProps();
             StepProjectiles();
+            ResolveAirbornePropShields();
             CheckMovingAttacks();
             ResolveAttackClashes();
             FinishProjectiles();
@@ -647,9 +649,13 @@ namespace Fbt.Core
         void StepKnockback(Unit unit, KnockbackState k)
         {
             var owner = GetUnit(k.ClockOwnerId) ?? unit;
+            var sourceAbility = k.SourceAbilityIndex >= 0 && owner != null && k.SourceAbilityIndex < owner.abilities.Count
+                ? owner.abilities[k.SourceAbilityIndex]
+                : null;
             k.Elapsed += TickDt * owner.TimeScale;
             float progress = Math.Min(1f, k.Elapsed / k.Duration);
             var desired = k.Start + (k.End - k.Start) * progress;
+            var prevPos = unit.Position;
             if (k.PassThroughTerrain)
             {
                 if (Nav != null && Nav.IsLoaded && k.StartZone != MapNavGrid.ZoneOutside
@@ -661,15 +667,75 @@ namespace Fbt.Core
                     return;
                 }
             }
-            else if (Vector2.DistanceSquared(unit.Position, desired) > 1e-6f && Nav != null && Nav.IsLoaded && !Nav.TraceSegment(unit.Position, desired, out var safe))
+            else if (Vector2.DistanceSquared(prevPos, desired) > 1e-6f && Nav != null && Nav.IsLoaded && !Nav.TraceDashSegment(prevPos, desired, out var safe))
             {
-                int abilityIndex = k.SourceAbilityIndex;
-                unit.Position = SettleOnNav(safe);
-                unit.Knockback = null;
-                SettleUnit(unit);
-                if (abilityIndex >= 0 && owner != null && abilityIndex < owner.abilities.Count)
-                    owner.abilities[abilityIndex].OnKnockbackWallHit(this, owner, unit);
-                return;
+                // Allow a unit pushed from a curb/sidewalk edge cell to exit into open traversable arena space smoothly.
+                bool exitingEdge = !Nav.IsDashTraversablePoint(prevPos.X, prevPos.Y)
+                    && Nav.IsDashTraversablePoint(desired.X, desired.Y);
+                if (!exitingEdge)
+                {
+                    unit.Position = SettleOnNav(safe);
+                    unit.Knockback = null;
+                    SettleUnit(unit);
+                    sourceAbility?.OnKnockbackWallHit(this, owner, unit);
+                    return;
+                }
+            }
+            if (sourceAbility != null && sourceAbility.CollidesKnockbackWithUnits && Vector2.DistanceSquared(prevPos, desired) > 1e-4f)
+            {
+                var moveDelta = desired - prevPos;
+                const float unitHitDist = HullRadius * 2f + 22f;
+                Unit collidedUnit = null;
+                float bestDist = float.MaxValue;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var other = units[i];
+                    if (other == unit || other == owner || other.Team == owner.Team) continue;
+                    if (!other.IsTargetable || other.Kind == UnitKind.Ward || other.IsComboProtected || other.IsProtected) continue;
+                    // Units already riding together in the same sweeping bowling knockback do not re-collide with one another.
+                    if (k.SweepEnemies && other.Knockback is KnockbackState okb && okb.ClockOwnerId == k.ClockOwnerId && okb.SweepEnemies) continue;
+                    var toOther = other.Position - prevPos;
+                    // Only collide with targets ahead along knockback direction (never units standing behind prevPos).
+                    if (Vector2.Dot(toOther, moveDelta) <= 0f) continue;
+                    float d = DistanceToSegment(other.Position, prevPos, desired);
+                    if (d <= unitHitDist)
+                    {
+                        float along = toOther.LengthSquared();
+                        if (along < bestDist) { bestDist = along; collidedUnit = other; }
+                    }
+                }
+                if (collidedUnit != null)
+                {
+                    if (k.SweepEnemies)
+                    {
+                        unit.Position = desired;
+                        var carryDir = SafeDirection(k.Start, k.End, SafeForward(owner), out _);
+                        float remDist = Math.Max(90f, Vector2.Distance(desired, k.End));
+                        float remDur = Math.Max(TickDt * 2f, k.Duration - k.Elapsed);
+                        sourceAbility.OnKnockbackUnitHit(this, owner, unit, collidedUnit);
+                        if (collidedUnit.IsAlive && !collidedUnit.IsAnchored && CanAffect(owner, collidedUnit, isDirect: true))
+                        {
+                            ApplyKnockback(collidedUnit, owner, carryDir, remDist, remDur,
+                                height: Math.Min(k.Height, 75f), isDirect: true, source: sourceAbility, sweepEnemies: true);
+                        }
+                    }
+                    else
+                    {
+                        unit.Position = Nav != null && Nav.IsLoaded ? SettleOnNav(desired) : desired;
+                        unit.Knockback = null;
+                        SettleUnit(unit);
+                        sourceAbility.OnKnockbackUnitHit(this, owner, unit, collidedUnit);
+                        return;
+                    }
+                }
+                if (TryFindKnockbackPropHit(prevPos, desired, out int hitPropId, out _))
+                {
+                    unit.Position = Nav != null && Nav.IsLoaded ? SettleOnNav(desired) : desired;
+                    unit.Knockback = null;
+                    SettleUnit(unit);
+                    sourceAbility.OnKnockbackPropHit(this, owner, unit, hitPropId);
+                    return;
+                }
             }
             unit.Position = desired;
             if (progress >= 1f - Epsilon)
@@ -699,7 +765,7 @@ namespace Fbt.Core
             unit != null && unit.IsStunned && !IgnoresActiveStun(unit);
 
         internal static bool CanAct(Unit unit) =>
-            unit.IsAlive && !unit.IsStunned && unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f
+            unit.IsAlive && !IsEffectivelyStunned(unit) && unit.Casting == null && unit.Dash == null && unit.LockRemaining <= 0f
                 && !unit.HasActionBlocker;
 
         public static bool CanUnitAct(Unit unit) => unit != null && CanAct(unit);
@@ -746,6 +812,7 @@ namespace Fbt.Core
         {
             if (!IsAuthority) return;
             projectiles.Clear();
+            ResetMapProps();
             Dummy.ResetCombo();
             foreach (var u in units)
             {
@@ -807,6 +874,13 @@ namespace Fbt.Core
 
         internal static bool IsFinite(Vector2 v) =>
             !float.IsNaN(v.X) && !float.IsInfinity(v.X) && !float.IsNaN(v.Y) && !float.IsInfinity(v.Y);
+
+        internal void ForceKill(Unit unit)
+        {
+            if (!IsAuthority || unit == null || !unit.IsAlive) return;
+            unit.Health = 0f;
+            Kill(unit);
+        }
 
         void Kill(Unit unit)
         {

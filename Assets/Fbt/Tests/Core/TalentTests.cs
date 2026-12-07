@@ -410,6 +410,7 @@ namespace Fbt.Core.Tests
         [TestCase(Loadouts.Vespa, ItemId.VespaRelic)]
         [TestCase(Loadouts.LiShuwen, ItemId.LiShuwenRelic)]
         [TestCase(Loadouts.LeiHeng, ItemId.LeiHengRelic)]
+        [TestCase(Loadouts.MetalBat, ItemId.MetalBatRelic)]
         public void AllFiveHeroTreesAndRelics_HaveDedicatedUnrestrictedYellowTrees_AndGrantRelicTalentCurrency(string loadout, ItemId expectedRelic)
         {
             var tree = TalentCatalog.TreeForHero(loadout);

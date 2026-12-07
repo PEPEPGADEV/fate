@@ -26,7 +26,7 @@ namespace Fbt.View
         static readonly int ShinPhaseId = Shader.PropertyToID("_Phase");
         static readonly Vector3[] ShinStreamBuf = new Vector3[ShinStreamSegments];
 
-        static Shader ResolveShinParticleShader()
+        internal static Shader ResolveShinParticleShader()
         {
             if (sharedShinParticleShader != null) return sharedShinParticleShader;
             var refPart = Resources.Load<Material>("Vfx/ShinParticleRef");

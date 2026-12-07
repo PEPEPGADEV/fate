@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit }
 
     public readonly struct ResourceBarState
     {
@@ -185,6 +185,30 @@ namespace Fbt.Core
         /// <summary>A knockback started by this ability hit impassable terrain.</summary>
         protected internal virtual void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target) { }
 
+        /// <summary>When true, knockbacks started by this ability collide mid-flight with other enemy units and intact map props.</summary>
+        internal virtual bool CollidesKnockbackWithUnits => false;
+
+        /// <summary>A knockback started by this ability slammed <paramref name="knocked"/> into <paramref name="hitUnit"/>.</summary>
+        protected internal virtual void OnKnockbackUnitHit(Simulation sim, Unit caster, Unit knocked, Unit hitUnit) { }
+
+        /// <summary>A knockback started by this ability slammed <paramref name="knocked"/> into an intact map prop.</summary>
+        protected internal virtual void OnKnockbackPropHit(Simulation sim, Unit caster, Unit knocked, int propId) { }
+
+        /// <summary>A projectile launched by this ability was batted/accelerated by <paramref name="batter"/>.</summary>
+        protected internal virtual void OnProjectileBatted(Simulation sim, Unit source, Projectile projectile, Unit batter) { }
+
+        /// <summary>
+        /// A <see cref="ProjectileParams.StopOnTerrain"/> projectile hit solid terrain at <paramref name="hitPos"/>
+        /// with outward normal <paramref name="hitNormal"/>. Return true if handled (e.g. ricochet) to keep it alive.
+        /// </summary>
+        protected internal virtual bool OnProjectileTerrainHit(Simulation sim, Unit source, Projectile projectile, Vector2 hitPos, Vector2 hitNormal) => false;
+
+        /// <summary>Optional speed multiplier applied to a moving projectile each tick (e.g. frontal slow aura).</summary>
+        internal virtual float ModifyProjectileSpeedScale(Simulation sim, Unit owner, Projectile projectile) => 1f;
+
+        /// <summary>Reach (game units) within which this ability bats/kicks interactive street props (&gt; 0 enables proximity prop indicators).</summary>
+        public virtual float InteractivePropReach(Unit caster) => 0f;
+
         /// <summary>A defense this ability gave its caster was pierced and broken by a higher-LVL attack.</summary>
         protected internal virtual void OnDefensePierced(Simulation sim, Unit caster) { }
 
@@ -227,6 +251,7 @@ namespace Fbt.Core
         internal virtual bool IgnoresStunDuringCast(Unit caster) => false;
         internal virtual bool IgnoresStunDuringDash(Unit caster, DashState dash) => false;
         internal virtual bool IgnoresStunDuringActive(Unit caster) => false;
+        internal virtual bool IgnoresMoveSpeedSlowsActive(Unit caster) => false;
         internal virtual bool IgnoresLowerLevelClash(Unit caster, DashState dash) => false;
         internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash) => false;
         internal virtual bool IsDirectDashHitFor(DashState dash, int targetId) => false;
@@ -265,6 +290,7 @@ namespace Fbt.Core
         internal virtual void OnOwnerDealtDamage(Simulation sim, Unit owner, Unit target, float damage) { }
         internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount) => false;
         internal virtual bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) => false;
+        internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => false;
         internal virtual bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             BlocksSameTickCounterHit(sim, owner);

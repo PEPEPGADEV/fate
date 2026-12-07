@@ -53,7 +53,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             Assert.AreEqual(0f, R.AirRemaining);
             Run(0.6);
-            Assert.AreEqual(1834.34375f, first.Health, 0.02f);
+            Assert.AreEqual(1866.40625f, first.Health, 0.02f);
         }
 
         [Test]
@@ -109,7 +109,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuD.Of(caster).HasMark(first.Id));
             Assert.IsTrue(ZenitsuD.Of(caster).HasMark(second.Id));
             Run(0.6);
-            Assert.AreEqual(2000f - damage * 2f - 96.1875f, first.Health, 0.02f);
+            Assert.AreEqual(2000f - damage * 2f - 64.125f, first.Health, 0.02f);
             Assert.AreEqual(0f, caster.LockRemaining);
             Assert.IsFalse(R.OwnTarget || ZenitsuD.Of(caster).Finishing);
             Assert.AreEqual(3, R.HitTargets.Count);
@@ -258,7 +258,7 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(2.4) - 1; i > 0; i--) link.Tick(Order.None);
             link.Tick(Order.Cast(7, East));
             for (int i = Ticks(3.5); i > 0; i--) link.Tick(Order.None);
-            Assert.AreEqual(743.5f, link.ServerRemote.Health, 3f);
+            Assert.AreEqual(775.5625f, link.ServerRemote.Health, 3f);
             Assert.AreEqual(link.ServerRemote.Health, link.ClientRemote.Health);
             Assert.AreEqual(link.ServerUnit.Position, link.Client.OwnUnit.Position);
             Assert.AreEqual(0f, link.MaxCorrection, 0.02f);

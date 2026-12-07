@@ -1,0 +1,19 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Metal Bat (Class S Hero Rank 15 — Bad / «Стальная Бита»)
+	// D = Fighting Spirit & Grit, Q = Home Run Swing, W = Rubble Pitch, E / E2 = Bull-Rush / Uppercut,
+	// F = Savage Tornado, R = Dragon Thrashing, T = Brutal Barrage, G = Grand Slam: Brutal Dragon Thrashing
+	//=================================================================================================================
+	"npc_dota_hero_metal_bat_template"
+	{
+		"AttributeBaseStrength"		"72"
+		"AttributeBaseAgility"		"58"
+		"AttributeBaseIntelligence"	"40"
+		"StatusHealth"				"2300"
+		"MagicalResistance"			"25"
+		"VisionNighttimeRange"		"1100"
+		"MovementSpeed"				"315"
+		"AttackRange"				"175"
+	}
+}

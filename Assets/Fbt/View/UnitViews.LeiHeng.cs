@@ -169,7 +169,7 @@ namespace Fbt.View
 
             public bool SnapsTurn(Unit unit) =>
                 (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                    && unit.Abilities[dash.AbilityIndex] is LeiHengSlashDashBase or LeiHengR or LeiHengT or LeiHengCombo)
+                    && unit.Abilities[dash.AbilityIndex] is LeiHengSlashDashBase or LeiHengR or LeiHengT or LeiHengD or LeiHengCombo)
                 || unit.Casting is LeiHengSlashDashBase or LeiHengQRecast or LeiHengWRecast or LeiHengE or LeiHengR or LeiHengCombo
                 || LeiHengQ.Of(unit)?.FlurryHitsRemaining > 0
                 || LeiHengW.Of(unit)?.FlurryHitsRemaining > 0
@@ -217,23 +217,6 @@ namespace Fbt.View
                 ? boundClient.World?.GetUnit(boundClient.OwnUnitId)
                 : null;
             return IsLeiHengComboLocalParticipant(caster, gc, viewer);
-        }
-
-        static bool ConsumeLeiHengBasicAttackLanded(Unit unit, bool rollbackEvents, ref float prevAttackCd, ref long seenAttackLandTick)
-        {
-            if (unit == null || !unit.IsAlive)
-            {
-                prevAttackCd = 0f;
-                return false;
-            }
-            float curAttackCd = unit.WardAttackCooldown;
-            bool landed = curAttackCd > prevAttackCd + 0.15f && !unit.IsStunned;
-            prevAttackCd = curAttackCd;
-            if (unit.LastAttackTick < seenAttackLandTick) seenAttackLandTick = unit.LastAttackTick;
-            if (!landed || unit.LastAttackTick <= seenAttackLandTick) return false;
-            bool shifted = rollbackEvents && seenAttackLandTick >= 0 && unit.LastAttackTick - seenAttackLandTick < 6;
-            seenAttackLandTick = unit.LastAttackTick;
-            return !shifted;
         }
 
         internal static bool IsLeiHengInCombat(Simulation world, Unit unit)
@@ -314,7 +297,7 @@ namespace Fbt.View
                 if (lv.Shell2HideBlendIndex >= 0) lv.GunbladeSmr.SetBlendShapeWeight(lv.Shell2HideBlendIndex, shellHide);
             }
 
-            bool basicAttackLanded = ConsumeLeiHengBasicAttackLanded(unit, rollbackEvents, ref lv.PrevAttackCooldown, ref lv.SeenAttackLandTick);
+            bool basicAttackLanded = ConsumeBasicAttackLanded(unit, rollbackEvents, ref lv.PrevAttackCooldown, ref lv.SeenAttackLandTick);
             bool acting = false;
             bool dashOrComboAfterimageActive = false;
 
@@ -387,6 +370,16 @@ namespace Fbt.View
                     float sampleSec = Mathf.Lerp(21f, 28f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
                     SampleLeiHengClipAt(e, "skill_3", sampleSec);
                     if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, tDash.ActiveDashAmmo))
+                        dashOrComboAfterimageActive = true;
+                }
+                else if (unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count
+                    && unit.Abilities[unit.Dash.AbilityIndex] is LeiHengD dDash && unit.Dash.Params.Duration > 1e-4f)
+                {
+                    acting = true;
+                    float sampleSec = Mathf.Lerp(21f, 28f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
+                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    var dashAmmo = dDash.Ammo > 0 ? dDash.LoadedKind : LeiHengAmmoKind.Tigermark;
+                    if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, dashAmmo))
                         dashOrComboAfterimageActive = true;
                 }
             }

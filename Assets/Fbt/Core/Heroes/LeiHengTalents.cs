@@ -65,7 +65,10 @@ namespace Fbt.Core
 
         // Yellow tuning
         public const int CapoProjectileDefenseLevel = 2;
+        public const int CapoCounterCombatLevel = 3;
         public const float CapoCounterTriggerRange = 500f;
+        public const float CapoCounterInstantSlashRange = 240f;
+        public const float CapoCounterGapDashSpeed = 3800f;
         public const float CapoCounterStunHit1 = 0.35f;
         public const float CapoCounterStunHit2 = 0.45f;
         public const int ScorchBonusBurnStacks = 1;

@@ -179,6 +179,7 @@ namespace Fbt.View
             Loadouts.Vespa => new VespaLoadoutView(),
             Loadouts.LiShuwen => new LiShuwenLoadoutView(),
             Loadouts.LeiHeng => new LeiHengLoadoutView(),
+            Loadouts.MetalBat => new MetalBatLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -191,6 +192,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Vespa || VespaD.Of(unit) != null) return new VespaLoadoutView();
             if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) return new LiShuwenLoadoutView();
             if (unit.Loadout == Loadouts.LeiHeng || LeiHengD.Of(unit) != null) return new LeiHengLoadoutView();
+            if (unit.Loadout == Loadouts.MetalBat || MetalBatD.Of(unit) != null) return new MetalBatLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -199,7 +201,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -267,6 +269,23 @@ namespace Fbt.View
             source.clip = clip;
             source.Play();
             if (wasWorldPaused) source.Pause();
+        }
+
+        static bool ConsumeBasicAttackLanded(Unit unit, bool rollbackEvents, ref float prevAttackCd, ref long seenAttackLandTick)
+        {
+            if (unit == null || !unit.IsAlive)
+            {
+                prevAttackCd = 0f;
+                return false;
+            }
+            float curAttackCd = unit.WardAttackCooldown;
+            bool landed = curAttackCd > prevAttackCd + 0.15f && !unit.IsStunned;
+            prevAttackCd = curAttackCd;
+            if (unit.LastAttackTick < seenAttackLandTick) seenAttackLandTick = unit.LastAttackTick;
+            if (!landed || unit.LastAttackTick <= seenAttackLandTick) return false;
+            bool shifted = rollbackEvents && seenAttackLandTick >= 0 && unit.LastAttackTick - seenAttackLandTick < 6;
+            seenAttackLandTick = unit.LastAttackTick;
+            return !shifted;
         }
 
         internal void SpawnAfterimage(

@@ -100,6 +100,35 @@ namespace Fbt.Core
             int hOff = HeaderSize + cells * 2;
             for (int i = 0; i < heightCells; i++)
                 heights[i] = ReadSingleLE(data.Slice(hOff + i * 4, 4));
+            props = Array.Empty<MapPropDef>();
+            int trailerOff = (int)need;
+            if (data.Length >= trailerOff + 6
+                && data[trailerOff] == (byte)'P' && data[trailerOff + 1] == (byte)'R'
+                && data[trailerOff + 2] == (byte)'O' && data[trailerOff + 3] == (byte)'P')
+            {
+                int pCount = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(trailerOff + 4, 2));
+                const int propStride = 31; // ushort id (2) + byte kind (1) + 7 floats (28)
+                int pPos = trailerOff + 6;
+                if (pCount > 0 && pCount <= MaxProps && data.Length >= pPos + pCount * propStride)
+                {
+                    var loadedProps = new MapPropDef[pCount];
+                    for (int i = 0; i < pCount; i++)
+                    {
+                        int o = pPos + i * propStride;
+                        ushort pid = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(o, 2));
+                        var kind = (MapPropKind)Math.Min((byte)MapPropKind.Manhole, data[o + 2]);
+                        float px = ReadSingleLE(data.Slice(o + 3, 4));
+                        float py = ReadSingleLE(data.Slice(o + 7, 4));
+                        float pz = ReadSingleLE(data.Slice(o + 11, 4));
+                        float yaw = ReadSingleLE(data.Slice(o + 15, 4));
+                        float rad = ReadSingleLE(data.Slice(o + 19, 4));
+                        float hl = ReadSingleLE(data.Slice(o + 23, 4));
+                        float hw = ReadSingleLE(data.Slice(o + 27, 4));
+                        loadedProps[i] = new MapPropDef(pid, kind, new Vector2(px, py), pz, yaw, rad, hl, hw, MapPropDef.DefaultHeight(kind));
+                    }
+                    props = loadedProps;
+                }
+            }
             IsLoaded = true;
             BuildNavigationCaches();
             return true;
@@ -248,6 +277,27 @@ namespace Fbt.Core
             writer.Write(zones);
             for (int i = 0; i < heights.Length; i++)
                 writer.Write(heights[i]);
+            if (props != null && props.Length > 0)
+            {
+                writer.Write((byte)'P');
+                writer.Write((byte)'R');
+                writer.Write((byte)'O');
+                writer.Write((byte)'P');
+                writer.Write((ushort)props.Length);
+                for (int i = 0; i < props.Length; i++)
+                {
+                    var pr = props[i];
+                    writer.Write(pr.Id);
+                    writer.Write((byte)pr.Kind);
+                    writer.Write(pr.Position.X);
+                    writer.Write(pr.Position.Y);
+                    writer.Write(pr.GroundZ);
+                    writer.Write(pr.YawRad);
+                    writer.Write(pr.Radius);
+                    writer.Write(pr.HalfLength);
+                    writer.Write(pr.HalfWidth);
+                }
+            }
         }
 
     }

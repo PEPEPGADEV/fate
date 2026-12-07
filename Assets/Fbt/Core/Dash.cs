@@ -142,7 +142,7 @@ namespace Fbt.Core
     public sealed class KnockbackState
     {
         internal KnockbackState(Vector2 start, Vector2 end, float duration, int clockOwnerId, float elapsed = 0f, float height = 0f,
-            int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0)
+            int sourceAbilityIndex = -1, bool passThroughTerrain = false, byte startZone = 0, ushort startComponent = 0, bool sweepEnemies = false)
         {
             Start = start;
             End = end;
@@ -154,6 +154,7 @@ namespace Fbt.Core
             PassThroughTerrain = passThroughTerrain;
             StartZone = startZone;
             StartComponent = startComponent;
+            SweepEnemies = sweepEnemies;
         }
 
         public Vector2 Start { get; }
@@ -166,6 +167,7 @@ namespace Fbt.Core
         public bool PassThroughTerrain { get; }
         public byte StartZone { get; }
         public ushort StartComponent { get; }
+        public bool SweepEnemies { get; }
 
         public float CurrentHeight
         {

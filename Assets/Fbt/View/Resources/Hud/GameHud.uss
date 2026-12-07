@@ -1586,6 +1586,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .world-sub-fill.sub-charge { background-color: rgb(92, 188, 255); }
 .world-sub-fill.sub-overcharge { background-color: rgb(255, 134, 68); }
 .world-sub-fill.sub-ward { background-color: rgb(244, 214, 118); }
+.world-sub-fill.sub-spirit { background-color: rgb(200, 216, 236); }
 
 .combat-pop {
     position: absolute; left: 0; top: 0; translate: -50% -50%;

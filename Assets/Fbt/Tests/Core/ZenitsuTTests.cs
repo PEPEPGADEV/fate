@@ -106,7 +106,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(before - damage, target.Health, 0.03f);
             Assert.IsTrue(ZenitsuD.Of(caster).Finishing);
             Run(0.6);
-            Assert.AreEqual(before - damage - 96.1875f, target.Health, 0.03f);
+            Assert.AreEqual(before - damage - 64.125f, target.Health, 0.03f);
         }
 
         [TestCase(299f, false)]

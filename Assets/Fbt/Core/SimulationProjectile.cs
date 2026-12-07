@@ -33,6 +33,8 @@ namespace Fbt.Core
         public bool DieWithSource;
         /// <summary>Pierces hero <see cref="ProtectionModifier"/> (upgraded Kiritsugu Origin Bullet).</summary>
         public bool BypassInvulnerability;
+        /// <summary>Ends on hitting solid terrain (buildings/cliffs via dash-segment sweep, passing over small street props).</summary>
+        public bool StopOnTerrain;
         /// <summary>Unit id for a tracking projectile, or -1 for linear.</summary>
         public int TargetUnitId;
 
@@ -119,6 +121,18 @@ namespace Fbt.Core
         /// <summary>Angular turn rate in radians per second and time left (Lua TweenProjectileDirection).</summary>
         public float TurnRateRad { get; internal set; }
         public float TurnRemaining { get; internal set; }
+        /// <summary>Interactive map prop id represented by this projectile, or -1 for normal projectiles.</summary>
+        public int MapPropId { get; internal set; } = -1;
+        /// <summary>Number of times this projectile has been batted/accelerated in flight.</summary>
+        public byte BatBoostCount { get; internal set; }
+        /// <summary>Simulation tick when this projectile was last batted (prevents double-batting in one swing).</summary>
+        public long LastBattedTick { get; internal set; } = -1;
+        /// <summary>True once this projectile has connected with at least one enemy unit.</summary>
+        public bool HitEnemy { get; internal set; }
+        /// <summary>True once this projectile has ricocheted off solid terrain.</summary>
+        public bool Ricocheted { get; internal set; }
+        /// <summary>Per-projectile damage multiplier applied by launching abilities/talents (default 1.0).</summary>
+        public float DamageScale { get; internal set; } = 1f;
 
         public Vector2 From { get; internal set; }
         internal ProjectileEnd? PendingEnd;
@@ -246,7 +260,19 @@ namespace Fbt.Core
                 var p = projectiles[i];
                 if (p.PendingEnd != null) continue;
                 var source = GetUnit(p.SourceId);
-                float dt = Math.Min(TickDt * (source?.TimeScaleFor(TimeChannel.Projectile) ?? 1f) * p.Clock.Advance(this), Math.Max(0f, p.Duration - p.Elapsed));
+                float slowScale = 1f;
+                for (int uIdx = 0; uIdx < units.Count; uIdx++)
+                {
+                    var u = units[uIdx];
+                    if (!u.IsAlive || u.ArePassivesDisabled) continue;
+                    for (int aIdx = 0; aIdx < u.abilities.Count; aIdx++)
+                    {
+                        float s = u.abilities[aIdx].ModifyProjectileSpeedScale(this, u, p);
+                        if (s < slowScale) slowScale = s;
+                    }
+                }
+                if (slowScale < 1f) slowScale = Math.Clamp(slowScale, 0.02f, 1f);
+                float dt = Math.Min(TickDt * (source?.TimeScaleFor(TimeChannel.Projectile) ?? 1f) * p.Clock.Advance(this) * slowScale, Math.Max(0f, p.Duration - p.Elapsed));
                 p.Elapsed += dt;
                 if (p.TargetUnitId < 0 && p.TurnRemaining > 0f && dt > 0f)
                 {
@@ -281,7 +307,30 @@ namespace Fbt.Core
                         continue;
                     }
                 }
-                p.Position += p.Direction * step;
+                var nextPos = p.Position + p.Direction * step;
+                if (p.Params.StopOnTerrain && Nav != null && Nav.IsLoaded && step > 1e-4f
+                    && !Nav.TraceDashSegment(p.Position, nextPos, out var hitSafe))
+                {
+                    // Allow street props anchored on fence plinths / wall curbs to exit their starting blocked cell
+                    // smoothly if the flight step moves straight into dash-traversable arena space.
+                    bool exitingPropCurb = p.MapPropId >= 0 && p.Traveled < 96f
+                        && !Nav.IsDashTraversablePoint(p.Position.X, p.Position.Y)
+                        && Nav.IsDashTraversablePoint(nextPos.X, nextPos.Y);
+                    if (!exitingPropCurb)
+                    {
+                        if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                        {
+                            Nav.TraceDashSegmentWithNormal(p.Position, nextPos, out _, out var hitNormal);
+                            if (source.abilities[p.AbilityIndex].OnProjectileTerrainHit(this, source, p, hitSafe, hitNormal))
+                                continue;
+                        }
+                        p.Traveled += Vector2.Distance(p.Position, hitSafe);
+                        p.Position = hitSafe;
+                        p.PendingEnd = ProjectileEnd.Blocked;
+                        continue;
+                    }
+                }
+                p.Position = nextPos;
                 p.Traveled += step;
             }
         }
@@ -385,6 +434,110 @@ namespace Fbt.Core
             return reflected;
         }
 
+        /// <summary>
+        /// Bats own, allied, and/or enemy projectiles inside an arc along <paramref name="aimDirection"/>,
+        /// redirecting and accelerating them with optional distance, duration, and combat-LVL boosts.
+        /// </summary>
+        internal int BatProjectilesInArc(
+            Unit batter,
+            Vector2 aimDirection,
+            float radius,
+            float angle,
+            int maxEnemyLevel,
+            float minSpeed,
+            float speedMultiplier,
+            float minRemainingDistance,
+            float bonusDuration,
+            int levelBonus,
+            int maxLevelCap,
+            bool includeOwn,
+            bool includeAlly,
+            bool includeEnemy,
+            List<Projectile> outBatted = null,
+            bool skipUnitTargetedEnemy = false,
+            List<int> skipProjectileIds = null)
+        {
+            if (batter == null || !batter.IsAlive || !(radius > 0f)) return 0;
+            var dir = SafeForwardOr(aimDirection, batter.Facing);
+            float minDot = angle < 360f ? MathF.Cos(angle * MathF.PI / 360f) : -2f;
+            int count = 0;
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (p.PendingEnd != null || !p.Params.HitUnits || p.LastBattedTick == Tick) continue;
+                if (skipProjectileIds != null && skipProjectileIds.Contains(p.Id)) continue;
+                bool isEnemy = p.Team != batter.Team;
+                bool isOwn = !isEnemy && p.SourceId == batter.Id;
+                bool isAlly = !isEnemy && !isOwn;
+                if (isEnemy && !includeEnemy) continue;
+                if (isEnemy && skipUnitTargetedEnemy && p.TargetUnitId >= 0) continue;
+                if (isOwn && !includeOwn) continue;
+                if (isAlly && !includeAlly) continue;
+                if (isEnemy && (p.Params.Level < 0 || (p.Params.Level == 0 && !p.Params.CollideWithAttacks) || p.Params.Level > maxEnemyLevel))
+                    continue;
+
+                var seg = p.Position - p.From;
+                float segLenSq = seg.LengthSquared();
+                float projT = segLenSq > 1e-6f
+                    ? Math.Clamp(Vector2.Dot(batter.Position - p.From, seg) / segLenSq, 0f, 1f)
+                    : 1f;
+                var closest = p.From + seg * projT;
+                var offset = closest - batter.Position;
+                float dist = offset.Length();
+                float reach = radius + p.Params.Radius;
+                if (dist > reach) continue;
+                if (angle < 360f && dist > p.Params.Radius + HullRadius + 8f
+                    && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f)
+                    continue;
+
+                p.Position = closest;
+                if (isEnemy)
+                {
+                    if (!ParryProjectile(p, batter.Team, dir, batter) || p.PendingEnd != null)
+                        continue;
+                }
+                else
+                {
+                    p.From = p.Position;
+                    p.Team = batter.Team;
+                    p.SenderId = batter.Id;
+                    p.TurnRateRad = 0f;
+                    p.TurnRemaining = 0f;
+                    p.hitTimes.Clear();
+                    p.hitTimes[batter.Id] = p.Elapsed;
+                    EmitEvent(batter.Id, SimEventKind.Parry, position: p.Position);
+                }
+
+                // Aimed linear home-run launch
+                p.Direction = dir;
+                p.TargetUnitId = -1;
+                var pr = p.Params;
+                pr.TargetUnitId = -1;
+                pr.DirectOnly = false;
+                if (levelBonus > 0 && pr.Level < maxLevelCap)
+                    pr.Level = Math.Min(maxLevelCap, pr.Level + levelBonus);
+                if (pr.Level > 0) pr.CollideWithAttacks = true;
+                p.Params = pr;
+
+                p.Speed = Math.Max(p.Speed * Math.Max(1f, speedMultiplier), Math.Max(0f, minSpeed));
+                p.SlowAfter = -1f;
+                p.SlowSpeed = 0f;
+                p.Traveled = 0f;
+                p.Distance = Math.Max(p.Distance, minRemainingDistance);
+                p.Duration = Math.Max(p.Duration, p.Elapsed + Math.Max(0.25f, bonusDuration));
+                if (p.BatBoostCount < byte.MaxValue) p.BatBoostCount++;
+                p.LastBattedTick = Tick;
+
+                var source = GetUnit(p.SourceId);
+                if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                    source.abilities[p.AbilityIndex].OnProjectileBatted(this, source, p, batter);
+
+                outBatted?.Add(p);
+                count++;
+            }
+            return count;
+        }
+
         // Lua ProjectileManagerEx:FinishTick: unit hits first, then distance/duration ends, then on_finish in launch order.
         void FinishProjectiles()
         {
@@ -481,7 +634,7 @@ namespace Fbt.Core
                     }
                 }
                 if (reflectedByAbility || p.PendingEnd != null) break;
-                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source), zeroLevelBlocked: p.Params.CollideWithAttacks);
+                var result = ResolveDefenseInternal(target, p.Params.Level, p.Direction, contact, canParry: true, isProjectile: true, out var normal, out var resolvedDefense, at, EffectiveProjectileAttacker(p, source), zeroLevelBlocked: p.Params.CollideWithAttacks, isUnitTargeted: p.TargetUnitId >= 0);
                 if (p.PendingEnd != null) break;
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
@@ -504,6 +657,7 @@ namespace Fbt.Core
                     p.PendingEnd = ProjectileEnd.Blocked;
                     break;
                 }
+                p.HitEnemy = true;
                 bool prevProjDmg = activeDamageIsProjectile;
                 activeDamageIsProjectile = true;
                 try

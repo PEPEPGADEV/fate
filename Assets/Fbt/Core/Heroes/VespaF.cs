@@ -76,7 +76,8 @@ namespace Fbt.Core
             sim.IsAuthority
                 ? dealt > 0f
                 : rawAmount > 0f && caster != null && caster.OutgoingDamageMultiplier > 0f
-                    && sim.CanHitEnemy(caster, target, isDirect: true);
+                    && sim.CanHitEnemy(caster, target, isDirect: true)
+                    && !sim.WasHitCountered(caster, target, 0f);
 
         internal static void OnSkillDamageDealt(Unit caster)
         {
@@ -434,6 +435,7 @@ namespace Fbt.Core
                 flurryTargetPos = target.Position;
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             if (!flurryHitDealt && (caster.Dash == null || !caster.Dash.Parried) && HitDealtSkillDamage(sim, caster, target, dealt, raw))
             {
                 flurryHitDealt = true;
@@ -468,15 +470,18 @@ namespace Fbt.Core
                             if (def != DefenseResult.Blocked && def != DefenseResult.Parried)
                             {
                                 float dealtFin = sim.ApplyMagicalDamage(caster, target, rawFin);
-                                if (!flurryHitDealt && HitDealtSkillDamage(sim, caster, target, dealtFin, rawFin))
+                                if (!sim.WasHitCountered(caster, target, dealtFin))
                                 {
-                                    flurryHitDealt = true;
-                                    OnSkillDamageDealt(caster);
+                                    if (!flurryHitDealt && HitDealtSkillDamage(sim, caster, target, dealtFin, rawFin))
+                                    {
+                                        flurryHitDealt = true;
+                                        OnSkillDamageDealt(caster);
+                                    }
+                                    VespaD.TriggerTremorBurst(sim, caster, target);
+                                    LastFinisherTick = sim.Tick;
+                                    LastFinisherTargetId = target.Id;
+                                    LastFinisherPos = target.Position;
                                 }
-                                VespaD.TriggerTremorBurst(sim, caster, target);
-                                LastFinisherTick = sim.Tick;
-                                LastFinisherTargetId = target.Id;
-                                LastFinisherPos = target.Position;
                             }
                         }
                     }

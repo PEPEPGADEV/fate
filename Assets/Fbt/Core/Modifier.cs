@@ -62,6 +62,7 @@ namespace Fbt.Core
         public virtual float IncomingHealingReductionPercent => 0f;
         public virtual float BaseShopDiscountPercent => 0f;
         public virtual bool PreventsMasterReturn => false;
+        public virtual bool PreventsLethalDamage => false;
         public virtual float BarrierAmount => 0f;
         public virtual float BarrierMaxAmount => 0f;
         internal virtual float AbsorbBarrier(float amount) => 0f;
@@ -153,6 +154,8 @@ namespace Fbt.Core
         public bool Persistent { get; internal set; }
         /// <summary>When true, blocks/parries projectiles only and lets melee attacks pass through.</summary>
         public bool ProjectilesOnly { get; internal set; }
+        /// <summary>When true, unit-targeted skills (and tracking unit-targeted projectiles/dashes) bypass this defense.</summary>
+        public bool BypassedByUnitTarget { get; internal set; }
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && !Persistent;
 
         internal override void OnDispelled(Simulation sim, Unit target)
@@ -169,6 +172,7 @@ namespace Fbt.Core
             w.Write(SourceAbility);
             w.Write(Persistent);
             w.Write(ProjectilesOnly);
+            w.Write(BypassedByUnitTarget);
         }
 
         internal override void Read(BinaryReader r)
@@ -179,6 +183,7 @@ namespace Fbt.Core
             SourceAbility = r.ReadInt32();
             Persistent = r.ReadBoolean();
             ProjectilesOnly = r.ReadBoolean();
+            BypassedByUnitTarget = r.ReadBoolean();
             if (Level < 0 || Level > 6 || !(Angle > 0f && Angle <= 360f) || parry > (byte)ParryKind.ReflectProjectiles
                 || SourceAbility < -1 || SourceAbility >= Parent.Abilities.Count)
                 throw new InvalidDataException("Bad defense modifier.");
@@ -753,6 +758,13 @@ namespace Fbt.Core
             Register<BatMarkModifier>();
             Register<BatRecastModifier>();
             Register<DustRevealModifier>();
+            Register<MetalBatSpiritAuraModifier>();
+            Register<MetalBatUndyingModifier>();
+            Register<MetalBatComboHoldModifier>();
+            Register<MetalBatLaunchedModifier>();
+            Register<MetalBatCrippledModifier>();
+            Register<MetalBatBarrierModifier>();
+            Register<MetalBatHasteModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

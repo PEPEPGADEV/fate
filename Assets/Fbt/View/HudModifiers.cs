@@ -772,6 +772,7 @@ namespace Fbt.View
                 }
             }
             CollectLeiHengAmmoBuff(unit, results, includeTooltipText);
+            CollectMetalBatStatusBuffs(unit, results, includeTooltipText);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
             {

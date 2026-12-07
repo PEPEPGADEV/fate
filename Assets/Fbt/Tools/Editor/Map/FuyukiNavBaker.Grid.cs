@@ -335,6 +335,55 @@ namespace Fbt.Tools
             }
         }
 
+        static void RasterizeRoadMask(MeshFilter mf, int onlySurf, float ox, float oy, int nw, int nh, float cell, byte[] roadMask)
+        {
+            var mesh = mf.sharedMesh;
+            if (mesh == null || !mesh.isReadable) return;
+            var xf = mf.transform.localToWorldMatrix;
+            var verts = mesh.vertices;
+            float u = WorldScale.MetersPerUnit;
+            int s0 = onlySurf < 0 ? 0 : onlySurf;
+            int s1 = onlySurf < 0 ? mesh.subMeshCount - 1 : onlySurf;
+
+            for (int s = s0; s <= s1 && s < mesh.subMeshCount; s++)
+            {
+                var tris = mesh.GetTriangles(s);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    Vector3 w0 = xf.MultiplyPoint3x4(verts[tris[t]]);
+                    Vector3 w1 = xf.MultiplyPoint3x4(verts[tris[t + 1]]);
+                    Vector3 w2 = xf.MultiplyPoint3x4(verts[tris[t + 2]]);
+                    Vector3 fn = Vector3.Cross(w1 - w0, w2 - w0);
+                    float ln = fn.magnitude;
+                    if (ln < 1e-9f || Mathf.Abs(fn.y / ln) < 0.45f) continue;
+
+                    float x0 = w0.x / u, y0 = w0.z / u;
+                    float x1 = w1.x / u, y1 = w1.z / u;
+                    float x2 = w2.x / u, y2 = w2.z / u;
+                    float minx = Mathf.Min(x0, Mathf.Min(x1, x2));
+                    float maxx = Mathf.Max(x0, Mathf.Max(x1, x2));
+                    float miny = Mathf.Min(y0, Mathf.Min(y1, y2));
+                    float maxy = Mathf.Max(y0, Mathf.Max(y1, y2));
+                    int c0 = Mathf.Max(0, Mathf.FloorToInt((minx - ox) / cell));
+                    int c1 = Mathf.Min(nw - 1, Mathf.FloorToInt((maxx - ox) / cell));
+                    int r0 = Mathf.Max(0, Mathf.FloorToInt((miny - oy) / cell));
+                    int r1 = Mathf.Min(nh - 1, Mathf.FloorToInt((maxy - oy) / cell));
+                    for (int r = r0; r <= r1; r++)
+                    {
+                        float py = oy + (r + 0.5f) * cell;
+                        int rowOff = r * nw;
+                        for (int c = c0; c <= c1; c++)
+                        {
+                            if (roadMask[rowOff + c] != 0) continue;
+                            float px = ox + (c + 0.5f) * cell;
+                            if (PointInTri(px, py, x0, y0, x1, y1, x2, y2))
+                                roadMask[rowOff + c] = 1;
+                        }
+                    }
+                }
+            }
+        }
+
         static bool TriOverlapsRect(float x0, float y0, float x1, float y1, float x2, float y2,
             float rx0, float ry0, float rx1, float ry1)
         {

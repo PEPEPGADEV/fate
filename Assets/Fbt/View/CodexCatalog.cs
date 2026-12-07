@@ -535,6 +535,51 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag($"{lhg.PassCount + 1}-монетный шквал · 1 кольцо Манг (望) · Tremor - Scorch", CodexTagKind.Combo));
                     break;
+                case MetalBatD mbd:
+                    node.Tags.Add(new CodexTag($"Пассивно · Боевой Дух (0–{mbd.MaxSpirit(unit):0}): +{mbd.EffectiveStrengthPer10Spirit(unit):0.#} СИЛ / 10 Духа, МС, скр. каста", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"Глаз Бэттера: −{Mathf.RoundToInt((1f - mbd.SlowSpeedScale) * 100f)}% скорости чужих снарядов ({mbd.SlowRadius:0} u, {mbd.EffectiveSlowAngle(unit):0}°)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Машины остаются · малые объекты разбиваются о врагов", CodexTagKind.Synergy));
+                    break;
+                case MetalBatDHeavyBall mbhb:
+                    node.Tags.Add(new CodexTag($"Талант: Тяжёлый мяч · таргетный апперкот ({mbhb.CastRange:0} u)", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Подброс {mbhb.LaunchDuration:0.##} с → Q бьёт с +1 LVL и сметает всех на пути", CodexTagKind.Combo));
+                    break;
+                case MetalBatQ mbq:
+                    node.Tags.Add(new CodexTag("Отбивает снаряды и максимум 1 объект (включая W/R)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Стан {mbq.KnockbackStunDuration:0.##} с + отброс {mbq.EffectiveKnockbackDistance(unit):0} u", CodexTagKind.Neutral));
+                    break;
+                case MetalBatW mbw:
+                    node.Tags.Add(new CodexTag($"{mbw.EffectiveMaxCharges(unit)} заряда · щит LVL {mbw.EffectiveShieldLevel(unit)} ({mbw.AirDuration:0.#} с)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("На дорогах подкидывает люки · Q/E/R → хоум-ран", CodexTagKind.Synergy));
+                    break;
+                case MetalBatE mbe:
+                    int eMaxProps = mbe.EffectiveMaxPropsPerDash(unit);
+                    string ePropWord = eMaxProps == 1 ? "1 объекта" : $"{eMaxProps} объектов";
+                    node.Tags.Add(new CodexTag($"Таран своих/союзных снарядов и до {ePropWord} · LVL {mbe.EffectiveCombatLevel(unit)}", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Стан {mbe.KnockbackStunDuration:0.##} с + отброс {mbe.EffectiveKnockbackDistance(unit):0} u", CodexTagKind.Neutral));
+                    break;
+                case MetalBatF mbf:
+                    node.Tags.Add(new CodexTag($"Защита LVL {mbf.EffectiveDeflectLevel(unit)} (пробивается таргетными скиллами)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Стан {mbf.FinalStunDuration:0.##} с финальным ударом · только снаряды", CodexTagKind.Synergy));
+                    break;
+                case MetalBatR mbr:
+                    node.Tags.Add(new CodexTag($"Запускает до {mbr.EffectiveMaxPropsLaunched(unit)} объектов в {mbr.PropLaunchRadius:0} u · подбрасывает {mbr.EffectivePopPropCount(unit)} щита", CodexTagKind.Synergy));
+                    break;
+                case MetalBatTUnbroken mbtu:
+                    node.Tags.Add(new CodexTag("Талант: Несломленный дух · только <50% HP / бессмертие", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Тратит весь Дух (+{mbtu.SpiritDamagePctPerPoint:0.##}%/Дух) · {mbtu.MinDamageMultiplier:0.#}–{mbtu.MaxDamageMultiplier:0.#}× СИЛ", CodexTagKind.Combo));
+                    break;
+                case MetalBatTCatch mbtc:
+                    node.Tags.Add(new CodexTag("Талант: Техничность · перехват в полёте / после удара", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Снаряд → слэм · Герой → обратный удар + повторный слэм", CodexTagKind.Combo));
+                    break;
+                case MetalBatCombo mbg:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Защита LVL {mbg.EffectiveDefenseLevel(unit)} (360°) · буйство {mbg.SlamDuration:0.#} с ({mbg.SlamRadius:0} u)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Макс. Дух при попадании · финал: отброс {mbg.FinalKnockbackDistance:0} u", CodexTagKind.Synergy));
+                    break;
             }
         }
 

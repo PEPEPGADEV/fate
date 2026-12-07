@@ -322,7 +322,7 @@ namespace Fbt.Core.Tests
             // Reset cooldown and debuffs for full-range test.
             for (int i = 0; i < TestTime.Ticks(sf.Cooldown + 0.2f); i++) sim.Step();
             sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
-            enemy.Position = new Vector2(985f, 0f); // clone travels full 850u (100% range) before forward reach triggers hit
+            enemy.Position = new Vector2(1085f, 0f); // clone travels full 950u (100% range) before forward reach triggers hit
             float enemyBaseVision = sim.GetUnitVision(enemy).Radius;
             float enemyBaseMs = enemy.CurrentMoveSpeed;
             float enemyStartHp = enemy.Health;

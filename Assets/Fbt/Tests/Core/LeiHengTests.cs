@@ -2554,5 +2554,394 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(combo.Cooldown, combo.CooldownRemaining, 1e-4f,
                 "LeiHengCombo must ignore CDR CooldownMultiplier too");
         }
+
+        static Unit SpawnVespa(Simulation sim, int team, Vector2 pos)
+        {
+            var kv = HeroData.Hero(Loadouts.VespaHero);
+            return sim.Spawn(team, pos, Kv1.Float(kv, "StatusHealth", 2000f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.Vespa);
+        }
+
+        static Unit SpawnZenitsu(Simulation sim, int team, Vector2 pos)
+        {
+            var kv = HeroData.Hero(Loadouts.ZenitsuHero);
+            return sim.Spawn(team, pos, Kv1.Float(kv, "StatusHealth", 1800f), Kv1.Float(kv, "MovementSpeed", 315f), Loadouts.Zenitsu);
+        }
+
+        [Test]
+        public void CapoIIII_CountersHighSpeedZenitsuAndVespaDashes_WithRealisticViewLag()
+        {
+            // 1. Zenitsu full-charge Q (10000 u/s) dashing straight through reloading Lei Heng with ViewLag = 6 ticks.
+            var simZ = new Simulation();
+            var lhZ = SpawnLeiHeng(simZ, 0, Vector2.Zero);
+            var zen = SpawnZenitsu(simZ, 1, new Vector2(500f, 0f));
+            lhZ.ViewLag = 6f;
+            simZ.AddTalentCurrency(lhZ, TalentTier.Yellow, 1);
+            Assert.IsTrue(simZ.UnlockTalent(lhZ, LeiHengTalents.CapoIIII));
+            simZ.AddTalentCurrency(zen, TalentTier.Yellow, 1);
+            Assert.IsTrue(simZ.UnlockTalent(zen, ZenitsuTalents.LightningForm));
+            var zenD = ZenitsuD.Of(zen);
+            zenD.StoredCharge = zenD.MaxCharge;
+            var lhZD = LeiHengD.Of(lhZ);
+            lhZD.Ammo = 2;
+
+            Assert.IsTrue(simZ.Apply(lhZ, Order.Cast(IndexOf<LeiHengD>(lhZ), Vector2.Zero)));
+            StepSeconds(simZ, 0.15f);
+            float lhHpBefore = lhZ.Health;
+            float zenHpBefore = zen.Health;
+
+            Assert.IsTrue(simZ.Apply(zen, Order.Cast(0, new Vector2(-950f, 0f))));
+            bool zenHalted = false;
+            bool zenStunned = false;
+            bool lhStunned = false;
+            int zenSlashHits = 0;
+            for (int t = 0; t < 60; t++)
+            {
+                float hpBeforeTick = zen.Health;
+                simZ.Step();
+                if (lhZ.IsStunned) lhStunned = true;
+                if (zen.IsStunned) zenStunned = true;
+                if (lhZD.CounterHitsRemaining > 0 && zen.Dash == null) zenHalted = true;
+                if (hpBeforeTick - zen.Health > 30f) zenSlashHits++;
+            }
+            Assert.AreEqual(lhHpBefore, lhZ.Health, 1e-3f, "Capo IIII must negate Zenitsu Q damage even at ViewLag = 6.");
+            Assert.IsFalse(lhStunned, "Zenitsu Q must not stun Lei Heng when countered.");
+            Assert.IsTrue(zenHalted, "Capo IIII must immediately halt Zenitsu's dash at contact.");
+            Assert.IsTrue(zenStunned, "Capo IIII counter must hit and stun Zenitsu even at ViewLag = 6.");
+            Assert.AreEqual(2, zenSlashHits, "Both Capo IIII counter slashes must connect with Zenitsu.");
+            Assert.Less(zen.Health, zenHpBefore - 100f);
+            Assert.IsFalse(zenD.HasMark(lhZ.Id));
+            Assert.AreEqual(lhZD.EffectiveMaxAmmo(lhZ), lhZD.Ammo, "Counter completion must refill Lei Heng's cylinder.");
+
+            // 2. Vespa F 3+ stack flurry (8400 u/s) with Client ViewLag = 6.
+            var simV = new Simulation();
+            var lhV = SpawnLeiHeng(simV, 0, Vector2.Zero);
+            var vespa = SpawnVespa(simV, 1, new Vector2(1600f, 0f));
+            lhV.ViewLag = 6f;
+            simV.AddTalentCurrency(lhV, TalentTier.Yellow, 1);
+            Assert.IsTrue(simV.UnlockTalent(lhV, LeiHengTalents.CapoIIII));
+            var vF = VespaF.Of(vespa);
+            Assert.IsTrue(simV.Apply(vespa, Order.Cast(IndexOf<VespaF>(vespa), Vector2.Zero)));
+            StepSeconds(simV, vF.CastTime + 0.05f);
+            Assert.IsTrue(vF.BuffActive, "Vespa F speed buff must be active after castpoint.");
+
+            float lhVHpBefore = lhV.Health;
+            float vespaHpBefore = vespa.Health;
+
+            // Walk Vespa toward Lei Heng to build >= 3 F stacks (~1200 u) and auto-trigger flurry into reloading Lei Heng.
+            Assert.IsTrue(simV.Apply(vespa, Order.Move(lhV.Position)));
+            bool startedReload = false;
+            bool vespaStunned = false;
+            bool sawFlurryTrigger = false;
+            int vespaSlashHits = 0;
+            for (int t = 0; t < 180; t++)
+            {
+                if (!startedReload && Vector2.Distance(vespa.Position, lhV.Position) <= 550f)
+                {
+                    startedReload = true;
+                    Assert.IsTrue(simV.Apply(lhV, Order.Cast(IndexOf<LeiHengD>(lhV), Vector2.Zero)));
+                }
+                float hpBeforeTick = vespa.Health;
+                simV.Step();
+                if (vF.FlurryActive) sawFlurryTrigger = true;
+                if (vespa.IsStunned) vespaStunned = true;
+                if (hpBeforeTick - vespa.Health > 30f) vespaSlashHits++;
+            }
+            Assert.IsTrue(startedReload);
+            Assert.IsTrue(sawFlurryTrigger, "Vespa F flurry must have triggered against Lei Heng.");
+            Assert.AreEqual(lhVHpBefore, lhV.Health, 1e-3f, "Capo IIII must negate Vespa F flurry damage and abort remaining passes.");
+            Assert.IsFalse(vF.FlurryActive, "Vespa F flurry must terminate immediately on Capo IIII counter.");
+            Assert.IsTrue(vespaStunned, "Capo IIII must stun Vespa out of F flurry even at ViewLag = 6.");
+            Assert.AreEqual(2, vespaSlashHits, "Both Capo IIII counter slashes must hit Vespa.");
+            Assert.Less(vespa.Health, vespaHpBefore - 100f);
+        }
+
+        [Test]
+        public void CapoIIII_GapCloseDashesMidRangeVespaW_AndRoundTripsMidDashSnapshot()
+        {
+            var sim = new Simulation();
+            var lh = SpawnLeiHeng(sim, 0, Vector2.Zero);
+            var vespa = SpawnVespa(sim, 1, new Vector2(220f, 0f));
+            lh.ViewLag = 5f;
+            sim.AddTalentCurrency(lh, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.CapoIIII));
+            var d = LeiHengD.Of(lh);
+            d.Ammo = 1;
+
+            Assert.IsTrue(sim.Apply(lh, Order.Cast(IndexOf<LeiHengD>(lh), Vector2.Zero)));
+            sim.Step();
+
+            float lhHpBefore = lh.Health;
+            float vespaHpBefore = vespa.Health;
+            // Vespa dashes backward to (430, 0) (> 240 u instant range, <= 450 u Vespa W thrust reach & 500 u Capo IIII range).
+            Assert.IsTrue(sim.Apply(vespa, Order.Cast(IndexOf<VespaW>(vespa), new Vector2(430f, 0f))));
+
+            bool sawGapDash = false;
+            bool roundTripped = false;
+            int slashHits = 0;
+            for (int t = 0; t < 80; t++)
+            {
+                float hpBeforeTick = vespa.Health;
+                sim.Step();
+                if (hpBeforeTick - vespa.Health > 30f) slashHits++;
+                if (!sawGapDash && d.IsCounterGapDashing(lh))
+                {
+                    sawGapDash = true;
+                    Assert.AreEqual(2, d.CounterHitsRemaining);
+                    Assert.IsTrue(vespa.IsStunned, "Gap-close counter must apply pre-dash stagger stun to unshielded attacker.");
+                    var snap = Snapshot(sim);
+                    var mirror = new Simulation(isAuthority: false);
+                    Restore(mirror, snap);
+                    CollectionAssert.AreEqual(snap, Snapshot(mirror), "Mid-gap-dash Capo IIII state must round-trip.");
+                    roundTripped = true;
+                }
+            }
+
+            Assert.IsTrue(sawGapDash, "Countering Vespa W from 430 u must launch Capo IIII gap-close dash.");
+            Assert.IsTrue(roundTripped);
+            Assert.AreEqual(lhHpBefore, lh.Health, 1e-3f, "Capo IIII must negate Vespa W damage.");
+            Assert.AreEqual(2, slashHits, "Gap-close Capo IIII must close distance and land both slashes.");
+            Assert.Less(vespa.Health, vespaHpBefore - 90f);
+            Assert.Greater(lh.Position.X, 200f, "Lei Heng must have dashed toward Vespa.");
+            Assert.AreEqual(d.EffectiveMaxAmmo(lh), d.Ammo, "Reload must complete after gap-close Double Slash.");
+        }
+
+        [Test]
+        public void CapoIIII_HaltsHwandoVespaE2AndEWave_AndDoesNotProcOnZeroDamageHwandoD()
+        {
+            // 1. Hwando Vespa E2 (IgnoresStunDuringDash == true): Capo IIII must halt the dash, prevent Gungnir impale, and land both slashes.
+            var sim1 = new Simulation();
+            var lh1 = SpawnLeiHeng(sim1, 0, Vector2.Zero);
+            var vespa1 = SpawnVespa(sim1, 1, new Vector2(400f, 0f));
+            lh1.ViewLag = 4f;
+            sim1.AddTalentCurrency(lh1, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim1.UnlockTalent(lh1, LeiHengTalents.CapoIIII));
+            sim1.AddTalentCurrency(vespa1, TalentTier.Red, 1);
+            Assert.IsTrue(sim1.UnlockTalent(vespa1, VespaTalents.Hwando));
+
+            var stinger = VespaE.Of(vespa1).Stinger;
+            Assert.IsNotNull(stinger);
+            Assert.IsTrue(sim1.Apply(lh1, Order.Cast(IndexOf<LeiHengD>(lh1), Vector2.Zero)));
+            sim1.Step();
+            float lh1Hp = lh1.Health;
+            float v1Hp = vespa1.Health;
+
+            stinger.Execute(sim1, vespa1, CastTarget.At(new Vector2(-400f, 0f)));
+            Assert.IsNotNull(vespa1.Dash, "Hwando Vespa E2 Stinger dash must start.");
+            Assert.IsTrue(stinger.IgnoresStunDuringDash(vespa1, vespa1.Dash), "Hwando E2 must ignore stuns during dash.");
+            bool e2StoppedEarly = false;
+            bool lh1Stunned = false;
+            int e2SlashHits = 0;
+            for (int t = 0; t < 80; t++)
+            {
+                float hpBeforeTick = vespa1.Health;
+                sim1.Step();
+                if (lh1.IsStunned) lh1Stunned = true;
+                if (LeiHengD.Of(lh1).CounterHitsRemaining > 0 && vespa1.Dash == null) e2StoppedEarly = true;
+                if (hpBeforeTick - vespa1.Health > 30f) e2SlashHits++;
+            }
+            Assert.AreEqual(lh1Hp, lh1.Health, 1e-3f, "Capo IIII must negate Hwando E2 damage.");
+            Assert.IsFalse(lh1Stunned, "Countered Hwando E2 must not stun or impale Lei Heng.");
+            Assert.IsTrue(e2StoppedEarly, "Capo IIII must halt stun-immune Hwando E2 dash via EndDash.");
+            Assert.AreEqual(2, e2SlashHits, "Both Capo IIII slashes must land on halted Hwando Vespa.");
+            Assert.Less(vespa1.Health, v1Hp - 100f);
+
+            // 2. Hwando Vespa E melee cleave: countered -> must NOT fire the 3.8x AGI wave projectile or deal damage.
+            var sim2 = new Simulation();
+            var lh2 = SpawnLeiHeng(sim2, 0, Vector2.Zero);
+            var vespa2 = SpawnVespa(sim2, 1, new Vector2(220f, 0f));
+            sim2.AddTalentCurrency(lh2, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim2.UnlockTalent(lh2, LeiHengTalents.CapoIIII));
+            sim2.AddTalentCurrency(vespa2, TalentTier.Red, 1);
+            Assert.IsTrue(sim2.UnlockTalent(vespa2, VespaTalents.Hwando));
+
+            Assert.IsTrue(sim2.Apply(lh2, Order.Cast(IndexOf<LeiHengD>(lh2), Vector2.Zero)));
+            Assert.IsTrue(sim2.Apply(vespa2, Order.Cast(IndexOf<VespaE>(vespa2), lh2.Position)));
+            float lh2Hp = lh2.Health;
+            float v2Hp = vespa2.Health;
+            bool waveSpawned = false;
+            int eSlashHits = 0;
+            for (int t = 0; t < 90; t++)
+            {
+                float hpBeforeTick = vespa2.Health;
+                sim2.Step();
+                if (sim2.Projectiles.Count > 0) waveSpawned = true;
+                if (hpBeforeTick - vespa2.Health > 30f) eSlashHits++;
+            }
+            Assert.IsFalse(waveSpawned, "Countered Hwando Vespa E must not launch its 3.8x AGI wave projectile.");
+            Assert.AreEqual(lh2Hp, lh2.Health, 1e-3f, "Lei Heng must take 0 damage from countered Hwando Vespa E.");
+            Assert.AreEqual(2, eSlashHits, "Hwando Vespa must take both Capo IIII slashes.");
+            Assert.Less(vespa2.Health, v2Hp - 100f);
+
+            // 3. Hwando Vespa D (0-damage spin): must NOT proc Capo IIII; stuns and interrupts Reload as intended.
+            var sim3 = new Simulation();
+            var lh3 = SpawnLeiHeng(sim3, 0, Vector2.Zero);
+            var vespa3 = SpawnVespa(sim3, 1, new Vector2(180f, 0f));
+            sim3.AddTalentCurrency(lh3, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim3.UnlockTalent(lh3, LeiHengTalents.CapoIIII));
+            sim3.AddTalentCurrency(vespa3, TalentTier.Red, 1);
+            Assert.IsTrue(sim3.UnlockTalent(vespa3, VespaTalents.Hwando));
+            var d3 = LeiHengD.Of(lh3);
+
+            Assert.IsTrue(sim3.Apply(lh3, Order.Cast(IndexOf<LeiHengD>(lh3), Vector2.Zero)));
+            Assert.IsTrue(sim3.Apply(vespa3, Order.Cast(IndexOf<VespaHwandoD>(vespa3), Vector2.Zero)));
+            float v3Hp = vespa3.Health;
+            bool lh3Stunned = false;
+            bool counterEverTriggered = false;
+            for (int t = 0; t < 40; t++)
+            {
+                sim3.Step();
+                if (lh3.IsStunned) lh3Stunned = true;
+                if (d3.CounterHitsRemaining > 0) counterEverTriggered = true;
+            }
+            Assert.IsFalse(counterEverTriggered, "Zero-damage Hwando Vespa D must NOT proc Capo IIII.");
+            Assert.IsTrue(lh3Stunned, "Zero-damage Hwando Vespa D must stun reloading Lei Heng.");
+            Assert.AreEqual(v3Hp, vespa3.Health, 1e-3f, "Hwando Vespa must take 0 damage from non-proccing Reload.");
+        }
+
+        [Test]
+        public void CapoIIII_BlocksZenitsuRed1RetaliationAndCloseTPasses()
+        {
+            // 1. Red 1 Zenitsu near max charge dashing into Capo IIII: Retaliation burst must not damage or stun Lei Heng.
+            var sim1 = new Simulation();
+            var lh1 = SpawnLeiHeng(sim1, 0, Vector2.Zero);
+            var zen1 = SpawnZenitsu(sim1, 1, new Vector2(300f, 0f));
+            sim1.AddTalentCurrency(lh1, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim1.UnlockTalent(lh1, LeiHengTalents.CapoIIII));
+            sim1.AddTalentCurrency(zen1, TalentTier.Red, 1);
+            Assert.IsTrue(sim1.UnlockTalent(zen1, ZenitsuTalents.ThunderRetaliation));
+            var zen1D = ZenitsuD.Of(zen1);
+            zen1D.StoredCharge = zen1D.EffectiveMaxCharge(zen1) - 0.05f; // Any counter hit pushes to max and fires Retaliation
+
+            Assert.IsTrue(sim1.Apply(lh1, Order.Cast(IndexOf<LeiHengD>(lh1), Vector2.Zero)));
+            sim1.Step();
+            float lh1Hp = lh1.Health;
+            Assert.IsTrue(sim1.Apply(zen1, Order.Cast(0, new Vector2(-600f, 0f))));
+            bool lh1Stunned = false;
+            for (int t = 0; t < 90; t++)
+            {
+                sim1.Step();
+                if (lh1.IsStunned) lh1Stunned = true;
+            }
+            Assert.AreEqual(lh1Hp, lh1.Health, 1e-3f, "Zenitsu Red 1 Retaliation triggered by counter Slash 1 must deal 0 damage to Lei Heng.");
+            Assert.IsFalse(lh1Stunned, "Zenitsu Red 1 Retaliation triggered by counter Slash 1 must not stun Lei Heng.");
+
+            // 2. Zenitsu T close opening (from 320 u -> triggers Capo IIII gap-close dash) must not launch passes.
+            var sim2 = new Simulation();
+            var lh2 = SpawnLeiHeng(sim2, 0, Vector2.Zero);
+            var zen2 = SpawnZenitsu(sim2, 1, new Vector2(320f, 0f));
+            sim2.AddTalentCurrency(lh2, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim2.UnlockTalent(lh2, LeiHengTalents.CapoIIII));
+            var zen2D = ZenitsuD.Of(zen2);
+            zen2D.StoredCharge = zen2D.MaxCharge;
+            var zen2T = ZenitsuT.Of(zen2);
+
+            Assert.IsTrue(sim2.Apply(lh2, Order.Cast(IndexOf<LeiHengD>(lh2), Vector2.Zero)));
+            sim2.Step();
+            float lh2Hp = lh2.Health;
+            float zen2Hp = zen2.Health;
+            Assert.IsTrue(sim2.Apply(zen2, Order.CastOn(IndexOf<ZenitsuT>(zen2), lh2.Id, lh2.Position)));
+            bool enteredPasses = false;
+            bool sawGapDash = false;
+            int zen2SlashHits = 0;
+            for (int t = 0; t < 90; t++)
+            {
+                float hpBeforeTick = zen2.Health;
+                sim2.Step();
+                if (zen2T.Stage == ThunderDanceStage.Passes) enteredPasses = true;
+                if (LeiHengD.Of(lh2).IsCounterGapDashing(lh2)) sawGapDash = true;
+                if (hpBeforeTick - zen2.Health > 30f) zen2SlashHits++;
+            }
+            Assert.IsFalse(enteredPasses, "Countered Zenitsu T close opening must not launch pass dashes.");
+            Assert.IsTrue(sawGapDash, "Countering Zenitsu T opening from 320 u must gap-close dash.");
+            Assert.AreEqual(lh2Hp, lh2.Health, 1e-3f, "Capo IIII must negate Zenitsu T close opening hit.");
+            Assert.AreEqual(2, zen2SlashHits, "Capo IIII gap-close counter must land both slashes on Zenitsu.");
+            Assert.Less(zen2.Health, zen2Hp - 100f);
+        }
+
+        [Test]
+        public void CapoIIII_StrikesAtLevel3_PiercesLevel1And2Shields_BlockedByLevel3UnlessBoosted()
+        {
+            // 1. Red 2 TiantuiStar at 0 ammo (-1 CombatLevelBonus) STILL strikes at LVL 3 and pierces LVL 2 shield!
+            var sim1 = new Simulation();
+            var lh1 = SpawnLeiHeng(sim1, 0, Vector2.Zero);
+            var enemy1 = SpawnVespa(sim1, 1, new Vector2(180f, 0f));
+            sim1.AddTalentCurrency(lh1, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim1.UnlockTalent(lh1, LeiHengTalents.CapoIIII));
+            sim1.AddTalentCurrency(lh1, TalentTier.Red, 1);
+            Assert.IsTrue(sim1.UnlockTalent(lh1, LeiHengTalents.TiantuiStar));
+            var d1 = LeiHengD.Of(lh1);
+            d1.Ammo = 0;
+            d1.LoadedKind = LeiHengAmmoKind.None;
+            sim1.Step();
+            Assert.AreEqual(-1, lh1.CombatLevelBonus, "Red 2 at 0 ammo gives -1 CombatLevelBonus.");
+            Assert.AreEqual(3, d1.EffectiveCounterCombatLevel(lh1, out _), "Capo IIII counter floor must stay LVL 3 even when empty.");
+
+            sim1.ApplyDefense(enemy1, enemy1, level: 2, duration: 2f, angle: 360f, ParryKind.None, persistent: true);
+            Assert.IsTrue(sim1.Apply(lh1, Order.Cast(IndexOf<LeiHengD>(lh1), Vector2.Zero)));
+            sim1.Step();
+            float e1HpBefore = enemy1.Health;
+            Assert.IsTrue(sim1.Apply(enemy1, Order.Cast(IndexOf<VespaW>(enemy1), lh1.Position)));
+            int e1SlashHits = 0;
+            for (int t = 0; t < 50; t++)
+            {
+                float hpBeforeTick = enemy1.Health;
+                sim1.Step();
+                if (hpBeforeTick - enemy1.Health > 30f) e1SlashHits++;
+            }
+            Assert.IsTrue(enemy1.modifiers.Exists(m => m is DefenseModifier dm && dm.Level == 2), "Persistent LVL 2 shield must have remained active during counter.");
+            Assert.AreEqual(2, e1SlashHits, "LVL 3 Capo IIII counter must pierce LVL 2 shield on both slashes.");
+            Assert.Less(enemy1.Health, e1HpBefore - 80f);
+
+            // 2. Base Capo IIII (LVL 3) vs LVL 3 shield at mid-range (360 u gap-close): blocked (0 dmg, no free stagger stun).
+            var sim2 = new Simulation();
+            var lh2 = SpawnLeiHeng(sim2, 0, Vector2.Zero);
+            var enemy2 = SpawnVespa(sim2, 1, new Vector2(200f, 0f));
+            sim2.AddTalentCurrency(lh2, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim2.UnlockTalent(lh2, LeiHengTalents.CapoIIII));
+            sim2.ApplyDefense(enemy2, enemy2, level: 3, duration: 2f, angle: 360f, ParryKind.None, persistent: true);
+
+            Assert.IsTrue(sim2.Apply(lh2, Order.Cast(IndexOf<LeiHengD>(lh2), Vector2.Zero)));
+            sim2.Step();
+            float e2HpBefore = enemy2.Health;
+            // Dash away to (360, 0) so Capo IIII triggers gap-close dash against enemy2's LVL 3 shield.
+            Assert.IsTrue(sim2.Apply(enemy2, Order.Cast(IndexOf<VespaW>(enemy2), new Vector2(360f, 0f))));
+            bool enemy2EverStunned = false;
+            bool sawGapDash2 = false;
+            for (int t = 0; t < 60; t++)
+            {
+                sim2.Step();
+                if (LeiHengD.Of(lh2).IsCounterGapDashing(lh2)) sawGapDash2 = true;
+                if (enemy2.IsStunned) enemy2EverStunned = true;
+            }
+            Assert.IsTrue(sawGapDash2, "Capo IIII must gap-close dash against mid-range LVL 3 shielded attacker.");
+            Assert.AreEqual(e2HpBefore, enemy2.Health, 1e-3f, "LVL 3 shield must block base LVL 3 Capo IIII counter slashes.");
+            Assert.IsFalse(enemy2EverStunned, "LVL 3 shield must prevent pre-dash stagger stun and slash stuns.");
+
+            // 3. Boosted Capo IIII (Red 2 loaded -> +1 LVL = LVL 4) pierces LVL 3 shield!
+            var sim3 = new Simulation();
+            var lh3 = SpawnLeiHeng(sim3, 0, Vector2.Zero);
+            var enemy3 = SpawnVespa(sim3, 1, new Vector2(180f, 0f));
+            sim3.AddTalentCurrency(lh3, TalentTier.Yellow, 1);
+            Assert.IsTrue(sim3.UnlockTalent(lh3, LeiHengTalents.CapoIIII));
+            sim3.AddTalentCurrency(lh3, TalentTier.Red, 1);
+            Assert.IsTrue(sim3.UnlockTalent(lh3, LeiHengTalents.TiantuiStar));
+            sim3.Step();
+            Assert.AreEqual(4, LeiHengD.Of(lh3).EffectiveCounterCombatLevel(lh3, out _));
+            sim3.ApplyDefense(enemy3, enemy3, level: 3, duration: 2f, angle: 360f, ParryKind.None, persistent: true);
+
+            Assert.IsTrue(sim3.Apply(lh3, Order.Cast(IndexOf<LeiHengD>(lh3), Vector2.Zero)));
+            sim3.Step();
+            float e3HpBefore = enemy3.Health;
+            Assert.IsTrue(sim3.Apply(enemy3, Order.Cast(IndexOf<VespaW>(enemy3), lh3.Position)));
+            int e3SlashHits = 0;
+            for (int t = 0; t < 50; t++)
+            {
+                float hpBeforeTick = enemy3.Health;
+                sim3.Step();
+                if (hpBeforeTick - enemy3.Health > 30f) e3SlashHits++;
+            }
+            Assert.AreEqual(2, e3SlashHits, "LVL 4 boosted Capo IIII counter must pierce LVL 3 shield on both slashes.");
+            Assert.Less(enemy3.Health, e3HpBefore - 100f);
+        }
     }
 }

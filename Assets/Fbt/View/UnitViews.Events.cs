@@ -464,6 +464,7 @@ namespace Fbt.View
         sealed class ProjectileView
         {
             public VfxPlayer.Effect Effect;
+            public VfxPlayer.Effect BoostTrailFx;
             public Vector3 LastPos;
             public Quaternion LastRot = Quaternion.identity;
             public bool NearEnd, Seen, StopOnDestroy, DestroyImmediately, IsRinShot;
@@ -511,7 +512,11 @@ namespace Fbt.View
                     if (world.Projectiles[j].Id == id) { p = world.Projectiles[j]; break; }
                 var target = p != null && IsLocalOwned(world, world.GetUnit(p.SourceId), ownUnitId)
                     ? ownProjectiles : remoteProjectiles;
-                if (target.TryGetValue(id, out var existing)) existing.Effect?.Destroy();
+                if (target.TryGetValue(id, out var existing))
+                {
+                    existing.Effect?.Destroy();
+                    existing.BoostTrailFx?.Destroy();
+                }
                 target[id] = view;
             }
         }
@@ -558,11 +563,16 @@ namespace Fbt.View
             slopeScale = Mathf.Clamp(Mathf.Sqrt(1f + (dz / lookAheadUnits) * (dz / lookAheadUnits)), 1f, maxScale);
         }
 
+        System.Numerics.Vector2 SamplePropProjectileSimPos(Projectile p, Simulation world, float t, bool own) =>
+            SampleTrackedProjectileSimPos(p, world, t, own, out _, out _);
+
         void DrawAllProjectiles(Simulation ownWorld, float ownT, Simulation remoteWorld, float remoteT, int ownUnitId, bool worldPaused)
         {
             SyncProjectilePoseTracks(ownWorld, remoteWorld, ownUnitId);
             DrawProjectiles(ownWorld, ownT, ownProjectiles, ownUnitId, own: true);
             DrawProjectiles(remoteWorld, remoteT, remoteProjectiles, ownUnitId, own: false);
+            mapPropViews.Sync(MapWorld.Current, ownWorld, ownT, remoteWorld, remoteT, ownUnitId, worldPaused,
+                SamplePropProjectileSimPos, statusDrawList, groundDecalDrawList);
             UpdateShiroWorldVisuals(ownWorld, remoteWorld, ownT, remoteT, ownUnitId, worldPaused);
         }
 
@@ -572,9 +582,11 @@ namespace Fbt.View
             int ownTeam = ownUnitId >= 0 && visionWorld != null ? (visionWorld.GetUnit(ownUnitId)?.Team ?? -1) : -1;
             foreach (var v in projectileViews.Values) v.Seen = false;
             var projectiles = world.Projectiles;
+            bool hasMapProps = MapWorld.Current != null && MapWorld.Current.Nav.IsLoaded;
             for (int i = 0; i < projectiles.Count; i++)
             {
                 var p = projectiles[i];
+                if (p.MapPropId >= 0 && hasMapProps) continue;
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var visual = source != null ? Visual(source, p.AbilityIndex) : null;
@@ -628,10 +640,11 @@ namespace Fbt.View
                 if (view.Effect == null || !view.Effect.IsAlive) continue;
                 view.Effect.ClockMultiplier = p.Clock.Scale;
                 view.Effect.TimeScale = scale;
-                view.Effect.Hidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
+                bool projHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
                     && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
                         ? projVis
                         : visionWorld.HasTeamSight(simPos, ownTeam));
+                view.Effect.Hidden = projHidden;
                 EvaluateProjectileSlopeLookAhead(
                     simPos, p.Direction, p.CurrentSpeed,
                     static (sx, sy) => WorldScale.GroundY(sx * WorldScale.MetersPerUnit, sy * WorldScale.MetersPerUnit) / WorldScale.MetersPerUnit,
@@ -643,6 +656,35 @@ namespace Fbt.View
                 var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                 view.LastPos = pos;
                 view.LastRot = rot;
+                if (p.BatBoostCount > 0)
+                {
+                    var boostTint = MetalBatEffectTintFor(world.GetUnit(p.SenderId) ?? source);
+                    float boostScale = Mathf.Clamp((p.Params.Radius > 1f ? p.Params.Radius / 92f : 0.78f)
+                        * (0.86f + 0.08f * Mathf.Min(p.BatBoostCount, 3)), 0.72f, 1.40f);
+                    if (view.BoostTrailFx == null || !view.BoostTrailFx.IsAlive)
+                    {
+                        view.BoostTrailFx = VfxPlayer.Play(AbilityVisual.MetalBatProjTrailMdx, pos, rot);
+                        if (view.BoostTrailFx != null)
+                        {
+                            view.BoostTrailFx.SetUniformScale(boostScale);
+                            if (boostTint != Color.white) view.BoostTrailFx.SetTint(boostTint);
+                            view.BoostTrailFx.BindClock(p.SourceId, p.Clock.Scale);
+                        }
+                    }
+                    if (view.BoostTrailFx != null && view.BoostTrailFx.IsAlive)
+                    {
+                        view.BoostTrailFx.SetUniformScale(boostScale);
+                        view.BoostTrailFx.SetTint(boostTint);
+                        view.BoostTrailFx.ClockMultiplier = p.Clock.Scale;
+                        view.BoostTrailFx.Hidden = projHidden;
+                        view.BoostTrailFx.SetControlPoint(0, pos, rot);
+                    }
+                }
+                else if (view.BoostTrailFx != null)
+                {
+                    if (view.BoostTrailFx.IsAlive) view.BoostTrailFx.Stop();
+                    view.BoostTrailFx = null;
+                }
                 var cp1 = WorldScale.ToWorldFlat(targetSim) + Vector3.up * (targetGroundY + heightOffset);
                 if (view.Effect.Mdx != null)
                 {
@@ -674,6 +716,7 @@ namespace Fbt.View
             {
                 if (kv.Value.Seen) continue;
                 deadProjectiles.Add(kv.Key);
+                if (kv.Value.BoostTrailFx != null && kv.Value.BoostTrailFx.IsAlive) kv.Value.BoostTrailFx.Stop();
                 var effect = kv.Value.Effect;
                 if (effect == null || !effect.IsAlive) continue;
                 if (kv.Value.IsRinShot && !kv.Value.NearEnd)

@@ -180,7 +180,10 @@ namespace Fbt.Core
                 w.Write(k.Elapsed);
                 w.Write(k.Height);
                 w.Write(k.SourceAbilityIndex);
-                w.Write(k.PassThroughTerrain);
+                byte kbFlags = 0;
+                if (k.PassThroughTerrain) kbFlags |= 1 << 0;
+                if (k.SweepEnemies) kbFlags |= 1 << 1;
+                w.Write(kbFlags);
                 if (k.PassThroughTerrain)
                 {
                     w.Write(k.StartZone);
@@ -528,7 +531,10 @@ namespace Fbt.Core
                 float elapsed = ReadFiniteNonNegative(r, "knockback elapsed");
                 float height = ReadFiniteNonNegative(r, "knockback height");
                 int sourceAbility = r.ReadInt32();
-                bool passThrough = r.ReadBoolean();
+                byte kbFlags = r.ReadByte();
+                if ((kbFlags & ~0x03) != 0) { u.Knockback = null; throw new InvalidDataException("Bad knockback flags."); }
+                bool passThrough = (kbFlags & (1 << 0)) != 0;
+                bool sweepEnemies = (kbFlags & (1 << 1)) != 0;
                 byte kbZone = passThrough ? r.ReadByte() : (byte)0;
                 ushort kbComp = passThrough ? r.ReadUInt16() : (ushort)0;
                 var kbOwner = GetUnit(owner);
@@ -542,10 +548,10 @@ namespace Fbt.Core
                 if (u.Knockback is KnockbackState kb && kb.Start == start && kb.End == end
                     && kb.Duration == duration && kb.ClockOwnerId == owner && kb.Height == height
                     && kb.SourceAbilityIndex == sourceAbility && kb.PassThroughTerrain == passThrough
-                    && kb.StartZone == kbZone && kb.StartComponent == kbComp)
+                    && kb.StartZone == kbZone && kb.StartComponent == kbComp && kb.SweepEnemies == sweepEnemies)
                     kb.Elapsed = elapsed;
                 else
-                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height, sourceAbility, passThrough, kbZone, kbComp);
+                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height, sourceAbility, passThrough, kbZone, kbComp, sweepEnemies);
             }
             else
             {

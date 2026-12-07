@@ -1,0 +1,716 @@
+using System;
+using System.Collections.Generic;
+using Fbt.Core;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Num = System.Numerics;
+
+namespace Fbt.View
+{
+    /// <summary>
+    /// Runtime visual controller for interactive map props (cars, vending machines, lamps/lanterns,
+    /// benches, arena trees, non-blocking urban clutter, and W/R tossed objects):
+    /// preserves all 4 Vector4 UV channels (fixing _VERTEX_PALETTE cars), lazily unlocks tree chunks
+    /// on first kick or proximity highlight, keeps moved/landed props permanently at their resting spots,
+    /// renders airborne shield halos and tumbling 3D prop projectiles, and restores scene renderers on dispose.
+    /// </summary>
+    internal sealed partial class MapPropViews
+    {
+        static readonly int InstanceColorId = Shader.PropertyToID("_InstanceColor");
+
+        static readonly string[] BenchWoodMeshNames =
+        {
+            "NorthParkCedarWood",
+            "sr_quay_wood",
+            "RyuudouCourtyardWoodObs",
+            "SchoolCampusWood",
+            "MatouCourtyardObs_Timber",
+            "NWOverlookBenchWood",
+        };
+
+        static readonly (string frameName, string glowName)[] CombinedLanternMeshes =
+        {
+            ("NorthParkLanternFrames", "NorthParkLanternGlow"),
+            ("ChurchLanternFrames", "ChurchLanternGlow"),
+            ("NWOverlookLanternFrame", "NWOverlookLanternGlow"),
+            ("SouthFountainLampPoles", "SouthFountainLampGlows"),
+            ("sr_lantern_frames", "sr_lantern_glow"),
+            ("SchoolCampusLampFrames", "SchoolCampusLampGlows"),
+        };
+
+        sealed class TreeChunkGroup
+        {
+            public MeshRenderer ChunkRenderer;
+            public Bounds WorldBounds;
+            public readonly List<FuyukiTreeInstance> Trees = new List<FuyukiTreeInstance>(16);
+            public readonly List<MeshRenderer> TreeRenderers = new List<MeshRenderer>(16);
+            public bool Unlocked;
+        }
+
+        sealed class PropSlot
+        {
+            public MapPropDef Def;
+            public GameObject StandingProxy;
+            public MeshRenderer StandingRenderer;
+            public GameObject LampGlowProxy;
+            public MeshRenderer LampOriginalRenderer;
+            public MapNightLight LampLight;
+            public FuyukiTreeInstance TreeInstance;
+            public MeshFilter TreeSourceFilter;
+            public MeshRenderer TreeSourceRenderer;
+            public TreeChunkGroup TreeChunk;
+            public bool HasTreeTint;
+            public Color TreeTint = Color.white;
+            public GameObject RestingProxy;
+            public MeshRenderer RestingRenderer;
+            public Mesh FlyMesh;
+            public Material[] Materials;
+            public Vector3 StandingCenter;
+            public float HalfHeightMeters = 0.7f;
+            public float RestingHalfHeight = 0.45f;
+            public int Layer;
+            public bool IsProceduralClutter;
+            public byte ShownMode; // 0 = AtOrigin, 1 = InFlight, 2 = Resting
+            public Num.Vector2 ShownRestPos;
+            public Renderer[] SingleRendererCache;
+        }
+
+        sealed class TempPropView
+        {
+            public int PropId;
+            public MapPropKind Kind;
+            public GameObject Go;
+            public MeshRenderer Renderer;
+            public GameObject ShieldHaloGo;
+            public MeshRenderer ShieldHaloRenderer;
+            public float HalfHeightMeters;
+            public bool Seen;
+            public Renderer[] SingleRendererCache;
+        }
+
+        sealed class FlyingPropView
+        {
+            public int ProjectileId;
+            public int PropId;
+            public MapPropKind Kind;
+            public GameObject Go;
+            public VfxPlayer.Effect TrailFx;
+            public Color Tint = Color.white;
+            public int BatBoostCount;
+            public Vector3 LastPos;
+            public Quaternion LastRot = Quaternion.identity;
+            public bool Seen;
+            public bool Hidden;
+        }
+
+        MapWorld boundMap;
+        int boundPropCount = -1;
+        GameObject rootGo;
+        PropSlot[] slots = Array.Empty<PropSlot>();
+        readonly List<TreeChunkGroup> treeChunks = new List<TreeChunkGroup>(32);
+        readonly List<MeshRenderer> disabledOriginals = new List<MeshRenderer>(48);
+        readonly List<MeshRenderer> enabledTreeRenderers = new List<MeshRenderer>(64);
+        readonly List<MeshRenderer> trackedLampRenderers = new List<MeshRenderer>(48);
+        readonly List<MapNightLight> trackedLights = new List<MapNightLight>(96);
+        readonly List<Mesh> ownedMeshes = new List<Mesh>(128);
+        readonly Dictionary<int, FlyingPropView> flying = new Dictionary<int, FlyingPropView>(16);
+        readonly Dictionary<int, TempPropView> tempViews = new Dictionary<int, TempPropView>(32);
+        readonly List<int> deadIds = new List<int>(16);
+        MaterialPropertyBlock treeTintBlock;
+        bool lastClutterVisible;
+
+        public delegate Num.Vector2 ProjectilePosSampler(Projectile p, Simulation world, float t, bool own);
+
+        float SamplePropGroundY(float worldX, float worldZ)
+        {
+            if (MapWorld.Current != null) return WorldScale.GroundY(worldX, worldZ);
+            if (boundMap != null && boundMap.Nav.IsLoaded)
+                return boundMap.Nav.GroundHeight(worldX / WorldScale.MetersPerUnit, worldZ / WorldScale.MetersPerUnit) * WorldScale.MetersPerUnit;
+            return 0f;
+        }
+
+        public void Sync(
+            MapWorld map,
+            Simulation ownWorld,
+            float ownT,
+            Simulation remoteWorld,
+            float remoteT,
+            int ownUnitId,
+            bool worldPaused,
+            ProjectilePosSampler samplePos,
+            List<HoverOutlineRenderFeature.StatusDrawEntry> statusOut = null,
+            List<HoverOutlineRenderFeature.GroundDecalEntry> decalOut = null)
+        {
+            if (map == null || !map.Nav.IsLoaded || ownWorld == null)
+            {
+                if (boundMap != null) Dispose();
+                else if (ownWorld != null)
+                    StepDebris(worldPaused ? 0f : Mathf.Min(0.05f, Time.deltaTime) * ownWorld.GlobalTimeScale, inArena: true);
+                return;
+            }
+
+            if (boundMap != map || boundPropCount != map.Nav.PropCount)
+            {
+                Dispose();
+                Initialize(map);
+            }
+
+            if (rootGo == null) return;
+            bool inArena = map.ShownZone == MapWorld.ArenaZone;
+            if (rootGo.activeSelf != inArena) rootGo.SetActive(inArena);
+
+            Unit ownUnit = ownUnitId >= 0 ? ownWorld.GetUnit(ownUnitId) : null;
+            int ownTeam = ownUnit?.Team ?? -1;
+            bool clutterVisible = ownWorld.HasInteractivePropBatter();
+            bool clutterChanged = clutterVisible != lastClutterVisible;
+            lastClutterVisible = clutterVisible;
+
+            // 1. Sync static baked map props against Simulation.DynamicProps (AtOrigin / InFlight / Resting).
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var slot = slots[i];
+                if (slot == null) continue;
+
+                if (slot.IsProceduralClutter && !clutterVisible)
+                {
+                    if (slot.StandingProxy != null && slot.StandingProxy.activeSelf) slot.StandingProxy.SetActive(false);
+                    if (slot.RestingProxy != null && slot.RestingProxy.activeSelf) slot.RestingProxy.SetActive(false);
+                    continue;
+                }
+
+                var dp = ownWorld.FindDynamicProp(i);
+                byte desiredMode = dp == null ? (byte)0
+                    : dp.State == DynamicPropState.InFlight ? (byte)1
+                    : dp.State == DynamicPropState.Broken ? (byte)3
+                    : (byte)2;
+
+                bool modeChanged = desiredMode != slot.ShownMode || (slot.IsProceduralClutter && clutterChanged);
+                bool restMoved = desiredMode == 2 && dp != null
+                    && Num.Vector2.DistanceSquared(dp.Position, slot.ShownRestPos) > 1e-2f;
+
+                if (!modeChanged && !restMoved) continue;
+
+                byte prevMode = slot.ShownMode;
+                slot.ShownMode = desiredMode;
+
+                // Ensure tree chunk is unlocked & tree fly mesh is baked the first time a tree moves.
+                if (desiredMode != 0 && slot.Def.Kind == MapPropKind.Tree)
+                {
+                    if (slot.TreeChunk != null && !slot.TreeChunk.Unlocked)
+                        UnlockTreeChunk(slot.TreeChunk);
+                    EnsureTreeFlyMesh(slot);
+                }
+
+                bool atOrigin = desiredMode == 0;
+                if (slot.StandingProxy != null) slot.StandingProxy.SetActive(atOrigin);
+                if (slot.LampOriginalRenderer != null) slot.LampOriginalRenderer.enabled = atOrigin;
+                if (slot.LampGlowProxy != null) slot.LampGlowProxy.SetActive(atOrigin);
+                if (slot.LampLight != null) slot.LampLight.gameObject.SetActive(atOrigin);
+                if (slot.TreeSourceRenderer != null && (slot.TreeChunk == null || slot.TreeChunk.Unlocked))
+                {
+                    slot.TreeSourceRenderer.enabled = atOrigin;
+                    if (atOrigin) slot.TreeInstance?.ApplyTint();
+                }
+
+                if (desiredMode == 2 && dp != null)
+                {
+                    slot.ShownRestPos = dp.Position;
+                    EnsureRestingProxy(slot);
+                    if (slot.RestingProxy != null)
+                    {
+                        float wx = dp.Position.X * WorldScale.MetersPerUnit;
+                        float wz = dp.Position.Y * WorldScale.MetersPerUnit;
+                        float gy = SamplePropGroundY(wx, wz);
+                        var restPos = new Vector3(wx, gy + slot.RestingHalfHeight, wz);
+                        slot.RestingProxy.transform.SetPositionAndRotation(restPos, ComputeLandedRotation(dp.Kind, dp.YawRad, dp.Id));
+                        slot.RestingProxy.SetActive(true);
+                    }
+                }
+                else if (slot.RestingProxy != null)
+                {
+                    slot.RestingProxy.SetActive(false);
+                }
+
+                // Launch burst when plucked directly from origin.
+                if (prevMode == 0 && desiredMode == 1 && inArena && !worldPaused
+                    && IsPointVisible(ownWorld, slot.Def.Position, ownTeam))
+                {
+                    var fx = VfxPlayer.Play(AbilityVisual.MetalBatBlinkMdx, slot.StandingCenter, Quaternion.identity);
+                    if (fx != null)
+                    {
+                        fx.SetUniformScale(slot.Def.Kind == MapPropKind.Car || slot.Def.Kind == MapPropKind.Tree ? 0.95f : 0.62f);
+                        var launchTint = ResolvePropLaunchTint(ownWorld, remoteWorld, i);
+                        if (launchTint != Color.white) fx.SetTint(launchTint);
+                    }
+                }
+            }
+
+            // 2. Sync temporary W / R airborne & resting dynamic props.
+            SyncTemporaryProps(ownWorld, ownTeam, inArena);
+
+            // 3. Sync flying 3D prop projectiles from both own and remote timelines.
+            foreach (var v in flying.Values) v.Seen = false;
+            SyncFlyingFromWorld(ownWorld, ownWorld, ownT, ownUnitId, ownTeam, own: true, inArena, samplePos, decalOut);
+            if (remoteWorld != null && !ReferenceEquals(remoteWorld, ownWorld))
+                SyncFlyingFromWorld(remoteWorld, ownWorld, remoteT, ownUnitId, ownTeam, own: false, inArena, samplePos, decalOut);
+
+            deadIds.Clear();
+            foreach (var kv in flying)
+            {
+                if (kv.Value.Seen) continue;
+                deadIds.Add(kv.Key);
+                var v = kv.Value;
+                if (v.TrailFx != null && v.TrailFx.IsAlive) v.TrailFx.Stop();
+                if (!v.Hidden && inArena && !worldPaused)
+                {
+                    var dp = ownWorld.FindDynamicProp(v.PropId);
+                    bool shattered = v.Kind != MapPropKind.Car && (dp == null || dp.State == DynamicPropState.Broken);
+                    SpawnPropImpactVisuals(v.Kind, v.LastPos, v.LastRot, shattered, v.Tint);
+                }
+                SafeDestroy(v.Go);
+            }
+            for (int i = 0; i < deadIds.Count; i++)
+                flying.Remove(deadIds[i]);
+
+            float debrisDt = worldPaused ? 0f : Mathf.Min(0.05f, Time.deltaTime) * ownWorld.GlobalTimeScale;
+            StepDebris(debrisDt, inArena);
+
+            // 4. Proximity indicators & cold silver-chrome rim highlights for heroes that bat interactive props.
+            float batReach = 0f;
+            if (ownUnit != null && ownUnit.IsAlive)
+            {
+                var abs = ownUnit.Abilities;
+                for (int i = 0; i < abs.Count; i++)
+                    batReach = Mathf.Max(batReach, abs[i].InteractivePropReach(ownUnit));
+            }
+            AppendProximityIndicators(ownWorld, ownUnit, batReach, inArena, clutterVisible, statusOut, decalOut);
+        }
+
+        void SyncTemporaryProps(Simulation world, int ownTeam, bool inArena)
+        {
+            foreach (var tv in tempViews.Values) tv.Seen = false;
+
+            var dyn = world.DynamicProps;
+            for (int i = 0; i < dyn.Count; i++)
+            {
+                var dp = dyn[i];
+                if (!dp.IsTemporary) continue;
+
+                if (!tempViews.TryGetValue(dp.Id, out var tv))
+                {
+                    var tmpl = GetProceduralTemplate(dp.Kind);
+                    EnsureShieldHaloAssets();
+
+                    var go = new GameObject($"TempProp_{dp.Kind}_{dp.Id}") { hideFlags = HideFlags.DontSave };
+                    go.transform.SetParent(rootGo.transform, false);
+                    var mf = go.AddComponent<MeshFilter>();
+                    mf.sharedMesh = tmpl.Mesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterials = tmpl.Materials;
+                    mr.shadowCastingMode = ShadowCastingMode.On;
+                    mr.receiveShadows = true;
+
+                    var haloGo = new GameObject("ShieldHalo") { hideFlags = HideFlags.DontSave };
+                    haloGo.transform.SetParent(go.transform, false);
+                    var hmf = haloGo.AddComponent<MeshFilter>();
+                    hmf.sharedMesh = shieldHaloMesh;
+                    var hmr = haloGo.AddComponent<MeshRenderer>();
+                    hmr.sharedMaterial = dp.ShieldLevel >= 2 ? shieldHaloLvl2Mat : shieldHaloLvl1Mat;
+                    hmr.shadowCastingMode = ShadowCastingMode.Off;
+                    hmr.receiveShadows = false;
+                    haloGo.SetActive(false);
+
+                    tv = new TempPropView
+                    {
+                        PropId = dp.Id,
+                        Kind = dp.Kind,
+                        Go = go,
+                        Renderer = mr,
+                        ShieldHaloGo = haloGo,
+                        ShieldHaloRenderer = hmr,
+                        HalfHeightMeters = tmpl.HalfHeightMeters,
+                    };
+                    tempViews.Add(dp.Id, tv);
+                }
+
+                tv.Seen = true;
+                bool visible = inArena && dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken
+                    && (dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam));
+
+                if (tv.Go.activeSelf != visible) tv.Go.SetActive(visible);
+                if (!visible) continue;
+
+                float wx = dp.Position.X * WorldScale.MetersPerUnit;
+                float wz = dp.Position.Y * WorldScale.MetersPerUnit;
+                float gy = SamplePropGroundY(wx, wz);
+
+                if (dp.State == DynamicPropState.Airborne)
+                {
+                    float liftM = dp.CurrentHeight * WorldScale.MetersPerUnit;
+                    var pos = new Vector3(wx, gy + tv.HalfHeightMeters + liftM, wz);
+                    float yawDeg = dp.YawRad * Mathf.Rad2Deg;
+                    float t = dp.AirElapsed;
+                    var rot = dp.Kind == MapPropKind.Manhole
+                        ? Quaternion.Euler(0f, yawDeg + t * 260f, 0f)
+                        : dp.Kind == MapPropKind.Tire
+                            ? Quaternion.Euler(78f + Mathf.Sin(t * 5.2f) * 10f, yawDeg + t * 210f, 0f)
+                            : Quaternion.Euler(Mathf.Sin(t * 5.8f) * 14f, yawDeg + t * 165f, Mathf.Cos(t * 4.9f) * 10f);
+                    tv.Go.transform.SetPositionAndRotation(pos, rot);
+
+                    if (tv.ShieldHaloGo != null)
+                    {
+                        bool showHalo = dp.ShieldLevel > 0;
+                        if (tv.ShieldHaloGo.activeSelf != showHalo) tv.ShieldHaloGo.SetActive(showHalo);
+                        if (showHalo)
+                        {
+                            float scale = Mathf.Max(0.88f, dp.Radius * WorldScale.MetersPerUnit * 2.15f);
+                            if (dp.ShieldLevel >= 2) scale *= 1.16f;
+                            tv.ShieldHaloRenderer.sharedMaterial = dp.ShieldLevel >= 2 ? shieldHaloLvl2Mat : shieldHaloLvl1Mat;
+                            tv.ShieldHaloGo.transform.localScale = new Vector3(scale, scale, scale);
+                            tv.ShieldHaloGo.transform.rotation = dp.Kind == MapPropKind.Manhole
+                                ? Quaternion.Euler(0f, t * 240f, 0f)
+                                : Quaternion.Euler(14f * Mathf.Sin(t * 4f), t * 240f, 12f * Mathf.Cos(t * 3.5f));
+                        }
+                    }
+                }
+                else // Resting permanently on the street
+                {
+                    if (tv.ShieldHaloGo != null && tv.ShieldHaloGo.activeSelf) tv.ShieldHaloGo.SetActive(false);
+                    float restH = ComputeRestingHalfHeight(dp.Kind, tv.HalfHeightMeters);
+                    tv.Go.transform.SetPositionAndRotation(new Vector3(wx, gy + restH, wz), ComputeLandedRotation(dp.Kind, dp.YawRad, dp.Id));
+                }
+            }
+
+            deadIds.Clear();
+            foreach (var kv in tempViews)
+            {
+                if (kv.Value.Seen) continue;
+                deadIds.Add(kv.Key);
+                SafeDestroy(kv.Value.Go);
+            }
+            for (int i = 0; i < deadIds.Count; i++)
+                tempViews.Remove(deadIds[i]);
+        }
+
+        void SyncFlyingFromWorld(
+            Simulation sim,
+            Simulation visionWorld,
+            float t,
+            int ownUnitId,
+            int ownTeam,
+            bool own,
+            bool inArena,
+            ProjectilePosSampler samplePos,
+            List<HoverOutlineRenderFeature.GroundDecalEntry> decalOut)
+        {
+            if (sim == null) return;
+            EnsurePropIndicatorTextures();
+            var projectiles = sim.Projectiles;
+            for (int i = 0; i < projectiles.Count; i++)
+            {
+                var p = projectiles[i];
+                if (p.MapPropId < 0) continue;
+                var source = sim.GetUnit(p.SourceId);
+                bool localOwned = ownUnitId >= 0 && source != null
+                    && (source.Id == ownUnitId || sim.GetHero(source)?.Id == ownUnitId);
+                if (localOwned != own) continue;
+
+                Mesh flyMesh;
+                Material[] flyMats;
+                MapPropKind kind;
+                float halfHeight;
+                int layer = 0;
+                bool hasTreeTint = false;
+                Color treeTint = Color.white;
+
+                if (p.MapPropId < slots.Length && slots[p.MapPropId] != null)
+                {
+                    var slot = slots[p.MapPropId];
+                    if (slot.Def.Kind == MapPropKind.Tree && slot.FlyMesh == null) EnsureTreeFlyMesh(slot);
+                    if (slot.FlyMesh == null) continue;
+                    flyMesh = slot.FlyMesh;
+                    flyMats = slot.Materials;
+                    kind = slot.Def.Kind;
+                    halfHeight = slot.HalfHeightMeters;
+                    layer = slot.Layer;
+                    hasTreeTint = slot.HasTreeTint;
+                    treeTint = slot.TreeTint;
+                }
+                else
+                {
+                    kind = sim.GetMapPropKind(p.MapPropId);
+                    var tmpl = GetProceduralTemplate(kind);
+                    if (tmpl == null || tmpl.Mesh == null) continue;
+                    flyMesh = tmpl.Mesh;
+                    flyMats = tmpl.Materials;
+                    halfHeight = tmpl.HalfHeightMeters;
+                }
+
+                var simPos = samplePos != null ? samplePos(p, sim, t, own) : p.Position;
+                float groundY = UnitViews.SampleGroundY(simPos, p.Direction);
+                float progress = p.Distance > 1e-3f ? Mathf.Clamp01(p.Traveled / p.Distance) : 0f;
+                // Keep flying props at hero chest-level line-drive altitude (minimal isometric parallax against 2D hitbox!).
+                float baseLift = kind switch
+                {
+                    MapPropKind.Car => Mathf.Clamp(halfHeight * 0.50f, 0.48f, 0.74f),
+                    MapPropKind.Tree => 0.80f,
+                    MapPropKind.VendingMachine => 0.62f,
+                    MapPropKind.Bench => 0.54f,
+                    MapPropKind.Manhole => 0.76f,
+                    _ => Mathf.Clamp(halfHeight * 0.55f, 0.52f, 0.74f),
+                };
+                float arcHeight = kind switch
+                {
+                    MapPropKind.Car => 0.26f,
+                    MapPropKind.Tree => 0.28f,
+                    MapPropKind.VendingMachine => 0.22f,
+                    MapPropKind.Bench => 0.20f,
+                    _ => 0.18f,
+                };
+                float y = groundY + baseLift + Mathf.Sin(progress * Mathf.PI) * arcHeight;
+                var flatGround = WorldScale.ToWorldFlat(simPos);
+                var worldPos = flatGround + Vector3.up * y;
+                var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
+                var moveRot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
+
+                float spinRate = kind switch
+                {
+                    MapPropKind.Car => 340f,
+                    MapPropKind.Tree => 290f,
+                    MapPropKind.VendingMachine => 510f,
+                    MapPropKind.Bench => 540f,
+                    _ => 680f,
+                };
+                float spinBoost = p.BatBoostCount > 0 ? 1.40f : 1f;
+                float angle = p.Elapsed * spinRate * spinBoost;
+                Quaternion tumbleRot = kind == MapPropKind.Manhole
+                    ? moveRot * Quaternion.Euler(0f, angle * 1.4f, 0f)
+                    : kind == MapPropKind.Tire
+                        ? moveRot * Quaternion.Euler(angle * 1.55f, 0f, 90f)
+                        : kind == MapPropKind.StreetLamp || kind == MapPropKind.Tree
+                            ? moveRot * Quaternion.Euler(78f, angle, angle * 0.35f)
+                            : moveRot * Quaternion.Euler(angle * 0.65f, angle, angle * 0.45f);
+
+                bool hidden = !inArena || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam));
+
+                if (!flying.TryGetValue(p.Id, out var view))
+                {
+                    var go = new GameObject($"FlyingProp_{p.MapPropId}_{p.Id}") { hideFlags = HideFlags.DontSave };
+                    go.layer = layer;
+                    var mf = go.AddComponent<MeshFilter>();
+                    mf.sharedMesh = flyMesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterials = flyMats;
+                    mr.shadowCastingMode = ShadowCastingMode.On;
+                    mr.receiveShadows = true;
+                    if (hasTreeTint) ApplyTreeTintToRenderer(mr, treeTint);
+
+                    var batter = sim.GetUnit(p.SenderId) ?? source;
+                    var spiritTint = UnitViews.MetalBatEffectTintFor(batter);
+                    var trail = VfxPlayer.Play(AbilityVisual.MetalBatProjTrailMdx, worldPos, moveRot);
+                    if (trail != null)
+                    {
+                        trail.SetUniformScale(Mathf.Clamp(p.Params.Radius / 92f, 0.85f, 1.55f));
+                        if (spiritTint != Color.white) trail.SetTint(spiritTint);
+                        trail.BindClock(p.SourceId, p.Clock.Scale);
+                        trail.Hidden = hidden;
+                    }
+
+                    view = new FlyingPropView
+                    {
+                        ProjectileId = p.Id,
+                        PropId = p.MapPropId,
+                        Kind = kind,
+                        Go = go,
+                        TrailFx = trail,
+                        Tint = spiritTint,
+                        BatBoostCount = p.BatBoostCount,
+                    };
+                    flying.Add(p.Id, view);
+                }
+                else if (p.BatBoostCount != view.BatBoostCount)
+                {
+                    view.BatBoostCount = p.BatBoostCount;
+                    view.Tint = UnitViews.MetalBatEffectTintFor(sim.GetUnit(p.SenderId) ?? source);
+                    if (view.TrailFx != null && view.TrailFx.IsAlive) view.TrailFx.SetTint(view.Tint);
+                }
+
+                view.Seen = true;
+                view.Hidden = hidden;
+                view.LastPos = worldPos;
+                view.LastRot = moveRot;
+
+                if (view.Go != null)
+                {
+                    if (view.Go.activeSelf == hidden) view.Go.SetActive(!hidden);
+                    view.Go.transform.SetPositionAndRotation(worldPos, tumbleRot);
+                }
+                if (view.TrailFx != null && view.TrailFx.IsAlive)
+                {
+                    view.TrailFx.Hidden = hidden;
+                    view.TrailFx.ClockMultiplier = p.Clock.Scale;
+                    view.TrailFx.SetControlPoint(0, worldPos, moveRot);
+                }
+
+                // Exact 1:1 ground hitbox footprint & kinetic bow-shock ring directly beneath the flying prop!
+                if (!hidden && decalOut != null && p.Params.Radius > 1f)
+                {
+                    float hitDiam = p.Params.Radius * WorldScale.MetersPerUnit * 2f / PropFlightZoneRimNorm;
+                    float yawDeg = Mathf.Atan2(p.Direction.X, p.Direction.Y) * Mathf.Rad2Deg;
+                    var groundCenter = new Vector3(flatGround.x, groundY, flatGround.z);
+                    bool isEnemyShot = ownTeam >= 0 && p.Team != ownTeam;
+                    decalOut.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = groundCenter,
+                        Diameter = hitDiam * 0.92f,
+                        Height = 3.0f,
+                        YawDeg = 0f,
+                        Texture = propFlightShadowTex,
+                        Tint = PropFlightShadowColor,
+                        Additive = false,
+                    });
+                    decalOut.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = groundCenter,
+                        Diameter = hitDiam,
+                        Height = 3.0f,
+                        YawDeg = yawDeg,
+                        Texture = propFlightZoneTex,
+                        Tint = isEnemyShot ? PropFlightEnemyColor : PropFlightAllyColor,
+                        Additive = true,
+                    });
+                }
+            }
+        }
+
+        void EnsureRestingProxy(PropSlot slot)
+        {
+            if (slot.RestingProxy != null || slot.FlyMesh == null) return;
+            var go = new GameObject($"RestProp_{slot.Def.Kind}_{slot.Def.Id}") { hideFlags = HideFlags.DontSave };
+            go.layer = slot.Layer;
+            go.transform.SetParent(rootGo.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = slot.FlyMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterials = slot.Materials;
+            mr.shadowCastingMode = ShadowCastingMode.On;
+            mr.receiveShadows = true;
+            if (slot.HasTreeTint) ApplyTreeTintToRenderer(mr, slot.TreeTint);
+            go.SetActive(false);
+            slot.RestingProxy = go;
+            slot.RestingRenderer = mr;
+        }
+
+        static float ComputeRestingHalfHeight(MapPropKind kind, float standingHalfHeight) => kind switch
+        {
+            MapPropKind.Car => Mathf.Clamp(standingHalfHeight * 0.72f, 0.36f, 0.72f),
+            MapPropKind.Tree => 0.48f,
+            MapPropKind.StreetLamp => 0.24f,
+            MapPropKind.VendingMachine => 0.36f,
+            MapPropKind.Bench => 0.28f,
+            MapPropKind.Manhole => standingHalfHeight,
+            MapPropKind.Tire => standingHalfHeight,
+            _ => Mathf.Clamp(standingHalfHeight * 0.56f, 0.18f, 0.38f),
+        };
+
+        static Quaternion ComputeLandedRotation(MapPropKind kind, float yawRad, int propId)
+        {
+            float yawDeg = yawRad * Mathf.Rad2Deg;
+            float sign = (propId & 1) == 0 ? 1f : -1f;
+            return kind switch
+            {
+                MapPropKind.Car => Quaternion.Euler(14f * sign, yawDeg + 22f * sign, 18f * sign),
+                MapPropKind.Tree => Quaternion.Euler(86f, yawDeg + 15f * sign, 6f * sign),
+                MapPropKind.StreetLamp => Quaternion.Euler(88f, yawDeg, 10f * sign),
+                MapPropKind.VendingMachine => Quaternion.Euler(-84f, yawDeg + 12f * sign, 4f * sign),
+                MapPropKind.Bench => Quaternion.Euler(76f * sign, yawDeg + 28f * sign, 16f),
+                MapPropKind.Crate => Quaternion.Euler(8f * sign, yawDeg + 35f * sign, 6f * sign),
+                MapPropKind.Manhole => Quaternion.Euler(0f, yawDeg + 30f * sign, 0f),
+                MapPropKind.Tire => Quaternion.Euler(0f, yawDeg + 25f * sign, 0f),
+                _ => Quaternion.Euler(82f, yawDeg + 25f * sign, 12f * sign), // TrashBin, Hydrant, Cone knocked sideways
+            };
+        }
+
+        static Color ResolvePropLaunchTint(Simulation ownWorld, Simulation remoteWorld, int propId)
+        {
+            var tint = TryFindPropProjectileTint(ownWorld, propId);
+            if (tint != Color.white) return tint;
+            return remoteWorld != null && !ReferenceEquals(remoteWorld, ownWorld)
+                ? TryFindPropProjectileTint(remoteWorld, propId)
+                : Color.white;
+        }
+
+        static Color TryFindPropProjectileTint(Simulation world, int propId)
+        {
+            if (world == null) return Color.white;
+            var projs = world.Projectiles;
+            for (int i = 0; i < projs.Count; i++)
+            {
+                if (projs[i].MapPropId != propId) continue;
+                return UnitViews.MetalBatEffectTintFor(world.GetUnit(projs[i].SourceId));
+            }
+            return Color.white;
+        }
+
+        static void SafeDestroy(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
+
+        public void ClearFlyingOnly()
+        {
+            foreach (var v in flying.Values)
+            {
+                if (v.TrailFx != null && v.TrailFx.IsAlive) v.TrailFx.Destroy();
+                SafeDestroy(v.Go);
+            }
+            flying.Clear();
+            ClearDebrisOnly();
+        }
+
+        static bool IsPointVisible(Simulation world, Num.Vector2 simPos, int ownTeam) =>
+            ownTeam < 0 || world == null
+            || (FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis, ownTeam) ? vis : world.HasTeamSight(simPos, ownTeam));
+
+        public void Dispose()
+        {
+            ClearFlyingOnly();
+            DisposeDebrisAssets();
+
+            foreach (var tv in tempViews.Values) SafeDestroy(tv.Go);
+            tempViews.Clear();
+
+            for (int i = 0; i < enabledTreeRenderers.Count; i++)
+                if (enabledTreeRenderers[i] != null) enabledTreeRenderers[i].enabled = false;
+            enabledTreeRenderers.Clear();
+
+            for (int i = 0; i < disabledOriginals.Count; i++)
+                if (disabledOriginals[i] != null) disabledOriginals[i].enabled = true;
+            disabledOriginals.Clear();
+
+            for (int i = 0; i < trackedLampRenderers.Count; i++)
+                if (trackedLampRenderers[i] != null) trackedLampRenderers[i].enabled = true;
+            trackedLampRenderers.Clear();
+
+            for (int i = 0; i < trackedLights.Count; i++)
+                if (trackedLights[i] != null) trackedLights[i].gameObject.SetActive(true);
+            trackedLights.Clear();
+
+            SafeDestroy(rootGo);
+            rootGo = null;
+
+            for (int i = 0; i < ownedMeshes.Count; i++) SafeDestroy(ownedMeshes[i]);
+            ownedMeshes.Clear();
+
+            DisposeProceduralTemplates();
+            DisposePropIndicatorTextures();
+
+            treeChunks.Clear();
+            slots = Array.Empty<PropSlot>();
+            boundMap = null;
+            boundPropCount = -1;
+            lastClutterVisible = false;
+        }
+    }
+}

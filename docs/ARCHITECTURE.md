@@ -26,7 +26,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
   SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
   `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
-  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`), `HeroData`, `TrainingDummyState`.
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -68,8 +68,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
   `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `TalentCatalog.LiShuwenTree`, `TalentCatalog.IkkiTree`,
-  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
-  `ZenitsuTalents`, `LeiHengTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
+  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `TalentCatalog.MetalBatTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
+  `ZenitsuTalents`, `LeiHengTalents`, `MetalBatTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
   `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
   14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
   (`TalentNodeDef.ExclusiveGroup`) and three tier currencies (+1 White per lost round up to `8`;
@@ -124,9 +124,11 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`,
   `UnitViews.LeiHengThrusters.cs`, `UnitViews.LeiHengSwordTrail.cs`, `UnitViews.LeiHengCigar.cs`,
   `UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`,
-  `UnitViews.LeiHengAudio.cs`, `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`,
-  `MeshBisector.cs`, `MeshBisector.Caps.cs`, `Assets/Fbt/View/Resources/BisectionCut.shader`,
-  UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
+  `UnitViews.LeiHengAudio.cs`, `UnitViews.MetalBat.cs`, `UnitViews.MetalBatComboFx.cs`,
+  `UnitViews.MetalBatAudio.cs`, `UnitViews.MetalBatDemonAura.cs`,
+  `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`, `MapPropViews.cs`,
+  `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`,
+  `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
   (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
@@ -140,7 +142,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   hit-flash, golden invulnerable/anti-stun aura, silence rim), silhouette hover outlines, a
   dedicated AfterRenderingTransparents translucent-hero pass (after skybox/water/rings and before
   `VfxRenderFeature`) running the 2-pass `Assets/Fbt/View/Resources/HeroTranslucent.shader`
-  (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, and Passes 8–9 ("SumiEPass") silhouette mask + sumi-e ink calligraphy composite; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
+  (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, and Passes 8–9 ("SumiEPass") silhouette mask + sumi-e ink calligraphy / inverted manga impact-frame composite; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
   simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
   60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`) handles `CastMode`
   casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
@@ -172,7 +174,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
   `BlackMarketPanel`, fullscreen `TalentTreePanel` (right-column inspector;
-  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`), and `UnitBars`, projects
+  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`), and `UnitBars`, projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).
@@ -236,7 +238,12 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   stairs, retaining walls, canals, overlooks, road/park/district props, decals, and SDF ground maps; `FuyukiNavBaker` (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes
   scene geometry/trees back into `fuyuki.nav.bytes`; `FuyukiMapOptimizer` (FuyukiMapOptimizer.cs,
   FuyukiMapOptimizer.Meshes.cs, `FuyukiOrigBindings`) deterministically merges untextured building submeshes into
-  `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader` vertex palettes and chunks trees/mega-meshes.
+  `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader` vertex palettes and chunks trees/mega-meshes;
+  `CaptureZoneEditorWindow` (`CaptureZoneEditorWindow.cs`, `CaptureZoneEditorWindow.Map2D.cs`,
+  `CaptureZoneEditorWindow.SceneGui.cs`, `CaptureZoneEditorWindow.Metrics.cs`, plus `MapInspectors.cs`
+  shortcuts on `MapWorld` / `MapMetadata`) provides an interactive 2D tactical minimap, terrain-draped
+  3D Scene View drag handles, and live A* / 60 Hz walk-time & coverage validation for the `5 × 3`
+  `MapMetadata.CaptureZonePositions` layout (`Fbt/Map/Capture Zone Editor`).
   Editing workflow & contracts: `.agents/rules/map.md`.
 
 ## Release & External Tooling

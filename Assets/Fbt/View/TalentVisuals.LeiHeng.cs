@@ -88,7 +88,8 @@ namespace Fbt.View
                     $"Враги под эффектом Burn получают −{LeiHengTalents.PowderChokeMoveSlowPct:0}% скорости передвижения и −{LeiHengTalents.PowderChokeHealReductionPct:0}% получаемого лечения.",
                 LeiHengTalents.CapoIIII =>
                     $"Во время перезарядки (D) Лэй Хэн получает защиту от прожектайлов LVL {LeiHengTalents.CapoProjectileDefenseLevel}. " +
-                    $"Любая ближняя атака любого LVL (в радиусе {LeiHengTalents.CapoCounterTriggerRange:0} u) полностью обнуляется (без урона и эффектов) и запускает контратаку Double Slash: " +
+                    $"Любая ближняя атака с уроном любого LVL (в радиусе {LeiHengTalents.CapoCounterTriggerRange:0} u) полностью обнуляется (без урона и эффектов, прерывая рывок/каст врага) и запускает контратаку Double Slash LVL {LeiHengTalents.CapoCounterCombatLevel} " +
+                    $"(с быстрым дорывом, если враг дальше {LeiHengTalents.CapoCounterInstantSlashRange:0} u; пробивает щиты ниже LVL {LeiHengTalents.CapoCounterCombatLevel}): " +
                     $"2 удара со станами {LeiHengTalents.CapoCounterStunHit1:0.##} с и {LeiHengTalents.CapoCounterStunHit2:0.0#} с и отталкиванием, после чего завершает перезарядку " +
                     "(если пополнение патронов уже исчерпано талантом Lei Heng, контр-D не запускает Reload Mastery).",
                 LeiHengTalents.TiantuiStarsBlade =>

@@ -748,7 +748,7 @@ Shader "Fbt/HoverOutline"
             float4 _SumiEStamps; // x = zesshou(R), y = mouko(G), z = kouhaizan(B), w = phase
             float4 _SumiEExtra;  // x = aspect, y = 1/w, z = 1/h, w = embers
             float4 _SumiEAnim;   // x = zesshouAge, y = moukoAge, z = kouhaizanAge, w = shatterBleed (0..1)
-            float4 _SumiEInk;    // x = inkExplosionAge (<0 off), y = silhouetteFade (0..1), z = backdropDarkness (0..1), w = unused
+            float4 _SumiEInk;    // x = inkExplosionAge (<0 off), y = silhouetteFade (0..1), z = backdropDarkness (0..1), w = impactInvert (0..1)
 
             float Hash21Sumi(float2 p)
             {
@@ -959,16 +959,32 @@ Shader "Fbt/HoverOutline"
                         sceneCol += ComputeSumiEEmbers(uv, aspect, phase, _SumiEExtra.w);
                 }
 
-                // Stage D: Authentic FGO Sumi-E calligraphy scene (staggered scale-slam + golden bursts -> ink bleed shatter -> radial ink splash -> gray->white fade).
+                // Stage D: Authentic FGO Sumi-E calligraphy scene OR high-contrast anime impact frame (_SumiEInk.w > 0 -> inverted black void + white/crimson silhouettes & speed-lines).
                 if (sumiE > 0.001)
                 {
                     float silFade = saturate(_SumiEInk.y);
+                    float impactInv = saturate(_SumiEInk.w);
                     float2 vp = (uv - float2(0.50, 0.46)) * float2(1.14, 1.32);
                     float vig = smoothstep(0.24, 0.96, length(vp));
                     float grain = (Hash21Sumi(floor(uv * 320.0)) - 0.5) * 0.012;
                     float vigMul = vig * vigStrength * (1.0 - silFade * 0.72);
-                    half3 paper = lerp(half3(0.82h, 0.82h, 0.83h), half3(0.022h, 0.022h, 0.026h), (half)vigMul);
+                    half3 normalPaper = lerp(half3(0.86h, 0.85h, 0.87h), half3(0.022h, 0.022h, 0.026h), (half)vigMul);
+                    half3 invertPaper = lerp(half3(0.014h, 0.006h, 0.010h), half3(0.24h, 0.012h, 0.018h), (half)(vig * vigStrength));
+                    half3 paper = lerp(normalPaper, invertPaper, (half)impactInv);
                     paper = max(half3(0.0h, 0.0h, 0.0h), paper + (half)grain);
+
+                    // Radial anime manga speed-lines around screen perimeter during impact frames.
+                    if (impactInv > 0.01 || (_SumiEStamps.x + _SumiEStamps.y + _SumiEStamps.z <= 0.001 && _SumiEInk.x >= 0.0))
+                    {
+                        float2 sp = (uv - float2(0.50, 0.48)) * float2(aspect, 1.0);
+                        float sr = length(sp);
+                        float sang = atan2(sp.y, sp.x);
+                        float ray1 = pow(abs(sin(sang * 29.0 + phase * 11.0)), 14.0);
+                        float ray2 = pow(abs(sin(sang * 53.0 - phase * 17.0 + 1.3)), 18.0);
+                        float speedLines = saturate((ray1 * 0.85 + ray2 * 0.65) * smoothstep(0.16, 0.56, sr));
+                        half3 lineCol = lerp(half3(0.02h, 0.01h, 0.02h), half3(1.15h, 0.22h, 0.18h), (half)impactInv);
+                        paper = lerp(paper, lineCol, (half)(speedLines * lerp(0.55, 0.85, impactInv)));
+                    }
 
                     // Golden-white starburst & vertical fire flares on each kanji slam (behind silhouettes, matching step_152_shot_7 & step_131_shot_3).
                     paper += ComputeKanjiBurstFlares(uv, aspect, _SumiEAnim);
@@ -991,11 +1007,12 @@ Shader "Fbt/HoverOutline"
                         paper = lerp(paper, half3(0.0h, 0.0h, 0.0h), (half)smoothstep(0.06, edgeSoft, ink));
                     }
 
-                    // Pre-shatter ink spikes & post-white-flash radial black ink splatter + smoke clouds!
+                    // Pre-shatter ink spikes & post-white-flash radial ink splatter + smoke clouds!
                     float inkBurst = ComputeSumiEInkExplosion(uv, aspect, _SumiEInk.x, bleed, phase);
-                    paper = lerp(paper, half3(0.0h, 0.0h, 0.0h), (half)(inkBurst * (1.0 - silFade)));
+                    half3 burstCol = lerp(half3(0.0h, 0.0h, 0.0h), half3(1.15h, 0.94h, 0.90h), (half)impactInv);
+                    paper = lerp(paper, burstCol, (half)(inkBurst * (1.0 - silFade)));
 
-                    // 5-tap sub-pixel smoothed fighter silhouettes (jet-black -> smooth gray -> pale ghost dissolve on exit!).
+                    // 5-tap sub-pixel smoothed fighter silhouettes (jet-black on paper-white, or blazing white-crimson on inverted black void!).
                     float2 d = px * 0.75;
                     float m = SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv, 0).r * 0.40;
                     m += SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv + float2( d.x,  d.y), 0).r * 0.15;
@@ -1003,7 +1020,8 @@ Shader "Fbt/HoverOutline"
                     m += SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv + float2( d.x, -d.y), 0).r * 0.15;
                     m += SAMPLE_TEXTURE2D_LOD(_FbtSumiEMaskTex, sampler_FbtSumiEMaskTex, uv + float2(-d.x, -d.y), 0).r * 0.15;
                     float fighterSil = smoothstep(0.16, 0.72, m);
-                    half3 silTarget = lerp(half3(0.0h, 0.0h, 0.0h), paper, (half)smoothstep(0.0, 1.0, silFade));
+                    half3 baseSil = lerp(half3(0.0h, 0.0h, 0.0h), half3(1.0h, 0.96h, 0.94h), (half)impactInv);
+                    half3 silTarget = lerp(baseSil, paper, (half)smoothstep(0.0, 1.0, silFade));
                     half3 sumiCol = lerp(paper, silTarget, (half)fighterSil);
 
                     sumiCol += ComputeSumiEEmbers(uv, aspect, phase, _SumiEExtra.w);

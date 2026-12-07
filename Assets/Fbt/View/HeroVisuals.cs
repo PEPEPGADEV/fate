@@ -319,6 +319,37 @@ namespace Fbt.View
                 AbilityVisual.LeiHengCigarExhaleEffect,
             },
         };
+        static readonly HeroVisual MetalBat = new HeroVisual
+        {
+            Name = "СТАЛЬНАЯ БИТА",
+            ShortName = "СТАЛЬ. БИТА",
+            RoleSubtitle = "Герой S-класса №15 · Боевой Дух, отбивание и разрушение улиц",
+            AccentColor = HudTheme.FightingSpiritFill,
+            Portrait = "Hud/metal_bat_portrait",
+            TopBanner = "Hud/metal_bat_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+                AbilityVisual.MetalBatQSwingMdx,
+                AbilityVisual.MetalBatQSwingRMdx,
+                AbilityVisual.MetalBatRSlamMdx,
+                AbilityVisual.MetalBatOverheadSlamMdx,
+                AbilityVisual.MetalBatTornadoMdx,
+                AbilityVisual.MetalBatAirDashMdx,
+                AbilityVisual.MetalBatBatBurstMdx,
+                AbilityVisual.MetalBatProjTrailMdx,
+                AbilityVisual.MetalBatBarrageMdx,
+                AbilityVisual.MetalBatGatherMdx,
+                AbilityVisual.MetalBatBlinkMdx,
+                AbilityVisual.MetalBatGroundShatterMdx,
+                AbilityVisual.MetalBatRFissureMdx,
+                AbilityVisual.MetalBatTCataclysmMdx,
+                AbilityVisual.MetalBatBloodBurstMdx,
+                AbilityVisual.VespaBloodBurstEffect,
+                AbilityVisual.VespaBleedMdx,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -328,6 +359,7 @@ namespace Fbt.View
             Loadouts.Vespa => Vespa,
             Loadouts.LiShuwen => LiShuwen,
             Loadouts.LeiHeng => LeiHeng,
+            Loadouts.MetalBat => MetalBat,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

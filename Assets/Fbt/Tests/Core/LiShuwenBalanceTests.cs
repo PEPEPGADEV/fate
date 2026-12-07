@@ -116,13 +116,13 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < TestTime.Ticks(1.3f) && LiShuwenCombo.Of(li).Active; i++) sim.Step();
             Assert.IsFalse(d.RedBlinkReady, "Casting combo G must NOT arm Destruction blink");
 
-            // 2. Destruction T is unit-targeted with 200u cast range: out-of-range CastOn chases into 200u, then executes and arms RedBlinkReady.
+            // 2. Destruction T is hybrid target/point (200u chase range, 340u cone hint): out-of-range CastOn chases into 200u, then landing hits arms RedBlinkReady.
             li.Position = Vector2.Zero;
             enemy.Position = new Vector2(420f, 0f);
             Assert.IsTrue(t.RequiresUnitTargetFor(li));
+            Assert.IsTrue(t.AllowsPointTarget(li));
             Assert.AreEqual(t.ManualSnapRadius, t.UnitCastRangeFor(li), 1e-3f);
-            Assert.AreEqual(t.ManualSnapRadius, t.RangeHintFor(li), 1e-3f);
-            Assert.IsFalse(sim.Apply(li, Order.Cast(7, enemy.Position)), "Ground cast of Destruction T must be rejected");
+            Assert.AreEqual(t.ConeLength, t.RangeHintFor(li), 1e-3f);
             Assert.IsTrue(sim.Apply(li, Order.CastOn(7, enemy.Id, enemy.Position)));
             Assert.IsTrue(li.HasPendingCast, "Out-of-range Destruction T must chase into 200u");
             Assert.AreEqual(LiShuwenTStage.None, t.Stage);
@@ -130,7 +130,8 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < TestTime.Ticks(1.5f) && t.Stage == LiShuwenTStage.None; i++) sim.Step();
             Assert.AreEqual(LiShuwenTStage.Charge, t.Stage, "Destruction T must execute once within 200u");
             Assert.LessOrEqual(Vector2.Distance(li.Position, enemy.Position), t.ManualSnapRadius + 5f);
-            Assert.IsTrue(d.RedBlinkReady, "Executing T must arm RedBlinkReady");
+            for (int i = 0; i < TestTime.Ticks(1.2f) && !d.RedBlinkReady; i++) sim.Step();
+            Assert.IsTrue(d.RedBlinkReady, "Landing T hit must arm RedBlinkReady");
         }
 
         [Test]

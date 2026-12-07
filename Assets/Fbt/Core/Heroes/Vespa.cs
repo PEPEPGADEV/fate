@@ -126,6 +126,7 @@ namespace Fbt.Core
         {
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             if (caster.Dash != null && !caster.Dash.Parried && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
             {
                 caster.Dash.DealtSkillDamage = true;
@@ -271,6 +272,7 @@ namespace Fbt.Core
         {
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             if (caster.Dash != null && !caster.Dash.Parried && !caster.Dash.DealtSkillDamage && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))
             {
                 caster.Dash.DealtSkillDamage = true;

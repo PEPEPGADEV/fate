@@ -155,6 +155,11 @@ namespace Fbt.Core
                     if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                     float dealt = sim.ApplyMagicalDamage(caster, u, meleeDamage);
+                    if (sim.WasHitCountered(caster, u, dealt))
+                    {
+                        if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster)) break;
+                        continue;
+                    }
                     if (!meleeDealtAny && VespaF.HitDealtSkillDamage(sim, caster, u, dealt, meleeDamage))
                         meleeDealtAny = true;
                     VespaD.ApplyTremor(sim, caster, u, TremorStacks);
@@ -168,6 +173,8 @@ namespace Fbt.Core
                 }
                 if (meleeDealtAny)
                     VespaF.OnSkillDamageDealt(caster);
+                if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
+                    return;
 
                 // 2. Separate wide piercing slash wave projectile (LVL 1, 3.8x AGI, +3 Tremor) — can also hit enemies struck by the melee cleave.
                 var pp = ProjectileParams.Linear(HwandoWaveRadius, hwandoLevel, destroyOnHit: false, dieWithSource: false);
@@ -176,7 +183,7 @@ namespace Fbt.Core
                 if (meleeDealtAny && proj != null)
                     lastWaveReducedProjId = proj.Id;
 
-                if (ForwardStep > 1e-3f && ForwardStepDuration > 1e-4f)
+                if (ForwardStep > 1e-3f && ForwardStepDuration > 1e-4f && caster.Knockback == null)
                     sim.ApplyKnockback(caster, caster, dir, ForwardStep, ForwardStepDuration, height: 0f, isDirect: false);
 
                 HarpoonStacks = HarpoonMaxStacks;
@@ -216,14 +223,21 @@ namespace Fbt.Core
                 if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
 
                 float dealt = sim.ApplyMagicalDamage(caster, u, damage);
+                if (sim.WasHitCountered(caster, u, dealt))
+                {
+                    if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster)) break;
+                    continue;
+                }
                 if (!dealtAny && VespaF.HitDealtSkillDamage(sim, caster, u, dealt, damage))
                     dealtAny = true;
                 VespaD.ApplyTremor(sim, caster, u, TremorStacks);
             }
             if (dealtAny)
                 VespaF.OnSkillDamageDealt(caster);
+            if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
+                return;
 
-            if (ForwardStep > 1e-3f && ForwardStepDuration > 1e-4f)
+            if (ForwardStep > 1e-3f && ForwardStepDuration > 1e-4f && caster.Knockback == null)
                 sim.ApplyKnockback(caster, caster, dir, ForwardStep, ForwardStepDuration, height: 0f, isDirect: false);
 
             HarpoonStacks = Math.Min(HarpoonMaxStacks, HarpoonStacks + 1);
@@ -423,6 +437,7 @@ namespace Fbt.Core
         {
             float raw = caster.Agility * DamageMultiplier;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             bool landed = VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw);
             if (landed)
                 sim.EmitEvent(caster.Id, SimEventKind.DashHit, caster.Dash?.AbilityIndex ?? caster.abilities.IndexOf(this), secondaryId: target.Id);

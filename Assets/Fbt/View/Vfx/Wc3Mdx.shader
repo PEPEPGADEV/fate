@@ -116,7 +116,8 @@ Shader "Fbt/Wc3Mdx"
                 o.positionCS = TransformWorldToHClip(worldPos);
                 o.normalWS = nrmLen > 1e-5 ? rawNrm / nrmLen : float3(0.0, 1.0, 0.0);
                 o.uv = float2(v.Uv.x, 1.0 - v.Uv.y);
-                o.color = float4(SrgbGammaToLinear(saturate(v.Color.rgb)), saturate(v.Color.a));
+                float3 rawRgb = max(v.Color.rgb, 0.0);
+                o.color = float4(SrgbGammaToLinear(min(rawRgb, 1.0)) * max(rawRgb, 1.0), saturate(v.Color.a));
                 o.worldPos = worldPos;
                 return o;
             }

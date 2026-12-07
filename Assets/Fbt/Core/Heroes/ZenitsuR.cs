@@ -141,12 +141,14 @@ namespace Fbt.Core
             float damage = pure ? raw : raw * (1f - target.MagicResistance);
             bool launch = Stage == ThunderLaunchStage.Approach && ProtectedDash(caster.Dash) && !caster.Dash.Parried;
             float hpBefore = target.Health;
-            if (pure) sim.ApplyDamage(caster, target, raw);
-            else sim.ApplyMagicalDamage(caster, target, raw);
+            float dealt = pure
+                ? sim.ApplyDamage(caster, target, raw)
+                : sim.ApplyMagicalDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             float finalDamage = damage * caster.OutgoingDamageMultiplier;
             if (!sim.SurvivedHit(caster, target, hpBefore, finalDamage))
             {
-                if (launch) LockApproachOvershoot(sim, caster, target);
+                if (launch && caster.Dash != null) LockApproachOvershoot(sim, caster, target);
                 return;
             }
             if (launch && sim.CanDisplaceAfterHit(caster, target, hpBefore, finalDamage))

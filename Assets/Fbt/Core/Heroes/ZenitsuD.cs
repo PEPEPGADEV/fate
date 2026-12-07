@@ -235,8 +235,9 @@ namespace Fbt.Core
                     }
                 }
                 if (!hit) continue;
-                sim.ApplyMagicalDamage(owner, enemy, owner.Agility * dmgMult);
-                sim.ApplyModifier<StunModifier>(enemy, owner, stunDur);
+                float retDealt = sim.ApplyMagicalDamage(owner, enemy, owner.Agility * dmgMult);
+                if (!sim.WasHitCountered(owner, enemy, retDealt))
+                    sim.ApplyModifier<StunModifier>(enemy, owner, stunDur);
             }
         }
 
@@ -308,9 +309,13 @@ namespace Fbt.Core
                 float rawDamage = caster.Agility * EffectiveDamageMultiplier(caster);
                 float damage = rawDamage * (1f - target.MagicResistance);
                 float gain = EffectiveMarkChargeGain(caster) * caster.ResourceGainMultiplier;
-                if (sim.PredictDamageHit(caster, target, damage, preResistanceAmount: rawDamage) && ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddChargeFor(caster, gain);
-                if (!suppressStun)
-                    sim.ApplyModifier<StunModifier>(target, caster, EffectiveStunDuration(caster));
+                bool landed = sim.PredictDamageHit(caster, target, damage, preResistanceAmount: rawDamage);
+                if (landed)
+                {
+                    if (ZenitsuCombo.Of(caster)?.AddFlightCharge(gain) != true) AddChargeFor(caster, gain);
+                    if (!suppressStun)
+                        sim.ApplyModifier<StunModifier>(target, caster, EffectiveStunDuration(caster));
+                }
             }
             finisherScratch.Clear();
             return false;

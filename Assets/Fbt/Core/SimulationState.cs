@@ -60,6 +60,7 @@ namespace Fbt.Core
             w.Write(Paused);
             w.Write((sbyte)PauseTeam);
             Dummy.Write(w);
+            WriteDynamicProps(w);
 
             w.Write(nextProjectileId);
             w.Write(projectiles.Count);
@@ -79,9 +80,11 @@ namespace Fbt.Core
                 w.Write(p.SlowAfter);
                 w.Write(p.SlowSpeed);
                 var pr = p.Params;
+                bool hasDamageScale = System.MathF.Abs(p.DamageScale - 1f) > 1e-5f;
+                bool hasExtra = pr.StopOnTerrain || p.MapPropId >= 0 || p.BatBoostCount > 0 || p.HitEnemy || p.Ricocheted || hasDamageScale;
                 bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || !pr.DieWithSource
                     || pr.BypassInvulnerability || p.Parried || p.TargetUnitId >= 0 || p.TurnRemaining > 0f
-                    || p.SourceItem != ItemId.None;
+                    || p.SourceItem != ItemId.None || hasExtra;
                 w.Write(combat);
                 if (combat)
                 {
@@ -107,6 +110,19 @@ namespace Fbt.Core
                     bool turning = p.TurnRemaining > 0f;
                     w.Write(turning);
                     if (turning) { w.Write(p.TurnRateRad); w.Write(p.TurnRemaining); }
+                    w.Write(hasExtra);
+                    if (hasExtra)
+                    {
+                        byte exFlags = 0;
+                        if (pr.StopOnTerrain) exFlags |= 1 << 0;
+                        if (p.HitEnemy) exFlags |= 1 << 1;
+                        if (p.Ricocheted) exFlags |= 1 << 2;
+                        if (hasDamageScale) exFlags |= 1 << 3;
+                        w.Write(exFlags);
+                        w.Write(p.MapPropId);
+                        w.Write(p.BatBoostCount);
+                        if (hasDamageScale) w.Write(p.DamageScale);
+                    }
                     w.Write(p.hitTimes.Count);
                     foreach (var kv in p.hitTimes) { w.Write(kv.Key); w.Write(kv.Value); }
                 }
@@ -262,6 +278,7 @@ namespace Fbt.Core
             if (pauseTeam < -1 || pauseTeam > 2) throw new InvalidDataException("Bad pause team.");
             PauseTeam = pauseTeam;
             Dummy.Read(r);
+            ReadDynamicProps(r);
 
             nextProjectileId = r.ReadInt32();
             if (nextProjectileId < 1) throw new InvalidDataException("Bad projectile sequence.");
@@ -315,6 +332,12 @@ namespace Fbt.Core
                 p.Parried = false;
                 p.TurnRateRad = 0f;
                 p.TurnRemaining = 0f;
+                p.MapPropId = -1;
+                p.BatBoostCount = 0;
+                p.LastBattedTick = -1;
+                p.HitEnemy = false;
+                p.Ricocheted = false;
+                p.DamageScale = 1f;
 
                 if (r.ReadBoolean())
                 {
@@ -348,6 +371,25 @@ namespace Fbt.Core
                         p.TurnRemaining = r.ReadSingle();
                         if (!float.IsFinite(p.TurnRateRad) || !(p.TurnRemaining >= 0f && p.TurnRemaining <= 60f))
                             throw new InvalidDataException("Bad projectile turn.");
+                    }
+                    if (r.ReadBoolean())
+                    {
+                        byte exFlags = r.ReadByte();
+                        pr.StopOnTerrain = (exFlags & (1 << 0)) != 0;
+                        p.HitEnemy = (exFlags & (1 << 1)) != 0;
+                        p.Ricocheted = (exFlags & (1 << 2)) != 0;
+                        bool hasDamageScale = (exFlags & (1 << 3)) != 0;
+                        int propId = r.ReadInt32();
+                        byte batBoost = r.ReadByte();
+                        if (propId < -1) throw new InvalidDataException("Bad projectile prop id.");
+                        p.MapPropId = propId;
+                        p.BatBoostCount = batBoost;
+                        if (hasDamageScale)
+                        {
+                            float dmgScale = r.ReadSingle();
+                            if (!(dmgScale >= 0f && dmgScale <= 10f)) throw new InvalidDataException("Bad projectile damage scale.");
+                            p.DamageScale = dmgScale;
+                        }
                     }
                     if (!float.IsFinite(pr.ForwardRadius) || !float.IsFinite(pr.CollisionRadius) || pr.Level > 6
                         || !float.IsFinite(pr.RehitDelay)

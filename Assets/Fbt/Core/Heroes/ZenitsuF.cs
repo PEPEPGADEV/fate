@@ -178,8 +178,10 @@ namespace Fbt.Core
             bool pure = ZenitsuTalents.DealsPureLightning(caster, progress);
             float damage = pure ? raw : raw * (1f - target.MagicResistance);
             float hpBefore = target.Health;
-            if (pure) sim.ApplyDamage(caster, target, raw);
-            else sim.ApplyMagicalDamage(caster, target, raw);
+            float dealt = pure
+                ? sim.ApplyDamage(caster, target, raw)
+                : sim.ApplyMagicalDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             if (!sim.SurvivedHit(caster, target, hpBefore, damage * caster.OutgoingDamageMultiplier)) return;
             sim.ApplyModifier<StunModifier>(target, caster, MinStun + (MaxStun - MinStun) * progress);
             // Unlike Q/W/E, the Dota F sets marks even below one charge.
