@@ -49,15 +49,36 @@ namespace Fbt.View
             Describe = a => DescribeVespaQ(a, null),
             DescribeWithUnit = DescribeVespaQ,
         };
-        static string DescribeVespaQ(Ability a, Unit u) => a is Core.VespaQ q
-            ? (VespaTalents.HasGungnirMastery(u)
-                ? $"Рывок до {q.DashDistance:0} (не проходит сквозь стены), LVL {q.EffectiveCombatLevel(u)}, " +
-                  $"урон {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} всем врагам на линии и +{q.TremorStacks} стак Тремора. " +
-                  "Gungnir mastery: без рекаста Q2; оставляет копьё в первой задетой цели (доступны рывок через D и возврат через R2)."
-                : $"Рывок до {q.DashDistance:0} (не проходит сквозь стены), LVL {q.EffectiveCombatLevel(u)}, " +
-                  $"урон {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} всем врагам на линии и +{q.TremorStacks} стак Тремора. " +
-                  $"Открывает Double Chaincleave на {q.RecastWindow:0.#} с.")
-            : null;
+        static string DescribeVespaQ(Ability a, Unit u)
+        {
+            if (!(a is Core.VespaQ q)) return null;
+            bool gungnir = VespaTalents.HasGungnirMastery(u);
+            var desc = DescriptionBlocks.Create()
+                .Summary("Совершает сквозной рывок вперёд до препятствия, поражая всех врагов на линии.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, q.DamageMultiplier), $"{DescriptionBlocks.Num(q.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Рывок", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(q.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(q.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted("(до препятствия)")}")
+                .Stat("Тремор", $"{DescriptionBlocks.Accent($"+{q.TremorStacks}")} {DescriptionBlocks.Muted("стак всем на линии")}");
+
+            if (gungnir)
+            {
+                desc.Talent(
+                    "red",
+                    "GUNGNIR MASTERY",
+                    "Убирает повторное применение Q2; оставляет гарпун в первой поражённой цели (открывает рывок D и возврат R2).",
+                    "Hud/vespa_t");
+            }
+            else
+            {
+                var q2 = q.Recast;
+                string q2Body = q2 != null
+                    ? $"Открывается на {DescriptionBlocks.Val(DescriptionBlocks.Sec(q.RecastWindow, "0.#"))} {DescriptionBlocks.Muted($"(мгновенно · LVL {q2.EffectiveCombatLevel(u)})")}: " +
+                      $"сквозной рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(q2.DashDistance, "0"))} {DescriptionBlocks.Muted($"(ширина {DescriptionBlocks.Num(q2.HitRadius * 2f, "0")})")} в противоположном направлении — " +
+                      $"{DescriptionBlocks.Damage(AgiDmg(u, q2.DamageMultiplier), $"{DescriptionBlocks.Num(q2.DamageMultiplier, "0.##")} × ЛОВ", isPure: false)} и {DescriptionBlocks.Accent($"+{q2.TremorStacks}")} Тремора всем на линии."
+                    : $"Открывается на {DescriptionBlocks.Val(DescriptionBlocks.Sec(q.RecastWindow, "0.#"))}: мгновенный обратный рывок в противоположном направлении.";
+                desc.Recast("Q2 · DOUBLE CHAINCLEAVE", q2Body, "Hud/vespa_q2");
+            }
+            return desc.ToString();
+        }
 
         static readonly AbilityVisual VespaQRecast = new AbilityVisual
         {
@@ -74,10 +95,16 @@ namespace Fbt.View
             Describe = a => DescribeVespaQRecast(a, null),
             DescribeWithUnit = DescribeVespaQRecast,
         };
-        static string DescribeVespaQRecast(Ability a, Unit u) => a is Core.VespaQRecast q
-            ? $"Мгновенный рывок на {q.DashDistance:0} в направлении, обратном Chaincleave (LVL {q.EffectiveCombatLevel(u)}), " +
-              $"урон {q.DamageMultiplier:0.##} × ЛОВ{Dmg(u, q.DamageMultiplier)} всем врагам на линии и +{q.TremorStacks} стак Тремора."
-            : null;
+        static string DescribeVespaQRecast(Ability a, Unit u)
+        {
+            if (!(a is Core.VespaQRecast q)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Мгновенный сквозной рывок до препятствия в направлении, обратном Chaincleave.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, q.DamageMultiplier), $"{DescriptionBlocks.Num(q.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Рывок", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(q.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(q.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted("(до препятствия)")}")
+                .Stat("Тремор", $"{DescriptionBlocks.Accent($"+{q.TremorStacks}")} {DescriptionBlocks.Muted("стак всем на линии")}")
+                .ToString();
+        }
 
         static readonly AbilityVisual VespaW = new AbilityVisual
         {
@@ -91,21 +118,36 @@ namespace Fbt.View
         };
         static string DescribeVespaW(Ability a, Unit u)
         {
-            if (a is not Core.VespaW w) return null;
+            if (!(a is Core.VespaW w)) return null;
+            bool hwando = VespaTalents.HasHwando(u);
             int defLvl = w.EffectiveDefenseLevel(u);
             int maxCharges = w.EffectiveMaxCharges(u);
-            string baseText = VespaTalents.HasHwando(u)
-                ? $"Hwando: тратит все текущие заряды, совершает рывок до {w.DashDistance:0} за {w.DashDuration:0.##} с под щитом LVL {defLvl}, " +
-                  $"после чего разрубает ближайшего врага в радиусе {w.StrikeSearchRadius:0} мечом по разу за каждый потраченный заряд (LVL {w.EffectiveCombatLevel(u)}): " +
-                  $"{w.DamageMultiplier:0.##} × ЛОВ{Dmg(u, w.DamageMultiplier)}, +{w.TremorStacks} Тремора и стан {w.HwandoSlashStun:0.##} с за удар (преследует до {w.HwandoFollowMaxDistance:0}). " +
-                  $"До {maxCharges} зарядов, восстановление {w.ChargeRestoreTime:0.#} с."
-                : $"Рывок до {w.DashDistance:0} за {w.DashDuration:0.##} с под щитом LVL {defLvl}. " +
-                  $"Затем через {w.StrikeDelay:0.##} с бьёт ближайшего врага в радиусе {w.StrikeSearchRadius:0} (LVL {w.EffectiveCombatLevel(u)}) " +
-                  $"на {w.DamageMultiplier:0.##} × ЛОВ{Dmg(u, w.DamageMultiplier)} и накладывает +{w.TremorStacks} Тремора. " +
-                  $"До {maxCharges} зарядов, восстановление заряда {w.ChargeRestoreTime:0.#} с.";
-            if (u != null && w.Charges < maxCharges)
-                baseText += $" Сейчас зарядов: {w.Charges}/{maxCharges} (след. через {w.ChargeRestoreRemaining:0.0} с).";
-            return baseText;
+            string chargesVal = u != null && w.Charges < maxCharges
+                ? $"{DescriptionBlocks.Val($"{w.Charges}/{maxCharges}")} {DescriptionBlocks.Muted($"· след. через {DescriptionBlocks.Sec(w.ChargeRestoreRemaining, "0.0")} (всего {DescriptionBlocks.Sec(w.ChargeRestoreTime, "0.#")})")}"
+                : $"{DescriptionBlocks.Val(maxCharges.ToString())} {DescriptionBlocks.Muted($"· восстановление {DescriptionBlocks.Sec(w.ChargeRestoreTime, "0.#")}")}";
+
+            if (hwando)
+            {
+                return DescriptionBlocks.Create()
+                    .Summary("Тратит все текущие заряды на рывок под круговым щитом, затем преследует ближайшего врага и наносит по одному рубящему удару мечом за каждый потраченный заряд.")
+                    .Stat("Урон за удар", DescriptionBlocks.Damage(AgiDmg(u, w.DamageMultiplier), $"{DescriptionBlocks.Num(w.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                    .Stat("Рывок и щит", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(w.DashDistance, "0"))} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.DashDuration))} {DescriptionBlocks.Muted($"· щит {DescriptionBlocks.Num(w.DefenseAngle, "0")}°")} {DescriptionBlocks.Guard($"LVL {defLvl}")}")
+                    .Stat("Серия ударов", $"поиск {DescriptionBlocks.Val(DescriptionBlocks.Num(w.StrikeSearchRadius, "0"))} · преследование до {DescriptionBlocks.Val(DescriptionBlocks.Num(w.HwandoFollowMaxDistance, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Accent($"+{w.TremorStacks}")} Тремора {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.HwandoSlashStun))}")
+                    .Stat("Заряды", chargesVal)
+                    .Talent(
+                        "red",
+                        "HWANDO",
+                        $"Расходует все накопленные заряды за один рывок (интервал ударов {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.HwandoSlashInterval))}); во время серии нельзя применять другие действия.")
+                    .ToString();
+            }
+
+            return DescriptionBlocks.Create()
+                .Summary("Совершает быстрый рывок до препятствия под круговым щитом и после короткой паузы наносит удар ближайшему врагу.")
+                .Stat("Урон удара", DescriptionBlocks.Damage(AgiDmg(u, w.DamageMultiplier), $"{DescriptionBlocks.Num(w.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Рывок и щит", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(w.DashDistance, "0"))} за {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.DashDuration))} {DescriptionBlocks.Muted($"· щит {DescriptionBlocks.Num(w.DefenseAngle, "0")}°")} {DescriptionBlocks.Guard($"LVL {defLvl}")}")
+                .Stat("Выпад", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(w.StrikeSearchRadius, "0"))} {DescriptionBlocks.Muted($"· задержка {DescriptionBlocks.Sec(w.StrikeDelay)} ·")} {DescriptionBlocks.Accent($"+{w.TremorStacks}")} Тремора")
+                .Stat("Заряды", chargesVal)
+                .ToString();
         }
 
         static readonly AbilityVisual VespaE = new AbilityVisual
@@ -136,17 +178,43 @@ namespace Fbt.View
             v.Shake = 6.0f;
             v.ShakeSeconds = 0.20f;
         });
-        static string DescribeVespaE(Ability a, Unit u) => a is Core.VespaE e
-            ? (VespaTalents.HasHwando(u)
-                ? $"Hwando: мощный медленный удар ({e.HwandoCastTime:0.##} с каст, КД {e.HwandoCooldown:0.#} с, не сбрасывается от Q/W/R, LVL {e.EffectiveCombatLevel(u)}): " +
-                  $"рубит мечом перед собой ({e.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e.DamageMultiplier)}, +{e.TremorStacks} Тремор, стан {e.HwandoMeleeStun:0.##} с и отталкивание на {e.HwandoMeleeKnockback:0}) и отдельно посылает вперёд широкую волну разреза на {e.HwandoWaveRange:0} " +
-                  $"({e.HwandoDamageMultiplier:0.##} × ЛОВ{Dmg(u, e.HwandoDamageMultiplier)}, +{e.HwandoTremorStacks} Тремора — врага вблизи заденут оба удара). " +
-                  $"Сразу открывает рекаст Yellow Apic Stinger (E2) на {e.HarpoonStackDuration:0.#} с."
-                : $"Широкий рубящий удар в дуге {e.HitAngle:0}° радиусом {e.HitRadius:0} (LVL {e.EffectiveCombatLevel(u)}): " +
-                  $"{e.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e.DamageMultiplier)} и +{e.TremorStacks} Тремора. " +
-                  $"Перезарядка сбрасывается после применения Q, W или R. Даёт стак The Yellow Harpoon на {e.HarpoonStackDuration:0.#} с; " +
-                  $"при {e.HarpoonMaxStacks} стаках заменяется на Yellow Apic Stinger.")
-            : null;
+        static string DescribeVespaE(Ability a, Unit u)
+        {
+            if (!(a is Core.VespaE e)) return null;
+            bool hwando = VespaTalents.HasHwando(u);
+            bool gungnir = VespaTalents.HasGungnirMastery(u);
+            var desc = DescriptionBlocks.Create();
+
+            if (hwando)
+            {
+                desc.Summary("Наносит мощный рубящий удар мечом перед собой и отдельно выпускает широкую сквозную волну разреза вперёд (врага вблизи поражают оба удара). Не сбрасывает перезарядку от Q, W или R, но сразу открывает Yellow Apic Stinger (E2).")
+                    .Stat("Удар мечом", $"{DescriptionBlocks.Damage(AgiDmg(u, e.DamageMultiplier), $"{DescriptionBlocks.Num(e.DamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Accent($"+{e.TremorStacks}")} Тремора {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e.HwandoMeleeStun))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(e.HwandoMeleeKnockback, "0"))}")
+                    .Stat("Область меча", $"дуга {DescriptionBlocks.Val($"{DescriptionBlocks.Num(e.HitAngle, "0")}°")} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(e.HitRadius, "0"))} {DescriptionBlocks.Muted($"· шаг вперёд {DescriptionBlocks.Num(e.ForwardStep, "0")}")}")
+                    .Stat("Волна разреза", $"{DescriptionBlocks.Damage(AgiDmg(u, e.HwandoDamageMultiplier), $"{DescriptionBlocks.Num(e.HwandoDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Accent($"+{e.HwandoTremorStacks}")} Тремора")
+                    .Stat("Область волны", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(e.HwandoWaveRange, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(e.HwandoWaveRadius * 2f, "0"))} {DescriptionBlocks.Muted("(сквозной снаряд)")}")
+                    .Note($"Сразу даёт {e.HarpoonMaxStacks}/{e.HarpoonMaxStacks} стаков The Yellow Harpoon на {DescriptionBlocks.Sec(e.HarpoonStackDuration, "0.#")}.");
+            }
+            else
+            {
+                desc.Summary($"Наносит широкий рубящий удар перед собой с коротким шагом вперёд. Перезарядка сбрасывается после применения Q, W или R; даёт стак The Yellow Harpoon (при {DescriptionBlocks.Val(e.HarpoonMaxStacks.ToString())} стаках заменяется на Yellow Apic Stinger).")
+                    .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, e.DamageMultiplier), $"{DescriptionBlocks.Num(e.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                    .Stat("Область удара", $"дуга {DescriptionBlocks.Val($"{DescriptionBlocks.Num(e.HitAngle, "0")}°")} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(e.HitRadius, "0"))} {DescriptionBlocks.Muted($"· шаг вперёд {DescriptionBlocks.Num(e.ForwardStep, "0")}")}")
+                    .Stat("Тремор и стаки", $"{DescriptionBlocks.Accent($"+{e.TremorStacks}")} Тремора {DescriptionBlocks.Muted("· The Yellow Harpoon на")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(e.HarpoonStackDuration, "0.#"))} {DescriptionBlocks.Muted($"(до {e.HarpoonMaxStacks})")}");
+            }
+
+            var e2 = e.Stinger;
+            string e2Extra = (hwando ? " Игнорирует обычные оглушения во время подготовки и рывка." : "")
+                + (gungnir ? " Оставляет гарпун в первой поражённой цели." : "");
+            string e2Body = e2 != null
+                ? $"Открывается {(hwando ? $"сразу на {DescriptionBlocks.Val(DescriptionBlocks.Sec(e.HarpoonStackDuration, "0.#"))}" : $"при {DescriptionBlocks.Val(e.HarpoonMaxStacks.ToString())} стаках")} " +
+                  $"{DescriptionBlocks.Muted($"(подготовка {DescriptionBlocks.Sec(e2.CastTime)} под щитом {DescriptionBlocks.Num(e2.DefenseAngle, "0")}° LVL {e2.EffectiveDefenseLevel(u)} · рывок LVL {e2.EffectiveCombatLevel(u)})")}: " +
+                  $"сквозной рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(e2.DashDistance, "0"))} {DescriptionBlocks.Muted($"(ширина {DescriptionBlocks.Num(e2.HitRadius * 2f, "0")})")} — " +
+                  $"{DescriptionBlocks.Damage(AgiDmg(u, e2.DamageMultiplier), $"{DescriptionBlocks.Num(e2.DamageMultiplier, "0.##")} × ЛОВ", isPure: false)}, " +
+                  $"{DescriptionBlocks.Accent($"+{e2.TremorStacks}")} Тремора и мгновенный {DescriptionBlocks.Ctrl("Tremor Burst")}.{e2Extra}"
+                : $"Открывается при {DescriptionBlocks.Val(e.HarpoonMaxStacks.ToString())} стаках: рывок под щитом с мгновенным Tremor Burst.{e2Extra}";
+            desc.Recast("E2 · YELLOW APIC STINGER", e2Body, "Hud/vespa_e2");
+            return desc.ToString();
+        }
 
         static readonly AbilityVisual VespaEStinger = new AbilityVisual
         {
@@ -168,14 +236,30 @@ namespace Fbt.View
         };
         static string DescribeVespaEStinger(Ability a, Unit u)
         {
-            if (a is not Core.VespaEStinger e2) return null;
-            string text = $"Зарядка {e2.CastTime:0.##} с со щитом LVL {e2.EffectiveDefenseLevel(u)}, затем сбрасывает стаки The Yellow Harpoon и совершает сквозной рывок на {e2.DashDistance:0} (LVL {e2.EffectiveCombatLevel(u)}): " +
-                          $"{e2.DamageMultiplier:0.##} × ЛОВ{Dmg(u, e2.DamageMultiplier)}, +{e2.TremorStacks} Тремора и мгновенный Tremor Burst.";
+            if (!(a is Core.VespaEStinger e2)) return null;
+            var desc = DescriptionBlocks.Create()
+                .Summary("Во время подготовки укрывается круговым щитом, затем сбрасывает стаки The Yellow Harpoon и совершает сквозной рывок до препятствия с мгновенным Tremor Burst.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, e2.DamageMultiplier), $"{DescriptionBlocks.Num(e2.DamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Щит подготовки", $"сектор {DescriptionBlocks.Val($"{DescriptionBlocks.Num(e2.DefenseAngle, "0")}°")} · {DescriptionBlocks.Guard($"LVL {e2.EffectiveDefenseLevel(u)}")}")
+                .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(e2.DashDistance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(e2.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted("(до препятствия)")}")
+                .Stat("Тремор", $"{DescriptionBlocks.Accent($"+{e2.TremorStacks}")} стаков {DescriptionBlocks.Muted("+ мгновенный")} {DescriptionBlocks.Ctrl("Tremor Burst")}");
+
             if (VespaTalents.HasGungnirMastery(u))
-                text += " Gungnir mastery: оставляет копьё в первой задетой цели (доступны рывок через D и возврат через R2).";
+            {
+                desc.Talent(
+                    "red",
+                    "GUNGNIR MASTERY",
+                    "Оставляет гарпун в первой поражённой цели (открывает рывок D и возврат R2).",
+                    "Hud/vespa_t");
+            }
             if (VespaTalents.HasHwando(u))
-                text += " Hwando: игнорирует обычные оглушения во время каста и рывка (остаток стана сработает после рывка; нельзя нажать в стане).";
-            return text;
+            {
+                desc.Talent(
+                    "red",
+                    "HWANDO",
+                    "Игнорирует обычные оглушения во время подготовки и рывка (остаток оглушения подействует после рывка; нельзя применить уже в оглушении).");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual VespaD = new AbilityVisual
@@ -197,41 +281,83 @@ namespace Fbt.View
         };
         static string DescribeVespaHwandoD(Ability a, Unit u)
         {
-            if (a is not Core.VespaHwandoD hd) return null;
+            if (!(a is Core.VespaHwandoD hd)) return null;
             int defLvl = hd.EffectiveDefenseLevel(u);
-            string active = $"Активно (Hwando): после короткой подготовки ({hd.CastTime:0.##} с) Веспа прокручивается на месте ({hd.SpinDuration:0.##} с) " +
-                            $"с круговой защитой LVL {defLvl}, отбивает все вражеские снаряды в радиусе {hd.Radius:0}, " +
-                            $"расталкивает всех врагов вокруг себя на {hd.KnockbackDistance:0} и оглушает всех задетых на {hd.StunDuration:0.##} с.";
-            string passive = hd.Primary != null ? DescribeVespaD(hd.Primary, u) : null;
-            return string.IsNullOrEmpty(passive) ? active : $"{active}\n\n{passive}";
+            var desc = DescriptionBlocks.Create()
+                .Summary($"{DescriptionBlocks.Accent("Активно:")} совершает круговой разворот на месте с защитой {DescriptionBlocks.Guard($"LVL {defLvl}")} ({DescriptionBlocks.Num(hd.DefenseAngle, "0")}°), отражает вражеские снаряды, отбрасывает и оглушает всех врагов вокруг.");
+            if (hd.Primary is Core.VespaD primary)
+            {
+                desc.Summary($"{DescriptionBlocks.Guard("Пассивно:")} способности Веспы накладывают на врагов Тремор на {DescriptionBlocks.Val(DescriptionBlocks.Sec(primary.TremorDuration, "0.#"))} (до {DescriptionBlocks.Val(primary.MaxTremorStacks.ToString())} стаков), взрываемый Tremor Burst, а нанесённый и полученный урон питают цикл Shin (心) и Манг (望).");
+            }
+            desc.Stat("Круговой отпор", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(hd.Radius, "0"))} · длительность {DescriptionBlocks.Val(DescriptionBlocks.Sec(hd.SpinDuration))} {DescriptionBlocks.Muted($"· щит {DescriptionBlocks.Num(hd.DefenseAngle, "0")}°")} {DescriptionBlocks.Guard($"LVL {defLvl}")}")
+                .Stat("Контроль отпора", $"отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(hd.KnockbackDistance, "0"))} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(hd.StunDuration))}");
+            if (hd.Primary is Core.VespaD d)
+                AppendVespaDBlocks(desc, d, u);
+            return desc.ToString();
         }
         static string DescribeVespaD(Ability a, Unit u)
         {
-            if (a is not Core.VespaD d) return null;
+            if (!(a is Core.VespaD d)) return null;
+            var desc = DescriptionBlocks.Create()
+                .Summary($"Способности Веспы накладывают на врагов Тремор на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.TremorDuration, "0.#"))} (до {DescriptionBlocks.Val(d.MaxTremorStacks.ToString())} стаков, длительность обновляется). Эффект Tremor Burst поглощает все стаки и оглушает цель, а нанесённый и полученный урон питают цикл Shin (心) и Манг (望).");
+            AppendVespaDBlocks(desc, d, u);
+            return desc.ToString();
+        }
+        static void AppendVespaDBlocks(DescriptionBlocks.Builder desc, Core.VespaD d, Unit u)
+        {
             float shinDr = d.ShinDamageReductionPercent + (VespaTalents.HasShinMastery(u) ? d.ShinMasteryDrBonus : 0f);
             float shinMs = d.ShinMoveSpeedBonus + (VespaTalents.HasShinMastery(u) ? d.ShinMasteryMsBonus : 0f);
             bool hwando = VespaTalents.HasHwando(u);
-            string mangText = VespaTalents.HasMangMastery(u)
-                ? $"Манг (望): каждый стак даёт +1 LVL к атакам способностей Веспы (кольца света на активном оружии; не усиливает щиты). Mang mastery: +{d.MangMasteryFirstAgi:0} ловкости за 1-й Манг и +{d.MangMasterySecondAgi:0} ловкости за 2-й Манг. "
-                : "Манг (望): каждый стак даёт +1 LVL к атакам способностей Веспы (кольца света на активном оружии; не усиливает щиты). ";
-            string text = $"Пассивно — Тремор: навыки Веспы накладывают Тремор на {d.TremorDuration:0.#} с (до {d.MaxTremorStacks} стаков, обновляется); " +
-              $"Tremor Burst поглощает стаки и оглушает цель на {d.StunPerStack:0.##} с за стак.\n" +
-              $"Shin (心): полоса до {d.ShinMax:0} заполняется 1:1 от всего нанесённого и полученного урона. " +
-              $"При заполнении активируется Shin: +{shinDr:0}% к защите, +{shinMs:0} к скорости бега, 1 стак Манг" +
-              (hwando ? $", +{d.ShinShieldLevelBonus} LVL к щитам, {d.HwandoShinLifestealPercent:0}% лечение от урона, снятие обычного стана" : "") +
-              (VespaTalents.HasProtectionOfHeart(u) ? $", барьер на {d.ShinBarrierMaxHpPercent:0}% макс. ХП" : "") +
-              $". Пока Shin активен, полоса не заполняется и тратится на {d.ShinHitDrain:0} за каждое попадание по врагу и 1:1 от полученного урона.\n" +
-              mangText +
-              $"Полностью потратив полосу Shin, Веспа теряет Shin и получает 2-й стак Манг; без боя в течение {d.DualMangOutOfCombatTime:0.#} с 2-й Манг спадает, полоса Shin мгновенно заполняется до {d.ShinMax:0} и снова активируется эффект Shin.";
+            bool protHeart = VespaTalents.HasProtectionOfHeart(u);
+            bool mangMastery = VespaTalents.HasMangMastery(u);
+
+            desc.Stat("Tremor Burst", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.StunPerStack))} за стак {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Sec(d.StunPerStack * d.MaxTremorStacks)})")}")
+                .Stat("Полоса Shin (心)", $"0–{DescriptionBlocks.Val(DescriptionBlocks.Num(d.ShinMax, "0"))} {DescriptionBlocks.Muted($"· 1:1 от урона · расход −{DescriptionBlocks.Num(d.ShinHitDrain, "0")}/удар и 1:1 от входящего")}");
+
+            string shinBody =
+                $"При заполнении полосы активирует Shin (心): {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(shinDr, "0")}%")} входящего урона, " +
+                $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(shinMs, "0")}")} скорости передвижения и {DescriptionBlocks.Val("1")} стак Манг (望)" +
+                (hwando ? $", {DescriptionBlocks.Guard($"+{d.ShinShieldLevelBonus} LVL")} к щитам, лечение {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(d.HwandoShinLifestealPercent, "0")}%")} от нанесённого урона и снятие обычного оглушения" : "") +
+                (protHeart ? $", барьер на {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(d.ShinBarrierMaxHpPercent, "0")}%")} макс. HP" : "") +
+                ". Пока Shin активен, полоса не заполняется.";
+            desc.Talent("white", $"SHIN (心) · 0–{DescriptionBlocks.Num(d.ShinMax, "0")}", shinBody, "Hud/vespa_shin");
+
+            string mangBody =
+                $"Каждый стак даёт {DescriptionBlocks.Accent("+1 LVL")} к атакам способностей Веспы {DescriptionBlocks.Muted("(кольца света на активном оружии; не усиливает щиты)")}. " +
+                (mangMastery ? $"Mang mastery: {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.MangMasteryFirstAgi, "0")}")} ловкости за 1-й Манг и {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.MangMasterySecondAgi, "0")}")} за 2-й. " : "") +
+                $"Полностью потратив полосу Shin, Веспа теряет Shin и получает 2-й стак Манг; вне боя через {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.DualMangOutOfCombatTime, "0.#"))} 2-й Манг спадает, а полоса Shin мгновенно заполняется до {DescriptionBlocks.Val(DescriptionBlocks.Num(d.ShinMax, "0"))} с повторной активацией Shin.";
+            desc.Talent("white", "МАНГ (望)", mangBody, "Hud/vespa_mang");
+
             bool hasBeesting = VespaTalents.HasBeesting(u);
             bool hasWaspsting = VespaTalents.HasWaspsting(u);
+            string bleedDmg = DescriptionBlocks.Damage(AgiDmg(u, d.BleedAgiMultiplier), $"{DescriptionBlocks.Num(d.BleedAgiMultiplier, "0.##")} × ЛОВ", isPure: false);
             if (hasBeesting && hasWaspsting)
-                text += $"\nAmplitude Entanglement (Beesting + Waspsting): совмещает Tremor - Hemorrhage и Tremor - Reverb — накладывает Кровотечение на {d.BleedDuration:0.#} с (до {d.BleedMaxStacks} стаков; каст врага наносит {d.BleedAgiMultiplier:0.##} × ЛОВ × стаки и снимает {d.BleedStackDecay} стака), увеличивает получаемый целью урон на {d.WaspstingDamageAmpPerStack:0.#}% за стак, а при Tremor Burst добавляет Кровотечение (половина стаков) и снижает все атрибуты на {d.WaspstingStatReductionPerStack:0.#} за стак на {d.WaspstingStatDebuffDuration:0.#} с.";
+            {
+                desc.TalentPoints(
+                    "yellow",
+                    "AMPLITUDE ENTANGLEMENT · BEESTING + WASPSTING",
+                    "Hud/vespa_tremor_entangled",
+                    $"Кровотечение ({DescriptionBlocks.Sec(d.BleedDuration, "0.#")}, до {d.BleedMaxStacks} стаков): накладывается вместе с Тремором; каждое применение способности целью наносит {bleedDmg} за стак и снимает {DescriptionBlocks.Val(d.BleedStackDecay.ToString())} стака. Tremor Burst добавляет половину взорванных стаков.",
+                    $"Резонанс: {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack, "0.#")}%")} входящего урона цели за каждый стак Тремора; Tremor Burst снижает все атрибуты цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.WaspstingStatReductionPerStack, "0.#")}")} за стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.WaspstingStatDebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(складывается независимо)")}.");
+            }
             else if (hasBeesting)
-                text += $"\nBeesting — Tremor - Hemorrhage: вместе с Тремором накладывает Кровотечение на {d.BleedDuration:0.#} с (до {d.BleedMaxStacks} стаков): каждый нажатый целью навык наносит {d.BleedAgiMultiplier:0.##} × ЛОВ × стаки маг. урона и снимает {d.BleedStackDecay} стака. Tremor Burst дополнительно накладывает Кровотечение, равное половине взорванного Тремора.";
+            {
+                desc.TalentPoints(
+                    "yellow",
+                    "BEESTING · TREMOR - HEMORRHAGE",
+                    "Hud/vespa_tremor_hemorrhage",
+                    $"Вместе с Тремором накладывает Кровотечение на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.BleedDuration, "0.#"))} {DescriptionBlocks.Muted($"(до {d.BleedMaxStacks} стаков)")}: каждое применение способности целью наносит {bleedDmg} за стак и снимает {DescriptionBlocks.Val(d.BleedStackDecay.ToString())} стака.",
+                    "Tremor Burst дополнительно накладывает Кровотечение в размере половины взорванных стаков Тремора.");
+            }
             else if (hasWaspsting)
-                text += $"\nWaspsting — Tremor - Reverb: увеличивает получаемый целью урон на {d.WaspstingDamageAmpPerStack:0.#}% за стак, а при Tremor Burst снижает все атрибуты цели на {d.WaspstingStatReductionPerStack:0.#} за стак на {d.WaspstingStatDebuffDuration:0.#} с (складывается независимо).";
-            return text;
+            {
+                desc.TalentPoints(
+                    "yellow",
+                    "WASPSTING · TREMOR - REVERB",
+                    "Hud/vespa_tremor_reverb",
+                    $"Увеличивает получаемый целью урон на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack, "0.#")}%")} за каждый стак Тремора {DescriptionBlocks.Muted($"(до +{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack * d.MaxTremorStacks, "0")}%)")}.",
+                    $"Tremor Burst снижает все атрибуты цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.WaspstingStatReductionPerStack, "0.#")}")} за каждый взорванный стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.WaspstingStatDebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(складывается независимо)")}.");
+            }
         }
 
         static readonly AbilityVisual VespaF = new AbilityVisual
@@ -250,16 +376,25 @@ namespace Fbt.View
         internal static Texture2D VespaFMaximizeIcon => VespaFMaximizeSpeed.IconTexture;
         static string DescribeVespaF(Ability a, Unit u)
         {
-            if (a is not Core.VespaF f) return null;
-            string text = $"Зарядка {f.CastTime:0.#} с, затем на {f.BuffDuration:0.#} с фиксирует скорость бега на {f.FixedMoveSpeed:0} (не снижается ничем, не диспелится). " +
-              $"За каждые {f.DistancePerStack:0} пройденной дистанции даёт +1 стак Lightning Fast (до {f.MaxStacks}). " +
-              $"При сближении с врагом в радиусе {f.TriggerRadius:0} с {f.MinTriggerStacks}+ стаками тратит все стаки и совершает по одному сквозному проходу (LVL {f.EffectiveCombatLevel(u)}) за каждый стак: " +
-              $"{f.DamageMultiplier:0.##} × ЛОВ{Dmg(u, f.DamageMultiplier)} и +{f.TremorStacks} Тремора всем на узкой линии. " +
-              $"Если выполнены все {f.MaxStacks} ударов — в конце наносит ещё {f.FinisherDamageMultiplier:0.##} × ЛОВ{Dmg(u, f.FinisherDamageMultiplier)} и вызывает Tremor Burst. " +
-              "Серия прерывается, если цель резко перемещается (например, W печатью) или разрывает дистанцию.";
+            if (!(a is Core.VespaF f)) return null;
+            var desc = DescriptionBlocks.Create()
+                .Summary($"Фиксирует скорость передвижения (не снижается замедлениями и не снимается развеиванием) и копит стаки Lightning Fast за пробег. Сближение с врагом при {DescriptionBlocks.Val($"{f.MinTriggerStacks}+")} стаках тратит их на серию сквозных рывков через цель.")
+                .Stat("Ускорение", $"скорость {DescriptionBlocks.Guard(DescriptionBlocks.Num(f.FixedMoveSpeed, "0"))} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(f.BuffDuration, "0.#"))} {DescriptionBlocks.Muted($"· +1 стак за {DescriptionBlocks.Num(f.DistancePerStack, "0")} пробега (до {f.MaxStacks})")}")
+                .Stat("Урон прохода", $"{DescriptionBlocks.Damage(AgiDmg(u, f.DamageMultiplier), $"{DescriptionBlocks.Num(f.DamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Accent($"+{f.TremorStacks}")} Тремора {DescriptionBlocks.Muted("всем на линии")}")
+                .Stat("Зона серии", $"активация в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(f.TriggerRadius, "0"))} · ширина линии {DescriptionBlocks.Val(DescriptionBlocks.Num(f.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted($"(длина ~{DescriptionBlocks.Num(f.DashDistance, "0")} · сквозь препятствия)")}")
+                .Stat($"Финал ({f.MaxStacks} проходов)", $"{DescriptionBlocks.Damage(AgiDmg(u, f.FinisherDamageMultiplier), $"{DescriptionBlocks.Num(f.FinisherDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("+")} {DescriptionBlocks.Ctrl("Tremor Burst")}")
+                .Note("Серия прерывается, если цель пропадает из вида, телепортируется, резко меняет позицию или разрывает дистанцию.");
+
             if (VespaTalents.HasMaximizeSpeed(u))
-                text += $" Maximize speed: позволяет свободно пробегать сквозь стены, здания и возвышенности; каждое успешное попадание навыком с уроном сокращает КД на {VespaTalents.MaximizeSpeedCooldownReduction:0.#} с (1 раз за навык).";
-            return text;
+            {
+                desc.TalentPoints(
+                    "yellow",
+                    "MAXIMIZE SPEED",
+                    "Hud/vespa_f_maximize",
+                    "Во время ускорения позволяет свободно пробегать сквозь стены, здания и возвышенности.",
+                    $"Успешное попадание способностью с уроном сокращает перезарядку F на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(VespaTalents.MaximizeSpeedCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(1 раз за применение, без учёта периодических статусов)")}.");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual VespaT = new AbilityVisual
@@ -277,30 +412,57 @@ namespace Fbt.View
         };
         static string DescribeVespaT(Ability a, Unit u)
         {
-            if (a is not Core.VespaT t) return null;
+            if (!(a is Core.VespaT t)) return null;
+            bool gungnir = VespaTalents.HasGungnirMastery(u);
             int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
-            string text;
-            if (VespaTalents.HasGungnirMastery(u))
+
+            var desc = DescriptionBlocks.Create()
+                .Summary(gungnir
+                    ? "Бросает гарпун с Tremor Burst: по точке пробивает всех на линии и втыкается в землю, а по врагу самонаводится и застревает в цели."
+                    : "Бросает гарпун по прямой, вызывая Tremor Burst и оставляя гарпун в первой поражённой цели.")
+                .Stat("Урон броска", $"{DescriptionBlocks.Damage(AgiDmg(u, t.ThrowDamageMultiplier), $"{DescriptionBlocks.Num(t.ThrowDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Accent($"+{tremor}")} Тремора {DescriptionBlocks.Muted("+")} {DescriptionBlocks.Ctrl("Tremor Burst")}")
+                .Stat("Бросок", gungnir
+                    ? $"по точке {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRange, "0"))} {DescriptionBlocks.Muted($"(ширина {DescriptionBlocks.Num(t.ProjectileRadius * 2f, "0")})")} · по врагу до {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnMaxRange, "0"))}"
+                    : $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRange, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRadius * 2f, "0"))}")
+                .Stat("Застревание", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(t.ImpaleDuration, "0.#"))} {DescriptionBlocks.Muted($"· радиус активации R2{(gungnir ? " / D" : "")}:")} {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnMaxRange, "0"))}");
+
+            if (gungnir)
             {
-                text = $"Gungnir mastery: бросок гарпуна на {t.ProjectileRange:0} (LVL {t.EffectiveCombatLevel(u)}): {t.ThrowDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ThrowDamageMultiplier)}, " +
-                       $"+{tremor} Тремора и Tremor Burst. По земле — пробивает всех и втыкается в землю на {t.ImpaleDuration:0.#} с; по юниту — летит в цель и застревает в ней. " +
-                       $"КД {t.GungnirCooldown:0.#} с (−{t.GungnirHitCooldownReduction:0.#} с за каждую задетую цель броском и возвратом, минимум {t.GungnirMinCooldown:0.#} с). " +
-                       $"В радиусе {t.ReturnMaxRange:0} доступны: R2 — возврат копья ({t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора и Tremor Burst всем на пути) " +
-                       $"или D — быстрый рывок к копью (включая летящее!) с теми же эффектами.";
+                desc.Stat("Снижение КД", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} за каждую поражённую цель {DescriptionBlocks.Muted($"(бросок, R2 и D · мин. {DescriptionBlocks.Sec(t.GungnirMinCooldown, "0.#")})")}");
             }
-            else
+
+            int r2Lvl = t.ReturnAbility != null ? t.ReturnAbility.EffectiveCombatLevel(u) : t.EffectiveCombatLevel(u);
+            string retDmg = DescriptionBlocks.Damage(AgiDmg(u, t.ReturnDamageMultiplier), $"{DescriptionBlocks.Num(t.ReturnDamageMultiplier, "0.##")} × ЛОВ", isPure: false);
+            string r2Body = gungnir
+                ? $"Мгновенно {DescriptionBlocks.Muted($"(LVL {r2Lvl} · радиус {DescriptionBlocks.Num(t.ReturnMaxRange, "0")} · ширина {DescriptionBlocks.Num(t.ReturnRadius * 2f, "0")})")} возвращает гарпун в руку, пробивая всех врагов на обратном пути: {retDmg}, {DescriptionBlocks.Accent($"+{tremor}")} Тремора, {DescriptionBlocks.Ctrl("Tremor Burst")} и {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} КД R за цель."
+                : $"Мгновенно {DescriptionBlocks.Muted($"(LVL {r2Lvl} · радиус {DescriptionBlocks.Num(t.ReturnMaxRange, "0")})")} вырывает гарпун из цели ({retDmg}, {DescriptionBlocks.Accent($"+{tremor}")} Тремора и {DescriptionBlocks.Ctrl("Tremor Burst")}) и пробивает всех врагов на обратном пути (ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnRadius * 2f, "0"))}): тот же урон и {DescriptionBlocks.Accent($"+{t.TremorStacks}")} Тремора.";
+            desc.Recast("R2 · HARPOON RETURN", r2Body, "Hud/vespa_t2");
+
+            if (gungnir)
             {
-                text = $"Бросок гарпуна до {t.ProjectileRange:0} (LVL {t.EffectiveCombatLevel(u)}): {t.ThrowDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ThrowDamageMultiplier)}, " +
-                       $"+{tremor} Тремора, Tremor Burst и застревание в цели на {t.ImpaleDuration:0.#} с. " +
-                       $"Повторное нажатие в радиусе {t.ReturnMaxRange:0} вырывает гарпун (+{tremor} Тремора и Tremor Burst в цели) и наносит {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем на линии.";
+                var td = t.DashAbility;
+                int tdLvl = td != null ? td.EffectiveCombatLevel(u) : t.EffectiveCombatLevel(u);
+                float tdWidth = (td?.HitRadius ?? 120f) * 2f;
+                desc.Recast(
+                    "D · GUNGNIR RUSH",
+                    $"Мгновенный рывок {DescriptionBlocks.Muted($"(LVL {tdLvl} · радиус {DescriptionBlocks.Num(t.ReturnMaxRange, "0")} · ширина {DescriptionBlocks.Num(tdWidth, "0")})")} сквозь препятствия к летящему, воткнутому в землю или в цель гарпуну: прорезает всех на пути на {retDmg}, {DescriptionBlocks.Accent($"+{tremor}")} Тремора, {DescriptionBlocks.Ctrl("Tremor Burst")} и {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} КД R за цель.",
+                    "Hud/vespa_e2");
             }
+
             if (VespaTalents.HasRelic(u))
-                text += $" Relic: возврат R2" + (VespaTalents.HasGungnirMastery(u) ? " и рывок D наносят" : " наносит") + $" доп. {VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ за каждый взорванный стак Тремора.";
+            {
+                string relicDmg = DescriptionBlocks.Damage(AgiDmg(u, VespaTalents.RelicAgiPerTremor), $"{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ", isPure: false);
+                desc.Talent("white", "RELIC", $"{(gungnir ? "Возврат R2 и рывок D" : "Возврат R2 по цели")} наносят дополнительно {relicDmg} за каждый взорванный стак Тремора.");
+            }
             if (VespaTalents.HasPerfectAttunement(u))
-                text += " Perfect attunement: воткнутый во врага гарпун даёт обзор на цель (сквозь невидимость).";
+            {
+                desc.Talent("white", "PERFECT ATTUNEMENT", "Воткнутый во врага гарпун даёт обзор на цель и раскрывает её сквозь невидимость.");
+            }
             if (VespaTalents.HasInstinct(u))
-                text += $" Instinct: на время каста ({t.CastTime:0.##} с) даёт круговой щит LVL {t.EffectiveCastDefenseLevel(u)}.";
-            return text;
+            {
+                desc.Talent("white", "INSTINCT", $"На время подготовки ({DescriptionBlocks.Sec(t.CastTime)}) укрывает круговым щитом 360° {DescriptionBlocks.Guard($"LVL {t.EffectiveCastDefenseLevel(u)}")}.");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual VespaTReturn = new AbilityVisual
@@ -315,14 +477,30 @@ namespace Fbt.View
         };
         static string DescribeVespaTReturn(Ability a, Unit u)
         {
-            if (a is not Core.VespaTReturn tr || tr.Primary is not Core.VespaT t) return null;
+            if (!(a is Core.VespaTReturn tr) || !(tr.Primary is Core.VespaT t)) return null;
+            bool gungnir = VespaTalents.HasGungnirMastery(u);
             int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
-            string text = VespaTalents.HasGungnirMastery(u)
-                ? $"Возвращает гарпун в руку в радиусе {t.ReturnMaxRange:0} (LVL {tr.EffectiveCombatLevel(u)}), пробивая всех врагов на обратном пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с)."
-                : $"Вырывает гарпун из цели в радиусе {t.ReturnMaxRange:0} (LVL {tr.EffectiveCombatLevel(u)}), накладывая +{tremor} Тремора, вызывая Tremor Burst и нанося {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)} всем врагам на обратном пути.";
+
+            var desc = DescriptionBlocks.Create()
+                .Summary(gungnir
+                    ? "Мгновенно возвращает гарпун в руку, пробивая всех врагов на обратном пути с Tremor Burst и сокращая перезарядку Harpoon Impalement (R)."
+                    : "Мгновенно вырывает гарпун из цели с Tremor Burst и поражает всех врагов на обратном пути.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, t.ReturnDamageMultiplier), $"{DescriptionBlocks.Num(t.ReturnDamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Область возврата", $"дальность до {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnMaxRange, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnRadius * 2f, "0"))}")
+                .Stat("Тремор", gungnir
+                    ? $"{DescriptionBlocks.Accent($"+{tremor}")} Тремора + {DescriptionBlocks.Ctrl("Tremor Burst")} {DescriptionBlocks.Muted("всем на пути")}"
+                    : $"{DescriptionBlocks.Accent($"+{tremor}")} Тремора + {DescriptionBlocks.Ctrl("Tremor Burst")} {DescriptionBlocks.Muted($"в цели · +{t.TremorStacks} остальным на пути")}");
+
+            if (gungnir)
+            {
+                desc.Stat("Снижение КД R", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} за цель {DescriptionBlocks.Muted($"(мин. {DescriptionBlocks.Sec(t.GungnirMinCooldown, "0.#")})")}");
+            }
             if (VespaTalents.HasRelic(u))
-                text += $" Relic: +{VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ урона за каждый взорванный стак Тремора.";
-            return text;
+            {
+                string relicDmg = DescriptionBlocks.Damage(AgiDmg(u, VespaTalents.RelicAgiPerTremor), $"{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ", isPure: false);
+                desc.Talent("white", "RELIC", $"Дополнительно {relicDmg} за каждый взорванный стак Тремора.");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual VespaTDash = new AbilityVisual
@@ -342,13 +520,22 @@ namespace Fbt.View
         };
         static string DescribeVespaTDash(Ability a, Unit u)
         {
-            if (a is not Core.VespaTDash td || td.Primary is not Core.VespaT t) return null;
+            if (!(a is Core.VespaTDash td) || !(td.Primary is Core.VespaT t)) return null;
             int tremor = t.TremorStacks + (VespaTalents.HasHarpoonOfReverberation(u) ? VespaTalents.HarpoonReverbBonusTremor : 0);
-            string text = $"Gungnir mastery: мгновенный рывок к летящему или воткнутому гарпуну в радиусе {t.ReturnMaxRange:0} (LVL {td.EffectiveCombatLevel(u)}, сквозь террейн), " +
-                          $"прорезающий всех врагов на пути: {t.ReturnDamageMultiplier:0.##} × ЛОВ{Dmg(u, t.ReturnDamageMultiplier)}, +{tremor} Тремора, Tremor Burst и −{t.GungnirHitCooldownReduction:0.#} с КД R за каждую цель (мин. {t.GungnirMinCooldown:0.#} с).";
+
+            var desc = DescriptionBlocks.Create()
+                .Summary("Мгновенный рывок сквозь препятствия к летящему, воткнутому в землю или застрявшему в цели гарпуну. Прорезает всех врагов на пути с Tremor Burst и возвращает гарпун в руку.")
+                .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, t.ReturnDamageMultiplier), $"{DescriptionBlocks.Num(t.ReturnDamageMultiplier, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Рывок", $"радиус активации {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnMaxRange, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(td.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted($"· проход за цель {DescriptionBlocks.Num(td.ImpaledOvershoot, "0")}")}")
+                .Stat("Тремор", $"{DescriptionBlocks.Accent($"+{tremor}")} Тремора + {DescriptionBlocks.Ctrl("Tremor Burst")} {DescriptionBlocks.Muted("всем на пути")}")
+                .Stat("Снижение КД R", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(t.GungnirHitCooldownReduction, "0.#")}")} за цель {DescriptionBlocks.Muted($"(мин. {DescriptionBlocks.Sec(t.GungnirMinCooldown, "0.#")})")}");
+
             if (VespaTalents.HasRelic(u))
-                text += $" Relic: +{VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ урона за каждый взорванный стак Тремора.";
-            return text;
+            {
+                string relicDmg = DescriptionBlocks.Damage(AgiDmg(u, VespaTalents.RelicAgiPerTremor), $"{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ", isPure: false);
+                desc.Talent("white", "RELIC", $"Дополнительно {relicDmg} за каждый взорванный стак Тремора.");
+            }
+            return desc.ToString();
         }
 
         static readonly AbilityVisual VespaGuard = new AbilityVisual
@@ -361,12 +548,21 @@ namespace Fbt.View
         };
         static string DescribeVespaGuard(Ability a, Unit u)
         {
-            if (a is not Core.VespaGuard g) return null;
+            if (!(a is Core.VespaGuard g)) return null;
             int defLvl = g.EffectiveDefenseLevel(u);
-            return $"Мгновенно встаёт в защитную стойку до {g.StanceDuration:0.#} с со щитом LVL {defLvl} в секторе {g.DefenseAngle:0}° перед собой " +
-                   $"(усиливается через Shin): отражает снаряды и блокирует атаки. " +
-                   $"Заблокированный урон от атак и снарядов пополняет счётчик Shin (не расходуя активный Shin). " +
-                   $"Повторное нажатие T отменяет стойку и отпрыгивает назад на {g.BackstepDistance:0} (перепрыгивая террейн); при пробитии или оглушении отскок не срабатывает.";
+            bool hwando = VespaTalents.HasHwando(u);
+            return DescriptionBlocks.Create()
+                .Summary("Встаёт в защитную стойку в выбранном направлении, блокируя атаки и отражая вражеские снаряды перед собой. Заблокированный урон пополняет полосу Shin (心), не расходуя активный Shin.")
+                .Stat("Защитная стойка", $"до {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.StanceDuration, "0.#"))} · сектор {DescriptionBlocks.Val($"{DescriptionBlocks.Num(g.DefenseAngle, "0")}°")} · {DescriptionBlocks.Guard($"LVL {defLvl}")}")
+                .Stat("Отражение", "блокирует атаки и отражает вражеские снаряды обратно")
+                .Note(hwando
+                    ? "Во время стойки другие действия недоступны; при пробитии, оглушении или истечении времени отскок не срабатывает. Уровень щита растёт на +1 при активном Shin (Hwando)."
+                    : "Во время стойки другие действия недоступны; при пробитии, оглушении или истечении времени отскок не срабатывает.")
+                .Recast(
+                    "T2 · ОТСКОК НАЗАД",
+                    $"Повторное нажатие {DescriptionBlocks.Val("T")} отменяет стойку и мгновенно отскакивает назад на {DescriptionBlocks.Val(DescriptionBlocks.Num(g.BackstepDistance, "0"))}, перепрыгивая препятствия и сохраняя направление взгляда.",
+                    "Hud/vespa_guard")
+                .ToString();
         }
 
         static readonly AbilityVisual VespaGuardRecast = new AbilityVisual
@@ -379,9 +575,14 @@ namespace Fbt.View
             Describe = a => DescribeVespaGuardRecast(a, null),
             DescribeWithUnit = DescribeVespaGuardRecast,
         };
-        static string DescribeVespaGuardRecast(Ability a, Unit u) => a is Core.VespaGuardRecast r && r.Primary is Core.VespaGuard g
-            ? $"Отменяет защитную стойку Cautious Movement и мгновенно отпрыгивает назад на {g.BackstepDistance:0}, перепрыгивая террейн."
-            : null;
+        static string DescribeVespaGuardRecast(Ability a, Unit u)
+        {
+            if (!(a is Core.VespaGuardRecast r) || !(r.Primary is Core.VespaGuard g)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Отменяет защитную стойку Cautious Movement и мгновенно совершает отскок назад, перепрыгивая препятствия и сохраняя направление взгляда.")
+                .Stat("Отскок назад", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(g.BackstepDistance, "0"))} {DescriptionBlocks.Muted("(сквозь препятствия)")}")
+                .ToString();
+        }
 
         static readonly AbilityVisual VespaCombo = new AbilityVisual
         {
@@ -392,13 +593,16 @@ namespace Fbt.View
         };
         static string DescribeVespaCombo(Ability a, Unit u)
         {
-            if (a is not Core.VespaCombo c) return null;
+            if (!(a is Core.VespaCombo c)) return null;
             float totalMult = c.ThrowDamageMultiplier + c.SlashCount * c.SlashDamageMultiplier + c.FinisherDamageMultiplier;
-            return $"Комбо (требует реликвию Distortion detective в раундах). После задержки {c.CastTime:0.##} с (слышно всем, просвечивает Веспу на карте) " +
-                   $"бросает гарпун до {c.ProjectileRange:0} (LVL {c.EffectiveCombatLevel(u)}). " +
-                   $"При попадании гарпун пролетает за спину цели ({c.ThrowDamageMultiplier:0.##} × ЛОВ), Веспа на огромной скорости перехватывает его за спиной, " +
-                   $"удерживает цель и {c.SlashCount} раза прорубается сквозь неё ({c.SlashDamageMultiplier:0.##} × ЛОВ за удар), " +
-                   $"завершая ударом Rend Space ({c.FinisherDamageMultiplier:0.##} × ЛОВ + Tremor Burst, всего {totalMult:0.##} × ЛОВ{Dmg(u, totalMult)}).";
+            return DescriptionBlocks.Create()
+                .Summary($"После громкой подготовки бросает гарпун вперёд. Попадание фиксирует цель, Веспа перехватывает гарпун за её спиной, {DescriptionBlocks.Val(c.SlashCount.ToString())} раза прорубается сквозь неё и завершает серию ударом Rend Space.")
+                .Stat("Суммарный урон", DescriptionBlocks.Damage(AgiDmg(u, totalMult), $"{DescriptionBlocks.Num(totalMult, "0.##")} × ЛОВ", isPure: false))
+                .Stat("Бросок гарпуна", $"{DescriptionBlocks.Damage(AgiDmg(u, c.ThrowDamageMultiplier), $"{DescriptionBlocks.Num(c.ThrowDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted($"· +{c.ThrowTremorStacks} Тремора · дальность {DescriptionBlocks.Num(c.ProjectileRange, "0")} · ширина {DescriptionBlocks.Num(c.ProjectileRadius * 2f, "0")}")}")
+                .Stat($"Проходы (×{c.SlashCount})", $"{DescriptionBlocks.Damage(AgiDmg(u, c.SlashDamageMultiplier), $"{DescriptionBlocks.Num(c.SlashDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted($"за удар · +{c.SlashTremorStacks} Тремора")}")
+                .Stat("Финал Rend Space", $"{DescriptionBlocks.Damage(AgiDmg(u, c.FinisherDamageMultiplier), $"{DescriptionBlocks.Num(c.FinisherDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted($"· +{c.FinisherTremorStacks} Тремора +")} {DescriptionBlocks.Ctrl("Tremor Burst")}")
+                .Note("В раундах требует реликвию Distortion detective. Подготовка и серия слышны всем и раскрывают Веспу сквозь туман войны; с момента захвата цели Веспа неуязвима к прерыванию.")
+                .ToString();
         }
 
         static Texture2D LoadHudIcon(ref Texture2D cache, ref bool loaded, string path)

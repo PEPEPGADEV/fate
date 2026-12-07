@@ -100,6 +100,48 @@ namespace Fbt.View
             return root;
         }
 
+        public static VisualElement EnsureStructuredHost(VisualElement container, string name = "tooltip-structured-body")
+        {
+            if (container == null) return null;
+            var host = container.Q(name);
+            if (host == null)
+            {
+                host = new VisualElement { name = name, pickingMode = PickingMode.Ignore };
+                host.style.display = DisplayStyle.None;
+                container.Add(host);
+            }
+            return host;
+        }
+
+        public static void PopulateHost(VisualElement structuredHost, Label plainBody, string text, bool compact = false)
+        {
+            text ??= "";
+            if (structuredHost != null && IsStructured(text))
+            {
+                if (plainBody != null && plainBody.style.display != DisplayStyle.None)
+                    plainBody.style.display = DisplayStyle.None;
+                if (structuredHost.style.display != DisplayStyle.Flex)
+                    structuredHost.style.display = DisplayStyle.Flex;
+                if (!string.Equals(structuredHost.userData as string, text, StringComparison.Ordinal))
+                {
+                    structuredHost.userData = text;
+                    Populate(structuredHost, text, compact);
+                }
+            }
+            else
+            {
+                if (structuredHost != null && structuredHost.style.display != DisplayStyle.None)
+                    structuredHost.style.display = DisplayStyle.None;
+                if (plainBody != null)
+                {
+                    if (plainBody.style.display != DisplayStyle.Flex)
+                        plainBody.style.display = DisplayStyle.Flex;
+                    if (plainBody.text != text)
+                        plainBody.text = text;
+                }
+            }
+        }
+
         public static void Populate(VisualElement root, string text, bool compact = false)
         {
             root.Clear();

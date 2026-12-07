@@ -500,7 +500,7 @@ namespace Fbt.View
             if (hasCd)
                 AddMetaItem(meta, $"КД: {node.Cooldown:0.#} с", "meta-cd");
             if (hasRange)
-                AddMetaItem(meta, $"Дист.: {node.RangeHint:0} u", "meta-range");
+                AddMetaItem(meta, $"Дист.: {node.RangeHint:0}", "meta-range");
 
             return meta;
         }

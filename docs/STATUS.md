@@ -21,37 +21,34 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 
 ## Last session (2026-12-07)
 
-- **WC3 `_SoftFade` tuning & HDR hue-shift fix** (`MdxDefinition.cs`, `VfxPlayer.Wc3.cs`, `VfxPlayer.Collect.cs`,
-  `VfxPlayer.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`): tightened WC3 depth soft-fade `0.90 → 0.25 m` after Heracles
-  A/B comparison, disabled soft-fade & depth requests on `Wc3RibbonTrail` blade ribbons and `MdxFilterMode.Modulate` /
-  `MdxFilterMode.Modulate2x`, and preserved HDR peak in ShiftHueLinear.
-- **Zenitsu G-Q stuck fix & Li Shuwen / Strashilka / Shirou / Zenitsu D fixes** (`ZenitsuCombo.cs`, `ZenitsuE.cs`,
-  `LiShuwen*.cs`, `Strashilka.cs`, `Items.cs`, `MasterShiro.cs`, `UnitViews.LiShuwenE.cs`, `PatchNotesPanel.cs`):
-  anchored `ZenitsuCombo` to `ZenitsuCombo.LaunchOrigin`'s `(zone, component)` via `DashTerrainMode.PassThroughAndSettle`
-  (+ `ZenitsuE` drag settle); fixed `LiShuwenE` `LiShuwenTalents.TwinBarge` clone wall-pass, hit-ellipse mirror, tick sync,
-  forced backstab, knockback-intercept prediction (for Q-Q2-W-E) & `DashParams.FrontOnly` clone hits; limited `LiShuwenT` 1st-jab lock to `<= 150`; raised `ItemId.Strashilka` to `12500` g with `20` s
-  armed-time ramp (`0.5->4.5` s); enabled Harmony CDR on `LiShuwenCombo`; raised Shirou BM crafting to `+75%`; nerfed
-  `ZenitsuD` base finisher to `1.75`.
-- **Structured descriptions (`DescriptionBlocks`) & fullscreen `TalentTreePanel`** (`DescriptionBlocks.cs`,
-  `HeroPanel*.cs`, `KitInspectorView.cs`, `TalentTreePanel*.cs`, `CodexPanel.Items.cs`, `ItemVisuals.cs`,
-  `AbilityVisuals.*.cs`, `TalentVisuals.*.cs`, `GameHud.uss`): migrated skills & 14 talents for Li Shuwen, Ikki,
-  Zenitsu plus all items, Grail boons, Master shop, Black Market & Shirou Projection tooltips; fixed Li Shuwen
-  Harmony `Q + Q2` double-CDR, Q2 no-LVL/`1.0`, `LiShuwenD.KnockbackBaseMultiplier` & meditation drain.
-- **Round timeout, KOTH overtime/shrink, VFX `GraphicsBuffer.SetData` restore & guidelines hygiene** (`RoundState.cs`,
-  `SimulationMatch.cs`, `VfxPlayer*.cs`, `AGENTS.md`, `.agents/rules/`, `DocsFreshnessTests.cs`): paused timer during
-  defeat-confirm, added KOTH overtime (`RoundState.OvertimeActive`, `+5%`/s dmg, `-5%`/s shrink) &
-  `RoundEndReason.TimeoutZone`; restored `GraphicsBuffer.SetData` to fix D3D12 overwrite race; normalized 17 Ikki
-  stereo clips; rebalanced Zenitsu W/E/F/R/T/G; tightened rules & View hero-isolation checks.
-- **Merged `origin/main` (Metal Bat, Capture Zone Editor & Lei Heng Capo IIII rework)**: integrated Metal Bat hero
-  (full kit, 14 talents, `MapPropViews`, audio, demon aura, «Жестокий Натиск» G rework, balance/corner-slam fixes),
-  dockable `CaptureZoneEditorWindow` (`FuyukiMetadata.asset`), and `LeiHengTalents.CapoIIII` live-aim/gap-close/LVL 3 rework.
+- **WC3 `_SoftFade` tuning, HDR hue-shift & `LiShuwenE` TwinBarge fixes** (`MdxDefinition.cs`, `VfxPlayer*.cs`,
+  `Assets/Fbt/View/Vfx/Wc3Mdx.shader`, `LiShuwenE.cs`, `LiShuwenWhiteTalentTests.cs`): tightened WC3 depth soft-fade
+  `0.90 → 0.25 m`, excluded `Wc3RibbonTrail` & `MdxFilterMode.Modulate`/`MdxFilterMode.Modulate2x` from soft-fade and
+  depth requests, preserved HDR peak in ShiftHueLinear, and fixed `LiShuwenTalents.TwinBarge` knockback-intercept
+  prediction & `DashParams.FrontOnly` clone hits.
+- **Shop 1.5× remote consumables, enemy-base 1× shop/sell & own-base stash rules** (`Items.cs`, `RoundState.cs`,
+  `SimulationMatch.cs`, `SimulationMasters.cs`, `HeroPanel*.cs`, `ItemVisuals.cs`, `CodexCatalog.cs`,
+  `PatchNotesPanel.cs`, `GameHud.uss`, `ShopAndBlackMarketTests.cs`): split `Simulation.IsInOwnBase` /
+  `Simulation.IsInEnemyBase` under `Simulation.IsInBaseShop`; enabled all 6 consumables remotely at
+  `RoundState.RemoteShopPriceMultiplier` (`1.5×`) strictly into main inventory (`allowStash: false`); allowed `1×` buys
+  and main-slot sales on enemy base while keeping all stash ops & overflow strictly on own base.
+- **Base Shop boundary & Buy-Phase cage VFX** (`BaseZoneView.cs`, `BaseZoneGround.shader`, `BaseZoneBarrier.shader`,
+  `HudMinimap.cs`, `UnitViews.cs`): added terrain-draped `RoundState.BaseShopRadius` ground borders (fog-masked enemy
+  base, mirrored on `HudMinimap`) and dual-pass `3.7` m hexagonal Bounded Field energy walls during
+  `RoundState.InBuyPhase` with vertical ribs, depth seams, hero-proximity ripples, urgency pulse, and shatter dissolve.
+- **Collapsible right-side Stash wing across all 5 HUD styles** (`HudStyleEngine.cs`, `GameHud.uxml`, `GameHud.uss`,
+  `HeroPanel.cs`, `HeroPanel.Economy.cs`, `HeroPanel.MasterAndTooltips.cs`): moved `#stash-panel` behind a vertical
+  `Т А Й Н И К` toggle tab (`StashTabChrome`) with item-count badge, auto-open on base drag, and auto-close on empty/Esc.
+- **Structured descriptions (`DescriptionBlocks`) for Vespa, Lei Heng, Metal Bat & all 5 Masters** (`AbilityVisuals.*.cs`,
+  `TalentVisuals.*.cs`, `CodexCatalog.cs`, `HeroVisuals.cs`, `HudModifiers.Masters.cs`, `ItemVisuals.cs`,
+  `KitInspectorView.cs`, `DescriptionBlocks.cs`, `MatchMenu.cs`, `HeroPanel*.cs`, `GameHud.uss`): migrated remaining 34
+  hero forms, 42 talents, and 19 Master/Seal entries to strict Russian `DescriptionBlocks`.
 
 ## Not committed
 
-- None (pushed to `origin/main`).
+- Pre-existing local `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`, `Assets/Settings/PC_RPAsset.asset`, `Packages/packages-lock.json`, and `ProjectSettings/` untouched.
 
 ## Open threads, in order
 
-1. Migrate remaining descriptions to `DescriptionBlocks` + strict Russian style (Vespa, Lei Heng, Metal Bat — skills & talents, Masters) following `.agents/rules/view.md` and `AbilityVisuals.LiShuwen.cs` / `TalentVisuals.LiShuwen.cs`.
-2. Play Mode & MPPM feel check: Metal Bat G «Жестокий Натиск» & Red 1 T counter, Contract, Dust/ward stocks, upgraded Tohsaka/Kawarimi/Bat, Len stealth vs wards/zone, KOTH overtime, Patch Notes & Codex `"НОВОЕ"`, hero balance tweaks.
-3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX; port next hero when requested.
+1. Play Mode & MPPM feel check: Metal Bat G «Жестокий Натиск» & Red 1 T counter, Contract, Dust/ward stocks, upgraded Tohsaka/Kawarimi/Bat, Len stealth vs wards/zone, KOTH overtime, Patch Notes & Codex `"НОВОЕ"`, hero balance tweaks.
+2. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX; port next hero when requested.

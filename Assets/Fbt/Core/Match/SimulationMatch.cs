@@ -638,13 +638,28 @@ namespace Fbt.Core
 
         // ── Shop zones, Relics & Zelretch Sword ──────────────────────────────
 
-        public bool IsInBaseShop(Unit hero)
+        /// <summary>True when <paramref name="hero"/> is inside their own team's Base Shop (or solo UniversalShop / rounds disabled). Required for stash access and stash overflow.</summary>
+        public bool IsInOwnBase(Unit hero)
         {
             if (hero == null || hero.Kind != UnitKind.Hero) return false;
             if (!Rounds.Enabled || Rounds.UniversalShop) return true;
+            if (hero.Team != 0 && hero.Team != 1) return false;
             var spawn = Rounds.SpawnOf(hero.Team);
             return Vector2.DistanceSquared(hero.Position, spawn) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius;
         }
+
+        /// <summary>True when <paramref name="hero"/> is inside the opposing team's Base Shop (1× shop pricing, base-only purchases into main inventory, and main-inventory sales; no stash access).</summary>
+        public bool IsInEnemyBase(Unit hero)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero) return false;
+            if (!Rounds.Enabled || Rounds.UniversalShop) return false;
+            if (hero.Team != 0 && hero.Team != 1) return false;
+            var enemySpawn = Rounds.SpawnOf(1 - hero.Team);
+            return Vector2.DistanceSquared(hero.Position, enemySpawn) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius;
+        }
+
+        /// <summary>True when <paramref name="hero"/> is inside either team's Base Shop (own or enemy) for 1× shop pricing, base-only purchases, and main-inventory sales.</summary>
+        public bool IsInBaseShop(Unit hero) => IsInOwnBase(hero) || IsInEnemyBase(hero);
 
         static int ApplyShopDiscount(int baseCost, Unit hero)
         {
@@ -653,9 +668,18 @@ namespace Fbt.Core
             return pct > 0f ? Math.Max(1, (int)MathF.Round(baseCost * (1f - pct * 0.01f))) : baseCost;
         }
 
-        /// <summary>Effective gold cost of a Base Shop item for <paramref name="hero"/> (applies <see cref="Unit.BaseShopDiscountPercent"/>; Black Market items stay full price).</summary>
-        public int GetBaseShopItemCost(Unit hero, ItemId id) =>
+        /// <summary>1× Base Shop gold cost of <paramref name="id"/> for <paramref name="hero"/> (applies <see cref="Unit.BaseShopDiscountPercent"/>, without remote surcharge).</summary>
+        public int GetBaseShopBaseCost(Unit hero, ItemId id) =>
             ItemCatalog.IsBaseShopItem(id) ? ApplyShopDiscount(ItemCatalog.Cost(id), hero) : ItemCatalog.Cost(id);
+
+        /// <summary>Effective gold cost of a Base Shop item for <paramref name="hero"/> at their current position (1× on own/enemy base, <see cref="RoundState.RemoteShopPriceMultiplier"/> outside both bases for remote-buyable consumables; applies <see cref="Unit.BaseShopDiscountPercent"/>).</summary>
+        public int GetBaseShopItemCost(Unit hero, ItemId id)
+        {
+            int baseCost = GetBaseShopBaseCost(hero, id);
+            if (baseCost > 0 && hero != null && ItemCatalog.IsBaseShopItem(id) && ItemCatalog.IsBuyableAnywhere(id) && !IsInBaseShop(hero))
+                return Math.Max(1, (int)MathF.Round(baseCost * RoundState.RemoteShopPriceMultiplier));
+            return baseCost;
+        }
 
         /// <summary>Computes effective gold gained by <paramref name="hero"/> (Master Kiritsugu grants +25% gold gain).</summary>
         public int ComputeGoldGain(Unit hero, int baseAmount)
@@ -717,7 +741,7 @@ namespace Fbt.Core
             return true;
         }
 
-        /// <summary>Buys item_hero_relic (10000 gold base) at the Base Shop (or anywhere in solo training).</summary>
+        /// <summary>Buys item_hero_relic (10000 gold base) at either Base Shop (or anywhere in solo training). Outside own base requires an empty main inventory slot.</summary>
         public bool BuyHeroRelic(Unit hero)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
@@ -726,7 +750,7 @@ namespace Fbt.Core
             if (!IsInBaseShop(hero)) return false;
             int cost = GetHeroRelicCost(hero);
             if (hero.Gold < cost) return false;
-            if (!TryAddItem(hero, relic, preferMain: true)) return false;
+            if (!TryAddItem(hero, relic, preferMain: true, out _, projected: false, allowStash: IsInOwnBase(hero))) return false;
             hero.Gold -= cost;
             OnHeroRelicAcquired(hero, relic);
             EmitEvent(hero.Id, SimEventKind.RelicAcquired, (int)relic);
@@ -777,7 +801,7 @@ namespace Fbt.Core
         public int GetShopItemStock(int team, ItemId id, out int maxStock, out float restockRemaining) =>
             Rounds.GetShopStock(team, id, out maxStock, out restockRemaining);
 
-        /// <summary>Buys a regular base-shop item (shops.txt consumables) at the Base Shop (or anywhere for <see cref="ItemCatalog.IsBuyableAnywhere"/> items and solo training).</summary>
+        /// <summary>Buys a base-shop item at 1× on either base, or a remote-eligible consumable (<see cref="ItemCatalog.IsBuyableAnywhere"/>) outside base at <see cref="RoundState.RemoteShopPriceMultiplier"/> directly into main inventory.</summary>
         public bool BuyShopItem(Unit hero, ItemId id)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
@@ -785,7 +809,7 @@ namespace Fbt.Core
             if (ItemCatalog.HasShopStock(id) && Rounds.GetShopStock(hero.Team, id) <= 0) return false;
             int cost = GetBaseShopItemCost(hero, id);
             if (cost <= 0 || hero.Gold < cost) return false;
-            if (!TryAddItem(hero, id, preferMain: true, out int placedSlot)) return false;
+            if (!TryAddItem(hero, id, preferMain: true, out int placedSlot, projected: false, allowStash: IsInOwnBase(hero))) return false;
             if (ItemCatalog.HasShopStock(id))
                 Rounds.ConsumeShopStock(hero.Team, id);
             ref var slotRef = ref hero.inventory[placedSlot];
@@ -807,15 +831,17 @@ namespace Fbt.Core
             return true;
         }
 
-        /// <summary>Gold returned if <paramref name="slot"/> is sold now (100% during 10 s grace for unused Base Shop items, 50% if ItemSellable, else 0). Set <paramref name="wholeStack"/> to price an entire stackable slot.</summary>
+        /// <summary>Gold returned if <paramref name="slot"/> is sold now (100% during 10 s grace for unused Base Shop items, 50% of 1× cost if ItemSellable, else 0). Main slots sell on own or enemy base; stash slots require own base.</summary>
         public int GetSellRefund(Unit hero, int slot, bool wholeStack = false)
         {
             if (hero == null || hero.Kind != UnitKind.Hero || slot < 0 || slot >= ItemCatalog.TotalSlotCount)
                 return 0;
             var item = hero.inventory[slot];
-            if (item.IsEmpty || item.Projected || !ItemCatalog.IsDroppable(item.Id) || !IsInBaseShop(hero))
+            bool isStash = slot >= ItemCatalog.MainSlotCount;
+            if (item.IsEmpty || item.Projected || !ItemCatalog.IsDroppable(item.Id)
+                || (isStash ? !IsInOwnBase(hero) : !IsInBaseShop(hero)))
                 return 0;
-            int cost = ItemCatalog.IsBaseShopItem(item.Id) ? GetBaseShopItemCost(hero, item.Id) : ItemCatalog.Cost(item.Id);
+            int cost = GetBaseShopBaseCost(hero, item.Id);
             if (cost <= 0) return 0;
             int graceCost = item.RefundUnitCost > 0 ? item.RefundUnitCost : cost;
             if (ItemCatalog.IsStackable(item.Id))
@@ -879,12 +905,12 @@ namespace Fbt.Core
             return true;
         }
 
-        /// <summary>Discards any droppable item (ItemDroppable=1) to free an inventory/stash slot without gold refund.</summary>
+        /// <summary>Discards any droppable item (ItemDroppable=1) to free an inventory/stash slot without gold refund (never drops to ground or transfers). Stash slots require own base.</summary>
         public bool DiscardItem(Unit hero, int slot)
         {
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return false;
             if (slot < 0 || slot >= ItemCatalog.TotalSlotCount) return false;
-            if (slot >= ItemCatalog.MainSlotCount && !IsInBaseShop(hero)) return false;
+            if (slot >= ItemCatalog.MainSlotCount && !IsInOwnBase(hero)) return false;
             var item = hero.inventory[slot];
             if (item.IsEmpty || !ItemCatalog.IsDroppable(item.Id)) return false;
             hero.inventory[slot].Clear();
@@ -895,7 +921,7 @@ namespace Fbt.Core
         public bool TryAddItem(Unit hero, ItemId id, bool preferMain = true) =>
             TryAddItem(hero, id, preferMain, out _);
 
-        bool TryAddItem(Unit hero, ItemId id, bool preferMain, out int placedSlot, bool projected = false)
+        bool TryAddItem(Unit hero, ItemId id, bool preferMain, out int placedSlot, bool projected = false, bool allowStash = true)
         {
             placedSlot = -1;
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
@@ -925,6 +951,7 @@ namespace Fbt.Core
                         placedSlot = mainOpen;
                         return true;
                     }
+                    if (!allowStash) return false;
                     for (int s = ItemCatalog.MainSlotCount; s < hero.inventory.Length; s++)
                         if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
                         {
@@ -935,7 +962,8 @@ namespace Fbt.Core
                 }
                 else
                 {
-                    for (int s = 0; s < hero.inventory.Length; s++)
+                    int stackLimit = allowStash ? hero.inventory.Length : ItemCatalog.MainSlotCount;
+                    for (int s = 0; s < stackLimit; s++)
                         if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected && hero.inventory[s].Charges + addCharges <= maxStack)
                         {
                             hero.inventory[s].Charges = (ushort)(hero.inventory[s].Charges + addCharges);
@@ -944,8 +972,9 @@ namespace Fbt.Core
                         }
                 }
             }
-            int slot = preferMain ? hero.FindOpenSlot(includeStash: true) : hero.FindOpenStashSlot();
-            if (slot < 0 && !preferMain) slot = hero.FindOpenSlot(includeStash: false);
+            int slot = !allowStash ? hero.FindOpenSlot(includeStash: false)
+                : preferMain ? hero.FindOpenSlot(includeStash: true) : hero.FindOpenStashSlot();
+            if (slot < 0 && allowStash && !preferMain) slot = hero.FindOpenSlot(includeStash: false);
             if (slot < 0) return false;
             hero.inventory[slot] = new ItemSlot
             {
@@ -981,7 +1010,7 @@ namespace Fbt.Core
 
         public bool TransferStashToInventory(Unit hero)
         {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !IsInBaseShop(hero)) return false;
+            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || !IsInOwnBase(hero)) return false;
             bool moved = false;
             for (int s = ItemCatalog.MainSlotCount; s < ItemCatalog.TotalSlotCount; s++)
             {
@@ -1008,7 +1037,7 @@ namespace Fbt.Core
             if (fromSlot < 0 || fromSlot >= ItemCatalog.TotalSlotCount || toSlot < 0 || toSlot >= ItemCatalog.TotalSlotCount || fromSlot == toSlot)
                 return false;
             bool touchesStash = fromSlot >= ItemCatalog.MainSlotCount || toSlot >= ItemCatalog.MainSlotCount;
-            if (touchesStash && !IsInBaseShop(hero)) return false;
+            if (touchesStash && !IsInOwnBase(hero)) return false;
             if (TryMergeItemStacks(ref hero.inventory[fromSlot], ref hero.inventory[toSlot])) return true;
             (hero.inventory[fromSlot], hero.inventory[toSlot]) = (hero.inventory[toSlot], hero.inventory[fromSlot]);
             return true;

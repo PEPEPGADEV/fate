@@ -123,7 +123,7 @@ namespace Fbt.View
                         .Summary("Мгновенно сбрасывает перезарядку всех способностей и предметов героя.");
                     if (upg)
                     {
-                        desc.Stat("Своя перезарядка", $"сумма сброшенных КД {DescriptionBlocks.Muted($"(минимум {DescriptionBlocks.Sec(ItemCatalog.ZelretchEmptyCooldown, "0")})")}")
+                        desc.Stat("Своя перезарядка", $"сумма сброшенных перезарядок {DescriptionBlocks.Muted($"(минимум {DescriptionBlocks.Sec(ItemCatalog.ZelretchEmptyCooldown, "0")})")}")
                             .Talent("yellow", "УЛУЧШЕННАЯ РИН",
                                 comboOff
                                     ? "Сбрасывает умения «раз за раунд»; обновление комбо G отключено пассивной способностью Рин."
@@ -142,7 +142,7 @@ namespace Fbt.View
                         .Stat("Урон", DescriptionBlocks.Damage(ItemCatalog.PigBrickDamage, null, isPure: false))
                         .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.PigBrickStunDuration, "0.#"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.PigBrickKnockbackDistance, "0"))}")
                         .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
-                        .Note($"Общая перезарядка с направленным кирпичом ({DescriptionBlocks.Sec(ItemCatalog.PigBrickCooldown, "0")}) · складывается в стопку.")
+                        .Note($"Общая перезарядка с направленным кирпичом ({DescriptionBlocks.Sec(ItemCatalog.PigBrickCooldown, "0")}) · складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
                 case ItemId.PigBrickPoint:
                     return DescriptionBlocks.Create()
@@ -150,7 +150,7 @@ namespace Fbt.View
                         .Stat("Урон", DescriptionBlocks.Damage(ItemCatalog.PigBrickDamage, null, isPure: false))
                         .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.PigBrickStunDuration, "0.#"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.PigBrickKnockbackDistance, "0"))}")
                         .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.PigBrickPointDistance, "0")))
-                        .Note($"Общая перезарядка с наведённым кирпичом ({DescriptionBlocks.Sec(ItemCatalog.PigBrickCooldown, "0")}) · складывается в стопку.")
+                        .Note($"Общая перезарядка с наведённым кирпичом ({DescriptionBlocks.Sec(ItemCatalog.PigBrickCooldown, "0")}) · складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
                 case ItemId.GuardCharm:
                     return DescriptionBlocks.Create()
@@ -211,7 +211,7 @@ namespace Fbt.View
                         .Stat("Дальность / жизнь", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.WardObserverLifetime, "0"))}")
                         .Stat("Прочность", $"{DescriptionBlocks.Val("3")} удара для уничтожения")
                         .Stat("Запас команды", $"{DescriptionBlocks.Val($"{ItemCatalog.ObserverWardMaxStock} шт.")} {DescriptionBlocks.Muted($"· +1 каждые {DescriptionBlocks.Sec(ItemCatalog.WardRestockInterval, "0")}")}")
-                        .Note("Пропадает в конце раунда · складывается в стопку · покупается в любой точке карты.")
+                        .Note("Пропадает в конце раунда · складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
                 case ItemId.WardSentry:
                     return DescriptionBlocks.Create()
@@ -219,20 +219,20 @@ namespace Fbt.View
                         .Stat("Истинное зрение", $"радиус {DescriptionBlocks.Guard(DescriptionBlocks.Num(ItemCatalog.WardSentryTrueSightRange, "0"))}")
                         .Stat("Дальность / жизнь", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.WardSentryLifetime, "0"))}")
                         .Stat("Прочность / запас", $"{DescriptionBlocks.Val("2")} удара · запас {DescriptionBlocks.Val($"{ItemCatalog.SentryWardMaxStock} шт.")} {DescriptionBlocks.Muted($"(+1 / {DescriptionBlocks.Sec(ItemCatalog.WardRestockInterval, "0")})")}")
-                        .Note("Пропадает в конце раунда · складывается в стопку · покупается в любой точке карты.")
+                        .Note("Пропадает в конце раунда · складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
                 case ItemId.DustOfAppearance:
                     return DescriptionBlocks.Create()
                         .Summary("Раскрывает всех невидимых врагов вокруг героя.")
                         .Stat("Радиус", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DustRadius, "0")))
                         .Stat("Длительность", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DustDuration, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Sec(ItemCatalog.DustDuration * 0.5f, "0")} против улучшенной Лен)")}")
-                        .Note("Складывается в стопку · покупается в любой точке карты.")
+                        .Note("Складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
                 case ItemId.TeterivBeer:
                     return DescriptionBlocks.Create()
                         .Summary("Постепенно восстанавливает здоровье героя.")
                         .Stat("Лечение", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ItemCatalog.TeterivBeerHealTotal, "0")} HP")} {DescriptionBlocks.Muted($"за {DescriptionBlocks.Sec(ItemCatalog.TeterivBeerDuration, "0.#")}")}")
-                        .Note("Прерывается при получении урона · складывается в стопку · покупается в любой точке карты.")
+                        .Note("Прерывается при получении урона · складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
                 case ItemId.FatePig:
                     return DescriptionBlocks.Create()

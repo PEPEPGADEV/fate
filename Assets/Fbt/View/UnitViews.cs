@@ -388,6 +388,7 @@ namespace Fbt.View
             ClearWorldAndOverlayFx(); HideShiroWorldVisuals(); ClearProjectilePoseTracks();
             mapPropViews.Dispose();
             FogOfWarView.Clear();
+            BaseZoneView.HideAll();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
             ViewClock.GlobalTimeScale = 1f;
@@ -399,6 +400,7 @@ namespace Fbt.View
         {
             mapPropViews.Dispose();
             FogOfWarView.Dispose();
+            BaseZoneView.Dispose();
             DisposeIkkiAfterimages();
             DisposeHeroTranslucentMaterials();
             DisposeSharedMangAssets();
@@ -451,6 +453,7 @@ namespace Fbt.View
                 HoverOutlineRenderFeature.ClearStatusEntries(); ClearGroundDecals();
                 HoverOutlineRenderFeature.ClearTranslucentEntries(); HoverOutlineRenderFeature.ClearSumiE();
                 FogOfWarView.Clear();
+                BaseZoneView.HideAll();
                 Bind(null);
                 ViewClock.GlobalTimeScale = 1f;
                 ViewClock.OwnTimeScale = 1f;
@@ -782,7 +785,9 @@ namespace Fbt.View
             CommitRendSpaceScreenFx();
             SyncHoverOutline();
             CommitStatusFxFrame();
-            FogOfWarView.Update(world, ownUnit, this, net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive);
+            bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
+            FogOfWarView.Update(world, ownUnit, this, inMatchWorld);
+            BaseZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)

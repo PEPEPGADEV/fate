@@ -64,8 +64,10 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
   dynamic `5 × 3` score-shifted capture zones with `RoundState.DefaultZoneActivationDelay` (25 s)
   and `RoundState.ZoneCaptureTime` (20 s), base shop, Grail shards, relic locks via `Ability.IsLocked`),
-  `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
-  6+6 item slots, pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging, `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
+  `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.IsBuyableAnywhere`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
+  6+6 item slots (no player-to-player transfer), pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging,
+  `Simulation.IsInOwnBase` (stash access/overflow) vs `Simulation.IsInBaseShop` (own or enemy base `1×` shop & main-slot sales; `RoundState.RemoteShopPriceMultiplier` `1.5×` remote consumables into main slots only),
+  `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
   `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `TalentCatalog.LiShuwenTree`, `TalentCatalog.IkkiTree`,
   `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `TalentCatalog.MetalBatTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
@@ -130,7 +132,10 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`,
   `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
-  (`Assets/Fbt/View/FogOfWarView.cs`), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
+  (`Assets/Fbt/View/FogOfWarView.cs`), `BaseZoneView` (`Assets/Fbt/View/BaseZoneView.cs`,
+  `Assets/Fbt/View/Resources/BaseZoneGround.shader`, `Assets/Fbt/View/Resources/BaseZoneBarrier.shader`:
+  terrain-hugging `RoundState.BaseShopRadius` ground borders + dual-pass hexagonal `RoundState.InBuyPhase`
+  cage walls with hero-proximity ripples and hex-shatter unlock dissolve), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
   WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
   time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time for `UnitViews.Own`
@@ -159,7 +164,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `MusicLibrary`, `NativeFilePicker`) manages master/BGM/SFX mixes and user playlist import.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts
   `DuelTopBar` (buy/pause clock and DC badges), `HudMinimap` (bottom-left Fuyuki zone switcher,
-  live `FogOfWarView` shroud + fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`,
+  live `FogOfWarView` shroud + base/capture zone rings + fog-filtered markers, LMB pan / RMB move), `MatchMenu` (`MatchMenu.cs`, `MatchMenu.Lobby.cs`,
   `LobbyStagePreview.cs`: open-stage 3D Servant & Master riverside diorama with LMB drag-to-rotate, Contract Showcase,
   live 3-style switcher, pre-match room & draft with live `KitInspectorView` skill reader, F10 smart dummy & hitbox toggles),
   `CodexPanel` (`CodexPanel.cs`, `CodexPanel.Items.cs`,
@@ -170,7 +175,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   3D end-of-match championship podium (`MatchPodiumStage`, `MatchPodiumMeshes`, `MatchPodiumOverlay`: Fuyuki bridge
   tiered pedestals for Cock diff / Hands diff / aura diff, LMB camera orbit, scoreboard & rematch dock), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
   HeroPanel.Economy.cs, `HeroPanel.ItemMenu.cs`, HeroPanel.MasterAndTooltips.cs), style-polymorphic procedural chrome & themes
-  (`HudStyleEngine.cs`: `HudStyleEngine`, `DuelHeaderChrome`, `OrnamentDivider`, `ArcaneCrestElement`; `HudSurfaceTextures.cs`:
+  (`HudStyleEngine.cs`: `HudStyleEngine`, `DuelHeaderChrome`, `OrnamentDivider`, `ArcaneCrestElement`, `StashTabChrome`; `HudSurfaceTextures.cs`:
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
   `BlackMarketPanel`, fullscreen `TalentTreePanel` (right-column inspector;

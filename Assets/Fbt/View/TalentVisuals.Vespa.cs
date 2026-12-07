@@ -167,41 +167,118 @@ namespace Fbt.View
         {
             desc = node.Index switch
             {
-                VespaTalents.HigherSpeedMovement =>
-                    "Увеличивает максимальное количество зарядов High Speed Movement (W) на 1 (с 3 до 4).",
-                VespaTalents.HarpoonOfReverberation =>
-                    "Harpoon Impalement (R) и Harpoon Return (R2) перед вызовом Tremor Burst дополнительно накладывают +2 стака Тремора.",
-                VespaTalents.MangMastery =>
-                    "Манг (望) даёт бонус к ловкости: +10 ловкости за первый Манг и +20 ловкости за второй Манг.",
-                VespaTalents.Relic =>
-                    $"Harpoon Return (R2) наносит дополнительно {VespaTalents.RelicAgiPerTremor:0.##} × ЛОВ маг. урона за каждый взорванный стак Тремора.",
-                VespaTalents.ProtectionOfHeart =>
-                    "Активация Shin (心) даёт барьер от всего урона в размере 20% макс. ХП. Не пополняется, пока Shin не будет полностью сброшен через полную трату полоски и получен заново.",
-                VespaTalents.PerfectAttunement =>
-                    "Гарпун (R), воткнутый во врага, даёт обзор на цель и раскрывает её сквозь невидимость.",
-                VespaTalents.ShinMastery =>
-                    "Усиливает Shin (心): дополнительно +10% к снижению входящего урона и +30 к скорости бега.",
-                VespaTalents.Instinct =>
-                    "Даёт Веспе круговой щит LVL 1 (как от предмета) на время каста Harpoon Impalement (R1). Получает бонус к уровню щитов от Shin.",
-                VespaTalents.Beesting =>
-                    $"Превращает Тремор в Tremor - Hemorrhage: навыки вместе с Тремором накладывают Кровотечение на 9 с (до 10 стаков; каждый нажатый целью навык наносит {VespaD.DefaultBleedAgiMultiplier:0.##} × ЛОВ × стаки маг. урона и снимает 2 стака). Tremor Burst дополнительно накладывает Кровотечение в размере половины взорванных стаков.",
-                VespaTalents.Waspsting =>
-                    "Превращает Тремор в Tremor - Reverb: увеличивает получаемый целью урон на 2% за стак, а при Tremor Burst снижает все атрибуты цели (Силу, Ловкость, Интеллект) на 2 за стак на 9 с (эффекты от разных взрывов складываются независимо).",
-                VespaTalents.MaximizeSpeed =>
-                    "Во время Lightning Fast (F) Веспа может свободно пробегать сквозь стены, здания и возвышенности. Успешное попадание способностью с уроном сокращает перезарядку F на 1 с (1 раз за применение навыка, не работает от статусов вроде Кровотечения).",
-                VespaTalents.CautiousMovement =>
-                    "Открывает способность Cautious Movement (T, каст 0 с, КД 24 с): встаёт в защитную стойку до 3 с с фронтальным (180°) щитом LVL 1 (усиливается через Shin), отражая снаряды и блокируя атаки. Заблокированный урон идёт в зарядку Shin (не расходуя активный Shin). Повторное нажатие T отменяет стойку и отпрыгивает назад на 600 (не срабатывает при пробитии или оглушении).",
-                VespaTalents.GungnirMastery =>
-                    $"• R: по земле пробивает всех и втыкается в землю на 5 с; по юниту — летит прямо в цель и застревает в ней. КД снижен до {VespaTalents.GungnirBaseCooldown:0.#} с (−{VespaTalents.GungnirHitCooldownReduction:0.#} с за каждую цель броском и возвратом, мин. {VespaTalents.GungnirMinCooldown:0.#} с).\n" +
-                    "• R2 / D: возврат R2 пробивает всех с Tremor Burst; на D — быстрый рывок к копью (можно нажать даже пока копьё ещё летит!) с прорезанием всех и Tremor Burst. Оба получают бонусы талантов на R.\n" +
-                    "• Q (Chaincleave): убирает рекаст Q2 и оставляет копьё в первой задетой цели.\n" +
-                    "• E2 (Yellow Apic Stinger): оставляет копьё в первой задетой цели — к цели можно придешиться через D или вырвать копьё через R2.",
-                VespaTalents.Hwando =>
-                    "• Shin (心): даёт +1 LVL к щитам Веспы (W, E2, T, R1, D), снимает обычное оглушение при активации и лечит Веспу на 20% от нанесённого урона.\n" +
-                    "• D (Whirling Deflect): открывает активное применение на D (каст 0.15 с, КД 25 с) — Веспа прокручивается на месте с круговой защитой LVL 2, отбивает все вражеские снаряды, расталкивает врагов вокруг себя и оглушает всех задетых на 0.5 с.\n" +
-                    "• W (High Speed Movement): тратит все текущие заряды за 1 рывок, после чего разрубает ближайшую цель мечом по разу за каждый заряд с микро-станом 0.18 с, преследуя цель до 500 дистанции.\n" +
-                    $"• E (Flashburst Blade): больше не сбрасывает КД от Q/W/R; вместо этого наносит мощный удар мечом ({VespaTalents.HwandoECastTime:0.##} с каст, {VespaTalents.HwandoECooldown:0.#} с КД, LVL {VespaTalents.HwandoECombatLevel}, стан {VespaTalents.HwandoEMeleeStun:0.##} с и лёгкое отталкивание) и отдельно посылает широкую волну разреза на {VespaTalents.HwandoEDamageMultiplier:0.##} × ЛОВ (+{VespaTalents.HwandoETremorStacks} Тремора; вблизи попадают оба удара), сразу открывая рекаст E2.\n" +
-                    "• E2 (Yellow Apic Stinger): игнорирует обычные оглушения во время каста и рывка (если стан длиннее — его остаток подействует после рывка; нельзя нажать уже в стане).",
+                VespaTalents.HigherSpeedMovement => DescriptionBlocks.Create()
+                    .AbilityIcon("W", "Hud/vespa_w", "High Speed Movement")
+                    .Summary("Увеличивает максимальный запас зарядов High Speed Movement (W).")
+                    .Stat("Макс. зарядов W", $"{DescriptionBlocks.Val($"+{VespaTalents.HigherSpeedBonusCharges}")} {DescriptionBlocks.Muted("(3 → 4)")}")
+                    .ToString(),
+                VespaTalents.HarpoonOfReverberation => DescriptionBlocks.Create()
+                    .AbilityIcon("R", "Hud/vespa_t", "Harpoon Impalement")
+                    .AbilityIcon("R2", "Hud/vespa_t2", "Harpoon Return")
+                    .Summary("Усиливает наложение Тремора перед вызовом Tremor Burst у Harpoon Impalement (R) и Harpoon Return (R2).")
+                    .Stat("Тремор R / R2", $"{DescriptionBlocks.Accent($"+{VespaTalents.HarpoonReverbBonusTremor}")} {DescriptionBlocks.Muted("(1 → 3 стака перед взрывом)")}")
+                    .Note("С талантом Gungnir mastery бонус действует на все поражённые цели возврата R2 и рывка D.")
+                    .ToString(),
+                VespaTalents.MangMastery => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/vespa_mang", "Манг (望)")
+                    .Summary("Добавляет бонус к Ловкости за активные стаки Манг (望).")
+                    .Stat("1 стак Манг", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(VespaTalents.MangMasteryFirstStackAgi, "0")}")} ловкости {DescriptionBlocks.Muted("(0 → +10)")}")
+                    .Stat("2 стака Манг", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(VespaTalents.MangMasterySecondStackAgi, "0")}")} ловкости {DescriptionBlocks.Muted("(0 → +20)")}")
+                    .ToString(),
+                VespaTalents.Relic => DescriptionBlocks.Create()
+                    .AbilityIcon("R2", "Hud/vespa_t2", "Harpoon Return")
+                    .Summary("Harpoon Return (R2) наносит дополнительный магический урон за каждый взорванный стак Тремора.")
+                    .Stat("Доп. урон R2", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(VespaTalents.RelicAgiPerTremor, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("за стак (0 → +0.2 × ЛОВ · до +2 × ЛОВ)")}")
+                    .Note("С талантом Gungnir mastery также срабатывает на всех поражённых целях возврата R2 и рывка D.")
+                    .ToString(),
+                VespaTalents.ProtectionOfHeart => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/vespa_shin", "Shin (心)")
+                    .Summary("Активация Shin (心) накладывает на Веспу барьер, поглощающий любой входящий урон.")
+                    .Stat("Барьер Shin", $"{DescriptionBlocks.Guard($"{DescriptionBlocks.Num(VespaTalents.ProtectionOfHeartBarrierPercent, "0")}%")} макс. HP {DescriptionBlocks.Muted("(0% → 20%)")}")
+                    .Note("Не пополняется повторно, пока полоса Shin не будет полностью израсходована и активирована заново.")
+                    .ToString(),
+                VespaTalents.PerfectAttunement => DescriptionBlocks.Create()
+                    .AbilityIcon("R", "Hud/vespa_t", "Harpoon Impalement")
+                    .Summary("Гарпун Harpoon Impalement (R), воткнутый во врага, даёт обзор на цель и раскрывает её сквозь невидимость.")
+                    .Stat("Истинное зрение", $"{DescriptionBlocks.Guard("На время застревания")} {DescriptionBlocks.Muted("(нет → до 5\u00A0с)")}")
+                    .ToString(),
+                VespaTalents.ShinMastery => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/vespa_shin", "Shin (心)")
+                    .Summary("Усиливает защиту и ускорение во время действия Shin (心).")
+                    .Stat("Снижение урона", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(VespaTalents.ShinMasteryBonusDrPercent, "0")}%")} {DescriptionBlocks.Muted("(10% → 20%)")}")
+                    .Stat("Скорость", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(VespaTalents.ShinMasteryBonusMoveSpeed, "0")}")} {DescriptionBlocks.Muted("(+50 → +80)")}")
+                    .ToString(),
+                VespaTalents.Instinct => DescriptionBlocks.Create()
+                    .AbilityIcon("R", "Hud/vespa_t", "Harpoon Impalement")
+                    .Summary("Укрывает Веспу круговым щитом на время подготовки Harpoon Impalement (R).")
+                    .Stat("Щит при R", $"сектор {DescriptionBlocks.Val("360°")} · {DescriptionBlocks.Guard($"LVL {VespaTalents.InstinctR1ShieldLevel}")} {DescriptionBlocks.Muted("(нет → LVL 1 на 0.3\u00A0с)")}")
+                    .Note("Получает +1 LVL при активном Shin (心) с талантом Hwando.")
+                    .ToString(),
+                VespaTalents.Beesting => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/vespa_tremor_hemorrhage", "Tremor - Hemorrhage")
+                    .Summary("Превращает Тремор в Tremor - Hemorrhage, накладывая Кровотечение, наказывающее врага за применение способностей.")
+                    .TalentPoints("yellow", "TREMOR - HEMORRHAGE", "Hud/vespa_bleed",
+                        $"Вместе с Тремором накладывает Кровотечение на {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaD.DefaultBleedDuration, "0.#"))} {DescriptionBlocks.Muted($"(до {VespaD.DefaultBleedMaxStacks} стаков, снимается развеиванием)")}.",
+                        $"Каждое применение способности целью наносит {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(VespaD.DefaultBleedAgiMultiplier, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("маг. урона за стак")} и снимает {DescriptionBlocks.Val(VespaD.DefaultBleedStackDecay.ToString())} стака.",
+                        $"Tremor Burst дополнительно накладывает Кровотечение в размере {DescriptionBlocks.Val($"{DescriptionBlocks.Num(VespaD.DefaultBleedTremorBurstRatio * 100f, "0")}%")} от взорванных стаков Тремора.",
+                        "Совместим с Waspsting в единый эффект Amplitude Entanglement.")
+                    .ToString(),
+                VespaTalents.Waspsting => DescriptionBlocks.Create()
+                    .AbilityIcon("D", "Hud/vespa_tremor_reverb", "Tremor - Reverb")
+                    .Summary("Превращает Тремор в Tremor - Reverb, усиливая получаемый целью урон и ослабляя её атрибуты при взрыве.")
+                    .TalentPoints("yellow", "TREMOR - REVERB", "Hud/vespa_tremor_reverb",
+                        $"Каждый стак Тремора увеличивает получаемый целью урон на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(VespaTalents.WaspstingDamageAmpPerStack, "0.#")}%")} {DescriptionBlocks.Muted("(до +20% при 10 стаках)")}.",
+                        $"Tremor Burst снижает все атрибуты цели {DescriptionBlocks.Muted("(Силу, Ловкость, Интеллект)")} на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(VespaTalents.WaspstingStatReductionPerStack, "0.#")}")} за каждый взорванный стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaTalents.WaspstingStatDebuffDuration, "0.#"))}.",
+                        "Ослабления от разных взрывов складываются независимо; совместим с Beesting в Amplitude Entanglement.")
+                    .ToString(),
+                VespaTalents.MaximizeSpeed => DescriptionBlocks.Create()
+                    .AbilityIcon("F", "Hud/vespa_f_maximize", "Lightning Fast")
+                    .Summary("Снимает ограничения препятствий на время Lightning Fast (F) и позволяет ускорять его перезарядку в бою.")
+                    .TalentPoints("yellow", "MAXIMIZE SPEED (F)", "Hud/vespa_f_maximize",
+                        "Во время ускорения Lightning Fast (F) Веспа свободно пробегает сквозь стены, здания и возвышенности.",
+                        $"Успешное попадание способностью с уроном сокращает перезарядку F на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(VespaTalents.MaximizeSpeedCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(1 раз за применение, без учёта периодических статусов вроде Кровотечения)")}.")
+                    .ToString(),
+                VespaTalents.CautiousMovement => DescriptionBlocks.Create()
+                    .AbilityIcon("T", "Hud/vespa_guard", "Cautious Movement")
+                    .Summary("Открывает защитную стойку Cautious Movement (T) с отражением снарядов, зарядкой Shin (心) и отскоком назад.")
+                    .TalentPoints("yellow", "T · CAUTIOUS MOVEMENT", "Hud/vespa_guard",
+                        $"Подготовка {DescriptionBlocks.Val("0\u00A0с")} · КД {DescriptionBlocks.Val("24\u00A0с")} · стойка до {DescriptionBlocks.Val("3\u00A0с")} с фронтальным сектором {DescriptionBlocks.Val("180°")} и щитом {DescriptionBlocks.Guard("LVL 1")} {DescriptionBlocks.Muted("(+1 LVL при активном Shin с талантом Hwando)")}.",
+                        "Блокирует атаки и отражает вражеские снаряды обратно; заблокированный урон пополняет полосу Shin (心), не расходуя активный Shin.",
+                        $"Повторное нажатие {DescriptionBlocks.Val("T")} отменяет стойку и мгновенно отскакивает назад на {DescriptionBlocks.Val("600")} сквозь препятствия {DescriptionBlocks.Muted("(не срабатывает при пробитии, оглушении или истечении времени)")}.")
+                    .ToString(),
+                VespaTalents.GungnirMastery => DescriptionBlocks.Create()
+                    .Summary("Перестраивает стиль Веспы вокруг гарпуна: пробивающий или самонаводящийся бросок, рывок прямо к копью на D и оставление гарпуна после Q и E2.")
+                    .TalentPoints("red", "R · HARPOON IMPALEMENT", "Hud/vespa_t",
+                        $"По точке: пробивает всех на линии {DescriptionBlocks.Muted("(дальность 1500 · ширина 180)")} и втыкается в землю на {DescriptionBlocks.Val("5\u00A0с")}; по врагу {DescriptionBlocks.Muted("(до 2000)")}: самонаводится и застревает в цели.",
+                        $"Базовая перезарядка снижена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(VespaTalents.GungnirBaseCooldown, "0.#"))} {DescriptionBlocks.Muted("(вместо 26\u00A0с)")}: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(VespaTalents.GungnirHitCooldownReduction, "0.#")}")} за каждую поражённую цель броском, возвратом R2 и рывком D {DescriptionBlocks.Muted($"(мин. {DescriptionBlocks.Sec(VespaTalents.GungnirMinCooldown, "0.#")})")}.")
+                    .TalentPoints("red", "R2 · HARPOON RETURN / D · GUNGNIR RUSH", "Hud/vespa_t2",
+                        $"Возврат {DescriptionBlocks.Val("R2")} {DescriptionBlocks.Muted("(радиус 2000 · ширина 200)")} пробивает всех врагов с Tremor Burst и всеми бонусами талантов на R.",
+                        $"На {DescriptionBlocks.Val("D")} открывается {DescriptionBlocks.Accent("Gungnir Rush")} {DescriptionBlocks.Muted("(LVL 1 · радиус 2000 · ширина 240)")}: мгновенный рывок сквозь препятствия к летящему, воткнутому в землю или в цель гарпуну с прорезанием всех на пути, Tremor Burst и бонусами R.")
+                    .TalentPoints("red", "Q · CHAINCLEAVE", "Hud/vespa_q",
+                        "Убирает повторное применение Q2 (Double Chaincleave).",
+                        "Оставляет гарпун в первой поражённой цели (открывает рывок D и возврат R2).")
+                    .TalentPoints("red", "E2 · YELLOW APIC STINGER", "Hud/vespa_e2",
+                        "Оставляет гарпун в первой поражённой цели — к цели можно совершить рывок через D или вырвать гарпун через R2.")
+                    .ToString(),
+                VespaTalents.Hwando => DescriptionBlocks.Create()
+                    .Summary("Раскрывает фехтовальный стиль Хвандо: усиленный Shin, круговой отпор на D, серия ударов на W и тяжёлый разрез с волной на E.")
+                    .TalentPoints("red", "SHIN (心)", "Hud/vespa_shin",
+                        $"Даёт {DescriptionBlocks.Guard("+1 LVL")} к щитам Веспы {DescriptionBlocks.Muted("(W, E2, T, R, D)")}.",
+                        $"Снимает обычное оглушение при активации и лечит Веспу на {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(VespaTalents.HwandoShinLifestealPercent, "0")}%")} от нанесённого урона.")
+                    .TalentPoints("red", "D · WHIRLING DEFLECT", "Hud/vespa_d",
+                        $"Открывает активное применение на {DescriptionBlocks.Val("D")} {DescriptionBlocks.Muted("(подготовка 0.15\u00A0с · КД 25\u00A0с · длительность 0.28\u00A0с)")}: круговой щит 360° {DescriptionBlocks.Guard("LVL 2")} {DescriptionBlocks.Muted("(LVL 3 под Shin)")}.",
+                        $"Отражает все вражеские снаряды в радиусе {DescriptionBlocks.Val("380")}, отбрасывает врагов на {DescriptionBlocks.Val("420")} и оглушает их на {DescriptionBlocks.Ctrl("0.5\u00A0с")}.")
+                    .TalentPoints("red", "W · HIGH SPEED MOVEMENT", "Hud/vespa_w",
+                        $"Тратит все текущие заряды за один рывок, затем наносит ближайшему врагу {DescriptionBlocks.Muted("(радиус 450)")} по одному удару мечом за заряд {DescriptionBlocks.Muted($"(интервал {DescriptionBlocks.Sec(VespaTalents.HwandoWSlashInterval)})")}.",
+                        $"Каждый удар оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(VespaTalents.HwandoWSlashStun))}; Веспа преследует цель на дистанции до {DescriptionBlocks.Val(DescriptionBlocks.Num(VespaTalents.HwandoWFollowMaxDistance, "0"))}.")
+                    .TalentPoints("red", "E · FLASHBURST BLADE", "Hud/vespa_e",
+                        $"Больше не сбрасывает перезарядку от Q, W и R; подготовка {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaTalents.HwandoECastTime))} · КД {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaTalents.HwandoECooldown, "0.#"))} · {DescriptionBlocks.Val($"LVL {VespaTalents.HwandoECombatLevel}")}.",
+                        $"Удар мечом {DescriptionBlocks.Muted("(дуга 220° · радиус 360)")}: {DescriptionBlocks.Accent("1.35 × ЛОВ")}, {DescriptionBlocks.Accent("+1")} Тремора, оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(VespaTalents.HwandoEMeleeStun))} и отбрасывание на {DescriptionBlocks.Val(DescriptionBlocks.Num(VespaTalents.HwandoEMeleeKnockback, "0"))}.",
+                        $"Отдельно выпускает сквозную волну разреза {DescriptionBlocks.Muted($"(дальность {DescriptionBlocks.Num(VespaTalents.HwandoEWaveRange, "0")} · ширина {DescriptionBlocks.Num(VespaTalents.HwandoEWaveRadius * 2f, "0")})")}: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(VespaTalents.HwandoEDamageMultiplier, "0.##")} × ЛОВ")} и {DescriptionBlocks.Accent($"+{VespaTalents.HwandoETremorStacks}")} Тремора {DescriptionBlocks.Muted("(вблизи попадают оба удара)")}.",
+                        "Сразу даёт 3/3 стаков The Yellow Harpoon на 3\u00A0с, открывая E2.")
+                    .TalentPoints("red", "E2 · YELLOW APIC STINGER", "Hud/vespa_e2",
+                        "Игнорирует обычные оглушения во время подготовки и рывка (если оглушение длиннее — его остаток подействует после рывка; нельзя применить уже в оглушении).")
+                    .ToString(),
                 _ => null,
             };
             return desc != null;

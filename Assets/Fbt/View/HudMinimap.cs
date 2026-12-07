@@ -83,6 +83,10 @@ namespace Fbt.View
         Num.Vector2 captureZoneCenter;
         float captureZoneRadius;
         Color captureZoneColor;
+        bool hasBaseZones;
+        bool baseBuyLocked;
+        Num.Vector2 ownBaseCenter;
+        Num.Vector2 enemyBaseCenter;
         bool dragging;
         int capturedPointerId = -1;
         bool canIssueMoveOrders;
@@ -253,6 +257,14 @@ namespace Fbt.View
                 });
             }
 
+            hasBaseZones = world.Rounds.Enabled && string.Equals(activeZone, MapWorld.ArenaZone, StringComparison.Ordinal);
+            if (hasBaseZones)
+            {
+                baseBuyLocked = world.Rounds.InBuyPhase;
+                ownBaseCenter = world.Rounds.SpawnOf(ownTeam);
+                enemyBaseCenter = world.Rounds.SpawnOf(1 - ownTeam);
+            }
+
             hasCaptureZone = world.Rounds.Enabled && world.Rounds.HasCaptureZone;
             if (hasCaptureZone)
             {
@@ -295,6 +307,13 @@ namespace Fbt.View
             hash = MixQ(MixQ(MixQ(MixQ(hash, bounds.xMin), bounds.yMin), bounds.width), bounds.height);
             hash = MixQ(MixQ(hash, camSimPos.X), camSimPos.Y);
             hash = MixQ(MixQ(hash, camHalfExtents.x), camHalfExtents.y);
+
+            hash = Mix(hash, hasBaseZones ? (baseBuyLocked ? 2 : 1) : 0);
+            if (hasBaseZones)
+            {
+                hash = MixQ(MixQ(hash, ownBaseCenter.X), ownBaseCenter.Y);
+                hash = MixQ(MixQ(hash, enemyBaseCenter.X), enemyBaseCenter.Y);
+            }
 
             hash = Mix(hash, hasCaptureZone ? (captureZoneActive ? 2 : 1) : 0);
             if (hasCaptureZone)
@@ -620,6 +639,43 @@ namespace Fbt.View
             var rect = overlay.contentRect;
             if (rect.width <= 4f || rect.height <= 4f || bounds.width <= 0.001f) return;
             var p = ctx.painter2D;
+
+            // 0. Base shop & pre-round barrier rings.
+            if (hasBaseZones)
+            {
+                float baseR = Mathf.Max(4f, (RoundState.BaseShopRadius / bounds.width) * rect.width);
+                var ownC = ToView(ownBaseCenter, bounds, rect.size);
+                if (rect.Contains(ownC))
+                {
+                    p.fillColor = baseBuyLocked
+                        ? new Color(0.28f, 0.78f, 1f, 0.16f)
+                        : new Color(0.95f, 0.78f, 0.36f, 0.13f);
+                    p.BeginPath();
+                    p.Arc(ownC, baseR, Angle.Degrees(0f), Angle.Degrees(360f));
+                    p.ClosePath();
+                    p.Fill();
+
+                    p.strokeColor = baseBuyLocked
+                        ? new Color(0.46f, 0.90f, 1f, 0.92f)
+                        : new Color(0.96f, 0.80f, 0.36f, 0.82f);
+                    p.lineWidth = baseBuyLocked ? 1.8f : 1.3f;
+                    p.BeginPath();
+                    p.Arc(ownC, baseR, Angle.Degrees(0f), Angle.Degrees(360f));
+                    p.ClosePath();
+                    p.Stroke();
+                }
+
+                var enemyC = ToView(enemyBaseCenter, bounds, rect.size);
+                if (rect.Contains(enemyC))
+                {
+                    p.strokeColor = new Color(0.92f, 0.30f, 0.34f, baseBuyLocked ? 0.62f : 0.44f);
+                    p.lineWidth = 1.1f;
+                    p.BeginPath();
+                    p.Arc(enemyC, baseR, Angle.Degrees(0f), Angle.Degrees(360f));
+                    p.ClosePath();
+                    p.Stroke();
+                }
+            }
 
             // 1. Capture zone ring (dashed muted preview before activation, solid bright when active).
             if (hasCaptureZone)

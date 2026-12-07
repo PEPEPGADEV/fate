@@ -272,21 +272,22 @@ namespace Fbt.Core
             SyncTimeScales();
         }
 
-        public bool CanReceiveItem(Unit hero, ItemId id, bool projected = false)
+        public bool CanReceiveItem(Unit hero, ItemId id, bool projected = false, bool allowStash = true)
         {
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             if (id == ItemId.BlackMarketGuard) return !hero.HasBlackMarketGuard;
             if (ItemCatalog.IsRelic(id) && hero.HasItem(id)) return false;
             ushort addCharges = projected && id == ItemId.ZelretchSword ? (ushort)1 : ItemCatalog.InitialCharges(id);
+            int slotLimit = allowStash ? hero.inventory.Length : ItemCatalog.MainSlotCount;
             if (ItemCatalog.IsStackable(id))
             {
                 ushort maxStack = ItemCatalog.MaxStackCharges(id);
-                for (int s = 0; s < hero.inventory.Length; s++)
+                for (int s = 0; s < slotLimit; s++)
                     if (hero.inventory[s].Id == id && hero.inventory[s].Projected == projected
                         && hero.inventory[s].Charges + addCharges <= maxStack)
                         return true;
             }
-            return hero.FindOpenSlot(includeStash: true) >= 0;
+            return hero.FindOpenSlot(includeStash: allowStash) >= 0;
         }
 
         internal bool GrantProjectedItem(Unit hero, ItemId id)

@@ -21,7 +21,44 @@ namespace Fbt.View
 
             goldLabel = root.Q<Label>("gold-label");
             shopZoneLabel = root.Q<Label>("shop-zone-label");
+            stashDock = root.Q("stash-dock");
+            stashToggleBtn = root.Q<Button>("stash-toggle-btn");
+            stashToggleArrow = root.Q<Label>("stash-toggle-arrow");
+            stashToggleCount = root.Q<Label>("stash-toggle-count");
             stashPanel = root.Q("stash-panel");
+            ChamferFrame.Attach(stashPanel, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);
+            stashPanel?.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
+            stashTabChrome = StashTabChrome.Attach(stashToggleBtn);
+            if (stashToggleBtn != null)
+            {
+                stashToggleBtn.SetEnabled(false);
+                stashToggleBtn.clicked += () =>
+                {
+                    if (shownStashCount <= 0 && !stashOpen) return;
+                    GameAudioManager.PlayUiClick();
+                    stashOpen = !stashOpen;
+                    CloseItemContextMenu();
+                    HideTooltip();
+                };
+                stashToggleBtn.RegisterCallback<PointerEnterEvent>(_ =>
+                {
+                    stashToggleHovered = true;
+                    stashTabChrome?.SetState(
+                        shownStashCount > 0,
+                        stashPanel?.style.display == DisplayStyle.Flex,
+                        shownStashTransferState >= 2,
+                        shownStashCount > 0);
+                });
+                stashToggleBtn.RegisterCallback<PointerLeaveEvent>(_ =>
+                {
+                    stashToggleHovered = false;
+                    stashTabChrome?.SetState(
+                        shownStashCount > 0,
+                        stashPanel?.style.display == DisplayStyle.Flex,
+                        shownStashTransferState >= 2,
+                        false);
+                });
+            }
             stashTransferBtn = root.Q<Button>("stash-transfer-btn");
             if (stashTransferBtn != null)
             {
@@ -336,7 +373,7 @@ namespace Fbt.View
                             net?.RequestSellItem(slotIndex);
                         }
                         else if (ItemCatalog.IsDroppable(economyHero.Inventory[slotIndex].Id)
-                            && (!isStash || (world != null && world.IsInBaseShop(economyHero))))
+                            && (!isStash || (world != null && world.IsInOwnBase(economyHero))))
                         {
                             GameAudioManager.PlayUiClick();
                             net?.RequestDiscardItem(slotIndex);
@@ -366,8 +403,11 @@ namespace Fbt.View
                         itemDragGhost.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
                         itemDragGhost.style.display = DisplayStyle.Flex;
                     }
-                    if (stashPanel != null && world != null && economyHero != null && world.IsInBaseShop(economyHero))
+                    if (stashPanel != null && world != null && economyHero != null && world.IsInOwnBase(economyHero))
+                    {
                         stashPanel.style.display = DisplayStyle.Flex;
+                        UpdateStashDockShift(true);
+                    }
                 }
                 if (draggingItem)
                 {
@@ -496,6 +536,8 @@ namespace Fbt.View
             if (world == null || hero == null)
             {
                 economyCard.style.display = DisplayStyle.None;
+                if (stashDock != null) stashDock.style.display = DisplayStyle.None;
+                if (stashPanel != null) stashPanel.style.display = DisplayStyle.None;
                 if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
                 if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.None;
                 if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
@@ -503,6 +545,8 @@ namespace Fbt.View
                 if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
                 shopOpen = false;
                 grailOpen = false;
+                stashOpen = false;
+                ResetStashDockShift();
                 CloseItemContextMenu();
                 ClearItemDragVisuals();
                 return;
@@ -515,6 +559,8 @@ namespace Fbt.View
             {
                 shopOpen = false;
                 grailOpen = false;
+                stashOpen = false;
+                ResetStashDockShift();
                 CloseItemContextMenu();
                 ClearItemDragVisuals();
                 if (goldLabel != null) goldLabel.style.display = DisplayStyle.None;
@@ -523,6 +569,7 @@ namespace Fbt.View
                 if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
                 if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.None;
                 if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
+                if (stashDock != null) stashDock.style.display = DisplayStyle.None;
                 if (stashPanel != null) stashPanel.style.display = DisplayStyle.None;
                 if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
                 if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
@@ -534,6 +581,7 @@ namespace Fbt.View
                 if (shopToggleBtn != null) shopToggleBtn.style.display = DisplayStyle.Flex;
                 if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.Flex;
                 if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.Flex;
+                if (stashDock != null) stashDock.style.display = DisplayStyle.Flex;
 
                 if (hero.Gold != shownGold)
                 {
@@ -542,19 +590,25 @@ namespace Fbt.View
                 }
             }
 
-            bool inBase = !readOnly && world.IsInBaseShop(hero);
+            bool inOwnBase = !readOnly && world.IsInOwnBase(hero);
+            bool inEnemyBase = !readOnly && !inOwnBase && world.IsInEnemyBase(hero);
+            bool inBaseShop = inOwnBase || inEnemyBase;
             if (!readOnly)
             {
                 string zoneTag = world.Rounds.UniversalShop ? "ВСЕ"
-                    : inBase ? "БАЗА" : "";
+                    : inOwnBase ? "БАЗА"
+                    : inEnemyBase ? "ЧУЖАЯ"
+                    : "×1.5";
                 if (zoneTag != shownShopZone && shopZoneLabel != null)
                 {
                     shownShopZone = zoneTag;
                     shopZoneLabel.text = zoneTag;
+                    shopZoneLabel.EnableInClassList("enemy", inEnemyBase);
+                    shopZoneLabel.EnableInClassList("remote", !inBaseShop && !world.Rounds.UniversalShop);
                 }
             }
 
-            bool anyStash = false;
+            int stashCount = 0;
             int slotLimit = readOnly ? ItemCatalog.MainSlotCount : ItemCatalog.TotalSlotCount;
             for (int i = 0; i < slotLimit; i++)
             {
@@ -563,7 +617,7 @@ namespace Fbt.View
                 var item = readOnly && inspectedHeroFogged
                     ? (hasSeenInspectHeroData && i < seenInspectInventory.Length ? seenInspectInventory[i] : default)
                     : hero.Inventory[i];
-                if (i >= ItemCatalog.MainSlotCount && !item.IsEmpty) anyStash = true;
+                if (i >= ItemCatalog.MainSlotCount && !item.IsEmpty) stashCount++;
 
                 if (item.Id != view.ShownId)
                 {
@@ -628,8 +682,57 @@ namespace Fbt.View
 
             if (readOnly) return;
 
-            if (stashPanel != null) stashPanel.style.display = (anyStash || (draggingItem && inBase)) ? DisplayStyle.Flex : DisplayStyle.None;
-            stashTransferBtn?.SetEnabled(anyStash && inBase);
+            bool anyStash = stashCount > 0;
+            shownStashCount = stashCount;
+            if (!anyStash) stashOpen = false;
+            bool showStash = (stashOpen && anyStash) || (draggingItem && inOwnBase);
+            SetDisplay(stashPanel, showStash ? DisplayStyle.Flex : DisplayStyle.None);
+            if (!showStash)
+            {
+                if (hoveredItemSlot >= ItemCatalog.MainSlotCount) HideTooltip();
+                if (contextMenuSlot >= ItemCatalog.MainSlotCount) CloseItemContextMenu();
+            }
+
+            bool canTransfer = anyStash && inOwnBase;
+            int stashUiSig = (stashCount << 3) | (showStash ? 4 : 0) | (inOwnBase ? 2 : 0) | (anyStash ? 1 : 0);
+            if (stashUiSig != shownStashUiSig)
+            {
+                shownStashUiSig = stashUiSig;
+                if (stashToggleBtn != null)
+                {
+                    stashToggleBtn.SetEnabled(anyStash);
+                    stashToggleBtn.EnableInClassList("has-items", anyStash);
+                    stashToggleBtn.EnableInClassList("open", showStash);
+                    stashToggleBtn.EnableInClassList("can-transfer", canTransfer);
+                    stashToggleBtn.tooltip = !anyStash
+                        ? (inOwnBase ? "Тайник пуст (на своей базе можно перетащить предмет из инвентаря)" : "Тайник пуст")
+                        : showStash ? "Закрыть тайник"
+                        : inOwnBase ? $"Открыть тайник (предметов: {stashCount} · можно забрать на базе)"
+                        : $"Открыть тайник (предметов: {stashCount} · забрать можно только на своей базе)";
+                }
+                SetLabelText(stashToggleArrow, showStash ? "‹" : "›");
+                SetLabelText(stashToggleCount, anyStash ? FormatWholeInt(stashCount) : "");
+            }
+
+            if (stashTabChrome != null)
+            {
+                stashTabChrome.SetState(anyStash, showStash, canTransfer, stashToggleHovered && anyStash);
+                float glowAlpha = !anyStash ? 0f
+                    : showStash ? 0.56f
+                    : (canTransfer ? 0.56f : 0.44f) + (canTransfer ? 0.44f : 0.50f) * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.5f));
+                stashTabChrome.SetPulse(glowAlpha);
+            }
+
+            int transferState = (canTransfer ? 2 : 0) | (inOwnBase ? 1 : 0);
+            if (stashTransferBtn != null && transferState != shownStashTransferState)
+            {
+                shownStashTransferState = transferState;
+                stashTransferBtn.SetEnabled(canTransfer);
+                stashTransferBtn.EnableInClassList("ready", canTransfer);
+                stashTransferBtn.text = inOwnBase ? "ЗАБРАТЬ" : "ЗАБРАТЬ (НА БАЗЕ)";
+            }
+
+            UpdateStashDockShift(showStash);
 
             bool canBlackMarket = BlackMarketPanel.CanOwnHeroUse(world, hero);
             if (blackMarketBtn != null)
@@ -652,8 +755,8 @@ namespace Fbt.View
             var relicId = ItemCatalog.RelicForHero(hero.Loadout);
             bool hasRelic = relicId != ItemId.None && hero.HasItem(relicId);
             int relicCost = world.GetHeroRelicCost(hero);
-            bool canBuyRelic = relicId != ItemId.None && !hasRelic && inBase && hero.Gold >= relicCost
-                && hero.FindOpenSlot(includeStash: true) >= 0;
+            bool hasRelicSlot = relicId != ItemId.None && world.CanReceiveItem(hero, relicId, projected: false, allowStash: inOwnBase);
+            bool canBuyRelic = relicId != ItemId.None && !hasRelic && inBaseShop && hero.Gold >= relicCost && hasRelicSlot;
 
             if (shopToggleBtn != null)
             {
@@ -715,44 +818,54 @@ namespace Fbt.View
             SetDisplay(relicShopPanel, shopOpen ? DisplayStyle.Flex : DisplayStyle.None);
             if (relicShopPanel != null && shopOpen)
             {
-                int baseHeaderState = inBase ? 1 : 0;
+                int baseHeaderState = inOwnBase ? 2 : inEnemyBase ? 1 : 0;
                 if (baseShopHeader != null && baseHeaderState != shownBaseShopHeaderState)
                 {
                     shownBaseShopHeaderState = baseHeaderState;
-                    baseShopHeader.text = inBase ? "на базе — доступна" : "вне базы — варды, даст и пиво";
-                    baseShopHeader.EnableInClassList("in-base", inBase);
+                    baseShopHeader.text = baseHeaderState switch
+                    {
+                        2 => "на базе — доступна",
+                        1 => "чужая база — 1× (без тайника)",
+                        _ => "вне базы — расходники ×1.5",
+                    };
+                    baseShopHeader.EnableInClassList("in-base", inBaseShop);
+                    baseShopHeader.EnableInClassList("away", !inBaseShop);
                 }
-                bool hasSlot = hero.FindOpenSlot(includeStash: true) >= 0;
-                int discountPct = Mathf.RoundToInt(hero.BaseShopDiscountPercent);
-                bool discountChanged = discountPct != shownShopDiscountPct;
-                if (discountChanged) shownShopDiscountPct = discountPct;
                 for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
                 {
                     var card = baseShopCards[i];
                     if (card == null) continue;
                     var itemId = ItemCatalog.BaseShopItems[i];
                     int itemCost = world.GetBaseShopItemCost(hero, itemId);
+                    bool isRemotePrice = !inBaseShop && ItemCatalog.IsBuyableAnywhere(itemId);
                     bool inStock = true;
                     if (ItemCatalog.HasShopStock(itemId))
                     {
                         int stock = world.GetShopItemStock(hero.Team, itemId, out int maxStock, out float restockRem);
                         inStock = stock > 0;
                         int restockSec = stock < maxStock ? Mathf.Max(1, Mathf.CeilToInt(restockRem)) : 0;
-                        int stockKey = (itemCost << 12) ^ (stock << 6) ^ restockSec;
+                        int stockKey = (itemCost << 13) ^ (stock << 7) ^ (restockSec << 1) ^ (isRemotePrice ? 1 : 0);
                         if (stockKey != shownShopStockKey[i] && baseShopCostLabels[i] != null)
                         {
                             shownShopStockKey[i] = stockKey;
                             baseShopCostLabels[i].text = restockSec > 0
                                 ? $"{itemCost:N0} · {stock}/{maxStock} ({restockSec}с)"
                                 : $"{itemCost:N0} · {stock}/{maxStock}";
+                            baseShopCostLabels[i].EnableInClassList("remote-price", isRemotePrice);
                         }
                     }
-                    else if (discountChanged && baseShopCostLabels[i] != null)
+                    else
                     {
-                        baseShopCostLabels[i].text = $"{itemCost:N0}";
+                        int costKey = (itemCost << 1) ^ (isRemotePrice ? 1 : 0);
+                        if (costKey != shownShopStockKey[i] && baseShopCostLabels[i] != null)
+                        {
+                            shownShopStockKey[i] = costKey;
+                            baseShopCostLabels[i].text = isRemotePrice ? $"{itemCost:N0} ×1.5" : $"{itemCost:N0}";
+                            baseShopCostLabels[i].EnableInClassList("remote-price", isRemotePrice);
+                        }
                     }
-                    bool canStack = CanStackIntoInventory(hero, itemId);
-                    bool canBuy = inStock && (inBase || ItemCatalog.IsBuyableAnywhere(itemId)) && hero.Gold >= itemCost && (hasSlot || canStack);
+                    bool hasRoom = world.CanReceiveItem(hero, itemId, projected: false, allowStash: inOwnBase);
+                    bool canBuy = inStock && (inBaseShop || ItemCatalog.IsBuyableAnywhere(itemId)) && hero.Gold >= itemCost && hasRoom;
                     card.EnableInClassList("can-buy", canBuy);
                     card.EnableInClassList("disabled", !canBuy);
                 }
@@ -774,7 +887,7 @@ namespace Fbt.View
                             shownMasterRefreshCost = refreshCost;
                             if (masterRefreshCostLabel != null) masterRefreshCostLabel.text = $"{refreshCost:N0}";
                         }
-                        bool canBuySeal = inBase && hero.IsAlive && shopMaster.MasterMana < shopMaster.MasterMaxMana && hero.Gold >= sealCost;
+                        bool canBuySeal = inBaseShop && hero.IsAlive && shopMaster.MasterMana < shopMaster.MasterMaxMana && hero.Gold >= sealCost;
                         bool anyMasterCd = false;
                         for (int a = 0; a < shopMaster.Abilities.Count; a++)
                         {
@@ -784,7 +897,7 @@ namespace Fbt.View
                                 break;
                             }
                         }
-                        bool canRefreshSeals = inBase && hero.IsAlive && anyMasterCd && hero.Gold >= refreshCost;
+                        bool canRefreshSeals = inBaseShop && hero.IsAlive && anyMasterCd && hero.Gold >= refreshCost;
                         if (masterSealCard != null)
                         {
                             masterSealCard.EnableInClassList("can-buy", canBuySeal);
@@ -813,9 +926,9 @@ namespace Fbt.View
                 {
                     int statusKind = relicId == ItemId.None ? 0
                         : hasRelic ? 1
-                        : !inBase ? 2
+                        : !inBaseShop ? 2
                         : hero.Gold < relicCost ? 3
-                        : !hasSlot ? 4
+                        : !hasRelicSlot ? (inOwnBase ? 4 : 6)
                         : 5;
                     int statusGold = statusKind == 3 ? hero.Gold : -1;
                     int statusCost = statusKind == 3 ? relicCost : -1;
@@ -831,6 +944,7 @@ namespace Fbt.View
                             2 => "Подойдите к базе",
                             3 => $"Недостаточно золота ({hero.Gold:N0} / {relicCost:N0})",
                             4 => "Инвентарь и тайник заполнены",
+                            6 => "Нет свободного слота в инвентаре",
                             _ => "Готово к покупке",
                         };
                         relicOfferStatus.EnableInClassList("ready", canBuyRelic);
@@ -849,15 +963,34 @@ namespace Fbt.View
             }
         }
 
-        static bool CanStackIntoInventory(Unit hero, ItemId id)
+        void UpdateStashDockShift(bool showStash)
         {
-            if (!ItemCatalog.IsStackable(id)) return false;
-            ushort maxStack = ItemCatalog.MaxStackCharges(id);
-            ushort add = ItemCatalog.InitialCharges(id);
-            var inv = hero.Inventory;
-            for (int s = 0; s < inv.Length; s++)
-                if (inv[s].Id == id && !inv[s].Projected && inv[s].Charges + add <= maxStack) return true;
-            return false;
+            if (!showStash || bottomDock == null || economyCard == null || hudRoot == null)
+            {
+                ResetStashDockShift();
+                return;
+            }
+            var rootBounds = hudRoot.worldBound;
+            var econBounds = economyCard.worldBound;
+            var dockBounds = bottomDock.worldBound;
+            if (rootBounds.width <= 0f || econBounds.width <= 0f) return;
+
+            float wingWidth = stashDock != null && stashDock.layout.width > 120f ? stashDock.layout.width : 212f;
+            float unshiftedRight = econBounds.xMax + appliedStashShiftX + wingWidth;
+            float overflow = unshiftedRight - (rootBounds.xMax - 8f);
+            float maxLeftShift = Mathf.Max(0f, (dockBounds.xMin + appliedStashShiftX) - (rootBounds.xMin + 8f));
+            float nextShift = overflow > 0.5f ? Mathf.Min(overflow, maxLeftShift) : 0f;
+            if (Mathf.Abs(nextShift - appliedStashShiftX) <= 0.5f) return;
+
+            appliedStashShiftX = nextShift;
+            bottomDock.style.marginLeft = nextShift > 0.5f ? new StyleLength(-nextShift) : StyleKeyword.Null;
+        }
+
+        void ResetStashDockShift()
+        {
+            if (appliedStashShiftX <= 0f) return;
+            appliedStashShiftX = 0f;
+            if (bottomDock != null) bottomDock.style.marginLeft = StyleKeyword.Null;
         }
     }
 }

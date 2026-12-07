@@ -404,9 +404,11 @@ namespace Fbt.Core
             _ => false,
         };
 
-        /// <summary>Base-shop consumables that can be purchased anywhere on the map without standing at base.</summary>
+        /// <summary>Base-shop consumables that can be purchased outside both bases (at <see cref="RoundState.RemoteShopPriceMultiplier"/> price, directly into main inventory only).</summary>
         public static bool IsBuyableAnywhere(ItemId id) =>
-            id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer;
+            id == ItemId.PigBrick || id == ItemId.PigBrickPoint
+            || id == ItemId.WardObserver || id == ItemId.WardSentry
+            || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer;
 
         public static bool IsBlackMarketExclusive(ItemId id) => id switch
         {

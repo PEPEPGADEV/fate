@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Fbt.Core;
 using UnityEngine;
 
@@ -54,109 +56,246 @@ namespace Fbt.View
 
         public const string ShiroCastEffect = "particles/main/masters/shiro/shiro_f/shirou_f_main.vpcf";
 
+        static string FormatMasterGold(int gold) =>
+            gold.ToString("N0", CultureInfo.InvariantCulture).Replace(',', ' ');
+
         static readonly AbilityVisual SealQ = new AbilityVisual
         {
             Icon = "Hud/cmd_seal_1",
             Title = "Отложенный возврат",
-            DescribeWithUnit = (a, u) => a is SealDelayedTeleport q
-                ? $"Через {q.Delay:0.#} с переносит героя в выбранную точку{(u?.MasterEmpowered == true ? " в любом месте карты" : $" в пределах {q.MaxDistance:0}")}. " +
-                  "Любое оглушение героя во время подготовки отменяет перенос."
-                : null,
+            DescribeWithUnit = DescribeSealQ,
         };
+
+        static string DescribeSealQ(Ability a, Unit u)
+        {
+            if (!(a is SealDelayedTeleport q)) return null;
+            bool empowered = u?.MasterEmpowered == true;
+            var b = DescriptionBlocks.Create()
+                .Summary("Помечает выбранную точку и после задержки переносит туда героя.")
+                .Stat("Задержка", DescriptionBlocks.Val(DescriptionBlocks.Sec(q.Delay, "0.#")))
+                .Stat("Дальность", empowered
+                    ? DescriptionBlocks.Guard("вся карта")
+                    : $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(q.MaxDistance, "0"))}");
+            if (empowered)
+                b.Stat("Стоимость", $"{DescriptionBlocks.Guard("бесплатно")} {DescriptionBlocks.Muted("(Осколок наполнения)")}");
+            return b.Note("Оглушение героя во время задержки отменяет перенос.").ToString();
+        }
 
         static readonly AbilityVisual SealW = new AbilityVisual
         {
             Icon = "Hud/cmd_seal_2",
             Title = "Короткий перенос",
             RejectReason = (_, own, _, _) => (own.IsAnchored || own.IsComboProtected) ? "ГЕРОЙ ЗАКРЕПЛЁН" : null,
-            DescribeWithUnit = (a, u) => a is SealShortTeleport w
-                ? $"Мгновенно снимает {(u?.MasterEmpowered == true ? "сильным диспелом все негативные эффекты и метки" : "оглушение и замедления")}, " +
-                  $"прерывает текущее действие героя и переносит его до {w.RangeHintFor(u):0} к курсору. Разрешено в стане."
-                : null,
+            DescribeWithUnit = DescribeSealW,
         };
+
+        static string DescribeSealW(Ability a, Unit u)
+        {
+            if (!(a is SealShortTeleport w)) return null;
+            bool empowered = u?.MasterEmpowered == true;
+            float dist = w.RangeHintFor(u);
+            var b = DescriptionBlocks.Create()
+                .Summary("Мгновенно снимает с героя ослабления, прерывает его текущее действие и переносит в сторону курсора.")
+                .Stat("Развеивание", empowered
+                    ? $"{DescriptionBlocks.Guard("сильное")} {DescriptionBlocks.Muted("(все ослабления и метки)")}"
+                    : $"{DescriptionBlocks.Guard("обычное")} {DescriptionBlocks.Muted("(оглушение, замедления)")}")
+                .Stat("Дальность", $"до {(empowered ? DescriptionBlocks.Guard(DescriptionBlocks.Num(dist, "0")) : DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0")))}");
+            if (empowered)
+                b.Stat("Стоимость", $"{DescriptionBlocks.Guard("бесплатно")} {DescriptionBlocks.Muted("(Осколок наполнения)")}");
+            return b.Note("Можно применять, пока герой оглушён · недоступно, если герой закреплён.").ToString();
+        }
 
         static readonly AbilityVisual SealE = new AbilityVisual
         {
             Icon = "Hud/cmd_seal_3",
             Title = "Всплеск восстановления",
-            DescribeWithUnit = (a, u) => a is SealRecoveryBurst e
-                ? $"Снимает оглушение и дебаффы{(u?.MasterEmpowered == true ? " (сильный диспел)" : "")}, исцеляет {e.MissingHealthPct * (u?.MasterEmpowered == true ? 2f : 1f):0}% " +
-                  $"недостающего здоровья, даёт +{e.StatBonus * (u?.MasterEmpowered == true ? 2f : 1f):0} ко всем атрибутам на {e.StatDuration:0} с и отталкивает врагов в радиусе {e.Radius:0} со станом {e.StunDuration:0.##} с."
-                : null,
+            DescribeWithUnit = DescribeSealE,
         };
+
+        static string DescribeSealE(Ability a, Unit u)
+        {
+            if (!(a is SealRecoveryBurst e)) return null;
+            bool empowered = u?.MasterEmpowered == true;
+            float mult = empowered ? 2f : 1f;
+            return DescriptionBlocks.Create()
+                .Summary("Снимает ослабления с героя, восстанавливает здоровье, усиливает все атрибуты и отбрасывает ближайших врагов.")
+                .Stat("Развеивание", empowered
+                    ? $"{DescriptionBlocks.Guard("сильное")} {DescriptionBlocks.Muted("(все ослабления и метки)")}"
+                    : $"{DescriptionBlocks.Guard("обычное")} {DescriptionBlocks.Muted("(оглушение, замедления)")}")
+                .Stat("Лечение", $"{DescriptionBlocks.Guard($"{DescriptionBlocks.Num(e.MissingHealthPct * mult, "0")}%")} недостающего здоровья")
+                .Stat("Атрибуты", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(e.StatBonus * mult, "0")}")} ко всем на {DescriptionBlocks.Val(DescriptionBlocks.Sec(e.StatDuration, "0.#"))}")
+                .Stat("Волна вокруг", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(e.Radius, "0"))} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(e.StunDuration, "0.##"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(e.KnockbackDistance, "0"))}")
+                .Note("Можно применять, пока герой оглушён.")
+                .ToString();
+        }
 
         static readonly AbilityVisual SealD = new AbilityVisual
         {
             Icon = "Hud/master_intervention",
             Title = "Защита печати",
-            DescribeWithUnit = (a, u) => a is SealProtection d
-                ? $"Дарует герою полную неуязвимость и скрывает полоску здоровья на {d.Duration * (u?.MasterEmpowered == true ? 2f : 1f):0.##} с. Разрешено в стане."
-                : null,
+            DescribeWithUnit = DescribeSealD,
         };
+
+        static string DescribeSealD(Ability a, Unit u)
+        {
+            if (!(a is SealProtection d)) return null;
+            bool empowered = u?.MasterEmpowered == true;
+            float dur = d.Duration * (empowered ? 2f : 1f);
+            return DescriptionBlocks.Create()
+                .Summary("Дарует герою полную неуязвимость и скрывает его полоску здоровья.")
+                .Stat("Длительность", empowered
+                    ? DescriptionBlocks.Guard(DescriptionBlocks.Sec(dur, "0.##"))
+                    : DescriptionBlocks.Val(DescriptionBlocks.Sec(dur, "0.##")))
+                .Note("Можно применять, пока герой оглушён.")
+                .ToString();
+        }
 
         static readonly AbilityVisual ManaRestore = new AbilityVisual
         {
             Icon = "Hud/cmd_seal_4",
             Title = "Цикл Командных Печатей",
-            DescribeWithUnit = (a, _) => $"Каждые {a.Cooldown:0} с по часам героя восстанавливает 1 Командную Печать (не ускоряется режимом WTF).",
+            DescribeWithUnit = (a, _) => DescriptionBlocks.Create()
+                .Summary("Регулярно восстанавливает Командные Печати Мастера.")
+                .Stat("Восстановление", $"{DescriptionBlocks.Guard("+1 печать")} каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(a.Cooldown, "0"))} {DescriptionBlocks.Muted("(по часам героя)")}")
+                .Note("Не ускоряется режимом WTF.")
+                .ToString(),
         };
 
         static readonly AbilityVisual KiritsuguProvision = new AbilityVisual
         {
             Icon = "Hud/kiritsugu_passive",
             Title = "Подготовка Кирицугу",
-            Describe = _ => "Запас 5 Командных Печатей, восстановление 1 печати каждые 90 с. Увеличивает всё получаемое героем золото на +25% (3 125 вместо 2 500 за раунд). В 6-м раунде герой получает 2 осколка Святого Грааля вместо 1.",
+            DescribeWithUnit = DescribeKiritsuguProvision,
         };
+
+        static string DescribeKiritsuguProvision(Ability a, Unit u)
+        {
+            var b = DescriptionBlocks.Create()
+                .Summary("Усиливает экономику героя и приносит дополнительный осколок Святого Грааля в середине матча.")
+                .Stat("Печати", $"{DescriptionBlocks.Val($"{MasterCore.DefaultMaxMana(Loadouts.Kiritsugu)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Kiritsugu), "0")}")}")
+                .Stat("Золото", $"{DescriptionBlocks.Guard("+25%")} ко всему получаемому золоту {DescriptionBlocks.Muted("(3 125 вместо 2 500 за раунд)")}")
+                .Stat("Святой Грааль", $"{DescriptionBlocks.Accent("2 осколка")} в 6-м раунде {DescriptionBlocks.Muted("(вместо 1)")}");
+            if (u?.MasterUpgraded == true)
+            {
+                b.Talent("yellow", "ЧЁРНЫЙ РЫНОК · КЛИК ПО ИКОНКЕ",
+                    $"Открывает аукцион редких предметов каждый раунд ({DescriptionBlocks.Val(DescriptionBlocks.Sec(BlackMarketState.AuctionDuration, "0"))}, до {DescriptionBlocks.Val($"{BlackMarketState.MaxLots}")} лотов, шаг ставки {DescriptionBlocks.Val($"{BlackMarketState.BidStep}")} золота).",
+                    "Hud/kiritsugu_passive");
+            }
+            return b.ToString();
+        }
+
         static readonly AbilityVisual RinProvision = new AbilityVisual
         {
             Icon = "Hud/rin_passive",
             Title = "Подготовка Рин",
-            DescribeWithUnit = (a, u) =>
-            {
-                const string baseText = "Увеличенный запас 7 Командных Печатей, восстановление 1 печати каждые 90 с.";
-                if (u?.MasterUpgraded != true) return baseText;
-                bool off = a is MasterProvisionPassive mp && mp.DisableZelretchComboRefresh;
-                return baseText + $"\nУлучшение (клик — переключить): обновление комбо (G) Мечом Зельретча — {(off ? "ВЫКЛ (КД комбо не сбрасывается)" : "ВКЛ")}.";
-            },
+            DescribeWithUnit = DescribeRinProvision,
         };
+
+        static string DescribeRinProvision(Ability a, Unit u)
+        {
+            var b = DescriptionBlocks.Create()
+                .Summary("Увеличивает запас Командных Печатей и дарует герою особый предмет — Меч Зельретча.")
+                .Stat("Печати", $"{DescriptionBlocks.Val($"{MasterCore.DefaultMaxMana(Loadouts.Rin)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Rin), "0")}")}");
+            if (u?.MasterUpgraded == true)
+            {
+                bool off = a is MasterProvisionPassive mp && mp.DisableZelretchComboRefresh;
+                b.Talent("yellow", "ПЕРЕКЛЮЧАТЕЛЬ МЕЧА ЗЕЛЬРЕТЧА · КЛИК",
+                    off
+                        ? $"Обновление комбо G: {DescriptionBlocks.Ctrl("ВЫКЛ")} {DescriptionBlocks.Muted("(комбо G не сбрасывается и не удлиняет перезарядку меча)")}."
+                        : $"Обновление комбо G: {DescriptionBlocks.Guard("ВКЛ")} {DescriptionBlocks.Muted("(Меч Зельретча сбрасывает также комбо G)")}.",
+                    "Hud/item_zelretch_sword");
+            }
+            return b.ToString();
+        }
+
         static readonly AbilityVisual IlyaProvision = new AbilityVisual
         {
             Icon = "Hud/iliya_passive",
             Title = "Подготовка Иллии",
-            Describe = _ => "Запас 10 Командных Печатей, ускоренное восстановление каждые 45 с и снижение перезарядки общих печатей Q/W/E/D на 50%.",
+            Describe = _ => DescriptionBlocks.Create()
+                .Summary("Даёт наибольший запас Командных Печатей и вдвое ускоряет их восстановление и перезарядку.")
+                .Stat("Печати", $"{DescriptionBlocks.Guard($"{MasterCore.DefaultMaxMana(Loadouts.Ilyasviel)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Guard($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Ilyasviel), "0")}")}")
+                .Stat("Общие печати", $"{DescriptionBlocks.Guard("−50%")} перезарядки общих печатей (Q / W / E / D)")
+                .ToString(),
         };
+
         static readonly AbilityVisual LenProvision = new AbilityVisual
         {
             Icon = "Hud/len_passive",
             Title = "Подготовка Лен",
-            Describe = _ => $"Повышает предел скорости передвижения героя до {LenPassiveModifier.HeroMoveSpeedCap:0} и даёт +{LenPassiveModifier.BaseMoveSpeedBonus:0} к скорости (+{LenPassiveModifier.UpgradedMoveSpeedBonus:0} с Улучшением Мастера). " +
-                "Позволяет герою отменять обычные касты (не комбо) движением или новой способностью без запуска КД (заряд Зеницу возвращается в запас). " +
-                "Скрывает вражеские предупреждения и телеграфы героя: маршрут F Зеницу, конус взгляда Q Шувэня, кольцо пассивки D Икки, подсветку героя на карте/через туман войны и превращает глобальные звуки способностей в локальные. " +
-                "С Улучшением Мастера (Грааль): герой скрыт от Observer Ward и зоны захвата, радиус True Sight вражеских Sentry Ward против него снижен вдвое (525), а длительность Dust of Appearance на нём снижена вдвое (5 с).\n\n" +
-                $"Последний сон ({MasterCore.LenLastStandDuration:0.#} с): когда здоровье Лен падает до 1 HP, она не падает сразу, а замирает на месте в форме человека на {MasterCore.LenLastStandDuration:0.#} с (нельзя сдвинуть или оглушить, F недоступна, но общие печати Q/W/E/D работают; защищена от AoE — урон наносят только таргетные/прямые атаки). " +
-                "Если Лен переживёт это время — благополучно вернётся в запас живой; если получит прямой урон (при 1 HP) или потеряет оставшееся HP (после Подмены) — будет повержена до конца раунда.",
+            DescribeWithUnit = DescribeLenProvision,
         };
-        static string FormatShiroStagesSummary(Unit u)
+
+        static string DescribeLenProvision(Ability a, Unit u)
+        {
+            bool upgraded = u?.MasterUpgraded == true;
+            float msBonus = upgraded ? LenPassiveModifier.UpgradedMoveSpeedBonus : LenPassiveModifier.BaseMoveSpeedBonus;
+            var b = DescriptionBlocks.Create()
+                .Summary("Ускоряет героя, позволяет безопасно отменять подготовку способностей и скрывает его телеграфы от врагов.")
+                .Stat("Печати", $"{DescriptionBlocks.Val($"{MasterCore.DefaultMaxMana(Loadouts.Len)}")} макс. {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Len), "0")}")}")
+                .Stat("Скорость героя", $"{(upgraded ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(msBonus, "0")}") : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(msBonus, "0")}"))} {DescriptionBlocks.Muted("· предел")} {DescriptionBlocks.Val(DescriptionBlocks.Num(LenPassiveModifier.HeroMoveSpeedCap, "0"))}")
+                .Stat("Отмена", "движение или другая способность отменяют обычную подготовку без перезарядки")
+                .Stat("Скрытность", "скрывает вражеские предупреждения и телеграфы героя, убирает самораскрытие в тумане войны и делает глобальные звуки локальными");
+
+            if (upgraded)
+            {
+                b.TalentPoints("yellow", "УЛУЧШЕННАЯ СКРЫТНОСТЬ", "Hud/len_passive",
+                    "Герой скрыт от вражеских Observer Ward и обзора зоны захвата.",
+                    $"Радиус истинного зрения вражеских Sentry Ward против героя снижен вдвое ({DescriptionBlocks.Guard(DescriptionBlocks.Num(ItemCatalog.WardSentryTrueSightRange * 0.5f, "0"))}).",
+                    $"Длительность Даста прозрения на герое снижена вдвое ({DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DustDuration * 0.5f, "0.#"))}).");
+            }
+
+            b.TalentPoints("white", $"ПОСЛЕДНИЙ СОН · {DescriptionBlocks.Sec(MasterCore.LenLastStandDuration, "0.#")}", "Hud/len_f",
+                $"При падении здоровья Лен до {DescriptionBlocks.Val("1 HP")} она замирает на месте на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(MasterCore.LenLastStandDuration, "0.#"))}: неуязвима к контролю, перемещению и урону по площади (уязвима только к прямым атакам).",
+                "Общие Командные Печати (Q / W / E / D) продолжают работать; если Лен переживёт это время — вернётся в запас живой, иначе выбывает до конца раунда.");
+
+            return b.ToString();
+        }
+
+        static void AppendShiroStages(DescriptionBlocks.Builder b, Unit u)
         {
             int spent = ShiroEvolution.TotalManaSpent(u);
-            string S(int n) => ShiroEvolution.HasStage(u, n) ? "✓" : "○";
-            return $"7 последовательных этапов (этап N открывается после 1..N−1; каждый этап даёт −{ShiroEvolution.StageDiscountPercent}% стоимости Проекции; потрачено печатей: {spent}/{ShiroEvolution.Stage4SpentThreshold}; Апгрейд Мастера сразу снимает дебафф −1 макс. печати, не дожидаясь 7-го этапа):\n" +
-                   $"{S(1)} 1. Старт (1-й раунд): открыта Проекция предметов (R), +1 беспл. проекция/раунд (до 3, тратятся раньше печатей); −20% статов, +20% КД (герой и мастер), −20% маг. резиста, −1 макс. печать (2 на старте).\n" +
-                   $"{S(2)} 2. 3 макс. печати: дебаффы снижены до 10%.\n" +
-                   $"{S(3)} 3. 3 макс. печати: +15% ко всем статам героя.\n" +
-                   $"{S(4)} 4. {ShiroEvolution.Stage4SpentThreshold} потраченных печатей: F по земле метает Меч (LVL 2) вместо трубы, +10% маг. резиста.\n" +
-                   $"{S(5)} 5. 4 макс. печати: 2 меча, доп. −{ShiroEvolution.Stage5DiscountPercent}% стоимости Проекции (сверху −{ShiroEvolution.StageDiscountPercent}%/этап); с Апгрейдом Мастера — F на себя или союзного героя (орбита мечей LVL 2 на 25 с, +1 меч/3 с, автоперехват).\n" +
-                   $"{S(6)} 6. 5 макс. печатей: сняты дебаффы статов, КД и маг. резиста, 3 меча, −15% КД.\n" +
-                   $"{S(7)} 7. Этап 6 + Апгрейд Мастера (Грааль): 4 меча, проигрыш LVL замедляет вражескую атаку на −30%/меч, F по врагу (4 самонаводящихся меча LVL 2 с микростаном).";
+            int stageCount = ShiroEvolution.StageCount(u);
+            bool all = ShiroEvolution.HasAllStages(u);
+            string StageLine(int n, string req, string body)
+            {
+                bool open = ShiroEvolution.HasStage(u, n);
+                string mark = open ? DescriptionBlocks.Guard($"✓ {n}.") : DescriptionBlocks.Muted($"○ {n}.");
+                string head = open ? DescriptionBlocks.Val(req) : DescriptionBlocks.Muted(req);
+                return $"{mark} {head}: {body}";
+            }
+
+            string title = $"ПУТЬ ПРОЕКЦИИ · {stageCount}/7 (ПОТРАЧЕНО ПЕЧАТЕЙ: {spent}/{ShiroEvolution.Stage4SpentThreshold})";
+            string icon = all ? "Hud/shiro_passive_complete" : "Hud/shiro_passive";
+            b.TalentPoints(all ? "yellow" : "white", title, icon,
+                StageLine(1, "Старт", "открыта Проекция (R) и +1 бесплатная проекция за раунд (до 3); штрафы −20% к характеристикам и маг. защите, +20% перезарядки, −1 макс. печать."),
+                StageLine(2, "3 макс. печати", "начальные штрафы снижены до 10%."),
+                StageLine(3, "3 макс. печати", "+15% ко всем характеристикам героя."),
+                StageLine(4, $"{ShiroEvolution.Stage4SpentThreshold} потраченных печатей", "+10% маг. защиты героя; на F проецируемый меч LVL 2 вместо трубы."),
+                StageLine(5, "4 макс. печати", $"2 меча на F, доп. −{ShiroEvolution.Stage5DiscountPercent}% к цене Проекции; с Улучшением Мастера — орбита мечей (F на себя или союзника)."),
+                StageLine(6, "5 макс. печатей", "сняты оставшиеся штрафы, −15% перезарядки (герой и Мастер), 3 меча на F."),
+                StageLine(7, "Этап 6 + Улучшение", "4 меча на F, замедление вражеской атаки при проигрыше столкновения (−30% за меч) и 4 самонаводящихся меча по врагу."));
         }
 
         static readonly AbilityVisual ShiroProvision = new AbilityVisual
         {
             Icon = "Hud/shiro_passive",
             Title = "Путь Проекции (7 этапов)",
-            DescribeWithUnit = (_, u) => FormatShiroStagesSummary(u),
+            DescribeWithUnit = DescribeShiroProvision,
         };
         static readonly AbilityVisual ShiroProvisionComplete = ShiroProvision.With(v => v.Icon = "Hud/shiro_passive_complete");
+
+        static string DescribeShiroProvision(Ability a, Unit u)
+        {
+            int curMax = u != null && u.MasterMaxMana > 0 ? u.MasterMaxMana : MasterCore.MaxManaForRound(Loadouts.Shiro, 1);
+            var b = DescriptionBlocks.Create()
+                .Summary("Эмия Широ проходит 7 последовательных этапов развития: снимает начальные штрафы, удешевляет Проекцию предметов и усиливает оружие на F.")
+                .Stat("Печати", $"{DescriptionBlocks.Val($"{curMax}")} сейчас {DescriptionBlocks.Muted("(рост от 2 до 6 с раундами · Улучшение сразу снимает −1)")}")
+                .Stat("Восстановление", DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Shiro), "0")}"))
+                .Stat("Скидка Проекции", $"{DescriptionBlocks.Guard($"−{ShiroEvolution.StageDiscountPercent}%")} за этап {DescriptionBlocks.Muted($"(ещё −{ShiroEvolution.Stage5DiscountPercent}% на 5-м этапе)")}");
+            AppendShiroStages(b, u);
+            return b.ToString();
+        }
 
         static readonly AbilityVisual KiritsuguF = new AbilityVisual
         {
@@ -165,12 +304,39 @@ namespace Fbt.View
             ProjectileEffect = KiritsuguBulletEffect,
             ProjectileHeight = 160f,
             ProjectileStopOnDestroy = true,
-            DescribeWithUnit = (a, u) => a is KiritsuguShot s
-                ? u?.MasterUpgraded == true
-                    ? $"Пуля LVL ∞ пробивает защиту D, снимает сильным диспелом баффы, наносит {s.IntMultiplier:0.#} × ИНТ маг. урона + {s.UpgradedMaxHealthPct:0}% макс. HP чистым уроном и на {s.UpgradedRevokeDuration:0.#} с накладывает безмолвие, истощение, −99% скорости и блок печатей. При клике рядом с видимым вражеским мастером — засада за спину на 100% его HP."
-                    : $"Кирицугу появляется позади героя и выпускает пулю LVL ∞ на {KiritsuguShot.BulletDistance:0}: сильный диспел баффов, {s.IntMultiplier:0.#} × ИНТ маг. урона, оглушение {s.StunDuration:0.#} с и на {s.RevokeDuration:0.#} с безмолвие, истощение и блок печатей."
-                : null,
+            DescribeWithUnit = DescribeKiritsuguF,
         };
+
+        static string DescribeKiritsuguF(Ability a, Unit u)
+        {
+            if (!(a is KiritsuguShot s)) return null;
+            bool upgraded = u?.MasterUpgraded == true;
+            string rangeVal = $"{DescriptionBlocks.Val(DescriptionBlocks.Num(KiritsuguShot.BulletDistance, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(s.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(KiritsuguShot.BulletSpeed, "0"))}";
+
+            if (!upgraded)
+            {
+                return DescriptionBlocks.Create()
+                    .Summary("Кирицугу появляется позади героя и выпускает пулю, снимающую усиления с первой цели на пути.")
+                    .Stat("Урон", DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(s.IntMultiplier, "0.#")} × ИНТ героя", isPure: false))
+                    .Stat("Развеивание", $"{DescriptionBlocks.Guard("сильное")} {DescriptionBlocks.Muted("(снимает усиления с цели)")}")
+                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.StunDuration, "0.#"))}")
+                    .Stat("Эффект пули", $"на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.RevokeDuration, "0.#"))}: безмолвие, отключение пассивных способностей и блокировка Командных Печатей")
+                    .Stat("Дальность", rangeVal)
+                    .ToString();
+            }
+
+            float slowTimePct = (1f - s.AmbushTimeScale) * 100f;
+            return DescriptionBlocks.Create()
+                .Summary("Кирицугу выпускает пробивающую неуязвимость пулю, которая снимает усиления и лишает цель защиты и способностей.")
+                .Stat("Урон", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(s.IntMultiplier, "0.#")} × ИНТ героя", isPure: false)} + {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(s.UpgradedMaxHealthPct, "0")}% макс. HP цели", isPure: true)}")
+                .Stat("Пробитие", $"{DescriptionBlocks.Accent("пробивает неуязвимость")} {DescriptionBlocks.Muted("· сильное развеивание усилений")}")
+                .Stat("Эффект пули", $"на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(s.UpgradedRevokeDuration, "0.#"))}: замедление {DescriptionBlocks.Ctrl("−99%")}, безмолвие, обезоруживание, отключение пассивных способностей и блокировка Командных Печатей")
+                .Stat("Дальность", rangeVal)
+                .Talent("yellow", "ЗАСАДА НА МАСТЕРА",
+                    $"Клик в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(s.AmbushRadius, "0"))} от видимого вражеского Мастера (не дальше {DescriptionBlocks.Val(DescriptionBlocks.Num(s.AmbushRange, "0"))} от героя): Кирицугу появляется за его спиной, замедляет его время на {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(slowTimePct, "0")}%")} и выстрелом наносит {DescriptionBlocks.Damage(0f, "100% макс. HP", isPure: true)}.",
+                    "Hud/kiritsugu_f")
+                .ToString();
+        }
 
         static readonly AbilityVisual RinF = new AbilityVisual
         {
@@ -179,50 +345,124 @@ namespace Fbt.View
             ProjectileEffect = RinShotEffect,
             ProjectileHeight = 160f,
             ProjectileStopOnDestroy = true,
-            DescribeWithUnit = (a, u) => a is RinBarrage r
-                ? $"Рин отпрыгивает назад и выпускает 4 изогнутых выстрела LVL {(u?.MasterUpgraded == true ? r.UpgradedCombatLevel : r.CombatLevel)} по {r.IntMultiplier:0.#} × ИНТ маг. урона с отталкиванием." +
-                  (u?.MasterUpgraded == true
-                      ? $" При клике ближе {r.StonesRange:0} от героя за {r.StonesCastTime:0.##} с бросает веер из {r.StonesCount} самоцветов LVL 1 по {r.StonesIntMultiplier:0.#} × ИНТ маг. урона."
-                      : "")
-                : null,
+            DescribeWithUnit = DescribeRinF,
         };
+
+        static string DescribeRinF(Ability a, Unit u)
+        {
+            if (!(a is RinBarrage r)) return null;
+            bool upgraded = u?.MasterUpgraded == true;
+            var b = DescriptionBlocks.Create()
+                .Summary("Рин отпрыгивает назад и выпускает 4 выстрела Гандра по изогнутой траектории.")
+                .Stat("Урон", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.IntMultiplier, "0.#")} × ИНТ героя", isPure: false)} за выстрел {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.IntMultiplier * 4f, "0.#")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted("(4 выстр.)")}")
+                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StonesKnockbackDuration, "0.##"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.BarrageKnockbackDistance, "0"))} за попадание")
+                .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.BarrageDistance, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.BarrageRadius * 2f, "0"))} {DescriptionBlocks.Muted("· отскок")} {DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.JumpDistance, "0"))}");
+
+            if (upgraded)
+            {
+                float fanDeg = Math.Max(0, r.StonesCount - 1) * r.StonesAngleStep;
+                b.TalentPoints("yellow", $"ВЕЕР САМОЦВЕТОВ · КЛИК ≤ {DescriptionBlocks.Num(r.StonesRange, "0")} ОТ ГЕРОЯ", "Hud/rin_f",
+                    $"Подготовка {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.StonesCastTime, "0.##"))} · {DescriptionBlocks.Val($"{r.StonesCount}")} самоцветов {DescriptionBlocks.Accent("LVL 1")} веером {DescriptionBlocks.Val($"{DescriptionBlocks.Num(fanDeg, "0")}°")} (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StonesDistance, "0"))}, ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StonesRadius * 2f, "0"))}).",
+                    $"Урон: {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.StonesIntMultiplier, "0.#")} × ИНТ героя", isPure: false)} за самоцвет {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.StonesIntMultiplier * r.StonesCount, "0.#")} × ИНТ", isPure: false)}.",
+                    $"Контроль: оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StonesKnockbackDuration, "0.##"))} и отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StonesKnockbackDistance, "0"))}.");
+            }
+            return b.ToString();
+        }
 
         static readonly AbilityVisual IlyaF = new AbilityVisual
         {
             Icon = "Hud/iliya_f",
             Title = "Благословение Иллии",
-            DescribeWithUnit = (a, u) => a is IlyasvielBlessing b
-                ? $"Каст {b.CastTime:0.#} с (доступно даже когда герой оглушён). На {IlyasvielBlessing.BuffDuration:0} с даёт герою LVL +1 (до 5), " +
-                  $"+{(u?.MasterUpgraded == true ? b.UpgradedBonusDamagePct : b.BonusDamagePct):0}% урона и +{(u?.MasterUpgraded == true ? b.UpgradedGainPct : b.GainPct):0}% прироста ресурсов (заряд, Shin, Гармония и Разрушение)." +
-                  (u?.MasterUpgraded == true ? " Мгновенно снимает с героя оглушение и дебаффы сильным диспелом." : "")
-                : null,
+            DescribeWithUnit = DescribeIlyaF,
         };
+
+        static string DescribeIlyaF(Ability a, Unit u)
+        {
+            if (!(a is IlyasvielBlessing bl)) return null;
+            bool upgraded = u?.MasterUpgraded == true;
+            float dmgPct = upgraded ? bl.UpgradedBonusDamagePct : bl.BonusDamagePct;
+            float gainPct = upgraded ? bl.UpgradedGainPct : bl.GainPct;
+            var b = DescriptionBlocks.Create()
+                .Summary(upgraded
+                    ? "Снимает ослабления с героя и надолго усиливает его боевой уровень, урон и накопление ресурсов."
+                    : "Надолго усиливает боевой уровень, урон и накопление ресурсов героя.")
+                .Stat("Длительность", DescriptionBlocks.Val(DescriptionBlocks.Sec(IlyasvielBlessing.BuffDuration, "0")))
+                .Stat("Боевой LVL", $"{DescriptionBlocks.Accent("+1 LVL")} {DescriptionBlocks.Muted("(не выше LVL 5)")}")
+                .Stat("Урон героя", upgraded
+                    ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(dmgPct, "0")}%")
+                    : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(dmgPct, "0")}%"))
+                .Stat("Ресурсы героя", $"{(upgraded ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(gainPct, "0")}%") : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(gainPct, "0")}%"))} к приросту классовых ресурсов");
+            if (upgraded)
+                b.Stat("Развеивание", $"{DescriptionBlocks.Guard("сильное")} {DescriptionBlocks.Muted("(снимает оглушение и ослабления)")}");
+            return b.Note("Можно применять, пока герой оглушён.").ToString();
+        }
 
         static readonly AbilityVisual IlyaUpgradedQ = new AbilityVisual
         {
             Icon = "Hud/iliya_q",
             Title = "Натиск Геракла",
             RejectReason = (_, _, _, active) => active is HeraclesCharge hc && hc.Stage != HeraclesStage.None ? "УЖЕ АКТИВНО" : null,
-            DescribeWithUnit = (a, _) => a is HeraclesCharge h
-                ? $"Призывает неуязвимого Геракла (1 печать, КД {h.Cooldown:0} с): {h.PulseCount} импульсов рёва по {h.PulseStrMultiplier:0.#} × СИЛ в радиусе {h.PulseRadius:0}, " +
-                  $"затем рывок LVL {h.CombatLevel} до {h.MaxDistance:0}. При захвате протаскивает врага и обрушивает сокрушающий удар на {h.StrMultiplier:0.#} × СИЛ в радиусе {h.AoeRadius:0} " +
-                  $"(+{h.GrabBonusStrMultiplier:0.#} × СИЛ захваченному и оглушение {h.GrabStunDuration:0.#} с); при промахе — удар по земле на {h.StrMultiplier:0.#} × СИЛ."
-                : null,
+            DescribeWithUnit = DescribeHeraclesQ,
         };
+
+        static string DescribeHeraclesQ(Ability a, Unit _)
+        {
+            if (!(a is HeraclesCharge h)) return null;
+            float roarTotal = h.PulseStrMultiplier * h.PulseCount;
+            float grabTotal = h.StrMultiplier + h.GrabBonusStrMultiplier;
+            float chargeDelay = h.HoldTime + HeraclesCharge.RoarTime;
+            return DescriptionBlocks.Create()
+                .Summary("Призывает неуязвимого Геракла, который обрушивает рёв вокруг себя, затем совершает рывок с захватом и сокрушающим ударом по площади.")
+                .Stat("Рёв (10 имп.)", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(h.PulseStrMultiplier, "0.#")} × СИЛ героя", isPure: false)} за импульс {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(roarTotal, "0.#")} × СИЛ", isPure: false)} {DescriptionBlocks.Muted($"· радиус {DescriptionBlocks.Num(h.PulseRadius, "0")}, оглушение и отталкивание")}")
+                .Stat("Рывок", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(h.MaxDistance, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val("192")} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(h.Speed, "0"))} {DescriptionBlocks.Muted($"· старт через {DescriptionBlocks.Sec(chargeDelay, "0.##")}")}")
+                .Stat("Удар (захват)", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(h.StrMultiplier, "0.#")} × СИЛ героя", isPure: false)} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(h.AoeRadius, "0"))} {DescriptionBlocks.Muted("· захваченной цели")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(grabTotal, "0.#")} × СИЛ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(h.GrabStunDuration, "0.#"))}")
+                .Stat("Удар (промах)", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(h.StrMultiplier, "0.#")} × СИЛ героя", isPure: false)} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(h.AoeRadius, "0"))} {DescriptionBlocks.Muted("(без оглушения)")}")
+                .ToString();
+        }
 
         static readonly AbilityVisual LenF = new AbilityVisual
         {
             Icon = "Hud/len_f",
             Title = "Сон Лен",
             RejectReason = (_, _, caster, _) => caster.MasterState != MasterState.Parked ? "УЖЕ ПРИЗВАНА" : null,
-            DescribeWithUnit = (a, u) => a is LenDream d
-                ? $"Призывает невидимую кошку Лен на {(u?.MasterUpgraded == true ? d.UpgradedManifestDuration : d.ManifestDuration):0} с — кошка обладает истинным зрением (раскрывает невидимость, варды и маскировку в своём обзоре {Simulation.MasterVisionRange:0}). " +
-                  $"Приказ атаки ({AttackMoveHint()}) запускает рывок LVL 1 на {d.DashDistance:0} ({d.DashAgiMultiplier:0.#} × ЛОВ и стан {d.DashStunDuration:0.#} с)." +
-                  (u?.MasterUpgraded == true
-                      ? $" При попадании продолжает рывком LVL {d.SecondDashCombatLevel} с 3 клонами-ловушками по {d.CloneAgiMultiplier:0.#} × ЛОВ и подбросом; повторная F меняет героя и кошку местами."
-                      : "")
-                : null,
+            DescribeWithUnit = DescribeLenF,
         };
+
+        static string DescribeLenF(Ability a, Unit u)
+        {
+            if (!(a is LenDream d)) return null;
+            bool upgraded = u?.MasterUpgraded == true;
+            float dur = upgraded ? d.UpgradedManifestDuration : d.ManifestDuration;
+            string atkHint = AttackMoveHint().ToUpperInvariant();
+            var b = DescriptionBlocks.Create()
+                .Summary("Призывает невидимую управляемую кошку Лен с истинным зрением.")
+                .Stat("Длительность", upgraded
+                    ? DescriptionBlocks.Guard(DescriptionBlocks.Sec(dur, "0"))
+                    : DescriptionBlocks.Val(DescriptionBlocks.Sec(dur, "0")))
+                .Stat("Обзор кошки", $"истинное зрение в радиусе {DescriptionBlocks.Guard(DescriptionBlocks.Num(Simulation.MasterVisionRange, "0"))} {DescriptionBlocks.Muted("(невидимость, варды)")}");
+
+            if (upgraded)
+            {
+                float totalAgi = d.DashAgiMultiplier + 3f * d.CloneAgiMultiplier;
+                b.Recast($"{atkHint} · КОШАЧИЙ БРОСОК",
+                    $"Рывок {DescriptionBlocks.Accent($"LVL {d.CombatLevel}")} на {DescriptionBlocks.Val(DescriptionBlocks.Num(d.DashDistance, "0"))} ({DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(d.DashAgiMultiplier, "0.#")} × ЛОВ", isPure: false)}, оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.DashStunDuration, "0.#"))}). " +
+                    $"При попадании — второй рывок {DescriptionBlocks.Accent($"LVL {d.SecondDashCombatLevel}")} на {DescriptionBlocks.Val(DescriptionBlocks.Num(d.CarryDistance, "0"))} с 3 клонами-ловушками (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(d.TrapRadius, "0"))}): по {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(d.CloneAgiMultiplier, "0.#")} × ЛОВ", isPure: false)}, подбрасывание и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.TrapStunDuration, "0.#"))} · суммарно до {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(totalAgi, "0.#")} × ЛОВ героя", isPure: false)}.",
+                    "Hud/len_f2");
+                if (d.Swap != null)
+                {
+                    b.Recast("F → F · ПОДМЕНА ЛЕН",
+                        $"Оставляет приманку героя на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.Swap.DecoyDuration, "0.#"))}, прерывает его действие и переносит героя к кошке с невидимостью на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(d.Swap.InvisibilityDuration, "0.#"))}.",
+                        "Hud/len_f2");
+                }
+            }
+            else
+            {
+                b.Recast($"{atkHint} · КОШАЧИЙ БРОСОК",
+                    $"Рывок {DescriptionBlocks.Accent($"LVL {d.CombatLevel}")} на {DescriptionBlocks.Val(DescriptionBlocks.Num(d.DashDistance, "0"))} (ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(d.DashRadius * 2f, "0"))}): {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(d.DashAgiMultiplier, "0.#")} × ЛОВ героя", isPure: false)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.DashStunDuration, "0.#"))} первому врагу.",
+                    "Hud/len_f2");
+            }
+            return b.ToString();
+        }
 
         static readonly AbilityVisual LenCatDashVis = new AbilityVisual
         {
@@ -231,50 +471,137 @@ namespace Fbt.View
             ProjectileEffect = LenCloneEffect,
             ProjectileHeight = 0f,
             ProjectileStopOnDestroy = true,
-            Describe = _ => "Стремительный прыжок кошки Лен к точке атаки.",
+            DescribeWithUnit = DescribeLenCatDash,
         };
+
+        static string DescribeLenCatDash(Ability a, Unit u)
+        {
+            var d = LenDream.Of(u);
+            if (d == null)
+            {
+                return DescriptionBlocks.Create()
+                    .Summary("Стремительный рывок кошки Лен к точке атаки.")
+                    .ToString();
+            }
+
+            if (u?.MasterUpgraded != true)
+            {
+                return DescriptionBlocks.Create()
+                    .Summary("Стремительный рывок кошки Лен к точке атаки, поражающий первого врага на пути.")
+                    .Stat("Урон", DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(d.DashAgiMultiplier, "0.#")} × ЛОВ героя", isPure: false))
+                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.DashStunDuration, "0.#"))}")
+                    .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(d.DashDistance, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(d.DashRadius * 2f, "0"))}")
+                    .ToString();
+            }
+
+            float totalAgi = d.DashAgiMultiplier + 3f * d.CloneAgiMultiplier;
+            return DescriptionBlocks.Create()
+                .Summary("Рывок кошки к точке атаки; при попадании продолжается вторым рывком с 3 клонами-ловушками, подбрасывающими врага вдоль линии.")
+                .Stat("1-й рывок", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(d.DashAgiMultiplier, "0.#")} × ЛОВ героя", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.DashStunDuration, "0.#"))} {DescriptionBlocks.Muted($"· дальность {DescriptionBlocks.Num(d.DashDistance, "0")}, LVL {d.CombatLevel}")}")
+                .Stat("Клоны (3 шт.)", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(d.CloneAgiMultiplier, "0.#")} × ЛОВ", isPure: false)} за клона {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(d.TrapStunDuration, "0.#"))} {DescriptionBlocks.Muted("и подбрасывание")}")
+                .Stat("Суммарный урон", $"до {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(totalAgi, "0.#")} × ЛОВ героя", isPure: false)}")
+                .Stat("2-й рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(d.CarryDistance, "0"))} {DescriptionBlocks.Muted("· радиус ловушек")} {DescriptionBlocks.Val(DescriptionBlocks.Num(d.TrapRadius, "0"))}")
+                .ToString();
+        }
 
         static readonly AbilityVisual LenSwapVis = new AbilityVisual
         {
             Icon = "Hud/len_f2",
             Title = "Подмена Лен",
             RejectReason = (world, _, caster, active) => !active.CanUseInCurrentState(world, caster) ? "ГЕРОЙ ЗАНЯТ" : null,
-            DescribeWithUnit = (a, _) => a is LenSwap s
-                ? $"Оставляет на месте героя приманку на {s.DecoyDuration:0.#} с (продолжающую анимацию каста или бег), переносит героя к кошке с невидимостью на {s.InvisibilityDuration:0.#} с. " +
-                  $"Если приманка выжила, на её месте на {MasterCore.LenLastStandDuration:0.#} с проявляется Лен в «Последнем сне» с текущим HP (защищена от AoE и контроля; если не опустить до 1 HP прямыми атаками — вернётся в запас, иначе падёт до конца раунда)."
-                : null,
+            DescribeWithUnit = DescribeLenSwap,
         };
+
+        static string DescribeLenSwap(Ability a, Unit _)
+        {
+            if (!(a is LenSwap s)) return null;
+            return DescriptionBlocks.Create()
+                .Summary("Оставляет на месте героя приманку, прерывает его текущее действие и переносит героя на место кошки с невидимостью.")
+                .Stat("Приманка", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(s.DecoyDuration, "0.#"))} {DescriptionBlocks.Muted("(повторяет бег или подготовку способности)")}")
+                .Stat("Невидимость", DescriptionBlocks.Guard(DescriptionBlocks.Sec(s.InvisibilityDuration, "0.#")))
+                .Stat("Исход приманки", $"если приманка выжила, на её месте на {DescriptionBlocks.Val(DescriptionBlocks.Sec(MasterCore.LenLastStandDuration, "0.#"))} проявляется Лен в «Последнем сне» с текущим HP")
+                .Note("Недоступно, пока герой оглушён, в рывке или закреплён.")
+                .ToString();
+        }
 
         static readonly AbilityVisual ShiroF = new AbilityVisual
         {
             Icon = "Hud/shiro_f",
             Title = "Проецируемое оружие",
-            DescribeWithUnit = (a, u) => a is ShiroSwordBarrage b
-                ? (ShiroEvolution.HasStage(u, 4)
-                    ? $"Каст {b.CastTime:0.##} с (остаётся {b.LingerDuration:0.#} с): по земле выпускает {ShiroEvolution.SwordCount(u)} меч(а) LVL 2 ({b.SwordIntMultiplier:0.#} × ИНТ маг. урона, микростан {b.SwordMicroStun:0.##} с, дальность {b.Range:0})."
-                    : $"Каст {b.CastTime:0.##} с (остаётся {b.LingerDuration:0.#} с): запускает металлическую трубу LVL 1 ({b.PipeIntMultiplier:0.#} × ИНТ маг. урона, стан {b.PipeStunDuration:0.##} с, дальность {b.Range:0}).") +
-                  (u?.MasterUpgraded == true && ShiroEvolution.HasStage(u, 5)
-                      ? $" Клик по своему или союзному герою (≤ {b.Range:0}): орбита мечей LVL 2 на {b.OrbitDuration:0} с (+1 меч / {b.OrbitRegenInterval:0} с), автоперехват вражеских рывков и снарядов."
-                      : "") +
-                  (ShiroEvolution.HasStage(u, 7)
-                      ? $" Клик по врагу (≤ {b.EnemyCastRange:0}): 4 самонаводящихся меча LVL 2 атакуют через {b.EnemySwordDelay:0.#} с. Проигравшие LVL-столкновение мечи замедляют атаку врага на −{b.ClashSlowPerSwordPct:0}% за меч."
-                      : "")
-                : null,
+            DescribeWithUnit = DescribeShiroF,
         };
+
+        static string DescribeShiroF(Ability a, Unit u)
+        {
+            if (!(a is ShiroSwordBarrage sb)) return null;
+            bool usesSwords = ShiroEvolution.UsesSwords(u);
+            if (!usesSwords)
+            {
+                return DescriptionBlocks.Create()
+                    .Summary("Эмия Широ появляется позади героя и запускает вперёд металлическую трубу.")
+                    .Stat("Урон", DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(sb.PipeIntMultiplier, "0.#")} × ИНТ героя", isPure: false))
+                    .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(sb.PipeStunDuration, "0.##"))}")
+                    .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(sb.Range, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(sb.PipeRadius * 2f, "0"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(sb.Speed, "0"))}")
+                    .Note("На 4-м этапе труба заменяется проецируемыми мечами LVL 2.")
+                    .ToString();
+            }
+
+            int count = ShiroEvolution.SwordCount(u);
+            string swordPhrase = count == 1
+                ? "проецируемый меч, протаскивающий врага при попадании"
+                : count < 5
+                    ? $"{count} проецируемых меча, протаскивающие врага при попадании"
+                    : $"{count} проецируемых мечей, протаскивающих врага при попадании";
+            string damageVal = count > 1
+                ? $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(sb.SwordIntMultiplier, "0.#")} × ИНТ героя", isPure: false)} за меч {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(sb.SwordIntMultiplier * count, "0.#")} × ИНТ", isPure: false)}"
+                : DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(sb.SwordIntMultiplier, "0.#")} × ИНТ героя", isPure: false);
+
+            var b = DescriptionBlocks.Create()
+                .Summary($"Эмия Широ появляется позади героя и запускает вперёд {swordPhrase}.")
+                .Stat("Урон", damageVal)
+                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(sb.SwordMicroStun, "0.##"))} {DescriptionBlocks.Muted("· протаскивание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(sb.SwordCarryDistance, "0"))}")
+                .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(sb.Range, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(sb.SwordRadius * 2f, "0"))} {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val(DescriptionBlocks.Num(sb.Speed, "0"))}");
+
+            if (u?.MasterUpgraded == true && ShiroEvolution.HasStage(u, 5))
+            {
+                string orbitNoun = count == 1 ? "вращающийся меч" : count < 5 ? "вращающихся меча" : "вращающихся мечей";
+                b.TalentPoints("yellow", $"ОРБИТА МЕЧЕЙ · КЛИК ПО СОЮЗНОМУ ГЕРОЮ (≤ {DescriptionBlocks.Num(sb.Range, "0")})", "Hud/shiro_f",
+                    $"Создаёт вокруг своего или союзного героя {DescriptionBlocks.Val($"{count}")} {orbitNoun} {DescriptionBlocks.Accent("LVL 2")} на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(sb.OrbitDuration, "0"))} {DescriptionBlocks.Muted($"(+1 меч каждые {DescriptionBlocks.Sec(sb.OrbitRegenInterval, "0")})")}.",
+                    $"Автоматически перехватывают вражеские рывки и снаряды в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(sb.OrbitDetectRadius, "0"))}.");
+            }
+
+            if (ShiroEvolution.HasStage(u, 7))
+            {
+                int homingCount = Math.Max(4, count);
+                string homingNoun = homingCount < 5 ? "самонаводящихся меча" : "самонаводящихся мечей";
+                b.TalentPoints("red", $"ЭТАП 7 · ПРИМЕНЕНИЕ ПО ВРАГУ (≤ {DescriptionBlocks.Num(sb.EnemyCastRange, "0")})", "Hud/shiro_passive_complete",
+                    $"Призывает вокруг врага {DescriptionBlocks.Val($"{homingCount}")} {homingNoun} {DescriptionBlocks.Accent("LVL 2")}, атакующих через {DescriptionBlocks.Val(DescriptionBlocks.Sec(sb.EnemySwordDelay, "0.#"))}: по {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(sb.SwordIntMultiplier, "0.#")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(sb.SwordIntMultiplier * homingCount, "0.#")} × ИНТ", isPure: false)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(sb.SwordMicroStun, "0.##"))}.",
+                    $"Проигравшие столкновение мечи впиваются во вражеский рывок или снаряд, замедляя его на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(sb.ClashSlowPerSwordPct, "0")}%")} за каждый меч и гася его инерцию.");
+            }
+            return b.ToString();
+        }
+
+        internal static string DescribeShiroProjection(ShiroProjection p, Unit u, bool includeStages)
+        {
+            if (p == null) return null;
+            int discount = p.DiscountPercent(u);
+            var b = DescriptionBlocks.Create()
+                .Summary("Воссоздаёт выбранный предмет, постепенно вливая в него Командные Печати. Прогресс по каждому предмету сохраняется между применениями и раундами.")
+                .Stat("Доступно", "Лавка базы, Чёрный рынок, базовый Меч Зельретча (1 заряд) и личная реликвия героя")
+                .Stat("Цена", $"{DescriptionBlocks.Val(FormatMasterGold(p.GoldPerMana))} золота = {DescriptionBlocks.Val("1 печать")} {DescriptionBlocks.Muted($"· бесценные {FormatMasterGold(p.PricelessGold)} · Чёрный рынок +{p.BlackMarketCostBonusPercent}%")}")
+                .Stat("Скидка и время", $"{(discount > 0 ? DescriptionBlocks.Guard($"−{discount}%") : DescriptionBlocks.Val("0%"))} {DescriptionBlocks.Muted($"(−{ShiroEvolution.StageDiscountPercent}%/этап, ещё −{ShiroEvolution.Stage5DiscountPercent}% на 5-м)")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(p.SecondsPerMana, "0.#"))} / печать")
+                .Stat("Бесплатные", $"{DescriptionBlocks.Guard($"{p.FreeProjections}/{p.MaxFreeProjections}")} {DescriptionBlocks.Muted("(+1 за раунд с 1-го раунда · тратятся раньше печатей)")}");
+            if (includeStages)
+                AppendShiroStages(b, u);
+            return b.Note("«Страж реакции» нельзя скопировать Проекцией.").ToString();
+        }
 
         static readonly AbilityVisual ShiroProjectionVis = new AbilityVisual
         {
             Icon = "Hud/shiro_passive",
-            Title = "Проекция предметов (R)",
-            DescribeWithUnit = (a, u) => a is ShiroProjection p
-                ? $"Воссоздаёт любой предмет (Лавка базы, Чёрный рынок +{p.BlackMarketCostBonusPercent}%, одноразовый базовый Меч Зельретча, реликвия героя). " +
-                  $"Цена: {p.GoldPerMana:N0} з. = 1 печать (бесценные = {p.PricelessGold:N0} з., −{ShiroEvolution.StageDiscountPercent}%/этап + −{ShiroEvolution.Stage5DiscountPercent}% на 5 этапе" +
-                  $"{(p.DiscountPercent(u) > 0 ? $", сейчас −{p.DiscountPercent(u)}%" : "")}), каст {p.SecondsPerMana:0.#} с / печать, прогресс сохраняется. " +
-                  $"С 1 раунда: +1 беспл. проекция/раунд (до {p.MaxFreeProjections}, сейчас {p.FreeProjections}/{p.MaxFreeProjections}; расходуются раньше Командных Печатей).\n\n" +
-                  FormatShiroStagesSummary(u)
-                : null,
+            Title = "Проекция предметов",
+            DescribeWithUnit = (a, u) => DescribeShiroProjection(a as ShiroProjection, u, includeStages: true),
         };
         static readonly AbilityVisual ShiroProjectionVisComplete = ShiroProjectionVis.With(v => v.Icon = "Hud/shiro_passive_complete");
-
     }
 }

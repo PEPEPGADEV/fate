@@ -588,4 +588,429 @@ namespace Fbt.View
             }
         }
     }
+
+    /// <summary>
+    /// Style-polymorphic vertical toggle tab chrome for the right-side Stash wing (<c>#stash-toggle-btn</c>).
+    /// Adapts shape, shadow, filigree/katana/telemetry trim, and glowing pulse overlay across all 5 HUD styles.
+    /// </summary>
+    internal sealed class StashTabChrome : VisualElement
+    {
+        const int MaxPts = 18;
+        readonly Vector2[] polyPts = new Vector2[MaxPts];
+        readonly Vector2[] auxPts = new Vector2[MaxPts];
+        readonly GlowLayer glow;
+
+        bool hasItems;
+        bool isOpen;
+        bool canTransfer;
+        bool hovered;
+        float shownPulse = -1f;
+
+        sealed class GlowLayer : VisualElement
+        {
+            readonly StashTabChrome owner;
+            readonly Vector2[] pts = new Vector2[MaxPts];
+
+            public GlowLayer(StashTabChrome owner)
+            {
+                this.owner = owner;
+                pickingMode = PickingMode.Ignore;
+                style.position = Position.Absolute;
+                style.left = 0f;
+                style.right = 0f;
+                style.top = 0f;
+                style.bottom = 0f;
+                style.opacity = 0f;
+                HudStyleEngine.RegisterPainted(this);
+                generateVisualContent += DrawGlow;
+            }
+
+            void DrawGlow(MeshGenerationContext ctx)
+            {
+                if (!owner.hasItems) return;
+                var r = contentRect;
+                if (r.width <= 4f || r.height <= 12f) return;
+
+                ref readonly var spec = ref HudStyleEngine.Current;
+                var p = ctx.painter2D;
+                int count = BuildTabShape(spec.Style, r, 0f, pts);
+
+                if (spec.Style == HudVisualStyle.Grimoire)
+                {
+                    Color topGlow = owner.canTransfer
+                        ? new Color(1f, 0.87f, 0.44f, 0.34f)
+                        : new Color(0.98f, 0.80f, 0.36f, 0.28f);
+                    Color botGlow = new Color(0.92f, 0.66f, 0.18f, 0.14f);
+                    ChamferFrame.DrawPolygonGradientPublic(ctx, r, pts, count, topGlow, botGlow);
+
+                    StrokeClosed(p, pts, count, new Color(1f, 0.90f, 0.56f, 0.32f), 4.0f);
+                    StrokeClosed(p, pts, count, new Color(1f, 0.92f, 0.68f, 0.92f), 1.8f);
+                }
+                else if (HudStyleEngine.IsBlade(spec.Style))
+                {
+                    Color border = spec.FrameBorder;
+                    Color acc = spec.FrameAccent;
+                    Color topGlow = new Color(border.r, border.g, border.b, owner.canTransfer ? 0.34f : 0.26f);
+                    Color botGlow = new Color(acc.r, acc.g, acc.b, 0.20f);
+                    ChamferFrame.DrawPolygonGradientPublic(ctx, r, pts, count, topGlow, botGlow);
+
+                    StrokeClosed(p, pts, count, new Color(border.r, border.g, border.b, 0.36f), 4.2f);
+                    StrokeClosed(p, pts, count, HudTheme.Lighten(border, 0.32f), 1.8f);
+
+                    if (count >= 6)
+                    {
+                        p.strokeColor = HudTheme.Lighten(acc, 0.22f);
+                        p.lineWidth = 2.6f;
+                        p.BeginPath();
+                        p.MoveTo(pts[1]);
+                        p.LineTo(pts[2]);
+                        p.LineTo(pts[3]);
+                        p.LineTo(pts[4]);
+                        p.Stroke();
+                    }
+                }
+                else
+                {
+                    Color acc = spec.FrameAccent;
+                    Color near = new Color(acc.r, acc.g, acc.b, owner.canTransfer ? 0.36f : 0.28f);
+                    Color far = new Color(acc.r, acc.g, acc.b, 0.04f);
+                    Color leftCol = owner.isOpen ? near : far;
+                    Color rightCol = owner.isOpen ? far : near;
+                    ChamferFrame.DrawQuadGradient(ctx,
+                        new Vector2(r.xMin, r.yMin), new Vector2(r.xMax, r.yMin),
+                        new Vector2(r.xMax, r.yMax), new Vector2(r.xMin, r.yMax),
+                        leftCol, rightCol, rightCol, leftCol);
+
+                    p.strokeColor = new Color(acc.r, acc.g, acc.b, 0.85f);
+                    p.lineWidth = 1.4f;
+                    p.BeginPath();
+                    p.MoveTo(new Vector2(r.xMin, r.yMin));
+                    p.LineTo(new Vector2(r.xMax, r.yMin));
+                    p.LineTo(new Vector2(r.xMax, r.yMax));
+                    p.LineTo(new Vector2(r.xMin, r.yMax));
+                    p.ClosePath();
+                    p.Stroke();
+                }
+            }
+        }
+
+        public StashTabChrome()
+        {
+            pickingMode = PickingMode.Ignore;
+            style.position = Position.Absolute;
+            style.left = 0f;
+            style.right = 0f;
+            style.top = 0f;
+            style.bottom = 0f;
+            glow = new GlowLayer(this);
+            Add(glow);
+            HudStyleEngine.RegisterPainted(this);
+            generateVisualContent += Draw;
+        }
+
+        public static StashTabChrome Attach(VisualElement host)
+        {
+            if (host == null) return null;
+            var el = new StashTabChrome();
+            host.Insert(0, el);
+            return el;
+        }
+
+        public void SetState(bool hasItems, bool isOpen, bool canTransfer, bool hovered)
+        {
+            if (this.hasItems == hasItems && this.isOpen == isOpen
+                && this.canTransfer == canTransfer && this.hovered == hovered)
+                return;
+            bool glowChanged = this.hasItems != hasItems || this.isOpen != isOpen || this.canTransfer != canTransfer;
+            this.hasItems = hasItems;
+            this.isOpen = isOpen;
+            this.canTransfer = canTransfer;
+            this.hovered = hovered;
+            MarkDirtyRepaint();
+            if (glowChanged) glow.MarkDirtyRepaint();
+        }
+
+        public void SetPulse(float alpha)
+        {
+            alpha = Mathf.Clamp01(alpha);
+            if (Mathf.Abs(alpha - shownPulse) < 0.01f) return;
+            shownPulse = alpha;
+            glow.style.opacity = alpha;
+        }
+
+        void Draw(MeshGenerationContext ctx)
+        {
+            var r = contentRect;
+            if (r.width <= 4f || r.height <= 12f) return;
+
+            ref readonly var spec = ref HudStyleEngine.Current;
+            bool active = hasItems || isOpen;
+            int count = BuildTabShape(spec.Style, r, 0f, polyPts);
+
+            // Drop shadow
+            if (HudStyleEngine.IsBlade(spec.Style))
+            {
+                int sc = BuildTabShape(spec.Style, r, 0f, auxPts);
+                ShiftPoints(auxPts, sc, new Vector2(3.5f, 4.0f));
+                Color shCol = spec.Style == HudVisualStyle.NocturneCrimson
+                    ? new Color(0.11f, 0.01f, 0.03f, active ? 0.86f : 0.52f)
+                    : spec.Style == HudVisualStyle.NocturneSakura
+                        ? new Color(0.05f, 0.01f, 0.11f, active ? 0.86f : 0.52f)
+                        : new Color(0.01f, 0.02f, 0.05f, active ? 0.84f : 0.52f);
+                DrawSolidPoly(ctx, auxPts, sc, shCol);
+            }
+            else if (spec.Style == HudVisualStyle.Grimoire)
+            {
+                int sc = BuildTabShape(spec.Style, r, -2.0f, auxPts);
+                ShiftPoints(auxPts, sc, new Vector2(0f, 2.5f));
+                DrawSolidPoly(ctx, auxPts, sc, new Color(0f, 0f, 0f, active ? 0.34f : 0.22f));
+            }
+
+            // Fill gradient per style & state
+            ResolveFillColors(in spec, active, out Color topCol, out Color botCol);
+            ChamferFrame.DrawPolygonGradientPublic(ctx, r, polyPts, count, topCol, botCol);
+
+            var p = ctx.painter2D;
+            if (spec.Style == HudVisualStyle.Grimoire)
+                DrawGrimoire(p, r, count, active);
+            else if (HudStyleEngine.IsBlade(spec.Style))
+                DrawNocturne(p, r, count, active, in spec);
+            else
+                DrawChaldea(ctx, p, r, active, in spec);
+        }
+
+        void ResolveFillColors(in HudStyleSpec spec, bool active, out Color topCol, out Color botCol)
+        {
+            if (!active)
+            {
+                if (spec.Style == HudVisualStyle.Chaldea)
+                {
+                    topCol = new Color(0.06f, 0.08f, 0.12f, 0.66f);
+                    botCol = new Color(0.04f, 0.05f, 0.09f, 0.72f);
+                }
+                else
+                {
+                    topCol = HudTheme.Darken(spec.FrameTop, 0.34f);
+                    botCol = HudTheme.Darken(spec.FrameBottom, 0.34f);
+                    topCol.a = 0.84f;
+                    botCol.a = 0.90f;
+                }
+                return;
+            }
+
+            float boost = hovered ? 0.16f : isOpen ? 0.10f : 0f;
+            if (spec.Style == HudVisualStyle.Grimoire)
+            {
+                topCol = HudTheme.Lighten(HudTheme.Hex(0x473310, 0.97f), boost);
+                botCol = HudTheme.Lighten(HudTheme.Hex(0x1B1306, 0.99f), boost * 0.7f);
+            }
+            else if (spec.Style == HudVisualStyle.Nocturne)
+            {
+                topCol = HudTheme.Lighten(HudTheme.Hex(0x0E3652, 0.98f), boost);
+                botCol = HudTheme.Lighten(HudTheme.Hex(0x061425, 0.99f), boost * 0.7f);
+            }
+            else if (spec.Style == HudVisualStyle.NocturneCrimson)
+            {
+                topCol = HudTheme.Lighten(HudTheme.Hex(0x4B111C, 0.98f), boost);
+                botCol = HudTheme.Lighten(HudTheme.Hex(0x1B060B, 0.99f), boost * 0.7f);
+            }
+            else if (spec.Style == HudVisualStyle.NocturneSakura)
+            {
+                topCol = HudTheme.Lighten(HudTheme.Hex(0x3E154E, 0.98f), boost);
+                botCol = HudTheme.Lighten(HudTheme.Hex(0x170824, 0.99f), boost * 0.7f);
+            }
+            else
+            {
+                topCol = HudTheme.Lighten(new Color(0.20f, 0.17f, 0.10f, 0.90f), boost);
+                botCol = HudTheme.Lighten(new Color(0.09f, 0.12f, 0.17f, 0.93f), boost * 0.7f);
+            }
+        }
+
+        void DrawGrimoire(Painter2D p, Rect r, int count, bool active)
+        {
+            ref readonly var spec = ref HudStyleEngine.Current;
+            StrokeClosed(p, polyPts, count, new Color(0f, 0f, 0f, active ? 0.90f : 0.70f), active ? 2.8f : 2.0f);
+            Color rim = !active
+                ? new Color(spec.FrameBorder.r, spec.FrameBorder.g, spec.FrameBorder.b, 0.30f)
+                : hovered || isOpen ? spec.FrameAccent : HudTheme.Lighten(spec.FrameBorder, 0.24f);
+            StrokeClosed(p, polyPts, count, rim, active ? 1.6f : 1.1f);
+
+            if (active && r.width > 14f && r.height > 28f)
+            {
+                int ic = BuildTabShape(HudVisualStyle.Grimoire, r, 3.0f, auxPts);
+                StrokeClosed(p, auxPts, ic, new Color(spec.FrameAccent.r, spec.FrameAccent.g, spec.FrameAccent.b, 0.36f), 0.9f);
+                OrnamentDivider.DrawDiamond(p, new Vector2(r.center.x, r.yMin), 2.8f, spec.FrameAccent, fill: true);
+                OrnamentDivider.DrawDiamond(p, new Vector2(r.center.x, r.yMax), 2.6f, spec.FrameBorder, fill: true);
+            }
+        }
+
+        void DrawNocturne(Painter2D p, Rect r, int count, bool active, in HudStyleSpec spec)
+        {
+            StrokeClosed(p, polyPts, count, new Color(0f, 0f, 0f, active ? 0.92f : 0.72f), active ? 2.6f : 2.0f);
+            Color rim = !active
+                ? new Color(spec.FrameBorder.r, spec.FrameBorder.g, spec.FrameBorder.b, 0.28f)
+                : hovered ? HudTheme.Lighten(spec.FrameBorder, 0.28f) : spec.FrameBorder;
+            StrokeClosed(p, polyPts, count, rim, active ? 1.5f : 1.1f);
+
+            if (active && count >= 6)
+            {
+                p.strokeColor = spec.FrameAccent;
+                p.lineWidth = 2.4f;
+                p.lineCap = LineCap.Butt;
+                p.BeginPath();
+                p.MoveTo(polyPts[1]);
+                p.LineTo(polyPts[2]);
+                p.LineTo(Vector2.Lerp(polyPts[2], polyPts[3], 0.24f));
+                p.Stroke();
+
+                p.BeginPath();
+                p.MoveTo(Vector2.Lerp(polyPts[2], polyPts[3], 0.76f));
+                p.LineTo(polyPts[3]);
+                p.LineTo(polyPts[4]);
+                p.Stroke();
+            }
+            _ = r;
+        }
+
+        void DrawChaldea(MeshGenerationContext ctx, Painter2D p, Rect r, bool active, in HudStyleSpec spec)
+        {
+            Color hair = !active
+                ? new Color(1f, 1f, 1f, 0.09f)
+                : new Color(spec.FrameAccent.r, spec.FrameAccent.g, spec.FrameAccent.b, hovered || isOpen ? 0.68f : 0.45f);
+            p.strokeColor = hair;
+            p.lineWidth = 1.0f;
+            p.BeginPath();
+            p.MoveTo(new Vector2(r.xMin, r.yMin));
+            p.LineTo(new Vector2(r.xMax, r.yMin));
+            p.LineTo(new Vector2(r.xMax, r.yMax));
+            p.LineTo(new Vector2(r.xMin, r.yMax));
+            p.ClosePath();
+            p.Stroke();
+
+            if (!active)
+            {
+                GradientBar.FillSolidRect(ctx, new Rect(r.xMin, r.yMin, r.width, 1.5f), new Color(1f, 1f, 1f, 0.14f));
+                return;
+            }
+
+            float stripX = isOpen ? r.xMin : r.xMax - 2.4f;
+            GradientBar.FillSolidRect(ctx, new Rect(stripX, r.yMin, 2.4f, r.height), spec.FrameAccent);
+            GradientBar.FillSolidRect(ctx, new Rect(r.xMin, r.yMin, r.width, 2.0f), spec.FrameAccent);
+
+            Color cross = new Color(0.92f, 0.95f, 1f, 0.62f);
+            DrawReticle(p, new Vector2(r.xMax - 1f, r.yMin + 1f), 3.2f, cross);
+            DrawReticle(p, new Vector2(r.xMax - 1f, r.yMax - 1f), 3.2f, cross);
+        }
+
+        static int BuildTabShape(HudVisualStyle style, Rect r, float inset, Vector2[] pts)
+        {
+            float x0 = r.xMin + inset;
+            float y0 = r.yMin + inset;
+            float x1 = r.xMax - inset;
+            float y1 = r.yMax - inset;
+            float w = Mathf.Max(0f, x1 - x0);
+            float h = Mathf.Max(0f, y1 - y0);
+
+            if (HudStyleEngine.IsBlade(style))
+            {
+                float slash = Mathf.Min(Mathf.Max(7f - inset * 0.4f, 0f), Mathf.Min(w * 0.42f, h * 0.25f));
+                float slant = Mathf.Min(2.2f, w * 0.12f);
+                pts[0] = new Vector2(x0 + slant, y0);
+                pts[1] = new Vector2(x1 - slash, y0);
+                pts[2] = new Vector2(x1, y0 + slash);
+                pts[3] = new Vector2(x1 - slant, y1 - slash);
+                pts[4] = new Vector2(x1 - slash - slant, y1);
+                pts[5] = new Vector2(x0, y1);
+                return 6;
+            }
+
+            if (style == HudVisualStyle.Chaldea)
+            {
+                pts[0] = new Vector2(x0, y0);
+                pts[1] = new Vector2(x1, y0);
+                pts[2] = new Vector2(x1, y1);
+                pts[3] = new Vector2(x0, y1);
+                return 4;
+            }
+
+            float rad = Mathf.Min(Mathf.Max(6.5f - inset * 0.35f, 0f), Mathf.Min(w * 0.40f, h * 0.22f));
+            float leftCut = Mathf.Min(2.0f, rad * 0.4f);
+            if (rad < 2f)
+            {
+                pts[0] = new Vector2(x0, y0);
+                pts[1] = new Vector2(x1, y0);
+                pts[2] = new Vector2(x1, y1);
+                pts[3] = new Vector2(x0, y1);
+                return 4;
+            }
+
+            int idx = 0;
+            pts[idx++] = new Vector2(x0, y0 + leftCut);
+            pts[idx++] = new Vector2(x0 + leftCut, y0);
+            AppendConcave(pts, ref idx, new Vector2(x1, y0), rad, 180f, 90f);
+            AppendConcave(pts, ref idx, new Vector2(x1, y1), rad, 270f, 180f);
+            pts[idx++] = new Vector2(x0 + leftCut, y1);
+            pts[idx++] = new Vector2(x0, y1 - leftCut);
+            return idx;
+        }
+
+        static void AppendConcave(Vector2[] pts, ref int idx, Vector2 origin, float r, float startDeg, float endDeg)
+        {
+            const int steps = 5;
+            for (int s = 0; s < steps; s++)
+            {
+                float rad = Mathf.Lerp(startDeg, endDeg, s / (float)(steps - 1)) * Mathf.Deg2Rad;
+                pts[idx++] = new Vector2(origin.x + Mathf.Cos(rad) * r, origin.y + Mathf.Sin(rad) * r);
+            }
+        }
+
+        static void ShiftPoints(Vector2[] pts, int count, Vector2 delta)
+        {
+            for (int i = 0; i < count; i++) pts[i] += delta;
+        }
+
+        static void StrokeClosed(Painter2D p, Vector2[] pts, int count, Color color, float width)
+        {
+            if (count < 3) return;
+            p.strokeColor = color;
+            p.lineWidth = width;
+            p.lineJoin = LineJoin.Miter;
+            p.BeginPath();
+            p.MoveTo(pts[0]);
+            for (int i = 1; i < count; i++) p.LineTo(pts[i]);
+            p.ClosePath();
+            p.Stroke();
+        }
+
+        static void DrawSolidPoly(MeshGenerationContext ctx, Vector2[] pts, int count, Color color)
+        {
+            if (count < 3) return;
+            var mesh = ctx.Allocate(count + 1, count * 3);
+            var c32 = (Color32)color;
+            Vector2 center = Vector2.zero;
+            for (int i = 0; i < count; i++) center += pts[i];
+            center /= count;
+            mesh.SetNextVertex(new Vertex { position = new Vector3(center.x, center.y, Vertex.nearZ), tint = c32 });
+            for (int i = 0; i < count; i++)
+                mesh.SetNextVertex(new Vertex { position = new Vector3(pts[i].x, pts[i].y, Vertex.nearZ), tint = c32 });
+            for (ushort i = 0; i < count; i++)
+            {
+                mesh.SetNextIndex(0);
+                mesh.SetNextIndex((ushort)(i + 1));
+                mesh.SetNextIndex((ushort)(((i + 1) % count) + 1));
+            }
+        }
+
+        static void DrawReticle(Painter2D p, Vector2 c, float arm, Color col)
+        {
+            p.strokeColor = col;
+            p.lineWidth = 1.1f;
+            p.BeginPath();
+            p.MoveTo(new Vector2(c.x - arm, c.y));
+            p.LineTo(new Vector2(c.x + arm, c.y));
+            p.MoveTo(new Vector2(c.x, c.y - arm));
+            p.LineTo(new Vector2(c.x, c.y + arm));
+            p.Stroke();
+        }
+    }
 }

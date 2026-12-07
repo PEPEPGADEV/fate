@@ -71,7 +71,7 @@ namespace Fbt.View
         readonly GameNet net;
         readonly Action toggleBlackMarket, toggleTalentTree;
         readonly Func<bool> isTalentTreeOpen;
-        readonly VisualElement hudRoot, deck, abilities, buffBar, portrait, portraitCol, statsCol, centerColumn, healthTrack, bottomRight;
+        readonly VisualElement hudRoot, bottomDock, deck, abilities, buffBar, portrait, portraitCol, statsCol, centerColumn, healthTrack, bottomRight;
         readonly ChamferFrame deckFrame, masterFrame;
         readonly VisualElement statusBar, statusFill;
         readonly GradientBar healthBar, resourceBar, secondaryResourceBar, masterHpBar;
@@ -80,14 +80,15 @@ namespace Fbt.View
         readonly VisualElement comboCol, comboDivider, comboBanner, comboArt, comboCurtain;
         readonly AbilityProgress comboProgress;
         readonly VisualElement masterCard, masterCardArt, masterAbilitiesRow;
-        VisualElement economyCard, stashPanel, holyGrailBoard, relicShopPanel, relicOffer, relicOfferIcon, baseShopGrid, itemDragGhost;
+        VisualElement economyCard, stashDock, stashPanel, holyGrailBoard, relicShopPanel, relicOffer, relicOfferIcon, baseShopGrid, itemDragGhost;
         readonly VisualElement[] grailBoonCards = new VisualElement[RoundState.GrailBoonCount];
         readonly Label[] grailBoonStates = new Label[RoundState.GrailBoonCount];
         readonly ItemSlotView[] itemSlotViews = new ItemSlotView[ItemCatalog.TotalSlotCount];
         readonly VisualElement[] baseShopCards = new VisualElement[ItemCatalog.BaseShopItems.Length];
         readonly Label[] baseShopCostLabels = new Label[ItemCatalog.BaseShopItems.Length];
-        Button stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
-        Label goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
+        Button stashToggleBtn, stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
+        Label stashToggleArrow, stashToggleCount, goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
+        StashTabChrome stashTabChrome;
         readonly VisualElement tooltip, tooltipMeta;
         readonly Label heroName, stateLabel, portraitBadge, statusLabel, healthLabel, resourceLabel, secondaryResourceLabel, castToast;
         readonly Label masterCardKey, masterCardState, masterCardName, masterCardSeals, masterHpLabel;
@@ -95,7 +96,6 @@ namespace Fbt.View
         readonly Label comboKeycap, comboStatus;
         readonly Label tooltipTitle, tooltipLvl, tooltipKey, tooltipType, tooltipCast, tooltipCd, tooltipBody;
         readonly VisualElement tooltipStructuredBody;
-        string lastStructuredTooltipText;
 
         readonly List<Slot> slots = new List<Slot>();
         readonly List<MasterSlotView> masterSlots = new List<MasterSlotView>(6);
@@ -125,8 +125,10 @@ namespace Fbt.View
         int dropTargetSlot = -1;
         bool draggingItem;
         Vector2 dragStartPanel;
-        bool shopOpen, grailOpen;
-        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1, shownShopDiscountPct = -1;
+        bool shopOpen, grailOpen, stashOpen, stashToggleHovered;
+        int shownStashCount = -1, shownStashUiSig = int.MinValue, shownStashTransferState = -1;
+        float appliedStashShiftX;
+        int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1;
         int shownStatusKind = -1, shownStatusTenths = -1;
         float shownStatusFrac = -1f;
         string shownCardLoadout, shownComboStatus;
@@ -184,6 +186,7 @@ namespace Fbt.View
             this.toggleTalentTree = toggleTalentTree;
             this.isTalentTreeOpen = isTalentTreeOpen;
             hudRoot = root.Q("hud-root") ?? root;
+            bottomDock = root.Q("bottom-dock");
             deck = root.Q("deck");
             abilities = root.Q(className: "abilities");
             buffBar = root.Q("buff-bar");
@@ -286,12 +289,7 @@ namespace Fbt.View
             tooltipCast = root.Q<Label>("tooltip-cast");
             tooltipCd = root.Q<Label>("tooltip-cd");
             tooltipBody = root.Q<Label>("tooltip-body");
-            if (tooltip != null)
-            {
-                tooltipStructuredBody = new VisualElement { name = "tooltip-structured-body", pickingMode = PickingMode.Ignore };
-                tooltipStructuredBody.style.display = DisplayStyle.None;
-                tooltip.Add(tooltipStructuredBody);
-            }
+            tooltipStructuredBody = DescriptionBlocks.EnsureStructuredHost(tooltip);
 
             masterCard = root.Q("master-card");
             masterFrame = ChamferFrame.Attach(masterCard, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);
@@ -384,7 +382,13 @@ namespace Fbt.View
                 shownComboKind = -1;
                 shownComboVal = -1;
                 shownGold = shownGrailShards = shownTalentCurrency = -1;
-                shownShopDiscountPct = -1;
+                shownShopZone = null;
+                for (int s = 0; s < shownShopStockKey.Length; s++) shownShopStockKey[s] = int.MinValue;
+                stashOpen = false;
+                shownStashCount = -1;
+                shownStashUiSig = int.MinValue;
+                shownStashTransferState = -1;
+                ResetStashDockShift();
                 shownBaseShopHeaderState = -1;
                 shownMasterSealCost = shownMasterRefreshCost = -1;
                 shownRelicLoadout = null;
@@ -560,6 +564,7 @@ namespace Fbt.View
             if (minimal)
             {
                 ClosePopovers();
+                ResetStashDockShift();
                 HideTooltip();
                 ClearItemDragVisuals();
                 if (statusBar != null) statusBar.style.display = DisplayStyle.None;

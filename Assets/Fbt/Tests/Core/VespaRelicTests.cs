@@ -68,8 +68,8 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ItemCatalog.IsActive(ItemId.VespaRelic));
 
             var v = SpawnVespa(0, 0f, 0f);
-            var enemy = SpawnIkki(1, 2000f, 0f);
-            sim.StartMatch(new Vector2(0f, 0f), new Vector2(2000f, 0f), buyTime: 0f);
+            var enemy = SpawnIkki(1, 4000f, 0f);
+            sim.StartMatch(new Vector2(0f, 0f), new Vector2(4000f, 0f), buyTime: 0f);
 
             // Outside Base Shop -> rejected even with enough gold.
             v.Position = new Vector2(1200f, 0f);
