@@ -330,6 +330,8 @@ namespace Fbt.Core
             float stunDur = isFinal ? FinalStunDuration : SlamStunDuration;
             float maxReach = SlamRadius + Simulation.HullRadius;
             var fallbackDir = Simulation.SafeForward(caster);
+            var d = isFinal ? MetalBatD.Of(caster) : null;
+            uint castGroup = d != null ? d.BeginCastKnockbackGroup() : 0;
 
             bool anyHit = false;
             var units = sim.Units;
@@ -367,11 +369,12 @@ namespace Fbt.Core
                 {
                     sim.ApplyKnockback(enemy, caster, outDir, FinalKnockbackDistance, FinalKnockbackDuration,
                         height: FinalKnockbackHeight, isDirect: false, source: this);
+                    d?.MarkCastKnockback(enemy.Id, castGroup);
                 }
             }
 
             if (isFinal)
-                MetalBatD.Of(caster)?.LaunchPropsInRadius(sim, caster, caster.Position, SlamRadius, fallbackDir, maxProps: MaxFinisherProps);
+                d?.LaunchPropsInRadius(sim, caster, caster.Position, SlamRadius, fallbackDir, maxProps: MaxFinisherProps, castGroup: castGroup);
 
             int mainCue = isFinal
                 ? (anyHit ? CueFinisherHit : CueFinisherMiss)

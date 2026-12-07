@@ -12,6 +12,11 @@ namespace Fbt.Tools
             DrawDefaultInspector();
             var map = (MapWorld)target;
             EditorGUILayout.Space(8);
+            if (GUILayout.Button("Open Capture Zone Editor...", GUILayout.Height(26)))
+            {
+                CaptureZoneEditorWindow.Open(map.Metadata, map.NavAsset);
+            }
+            EditorGUILayout.Space(4);
             if (GUILayout.Button("Bake Nav & Heights from Scene", GUILayout.Height(28)))
             {
                 FuyukiNavBaker.Bake(map);
@@ -21,6 +26,21 @@ namespace Fbt.Tools
             if (GUILayout.Button("Show AOTK")) map.ShowZone("aotk");
             if (GUILayout.Button("Show UBW")) map.ShowZone("ubw");
             EditorGUILayout.EndHorizontal();
+        }
+    }
+
+    [CustomEditor(typeof(MapMetadata))]
+    sealed class MapMetadataEditor : Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            var meta = (MapMetadata)target;
+            if (GUILayout.Button("Open Capture Zone Editor...", GUILayout.Height(30)))
+            {
+                CaptureZoneEditorWindow.Open(meta);
+            }
+            EditorGUILayout.Space(6);
+            DrawDefaultInspector();
         }
     }
 

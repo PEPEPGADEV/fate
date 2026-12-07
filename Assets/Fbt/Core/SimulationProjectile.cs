@@ -129,6 +129,10 @@ namespace Fbt.Core
         public long LastBattedTick { get; internal set; } = -1;
         /// <summary>True once this projectile has connected with at least one enemy unit.</summary>
         public bool HitEnemy { get; internal set; }
+        /// <summary>True once this projectile has ricocheted off solid terrain.</summary>
+        public bool Ricocheted { get; internal set; }
+        /// <summary>Per-projectile damage multiplier applied by launching abilities/talents (default 1.0).</summary>
+        public float DamageScale { get; internal set; } = 1f;
 
         public Vector2 From { get; internal set; }
         internal ProjectileEnd? PendingEnd;
@@ -314,6 +318,12 @@ namespace Fbt.Core
                         && Nav.IsDashTraversablePoint(nextPos.X, nextPos.Y);
                     if (!exitingPropCurb)
                     {
+                        if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                        {
+                            Nav.TraceDashSegmentWithNormal(p.Position, nextPos, out _, out var hitNormal);
+                            if (source.abilities[p.AbilityIndex].OnProjectileTerrainHit(this, source, p, hitSafe, hitNormal))
+                                continue;
+                        }
                         p.Traveled += Vector2.Distance(p.Position, hitSafe);
                         p.Position = hitSafe;
                         p.PendingEnd = ProjectileEnd.Blocked;
@@ -444,7 +454,8 @@ namespace Fbt.Core
             bool includeAlly,
             bool includeEnemy,
             List<Projectile> outBatted = null,
-            bool skipUnitTargetedEnemy = false)
+            bool skipUnitTargetedEnemy = false,
+            List<int> skipProjectileIds = null)
         {
             if (batter == null || !batter.IsAlive || !(radius > 0f)) return 0;
             var dir = SafeForwardOr(aimDirection, batter.Facing);
@@ -454,6 +465,7 @@ namespace Fbt.Core
             {
                 var p = projectiles[i];
                 if (p.PendingEnd != null || !p.Params.HitUnits || p.LastBattedTick == Tick) continue;
+                if (skipProjectileIds != null && skipProjectileIds.Contains(p.Id)) continue;
                 bool isEnemy = p.Team != batter.Team;
                 bool isOwn = !isEnemy && p.SourceId == batter.Id;
                 bool isAlly = !isEnemy && !isOwn;

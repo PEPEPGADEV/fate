@@ -13,7 +13,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Metal Bat Active D (metal_bat_d_heavy_ball — Heavy Ball / «Тяжёлый мяч», unlocked by Yellow 2):
-    /// Unit-targeted 0.26 s cast (accelerated by Fighting Spirit), 12.0 s CD, 260 u range, LVL 2.
+    /// Unit-targeted 0.26 s cast (accelerated by Fighting Spirit), 12.0 s CD, 350 u range, LVL 2.
     /// Uppercuts the target enemy high into the air (<see cref="MetalBatLaunchedModifier"/>, 1.15 s, 200 u peak)
     /// so Q can bat them like a street object (+1 LVL, 960 u sweeping bowling knockback carrying all collided enemies together!).
     /// </summary>
@@ -23,7 +23,7 @@ namespace Fbt.Core
         public const int CueLaunch = 1;
 
         public int CombatLevel { get; set; } = 2;
-        public float CastRange { get; private set; } = 260f;
+        public float CastRange { get; private set; } = 350f;
         public float DamageMultiplier { get; private set; } = 1.2f;
         public float LaunchDuration { get; private set; } = MetalBatTalents.HeavyBallLaunchDuration;
         public float LaunchPeakHeight { get; private set; } = MetalBatTalents.HeavyBallPeakHeight;
@@ -39,7 +39,7 @@ namespace Fbt.Core
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.26f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 12.0f),
-                CastRange = Math.Max(100f, Kv1.Float(v, "cast_range", 260f)),
+                CastRange = Math.Max(100f, Kv1.Float(v, "cast_range", 350f)),
                 DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.2f),
                 LaunchDuration = Math.Max(0.4f, Kv1.Float(v, "launch_duration", MetalBatTalents.HeavyBallLaunchDuration)),
                 LaunchPeakHeight = Math.Max(60f, Kv1.Float(v, "launch_peak_height", MetalBatTalents.HeavyBallPeakHeight)),
@@ -125,11 +125,12 @@ namespace Fbt.Core
     /// <summary>
     /// Metal Bat Red 1 T (metal_bat_t_unbroken — «НЕ УПАЛ» / Never Went Down, unlocked by Unbroken Spirit):
     /// Usable ONLY while Undying (<see cref="MetalBatUndyingModifier"/>) or below 50% HP.
-    /// Instant NoTarget 1.0 s counter stance: on any enemy damage, negates the hit, grants clutch Spirit,
-    /// teleports directly behind the attacker's back, and enters a slow 0.58 s unstoppable charge
-    /// (ignores dispellable stuns &amp; knockbacks + 360° LVL 3 defense) before crashing down with a massive
-    /// 310 u ground-shattering slam (2.2×..5.2× STR missing-HP damage, 1.05 s stun, 320 u bowling knockback, LVL 3).
-    /// Scoring a kill emits <see cref="CueUnbrokenKill"/> for a brutal arterial blood explosion!
+    /// Instant NoTarget 1.0 s counter stance (20 s CD): on any enemy damage, negates the hit, teleports directly behind
+    /// the attacker's back, and enters a slow 0.58 s unstoppable charge (ignores dispellable stuns &amp; knockbacks + 360°
+    /// LVL 3 defense, pausing Undying drain during windup) before consuming ALL Fighting Spirit to crash down with a
+    /// massive 310 u ground-shattering slam (2.2×..5.2× STR missing-HP damage boosted by +0.75% per Spirit spent,
+    /// 1.05 s stun, 320 u bowling knockback, LVL 3). Scoring a kill emits <see cref="CueUnbrokenKill"/> for a brutal
+    /// arterial blood explosion!
     /// Also acts as the T-slot carrier that delegates to <see cref="MetalBatTCatch"/> when Red 2 Technicality is unlocked.
     /// </summary>
     public sealed class MetalBatTUnbroken : Ability
@@ -149,6 +150,7 @@ namespace Fbt.Core
         public float SlamRadius { get; private set; } = 310f;
         public float MinDamageMultiplier { get; private set; } = 2.2f;
         public float MaxDamageMultiplier { get; private set; } = 5.2f;
+        public float SpiritDamagePctPerPoint { get; private set; } = 0.75f;
         public float StunDuration { get; private set; } = 1.05f;
         public float KnockbackDistance { get; private set; } = 320f;
         public float KnockbackDuration { get; private set; } = 0.28f;
@@ -175,7 +177,7 @@ namespace Fbt.Core
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 3f)),
                 ChargeDefenseLevel = Math.Max(1, (int)Kv1.Float(v, "charge_defense_level", 3f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.0f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 14.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 20.0f),
                 StanceDuration = Math.Max(0.25f, Kv1.Float(v, "stance_duration", 1.0f)),
                 ChargeDuration = Math.Max(0.20f, Kv1.Float(v, "charge_duration", 0.58f)),
                 BehindOffset = Math.Max(40f, Kv1.Float(v, "behind_offset", 92f)),
@@ -183,10 +185,17 @@ namespace Fbt.Core
                 SlamRadius = Math.Max(100f, Kv1.Float(v, "slam_radius", 310f)),
                 MinDamageMultiplier = Kv1.Float(v, "min_damage_multiplier", 2.2f),
                 MaxDamageMultiplier = Kv1.Float(v, "max_damage_multiplier", 5.2f),
+                SpiritDamagePctPerPoint = Math.Max(0f, Kv1.Float(v, "spirit_damage_pct_per_point", 0.75f)),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 1.05f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 320f)),
                 KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.28f)),
             };
+        }
+
+        public float ResolveSpiritDamageScale(Unit caster)
+        {
+            var d = MetalBatD.Of(caster);
+            return d != null && d.Spirit > 0f ? 1f + d.Spirit * (SpiritDamagePctPerPoint * 0.01f) : 1f;
         }
 
         public static bool IsLowHpConditionMet(Unit caster) =>
@@ -310,8 +319,6 @@ namespace Fbt.Core
             // strong dispel + escape, invulnerability, LVL 3+ defense, or an ally's undispellable stun on Metal Bat).
             sim.ApplyModifier<StunModifier>(attacker, owner, ChargeDuration + 0.08f, isDirect: true);
 
-            // Clutch Fighting Spirit burst on counter proc so Undying Metal Bat always has fuel for the slow charge!
-            MetalBatD.Of(owner)?.AddSpirit(owner, 15f);
             // Active 360° LVL 3 defense while slowly winding up the devastating overhead slam.
             sim.ApplyDefense(owner, owner, EffectiveChargeDefenseLevel(owner), ChargeDuration + 0.06f, 360f, ParryKind.None, source: this);
 
@@ -385,53 +392,66 @@ namespace Fbt.Core
             var slamCenter = caster.Position + dir * SlamForwardOffset;
 
             int attackLvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            var d = MetalBatD.Of(caster);
             float mult = ResolveDamageMultiplier(caster);
-            float rawDmg = MetalBatD.AttackPower(caster) * mult;
+            float spiritScale = ResolveSpiritDamageScale(caster);
+            float rawDmg = MetalBatD.AttackPower(caster) * mult * spiritScale;
             float reachSq = (SlamRadius + Simulation.HullRadius) * (SlamRadius + Simulation.HullRadius);
 
-            bool anyHit = false;
+            // Unleashing T «НЕ УПАЛ» consumes ALL Fighting Spirit on Metal Bat.
+            if (d != null)
+            {
+                d.Spirit = 0f;
+                d.OutOfCombatElapsed = 0f;
+                d.SyncSpiritAura(sim, caster);
+            }
+
             bool anyKilled = false;
             Vector2 cuePos = slamCenter;
 
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
+            if (d != null) d.SuppressAbilitySpiritGain = true;
+            try
             {
-                var enemy = units[i];
-                bool isDirectVictim = enemy.Id == TargetId;
-                if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirectVictim)) continue;
-                var seen = sim.SeenPosition(caster, enemy);
-                if (Vector2.DistanceSquared(slamCenter, seen) > reachSq) continue;
-
-                var outDir = Simulation.SafeDirection(caster.Position, seen, dir, out _);
-                var def = sim.ResolveDefense(enemy, attackLvl, outDir, caster.Position, canParry: false, out _, seen,
-                    blockedDamage: sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true),
-                    attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: false);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
-
-                bool wasAlive = enemy.IsAlive;
-                float preHp = enemy.Health;
-                float dealt = sim.ApplyMagicalDamage(caster, enemy, rawDmg, isDirect: isDirectVictim);
-                if (sim.WasHitCountered(caster, enemy, dealt)) continue;
-
-                if (enemy.Kind != UnitKind.Ward) anyHit = true;
-                if (enemy.IsAlive && StunDuration > 0f)
-                    sim.ApplyModifier<StunModifier>(enemy, caster, StunDuration, isDirect: isDirectVictim);
-                if (enemy.IsAlive && KnockbackDistance > 0f && KnockbackDuration > 0f
-                    && sim.CanDisplaceAfterHit(caster, enemy, preHp, dealt))
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
                 {
-                    sim.ApplyKnockback(enemy, caster, outDir, KnockbackDistance, KnockbackDuration,
-                        height: 120f, isDirect: isDirectVictim, source: this);
-                }
+                    var enemy = units[i];
+                    bool isDirectVictim = enemy.Id == TargetId;
+                    if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirectVictim)) continue;
+                    var seen = sim.SeenPosition(caster, enemy);
+                    if (Vector2.DistanceSquared(slamCenter, seen) > reachSq) continue;
 
-                if (wasAlive && !enemy.IsAlive)
-                {
-                    anyKilled = true;
-                    cuePos = enemy.Position;
+                    var outDir = Simulation.SafeDirection(caster.Position, seen, dir, out _);
+                    var def = sim.ResolveDefense(enemy, attackLvl, outDir, caster.Position, canParry: false, out _, seen,
+                        blockedDamage: sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true),
+                        attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta, isUnitTargeted: false);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    bool wasAlive = enemy.IsAlive;
+                    float preHp = enemy.Health;
+                    float dealt = sim.ApplyMagicalDamage(caster, enemy, rawDmg, isDirect: isDirectVictim);
+                    if (sim.WasHitCountered(caster, enemy, dealt)) continue;
+
+                    if (enemy.IsAlive && StunDuration > 0f)
+                        sim.ApplyModifier<StunModifier>(enemy, caster, StunDuration, isDirect: isDirectVictim);
+                    if (enemy.IsAlive && KnockbackDistance > 0f && KnockbackDuration > 0f
+                        && sim.CanDisplaceAfterHit(caster, enemy, preHp, dealt))
+                    {
+                        sim.ApplyKnockback(enemy, caster, outDir, KnockbackDistance, KnockbackDuration,
+                            height: 120f, isDirect: isDirectVictim, source: this);
+                    }
+
+                    if (wasAlive && !enemy.IsAlive)
+                    {
+                        anyKilled = true;
+                        cuePos = enemy.Position;
+                    }
                 }
             }
-
-            if (anyHit)
-                MetalBatD.Of(caster)?.AddSpirit(caster, 16f);
+            finally
+            {
+                if (d != null) d.SuppressAbilitySpiritGain = false;
+            }
 
             int idx = caster.abilities.IndexOf(this);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx,
@@ -590,7 +610,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.14f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 9.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 15.0f),
                 MaxCatchRange = Math.Max(300f, Kv1.Float(v, "max_catch_range", 1650f)),
                 SlamRadius = Math.Max(80f, Kv1.Float(v, "slam_radius", 280f)),
                 SlamDamageMultiplier = Kv1.Float(v, "slam_damage_multiplier", 1.8f),

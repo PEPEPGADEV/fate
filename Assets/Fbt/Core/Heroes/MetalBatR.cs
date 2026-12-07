@@ -6,12 +6,12 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat R (metal_bat_r — Dragon Thrashing):
-    /// Steerable 0.46 s cast (accelerated by Fighting Spirit), 18.0 s CD, LVL 2 (no bonus LVL from Spirit).
+    /// Steerable 0.46 s cast (accelerated by Fighting Spirit), 20.0 s CD, LVL 2 (no bonus LVL from Spirit).
     /// Heavy overhead ground smash across a 620 × 220 u shockwave line and a 330 u crater 330 u ahead:
-    /// deals 2.5 × STR + 0.65 s stun + 460 u knockback (height 160 u, aimed toward clicked point w/ Pro Athlete),
-    /// bats all projectiles in line at 2.0× speed, launches up to 2 street/airborne objects (3 w/ Yellow 4 Pro Athlete)
-    /// within 460 u of impact, AND pops up 3 airborne street objects (cast-iron manhole covers on roads; LVL 1 shields,
-    /// LVL 2 w/ Pitch King) right in front of Metal Bat ready to be batted by Q!
+    /// deals 2.0 × STR + 0.65 s stun + 460 u knockback (height 160 u, aimed toward clicked point w/ Pro Athlete),
+    /// bats all projectiles in line at 2.0× speed, launches up to 2 street/airborne objects (3 w/ Red 2 Technicality)
+    /// within 460 u of impact, AND pops up 2 airborne street objects (3 w/ Red 2 Technicality; cast-iron manhole covers
+    /// on roads; LVL 1 shields, LVL 2 w/ Pitch King) right in front of Metal Bat ready to be batted by Q!
     /// </summary>
     public sealed class MetalBatR : Ability
     {
@@ -25,10 +25,10 @@ namespace Fbt.Core
         public float CraterCenterOffset { get; private set; } = 330f;
         public float CraterRadius { get; private set; } = 330f;
         public float PropLaunchRadius { get; private set; } = 460f;
-        public int PopPropCount { get; private set; } = 3;
+        public int PopPropCount { get; private set; } = 2;
         public float PopAirDuration { get; private set; } = 1.25f;
         public float PopPeakHeight { get; private set; } = 220f;
-        public float DamageMultiplier { get; private set; } = 2.5f;
+        public float DamageMultiplier { get; private set; } = 2.0f;
         public float StunDuration { get; private set; } = 0.65f;
         public float KnockbackDistance { get; private set; } = 460f;
         public float KnockbackDuration { get; private set; } = 0.36f;
@@ -46,16 +46,16 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.46f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 18.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 20.0f),
                 LineLength = Math.Max(80f, Kv1.Float(v, "line_length", 620f)),
                 LineWidth = Math.Max(40f, Kv1.Float(v, "line_width", 220f)),
                 CraterCenterOffset = Math.Max(0f, Kv1.Float(v, "crater_center_offset", 330f)),
                 CraterRadius = Math.Max(60f, Kv1.Float(v, "crater_radius", 330f)),
                 PropLaunchRadius = Math.Max(60f, Kv1.Float(v, "prop_launch_radius", 460f)),
-                PopPropCount = Math.Clamp((int)Kv1.Float(v, "pop_prop_count", 3f), 0, 6),
+                PopPropCount = Math.Clamp((int)Kv1.Float(v, "pop_prop_count", 2f), 0, 6),
                 PopAirDuration = Math.Max(0.3f, Kv1.Float(v, "pop_air_duration", 1.25f)),
                 PopPeakHeight = Math.Max(40f, Kv1.Float(v, "pop_peak_height", 220f)),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 2.5f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 2.0f),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 0.65f)),
                 KnockbackDistance = Math.Max(0f, Kv1.Float(v, "knockback_distance", 460f)),
                 KnockbackDuration = Math.Max(0.05f, Kv1.Float(v, "knockback_duration", 0.36f)),
@@ -64,7 +64,10 @@ namespace Fbt.Core
         }
 
         public int EffectiveMaxPropsLaunched(Unit caster) =>
-            MaxPropsLaunched + (MetalBatTalents.HasProAthlete(caster) ? MetalBatTalents.ProAthleteBonusProps : 0);
+            MaxPropsLaunched + (MetalBatTalents.HasTechnicality(caster) ? MetalBatTalents.TechnicalityBonusProps : 0);
+
+        public int EffectivePopPropCount(Unit caster) =>
+            PopPropCount + (MetalBatTalents.HasTechnicality(caster) ? MetalBatTalents.TechnicalityBonusRPopProps : 0);
 
         protected override float MinCastTime => CastTime * MetalBatD.MinCastSpeedScale;
         public override float CastTimeFor(Unit caster) => CastTime * MetalBatD.CastTimeScaleFor(caster);
@@ -104,16 +107,17 @@ namespace Fbt.Core
             float halfWidth = LineWidth * 0.5f;
 
             var d = MetalBatD.Of(caster);
+            uint castGroup = d != null ? d.BeginCastKnockbackGroup() : 0;
             if (d != null)
             {
                 d.BatProjectilesInLine(sim, caster, caster.Position, lineEnd, halfWidth, attackLvl + 1,
-                    speedMultiplier: 2.0f, clickPoint: target.Point);
-                // R launches at most 2 street/airborne objects around impact (3 w/ Yellow 4 Pro Athlete).
-                d.LaunchPropsInRadius(sim, caster, craterPos, PropLaunchRadius, dir, maxProps: EffectiveMaxPropsLaunched(caster), clickPoint: target.Point);
+                    speedMultiplier: 2.0f, clickPoint: target.Point, castGroup: castGroup);
+                // R launches at most 2 street/airborne objects around impact (3 w/ Red 2 Technicality).
+                d.LaunchPropsInRadius(sim, caster, craterPos, PropLaunchRadius, dir, maxProps: EffectiveMaxPropsLaunched(caster), clickPoint: target.Point, castGroup: castGroup);
             }
 
-            // Pop 3 airborne street objects right in front of Metal Bat (manhole covers on roads; shield + Q batting targets).
-            PopAirborneDebris(sim, caster, dir, PopPropCount);
+            // Pop 2 airborne street objects (3 w/ Technicality) right in front of Metal Bat (manhole covers on roads; shield + Q batting targets).
+            PopAirborneDebris(sim, caster, dir, EffectivePopPropCount(caster));
 
             float rawDmg = MetalBatD.AttackPower(caster) * DamageMultiplier;
             float lineReach = halfWidth + Simulation.HullRadius;
@@ -146,6 +150,7 @@ namespace Fbt.Core
                 if ((KnockbackDistance > 0f || KnockbackHeight > 0f) && KnockbackDuration > 0f && sim.CanDisplaceAfterHit(caster, enemy, preHp, dealt))
                 {
                     sim.ApplyKnockback(enemy, caster, kbDir, KnockbackDistance, KnockbackDuration, height: KnockbackHeight, source: this);
+                    d?.MarkCastKnockback(enemy.Id, castGroup);
                     catchAbility?.TrackHero(enemy.Id, enemy.Position, kbDir);
                 }
             }

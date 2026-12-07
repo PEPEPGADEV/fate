@@ -535,12 +535,12 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"{lhg.PassCount + 1}-монетный шквал · 1 кольцо Манг (望) · Tremor - Scorch", CodexTagKind.Combo));
                     break;
                 case MetalBatD mbd:
-                    node.Tags.Add(new CodexTag("Пассивно · Боевой Дух (0–100): МС, скр. каста, +15% урона", CodexTagKind.Passive));
-                    node.Tags.Add(new CodexTag($"Глаз Бэттера: −{Mathf.RoundToInt((1f - mbd.SlowSpeedScale) * 100f)}% скорости снарядов ({mbd.SlowRadius:0} u, {mbd.EffectiveSlowAngle(unit):0}°)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Пассивно · Боевой Дух (0–{mbd.MaxSpirit(unit):0}): +{mbd.EffectiveStrengthPer10Spirit(unit):0.#} СИЛ / 10 Духа, МС, скр. каста", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"Глаз Бэттера: −{Mathf.RoundToInt((1f - mbd.SlowSpeedScale) * 100f)}% скорости чужих снарядов ({mbd.SlowRadius:0} u, {mbd.EffectiveSlowAngle(unit):0}°)", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Машины остаются · малые объекты разбиваются о врагов", CodexTagKind.Synergy));
                     break;
                 case MetalBatDHeavyBall mbhb:
-                    node.Tags.Add(new CodexTag("Талант: Тяжёлый мяч · таргетный апперкот", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Талант: Тяжёлый мяч · таргетный апперкот ({mbhb.CastRange:0} u)", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag($"Подброс {mbhb.LaunchDuration:0.##} с → Q бьёт с +1 LVL и сметает всех на пути", CodexTagKind.Combo));
                     break;
                 case MetalBatQ mbq:
@@ -562,11 +562,11 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Стан {mbf.FinalStunDuration:0.##} с финальным ударом · только снаряды", CodexTagKind.Synergy));
                     break;
                 case MetalBatR mbr:
-                    node.Tags.Add(new CodexTag($"Запускает до {mbr.EffectiveMaxPropsLaunched(unit)} объектов в {mbr.PropLaunchRadius:0} u · подбрасывает {mbr.PopPropCount} щита", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Запускает до {mbr.EffectiveMaxPropsLaunched(unit)} объектов в {mbr.PropLaunchRadius:0} u · подбрасывает {mbr.EffectivePopPropCount(unit)} щита", CodexTagKind.Synergy));
                     break;
                 case MetalBatTUnbroken mbtu:
                     node.Tags.Add(new CodexTag("Талант: Несломленный дух · только <50% HP / бессмертие", CodexTagKind.Upgrade));
-                    node.Tags.Add(new CodexTag($"Прыжок за спину · {mbtu.MinDamageMultiplier:0.#}–{mbtu.MaxDamageMultiplier:0.#}× СИЛ от потер. HP", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Тратит весь Дух (+{mbtu.SpiritDamagePctPerPoint:0.##}%/Дух) · {mbtu.MinDamageMultiplier:0.#}–{mbtu.MaxDamageMultiplier:0.#}× СИЛ", CodexTagKind.Combo));
                     break;
                 case MetalBatTCatch mbtc:
                     node.Tags.Add(new CodexTag("Талант: Техничность · перехват в полёте / после удара", CodexTagKind.Upgrade));

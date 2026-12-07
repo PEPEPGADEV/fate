@@ -320,6 +320,7 @@ namespace Fbt.Core
             {
                 float raw = source.Agility * ThrowDamageMultiplier;
                 float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
+                if (sim.WasHitCountered(attacker, target, dealt)) return;
                 if (!throwHitDealt && !projectile.Parried && VespaF.HitDealtSkillDamage(sim, attacker, target, dealt, raw))
                 {
                     throwHitDealt = true;
@@ -383,6 +384,7 @@ namespace Fbt.Core
                 float mult = gungnir ? ResolveReturnHitMultiplier(attacker, target, out tremorToApply) : ReturnDamageMultiplier;
                 float raw = source.Agility * mult;
                 float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
+                if (sim.WasHitCountered(attacker, target, dealt)) return;
                 if (!returnHitDealt && !projectile.Parried && VespaF.HitDealtSkillDamage(sim, attacker, target, dealt, raw))
                 {
                     returnHitDealt = true;
@@ -457,6 +459,7 @@ namespace Fbt.Core
             if (def == DefenseResult.Blocked || def == DefenseResult.Parried) return;
 
             float dealt = sim.ApplyMagicalDamage(caster, victim, raw);
+            if (sim.WasHitCountered(caster, victim, dealt)) return;
             if (!fReducedFlag && VespaF.HitDealtSkillDamage(sim, caster, victim, dealt, raw))
             {
                 fReducedFlag = true;

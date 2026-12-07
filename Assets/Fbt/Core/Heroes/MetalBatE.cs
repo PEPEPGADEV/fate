@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 
@@ -7,16 +8,19 @@ namespace Fbt.Core
     /// <summary>
     /// Metal Bat E (metal_bat_e — Alley-Oop Charge):
     /// 0.24 s cast (accelerated by Fighting Spirit), 9.0 s CD, LVL 2 dash (900 u, +200 u w/ White 4 Reckless Charge,
-    /// 2200 u/s, Stop on wall). Rams/bats own &amp; allied projectiles and at most 1 street/airborne object (2 w/ Yellow 4
-    /// Pro Athlete) TOTAL across the entire dash, deals 1.45 × STR + brief hitstun + 480 u (+180 u w/ Tempered Bat)
-    /// bowling knockback (aimed toward clicked point with Pro Athlete). With Reckless Charge, grants a 10% MaxHP barrier
-    /// for 2.5 s on enemy hero hit or object launch during E.
+    /// 2200 u/s, Stop on wall). Rams/bats own &amp; allied projectiles (at most once per projectile per dash) and at most 1
+    /// street/airborne object (2 w/ Red 2 Technicality) TOTAL across the entire dash, deals 1.45 × STR + brief hitstun +
+    /// 480 u (+100 u w/ Tempered Bat) bowling knockback (aimed toward clicked point with Pro Athlete). With Reckless Charge,
+    /// grants a 10% MaxHP barrier for 2.5 s on enemy hero hit or object launch during E.
     /// </summary>
     public sealed class MetalBatE : Ability
     {
         public const string Name = "metal_bat_e";
         public const int CueDashStart = 1;
         public const int MaxPropsPerDash = 1;
+        const int MaxTrackedDashProjectiles = 32;
+
+        readonly List<int> battedProjIdsThisDash = new List<int>(8);
 
         public int CombatLevel { get; set; } = 2;
         public float DashDistance { get; private set; } = 900f;
@@ -32,6 +36,7 @@ namespace Fbt.Core
 
         public byte PropsLaunchedThisDash { get; private set; }
         public Vector2 DashAimPoint { get; private set; }
+        uint activeDashCastGroup;
 
         public static MetalBatE Of(Unit unit) => unit?.FindAbility<MetalBatE>();
 
@@ -58,7 +63,7 @@ namespace Fbt.Core
         }
 
         public int EffectiveMaxPropsPerDash(Unit caster) =>
-            MaxPropsPerDash + (MetalBatTalents.HasProAthlete(caster) ? MetalBatTalents.ProAthleteBonusProps : 0);
+            MaxPropsPerDash + (MetalBatTalents.HasTechnicality(caster) ? MetalBatTalents.TechnicalityBonusProps : 0);
         public float EffectiveDashDistance(Unit caster) =>
             DashDistance + (MetalBatTalents.HasRecklessCharge(caster) ? MetalBatTalents.RecklessChargeEDashBonus : 0f);
         public float EffectiveKnockbackDistance(Unit caster) =>
@@ -90,6 +95,8 @@ namespace Fbt.Core
             Simulation.Face(caster, dir, instant: true);
             PropsLaunchedThisDash = 0;
             DashAimPoint = target.Point;
+            battedProjIdsThisDash.Clear();
+            activeDashCastGroup = MetalBatD.Of(caster)?.BeginCastKnockbackGroup() ?? 0;
 
             float dist = EffectiveDashDistance(caster);
             float speed = Math.Max(1f, DashSpeed);
@@ -121,7 +128,8 @@ namespace Fbt.Core
             var d = MetalBatD.Of(caster);
             if (d == null) return;
             d.BatOwnAllyAndPropsInArcWithCounts(sim, caster, this, Simulation.SafeForward(caster),
-                RamBatRadius, RamBatAngle, maxProps: remainingPropBudget, clickPoint: DashAimPoint, out int launched);
+                RamBatRadius, RamBatAngle, maxProps: remainingPropBudget, clickPoint: DashAimPoint,
+                trackedProjIds: battedProjIdsThisDash, out int launched, castGroup: activeDashCastGroup);
             if (launched > 0)
             {
                 PropsLaunchedThisDash = (byte)Math.Min(maxProps, PropsLaunchedThisDash + launched);
@@ -133,6 +141,8 @@ namespace Fbt.Core
         {
             PropsLaunchedThisDash = 0;
             DashAimPoint = default;
+            battedProjIdsThisDash.Clear();
+            activeDashCastGroup = 0;
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
@@ -158,8 +168,15 @@ namespace Fbt.Core
                 sim.ApplyModifier<StunModifier>(target, caster, KnockbackStunDuration);
             if (kbDist > 0f && KnockbackDuration > 0f && canDisplace)
             {
-                sim.ApplyKnockback(target, caster, kbDir, kbDist, KnockbackDuration, source: this);
-                MetalBatTCatch.Of(caster)?.TrackHero(target.Id, target.Position, kbDir);
+                var d = MetalBatD.Of(caster);
+                bool alreadyWallSlammedBySameDash = d != null && activeDashCastGroup != 0
+                    && d.HasCastKnockback(target.Id, activeDashCastGroup) && target.Knockback == null;
+                if (!alreadyWallSlammedBySameDash)
+                {
+                    sim.ApplyKnockback(target, caster, kbDir, kbDist, KnockbackDuration, source: this);
+                    d?.MarkCastKnockback(target.Id, activeDashCastGroup);
+                    MetalBatTCatch.Of(caster)?.TrackHero(target.Id, target.Position, kbDir);
+                }
             }
         }
 
@@ -188,32 +205,51 @@ namespace Fbt.Core
             if (caster?.Casting == this) sim?.CancelCast(caster, startCooldown: false);
             PropsLaunchedThisDash = 0;
             DashAimPoint = default;
+            battedProjIdsThisDash.Clear();
+            activeDashCastGroup = 0;
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster) => CancelActive(sim, caster);
 
-        internal override bool HasSnapshotState => PropsLaunchedThisDash != 0 || DashAimPoint != default;
+        internal override bool HasSnapshotState =>
+            PropsLaunchedThisDash != 0 || DashAimPoint != default || battedProjIdsThisDash.Count > 0 || activeDashCastGroup != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
             w.Write(PropsLaunchedThisDash);
             w.Write(DashAimPoint.X);
             w.Write(DashAimPoint.Y);
+            w.Write(activeDashCastGroup);
+            byte count = (byte)Math.Min(battedProjIdsThisDash.Count, MaxTrackedDashProjectiles);
+            w.Write(count);
+            for (int i = 0; i < count; i++) w.Write(battedProjIdsThisDash[i]);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
             PropsLaunchedThisDash = r.ReadByte();
             var pt = new Vector2(r.ReadSingle(), r.ReadSingle());
-            if (PropsLaunchedThisDash > 16 || !Simulation.IsFinite(pt))
+            uint dashGroup = r.ReadUInt32();
+            byte count = r.ReadByte();
+            if (PropsLaunchedThisDash > 16 || !Simulation.IsFinite(pt) || count > MaxTrackedDashProjectiles)
                 throw new InvalidDataException("Bad MetalBatE snapshot state.");
+            battedProjIdsThisDash.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                int pid = r.ReadInt32();
+                if (pid < 1) throw new InvalidDataException("Bad MetalBatE tracked projectile id.");
+                battedProjIdsThisDash.Add(pid);
+            }
             DashAimPoint = pt;
+            activeDashCastGroup = dashGroup;
         }
 
         internal override void ResetSnapshotState()
         {
             PropsLaunchedThisDash = 0;
             DashAimPoint = default;
+            battedProjIdsThisDash.Clear();
+            activeDashCastGroup = 0;
         }
     }
 }

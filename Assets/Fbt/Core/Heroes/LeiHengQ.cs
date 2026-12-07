@@ -396,7 +396,7 @@ namespace Fbt.Core
                 burn, TremorStacks, kbDist, kbDur, clampDelta: clampDelta);
         }
 
-        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance, int directTargetId = -1)
+        internal static void StepForwardMelee(Simulation sim, Unit caster, Vector2 dir, float stepDistance, int directTargetId = -1, bool useLivePositions = false)
         {
             caster.MoveTarget = null;
             caster.Knockback = null;
@@ -406,8 +406,10 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: u.Id == directTargetId) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
-                var rel = sim.SeenPosition(caster, u) - caster.Position;
+                bool isDirect = u.Id == directTargetId;
+                if (!sim.CanHitEnemy(caster, u, isDirect: isDirect) || (!isDirect && !sim.IsVisibleToTeam(u, caster.Team))) continue;
+                var pos = useLivePositions ? u.Position : sim.SeenPosition(caster, u);
+                var rel = pos - caster.Position;
                 float along = Vector2.Dot(rel, dir);
                 if (along <= 0f) continue;
                 float perp = MathF.Abs(rel.X * dir.Y - rel.Y * dir.X);
@@ -428,7 +430,7 @@ namespace Fbt.Core
         }
 
         internal static void ExecuteArcSlash(Simulation sim, Unit caster, Ability source, Vector2 dir, float radius, float angle,
-            float rawDmg, int level, int burnStacks, int tremorStacks, float knockbackDist, float knockbackDur, float stunDuration = 0f, int clampDelta = 0, int directTargetId = -1)
+            float rawDmg, int level, int burnStacks, int tremorStacks, float knockbackDist, float knockbackDur, float stunDuration = 0f, int clampDelta = 0, int directTargetId = -1, bool useLivePositions = false)
         {
             var d = LeiHengD.Of(caster);
             d?.TriggerBladeDeflection(sim, caster, dir, radius, angle);
@@ -440,7 +442,7 @@ namespace Fbt.Core
                 var enemy = sim.Units[i];
                 bool isDirect = enemy.Id == directTargetId;
                 if (!sim.CanHitEnemy(caster, enemy, isDirect: isDirect)) continue;
-                var seen = sim.SeenPosition(caster, enemy);
+                var seen = useLivePositions ? enemy.Position : sim.SeenPosition(caster, enemy);
                 var offset = seen - caster.Position;
                 float dist = offset.Length();
                 if (dist > maxReach) continue;

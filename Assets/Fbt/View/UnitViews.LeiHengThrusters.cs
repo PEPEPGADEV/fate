@@ -280,6 +280,7 @@ namespace Fbt.View
             if (dashAb is LeiHengSlashDashBase sdDash) { thrusterAmmo = sdDash.ActiveDashAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
             if (dashAb is LeiHengR rDash) { thrusterAmmo = rDash.LeapAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
             if (dashAb is LeiHengT tDash) { thrusterAmmo = tDash.ActiveDashAmmo; return thrusterAmmo != LeiHengAmmoKind.None; }
+            if (dashAb is LeiHengD) { thrusterAmmo = loadedAmmo != LeiHengAmmoKind.None ? loadedAmmo : LeiHengAmmoKind.Tigermark; return true; }
 
             if (unit.Casting is LeiHengSlashDashBase or LeiHengQRecast or LeiHengWRecast or LeiHengE or LeiHengR)
             {

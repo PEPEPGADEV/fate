@@ -3,19 +3,19 @@ using System.IO;
 
 namespace Fbt.Core
 {
-    /// <summary>Continuous Fighting Spirit aura synced by <see cref="MetalBatD"/> (flat MS, slight outgoing damage %, optional spin haste, and incoming DR with Red 1 Unbroken Spirit; never grants Combat LVL).</summary>
+    /// <summary>Continuous Fighting Spirit aura synced by <see cref="MetalBatD"/> (flat Strength, flat MS, optional spin/rampage MS %, and Magic Resistance with Red 1 Unbroken Spirit; never grants Combat LVL).</summary>
     public sealed class MetalBatSpiritAuraModifier : Modifier
     {
-        public float OutgoingDamagePct { get; internal set; }
+        public float StrengthAdd { get; internal set; }
         public float MoveSpeedAdd { get; internal set; }
         public float MoveSpeedPctAdd { get; internal set; }
-        public float IncomingDrPct { get; internal set; }
+        public float MagicResistAdd { get; internal set; }
 
         public override bool InfiniteDuration => true;
-        public override float OutgoingDamagePercent => Parent != null && Parent.ArePassivesDisabled ? 0f : OutgoingDamagePct;
+        public override float StrengthBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : StrengthAdd;
         public override float MoveSpeedBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : MoveSpeedAdd;
         public override float MoveSpeedPercent => MoveSpeedPctAdd;
-        public override float IncomingDamageReductionPercent => Parent != null && Parent.ArePassivesDisabled ? 0f : IncomingDrPct;
+        public override float MagicResistanceBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : MagicResistAdd;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static MetalBatSpiritAuraModifier Of(Unit unit)
@@ -26,22 +26,22 @@ namespace Fbt.Core
 
         internal override void Write(BinaryWriter w)
         {
-            w.Write(OutgoingDamagePct);
+            w.Write(StrengthAdd);
             w.Write(MoveSpeedAdd);
             w.Write(MoveSpeedPctAdd);
-            w.Write(IncomingDrPct);
+            w.Write(MagicResistAdd);
         }
 
         internal override void Read(BinaryReader r)
         {
-            OutgoingDamagePct = r.ReadSingle();
+            StrengthAdd = r.ReadSingle();
             MoveSpeedAdd = r.ReadSingle();
             MoveSpeedPctAdd = r.ReadSingle();
-            IncomingDrPct = r.ReadSingle();
-            if (!(OutgoingDamagePct >= 0f && OutgoingDamagePct <= 300f)
+            MagicResistAdd = r.ReadSingle();
+            if (!(StrengthAdd >= 0f && StrengthAdd <= 500f)
                 || !(MoveSpeedAdd >= 0f && MoveSpeedAdd <= 1500f)
                 || !(MoveSpeedPctAdd >= -95f && MoveSpeedPctAdd <= 200f)
-                || !(IncomingDrPct >= 0f && IncomingDrPct <= 90f))
+                || !(MagicResistAdd >= 0f && MagicResistAdd <= 0.90f))
                 throw new InvalidDataException("Bad Metal Bat spirit aura modifier.");
         }
     }
@@ -67,20 +67,25 @@ namespace Fbt.Core
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
+            // Hold Undying alive during T «НЕ УПАЛ» counter windup so Metal Bat always delivers his all-in slam before dying.
+            bool inUnbrokenWindup = MetalBatTUnbroken.Of(unit)?.Stage == MetalBatUnbrokenStage.Windup;
             Elapsed += dt;
             Remaining = Math.Max(0f, MaxDuration - Elapsed);
             var d = MetalBatD.Of(unit);
-            float drainRate = Elapsed >= MetalBatTalents.UnbrokenUndyingEscalationTime
-                ? MetalBatTalents.UnbrokenUndyingDrainLate
-                : MetalBatTalents.UnbrokenUndyingDrainEarly;
-            if (d != null)
+            if (!inUnbrokenWindup)
             {
-                d.Spirit = Math.Max(0f, d.Spirit - drainRate * dt);
-                d.OutOfCombatElapsed = 0f;
+                float drainRate = Elapsed >= MetalBatTalents.UnbrokenUndyingEscalationTime
+                    ? MetalBatTalents.UnbrokenUndyingDrainLate
+                    : MetalBatTalents.UnbrokenUndyingDrainEarly;
+                if (d != null)
+                {
+                    d.Spirit = Math.Max(0f, d.Spirit - drainRate * dt);
+                    d.OutOfCombatElapsed = 0f;
+                }
             }
             bool outOfSpirit = d == null || d.Spirit <= 1e-4f;
             bool timedOut = Elapsed >= MaxDuration - 1e-4f;
-            if (outOfSpirit || timedOut)
+            if (!inUnbrokenWindup && (outOfSpirit || timedOut))
             {
                 if (sim.IsAuthority && unit != null && unit.IsAlive)
                 {
@@ -163,15 +168,13 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>White 1 (Tempered Bat) wall-slam debuff: -20% Move Speed and -30% incoming healing for 4.0 s.</summary>
+    /// <summary>White 1 (Tempered Bat) wall-slam debuff: -50% Move Speed for 1.0 s.</summary>
     public sealed class MetalBatCrippledModifier : Modifier
     {
         public float TotalDuration { get; internal set; } = MetalBatTalents.TemperedBatCrippleDuration;
         public float SlowPct { get; internal set; } = MetalBatTalents.TemperedBatSlowPct;
-        public float HealReductionPct { get; internal set; } = MetalBatTalents.TemperedBatHealReductionPct;
 
         public override float MoveSpeedPercent => -SlowPct;
-        public override float IncomingHealingReductionPercent => HealReductionPct;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
 
         public static MetalBatCrippledModifier Of(Unit unit)
@@ -184,16 +187,13 @@ namespace Fbt.Core
         {
             w.Write(TotalDuration);
             w.Write(SlowPct);
-            w.Write(HealReductionPct);
         }
 
         internal override void Read(BinaryReader r)
         {
             TotalDuration = r.ReadSingle();
             SlowPct = r.ReadSingle();
-            HealReductionPct = r.ReadSingle();
-            if (!(TotalDuration > 0f && TotalDuration <= 20f) || !(SlowPct >= 0f && SlowPct <= 95f)
-                || !(HealReductionPct >= 0f && HealReductionPct <= 100f))
+            if (!(TotalDuration > 0f && TotalDuration <= 20f) || !(SlowPct >= 0f && SlowPct <= 95f))
                 throw new InvalidDataException("Bad Metal Bat crippled modifier.");
         }
     }

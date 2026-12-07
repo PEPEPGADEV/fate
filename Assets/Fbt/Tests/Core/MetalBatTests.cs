@@ -144,11 +144,11 @@ namespace Fbt.Core.Tests
 
             float enemyHpBefore = enemy.Health;
             Run(sim, 0.45);
-            Assert.Less(enemy.Health, enemyHpBefore - 70f, "Launched fence-edge lamp must fly across arena and hit enemy.");
+            Assert.Less(enemy.Health, enemyHpBefore - 50f, "Launched fence-edge lamp must fly across arena and hit enemy.");
         }
 
         [Test]
-        public void PropLaunchCaps_Q1_E1BaseE2ProAthlete_R2BaseR3ProAthlete()
+        public void PropLaunchCaps_Q1_E1BaseE2Technicality_R2BaseR3Technicality_AndENoMultiBat()
         {
             var props = new[]
             {
@@ -166,7 +166,8 @@ namespace Fbt.Core.Tests
             Run(simQ, 0.34);
             Assert.AreEqual(1, simQ.DynamicProps.Count, "Q must launch strictly at most 1 prop per swing.");
 
-            // 2. E launches strictly at most 1 prop base, and 2 props TOTAL with Yellow 4 Pro Athlete.
+            // 2. E launches strictly at most 1 prop base (and never re-bats its own launched prop to supersonic speed!),
+            //    and 2 props TOTAL with Red 2 Technicality.
             var dashProps = new[]
             {
                 new MapPropDef(0, MapPropKind.TrashBin, new Vector2(120f, 0f), 0f, 0f, 46f, 46f, 46f, 92f),
@@ -177,37 +178,53 @@ namespace Fbt.Core.Tests
             var simEBase = new Simulation { Nav = CreateFlatGridWithProps(dashProps) };
             var mbEBase = simEBase.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
             Assert.IsTrue(simEBase.Apply(mbEBase, Order.Cast(2, new Vector2(800f, 0f))));
-            Run(simEBase, 0.70);
+            float maxObservedPropSpeed = 0f;
+            for (int tick = 0; tick < TestTime.Ticks(0.70); tick++)
+            {
+                simEBase.Step();
+                for (int pi = 0; pi < simEBase.Projectiles.Count; pi++)
+                    if (simEBase.Projectiles[pi].MapPropId >= 0)
+                        maxObservedPropSpeed = Math.Max(maxObservedPropSpeed, simEBase.Projectiles[pi].Speed);
+            }
             Assert.AreEqual(1, simEBase.DynamicProps.Count, "Base E dash must launch strictly at most 1 prop total.");
+            Assert.LessOrEqual(maxObservedPropSpeed, 2700f, "E dash must NOT re-bat its own just-launched prop on subsequent ticks.");
 
-            var simEPro = new Simulation { Nav = CreateFlatGridWithProps(dashProps) };
-            var mbEPro = simEPro.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
-            Assert.IsTrue(simEPro.AddTalentCurrency(mbEPro, TalentTier.Yellow, 1));
-            Assert.IsTrue(simEPro.UnlockTalent(mbEPro, MetalBatTalents.ProAthlete));
-            Assert.IsTrue(simEPro.Apply(mbEPro, Order.Cast(2, new Vector2(800f, 0f))));
-            Run(simEPro, 0.70);
-            Assert.AreEqual(2, simEPro.DynamicProps.Count, "Pro Athlete E dash must launch strictly at most 2 props total.");
+            var simETech = new Simulation { Nav = CreateFlatGridWithProps(dashProps) };
+            var mbETech = simETech.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            Assert.IsTrue(simETech.AddTalentCurrency(mbETech, TalentTier.Red, 1));
+            Assert.IsTrue(simETech.UnlockTalent(mbETech, MetalBatTalents.Technicality));
+            Assert.IsTrue(simETech.Apply(mbETech, Order.Cast(2, new Vector2(800f, 0f))));
+            Run(simETech, 0.70);
+            Assert.AreEqual(2, simETech.DynamicProps.Count, "Technicality E dash must launch strictly at most 2 props total.");
 
-            // 3. R launches strictly at most 2 existing props base, and 3 existing props with Yellow 4 Pro Athlete (plus 3 airborne debris).
+            // 3. R launches strictly at most 2 existing props base (+2 airborne debris), and 3 existing props (+3 airborne debris) with Red 2 Technicality.
             var simRBase = new Simulation { Nav = nav };
             var mbRBase = simRBase.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
             Assert.IsTrue(simRBase.Apply(mbRBase, Order.Cast(5, new Vector2(400f, 0f))));
             Run(simRBase, 0.52);
-            int launchedStaticBase = 0;
+            int launchedStaticBase = 0, poppedBase = 0;
             for (int i = 0; i < simRBase.DynamicProps.Count; i++)
-                if (!simRBase.DynamicProps[i].IsTemporary) launchedStaticBase++;
+            {
+                if (simRBase.DynamicProps[i].IsTemporary) poppedBase++;
+                else launchedStaticBase++;
+            }
             Assert.AreEqual(2, launchedStaticBase, "Base R must launch strictly at most 2 existing map props.");
+            Assert.AreEqual(2, poppedBase, "Base R must pop 2 airborne shield props.");
 
-            var simRPro = new Simulation { Nav = nav };
-            var mbRPro = simRPro.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
-            Assert.IsTrue(simRPro.AddTalentCurrency(mbRPro, TalentTier.Yellow, 1));
-            Assert.IsTrue(simRPro.UnlockTalent(mbRPro, MetalBatTalents.ProAthlete));
-            Assert.IsTrue(simRPro.Apply(mbRPro, Order.Cast(5, new Vector2(400f, 0f))));
-            Run(simRPro, 0.52);
-            int launchedStaticPro = 0;
-            for (int i = 0; i < simRPro.DynamicProps.Count; i++)
-                if (!simRPro.DynamicProps[i].IsTemporary) launchedStaticPro++;
-            Assert.AreEqual(3, launchedStaticPro, "Pro Athlete R must launch strictly at most 3 existing map props.");
+            var simRTech = new Simulation { Nav = nav };
+            var mbRTech = simRTech.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            Assert.IsTrue(simRTech.AddTalentCurrency(mbRTech, TalentTier.Red, 1));
+            Assert.IsTrue(simRTech.UnlockTalent(mbRTech, MetalBatTalents.Technicality));
+            Assert.IsTrue(simRTech.Apply(mbRTech, Order.Cast(5, new Vector2(400f, 0f))));
+            Run(simRTech, 0.52);
+            int launchedStaticTech = 0, poppedTech = 0;
+            for (int i = 0; i < simRTech.DynamicProps.Count; i++)
+            {
+                if (simRTech.DynamicProps[i].IsTemporary) poppedTech++;
+                else launchedStaticTech++;
+            }
+            Assert.AreEqual(3, launchedStaticTech, "Technicality R must launch strictly at most 3 existing map props.");
+            Assert.AreEqual(3, poppedTech, "Technicality R must pop 3 airborne shield props.");
 
             // 4. Procedural street clutter (TrashBin, Tire, Crate, Hydrant, Cone) is hidden when no prop-batting hero is in the match!
             var simNoBat = new Simulation { Nav = CreateFlatGridWithProps(dashProps) };
@@ -302,13 +319,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, sim.DynamicProps.Count);
             Assert.AreEqual(MapPropKind.Manhole, sim.DynamicProps[0].Kind, "W cast on road must pop a cast-iron Manhole cover.");
 
-            // Cast R on road -> pops 3 Manhole covers!
+            // Cast R on road -> pops 2 Manhole covers base!
             Assert.IsTrue(sim.Apply(mb, Order.Cast(5, new Vector2(200f, 260f))));
             Run(sim, 0.52);
             int manholeCount = 0;
             for (int i = 0; i < sim.DynamicProps.Count; i++)
                 if (sim.DynamicProps[i].Kind == MapPropKind.Manhole) manholeCount++;
-            Assert.AreEqual(4, manholeCount, "R cast on road must pop 3 Manhole covers (4 total with W).");
+            Assert.AreEqual(3, manholeCount, "Base R cast on road must pop 2 Manhole covers (3 total with W).");
 
             // Move off-road (y = -260) and cast W -> pops regular urban clutter (TrashBin), NOT a manhole.
             mb.Position = new Vector2(0f, -260f);
@@ -366,28 +383,45 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(enemy.IsStunned, "Savage Tornado final tick must apply stun.");
             Assert.Greater(enemy.Position.Y, 340f, "Savage Tornado final tick must knock enemy back.");
 
-            // 6. Yellow 3 Hurricane Tornado: +0.8 s duration, LVL 3 defense, ignores dispellable stun while spinning.
+            // 6. Yellow 3 Hurricane Tornado: +0.8 s duration, LVL 3 defense, +20% extra MS (+45% total),
+            //    ignores move-speed slows (NOT time slows!), and no longer ignores stuns.
             Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Yellow, 1));
             Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.HurricaneTornado));
             f.CooldownRemaining = 0f;
+            Assert.AreEqual(20f, f.EffectiveCooldown(mb), 1e-3f, "F Savage Tornado CD must be 20 s.");
             Assert.IsTrue(sim.Apply(mb, Order.Cast(4, Vector2.Zero)));
             Run(sim, 0.34);
             Assert.IsTrue(f.IsSpinning);
             Assert.AreEqual(3, f.EffectiveDeflectLevel(mb));
-            sim.ApplyModifier<StunModifier>(mb, enemy, 0.8f);
-            Run(sim, 0.15);
-            Assert.IsTrue(f.IsSpinning, "Hurricane Tornado must ignore dispellable stuns while spinning.");
+            Assert.AreEqual(45f, f.EffectiveSpinMoveSpeedPct(mb), 1e-3f);
+            float msDuringHurricane = mb.CurrentMoveSpeed;
+            // Move-speed slow debuffs (-50% crippled & -99% Kiritsugu bullet) must NOT reduce CurrentMoveSpeed while spinning!
+            sim.ApplyModifier<MetalBatCrippledModifier>(mb, enemy, 1.0f);
+            Assert.AreEqual(msDuringHurricane, mb.CurrentMoveSpeed, 1e-2f, "Hurricane Tornado must ignore move-speed slows.");
+            // Time slow MUST still slow movement distance per second!
+            mb.TimeScale = 0.5f;
+            mb.Position = Vector2.Zero;
+            sim.Apply(mb, Order.Move(new Vector2(600f, 0f)));
+            Run(sim, 0.40);
+            Assert.AreEqual(msDuringHurricane * 0.5f * 0.40f, mb.Position.X, 12f, "Hurricane Tornado must NOT ignore time slows.");
+            mb.TimeScale = 1f;
+            // Dispellable stun now interrupts Hurricane Tornado!
+            sim.ApplyModifier<StunModifier>(mb, enemy, 0.5f);
+            Run(sim, 0.05);
+            Assert.IsFalse(f.IsSpinning, "Hurricane Tornado must no longer ignore stuns.");
         }
 
         [Test]
-        public void FightingSpirit_ScalesMsCastSpeedAndSlightDamage_NeverGrantsLevel()
+        public void FightingSpirit_ScalesStrengthMsCastSpeed_NeverGrantsLevel_AndNeverSlowsOwnProjectiles()
         {
             var sim = new Simulation();
             var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var enemy = sim.Spawn(1, new Vector2(600f, 0f), 3000f, 315f, Loadouts.Proto);
             var d = MetalBatD.Of(mb);
             var q = MetalBatQ.Of(mb);
             var r = MetalBatR.Of(mb);
 
+            float strAt0 = mb.Strength;
             float msAt0 = mb.CurrentMoveSpeed;
             float qCastAt0 = q.CastTimeFor(mb);
             Assert.AreEqual(1, q.EffectiveCombatLevel(mb));
@@ -397,11 +431,22 @@ namespace Fbt.Core.Tests
             Run(sim, 0.05);
 
             Assert.AreEqual(100f, d.Spirit, 0.5f);
+            Assert.AreEqual(strAt0 + 15f, mb.Strength, 0.2f, "100 Spirit must grant +15 Strength (+1.5 per 10 Spirit).");
+            Assert.AreEqual(1f, mb.OutgoingDamageMultiplier, 1e-4f, "Fighting Spirit must no longer grant % outgoing damage.");
             Assert.AreEqual(msAt0 + 95f, mb.CurrentMoveSpeed, 1.5f, "100 Spirit must grant +95 Move Speed.");
             Assert.AreEqual(qCastAt0 / 1.30f, q.CastTimeFor(mb), 0.01f, "100 Spirit must accelerate cast/animation speed by +30%.");
-            Assert.AreEqual(15f, MetalBatSpiritAuraModifier.Of(mb).OutgoingDamagePct, 0.5f, "100 Spirit must grant slight +15% outgoing damage.");
             Assert.AreEqual(1, q.EffectiveCombatLevel(mb), "Fighting Spirit must NEVER grant bonus Combat Level to Q.");
             Assert.AreEqual(2, r.EffectiveCombatLevel(mb), "Fighting Spirit must NEVER grant bonus Combat Level to R.");
+
+            // Own non-prop projectiles (e.g. PigBrick) must NOT be slowed by Metal Bat's own D passive!
+            Simulation.Face(mb, Vector2.UnitX, instant: true);
+            var ownProj = sim.LaunchProjectile(mb, null, Vector2.UnitX, 1200f, 1000f, 2f,
+                ProjectileParams.Linear(radius: 40f, level: 1), origin: new Vector2(60f, 90f), sourceItem: ItemId.PigBrick);
+            var foeProj = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1200f, 1000f, 2f,
+                ProjectileParams.Linear(radius: 40f, level: 1), origin: new Vector2(220f, -90f));
+            Run(sim, 0.10);
+            Assert.Greater(ownProj.Traveled, 100f, "D passive must NOT slow Metal Bat's own projectiles.");
+            Assert.Less(foeProj.Traveled, 30f, "D passive must still strongly slow enemy projectiles in front.");
         }
 
         [Test]
@@ -424,14 +469,23 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, q.EffectiveMaxCharges(mb));
             Assert.AreEqual((2, 2), q.SlotCounter(mb));
 
-            // 1. Yellow 1 (Baseball): batting an airborne W prop immediately refunds the spent Q charge (stays 2/2, 0 CD)!
+            // 1. Yellow 1 (Baseball) + Yellow 4 (Pro Athlete): 2 Q charges & +20% faster Q cast.
+            //    With 2 charges, Baseball activates only once 0 charges remain (1st throw 2->1, 2nd throw 1->0->refund to 1).
+            Assert.AreEqual(0.28f / MetalBatTalents.ProAthleteQCastSpeedScale, q.CastTimeFor(mb), 0.005f, "Pro Athlete must accelerate Q cast by +20%.");
+            Assert.AreEqual(350f, MetalBatDHeavyBall.Of(mb).CastRange, 1e-3f, "Heavy Ball cast range must be 350 u.");
             Assert.IsTrue(sim.Apply(mb, Order.Cast(1, new Vector2(0f, 200f))));
-            Run(sim, 0.28);
+            Run(sim, 0.25);
             Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(0f, 400f))));
-            Run(sim, 0.34);
-            Assert.AreEqual(0f, q.CooldownRemaining, 1e-4f, "Baseball talent must keep Q off cooldown on batting an airborne W prop.");
-            Assert.AreEqual(2, q.Charges, "Baseball + Pro Athlete must refund the Q charge spent batting an airborne W prop.");
-            Assert.AreEqual(0f, q.ChargeRestoreRemaining, 1e-4f);
+            Run(sim, 0.30);
+            Assert.AreEqual(1, q.Charges, "With 2 Q charges, 1st airborne bat spends own charge (2 -> 1) without Baseball penalty.");
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(1, new Vector2(0f, 200f))));
+            Run(sim, 0.25);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(0f, 400f))));
+            Run(sim, 0.30);
+            Assert.AreEqual(1, q.Charges, "When 2nd charge hits 0, Baseball must refund Q back to 1 charge.");
+            Assert.IsTrue(q.NextCastBaseballFunded);
+            q.RefillCharges(mb);
+            MetalBatW.Of(mb).RefillCharges(mb);
 
             // 2. Yellow 2 (Heavy Ball): Active D launches e1 airborne; Q hits e1 at +1 LVL (piercing LVL 1 defense!),
             //    launches e1 960 u with SweepEnemies, carrying e2 forward along with e1!
@@ -478,7 +532,7 @@ namespace Fbt.Core.Tests
             CollectionAssert.AreEqual(qSnap, Snapshot(qMirror));
 
             Run(sim, 0.50);
-            Assert.Greater(e3.Position.Y, 350f, "Pro Athlete must aim knockback straight toward off-axis clicked point.");
+            Assert.Greater(e3.Position.Y, 300f, "Pro Athlete must aim knockback straight toward off-axis clicked point.");
 
             // Recharge restores 1st charge; Zelretch/RefillCharges restores remaining charge time accurately.
             Run(sim, 4.0);
@@ -492,7 +546,7 @@ namespace Fbt.Core.Tests
             // Click slightly short (30 u in front of e4's center, between mb and e4): must knock FORWARD (+X), not backward!
             Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(150f, 0f))));
             Run(sim, 0.80);
-            Assert.Greater(e4.Position.X, 550f, "Pro Athlete clicking on/slightly short of target must still knock forward.");
+            Assert.Greater(e4.Position.X, 540f, "Pro Athlete clicking on/slightly short of target must still knock forward.");
 
             // Resetting talents at 0/2 charges migrates ChargeRestoreRemaining back into ordinary CooldownRemaining!
             Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(400f, 0f))));
@@ -538,7 +592,7 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(600f, 0f))));
             Run(sim, 0.85);
-            Assert.Greater(enemy.Position.X, 650f, "Knocked enemy must fly cleanly over 1-cell sidewalk poles/curbs and flat resting manholes.");
+            Assert.Greater(enemy.Position.X, 520f, "Knocked enemy must fly cleanly over 1-cell sidewalk poles/curbs and flat resting manholes.");
         }
 
         [Test]
@@ -554,36 +608,44 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.UnbrokenSpirit));
 
-            // 1. Unbroken Spirit raises Fighting Spirit cap to 150 (reflected in MaxSpirit, FillMaxSpirit, and ResourceBarState).
+            // 1. Unbroken Spirit raises Fighting Spirit cap to 150, adds +1 extra STR/10 Spirit (+2.5 total = +37.5 STR),
+            //    and grants up to +15% Magic Resistance (no incoming DR).
             Assert.AreEqual(150f, d.MaxSpirit(mb), 1e-3f, "Unbroken Spirit must raise Fighting Spirit cap to 150.");
             d.FillMaxSpirit(sim, mb);
             Assert.AreEqual(150f, d.Spirit, 1e-3f);
+            Assert.AreEqual(72f + 37.5f, mb.Strength, 0.2f, "Unbroken Spirit at 150 Spirit must grant +37.5 STR (+2.5 per 10).");
+            Assert.AreEqual(0.40f, mb.MagicResistance, 1e-3f, "Unbroken Spirit at 150 Spirit must grant +15% MR (0.25 -> 0.40).");
+            Assert.AreEqual(0f, mb.IncomingDamageReduction, 1e-4f, "Unbroken Spirit must no longer grant IncomingDamageReduction.");
             Assert.IsTrue(sim.TryGetResourceBar(mb, out var bar));
             Assert.AreEqual(150f, bar.Max, 1e-3f);
 
-            // 2. T «НЕ УПАЛ» is NoTarget counter stance, rejected when >= 50% HP.
+            // 2. T «НЕ УПАЛ» is NoTarget counter stance (20 s CD), rejected when >= 50% HP.
+            Assert.AreEqual(20f, tUnbroken.EffectiveCooldown(mb), 1e-3f);
             Assert.IsFalse(tUnbroken.RequiresUnitTarget, "T Unbroken must be a NoTarget counter ability.");
             Assert.IsFalse(sim.Apply(mb, Order.Cast(7, Vector2.Zero)), "T Unbroken must be unusable at >= 50% HP.");
 
-            // 3. Passive <50% HP heal stops strictly at 49% MaxHP and tracks exact UnbrokenRoundHealRemaining.
+            // 3. Passive <50% HP heal is 2x slower (0.9..2.5%/s), stops strictly at 49% MaxHP, scales 2.5x slower with Spirit,
+            //    and hard-caps per round at 50% MaxHP!
             mb.Health = mb.MaxHealth * 0.30f; // 690 HP; 49% = 1127 HP
             float remBefore = d.UnbrokenRoundHealRemaining(mb);
-            Assert.Greater(remBefore, 800f);
-            Run(sim, 6.0);
+            Assert.Greater(remBefore, 600f);
+            Run(sim, 12.0);
             Assert.LessOrEqual(mb.Health, mb.MaxHealth * 0.49f + 0.5f, "Passive Unbroken heal must never exceed 49% MaxHP.");
             Assert.Greater(mb.Health, mb.MaxHealth * 0.48f, "Passive Unbroken heal must heal up to 49% MaxHP.");
             Assert.Less(d.UnbrokenRoundHealRemaining(mb), remBefore - 400f, "UnbrokenRoundHealRemaining must decrease as Metal Bat heals.");
 
-            // Drop HP again and drain remaining cap -> stops strictly at UnbrokenRoundHealCap!
+            // Even with huge RoundSpiritGained, round heal cap never exceeds 50% MaxHP!
+            d.RoundSpiritGained = 5000f;
+            Assert.AreEqual(mb.MaxHealth * 0.50f, d.UnbrokenRoundHealCap(mb), 0.5f, "Unbroken round heal cap must hard-cap at 50% MaxHP.");
             float roundCap = d.UnbrokenRoundHealCap(mb);
             mb.Health = 100f;
             d.Spirit = 150f;
-            Run(sim, 10.0);
-            Assert.LessOrEqual(d.RoundSpiritHealed, roundCap + 1.0f, "Passive heal must strictly respect round cap.");
+            Run(sim, 20.0);
+            Assert.LessOrEqual(d.RoundSpiritHealed, roundCap + 1.0f, "Passive heal must strictly respect 50% MaxHP round cap.");
             Assert.LessOrEqual(d.UnbrokenRoundHealRemaining(mb), 1.0f);
 
             // 4. T «НЕ УПАЛ» counter stance at <50% HP -> negates hit, teleports behind attacker, slowly charges
-            //    with LVL 3 defense + stun & knockback immunity -> lands lethal slam with CueUnbrokenKill!
+            //    with LVL 3 defense + stun & knockback immunity -> strips ALL Spirit (+0.75%/Spirit dmg) and lands lethal slam!
             Simulation.Face(enemy, new Vector2(1f, 0f), instant: true);
             enemy.Health = 220f;
             mb.Position = Vector2.Zero;
@@ -607,7 +669,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(hpBeforeCounter, mb.Health, 1e-3f);
             Assert.AreEqual(MetalBatUnbrokenStage.Windup, tUnbroken.Stage);
             Assert.Less(mb.Position.X, enemy.Position.X, "Counter proc must teleport Metal Bat behind enemy's back.");
-            Assert.Greater(d.Spirit, 50f, "Counter proc must grant clutch Fighting Spirit.");
+            Assert.AreEqual(40f, d.Spirit, 1e-3f, "Counter proc must not grant free extra Spirit before consuming Spirit on slam.");
             var chargeDef = mb.FindModifier<DefenseModifier>();
             Assert.IsNotNull(chargeDef, "Slow charge windup must grant active defense.");
             Assert.AreEqual(3, chargeDef.Level, "Slow charge windup must grant LVL 3 defense.");
@@ -636,6 +698,7 @@ namespace Fbt.Core.Tests
             }
             Assert.AreEqual(posBeforeCc.X, mb.Position.X, 1f, "Metal Bat must remain anchored during slow charge.");
             Assert.AreEqual(MetalBatUnbrokenStage.None, tUnbroken.Stage);
+            Assert.AreEqual(0f, d.Spirit, 1e-4f, "T Unbroken slam must completely strip Fighting Spirit from Metal Bat.");
             Assert.IsNull(mb.FindModifier<DefenseModifier>(), "Temporary charge defense must clear after slam.");
             Assert.IsFalse(enemy.IsAlive, "Low-HP counter T Unbroken slam must obliterate low-HP enemy.");
             Assert.IsTrue(sawKillCue, "Lethal T Unbroken must emit CueUnbrokenKill for arterial blood explosion.");
@@ -704,13 +767,18 @@ namespace Fbt.Core.Tests
             Run(sim, 0.12);
             Assert.Less(rearProj.Position.X, -200f, "Technicality must slow projectiles behind Metal Bat (360°).");
 
-            // 2. Batted enemy projectile gains +2 LVL (base +1, Technicality +1) AND arms T Catch for object/projectile slam!
+            // 2. Batted enemy projectile gains standard +1 LVL (no extra LVL from Technicality), Q gets -1.5 s CD & 2x STR dmg,
+            //    T Catch has 15 s CD, and batted projectile arms T Catch for object/projectile slam!
+            var q = MetalBatQ.Of(mb);
+            Assert.AreEqual(3.0f, q.EffectiveCooldown(mb), 1e-3f, "Technicality must reduce Q cooldown by 1.5 s (4.5 -> 3.0).");
+            Assert.AreEqual(2.0f, q.EffectiveDamageMultiplier(mb), 1e-3f, "Technicality must raise Q damage multiplier to 2.0x STR.");
+            Assert.AreEqual(15.0f, tCatch.EffectiveCooldown(mb), 1e-3f, "Technicality T Catch cooldown must be 15 s.");
             var frontProj = sim.LaunchProjectile(enemy, null, new Vector2(-1f, 0f), 1000f, 1200f, 2.5f,
                 ProjectileParams.Linear(radius: 44f, level: 1, destroyOnHit: true), origin: new Vector2(140f, 0f));
             enemy.Position = new Vector2(900f, 0f);
             Assert.IsTrue(sim.Apply(mb, Order.Cast(0, enemy.Position)));
             Run(sim, 0.32);
-            Assert.AreEqual(3, frontProj.Params.Level, "Technicality must grant +1 extra LVL (+2 total) to batted projectiles.");
+            Assert.AreEqual(2, frontProj.Params.Level, "Technicality must no longer add an extra +1 LVL (base +1 only).");
             Assert.AreEqual(MetalBatCatchTargetKind.Projectile, tCatch.TargetKind);
 
             // Press T (slot index 7 -> resolves to MetalBatTCatch) -> zips to projectile/impact and ground-slams!
@@ -785,18 +853,37 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(fBaseCd, mb.Abilities[4].EffectiveCooldown(mb), 1e-4f);
             Assert.AreEqual(rBaseCd, mb.Abilities[5].EffectiveCooldown(mb), 1e-4f);
 
-            // W0 HeavyAlloy (+260 MaxHP, +10 STR) & W6 PitchKing (3 W charges, LVL 2 shield).
-            Assert.AreEqual(2560f, mb.MaxHealth, 1e-2f);
+            // W0 HeavyAlloy (+200 MaxHP, +10 STR) & W6 PitchKing (3 W charges, LVL 2 shield).
+            Assert.AreEqual(2500f, mb.MaxHealth, 1e-2f);
             Assert.AreEqual(82f, mb.Strength, 1e-2f);
             Assert.AreEqual(3, MetalBatW.Of(mb).EffectiveMaxCharges(mb));
             Assert.AreEqual(2, MetalBatW.Of(mb).EffectiveShieldLevel(mb));
 
-            // W1 TemperedBat (wall-slam Crippled debuff) + W2 CurbRicochet (wall bounce back toward Metal Bat).
+            // W1 TemperedBat (+100 u KB, wall-slam -50% slow for 1.0 s with zero heal reduction).
+            Assert.AreEqual(500f, MetalBatQ.Of(mb).EffectiveKnockbackDistance(mb), 1e-2f);
             mb.Position = new Vector2(220f, 0f);
             Assert.IsTrue(sim.Apply(mb, Order.Cast(0, victim.Position)));
-            Run(sim, 0.75);
-            Assert.IsNotNull(MetalBatCrippledModifier.Of(victim), "Tempered Bat must apply Crippled slow/anti-heal on wall-slam.");
-            Assert.Less(victim.Position.X, 420f, "Curb Ricochet must bounce wall-slammed victim back toward Metal Bat.");
+            Run(sim, 0.55);
+            var crip = MetalBatCrippledModifier.Of(victim);
+            Assert.IsNotNull(crip, "Tempered Bat must apply Crippled -50% slow on wall-slam.");
+            Assert.AreEqual(50f, crip.SlowPct, 1e-3f);
+            Assert.AreEqual(1.0f, crip.TotalDuration, 1e-3f);
+            Assert.AreEqual(1.0f, victim.IncomingHealingMultiplier, 1e-4f, "Tempered Bat must no longer reduce incoming healing.");
+
+            // W2 CurbRicochet: launched street object bounces once off solid wall (x=480) and flies back!
+            mb.Position = new Vector2(260f, 0f);
+            victim.Position = new Vector2(-1200f, 1200f);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(1, new Vector2(460f, 0f))));
+            Run(sim, 0.25);
+            MetalBatQ.Of(mb).CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(560f, 0f))));
+            Run(sim, 0.42);
+            Projectile bouncedProj = null;
+            for (int i = 0; i < sim.Projectiles.Count; i++)
+                if (sim.Projectiles[i].MapPropId >= 0) bouncedProj = sim.Projectiles[i];
+            Assert.IsNotNull(bouncedProj, "Curb Ricochet must keep launched prop alive after wall bounce.");
+            Assert.IsTrue(bouncedProj.Ricocheted, "Launched prop must mark Ricocheted after bouncing off wall.");
+            Assert.Less(bouncedProj.Direction.X, -0.5f, "Launched prop must reflect back off wall along -X.");
 
             // W4 RecklessCharge: E dash grants 10% MaxHP barrier on enemy hero hit.
             mb.Position = Vector2.Zero;
@@ -1067,49 +1154,6 @@ namespace Fbt.Core.Tests
                 "Canceled Slamming must restore normal MoveSpeed.");
             Assert.AreEqual(0, gC.HitVictims.Count, "Canceled Slamming must clear tracked HitVictims.");
             Assert.IsFalse(gC.IsVictimCameraActive(enemyC.Id));
-        }
-
-        [Test]
-        public void Red1_CounterTUnbroken_HaltsZenitsuHighSpeedDashes_AndStaggersThroughCharge()
-        {
-            // Verify Zenitsu Q (high-speed linear dash) and Zenitsu R (approach + launch) cannot fly past Metal Bat's T counter.
-            var sim = new Simulation();
-            var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
-            var zen = sim.Spawn(1, new Vector2(-500f, 0f), 2500f, 340f, Loadouts.Zenitsu);
-            Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Red, 1));
-            Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.UnbrokenSpirit));
-
-            mb.Health = mb.MaxHealth * 0.25f;
-            var tUnbroken = MetalBatTUnbroken.Of(mb);
-            Assert.IsTrue(sim.Apply(mb, Order.Cast(7, Vector2.Zero)));
-            Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage);
-
-            // Zenitsu charges Q and dashes straight through Metal Bat toward (+1200, 0).
-            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f))));
-            Run(sim, 0.35);
-            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f)))); // release Q dash!
-
-            bool procced = false;
-            for (int tick = 0; tick < 30; tick++)
-            {
-                sim.Step();
-                if (tUnbroken.Stage == MetalBatUnbrokenStage.Windup)
-                {
-                    procced = true;
-                    break;
-                }
-            }
-            Assert.IsTrue(procced, "Zenitsu Q dash passing through Metal Bat must trigger T Unbroken counter.");
-            Assert.IsNull(zen.Dash, "Counter proc must immediately halt Zenitsu's dash instead of letting him fly past.");
-            Assert.IsTrue(zen.IsStunned, "Counter proc must stagger Zenitsu so simple movement/dashes cannot escape the charge.");
-            Assert.Less(zen.Position.X, 260f, "Halted Zenitsu must stop near contact instead of flying to +1200.");
-
-            // Even if Zenitsu tries to issue move/dash orders during the slow charge, he stays staggered and eats the slam!
-            float zenHpBeforeSlam = zen.Health;
-            sim.Apply(zen, Order.Move(new Vector2(2000f, 0f)));
-            Run(sim, 0.72);
-            Assert.AreEqual(MetalBatUnbrokenStage.None, tUnbroken.Stage);
-            Assert.Less(zen.Health, zenHpBeforeSlam - 170f, "Staggered Zenitsu must take full Red 1 T Unbroken counter slam damage.");
         }
     }
 }

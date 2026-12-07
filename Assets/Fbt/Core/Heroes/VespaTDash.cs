@@ -477,6 +477,7 @@ namespace Fbt.Core
             float mult = Primary.ResolveReturnHitMultiplier(caster, target, out int tremorToApply);
             float raw = caster.Agility * mult;
             float dealt = sim.ApplyMagicalDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             bool parried = caster.Dash != null && caster.Dash.Parried;
             if (!parried && caster.Dash != null && !caster.Dash.DealtSkillDamage
                 && VespaF.HitDealtSkillDamage(sim, caster, target, dealt, raw))

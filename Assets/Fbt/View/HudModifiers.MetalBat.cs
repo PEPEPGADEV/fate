@@ -43,8 +43,8 @@ namespace Fbt.View
                     var d = MetalBatD.Of(unit);
                     float spirit = d != null ? d.Spirit : 0f;
                     float maxSpirit = d != null ? d.MaxSpirit(unit) : 100f;
-                    if (spirit <= 1e-3f && aura.OutgoingDamagePct <= 1e-3f
-                        && aura.MoveSpeedAdd <= 1e-3f && aura.IncomingDrPct <= 1e-3f)
+                    if (spirit <= 1e-3f && aura.StrengthAdd <= 1e-3f
+                        && aura.MoveSpeedAdd <= 1e-3f && aura.MagicResistAdd <= 1e-4f)
                         return true;
 
                     bool broken = unit.ArePassivesDisabled;
@@ -64,8 +64,8 @@ namespace Fbt.View
                         Description = !includeTooltipText ? null
                             : broken
                                 ? $"Отключено эффектом Break: бонусы не действуют (Дух {spirit:0}/{maxSpirit:0})."
-                                : $"Боевой Дух: {spirit:0}/{maxSpirit:0}. Даёт +{aura.MoveSpeedAdd:0} скорости бега, +{castSpeedPct:0.#}% скорости анимаций и кастов, +{aura.OutgoingDamagePct:0.#}% исходящего урона"
-                                  + (aura.IncomingDrPct > 0.1f ? $" и −{aura.IncomingDrPct:0.#}% входящего урона." : "."),
+                                : $"Боевой Дух: {spirit:0}/{maxSpirit:0}. Даёт +{aura.StrengthAdd:0.#} Силы, +{aura.MoveSpeedAdd:0} скорости бега, +{castSpeedPct:0.#}% скорости анимаций и кастов"
+                                  + (aura.MagicResistAdd > 0.001f ? $" и +{aura.MagicResistAdd * 100f:0.#}% маг. сопротивления." : "."),
                     });
                     return true;
                 }
@@ -124,7 +124,7 @@ namespace Fbt.View
                         Fraction = crip.TotalDuration > 0.01f ? Mathf.Clamp01(crip.Remaining / crip.TotalDuration) : -1f,
                         Title = "Закалённая бита",
                         Description = includeTooltipText
-                            ? $"Тяжёлый удар о стену: −{crip.SlowPct:0}% скорости бега и −{crip.HealReductionPct:0}% входящего исцеления."
+                            ? $"Тяжёлый удар о стену: −{crip.SlowPct:0}% скорости бега."
                             : null,
                     });
                     return true;
@@ -237,8 +237,8 @@ namespace Fbt.View
                     CombatLevel = deflectLvl,
                     Title = "Дикий Торнадо",
                     Description = includeTooltipText
-                        ? $"Вращение битой: +{spin.SpinMoveSpeedPct:0}% к скорости бега, защита и отражение нетаргетных снарядов LVL {deflectLvl} (пробивается таргетными скиллами), стан {spin.FinalStunDuration:0.##} с последним ударом."
-                          + (hurricane ? " Ураганный торнадо: игнорирует развеиваемые оглушения." : "")
+                        ? $"Вращение битой: +{spin.EffectiveSpinMoveSpeedPct(unit):0}% к скорости бега, защита и отражение нетаргетных снарядов LVL {deflectLvl} (пробивается таргетными скиллами), стан {spin.FinalStunDuration:0.##} с последним ударом."
+                          + (hurricane ? " Ураганный торнадо: невосприимчивость к замедлениям скорости передвижения." : "")
                         : null,
                 });
             }
@@ -262,10 +262,11 @@ namespace Fbt.View
                     float baseCapHp = unit.MaxHealth * MetalBatTalents.UnbrokenHealBaseRoundCapFraction;
                     float spiritBonusHp = unit.MaxHealth * mbd.RoundSpiritGained * MetalBatTalents.UnbrokenHealCapFractionPerSpirit;
                     float hpPer100Spirit = unit.MaxHealth * (MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f);
-                    healDesc = $"Осталось вылечить в раунде: {remInt} HP (вылечено {healedInt} из {capInt} HP).\n"
+                    int hardCapHp = Mathf.RoundToInt(unit.MaxHealth * MetalBatTalents.UnbrokenHealMaxRoundCapFraction);
+                    healDesc = $"Осталось вылечить в раунде: {remInt} HP (вылечено {healedInt} из {capInt} HP, потолок {hardCapHp} HP).\n"
                         + $"Формула лимита: {MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f:0}% макс. HP ({Mathf.RoundToInt(baseCapHp)} HP) "
                         + $"+ {MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f:0.##}% макс. HP за 1 ед. набранного за раунд Духа "
-                        + $"(+{Mathf.RoundToInt(hpPer100Spirit)} HP за 100 Духа; сейчас набрано {Mathf.RoundToInt(mbd.RoundSpiritGained)} Духа → +{Mathf.RoundToInt(spiritBonusHp)} HP).\n"
+                        + $"(+{Mathf.RoundToInt(hpPer100Spirit)} HP за 100 Духа; сейчас набрано {Mathf.RoundToInt(mbd.RoundSpiritGained)} Духа → +{Mathf.RoundToInt(spiritBonusHp)} HP, макс. {MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f:0}% макс. HP).\n"
                         + $"Лечит при <50% HP вплоть до 49% HP со скоростью {MetalBatTalents.UnbrokenHealBasePctPerSec * 100f:0.#}%–{(MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f:0.#}% макс. HP/с (макс. Дух {mbd.MaxSpirit(unit):0}).";
                 }
                 results.Add(new HudBuffInfo

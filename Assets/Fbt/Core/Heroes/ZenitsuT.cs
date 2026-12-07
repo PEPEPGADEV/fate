@@ -115,7 +115,11 @@ namespace Fbt.Core
             {
                 LastOpeningTick = sim.Tick; OpeningPosition = caster.Position;
                 Simulation.Face(caster, Aim(caster.Position, center, caster.Facing, out _), instant: true);
-                if (!sim.IsDirectOnlyFrom(victim, caster.Team)) Damage(sim, caster, victim, InitialDamage);
+                if (!sim.IsDirectOnlyFrom(victim, caster.Team))
+                {
+                    float openDealt = Damage(sim, caster, victim, InitialDamage);
+                    if (sim.WasHitCountered(caster, victim, openDealt)) return;
+                }
                 if (Lost(sim, caster, victim) || !caster.IsAlive || caster.IsStunned) return;
                 int originalPasses = MinPasses + (int)MathF.Floor((MaxPasses - MinPasses) * progress + 1e-5f);
                 var points = new Vector2[originalPasses / 2 + 2];
@@ -269,7 +273,12 @@ namespace Fbt.Core
                     {
                         if (!sim.CanHitEnemy(caster, victim, isDirect: false)
                             || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, victim)) > PulseRadius * PulseRadius) continue;
-                        sim.ApplyMagicalDamage(caster, victim, caster.Agility * PulseDamage);
+                        float pulseDealt = sim.ApplyMagicalDamage(caster, victim, caster.Agility * PulseDamage);
+                        if (sim.WasHitCountered(caster, victim, pulseDealt))
+                        {
+                            if (caster.Casting != this || !caster.IsAlive || Simulation.IsEffectivelyStunned(caster)) break;
+                            continue;
+                        }
                         sim.ApplyModifier<StunModifier>(victim, caster, PulseStun);
                     }
                 }

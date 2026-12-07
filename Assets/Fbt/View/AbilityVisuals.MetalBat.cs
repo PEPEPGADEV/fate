@@ -47,39 +47,39 @@ namespace Fbt.View
             bool streetTough = MetalBatTalents.HasStreetTough(u);
             bool spiritGrip = MetalBatTalents.HasSpiritGrip(u);
             bool unbroken = MetalBatTalents.HasUnbrokenSpirit(u);
-            bool technicality = MetalBatTalents.HasTechnicality(u);
 
             float decayDelay = d.SpiritDecayDelay + (streetTough ? MetalBatTalents.StreetToughDecayDelayBonus : 0f);
             float slowAngle = d.EffectiveSlowAngle(u);
-            int batLvlBonus = 1 + (technicality ? MetalBatTalents.TechnicalityExtraBatLevel : 0);
             int slowPct = Mathf.RoundToInt((1f - d.SlowSpeedScale) * 100f);
             float spiritPerBat = spiritGrip ? MetalBatTalents.SpiritGripBatSpirit : d.SpiritOnBat;
 
             string slowDesc = slowAngle >= 359.5f
-                ? $"Глаз Бэттера (Техничность): в радиусе {d.SlowRadius:0} u вокруг Стальной Биты (360°) замедляет неотбитые снаряды на −{slowPct}% (×{d.SlowSpeedScale:0.##})."
-                : $"Глаз Бэттера: в секторе {slowAngle:0}° радиусом {d.SlowRadius:0} u перед собой замедляет неотбитые снаряды на −{slowPct}% (×{d.SlowSpeedScale:0.##}).";
+                ? $"Глаз Бэттера (Техничность): в радиусе {d.SlowRadius:0} u вокруг Стальной Биты (360°) замедляет чужие неотбитые снаряды на −{slowPct}% (×{d.SlowSpeedScale:0.##}, собственные снаряды не замедляет)."
+                : $"Глаз Бэттера: в секторе {slowAngle:0}° радиусом {d.SlowRadius:0} u перед собой замедляет чужие неотбитые снаряды на −{slowPct}% (×{d.SlowSpeedScale:0.##}, собственные снаряды не замедляет).";
 
             float maxSpirit = d.MaxSpirit(u);
             float maxMsBonus = unbroken ? d.MaxSpiritMoveSpeed * 1.25f : d.MaxSpiritMoveSpeed;
             float maxCastBonus = unbroken ? 35f : d.MaxSpiritCastSpeedPct;
-            float maxDmgBonus = unbroken ? d.MaxSpiritDamagePct * 1.333f : d.MaxSpiritDamagePct;
+            float strPer10 = d.EffectiveStrengthPer10Spirit(u);
+            float maxStrBonus = (maxSpirit / 10f) * strPer10;
 
             string text =
                 $"Пассивно — Боевой Дух (0–{maxSpirit:0}): получение урона, попадания умениями (+{d.SpiritOnAbilityHit:0}), отбивание вражеских снарядов или попадания запущенными объектами (+{spiritPerBat:0}) и столкновения копят Дух, постепенно накаляя стальные эффекты до алого (холостые касты и промахи Дух не дают). " +
-                $"От стаков даёт до +{maxMsBonus:0} скорости бега, до +{maxCastBonus:0}% скорости анимаций и кастов и слегка повышает урон (до +{maxDmgBonus:0.#}%). Боевой LVL не повышает. " +
+                $"Даёт +{strPer10:0.#} Силы за каждые 10 Духа (до +{maxStrBonus:0.#} СИЛ), до +{maxMsBonus:0} скорости бега и до +{maxCastBonus:0}% скорости анимаций и кастов. Боевой LVL не повышает. " +
                 $"Вне боя {decayDelay:0.#} с спадает по {d.SpiritDecayPerSec:0.#}/с.\n" +
                 $"{slowDesc}\n" +
-                $"Боулинг и улица: стена — {d.WallSlamDamageMult:0.##}× СИЛ{MbDmg(u, d.WallSlamDamageMult)} и стан {d.WallSlamStun:0.##} с; столкновение юнитов — {d.UnitCollisionDamageMult:0.##}× СИЛ{MbDmg(u, d.UnitCollisionDamageMult)} и стан {d.UnitCollisionStun:0.##} с; удар об объект — {d.PropCollisionDamageMult:0.##}× СИЛ{MbDmg(u, d.PropCollisionDamageMult)} и стан {d.PropCollisionStun:0.##} с. " +
-                $"Отбитые снаряды получают +{batLvlBonus} LVL (до LVL 5). Машины всегда остаются на месте, а малые объекты разбиваются при попадании во врага и остаются лежать при промахе.";
+                $"Боулинг и улица: столкновения врага о стены, других героев и объекты наносят {d.WallSlamDamageMult:0.##}× СИЛ{MbDmg(u, d.WallSlamDamageMult)} и оглушают на {d.WallSlamStun:0.##} с. " +
+                "Отбитые снаряды получают +1 LVL (до LVL 5). Машины всегда остаются на месте, а малые объекты разбиваются при попадании во врага и остаются лежать при промахе.";
 
             if (unbroken)
             {
-                float capPct = (MetalBatTalents.UnbrokenHealBaseRoundCapFraction + d.RoundSpiritGained * MetalBatTalents.UnbrokenHealCapFractionPerSpirit) * 100f;
+                float capPct = Mathf.Min(MetalBatTalents.UnbrokenHealMaxRoundCapFraction,
+                    MetalBatTalents.UnbrokenHealBaseRoundCapFraction + d.RoundSpiritGained * MetalBatTalents.UnbrokenHealCapFractionPerSpirit) * 100f;
                 string liveHeal = u != null
                     ? $" — сейчас осталось {Mathf.RoundToInt(d.UnbrokenRoundHealRemaining(u))} из {Mathf.RoundToInt(d.UnbrokenRoundHealCap(u))} HP"
                     : "";
-                text += $"\nНесломленный дух: кап Духа {MetalBatTalents.UnbrokenSpiritMaxSpirit:0}, +{Mathf.RoundToInt((MetalBatTalents.UnbrokenSpiritGainScale - 1f) * 100f)}% набора Духа, до {MetalBatTalents.UnbrokenSpiritMaxDrPct:0}% снижения входящего урона. " +
-                        $"При <50% HP лечит до 49% HP (лимит за раунд: {MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f:0}% макс. HP + {MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f:0.##}% макс. HP за 1 ед. набранного за раунд Духа; сейчас {capPct:0.#}%{liveHeal}). " +
+                text += $"\nНесломленный дух: кап Духа {MetalBatTalents.UnbrokenSpiritMaxSpirit:0}, +{Mathf.RoundToInt((MetalBatTalents.UnbrokenSpiritGainScale - 1f) * 100f)}% набора Духа, до +{Mathf.RoundToInt(MetalBatTalents.UnbrokenSpiritMaxMagicResist * 100f)}% маг. сопротивления. " +
+                        $"При <50% HP лечит до 49% HP ({MetalBatTalents.UnbrokenHealBasePctPerSec * 100f:0.#}%–{(MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f:0.#}% макс. HP/с; лимит за раунд: {MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f:0}% + {MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f:0.##}% макс. HP за 1 Духа, потолок {MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f:0}% макс. HP; сейчас {capPct:0.#}%{liveHeal}). " +
                         $"При смертельном уроне остаётся на 1 HP, пока есть Дух (20/с, после 5 с — 40/с, гарантированная смерть через 10 с).";
             }
             if (spiritGrip)
@@ -127,6 +127,7 @@ namespace Fbt.View
         static string DescribeMetalBatQ(Ability a, Unit u)
         {
             if (!(a is Core.MetalBatQ q)) return null;
+            float dmgMult = q.EffectiveDamageMultiplier(u);
             float kb = q.EffectiveKnockbackDistance(u);
             int effLvl = q.EffectiveCombatLevel(u);
             int maxCharges = q.EffectiveMaxCharges(u);
@@ -135,19 +136,19 @@ namespace Fbt.View
                 : $"КД {q.EffectiveCooldown(u):0.#} с";
             string text =
                 $"Наводимый горизонтальный взмах битой ({q.CastTimeFor(u):0.##} с каст, {cdPart}, LVL {effLvl}) в полукруге {q.SwingAngle:0}° радиусом {q.SwingRadius:0} u: " +
-                $"наносит {q.DamageMultiplier:0.##}× СИЛ{MbDmg(u, q.DamageMultiplier)} маг. урона, оглушает на {q.KnockbackStunDuration:0.##} с, отбрасывает на {kb:0} u (боулинг со стенами, врагами и объектами) и даёт +{q.SpiritOnHit:0} Духа при попадании. " +
+                $"наносит {dmgMult:0.##}× СИЛ{MbDmg(u, dmgMult)} маг. урона, оглушает на {q.KnockbackStunDuration:0.##} с, отбрасывает на {kb:0} u (боулинг со стенами, врагами и объектами) и даёт +{q.SpiritOnHit:0} Духа при попадании. " +
                 $"Отбивает все снаряды (до LVL {effLvl + 1}) и запускает максимум 1 уличный или подброшенный (W/R) объект.";
 
             if (u != null && maxCharges > 1 && q.Charges < maxCharges)
                 text += $" Сейчас зарядов: {q.Charges}/{maxCharges} (след. через {q.ChargeRestoreRemaining:0.0} с).";
             if (MetalBatTalents.HasBaseball(u))
                 text += maxCharges > 1
-                    ? "\nБейсбол: отбивание подброшенного W или R объекта мгновенно возвращает 1 заряд Q."
-                    : "\nБейсбол: отбивание подброшенного W или R объекта мгновенно сбрасывает КД Q.";
+                    ? $"\nБейсбол: при 0 оставшихся зарядах отбивание подброшенного W/R объекта возвращает заряд Q; последующие такие броски за {MetalBatTalents.BaseballChainWindow:0.#} с наносят −20%..−60% урона."
+                    : $"\nБейсбол: отбивание подброшенного W/R объекта сбрасывает КД Q; последующие такие броски за {MetalBatTalents.BaseballChainWindow:0.#} с наносят −20%..−60% урона.";
             if (MetalBatTalents.HasHeavyBall(u))
-                text += $"\nТяжёлый мяч: удар по подброшенному D врагу получает +1 LVL, +{MetalBatTalents.HeavyBallQBonusDamageMult:0.##}× СИЛ урона, летит на {MetalBatTalents.HeavyBallQKnockbackDistance:0} u и забирает с собой всех задетых врагов.";
+                text += $"\nТяжёлый мяч: удар по подброшенному D врагу получает +1 LVL, +{MetalBatTalents.HeavyBallQBonusDamageMult:0.##}× СИЛ урона, летит на {MetalBatTalents.HeavyBallQKnockbackDistance + (MetalBatTalents.HasTemperedBat(u) ? MetalBatTalents.TemperedBatKnockbackBonus : 0f):0} u и забирает с собой всех задетых врагов.";
             if (MetalBatTalents.HasProAthlete(u))
-                text += "\nПрофессиональный спортсмен: 2 заряда Q; отброс врагов, объектов и снарядов летит точно в точку клика.";
+                text += $"\nПрофессиональный спортсмен: 2 заряда Q, +{Mathf.RoundToInt((MetalBatTalents.ProAthleteQCastSpeedScale - 1f) * 100f)}% скорости каста Q; отброс врагов, объектов и снарядов летит точно в точку клика.";
             return text;
         }
 
@@ -176,7 +177,7 @@ namespace Fbt.View
                 $"Наводимый подброс уличного объекта ({w.CastTimeFor(u):0.##} с каст, до {maxCharges} зарядов, восстановление {restore:0.#} с): " +
                 $"подбрасывает прямо перед Стальной Битой ({w.TossForwardOffset:0} u) уличный предмет (на асфальтовых дорогах — канализационный люк!), зависающий в воздухе на {w.AirDuration:0.##} с.\n" +
                 $"В воздухе объект работает как щит LVL {shieldLvl}, останавливая вражеские снаряды, рывки и умения.\n" +
-                $"Если отбить его битой (Q / E / R), летит как скоростной снаряд LVL 2 (от {Core.MetalBatD.AirborneBattedMinMultiplier:0.##}× СИЛ{MbDmg(u, Core.MetalBatD.AirborneBattedMinMultiplier)}, стан ≥0.65 с, отброс ≥520 u); разбивается о врага или остаётся лежать при промахе.";
+                "Если отбить его битой (Q / E / R), летит как скоростной снаряд LVL 2 (сохраняя собственный урон, стан и отбрасывание объекта); разбивается о врага или остаётся лежать при промахе.";
 
             if (u != null && w.Charges < maxCharges)
                 text += $" Сейчас зарядов: {w.Charges}/{maxCharges} (след. через {w.ChargeRestoreRemaining:0.0} с).";
@@ -232,15 +233,16 @@ namespace Fbt.View
         {
             if (!(a is Core.MetalBatF f)) return null;
             float dur = f.EffectiveSpinDuration(u);
+            float msPct = f.EffectiveSpinMoveSpeedPct(u);
             int deflectLvl = f.EffectiveDeflectLevel(u);
             string text =
                 $"Подвижное вращение с битой ({f.CastTimeFor(u):0.##} с каст без остановки движения, КД {f.EffectiveCooldown(u):0.#} с, LVL {f.EffectiveCombatLevel(u)}) на {dur:0.#} с: " +
-                $"даёт +{f.SpinMoveSpeedPct:0}% к скорости бега и защиту LVL {deflectLvl} (пробивается таргетными скиллами), каждые {f.SpinTickInterval:0.##} с наносит в радиусе {f.SpinRadius:0} u по {f.TickDamageMultiplier:0.##}× СИЛ{MbDmg(u, f.TickDamageMultiplier)} маг. урона и подтягивает врагов внутрь. " +
+                $"даёт +{msPct:0}% к скорости бега и защиту LVL {deflectLvl} (пробивается таргетными скиллами), каждые {f.SpinTickInterval:0.##} с наносит в радиусе {f.SpinRadius:0} u по {f.TickDamageMultiplier:0.##}× СИЛ{MbDmg(u, f.TickDamageMultiplier)} маг. урона и подтягивает врагов внутрь. " +
                 $"Финальным ударом оглушает на {f.FinalStunDuration:0.##} с и отбрасывает наружу на {f.FinalKnockbackDistance:0} u. " +
                 $"Отражает только нетаргетные снаряды до LVL {deflectLvl} (объекты карты не трогает). Прерывается Stop или Q / E / R / T / G.";
 
             if (MetalBatTalents.HasHurricaneTornado(u))
-                text += "\nУраганный торнадо: во время вращения Стальная Бита игнорирует развеиваемые оглушения.";
+                text += $"\nУраганный торнадо: дополнительно +{MetalBatTalents.HurricaneTornadoMoveSpeedBonusPct:0}% к скорости бега и невосприимчивость к замедлениям скорости передвижения (не влияет на замедление времени).";
             return text;
         }
 
@@ -264,10 +266,11 @@ namespace Fbt.View
             int effLvl = r.EffectiveCombatLevel(u);
             int shieldLvl = Simulation.BoostDefenseLevel(u, 1 + (MetalBatTalents.HasPitchKing(u) ? 1 : 0));
             int maxProps = r.EffectiveMaxPropsLaunched(u);
+            int popCount = r.EffectivePopPropCount(u);
 
             return $"Наводимый сокрушительный удар по земле ({r.CastTimeFor(u):0.##} с каст, КД {r.EffectiveCooldown(u):0.#} с, LVL {effLvl}) по полосе {r.LineLength:0}×{r.LineWidth:0} u и кратеру радиуса {r.CraterRadius:0} u впереди: " +
                    $"наносит {r.DamageMultiplier:0.##}× СИЛ{MbDmg(u, r.DamageMultiplier)} маг. урона, оглушает на {r.StunDuration:0.##} с и подбрасывает с отбросом на {r.KnockbackDistance:0} u. " +
-                   $"Отбивает все снаряды на линии (×2 скорости, до LVL {effLvl + 1}), запускает до {maxProps} уличных объектов в радиусе {r.PropLaunchRadius:0} u от удара и подбрасывает перед собой {r.PopPropCount} объекта-щита (LVL {shieldLvl}, на дорогах — канализационные люки), готовых к отбиванию Q.";
+                   $"Отбивает все снаряды на линии (×2 скорости, до LVL {effLvl + 1}), запускает до {maxProps} уличных объектов в радиусе {r.PropLaunchRadius:0} u от удара и подбрасывает перед собой {popCount} объекта-щита (LVL {shieldLvl}, на дорогах — канализационные люки), готовых к отбиванию Q.";
         }
 
         static readonly AbilityVisual MetalBatTUnbroken = new AbilityVisual
@@ -289,13 +292,15 @@ namespace Fbt.View
         {
             if (!(a is Core.MetalBatTUnbroken t)) return null;
             float curMult = u != null ? t.ResolveDamageMultiplier(u) : t.MinDamageMultiplier;
+            float spiritScale = u != null ? t.ResolveSpiritDamageScale(u) : 1f;
+            float totalMult = curMult * spiritScale;
             int defLvl = t.EffectiveChargeDefenseLevel(u);
             return $"Талант «Несломленный дух» · контратака (мгновенная стойка {t.StanceDuration:0.#} с, КД {t.EffectiveCooldown(u):0.#} с, LVL {t.EffectiveCombatLevel(u)}). " +
                    $"Применяется только в состоянии бессмертия или при <50% HP.\n" +
-                   $"Блокирует любой вражеский урон, мгновенно обрывает рывок/каст атакующего и оглушает его на время замаха ({t.ChargeDuration + 0.08f:0.##} с), даёт +15 Духа и переносит Стальную Биту за спину врага. " +
-                   $"Затем медленно заряжает удар ({t.ChargeDuration:0.##} с, защита LVL {defLvl} на 360°, игнорирование развеиваемых оглушений и отбрасывания) " +
-                   $"и сокрушает землю в радиусе {t.SlamRadius:0} u: наносит от {t.MinDamageMultiplier:0.#}× до {t.MaxDamageMultiplier:0.#}× СИЛ маг. урона от недостающего HP" +
-                   (u != null ? $" (сейчас {curMult:0.##}× СИЛ{MbDmg(u, curMult)})" : "") +
+                   $"Блокирует любой вражеский урон, мгновенно обрывает рывок/каст атакующего и оглушает его на время замаха ({t.ChargeDuration + 0.08f:0.##} с), перенося Стальную Биту за спину врага. " +
+                   $"Затем медленно заряжает удар ({t.ChargeDuration:0.##} с, защита LVL {defLvl} на 360°, иммунитет к развеиваемым оглушениям и отбрасыванию) " +
+                   $"и полностью снимает весь Боевой Дух при ударе по земле в радиусе {t.SlamRadius:0} u: наносит от {t.MinDamageMultiplier:0.#}× до {t.MaxDamageMultiplier:0.#}× СИЛ маг. урона от недостающего HP, усиленного на +{t.SpiritDamagePctPerPoint:0.##}% за каждую потраченную единицу Духа" +
+                   (u != null ? $" (сейчас {totalMult:0.##}× СИЛ{MbDmg(u, totalMult)})" : "") +
                    $", оглушает на {t.StunDuration:0.##} с и отбрасывает на {t.KnockbackDistance:0} u.";
         }
 

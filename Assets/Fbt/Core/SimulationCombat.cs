@@ -128,6 +128,7 @@ namespace Fbt.Core
         {
             if (IsAuthority) return dealt <= 0f;
             if (attacker == null || target == null || !CanAffect(attacker, target, isDirect: true)) return true;
+            if (IsCounterBlocked(attacker, target)) return true;
             for (int a = 0; a < target.abilities.Count; a++)
                 if (target.abilities[a].WillInterceptDamage(this, target, attacker)) return true;
             return false;
@@ -587,6 +588,7 @@ namespace Fbt.Core
             if (!IsAuthority || !(amount > 0f) || !CanAffect(source, target, isDirect, bypassInvulnerability)) return 0f;
             if (!inContractMirrorDamage && source != null && source != target && source.Team != target.Team)
             {
+                if (IsCounterBlocked(source, target)) return 0f;
                 for (int i = 0; i < target.abilities.Count; i++)
                     if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
             }

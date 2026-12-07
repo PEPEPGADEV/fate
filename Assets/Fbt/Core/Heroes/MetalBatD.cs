@@ -7,16 +7,16 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat D (metal_bat_d — Fighting Spirit &amp; Batter's Eye):
-    /// - Passive Fighting Spirit (0..100): builds from taking damage, hitting enemies with skills or launched objects,
-    ///   deflecting enemy projectiles, and bowling collisions (never from whiffed casts, empty prop launches, or own/allied bats).
-    ///   Scales Move Speed (+95), cast &amp; animation speed (+30%), and slight outgoing damage (+15%).
-    ///   Never grants bonus Combat Level.
-    /// - Passive Bullet-Time Slow: strongly slows un-batted projectiles in a tight frontal arc (360 u, 160°;
+    /// - Passive Fighting Spirit (0..100; 0..150 w/ Unbroken Spirit): builds from taking damage, hitting enemies with
+    ///   skills or launched objects, deflecting enemy projectiles, and bowling collisions (never from whiffed casts,
+    ///   empty prop launches, or own/allied bats). Scales Strength (+1.5 per 10 Spirit; +2.5 w/ Unbroken Spirit),
+    ///   Move Speed (+95), and cast &amp; animation speed (+30%). Never grants bonus Combat Level.
+    /// - Passive Bullet-Time Slow: strongly slows non-own un-batted projectiles in a tight frontal arc (360 u, 160°;
     ///   360° all around with Red 2 Technicality) to 0.12× speed so they can be home-run batted.
     /// - With Yellow 2 (Heavy Ball), swaps into the active unit-targeted <see cref="MetalBatDHeavyBall"/> uppercut via <see cref="ActiveForm"/>.
-    /// - Hosts shared batting, map-prop launching/landing/shattering, Pro Athlete click-point aiming, and bowling collisions.
+    /// - Hosts shared batting, map-prop launching/landing/shattering/ricochet, Pro Athlete click-point aiming, and bowling collisions.
     /// </summary>
-    public sealed class MetalBatD : Ability, IPassiveStatsAbility, IRewindableResourceAbility
+    public sealed partial class MetalBatD : Ability, IPassiveStatsAbility, IRewindableResourceAbility
     {
         public const string Name = "metal_bat_d";
 
@@ -29,13 +29,13 @@ namespace Fbt.Core
         public const int CuePropShatter = 15;
 
         public const float MinCastSpeedScale = 1f / 1.35f;
-        public const float AirborneBattedMinMultiplier = 2.0f;
 
         readonly List<Projectile> scratchBatted = new List<Projectile>(8);
         readonly List<int> scratchEnemyProjIds = new List<int>(8);
         readonly List<(int propId, float distSq, bool airborne)> scratchPropCandidates = new List<(int, float, bool)>(16);
         bool inOwnPropHit;
         bool inSpiritGripBonus;
+        internal bool SuppressAbilitySpiritGain;
 
         public float SlowRadius { get; private set; } = 360f;
         public float SlowAngle { get; private set; } = 160f;
@@ -46,17 +46,17 @@ namespace Fbt.Core
         public float SpiritPerDamageDivisor { get; private set; } = 20f;
         public float SpiritOnAbilityHit { get; private set; } = 4f;
         public float SpiritOnBat { get; private set; } = 8f;
-        public float MaxSpiritDamagePct { get; private set; } = 15f;
+        public float SpiritStrengthPer10 { get; private set; } = 1.5f;
         public float MaxSpiritMoveSpeed { get; private set; } = 95f;
         public float MaxSpiritCastSpeedPct { get; private set; } = 30f;
-        public float WallSlamDamageMult { get; private set; } = 1.15f;
-        public float WallSlamStun { get; private set; } = 0.90f;
-        public float UnitCollisionDamageMult { get; private set; } = 1.3f;
-        public float UnitCollisionStun { get; private set; } = 0.85f;
+        public float WallSlamDamageMult { get; private set; } = 1.0f;
+        public float WallSlamStun { get; private set; } = 0.50f;
+        public float UnitCollisionDamageMult { get; private set; } = 1.0f;
+        public float UnitCollisionStun { get; private set; } = 0.50f;
         public float UnitCollisionBumpDist { get; private set; } = 280f;
         public float UnitCollisionBumpDur { get; private set; } = 0.26f;
-        public float PropCollisionDamageMult { get; private set; } = 1.05f;
-        public float PropCollisionStun { get; private set; } = 0.70f;
+        public float PropCollisionDamageMult { get; private set; } = 1.0f;
+        public float PropCollisionStun { get; private set; } = 0.50f;
 
         public MetalBatDHeavyBall HeavyBallActive { get; internal set; }
 
@@ -85,19 +85,22 @@ namespace Fbt.Core
                 SpiritPerDamageDivisor = Math.Max(1f, Kv1.Float(v, "spirit_per_damage_divisor", 20f)),
                 SpiritOnAbilityHit = Math.Max(0f, Kv1.Float(v, "spirit_on_ability_hit", 4f)),
                 SpiritOnBat = Math.Max(0f, Kv1.Float(v, "spirit_on_bat", 8f)),
-                MaxSpiritDamagePct = Math.Max(0f, Kv1.Float(v, "max_spirit_damage_pct", 15f)),
+                SpiritStrengthPer10 = Math.Max(0f, Kv1.Float(v, "spirit_strength_per_10", 1.5f)),
                 MaxSpiritMoveSpeed = Math.Max(0f, Kv1.Float(v, "max_spirit_move_speed", 95f)),
                 MaxSpiritCastSpeedPct = Math.Clamp(Kv1.Float(v, "max_spirit_cast_speed_pct", 30f), 0f, 35f),
-                WallSlamDamageMult = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_mult", 1.15f)),
-                WallSlamStun = Math.Max(0f, Kv1.Float(v, "wall_slam_stun", 0.90f)),
-                UnitCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "unit_collision_damage_mult", 1.3f)),
-                UnitCollisionStun = Math.Max(0f, Kv1.Float(v, "unit_collision_stun", 0.85f)),
+                WallSlamDamageMult = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_mult", 1.0f)),
+                WallSlamStun = Math.Max(0f, Kv1.Float(v, "wall_slam_stun", 0.50f)),
+                UnitCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "unit_collision_damage_mult", 1.0f)),
+                UnitCollisionStun = Math.Max(0f, Kv1.Float(v, "unit_collision_stun", 0.50f)),
                 UnitCollisionBumpDist = Math.Max(0f, Kv1.Float(v, "unit_collision_bump_dist", 280f)),
                 UnitCollisionBumpDur = Math.Max(0.05f, Kv1.Float(v, "unit_collision_bump_dur", 0.26f)),
-                PropCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "prop_collision_damage_mult", 1.05f)),
-                PropCollisionStun = Math.Max(0f, Kv1.Float(v, "prop_collision_stun", 0.70f)),
+                PropCollisionDamageMult = Math.Max(0f, Kv1.Float(v, "prop_collision_damage_mult", 1.0f)),
+                PropCollisionStun = Math.Max(0f, Kv1.Float(v, "prop_collision_stun", 0.50f)),
             };
         }
+
+        public float EffectiveStrengthPer10Spirit(Unit caster) =>
+            SpiritStrengthPer10 + (MetalBatTalents.HasUnbrokenSpirit(caster) ? MetalBatTalents.UnbrokenSpiritExtraStrengthPer10 : 0f);
 
         public float MaxSpirit(Unit caster) =>
             MetalBatTalents.HasUnbrokenSpirit(caster) ? MetalBatTalents.UnbrokenSpiritMaxSpirit : MaxBaseSpirit;
@@ -123,11 +126,13 @@ namespace Fbt.Core
         public float EffectiveSlowAngle(Unit caster) =>
             MetalBatTalents.HasTechnicality(caster) ? 360f : SlowAngle;
 
-        /// <summary>Max total HP that Red 1 Unbroken Spirit may heal Metal Bat across the current round.</summary>
+        /// <summary>Max total HP that Red 1 Unbroken Spirit may heal Metal Bat across the current round (hard-capped at 50% MaxHP).</summary>
         public float UnbrokenRoundHealCap(Unit caster) =>
             caster == null ? 0f
-                : caster.MaxHealth * (MetalBatTalents.UnbrokenHealBaseRoundCapFraction
-                    + RoundSpiritGained * MetalBatTalents.UnbrokenHealCapFractionPerSpirit);
+                : caster.MaxHealth * Math.Min(
+                    MetalBatTalents.UnbrokenHealMaxRoundCapFraction,
+                    MetalBatTalents.UnbrokenHealBaseRoundCapFraction
+                        + RoundSpiritGained * MetalBatTalents.UnbrokenHealCapFractionPerSpirit);
 
         /// <summary>Remaining HP that Red 1 Unbroken Spirit can still passively heal Metal Bat in the current round.</summary>
         public float UnbrokenRoundHealRemaining(Unit caster) =>
@@ -234,9 +239,10 @@ namespace Fbt.Core
         {
             if (projectile == null || projectile.PendingEnd != null || !projectile.Params.HitUnits)
                 return 1f;
-            // Release batted projectiles and own freshly launched street props immediately at full velocity.
+            // Never slow own projectiles, freshly launched props, or already-batted projectiles.
             if (projectile.BatBoostCount > 0) return 1f;
-            if (projectile.MapPropId >= 0 && projectile.Team == owner.Team) return 1f;
+            if (projectile.Team == owner.Team && (projectile.SourceId == owner.Id || projectile.SenderId == owner.Id || projectile.MapPropId >= 0))
+                return 1f;
             if (projectile.LastBattedTick == sim.Tick) return 1f;
 
             return IsPointInSlowZone(owner, projectile.Position, projectile.Params.Radius)
@@ -258,7 +264,7 @@ namespace Fbt.Core
             if (!sim.IsAuthority || owner == null || !owner.IsAlive || !(damage > 0f)) return;
             if (target == null || target.Team == owner.Team || target.Kind == UnitKind.Ward) return;
             OutOfCombatElapsed = 0f;
-            if (sim.activeDamageSource == DamageSourceKind.Ability && !owner.ArePassivesDisabled)
+            if (!SuppressAbilitySpiritGain && sim.activeDamageSource == DamageSourceKind.Ability && !owner.ArePassivesDisabled)
                 AddSpirit(owner, SpiritOnAbilityHit);
 
             // White 7 (Spirit Grip): batted enemy projectiles deal +30% bonus damage.
@@ -307,21 +313,21 @@ namespace Fbt.Core
 
         public int BatEverythingInArc(Simulation sim, Unit caster, Ability source, Vector2 aimDir,
             float radius, float angle, int maxEnemyProjLevel, bool includeMapProps = true, int maxProps = 1,
-            Vector2? clickPoint = null, bool skipUnitTargetedEnemy = false) =>
+            Vector2? clickPoint = null, bool skipUnitTargetedEnemy = false, uint castGroup = 0) =>
             BatInArcCore(sim, caster, aimDir, radius, angle, maxEnemyProjLevel,
                 includeOwn: true, includeAlly: true, includeEnemy: true,
                 includeMapProps: includeMapProps, maxProps: maxProps, speedMultiplier: 1.85f, clickPoint: clickPoint,
-                skipUnitTargetedEnemy: skipUnitTargetedEnemy);
+                skipUnitTargetedEnemy: skipUnitTargetedEnemy, fromQ: source is MetalBatQ, castGroup: castGroup);
 
         internal int BatOwnAllyAndPropsInArc(Simulation sim, Unit caster, Ability source, Vector2 aimDir,
-            float radius, float angle, int maxProps = 2, Vector2? clickPoint = null) =>
+            float radius, float angle, int maxProps = 2, Vector2? clickPoint = null, uint castGroup = 0) =>
             BatInArcCore(sim, caster, aimDir, radius, angle, maxEnemyProjLevel: 0,
                 includeOwn: true, includeAlly: true, includeEnemy: false,
                 includeMapProps: true, maxProps: maxProps, speedMultiplier: 1.85f, clickPoint: clickPoint,
-                skipUnitTargetedEnemy: false);
+                skipUnitTargetedEnemy: false, fromQ: source is MetalBatQ, castGroup: castGroup);
 
         internal int BatOwnAllyAndPropsInArcWithCounts(Simulation sim, Unit caster, Ability source, Vector2 aimDir,
-            float radius, float angle, int maxProps, Vector2? clickPoint, out int propsLaunched)
+            float radius, float angle, int maxProps, Vector2? clickPoint, List<int> trackedProjIds, out int propsLaunched, uint castGroup = 0)
         {
             propsLaunched = 0;
             if (sim == null || caster == null || !caster.IsAlive) return 0;
@@ -331,26 +337,32 @@ namespace Fbt.Core
             int projCount = sim.BatProjectilesInArc(caster, dir, radius, angle, maxEnemyLevel: 0,
                 minSpeed: 2900f, speedMultiplier: 1.85f, minRemainingDistance: 1700f,
                 bonusDuration: 1.4f, levelBonus: BattingLevelBonus(caster), maxLevelCap: 5,
-                includeOwn: true, includeAlly: true, includeEnemy: false, outBatted: scratchBatted);
+                includeOwn: true, includeAlly: true, includeEnemy: false, outBatted: scratchBatted,
+                skipProjectileIds: trackedProjIds);
 
             for (int i = 0; i < scratchBatted.Count; i++)
             {
                 var p = scratchBatted[i];
                 if (clickPoint.HasValue && MetalBatTalents.HasProAthlete(caster))
                     p.Direction = ResolveAimedLaunchDir(caster, p.Position, clickPoint, dir);
+                if (castGroup != 0 && p.MapPropId >= 0)
+                    SetProjectileCastGroup(p.Id, castGroup);
+                if (trackedProjIds != null && !trackedProjIds.Contains(p.Id))
+                    trackedProjIds.Add(p.Id);
                 OnBattedProjectileEffects(sim, caster, p, emitHomeRunCue: true, grantSpirit: false);
             }
             scratchBatted.Clear();
 
             if (maxProps > 0)
-                propsLaunched = LaunchPropsInArc(sim, caster, caster.Position, dir, radius, angle, maxProps, clickPoint);
+                propsLaunched = LaunchPropsInArc(sim, caster, caster.Position, dir, radius, angle, maxProps, clickPoint,
+                    fromQ: source is MetalBatQ, outLaunchedProjIds: trackedProjIds, castGroup: castGroup);
             return projCount + propsLaunched;
         }
 
         int BatInArcCore(Simulation sim, Unit caster, Vector2 aimDir, float radius, float angle,
             int maxEnemyProjLevel, bool includeOwn, bool includeAlly, bool includeEnemy,
             bool includeMapProps, int maxProps, float speedMultiplier, Vector2? clickPoint,
-            bool skipUnitTargetedEnemy = false)
+            bool skipUnitTargetedEnemy = false, bool fromQ = false, uint castGroup = 0)
         {
             if (sim == null || caster == null || !caster.IsAlive) return 0;
             var dir = Simulation.SafeForwardOr(aimDir, caster.Facing);
@@ -379,6 +391,8 @@ namespace Fbt.Core
                 var p = scratchBatted[i];
                 if (clickPoint.HasValue && MetalBatTalents.HasProAthlete(caster))
                     p.Direction = ResolveAimedLaunchDir(caster, p.Position, clickPoint, dir);
+                if (castGroup != 0 && p.MapPropId >= 0)
+                    SetProjectileCastGroup(p.Id, castGroup);
                 bool wasEnemy = includeEnemy && scratchEnemyProjIds.Contains(p.Id);
                 OnBattedProjectileEffects(sim, caster, p, emitHomeRunCue: true, grantSpirit: wasEnemy);
             }
@@ -386,12 +400,12 @@ namespace Fbt.Core
             scratchEnemyProjIds.Clear();
 
             if (includeMapProps && maxProps > 0)
-                count += LaunchPropsInArc(sim, caster, caster.Position, dir, radius, angle, maxProps, clickPoint);
+                count += LaunchPropsInArc(sim, caster, caster.Position, dir, radius, angle, maxProps, clickPoint, fromQ: fromQ, castGroup: castGroup);
             return count;
         }
 
         internal int BatProjectilesInLine(Simulation sim, Unit caster, Vector2 start, Vector2 end, float halfWidth,
-            int maxEnemyProjLevel, float speedMultiplier = 2.0f, Vector2? clickPoint = null)
+            int maxEnemyProjLevel, float speedMultiplier = 2.0f, Vector2? clickPoint = null, uint castGroup = 0)
         {
             if (sim == null || caster == null || !caster.IsAlive) return 0;
             var dir = Simulation.SafeDirection(start, end, caster.Facing, out _);
@@ -407,7 +421,11 @@ namespace Fbt.Core
                 if (Simulation.DistanceToSegment(p.Position, start, end) > halfWidth + p.Params.Radius) continue;
                 var launchDir = ResolveAimedLaunchDir(caster, p.Position, clickPoint, dir);
                 if (BatSingleProjectile(sim, caster, p, p.Position, launchDir, minSpeed: 2900f, speedMultiplier: speedMultiplier, levelBonus: levelBonus, emitHomeRunCue: true))
+                {
+                    if (castGroup != 0 && p.MapPropId >= 0)
+                        SetProjectileCastGroup(p.Id, castGroup);
                     count++;
+                }
             }
             return count;
         }
@@ -492,499 +510,7 @@ namespace Fbt.Core
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: pos, secondaryId: CueBatHomeRun);
         }
 
-        static int BattingLevelBonus(Unit caster) =>
-            1 + (MetalBatTalents.HasTechnicality(caster) ? MetalBatTalents.TechnicalityExtraBatLevel : 0);
-
-        public const float PointBlankPropGraceExtra = 52f;
-
-        /// <summary>
-        /// Read-only query matching <see cref="BatEverythingInArc"/> &amp; Heavy Ball Q logic:
-        /// true when at least one battable street/airborne prop, projectile, or Heavy-Ball-launched enemy lies inside the swing arc.
-        /// </summary>
-        public bool HasObjectOrBallInArc(Simulation sim, Unit caster, Vector2 aimDir, float radius, float angle, int maxEnemyProjLevel)
-        {
-            if (sim == null || caster == null || !caster.IsAlive || !(radius > 0f)) return false;
-            var dir = Simulation.SafeForwardOr(aimDir, caster.Facing);
-            float minDot = angle < 360f ? MathF.Cos(angle * MathF.PI / 360f) : -2f;
-
-            // 1. Dynamic props (airborne W/R or resting street objects).
-            var dyn = sim.DynamicProps;
-            for (int i = 0; i < dyn.Count; i++)
-            {
-                var dp = dyn[i];
-                if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
-                var offset = dp.Position - caster.Position;
-                float dist = offset.Length();
-                if (dist > radius + dp.Radius) continue;
-                if (angle < 360f && dist > dp.Radius + PointBlankPropGraceExtra && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
-                return true;
-            }
-
-            // 2. Untouched static map props.
-            if (sim.Nav != null && sim.Nav.PropCount > 0)
-            {
-                var props = sim.Nav.Props;
-                for (int i = 0; i < props.Length; i++)
-                {
-                    var prop = props[i];
-                    if (sim.FindDynamicProp(prop.Id) != null) continue;
-                    var offset = prop.Position - caster.Position;
-                    float dist = offset.Length();
-                    if (dist > radius + prop.Radius) continue;
-                    if (angle < 360f && dist > prop.Radius + PointBlankPropGraceExtra && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
-                    return true;
-                }
-            }
-
-            // 3. Battable projectiles in arc.
-            var projs = sim.Projectiles;
-            for (int i = 0; i < projs.Count; i++)
-            {
-                var p = projs[i];
-                if (p.PendingEnd != null || !p.Params.HitUnits) continue;
-                bool isEnemy = p.Team != caster.Team;
-                if (isEnemy && (p.Params.Level < 0 || (p.Params.Level == 0 && !p.Params.CollideWithAttacks) || p.Params.Level > maxEnemyProjLevel))
-                    continue;
-                var offset = p.Position - caster.Position;
-                float dist = offset.Length();
-                if (dist > radius + p.Params.Radius) continue;
-                if (angle < 360f && dist > p.Params.Radius + Simulation.HullRadius + 8f && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
-                return true;
-            }
-
-            // 4. Enemy hero launched airborne by Yellow 2 Heavy Ball (Q bats them like a heavy baseball!).
-            float maxHeroReach = radius + Simulation.HullRadius;
-            const float pointBlankGrace = Simulation.HullRadius * 2.2f;
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var enemy = units[i];
-                if (!sim.CanHitEnemy(caster, enemy) || MetalBatLaunchedModifier.Of(enemy) == null) continue;
-                var offset = enemy.Position - caster.Position;
-                float dist = offset.Length();
-                if (dist > maxHeroReach) continue;
-                if (angle < 360f && dist > pointBlankGrace && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
-                return true;
-            }
-
-            return false;
-        }
-
-        int LaunchPropsInArc(Simulation sim, Unit caster, Vector2 center, Vector2 dir, float radius, float angle, int maxProps, Vector2? clickPoint = null)
-        {
-            if (maxProps <= 0) return 0;
-            float minDot = angle < 360f ? MathF.Cos(angle * MathF.PI / 360f) : -2f;
-            scratchPropCandidates.Clear();
-
-            // 1. Dynamic props (Resting & Airborne W/R objects).
-            var dyn = sim.DynamicProps;
-            for (int i = 0; i < dyn.Count; i++)
-            {
-                var dp = dyn[i];
-                if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
-                var offset = dp.Position - center;
-                float dist = offset.Length();
-                if (dist > radius + dp.Radius) continue;
-                if (angle < 360f && dist > dp.Radius + PointBlankPropGraceExtra && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
-                scratchPropCandidates.Add((dp.Id, offset.LengthSquared(), dp.State == DynamicPropState.Airborne));
-            }
-
-            // 2. Untouched static map props.
-            if (sim.Nav != null && sim.Nav.PropCount > 0)
-            {
-                var props = sim.Nav.Props;
-                for (int i = 0; i < props.Length; i++)
-                {
-                    var prop = props[i];
-                    if (sim.FindDynamicProp(prop.Id) != null) continue;
-                    var offset = prop.Position - center;
-                    float dist = offset.Length();
-                    if (dist > radius + prop.Radius) continue;
-                    if (angle < 360f && dist > prop.Radius + PointBlankPropGraceExtra && Vector2.Dot(dir, offset) < dist * minDot - 1e-6f) continue;
-                    scratchPropCandidates.Add((prop.Id, offset.LengthSquared(), false));
-                }
-            }
-
-            return SortAndLaunchCandidates(sim, caster, dir, maxProps, clickPoint);
-        }
-
-        internal int LaunchPropsInRadius(Simulation sim, Unit caster, Vector2 center, float radius, Vector2 launchDir, int maxProps, Vector2? clickPoint = null)
-        {
-            if (maxProps <= 0) return 0;
-            var dir = Simulation.SafeForwardOr(launchDir, caster.Facing);
-            scratchPropCandidates.Clear();
-
-            var dyn = sim.DynamicProps;
-            for (int i = 0; i < dyn.Count; i++)
-            {
-                var dp = dyn[i];
-                if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
-                float d = Vector2.Distance(center, dp.Position);
-                if (d <= radius + dp.Radius)
-                    scratchPropCandidates.Add((dp.Id, d * d, dp.State == DynamicPropState.Airborne));
-            }
-            if (sim.Nav != null && sim.Nav.PropCount > 0)
-            {
-                var props = sim.Nav.Props;
-                for (int i = 0; i < props.Length; i++)
-                {
-                    var pr = props[i];
-                    if (sim.FindDynamicProp(pr.Id) != null) continue;
-                    float d = Vector2.Distance(center, pr.Position);
-                    if (d <= radius + pr.Radius)
-                        scratchPropCandidates.Add((pr.Id, d * d, false));
-                }
-            }
-
-            return SortAndLaunchCandidates(sim, caster, dir, maxProps, clickPoint);
-        }
-
-        int SortAndLaunchCandidates(Simulation sim, Unit caster, Vector2 dir, int maxProps, Vector2? clickPoint)
-        {
-            if (scratchPropCandidates.Count == 0) return 0;
-
-            // Insertion sort: Airborne W/R props first, then nearest distance, then deterministic Id tie-break.
-            for (int i = 1; i < scratchPropCandidates.Count; i++)
-            {
-                var key = scratchPropCandidates[i];
-                int j = i - 1;
-                while (j >= 0)
-                {
-                    var cur = scratchPropCandidates[j];
-                    bool curBeforeKey = (cur.airborne && !key.airborne)
-                        || (cur.airborne == key.airborne && (cur.distSq < key.distSq || (cur.distSq == key.distSq && cur.propId <= key.propId)));
-                    if (curBeforeKey) break;
-                    scratchPropCandidates[j + 1] = cur;
-                    j--;
-                }
-                scratchPropCandidates[j + 1] = key;
-            }
-
-            int launched = 0, limit = Math.Min(maxProps, scratchPropCandidates.Count);
-            for (int i = 0; i < limit; i++)
-                if (LaunchPropById(sim, caster, scratchPropCandidates[i].propId, dir, clickPoint: clickPoint) != null) launched++;
-            scratchPropCandidates.Clear();
-            return launched;
-        }
-
-        static Vector2 ResolvePropLaunchOrigin(Simulation sim, Unit caster, Vector2 propPos, Vector2 launchDir)
-        {
-            if (sim?.Nav == null || !sim.Nav.IsLoaded) return propPos;
-            var nav = sim.Nav;
-            if (nav.IsDashTraversablePoint(propPos.X, propPos.Y)
-                && nav.TraceDashSegment(propPos, propPos + launchDir * 72f, out _))
-                return propPos;
-
-            // Step clear along launchDir for props anchored on fence plinths, curbs, or wall edges.
-            for (float d = 32f; d <= 128f; d += 32f)
-            {
-                var cand = propPos + launchDir * d;
-                if (nav.IsDashTraversablePoint(cand.X, cand.Y)
-                    && nav.TraceDashSegment(cand, cand + launchDir * 64f, out _))
-                    return cand;
-            }
-            // Pull back toward caster's walkable arena position so corner-flush props exit cleanly.
-            for (float t = 0.35f; t <= 1.0f; t += 0.325f)
-            {
-                var cand = Vector2.Lerp(propPos, caster.Position, Math.Min(1f, t));
-                if (nav.IsDashTraversablePoint(cand.X, cand.Y)
-                    && nav.TraceDashSegment(cand, cand + launchDir * 64f, out _))
-                    return cand;
-            }
-            var ahead = caster.Position + launchDir * 48f;
-            if (nav.IsDashTraversablePoint(ahead.X, ahead.Y)) return ahead;
-            return nav.IsDashTraversablePoint(caster.Position.X, caster.Position.Y) ? caster.Position : propPos;
-        }
-
-        public Projectile LaunchPropById(Simulation sim, Unit caster, int propId, Vector2 dir, float speedScale = 1f, Vector2? clickPoint = null)
-        {
-            if (sim == null || caster == null || !caster.IsAlive) return null;
-            var dp = sim.TakeMapPropForLaunch(propId, out bool wasAirborne);
-            if (dp == null) return null;
-
-            (float radius, int baseLvl, float baseSpeed, float range, float dur) = dp.Kind switch
-            {
-                MapPropKind.Car => (145f, 2, 1750f, 1450f, 1.3f),
-                MapPropKind.Tree => (125f, 2, 1850f, 1500f, 1.3f),
-                MapPropKind.Bench => (108f, 1, 2200f, 1500f, 1.15f),
-                MapPropKind.VendingMachine => (104f, 1, 2150f, 1550f, 1.2f),
-                MapPropKind.StreetLamp => (94f, 1, 2650f, 1750f, 1.1f),
-                MapPropKind.Manhole => (92f, 1, 2600f, 1750f, 1.15f),
-                MapPropKind.Crate => (90f, 1, 2300f, 1600f, 1.15f),
-                MapPropKind.TrashBin => (88f, 1, 2400f, 1650f, 1.15f),
-                MapPropKind.Tire => (88f, 1, 2500f, 1700f, 1.15f),
-                MapPropKind.Hydrant => (86f, 1, 2350f, 1600f, 1.15f),
-                MapPropKind.Cone => (82f, 1, 2600f, 1700f, 1.1f),
-                _ => (88f, 1, 2400f, 1650f, 1.15f), // TrashBin
-            };
-
-            // Batting an airborne W/R object turns it into a heavy home-run projectile (+1 LVL, faster, consistent 92 u width).
-            if (wasAirborne)
-            {
-                radius = Math.Max(radius, 92f);
-                baseLvl = Math.Max(baseLvl + 1, 2);
-                baseSpeed = Math.Max(baseSpeed, 2550f);
-                range = Math.Max(range, 1700f);
-            }
-
-            int level = Simulation.BoostCombatLevel(caster, baseLvl);
-            float speed = baseSpeed * (MetalBatTalents.HasUrbanArsenal(caster) ? MetalBatTalents.UrbanArsenalSpeedScale : 1f) * Math.Max(0.05f, speedScale);
-
-            var pp = ProjectileParams.Linear(radius: radius, level: level, destroyOnHit: true, dieWithSource: false);
-            pp.StopOnTerrain = true;
-            pp.CollideWithAttacks = true;
-
-            var launchDir = ResolveAimedLaunchDir(caster, dp.Position, clickPoint, dir);
-            var launchOrigin = ResolvePropLaunchOrigin(sim, caster, dp.Position, launchDir);
-            var proj = sim.LaunchProjectile(caster, this, launchDir, speed, range, dur, pp, origin: launchOrigin);
-            proj.MapPropId = dp.Id;
-            if (wasAirborne) proj.BatBoostCount = 1;
-
-            ApplyBatReward(sim, caster, launchOrigin, emitHomeRunCue: false, grantSpirit: false);
-
-            // Yellow 1 (Baseball): batting an airborne object popped by W or R immediately resets Q's cooldown (or refunds 1 charge with Pro Athlete)!
-            if (wasAirborne && MetalBatTalents.HasBaseball(caster))
-            {
-                if (MetalBatQ.Of(caster) is MetalBatQ q)
-                    q.RefundFromBaseball(caster);
-            }
-
-            // Red 2 (Technicality): arm T Catch on this launched object!
-            MetalBatTCatch.Of(caster)?.TrackProjectile(proj.Id, proj.Position);
-
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
-                position: launchOrigin, secondaryId: wasAirborne ? CueBatHomeRun : CuePropLaunch);
-            return proj;
-        }
-
-        static void ComputePropHitStats(Unit attacker, Projectile p, MapPropKind kind,
-            out float rawDmg, out float stunDur, out float kbDist, out float kbDur)
-        {
-            float mult;
-            (mult, stunDur, kbDist, kbDur) = kind switch
-            {
-                MapPropKind.Car => (2.4f, 0.95f, 560f, 0.40f),
-                MapPropKind.Tree => (2.1f, 0.80f, 500f, 0.38f),
-                MapPropKind.VendingMachine => (1.8f, 0.70f, 440f, 0.34f),
-                MapPropKind.Bench => (1.75f, 0.65f, 420f, 0.34f),
-                MapPropKind.StreetLamp => (1.55f, 0.50f, 340f, 0.28f),
-                MapPropKind.Hydrant => (1.8f, 0.65f, 440f, 0.34f),
-                MapPropKind.Crate => (1.75f, 0.60f, 420f, 0.32f),
-                MapPropKind.Tire => (1.8f, 0.60f, 440f, 0.32f),
-                MapPropKind.Cone => (1.55f, 0.50f, 360f, 0.28f),
-                MapPropKind.Manhole => (1.95f, 0.65f, 460f, 0.34f),
-                _ => (1.8f, 0.65f, 440f, 0.34f), // TrashBin
-            };
-            if (p != null && p.BatBoostCount > 0)
-            {
-                mult = Math.Max(mult, AirborneBattedMinMultiplier);
-                stunDur = Math.Max(stunDur, 0.65f);
-                kbDist = Math.Max(kbDist, 520f);
-            }
-            rawDmg = AttackPower(attacker) * mult;
-        }
-
-        protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
-        {
-            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            ComputePropHitStats(attacker, projectile, sim.GetMapPropKind(projectile.MapPropId), out float rawDmg, out _, out _, out _);
-            return sim.EstimateHitDamage(attacker, target, rawDmg, magical: true);
-        }
-
-        protected internal override void OnProjectileHit(Simulation sim, Unit source, Projectile projectile, Unit target)
-        {
-            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            var kind = sim.GetMapPropKind(projectile.MapPropId);
-            ComputePropHitStats(attacker, projectile, kind, out float rawDmg, out float stunDur, out float kbDist, out float kbDur);
-
-            float preHp = target.Health;
-            inOwnPropHit = true;
-            float dealt;
-            try { dealt = sim.ApplyMagicalDamage(attacker, target, rawDmg); }
-            finally { inOwnPropHit = false; }
-
-            bool lethalSavedAtOneHp = dealt <= 0f && target.IsAlive && preHp <= 1.001f && !sim.IsCounterBlocked(attacker, target);
-            if (lethalSavedAtOneHp || !sim.WasHitCountered(attacker, target, dealt))
-            {
-                if (!projectile.Parried && target.Team != attacker.Team && target.Kind != UnitKind.Ward)
-                    Of(attacker)?.AddBatSpirit(attacker);
-                if (target.IsAlive && stunDur > 0f) sim.ApplyModifier<StunModifier>(target, attacker, stunDur);
-                if (kbDist > 0f && sim.CanDisplaceAfterHit(attacker, target, preHp, dealt))
-                {
-                    sim.ApplyKnockback(target, attacker, projectile.Direction, kbDist, kbDur, source: this);
-                    MetalBatTCatch.Of(attacker)?.TrackHero(target.Id, target.Position, projectile.Direction);
-                }
-            }
-
-            if (kind == MapPropKind.Car)
-            {
-                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0.40f, 260f, excludeUnitId: target.Id);
-            }
-            else if (MetalBatTalents.HasUrbanArsenal(attacker))
-            {
-                DealPropShrapnelSplash(sim, attacker, projectile.Position,
-                    rawDmg * MetalBatTalents.UrbanArsenalShrapnelDamageRatio,
-                    MetalBatTalents.UrbanArsenalShrapnelStun,
-                    MetalBatTalents.UrbanArsenalShrapnelRadius,
-                    excludeUnitId: target.Id);
-            }
-        }
-
-        protected internal override void OnProjectileFinish(Simulation sim, Unit source, Projectile projectile, ProjectileEnd reason)
-        {
-            if (projectile.MapPropId < 0) return;
-
-            var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            var kind = sim.GetMapPropKind(projectile.MapPropId);
-            bool isCar = kind == MapPropKind.Car;
-            bool hitEnemy = projectile.HitEnemy || reason == ProjectileEnd.Hit;
-
-            if (reason == ProjectileEnd.Blocked && isCar)
-            {
-                ComputePropHitStats(attacker, projectile, kind, out float rawDmg, out _, out _, out _);
-                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0.40f, 260f, excludeUnitId: -1);
-            }
-
-            MetalBatTCatch.Of(attacker)?.OnProjectileEnded(projectile.Id, projectile.Position);
-
-            // Cars ALWAYS remain permanently where they stop; all smaller props shatter on enemy collision and stay on miss/wall!
-            if (!isCar && hitEnemy)
-            {
-                sim.BreakMapProp(projectile.MapPropId);
-                sim.EmitEvent(source.Id, SimEventKind.AbilityCue, source.abilities.IndexOf(this),
-                    position: projectile.Position, secondaryId: CuePropShatter);
-            }
-            else
-            {
-                float landYaw = MathF.Atan2(projectile.Direction.Y, projectile.Direction.X);
-                sim.LandMapProp(projectile.MapPropId, projectile.Position, landYaw);
-                sim.EmitEvent(source.Id, SimEventKind.AbilityCue, source.abilities.IndexOf(this),
-                    position: projectile.Position, secondaryId: CuePropImpact);
-            }
-        }
-
-        void DealPropShrapnelSplash(Simulation sim, Unit attacker, Vector2 center, float rawSplashDmg, float stunDur, float radius, int excludeUnitId)
-        {
-            if (sim == null || attacker == null || !(rawSplashDmg > 0f)) return;
-            float reachSq = (radius + Simulation.HullRadius) * (radius + Simulation.HullRadius);
-            var units = sim.Units;
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (u.Id == excludeUnitId || !sim.CanHitEnemy(attacker, u, isDirect: false)) continue;
-                if (Vector2.DistanceSquared(center, sim.SeenPosition(attacker, u)) > reachSq) continue;
-                inOwnPropHit = true;
-                float dealt;
-                try { dealt = sim.ApplyMagicalDamage(attacker, u, rawSplashDmg, isDirect: false); }
-                finally { inOwnPropHit = false; }
-                if (!sim.WasHitCountered(attacker, u, dealt) && u.IsAlive && stunDur > 0f)
-                    sim.ApplyModifier<StunModifier>(u, attacker, stunDur, isDirect: false);
-            }
-        }
-
-        protected internal override void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target) =>
-            HandleWallSlam(sim, caster, this, target);
-        protected internal override void OnKnockbackUnitHit(Simulation sim, Unit caster, Unit knocked, Unit hitUnit) =>
-            HandleUnitCollision(sim, caster, this, knocked, hitUnit);
-        protected internal override void OnKnockbackPropHit(Simulation sim, Unit caster, Unit knocked, int propId) =>
-            HandlePropCollision(sim, caster, this, knocked, propId);
-
-        public void HandleWallSlam(Simulation sim, Unit caster, Ability source, Unit victim)
-        {
-            if (sim == null || caster == null || victim == null || !victim.IsAlive) return;
-            float dmg = AttackPower(caster) * WallSlamDamageMult;
-            float stun = WallSlamStun;
-
-            float preHp = victim.Health;
-            float dealt = sim.ApplyMagicalDamage(caster, victim, dmg);
-            if (sim.WasHitCountered(caster, victim, dealt)) return;
-
-            if (victim.IsAlive && stun > 0f) sim.ApplyModifier<StunModifier>(victim, caster, stun);
-            if (victim.IsAlive && MetalBatTalents.HasTemperedBat(caster))
-            {
-                var crip = sim.ApplyModifier<MetalBatCrippledModifier>(victim, caster, MetalBatTalents.TemperedBatCrippleDuration);
-                if (crip != null)
-                {
-                    crip.TotalDuration = MetalBatTalents.TemperedBatCrippleDuration;
-                    crip.SlowPct = MetalBatTalents.TemperedBatSlowPct;
-                    crip.HealReductionPct = MetalBatTalents.TemperedBatHealReductionPct;
-                }
-            }
-
-            if (victim.Kind != UnitKind.Ward) AddSpirit(caster, 8f);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
-                position: victim.Position, secondaryId: CueWallSlam);
-
-            if (MetalBatTalents.HasCurbRicochet(caster) && sim.CanDisplaceAfterHit(caster, victim, preHp, dealt))
-            {
-                var backDir = Simulation.SafeDirection(victim.Position, caster.Position, -caster.Facing, out _);
-                sim.ApplyKnockback(victim, caster, backDir,
-                    MetalBatTalents.CurbRicochetBounceDistance, MetalBatTalents.CurbRicochetBounceDuration,
-                    height: 60f, source: null);
-            }
-        }
-
-        public void HandleUnitCollision(Simulation sim, Unit caster, Ability source, Unit knocked, Unit hitUnit)
-        {
-            if (sim == null || caster == null || knocked == null || hitUnit == null) return;
-            float dmg = AttackPower(caster) * UnitCollisionDamageMult;
-            float stun = UnitCollisionStun;
-            bool isSweep = knocked.Knockback?.SweepEnemies == true;
-
-            var mid = (knocked.Position + hitUnit.Position) * 0.5f;
-            var impactDir = Simulation.SafeDirection(knocked.Position, hitUnit.Position,
-                Simulation.SafeDirection(caster.Position, hitUnit.Position, caster.Facing, out _), out _);
-
-            bool anyHit = false;
-            if (!isSweep && knocked.IsAlive)
-            {
-                float d1 = sim.ApplyMagicalDamage(caster, knocked, dmg);
-                if (!sim.WasHitCountered(caster, knocked, d1))
-                {
-                    if (knocked.Kind != UnitKind.Ward) anyHit = true;
-                    if (knocked.IsAlive && stun > 0f) sim.ApplyModifier<StunModifier>(knocked, caster, stun);
-                }
-            }
-            if (hitUnit.IsAlive)
-            {
-                float preHp2 = hitUnit.Health;
-                float d2 = sim.ApplyMagicalDamage(caster, hitUnit, dmg);
-                if (!sim.WasHitCountered(caster, hitUnit, d2))
-                {
-                    if (hitUnit.Kind != UnitKind.Ward) anyHit = true;
-                    if (hitUnit.IsAlive && stun > 0f) sim.ApplyModifier<StunModifier>(hitUnit, caster, stun);
-                    if (!isSweep && UnitCollisionBumpDist > 0f && sim.CanDisplaceAfterHit(caster, hitUnit, preHp2, d2))
-                        sim.ApplyKnockback(hitUnit, caster, impactDir, UnitCollisionBumpDist, UnitCollisionBumpDur, source: null);
-                }
-            }
-
-            if (anyHit) AddSpirit(caster, 10f);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
-                position: mid, secondaryId: CueUnitCollision);
-        }
-
-        public void HandlePropCollision(Simulation sim, Unit caster, Ability source, Unit knocked, int propId)
-        {
-            if (sim == null || caster == null || knocked == null) return;
-            bool validProp = sim.TryGetMapPropInfo(propId, out _, out var propPos, out _, out _);
-            if (!validProp) propPos = knocked.Position;
-
-            bool hit = false;
-            if (knocked.IsAlive)
-            {
-                float dealt = sim.ApplyMagicalDamage(caster, knocked, AttackPower(caster) * PropCollisionDamageMult);
-                if (!sim.WasHitCountered(caster, knocked, dealt))
-                {
-                    hit = knocked.Kind != UnitKind.Ward;
-                    if (knocked.IsAlive && PropCollisionStun > 0f)
-                        sim.ApplyModifier<StunModifier>(knocked, caster, PropCollisionStun);
-                }
-            }
-
-            if (hit) AddSpirit(caster, 8f);
-            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),
-                position: propPos, secondaryId: CuePropImpact);
-        }
+        static int BattingLevelBonus(Unit caster) => 1;
 
         internal void SyncTalents(Simulation sim, Unit caster, int unlockedNodeIndex = -1)
         {
@@ -1006,27 +532,27 @@ namespace Fbt.Core
             }
 
             float baseRatio = Math.Clamp(Spirit / Math.Max(1f, MaxBaseSpirit), 0f, 1.5f);
-            float dmgPct = MaxSpiritDamagePct * Math.Min(1.333f, baseRatio);
+            float strAdd = (Spirit / 10f) * EffectiveStrengthPer10Spirit(caster);
             float msAdd = MaxSpiritMoveSpeed * Math.Min(1.25f, baseRatio);
-            float drPct = MetalBatTalents.HasUnbrokenSpirit(caster)
-                ? MetalBatTalents.UnbrokenSpiritMaxDrPct * Math.Clamp(Spirit / MetalBatTalents.UnbrokenSpiritMaxSpirit, 0f, 1f)
+            float mrAdd = MetalBatTalents.HasUnbrokenSpirit(caster)
+                ? MetalBatTalents.UnbrokenSpiritMaxMagicResist * Math.Clamp(Spirit / MetalBatTalents.UnbrokenSpiritMaxSpirit, 0f, 1f)
                 : 0f;
             float msPct = MetalBatCombo.Of(caster) is MetalBatCombo gCombo && gCombo.IsSlamming
                 ? gCombo.SlamMoveSpeedPct
-                : (MetalBatF.Of(caster) is MetalBatF f && f.IsSpinning ? f.SpinMoveSpeedPct : 0f);
+                : (MetalBatF.Of(caster) is MetalBatF f && f.IsSpinning ? f.EffectiveSpinMoveSpeedPct(caster) : 0f);
 
             var aura = MetalBatSpiritAuraModifier.Of(caster);
-            if (dmgPct > 1e-4f || msAdd > 1e-4f || Math.Abs(msPct) > 1e-4f || drPct > 1e-4f)
+            if (strAdd > 1e-4f || msAdd > 1e-4f || Math.Abs(msPct) > 1e-4f || mrAdd > 1e-4f)
             {
                 if (aura == null)
                 {
                     aura = new MetalBatSpiritAuraModifier { Parent = caster, Caster = caster, Remaining = 1f };
                     caster.modifiers.Add(aura);
                 }
-                aura.OutgoingDamagePct = dmgPct;
+                aura.StrengthAdd = strAdd;
                 aura.MoveSpeedAdd = msAdd;
                 aura.MoveSpeedPctAdd = msPct;
-                aura.IncomingDrPct = drPct;
+                aura.MagicResistAdd = mrAdd;
             }
             else if (aura != null) caster.modifiers.Remove(aura);
         }
@@ -1090,12 +616,16 @@ namespace Fbt.Core
             UndyingUsedThisRound = false;
             RoundSpiritGained = 0f;
             RoundSpiritHealed = 0f;
+            nextCastKnockbackGroup = 0;
+            projCastGroups.Clear();
+            unitCastKnockbacks.Clear();
             SyncSpiritAura(sim, caster);
         }
 
         internal override bool HasSnapshotState =>
             Spirit > 0f || OutOfCombatElapsed > 0f || UndyingUsedThisRound
-            || RoundSpiritGained > 0f || RoundSpiritHealed > 0f;
+            || RoundSpiritGained > 0f || RoundSpiritHealed > 0f
+            || nextCastKnockbackGroup != 0 || projCastGroups.Count > 0 || unitCastKnockbacks.Count > 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -1104,6 +634,21 @@ namespace Fbt.Core
             w.Write(UndyingUsedThisRound);
             w.Write(RoundSpiritGained);
             w.Write(RoundSpiritHealed);
+            w.Write(nextCastKnockbackGroup);
+            int pCount = Math.Min(projCastGroups.Count, MaxTrackedProjCastGroups);
+            w.Write((byte)pCount);
+            for (int i = 0; i < pCount; i++)
+            {
+                w.Write(projCastGroups[i].ProjId);
+                w.Write(projCastGroups[i].GroupId);
+            }
+            int uCount = Math.Min(unitCastKnockbacks.Count, MaxTrackedUnitCastKnockbacks);
+            w.Write((byte)uCount);
+            for (int i = 0; i < uCount; i++)
+            {
+                w.Write(unitCastKnockbacks[i].UnitId);
+                w.Write(unitCastKnockbacks[i].GroupId);
+            }
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -1118,6 +663,29 @@ namespace Fbt.Core
                 || !(RoundSpiritGained >= 0f && RoundSpiritGained <= 100000f)
                 || !(RoundSpiritHealed >= 0f && RoundSpiritHealed <= 100000f))
                 throw new InvalidDataException("Bad MetalBatD snapshot state.");
+            nextCastKnockbackGroup = r.ReadUInt32();
+            int pCount = r.ReadByte();
+            if (pCount > MaxTrackedProjCastGroups)
+                throw new InvalidDataException("Bad MetalBatD projCastGroups count.");
+            projCastGroups.Clear();
+            for (int i = 0; i < pCount; i++)
+            {
+                int pid = r.ReadInt32();
+                uint gid = r.ReadUInt32();
+                if (pid <= 0 || gid == 0) throw new InvalidDataException("Bad MetalBatD projCastGroup entry.");
+                projCastGroups.Add(new ProjCastGroup { ProjId = pid, GroupId = gid });
+            }
+            int uCount = r.ReadByte();
+            if (uCount > MaxTrackedUnitCastKnockbacks)
+                throw new InvalidDataException("Bad MetalBatD unitCastKnockbacks count.");
+            unitCastKnockbacks.Clear();
+            for (int i = 0; i < uCount; i++)
+            {
+                int uid = r.ReadInt32();
+                uint gid = r.ReadUInt32();
+                if (uid < 0 || gid == 0) throw new InvalidDataException("Bad MetalBatD unitCastKnockback entry.");
+                unitCastKnockbacks.Add(new UnitCastKnockback { UnitId = uid, GroupId = gid });
+            }
         }
 
         internal override void ResetSnapshotState()
@@ -1127,6 +695,9 @@ namespace Fbt.Core
             UndyingUsedThisRound = false;
             RoundSpiritGained = 0f;
             RoundSpiritHealed = 0f;
+            nextCastKnockbackGroup = 0;
+            projCastGroups.Clear();
+            unitCastKnockbacks.Clear();
         }
     }
 }

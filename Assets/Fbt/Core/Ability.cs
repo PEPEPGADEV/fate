@@ -191,6 +191,12 @@ namespace Fbt.Core
         /// <summary>A projectile launched by this ability was batted/accelerated by <paramref name="batter"/>.</summary>
         protected internal virtual void OnProjectileBatted(Simulation sim, Unit source, Projectile projectile, Unit batter) { }
 
+        /// <summary>
+        /// A <see cref="ProjectileParams.StopOnTerrain"/> projectile hit solid terrain at <paramref name="hitPos"/>
+        /// with outward normal <paramref name="hitNormal"/>. Return true if handled (e.g. ricochet) to keep it alive.
+        /// </summary>
+        protected internal virtual bool OnProjectileTerrainHit(Simulation sim, Unit source, Projectile projectile, Vector2 hitPos, Vector2 hitNormal) => false;
+
         /// <summary>Optional speed multiplier applied to a moving projectile each tick (e.g. frontal slow aura).</summary>
         internal virtual float ModifyProjectileSpeedScale(Simulation sim, Unit owner, Projectile projectile) => 1f;
 
@@ -239,6 +245,7 @@ namespace Fbt.Core
         internal virtual bool IgnoresStunDuringCast(Unit caster) => false;
         internal virtual bool IgnoresStunDuringDash(Unit caster, DashState dash) => false;
         internal virtual bool IgnoresStunDuringActive(Unit caster) => false;
+        internal virtual bool IgnoresMoveSpeedSlowsActive(Unit caster) => false;
         internal virtual bool IgnoresLowerLevelClash(Unit caster, DashState dash) => false;
         internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash) => false;
         internal virtual bool IsDirectDashHitFor(DashState dash, int targetId) => false;

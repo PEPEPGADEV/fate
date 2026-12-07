@@ -71,7 +71,8 @@ namespace Fbt.View
                 text += $"\nBlade Deflection: удары клинком (не рывки) отражают вражеские снаряды LVL {LeiHengTalents.BladeDeflectionMaxLevel}.";
             if (LeiHengTalents.HasCapoIIII(u))
                 text += $"\nCapo IIII: во время перезарядки получает защиту от прожектайлов LVL {d.EffectiveDefenseLevel(u)}; " +
-                        $"ближняя атака любого LVL обнуляется (без урона и эффектов) и запускает контратаку Double Slash (2 удара со станами {LeiHengTalents.CapoCounterStunHit1:0.##} с и {LeiHengTalents.CapoCounterStunHit2:0.0#} с и отталкиванием), после чего завершает перезарядку.";
+                        $"ближняя атака с уроном любого LVL обнуляется (без урона и эффектов, прерывая рывок/каст врага) и запускает контратаку Double Slash LVL {d.EffectiveCounterCombatLevel(u, out _)} " +
+                        $"(с дорывом при дистанции > {LeiHengTalents.CapoCounterInstantSlashRange:0} u; 2 удара со станами {LeiHengTalents.CapoCounterStunHit1:0.##} с и {LeiHengTalents.CapoCounterStunHit2:0.0#} с и отталкиванием, пробивает щиты ниже LVL {LeiHengTalents.CapoCounterCombatLevel}), после чего завершает перезарядку.";
             if (LeiHengTalents.HasTiantuiStarsBlade(u))
                 text += $"\nTiantui Star's Blade [天退星刀]: накладывает Tremor - Scorch (+{d.ScorchDamagePerBurn:0} маг. урона за стак Burn и +{LeiHengTalents.ScorchBonusBurnStacks} Burn при Tremor Burst; стакается в Amplitude Entanglement).";
             if (red1)

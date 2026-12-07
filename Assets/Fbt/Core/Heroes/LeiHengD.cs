@@ -66,10 +66,23 @@ namespace Fbt.Core
             LeiHengTalents.HasCapoIIII(caster)
                 ? Simulation.BoostDefenseLevel(caster, LeiHengTalents.CapoProjectileDefenseLevel)
                 : 0;
+        public int EffectiveCounterCombatLevel(Unit caster, out int clampDelta)
+        {
+            if (caster == null) { clampDelta = 0; return LeiHengTalents.CapoCounterCombatLevel; }
+            int raw = LeiHengTalents.CapoCounterCombatLevel + Math.Max(0, caster.CombatLevelBonus);
+            int clamped = Math.Clamp(raw, 1, 5);
+            clampDelta = raw - clamped;
+            return TrainingDummyState.ApplyLevelMode(caster, clamped);
+        }
         public override int EffectiveCombatLevel(Unit caster) => EffectiveDefenseLevel(caster);
+        public bool IsCounterGapDashing(Unit caster) =>
+            CounterHitsRemaining >= 2 && caster?.Dash is DashState dash
+            && dash.AbilityIndex >= 0 && dash.AbilityIndex < caster.Abilities.Count
+            && caster.Abilities[dash.AbilityIndex] == this;
         internal override bool BlocksActions(Unit caster) => CounterHitsRemaining > 0;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             counterProcTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
+        internal override bool IgnoresStunDuringDash(Unit caster, DashState dash) => CounterHitsRemaining > 0 && LeiHengShinModifier.Of(caster) != null;
         internal override bool IgnoresStunDuringActive(Unit caster) => CounterHitsRemaining > 0 && LeiHengShinModifier.Of(caster) != null;
 
         public static LeiHengD Of(Unit unit)
@@ -260,9 +273,68 @@ namespace Fbt.Core
         public static float AttackPower(Unit caster) =>
             caster == null ? 60f : Math.Max(1f, (caster.Strength + caster.Agility) * 0.5f);
 
-        bool CanInterceptMeleeCounter(Simulation sim, Unit owner, Unit source, out Unit attacker)
+        static float DistanceSqToSegment(Vector2 point, Vector2 a, Vector2 b, out Vector2 closest)
+        {
+            var ab = b - a;
+            float lenSq = ab.LengthSquared();
+            if (lenSq <= 1e-8f) { closest = b; return Vector2.DistanceSquared(point, b); }
+            float t = Math.Clamp(Vector2.Dot(point - a, ab) / lenSq, 0f, 1f);
+            closest = a + ab * t;
+            return Vector2.DistanceSquared(point, closest);
+        }
+
+        static float DistanceSqToAttacker(Vector2 ownerPos, Unit source, out Vector2 contactPos, out Vector2 approachFrom)
+        {
+            contactPos = source.Position;
+            approachFrom = source.Position;
+            float bestSq = Vector2.DistanceSquared(ownerPos, source.Position);
+            if (source.Dash is DashState dash)
+            {
+                if (dash.Segments != null && dash.Segments.Count > 0)
+                {
+                    for (int i = 0; i < dash.Segments.Count; i++)
+                    {
+                        var seg = dash.Segments[i];
+                        float dSq = DistanceSqToSegment(ownerPos, seg.From, seg.To, out var c);
+                        if (dSq < bestSq) { bestSq = dSq; contactPos = c; approachFrom = seg.From; }
+                    }
+                }
+                else
+                {
+                    float dSq = DistanceSqToSegment(ownerPos, dash.From, source.Position, out var c);
+                    if (dSq < bestSq) { bestSq = dSq; contactPos = c; approachFrom = dash.From; }
+                }
+            }
+            return bestSq;
+        }
+
+        static bool HasBlockingNonProjectileDefense(Unit owner, Unit attacker, int attackLevel, int clampDelta, Vector2 travel)
+        {
+            if (attacker == null) return false;
+            int effAtk = Simulation.BoostLevelAgainst(owner, attacker, attackLevel, clampDelta, minLevel: 1);
+            float travelLen = travel.Length();
+            float facingLen = attacker.Facing.Length();
+            for (int i = 0; i < attacker.modifiers.Count; i++)
+            {
+                if (attacker.modifiers[i] is not DefenseModifier d || d.ProjectilesOnly) continue;
+                if (d.Angle < 360f)
+                {
+                    float denom = travelLen * facingLen;
+                    if (denom < 1e-6f) continue;
+                    float dot = -Vector2.Dot(attacker.Facing, travel) / denom;
+                    if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) continue;
+                }
+                if (effAtk <= Simulation.BoostLevelAgainst(attacker, owner, d.Level))
+                    return true;
+            }
+            return false;
+        }
+
+        bool CanInterceptMeleeCounter(Simulation sim, Unit owner, Unit source, out Unit attacker, out Vector2 contactPos, out Vector2 approachFrom)
         {
             attacker = null;
+            contactPos = default;
+            approachFrom = default;
             if (owner == null || owner.Casting != this || !LeiHengTalents.HasCapoIIII(owner)
                 || CounterHitsRemaining > 0 || !owner.IsAlive)
                 return false;
@@ -272,26 +344,50 @@ namespace Fbt.Core
                 || !source.IsAlive || !source.IsTargetable || source.IsComboProtected)
                 return false;
             float maxRange = LeiHengTalents.CapoCounterTriggerRange;
-            if (Vector2.DistanceSquared(owner.Position, source.Position) > maxRange * maxRange)
+            if (DistanceSqToAttacker(owner.Position, source, out contactPos, out approachFrom) > maxRange * maxRange)
                 return false;
             attacker = source;
             return true;
         }
 
         internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source) =>
-            CanInterceptMeleeCounter(sim, owner, source, out _);
+            CanInterceptMeleeCounter(sim, owner, source, out _, out _, out _);
 
         internal override bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
         {
-            if (!CanInterceptMeleeCounter(sim, owner, source, out var attacker))
+            if (!CanInterceptMeleeCounter(sim, owner, source, out var attacker, out var contactPos, out var approachFrom))
                 return false;
 
             counterProcTick = sim.Tick;
             counterTargetId = attacker.Id;
             bool startedFull = reloadStartedFull;
-            var dir = Simulation.SafeDirection(owner.Position, attacker.Position, owner.Facing, out _);
             sim.CancelCast(owner, startCooldown: true);
             reloadStartedFull = startedFull;
+
+            // Halt any ongoing dash/cast/momentum immediately so high-speed dashers (Zenitsu, Vespa) and stun-immune
+            // dashes (Hwando Vespa E2) stop right at contact instead of zipping past the counter.
+            if (attacker.Dash != null)
+            {
+                var snap = contactPos;
+                if (Vector2.DistanceSquared(owner.Position, snap) < 56f * 56f)
+                {
+                    var back = Simulation.SafeDirection(owner.Position, approachFrom, -Simulation.SafeForward(attacker), out _);
+                    snap = owner.Position + back * 64f;
+                }
+                if (sim.Nav != null && sim.Nav.IsLoaded)
+                {
+                    sim.Nav.ResolveZoneAndComponent(owner.Position, out byte zone, out ushort comp);
+                    snap = sim.SettleOnNav(snap, zone, comp);
+                }
+                attacker.Position = sim.FindClearSpace(attacker, snap);
+                sim.EndDash(attacker, DashEnd.Interrupted);
+            }
+            if (attacker.Casting != null) sim.CancelCast(attacker, startCooldown: true);
+            attacker.MoveTarget = null;
+            attacker.Knockback = null;
+            attacker.ClearBufferedOrders();
+
+            var dir = Simulation.SafeDirection(owner.Position, attacker.Position, owner.Facing, out double dist);
             owner.MoveTarget = null;
             owner.Knockback = null;
             owner.ClearBufferedOrders();
@@ -299,22 +395,89 @@ namespace Fbt.Core
             Simulation.Face(owner, dir, instant: true);
             sim.EmitEvent(owner.Id, SimEventKind.DefenseParried, position: owner.Position);
 
-            CounterHitsRemaining = 1;
-            CounterStepRemaining = LeiHengQ.Of(owner)?.CloseHitInterval ?? 0.22f;
-            CounterSlashIndex = 1;
-            PerformCounterSlash(sim, owner, slashIndex: 1, stunDuration: LeiHengTalents.CapoCounterStunHit1, isFinal: false);
+            if (dist > LeiHengTalents.CapoCounterInstantSlashRange && !owner.IsComboAnchored)
+            {
+                int counterLevel = EffectiveCounterCombatLevel(owner, out int clampDelta);
+                const float gapStandOff = 72f;
+                float travelDist = Math.Max(1f, (float)dist - gapStandOff);
+                float speed = LeiHengTalents.CapoCounterGapDashSpeed;
+                float dur = Math.Clamp(travelDist / speed + Simulation.TickDt, 0.04f, 0.25f);
+                var dp = new DashParams
+                {
+                    Duration = dur,
+                    HitRadius = 0f,
+                    ForwardRadius = -1f,
+                    CollisionRadius = 0f,
+                    Level = 0,
+                    NoUnitHits = true,
+                    TerrainMode = DashTerrainMode.Slide,
+                };
+                CounterHitsRemaining = 2;
+                CounterStepRemaining = 0f;
+                CounterSlashIndex = 0;
+                sim.StartDash(owner, this, owner.Position + dir * travelDist, speed, dp);
+                if (owner.Dash != null)
+                {
+                    owner.Dash.TargetUnitId = attacker.Id;
+                    owner.Dash.TargetStopDistance = gapStandOff;
+                    if (!HasBlockingNonProjectileDefense(owner, attacker, counterLevel, clampDelta, dir))
+                        sim.ApplyModifier<StunModifier>(attacker, owner, dur + 0.06f, isDirect: true);
+                    return true;
+                }
+            }
+
+            StartCounterSlash1(sim, owner);
             return true;
+        }
+
+        void StartCounterSlash1(Simulation sim, Unit caster)
+        {
+            counterProcTick = sim.Tick;
+            RefreshCounterDirection(sim, caster);
+            CounterHitsRemaining = 1;
+            CounterStepRemaining = LeiHengQ.Of(caster)?.CloseHitInterval ?? 0.22f;
+            CounterSlashIndex = 1;
+            PerformCounterSlash(sim, caster, slashIndex: 1, stunDuration: LeiHengTalents.CapoCounterStunHit1, isFinal: false);
+        }
+
+        void RefreshCounterDirection(Simulation sim, Unit caster)
+        {
+            if (counterTargetId < 0 || caster == null) return;
+            var tracked = sim?.GetUnit(counterTargetId);
+            if (tracked == null || !tracked.IsAlive || !tracked.IsTargetable || tracked.IsHiddenByItem) return;
+            float maxLeash = LeiHengTalents.CapoCounterTriggerRange + 200f;
+            if (Vector2.DistanceSquared(caster.Position, tracked.Position) > maxLeash * maxLeash) return;
+            CounterDirection = Simulation.SafeDirection(caster.Position, tracked.Position, CounterDirection, out _);
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
+            if (CounterHitsRemaining < 2) return;
+            if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster)
+                || reason == DashEnd.Stunned || reason == DashEnd.Interrupted)
+            {
+                CancelCounter();
+                return;
+            }
+            StartCounterSlash1(sim, caster);
         }
 
         internal override bool StepPostTurn(Simulation sim, Unit caster, float dt)
         {
             if (CounterHitsRemaining <= 0) return false;
+            if (IsCounterGapDashing(caster)) return false;
             if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
             {
                 CancelCounter();
                 return false;
             }
+            if (CounterHitsRemaining >= 2)
+            {
+                StartCounterSlash1(sim, caster);
+                return true;
+            }
 
+            RefreshCounterDirection(sim, caster);
             Simulation.Face(caster, Simulation.SafeForwardOr(CounterDirection, caster.Facing), instant: true);
             CounterStepRemaining -= dt;
             if (CounterStepRemaining > 1e-4f) return true;
@@ -343,9 +506,9 @@ namespace Fbt.Core
             int burnBase = q?.BurnStacks ?? 2;
             int savageBurn = q?.SavageBurnStacks ?? 4;
             int tremorBase = q?.TremorStacks ?? 1;
-            int attackLevel = Simulation.BoostCombatLevel(caster, q?.CombatLevel ?? 1, out int clampDelta);
+            int attackLevel = EffectiveCounterCombatLevel(caster, out int clampDelta);
 
-            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist, directTargetId: counterTargetId);
+            LeiHengSlashDashBase.StepForwardMelee(sim, caster, dir, stepDist, directTargetId: counterTargetId, useLivePositions: true);
             var ammo = ConsumeOneRound(sim, caster);
             int abIdx = caster.abilities.IndexOf(this);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abIdx, position: caster.Position,
@@ -356,7 +519,7 @@ namespace Fbt.Core
             float kbDist = isFinal ? (q?.CloseFinalKnockbackDistance ?? 160f) : (q?.CloseHitKnockbackDistance ?? 100f);
             float kbDur = isFinal ? (q?.CloseFinalKnockbackDuration ?? 0.16f) : (q?.CloseHitKnockbackDuration ?? 0.12f);
             LeiHengSlashDashBase.ExecuteArcSlash(sim, caster, this, dir, slashRadius, slashAngle, rawDmg, attackLevel,
-                burn, tremorBase, kbDist, kbDur, stunDuration: stunDuration, clampDelta: clampDelta, directTargetId: counterTargetId);
+                burn, tremorBase, kbDist, kbDur, stunDuration: stunDuration, clampDelta: clampDelta, directTargetId: counterTargetId, useLivePositions: true);
         }
 
         protected internal override void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) =>
@@ -597,7 +760,13 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
         {
-            if (Simulation.IsEffectivelyStunned(caster)) { CancelCounter(); ClearSlashDeflect(); }
+            if (Simulation.IsEffectivelyStunned(caster))
+            {
+                bool ownDash = IsCounterGapDashing(caster);
+                CancelCounter();
+                ClearSlashDeflect();
+                if (ownDash) sim?.EndDash(caster, DashEnd.Stunned);
+            }
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
@@ -609,7 +778,9 @@ namespace Fbt.Core
 
         internal override void CancelActive(Simulation sim, Unit caster)
         {
+            bool ownDash = IsCounterGapDashing(caster);
             CancelCounter(); ClearSlashDeflect();
+            if (ownDash) sim?.EndDash(caster, DashEnd.Interrupted);
             sim?.RemoveDefense(caster, this);
             if (caster?.Casting == this) sim?.CancelCast(caster, startCooldown: false);
         }

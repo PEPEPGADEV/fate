@@ -6,11 +6,11 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat F (metal_bat_f — Savage Tornado):
-    /// 0.26 s cast (accelerated by Fighting Spirit, preserves move orders), 16.0 s CD, mobile 2.4 s (+0.8 s w/ Yellow 3
-    /// Hurricane Tornado) whirlwind spin granting +25% move speed and LVL 2 defense (LVL 3 w/ Hurricane Tornado) that is
-    /// bypassed/pierced by unit-targeted skills, ticking every 0.30 s (380 u radius, 0.40 × STR, light inward pull on
-    /// ticks 1..N-1, 0.65 s stun + 450 u outward bowling knockback on the final tick), deflecting non-targeted projectiles
-    /// ONLY (never kicks street props). Cancels on Stop or casting Q, E, R, T, or G.
+    /// 0.26 s cast (accelerated by Fighting Spirit, preserves move orders), 20.0 s CD, mobile 2.4 s (+0.8 s w/ Yellow 3
+    /// Hurricane Tornado) whirlwind spin granting +25% move speed (+45% &amp; move-speed slow immunity w/ Hurricane Tornado)
+    /// and LVL 2 defense (LVL 3 w/ Hurricane Tornado) that is bypassed/pierced by unit-targeted skills, ticking every 0.30 s
+    /// (380 u radius, 0.40 × STR, light inward pull on ticks 1..N-1, 0.65 s stun + 450 u outward bowling knockback on the
+    /// final tick), deflecting non-targeted projectiles ONLY (never kicks street props). Cancels on Stop or casting Q, E, R, T, or G.
     /// </summary>
     public sealed class MetalBatF : Ability, IProjectileReflector
     {
@@ -50,7 +50,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.26f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 16.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 20.0f),
                 DeflectLevel = Math.Clamp((int)Kv1.Float(v, "deflect_level", 2f), 1, 5),
                 SpinDuration = Math.Max(0.3f, Kv1.Float(v, "spin_duration", 2.4f)),
                 SpinTickInterval = Math.Max(0.05f, Kv1.Float(v, "spin_tick_interval", 0.30f)),
@@ -68,6 +68,9 @@ namespace Fbt.Core
         public float EffectiveSpinDuration(Unit caster) =>
             SpinDuration + (MetalBatTalents.HasHurricaneTornado(caster) ? MetalBatTalents.HurricaneTornadoDurationBonus : 0f);
 
+        public float EffectiveSpinMoveSpeedPct(Unit caster) =>
+            SpinMoveSpeedPct + (MetalBatTalents.HasHurricaneTornado(caster) ? MetalBatTalents.HurricaneTornadoMoveSpeedBonusPct : 0f);
+
         public int EffectiveDeflectLevel(Unit caster) =>
             Simulation.BoostDefenseLevel(caster, DeflectLevel
                 + (MetalBatTalents.HasHurricaneTornado(caster) ? MetalBatTalents.HurricaneTornadoDeflectLevelBonus : 0));
@@ -83,7 +86,7 @@ namespace Fbt.Core
         public override float AreaHint => SpinRadius;
         internal override bool PreservesMoveOnCast => true;
         internal override bool CollidesKnockbackWithUnits => true;
-        internal override bool IgnoresStunDuringActive(Unit caster) =>
+        internal override bool IgnoresMoveSpeedSlowsActive(Unit caster) =>
             IsSpinning && MetalBatTalents.HasHurricaneTornado(caster);
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => !IsSpinning;

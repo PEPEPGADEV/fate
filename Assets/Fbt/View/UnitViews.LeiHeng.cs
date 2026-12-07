@@ -169,7 +169,7 @@ namespace Fbt.View
 
             public bool SnapsTurn(Unit unit) =>
                 (unit.Dash is DashState dash && dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.Abilities.Count
-                    && unit.Abilities[dash.AbilityIndex] is LeiHengSlashDashBase or LeiHengR or LeiHengT or LeiHengCombo)
+                    && unit.Abilities[dash.AbilityIndex] is LeiHengSlashDashBase or LeiHengR or LeiHengT or LeiHengD or LeiHengCombo)
                 || unit.Casting is LeiHengSlashDashBase or LeiHengQRecast or LeiHengWRecast or LeiHengE or LeiHengR or LeiHengCombo
                 || LeiHengQ.Of(unit)?.FlurryHitsRemaining > 0
                 || LeiHengW.Of(unit)?.FlurryHitsRemaining > 0
@@ -370,6 +370,16 @@ namespace Fbt.View
                     float sampleSec = Mathf.Lerp(21f, 28f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
                     SampleLeiHengClipAt(e, "skill_3", sampleSec);
                     if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, tDash.ActiveDashAmmo))
+                        dashOrComboAfterimageActive = true;
+                }
+                else if (unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count
+                    && unit.Abilities[unit.Dash.AbilityIndex] is LeiHengD dDash && unit.Dash.Params.Duration > 1e-4f)
+                {
+                    acting = true;
+                    float sampleSec = Mathf.Lerp(21f, 28f, Mathf.Clamp01(unit.Dash.Elapsed / unit.Dash.Params.Duration)) / 30f;
+                    SampleLeiHengClipAt(e, "skill_3", sampleSec);
+                    var dashAmmo = dDash.Ammo > 0 ? dDash.LoadedKind : LeiHengAmmoKind.Tigermark;
+                    if (StepLeiHengDashAfterimage(e, lv, entryIndex, unit, hidden, "skill_3", sampleSec, dashAmmo))
                         dashOrComboAfterimageActive = true;
                 }
             }

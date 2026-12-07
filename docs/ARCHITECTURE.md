@@ -224,7 +224,12 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   stairs, retaining walls, canals, overlooks, road/park/district props, decals, and SDF ground maps; `FuyukiNavBaker` (FuyukiNavBaker.cs, FuyukiNavBaker.Grid.cs) bakes
   scene geometry/trees back into `fuyuki.nav.bytes`; `FuyukiMapOptimizer` (FuyukiMapOptimizer.cs,
   FuyukiMapOptimizer.Meshes.cs, `FuyukiOrigBindings`) deterministically merges untextured building submeshes into
-  `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader` vertex palettes and chunks trees/mega-meshes.
+  `Assets/Fbt/View/Map/Shaders/FuyukiBuilding.shader` vertex palettes and chunks trees/mega-meshes;
+  `CaptureZoneEditorWindow` (`CaptureZoneEditorWindow.cs`, `CaptureZoneEditorWindow.Map2D.cs`,
+  `CaptureZoneEditorWindow.SceneGui.cs`, `CaptureZoneEditorWindow.Metrics.cs`, plus `MapInspectors.cs`
+  shortcuts on `MapWorld` / `MapMetadata`) provides an interactive 2D tactical minimap, terrain-draped
+  3D Scene View drag handles, and live A* / 60 Hz walk-time & coverage validation for the `5 × 3`
+  `MapMetadata.CaptureZonePositions` layout (`Fbt/Map/Capture Zone Editor`).
   Editing workflow & contracts: `.agents/rules/map.md`.
 
 ## Release & External Tooling
