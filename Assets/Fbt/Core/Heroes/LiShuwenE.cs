@@ -174,6 +174,96 @@ namespace Fbt.Core
             sim.StartDash(caster, this, caster.Position + dir * dashDist, DashSpeed, dp);
         }
 
+        static Vector2 PredictKnockbackPosition(Simulation sim, Unit caster, Unit target, float futureSeconds)
+        {
+            var seen = sim.SeenPosition(caster, target);
+            if (target.Knockback is not KnockbackState kb || kb.Duration <= 1e-4f || futureSeconds <= 1e-4f)
+                return seen;
+            var kbOwner = sim.GetUnit(kb.ClockOwnerId) ?? target;
+            float curProgress = Math.Clamp(kb.Elapsed / kb.Duration, 0f, 1f);
+            float targetElapsed = MathF.Min(kb.Duration, kb.Elapsed + futureSeconds * kbOwner.TimeScale);
+            float nextProgress = Math.Clamp(targetElapsed / kb.Duration, 0f, 1f);
+            var delta = (kb.End - kb.Start) * (nextProgress - curProgress);
+            if (delta.LengthSquared() <= 1e-6f)
+                return seen;
+            var predicted = seen + delta;
+            if (sim.Nav != null && sim.Nav.IsLoaded)
+            {
+                if (kb.PassThroughTerrain)
+                {
+                    if (kb.StartZone != MapNavGrid.ZoneOutside && sim.Nav.IsExterior(predicted.X, predicted.Y, kb.StartZone))
+                        predicted = sim.SettleOnNav(seen, kb.StartZone, kb.StartComponent);
+                    else if (nextProgress >= 1f - 1e-4f)
+                        predicted = sim.SettleOnNav(predicted, kb.StartZone, kb.StartComponent);
+                }
+                else
+                {
+                    if (!sim.Nav.TraceDashSegment(seen, predicted, out var safe))
+                    {
+                        bool exitingEdge = !sim.Nav.IsDashTraversablePoint(seen.X, seen.Y)
+                            && sim.Nav.IsDashTraversablePoint(predicted.X, predicted.Y);
+                        if (!exitingEdge)
+                            return sim.SettleOnNav(safe);
+                    }
+                    if (nextProgress >= 1f - 1e-4f)
+                        predicted = sim.SettleOnNav(predicted);
+                }
+            }
+            return predicted;
+        }
+
+        bool TryPredictCorridorTarget(Simulation sim, Unit caster, Unit target, Vector2 dir,
+            float castLeadSeconds, float baseReach, float combined, float combinedSq, float forward,
+            out Vector2 predictedPos, out float along, out float entry)
+        {
+            float castLead = castLeadSeconds > 1e-4f
+                ? castLeadSeconds / MathF.Max(1e-4f, caster.TimeScaleFor(TimeChannel.Cast))
+                : 0f;
+            float dashRate = DashSpeed * caster.TimeScaleFor(TimeChannel.Dash) * caster.DashSpeedMultiplier;
+
+            predictedPos = PredictKnockbackPosition(sim, caster, target, castLead);
+            if (target.Knockback is KnockbackState kb && kb.Duration > 1e-4f && dashRate > 1e-3f)
+            {
+                // Solve exact linear intercept time when real Li Shuwen's dash reaches the knocked-back target.
+                var kbOwner = sim.GetUnit(kb.ClockOwnerId) ?? target;
+                float kbRate = kbOwner.TimeScale;
+                float remKb = kbRate > 1e-4f ? MathF.Max(0f, (kb.Duration - kb.Elapsed) / kbRate - castLead) : 0f;
+                if (remKb > 1e-4f)
+                {
+                    var rel0 = predictedPos - caster.Position;
+                    float along0 = Vector2.Dot(rel0, dir);
+                    if (along0 > 0f)
+                    {
+                        float perp0Sq = (rel0 - dir * along0).LengthSquared();
+                        float entry0 = perp0Sq <= combinedSq && combined > 0f
+                            ? MathF.Sqrt(MathF.Max(0f, combinedSq - perp0Sq)) * forward / combined
+                            : forward;
+                        float remDist = MathF.Max(0f, along0 - entry0);
+                        float kbAlongSpeed = Vector2.Dot(kb.End - kb.Start, dir) * (kbRate / kb.Duration);
+                        float closing = dashRate - kbAlongSpeed;
+                        float tDash;
+                        if (remDist <= 1e-3f)
+                            tDash = Simulation.TickDt;
+                        else if (closing > 1e-3f && remDist <= closing * remKb)
+                            tDash = MathF.Max(Simulation.TickDt, remDist / closing);
+                        else
+                            tDash = MathF.Max(Simulation.TickDt, remKb);
+                        predictedPos = PredictKnockbackPosition(sim, caster, target, castLead + tDash);
+                    }
+                }
+            }
+
+            var rel = predictedPos - caster.Position;
+            along = Vector2.Dot(rel, dir);
+            if (along <= 0f) { entry = 0f; return false; }
+            float perpSq = (rel - dir * along).LengthSquared();
+            if (perpSq > combinedSq) { entry = 0f; return false; }
+            entry = combined > 0f
+                ? MathF.Sqrt(MathF.Max(0f, combinedSq - perpSq)) * forward / combined
+                : forward;
+            return along <= baseReach + entry;
+        }
+
         static bool HasBlockingEnemyNear(Simulation sim, Unit caster, Vector2 point, float minDist)
         {
             float minDistSq = minDist * minDist;
@@ -191,9 +281,14 @@ namespace Fbt.Core
         {
             float baseReach = EffectiveDashDistance(caster);
             var units = sim.Units;
+            float castLeadRemaining = caster.Casting == this ? caster.CastRemaining : 0f;
+            float castLeadSeconds = castLeadRemaining > 1e-4f
+                ? castLeadRemaining / MathF.Max(1e-4f, caster.TimeScaleFor(TimeChannel.Cast))
+                : 0f;
 
             // Mirror the clone symmetrically across the nearest visible enemy hit by the dash corridor (2 * along),
-            // including enemies within hit-ellipse reach past DashDistance so the clone never spawns on top of them.
+            // including enemies within hit-ellipse reach past DashDistance and accounting for active knockbacks
+            // (e.g. Q -> Q2 -> W -> E) so the clone never spawns in front of a flying target.
             float combined = HitRadius + Simulation.HullRadius;
             float combinedSq = combined * combined;
             float forward = ForwardRadius + Simulation.HullRadius;
@@ -202,15 +297,9 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
-                var rel = sim.SeenPosition(caster, u) - caster.Position;
-                float along = Vector2.Dot(rel, dir);
-                if (along <= 0f) continue;
-                float perpSq = (rel - dir * along).LengthSquared();
-                if (perpSq > combinedSq) continue;
-                float entry = combined > 0f
-                    ? MathF.Sqrt(MathF.Max(0f, combinedSq - perpSq)) * forward / combined
-                    : forward;
-                if (along > baseReach + entry) continue;
+                if (!TryPredictCorridorTarget(sim, caster, u, dir, castLeadRemaining, baseReach, combined, combinedSq, forward,
+                        out _, out float along, out _))
+                    continue;
                 if (along < nearestAlong) nearestAlong = along;
             }
 
@@ -219,7 +308,7 @@ namespace Fbt.Core
             float maxReach = MathF.Max(baseReach, reach) + MaxCloneExtraReach;
             Vector2 start = caster.Position + dir * reach;
 
-            // Never spawn the clone directly inside an enemy: push past the enemy's back along +dir.
+            // Never spawn the clone directly inside an enemy (current or post-windup knockback position): push past their back along +dir.
             float clearSq = CloneEnemyClearance * CloneEnemyClearance;
             for (int pass = 0; pass < 2; pass++)
             {
@@ -228,17 +317,24 @@ namespace Fbt.Core
                 {
                     var u = units[i];
                     if (!sim.CanHitEnemy(caster, u, isDirect: true)) continue;
-                    if (Vector2.DistanceSquared(start, u.Position) >= clearSq) continue;
-                    var rel = u.Position - caster.Position;
+                    TryPushPast(u.Position);
+                    if (u.Knockback != null && castLeadSeconds > 1e-4f && sim.IsVisibleToTeam(u, caster.Team))
+                        TryPushPast(PredictKnockbackPosition(sim, caster, u, castLeadSeconds));
+                }
+                if (bestNeeded <= reach + 1e-3f) break;
+                reach = bestNeeded;
+                start = caster.Position + dir * reach;
+
+                void TryPushPast(Vector2 enemyPos)
+                {
+                    if (Vector2.DistanceSquared(start, enemyPos) >= clearSq) return;
+                    var rel = enemyPos - caster.Position;
                     float along = Vector2.Dot(rel, dir);
                     float perpSq = (rel - dir * along).LengthSquared();
                     float chord = MathF.Sqrt(MathF.Max(0f, clearSq - perpSq));
                     float needed = MathF.Min(maxReach, along + chord + 8f);
                     if (needed > bestNeeded) bestNeeded = needed;
                 }
-                if (bestNeeded <= reach + 1e-3f) break;
-                reach = bestNeeded;
-                start = caster.Position + dir * reach;
             }
 
             if (HasBlockingEnemyNear(sim, caster, start, CloneEnemyClearance * 0.85f))
@@ -281,7 +377,7 @@ namespace Fbt.Core
             if (DashSpeed > 1e-3f && span > 1e-3f)
             {
                 // Synchronize clone arrival with real Li Shuwen on the nearest visible corridor enemy
-                // (handles walls clipping CloneStart closer, clearance offsets, or target motion during windup).
+                // still ahead of CloneStart (handles clearance offsets, knockback carry, or target motion during windup).
                 float baseReach = EffectiveDashDistance(caster);
                 float combined = HitRadius + Simulation.HullRadius;
                 float combinedSq = combined * combined;
@@ -289,32 +385,29 @@ namespace Fbt.Core
                 Unit focus = null;
                 float bestAlong = float.MaxValue;
                 float bestEntry = 0f;
+                float bestCloneAlong = 0f;
                 var units = sim.Units;
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
                     if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
-                    var rel = sim.SeenPosition(caster, u) - caster.Position;
-                    float along = Vector2.Dot(rel, dir);
-                    if (along <= 0f) continue;
-                    float perpSq = (rel - dir * along).LengthSquared();
-                    if (perpSq > combinedSq) continue;
-                    float entry = combined > 0f
-                        ? MathF.Sqrt(MathF.Max(0f, combinedSq - perpSq)) * forward / combined
-                        : forward;
-                    if (along > baseReach + entry) continue;
+                    if (!TryPredictCorridorTarget(sim, caster, u, dir, 0f, baseReach, combined, combinedSq, forward,
+                            out var targetPos, out float along, out float entry))
+                        continue;
+                    float signedCloneAlong = Vector2.Dot(targetPos - CloneStart, CloneDir);
+                    if (signedCloneAlong <= 0f) continue;
                     if (along < bestAlong)
                     {
                         bestAlong = along;
                         bestEntry = entry;
+                        bestCloneAlong = signedCloneAlong;
                         focus = u;
                     }
                 }
                 if (focus != null)
                 {
-                    var seen = sim.SeenPosition(caster, focus);
                     float dReal = MathF.Max(0f, bestAlong);
-                    float dClone = MathF.Max(0f, Vector2.Dot(seen - CloneStart, CloneDir));
+                    float dClone = MathF.Max(0f, bestCloneAlong);
                     float remReal = MathF.Max(0f, dReal - bestEntry);
                     float remClone = MathF.Max(0f, dClone - bestEntry);
                     if (remClone + 1e-2f < remReal)
@@ -375,6 +468,7 @@ namespace Fbt.Core
                 CollisionRadius = CollisionRadius,
                 Level = EffectiveCombatLevel(caster),
                 StopOnHit = true,
+                FrontOnly = true,
             };
             return Simulation.ContactDistance(dp, from, desired, target.Position, fallbackForward: CloneDir).HasValue;
         }
@@ -425,6 +519,7 @@ namespace Fbt.Core
                 CollisionRadius = CollisionRadius,
                 Level = EffectiveCombatLevel(caster),
                 StopOnHit = true,
+                FrontOnly = true,
             };
             Unit bestTarget = null;
             float bestDist = float.MaxValue;

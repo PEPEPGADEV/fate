@@ -247,10 +247,12 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   before emitters and emitters preserving authored order per `mdx-m3-viewer` `setupgroups.ts`) using pure `tex.rgb * color.rgb` Linear blending
   (mip LOD clamped `<= 2.0` so flipbooks and sparse `A = 0` grain sheets never smear into solid fog at high mips,
   plus `< 0.02` texture alpha discard on `MdxFilterMode.Modulate`/`MdxFilterMode.Modulate2x`) and
-  `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. Translucent depth-tested non-ZWrite
-  materials also request `VfxPlayer.WantsSceneDepth` and apply depth-based soft-fade (`0.90 m`) weighted off
-  flat horizontal triangles so vertical shockwave rings and billboards feather smoothly into the ground while
-  ground-hugging decals stay crisp. `Assets/Fbt/View/Vfx/Wc3Mdx.shader` preserves HDR vertex-color channels (`> 1.0`) across sRGB-to-linear conversion so `MdxInstance.Tint` / `VfxPlayer.Effect.SetTint` and `Wc3RibbonTrail` can push pure saturated red/crimson tints over bright daytime surfaces without clamping while keeping `[0..1]` effects bit-for-bit unchanged. Optional per-effect HSV hue rotation (`MdxInstance.HueShift` /
+  `0.70 + 0.30 * saturate(dot(N, L))` Lambert shading on `Unshaded = 0`. Depth-tested `MdxFilterMode.Blend` /
+  `MdxFilterMode.Additive` / `MdxFilterMode.AddAlpha` MDX materials also request `VfxPlayer.WantsSceneDepth`
+  (`MdxDefinition.HasSoftFadeMaterial`) and apply depth-based soft-fade (`0.25 m`, weighted off flat horizontal
+  triangles) so vertical shockwave rings and billboards feather smoothly into the ground while ground-hugging
+  decals, `MdxFilterMode.Modulate`/`MdxFilterMode.Modulate2x` smoke, and `Wc3RibbonTrail` weapon ribbons stay
+  crisp without forcing CopyDepth. `Assets/Fbt/View/Vfx/Wc3Mdx.shader` preserves HDR vertex-color channels (`> 1.0`) across sRGB-to-linear conversion (and normalizes by HDR peak inside ShiftHueLinear) so `MdxInstance.Tint` / `VfxPlayer.Effect.SetTint` and `Wc3RibbonTrail` can push pure saturated red/crimson tints over bright daytime surfaces without clamping while keeping `[0..1]` effects bit-for-bit unchanged. Optional per-effect HSV hue rotation (`MdxInstance.HueShift` /
   `VfxPlayer.Effect.SetHueShift`, `_HueShift` in `Assets/Fbt/View/Vfx/Wc3Mdx.shader` and `uHsvShift` in
   `VfxPlayer.Collect.cs` for Source 2 spritecards/trails/ropes) recolors authored fire/lightning effects
   without duplicating assets. `Wc3RibbonTrail` and

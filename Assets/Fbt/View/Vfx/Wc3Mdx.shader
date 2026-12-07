@@ -83,7 +83,9 @@ Shader "Fbt/Wc3Mdx"
 
             float3 ShiftHueLinear(float3 linRgb, float shift)
             {
-                float3 c = LinearToSrgbGamma(max(linRgb, 0.0));
+                float3 pos = max(linRgb, 0.0);
+                float peak = max(max(pos.r, pos.g), max(pos.b, 1.0));
+                float3 c = LinearToSrgbGamma(pos / peak);
                 float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
                 float4 p = lerp(float4(c.bg, K.wz), float4(c.gb, K.xy), step(c.b, c.g));
                 float4 q = lerp(float4(p.xyw, c.r), float4(c.r, p.yzx), step(p.x, c.r));
@@ -94,7 +96,7 @@ Shader "Fbt/Wc3Mdx"
                 float4 K2 = float4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
                 float3 pr = abs(frac(hsv.xxx + K2.xyz) * 6.0 - K2.www);
                 float3 srgb = hsv.z * lerp(K2.xxx, saturate(pr - K2.xxx), hsv.y);
-                return SrgbGammaToLinear(srgb);
+                return SrgbGammaToLinear(srgb) * peak;
             }
 
             struct Varyings

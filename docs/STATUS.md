@@ -21,11 +21,15 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 
 ## Last session (2026-12-07)
 
+- **WC3 `_SoftFade` tuning & HDR hue-shift fix** (`MdxDefinition.cs`, `VfxPlayer.Wc3.cs`, `VfxPlayer.Collect.cs`,
+  `VfxPlayer.cs`, `Assets/Fbt/View/Vfx/Wc3Mdx.shader`): tightened WC3 depth soft-fade `0.90 → 0.25 m` after Heracles
+  A/B comparison, disabled soft-fade & depth requests on `Wc3RibbonTrail` blade ribbons and `MdxFilterMode.Modulate` /
+  `MdxFilterMode.Modulate2x`, and preserved HDR peak in ShiftHueLinear.
 - **Zenitsu G-Q stuck fix & Li Shuwen / Strashilka / Shirou / Zenitsu D fixes** (`ZenitsuCombo.cs`, `ZenitsuE.cs`,
   `LiShuwen*.cs`, `Strashilka.cs`, `Items.cs`, `MasterShiro.cs`, `UnitViews.LiShuwenE.cs`, `PatchNotesPanel.cs`):
   anchored `ZenitsuCombo` to `ZenitsuCombo.LaunchOrigin`'s `(zone, component)` via `DashTerrainMode.PassThroughAndSettle`
-  (+ `ZenitsuE` drag settle); fixed `LiShuwenE` `LiShuwenTalents.TwinBarge` clone wall-pass, hit-ellipse mirror, tick sync
-  & forced backstab; limited `LiShuwenT` 1st-jab lock to `<= 150`; raised `ItemId.Strashilka` to `12500` g with `20` s
+  (+ `ZenitsuE` drag settle); fixed `LiShuwenE` `LiShuwenTalents.TwinBarge` clone wall-pass, hit-ellipse mirror, tick sync,
+  forced backstab, knockback-intercept prediction (for Q-Q2-W-E) & `DashParams.FrontOnly` clone hits; limited `LiShuwenT` 1st-jab lock to `<= 150`; raised `ItemId.Strashilka` to `12500` g with `20` s
   armed-time ramp (`0.5->4.5` s); enabled Harmony CDR on `LiShuwenCombo`; raised Shirou BM crafting to `+75%`; nerfed
   `ZenitsuD` base finisher to `1.75`.
 - **Structured descriptions (`DescriptionBlocks`) & fullscreen `TalentTreePanel`** (`DescriptionBlocks.cs`,
@@ -44,7 +48,7 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 
 ## Not committed
 
-- None (merged and pushed to `origin/main`).
+- None (pushed to `origin/main`).
 
 ## Open threads, in order
 

@@ -666,5 +666,167 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(Math.Max(0f, destMedStart - 12f), d.Destruction, 0.3f,
                 "Meditation Destruction decay must not scale with ResourceGainMultiplier");
         }
+
+        [Test]
+        public void TwinBarge_QQ2WE_PredictsWKnockback_WallStop_Flurry_AndNeverBackHits()
+        {
+            // 1. Full Q -> Q2 -> W (base) -> E combo (both untalented Red and Harmony Red 2 high-shred knockback):
+            //    W knocks the enemy away during E's 0.2s windup; the clone must mirror across the landing spot
+            //    so the enemy never flies through/past the clone, and both collide on the exact same tick.
+            foreach (bool withHarmony in new[] { false, true })
+            {
+                var sim = new Simulation();
+                var li = SpawnLiShuwen(sim, 0, 0f, 0f);
+                var enemy = sim.Spawn(1, new Vector2(300f, 0f), 20000f, 300f, Loadouts.Proto);
+                var q = LiShuwenQ.Of(li);
+                var q2 = LiShuwenQRecast.Of(li);
+                var w = LiShuwenW.Of(li);
+                var e = LiShuwenE.Of(li);
+
+                Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Yellow, 1));
+                Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.TwinBarge));
+                if (withHarmony)
+                {
+                    Assert.IsTrue(sim.AddTalentCurrency(li, TalentTier.Red, 1));
+                    Assert.IsTrue(sim.UnlockTalent(li, LiShuwenTalents.GrandmasterFlow));
+                }
+
+                // Q quick-cast -> hit -> Q2 teleport to ArriveOffset (100u) from enemy.
+                Assert.IsTrue(sim.Apply(li, Order.Cast(0, enemy.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.10f); i++) sim.Step();
+                Assert.IsTrue(sim.Apply(li, Order.Cast(0, enemy.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.5f) && !q.RecastOpen; i++) sim.Step();
+                Assert.IsTrue(q.RecastOpen, "Q must hit and open Q2");
+
+                Assert.IsTrue(sim.Apply(li, Order.Cast(0, enemy.Position)));
+                for (int i = 0; i < TestTime.Ticks(0.5f) && q2.HitSeq == 0; i++) sim.Step();
+                Assert.AreEqual(1, q2.HitSeq, "Q2 must teleport and hit");
+
+                // Cast W -> wait until W lands and starts knocking enemy away from Li Shuwen.
+                Assert.IsTrue(sim.Apply(li, Order.CastOn(1, enemy.Id, enemy.Position)));
+                for (int i = 0; i < TestTime.Ticks(w.CastTime + 0.1f) && w.HitSeq == 0; i++) sim.Step();
+                Assert.AreEqual(1, w.HitSeq, "W must hit after Q2");
+                Assert.IsNotNull(enemy.Knockback, "W must knock enemy back");
+
+                // Immediately cast E toward the knocked-back enemy!
+                var aimDir = Vector2.Normalize(enemy.Position - li.Position);
+                Assert.IsTrue(sim.Apply(li, Order.Cast(2, li.Position + aimDir * 500f)));
+                Assert.AreEqual(LiShuwenECloneStage.Windup, e.CloneStage);
+                float kbEndAlong = Vector2.Dot(enemy.Knockback.End - li.Position, aimDir);
+                float cloneAlong = Vector2.Dot(e.CloneStart - li.Position, aimDir);
+                Assert.AreEqual(kbEndAlong * 2f, cloneAlong, 4f,
+                    $"TwinBarge clone must mirror across W knockback landing spot (harmony={withHarmony}), never behind the flying enemy");
+
+                long realHitTick = -1, wallHitTick = -1;
+                float launchDelay = -1f, launchSpeed = -1f;
+                for (int i = 0; i < TestTime.Ticks(1.0f); i++)
+                {
+                    sim.Step();
+                    if (launchDelay < 0f && e.CloneStage == LiShuwenECloneStage.Dashing)
+                    {
+                        launchDelay = e.CloneDelay;
+                        launchSpeed = e.CloneSpeed;
+                    }
+                    if (realHitTick < 0 && e.HitSeq > 0) realHitTick = sim.Tick;
+                    if (wallHitTick < 0 && e.WallHitSeq > 0) wallHitTick = sim.Tick;
+                }
+                Assert.AreEqual(0f, launchDelay, 0.005f, $"TwinBarge clone must launch without freezing (harmony={withHarmony})");
+                Assert.AreEqual(e.DashSpeed, launchSpeed, 25f, $"TwinBarge clone must launch at normal dash speed (harmony={withHarmony})");
+                Assert.Greater(realHitTick, 0, $"Real E must hit after W (harmony={withHarmony})");
+                Assert.AreEqual(realHitTick, wallHitTick,
+                    $"Real Li Shuwen and clone must sandwich on the exact same tick in Q-Q2-W-E (harmony={withHarmony})");
+                Assert.AreEqual(0, e.CloneHitSeq, "Sandwich must not play regular solo clone hit");
+                Assert.AreEqual(1, e.WallHitSeq);
+                Assert.IsNull(enemy.Knockback, "Sandwich must halt knockback");
+            }
+
+            // 2. W knockback clipped early by a wall: clone predicts the wall-stop point, not the unclipped knockback end.
+            int gw = 20, gh = 10;
+            float cell = 64f;
+            var flags = new byte[gw * gh];
+            var zones = new byte[gw * gh];
+            var heights = new float[gw * gh];
+            for (int r = 0; r < gh; r++)
+            for (int c = 0; c < gw; c++)
+            {
+                int idx = r * gw + c;
+                flags[idx] = (c == 6 || c == 7) ? MapNavGrid.NavSightBlocked : MapNavGrid.NavWalkable;
+                zones[idx] = MapNavGrid.ZoneArena;
+            }
+            var wallSim = new Simulation { Nav = MapNavGrid.Create(gw, gh, cell, 0f, 0f, gw, gh, cell, flags, zones, heights) };
+            var liW = SpawnLiShuwen(wallSim, 0, 128f, 320f);
+            var enemyW = wallSim.Spawn(1, new Vector2(228f, 320f), 20000f, 300f, Loadouts.Proto);
+            var wWall = LiShuwenW.Of(liW);
+            var eWall = LiShuwenE.Of(liW);
+            Assert.IsTrue(wallSim.AddTalentCurrency(liW, TalentTier.Yellow, 1));
+            Assert.IsTrue(wallSim.UnlockTalent(liW, LiShuwenTalents.TwinBarge));
+            Assert.IsTrue(wallSim.Apply(liW, Order.CastOn(1, enemyW.Id, enemyW.Position)));
+            for (int i = 0; i < TestTime.Ticks(wWall.CastTime + 0.1f) && wWall.HitSeq == 0; i++) wallSim.Step();
+            Assert.IsTrue(wallSim.Apply(liW, Order.Cast(2, new Vector2(600f, 320f))));
+            float wallStopMaxCloneX = 128f + (384f - 128f) * 2f; // wall starts at c=6 (x=384)
+            Assert.LessOrEqual(eWall.CloneStart.X, wallStopMaxCloneX + 8f,
+                "Clone must mirror across the wall-clipped knockback stop, not past the wall");
+            long wallRealTick = -1, wallSlamTick = -1;
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++)
+            {
+                wallSim.Step();
+                if (wallRealTick < 0 && eWall.HitSeq > 0) wallRealTick = wallSim.Tick;
+                if (wallSlamTick < 0 && eWall.WallHitSeq > 0) wallSlamTick = wallSim.Tick;
+            }
+            Assert.Greater(wallRealTick, 0);
+            Assert.AreEqual(wallRealTick, wallSlamTick, "W-into-wall + E must sandwich on the exact same tick");
+
+            // 3. W Flurry Finisher knocking enemy TOWARD Li Shuwen (after Li backs up) + E:
+            //    clone mirrors across the mid-air intercept spot (+93) instead of the stale far start position (+650).
+            var flSim = new Simulation();
+            var liF = SpawnLiShuwen(flSim, 0, -150f, 0f);
+            var enemyF = flSim.Spawn(1, new Vector2(250f, 0f), 20000f, 300f, Loadouts.Proto);
+            var eF = LiShuwenE.Of(liF);
+            Assert.IsTrue(flSim.AddTalentCurrency(liF, TalentTier.Yellow, 2));
+            Assert.IsTrue(flSim.UnlockTalent(liF, LiShuwenTalents.FlurryOfStrikes));
+            Assert.IsTrue(flSim.UnlockTalent(liF, LiShuwenTalents.TwinBarge));
+            // Simulate W Finisher knocking enemy 360u toward Li Shuwen (-X): 250 -> -110 over 0.28s.
+            flSim.ApplyKnockback(enemyF, liF, -Vector2.UnitX, 360f, 0.28f);
+            Assert.IsTrue(flSim.Apply(liF, Order.Cast(2, new Vector2(250f, 0f))));
+            // Intercept occurs at x ~ -28.5 (along ~121.5 from -150) -> mirrored clone at ~ +93 (NOT stale +650!).
+            Assert.Less(eF.CloneStart.X, 130f,
+                "TwinBarge must mirror across W Finisher knockback intercept spot instead of stale far position");
+            long flRealTick = -1, flWallTick = -1;
+            float flSpeed = -1f;
+            for (int i = 0; i < TestTime.Ticks(1.0f); i++)
+            {
+                flSim.Step();
+                if (flSpeed < 0f && eF.CloneStage == LiShuwenECloneStage.Dashing) flSpeed = eF.CloneSpeed;
+                if (flRealTick < 0 && eF.HitSeq > 0) flRealTick = flSim.Tick;
+                if (flWallTick < 0 && eF.WallHitSeq > 0) flWallTick = flSim.Tick;
+            }
+            Assert.AreEqual(eF.DashSpeed, flSpeed, 30f, "Mirrored intercept clone must not warp at boosted speed");
+            Assert.Greater(flRealTick, 0);
+            Assert.AreEqual(flRealTick, flWallTick, "Finisher knockback toward Li + E must sandwich on the exact same tick");
+
+            // 4. Enemy blinking/moving BEHIND CloneStart during windup must NOT freeze the clone with CloneDelay
+            //    and must NOT be struck behind the clone's back (FrontOnly).
+            var backSim = new Simulation();
+            var liB = SpawnLiShuwen(backSim, 0, 0f, 0f);
+            var enemyB = backSim.Spawn(1, new Vector2(120f, 0f), 20000f, 300f, Loadouts.Proto);
+            var eB = LiShuwenE.Of(liB);
+            Assert.IsTrue(backSim.AddTalentCurrency(liB, TalentTier.Yellow, 1));
+            Assert.IsTrue(backSim.UnlockTalent(liB, LiShuwenTalents.TwinBarge));
+            Assert.IsTrue(backSim.Apply(liB, Order.Cast(2, new Vector2(600f, 0f))));
+            Assert.AreEqual(240f, eB.CloneStart.X, 1e-2f);
+            // Mid-windup, enemy blinks to x=310 (70u BEHIND CloneStart=240, within 144u radius if FrontOnly were false).
+            backSim.Step();
+            enemyB.Position = new Vector2(310f, 0f);
+            float behindDelay = -1f;
+            for (int i = 0; i < TestTime.Ticks(0.6f); i++)
+            {
+                backSim.Step();
+                if (behindDelay < 0f && eB.CloneStage == LiShuwenECloneStage.Dashing)
+                    behindDelay = eB.CloneDelay;
+            }
+            Assert.AreEqual(0f, behindDelay, 1e-4f, "Clone must not stall with CloneDelay for an enemy behind CloneStart");
+            Assert.AreEqual(0, eB.CloneHitSeq, "Clone must not hit an enemy standing behind its back");
+            Assert.AreEqual(0, eB.WallHitSeq, "Clone must not sandwich an enemy standing behind its back");
+        }
     }
 }

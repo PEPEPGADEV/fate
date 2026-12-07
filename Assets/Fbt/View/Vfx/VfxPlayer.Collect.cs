@@ -400,7 +400,7 @@ namespace Fbt.View
 
             // Phase 2: Emit WC3 blade ribbons + batched commutative ADD/LIGHTEN draws (1 DrawCall per SpriteCard, sorted by material & texture).
             if (wc3RibbonDraws.Count > 0)
-                EmitSortedWc3Draws(batch, bladeRibbonVertices.Items, wc3RibbonDraws);
+                EmitSortedWc3Draws(batch, bladeRibbonVertices.Items, wc3RibbonDraws, allowSoftFade: false);
             for (int g = 0; g < activeBatches.Count; g++)
             {
                 var group = activeBatches[g];

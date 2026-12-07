@@ -944,7 +944,7 @@ namespace Fbt.View
             modelDrawer.EndFrame();
             soundPlayer.EndFrame(Paused);
             lightPlayer.EndFrame();
-            WantsSceneDepth = depth || HasActiveWc3Ribbons();
+            WantsSceneDepth = depth;
             WantsSceneColor = color;
         }
     }

@@ -202,9 +202,7 @@ namespace Fbt.Vfx
 
         static bool LayerTriggersSoftFade(MdxFilterMode filterMode, MdxShadingFlags shading) =>
             (shading & MdxShadingFlags.NoDepthTest) == 0
-            && filterMode != MdxFilterMode.None
-            && filterMode != MdxFilterMode.Transparent
-            && filterMode != MdxFilterMode.AlphaKey;
+            && (filterMode == MdxFilterMode.Blend || filterMode == MdxFilterMode.Additive || filterMode == MdxFilterMode.AddAlpha);
 
         static bool ComputeHasSoftFadeMaterial(
             MdxGeoset[] geosets, MdxMaterial[] materials, MdxParticleEmitter2[] particleEmitters2, MdxRibbonEmitter[] ribbonEmitters)
@@ -218,7 +216,7 @@ namespace Fbt.Vfx
                     if (LayerTriggersSoftFade(layers[l].FilterMode, layers[l].Shading)) return true;
             }
             for (int i = 0; i < particleEmitters2.Length; i++)
-                if (particleEmitters2[i].FilterMode != 4) return true;
+                if (LayerTriggersSoftFade(MapPre2FilterMode(particleEmitters2[i].FilterMode), MdxShadingFlags.None)) return true;
             for (int i = 0; i < ribbonEmitters.Length; i++)
             {
                 int matId = ribbonEmitters[i].MaterialId;
