@@ -68,7 +68,7 @@ namespace Fbt.View
                 bool useSwordStrip = prefix == "МЕЧИ" && max > 0;
                 if (useSwordStrip)
                 {
-                    bar.CounterPill.style.display = DisplayStyle.None;
+                    HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
                     int shownMax = Mathf.Clamp(max, 1, MaxSwordPipIcons);
                     if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != shownMax)
                     {
@@ -83,19 +83,19 @@ namespace Fbt.View
                             {
                                 bool filled = i < count;
                                 pip.style.backgroundImage = new StyleBackground(filled ? swordPipFilledTex : swordPipEmptyTex);
-                                pip.style.display = DisplayStyle.Flex;
+                                HudChrome.SetDisplay(pip, DisplayStyle.Flex);
                             }
                             else
                             {
-                                pip.style.display = DisplayStyle.None;
+                                HudChrome.SetDisplay(pip, DisplayStyle.None);
                             }
                         }
                     }
-                    bar.SwordStrip.style.display = DisplayStyle.Flex;
+                    HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.Flex);
                     return true;
                 }
 
-                bar.SwordStrip.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
                 if (bar.ShownCounterPrefix != prefix || bar.ShownCounterCount != count || bar.ShownCounterMax != max)
                 {
                     bar.ShownCounterPrefix = prefix;
@@ -103,15 +103,15 @@ namespace Fbt.View
                     bar.ShownCounterMax = max;
                     bar.CounterPill.text = max > 0 ? $"{prefix} {count}/{max}" : $"{prefix} {count}";
                 }
-                bar.CounterPill.style.display = DisplayStyle.Flex;
+                HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.Flex);
                 return true;
             }
 
             bar.ShownCounterPrefix = null;
             bar.ShownCounterCount = -1;
             bar.ShownCounterMax = -1;
-            bar.CounterPill.style.display = DisplayStyle.None;
-            bar.SwordStrip.style.display = DisplayStyle.None;
+            HudChrome.SetDisplay(bar.CounterPill, DisplayStyle.None);
+            HudChrome.SetDisplay(bar.SwordStrip, DisplayStyle.None);
             return false;
         }
 

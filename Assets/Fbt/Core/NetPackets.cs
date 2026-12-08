@@ -142,9 +142,11 @@ namespace Fbt.Core
     public static class SnapshotChunks
     {
         public const int HeaderBytes = 10;
+        internal const byte CompressedFlag = 0x80;
+        internal const byte CountMask = 0x7F;
         /// <summary>
         /// The server sends a snapshot every tick (60 Hz) so remote interpolation needs only 1 tick of baseline
-        /// delay and rewind history hydration stays exact per tick.
+        /// delay.
         /// </summary>
         public const int TicksPerSnapshot = Simulation.TickRate / 60;
 
@@ -153,7 +155,8 @@ namespace Fbt.Core
         {
             if (chunk == null || chunk.Length < HeaderBytes) { tick = -1; return false; }
             tick = BinaryPrimitives.ReadInt64LittleEndian(chunk);
-            return chunk[9] > 0 && chunk[8] < chunk[9];
+            int count = chunk[9] & CountMask;
+            return count > 0 && chunk[8] < count;
         }
 
         /// <param name="state">Simulation.WriteState bytes: they start with the tick.</param>
@@ -167,13 +170,14 @@ namespace Fbt.Core
         }
 
         public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into) =>
-            Split(stateBuffer, stateLength, maxChunk, into, chunkPool: null);
+            Split(stateBuffer, stateLength, maxChunk, into, chunkPool: null, compressor: null);
 
         /// <summary>
         /// Splits snapshot bytes into chunks. When <paramref name="chunkPool"/> is provided, exact-length chunk
         /// buffers are reused across calls; callers must consume/serialize all chunks before the next call.
+        /// When <paramref name="compressor"/> is provided, the payload is LZ4-compressed if it shrinks.
         /// </summary>
-        public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into, List<byte[]> chunkPool)
+        public static void Split(byte[] stateBuffer, int stateLength, int maxChunk, List<byte[]> into, List<byte[]> chunkPool, SnapshotCompressor compressor = null)
         {
             if (stateBuffer == null) throw new ArgumentNullException(nameof(stateBuffer));
             if (into == null) throw new ArgumentNullException(nameof(into));
@@ -182,14 +186,25 @@ namespace Fbt.Core
             if (payload <= 0) throw new ArgumentOutOfRangeException(nameof(maxChunk));
             if (stateLength < 8 || stateLength > stateBuffer.Length)
                 throw new ArgumentOutOfRangeException(nameof(stateLength));
-            int count = Math.Max(1, (stateLength + payload - 1) / payload);
-            if (count > byte.MaxValue) throw new InvalidOperationException($"Snapshot of {stateLength} bytes needs {count} chunks.");
-            if (into.Capacity < count) into.Capacity = count;
+
             long tick = BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
+            byte[] srcBuffer = stateBuffer;
+            int srcLength = stateLength;
+            byte countFlags = 0;
+            if (compressor != null && compressor.TryCompress(stateBuffer, stateLength, out var compressed, out int compressedLen))
+            {
+                srcBuffer = compressed;
+                srcLength = compressedLen;
+                countFlags = CompressedFlag;
+            }
+
+            int count = Math.Max(1, (srcLength + payload - 1) / payload);
+            if (count > CountMask) throw new InvalidOperationException($"Snapshot of {srcLength} bytes needs {count} chunks.");
+            if (into.Capacity < count) into.Capacity = count;
             for (int i = 0; i < count; i++)
             {
                 int offset = i * payload;
-                int length = Math.Min(payload, stateLength - offset);
+                int length = Math.Min(payload, srcLength - offset);
                 int chunkSize = HeaderBytes + length;
                 byte[] chunk;
                 if (chunkPool != null && i < chunkPool.Count && chunkPool[i] != null && chunkPool[i].Length == chunkSize)
@@ -211,8 +226,8 @@ namespace Fbt.Core
                 }
                 BinaryPrimitives.WriteInt64LittleEndian(chunk, tick);
                 chunk[8] = (byte)i;
-                chunk[9] = (byte)count;
-                Buffer.BlockCopy(stateBuffer, offset, chunk, HeaderBytes, length);
+                chunk[9] = (byte)(count | countFlags);
+                Buffer.BlockCopy(srcBuffer, offset, chunk, HeaderBytes, length);
                 into.Add(chunk);
             }
         }
@@ -235,6 +250,7 @@ namespace Fbt.Core
             public int Count;
             public int Received;
             public uint Sequence;
+            public bool Compressed;
         }
 
         // Fixed-capacity sorted active slots + free pool (at most MaxPartial entries, zero per-snapshot node/array churn).
@@ -263,18 +279,30 @@ namespace Fbt.Core
             accepted = false;
             if (chunk == null || chunk.Length < SnapshotChunks.HeaderBytes) return null;
             long tick = BinaryPrimitives.ReadInt64LittleEndian(chunk);
-            int index = chunk[8], count = chunk[9];
+            int index = chunk[8];
+            bool compressed = (chunk[9] & SnapshotChunks.CompressedFlag) != 0;
+            int count = chunk[9] & SnapshotChunks.CountMask;
             if (count == 0 || index >= count || tick < completed) return null;
             if (tick == completed && (snapshotSeq == 0 || (int)(snapshotSeq - completedSeq) <= 0)) return null;
             if (count == 1)
             {
+                int singleLen = chunk.Length - SnapshotChunks.HeaderBytes;
+                byte[] singleState;
+                if (compressed)
+                {
+                    if (!SnapshotCompressor.TryDecompress(chunk, SnapshotChunks.HeaderBytes, singleLen, out singleState)
+                        || BinaryPrimitives.ReadInt64LittleEndian(singleState) != tick)
+                        return null;
+                }
+                else
+                {
+                    singleState = new byte[singleLen];
+                    Buffer.BlockCopy(chunk, SnapshotChunks.HeaderBytes, singleState, 0, singleLen);
+                }
                 accepted = true;
                 completed = tick;
                 completedSeq = snapshotSeq;
                 PruneThrough(tick);
-                int singleLen = chunk.Length - SnapshotChunks.HeaderBytes;
-                var singleState = new byte[singleLen];
-                Buffer.BlockCopy(chunk, SnapshotChunks.HeaderBytes, singleState, 0, singleLen);
                 return singleState;
             }
             int slot = FindPartialIndex(tick);
@@ -288,7 +316,7 @@ namespace Fbt.Core
                     for (int i = 1; i < activeCount; i++) active[i - 1] = active[i];
                     active[--activeCount] = null;
                 }
-                partial = RentPartial(tick, count, snapshotSeq);
+                partial = RentPartial(tick, count, snapshotSeq, compressed);
                 int insertAt = activeCount;
                 while (insertAt > 0 && active[insertAt - 1].Tick > tick)
                 {
@@ -310,24 +338,37 @@ namespace Fbt.Core
                     partial.Count = count;
                     partial.Received = 0;
                     partial.Sequence = snapshotSeq;
+                    partial.Compressed = compressed;
                 }
             }
             var parts = partial.Parts;
-            if (partial.Count != count || parts[index] != null) return null;
+            if (partial.Count != count || partial.Compressed != compressed || parts[index] != null) return null;
             accepted = true;
             parts[index] = chunk;
             if (++partial.Received < count) return null;
 
             int length = 0;
             for (int i = 0; i < count; i++) length += parts[i].Length - SnapshotChunks.HeaderBytes;
-            var state = new byte[length];
+            var assembled = new byte[length];
             int at = 0;
             for (int i = 0; i < count; i++)
             {
                 var p = parts[i];
                 int payloadLen = p.Length - SnapshotChunks.HeaderBytes;
-                Buffer.BlockCopy(p, SnapshotChunks.HeaderBytes, state, at, payloadLen);
+                Buffer.BlockCopy(p, SnapshotChunks.HeaderBytes, assembled, at, payloadLen);
                 at += payloadLen;
+            }
+
+            byte[] state = assembled;
+            if (compressed)
+            {
+                if (!SnapshotCompressor.TryDecompress(assembled, 0, assembled.Length, out state)
+                    || BinaryPrimitives.ReadInt64LittleEndian(state) != tick)
+                {
+                    accepted = false;
+                    PruneThrough(tick);
+                    return null;
+                }
             }
 
             completed = tick;
@@ -344,7 +385,7 @@ namespace Fbt.Core
             return -1;
         }
 
-        Partial RentPartial(long tick, int count, uint sequence)
+        Partial RentPartial(long tick, int count, uint sequence, bool compressed)
         {
             Partial p;
             if (freeCount > 0)
@@ -362,6 +403,7 @@ namespace Fbt.Core
             p.Count = count;
             p.Received = 0;
             p.Sequence = sequence;
+            p.Compressed = compressed;
             return p;
         }
 
@@ -373,6 +415,7 @@ namespace Fbt.Core
             p.Count = 0;
             p.Received = 0;
             p.Sequence = 0;
+            p.Compressed = false;
             if (freeCount < MaxPartial)
                 freePool[freeCount++] = p;
         }

@@ -96,10 +96,13 @@ namespace Fbt.Net
         readonly MemoryStream stateBuffer = new MemoryStream(2048);
         readonly List<byte[]> snapshotChunks = new List<byte[]>(4);
         readonly List<byte[]> snapshotChunkPool = new List<byte[]>(4);
+        readonly SnapshotCompressor snapshotCompressor = new SnapshotCompressor();
         readonly byte[][] inputPacketBuffers = new byte[InputPacket.MaxFrames + 1][];
         BinaryWriter stateWriter;
         readonly List<InputFrame> receivedFrames = new List<InputFrame>();
         const int BroadcastOverhead = 64;
+        // Stay below PPPoE/Radmin VPN tunnel MTU (~1300-1360 B outer) to avoid UDP IP fragmentation.
+        const int MaxSafeVpnChunkBytes = 1100;
         static readonly double InvStopwatchFrequency = 1.0 / Stopwatch.Frequency;
         static readonly FieldInfo TimeManagerTimingTypeField =
             typeof(TimeManager).GetField("_timingType", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -911,18 +914,19 @@ namespace Fbt.Net
             }
         }
 
+        int ResolveSnapshotChunkMtu() =>
+            Math.Clamp(network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead, 256, MaxSafeVpnChunkBytes);
+
         List<byte[]> SerializeSnapshotChunks()
         {
             SerializeServerState();
-            int mtu = Math.Max(256, network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
-            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks, snapshotChunkPool);
+            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ResolveSnapshotChunkMtu(), snapshotChunks, snapshotChunkPool, snapshotCompressor);
             return snapshotChunks;
         }
 
         void SendRemoteSnapshotChunks()
         {
-            int mtu = Math.Max(256, network.TransportManager.GetLowestMTU((byte)Channel.Unreliable) - BroadcastOverhead);
-            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, mtu, snapshotChunks, snapshotChunkPool);
+            SnapshotChunks.Split(stateBuffer.GetBuffer(), (int)stateBuffer.Length, ResolveSnapshotChunkMtu(), snapshotChunks, snapshotChunkPool, snapshotCompressor);
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];

@@ -115,17 +115,25 @@ namespace Fbt.View
             public float DriftX;
         }
 
-        static void SetDisplay(VisualElement el, DisplayStyle next)
+        static void SetDisplay(VisualElement el, DisplayStyle next) => HudChrome.SetDisplay(el, next);
+
+        struct MarkSource
         {
-            if (el != null && el.style.display != next)
-                el.style.display = next;
+            public Unit Caster;
+            public Ability Ability;
+            public int Team;
         }
+
+        static readonly Dictionary<System.Type, bool> AbilityMarkOverrideCache = new Dictionary<System.Type, bool>();
+        static readonly System.Type[] HasTargetMarkParamTypes = { typeof(Unit), typeof(int), typeof(float).MakeByRefType() };
 
         readonly VisualElement container;
         readonly VisualElement combatTextContainer;
         readonly List<Bar> bars = new List<Bar>();
         readonly List<Popup> popups = new List<Popup>(MaxPopups);
         readonly List<CombatCallout> calloutBuffer = new List<CombatCallout>(16);
+        readonly List<MarkSource> markSources = new List<MarkSource>(8);
+        bool markSourcesPrepared;
         int popupCursor;
 
         public UnitBars(VisualElement container, VisualElement combatTextContainer = null)
@@ -166,7 +174,7 @@ namespace Fbt.View
             SetDisplay(container, showBars ? DisplayStyle.Flex : DisplayStyle.None);
             SetDisplay(combatTextContainer, showPopups ? DisplayStyle.Flex : DisplayStyle.None);
 
-            var cam = Camera.main;
+            var cam = HudChrome.MainCamera;
             float dt = world != null && world.Paused ? 0f : Mathf.Max(Time.deltaTime, Time.unscaledDeltaTime * 0.25f);
             if (views != null)
             {
@@ -180,6 +188,16 @@ namespace Fbt.View
 
             int count = !lobbyHidden && world != null && panel != null && cam != null && views != null ? world.Units.Count : 0;
             EnsureBarCount(count);
+            if (showBars && count > 0)
+            {
+                CollectMarkSources(world, remote, own);
+                markSourcesPrepared = true;
+            }
+            else
+            {
+                markSources.Clear();
+                markSourcesPrepared = false;
+            }
 
             for (int i = 0; i < bars.Count; i++)
             {
@@ -235,6 +253,7 @@ namespace Fbt.View
                 var localPt = container != null ? container.WorldToLocal(panelPt) : panelPt;
                 SyncUnitBar(i, world, remote, own, controlled, predicted, localPt, showBars: true, showNumbers, dt);
             }
+            markSourcesPrepared = false;
 
             if (showPopups && cam != null && panel != null)
                 UpdatePopups(panel, cam, dt);
@@ -302,9 +321,9 @@ namespace Fbt.View
             if (bar.TeamStyle != teamStyle)
             {
                 bar.TeamStyle = teamStyle;
-                bar.Root.EnableInClassList("own", teamStyle == 0);
-                bar.Root.EnableInClassList("ally", teamStyle == 1);
-                bar.Root.EnableInClassList("enemy", teamStyle == 2);
+                HudChrome.SetClass(bar.Root, "own", teamStyle == 0);
+                HudChrome.SetClass(bar.Root, "ally", teamStyle == 1);
+                HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2);
                 bar.HealthBar.SetColor(teamStyle == 0 ? HudTheme.HealthFill : teamStyle == 1 ? HudTheme.ManaFill : HudTheme.Enemy);
             }
 
@@ -312,9 +331,9 @@ namespace Fbt.View
             if (bar.KindStyle != kindStyle)
             {
                 bar.KindStyle = kindStyle;
-                bar.Root.EnableInClassList("kind-hero", kindStyle == 0);
-                bar.Root.EnableInClassList("kind-master", kindStyle == 1);
-                bar.Root.EnableInClassList("kind-ward", kindStyle == 2);
+                HudChrome.SetClass(bar.Root, "kind-hero", kindStyle == 0);
+                HudChrome.SetClass(bar.Root, "kind-master", kindStyle == 1);
+                HudChrome.SetClass(bar.Root, "kind-ward", kindStyle == 2);
             }
 
             UpdateBadges(bar, world, remote, own, unit);
@@ -323,7 +342,7 @@ namespace Fbt.View
             UpdateSubBar(bar, drawnSim, unit, localOwned, isEnemy);
         }
 
-        static void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)
+        void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)
         {
             bool hasMark = HasAnyTargetMark(world, remote, own, unit, out float markRem);
             int markTenths = hasMark && markRem > 0.05f ? Mathf.Max(1, Mathf.RoundToInt(markRem * 10f)) : (hasMark ? 0 : -1);
@@ -395,9 +414,9 @@ namespace Fbt.View
                 if (bar.StatusStyle != statusStyle)
                 {
                     bar.StatusStyle = statusStyle;
-                    bar.StatusPill.EnableInClassList("status-gold", statusStyle == 1);
-                    bar.StatusPill.EnableInClassList("status-cyan", statusStyle == 2);
-                    bar.StatusPill.EnableInClassList("status-crimson", statusStyle == 3);
+                    HudChrome.SetClass(bar.StatusPill, "status-gold", statusStyle == 1);
+                    HudChrome.SetClass(bar.StatusPill, "status-cyan", statusStyle == 2);
+                    HudChrome.SetClass(bar.StatusPill, "status-crimson", statusStyle == 3);
                 }
                 SetDisplay(bar.StatusPill, DisplayStyle.Flex);
             }
@@ -421,28 +440,60 @@ namespace Fbt.View
                 ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
-        static bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target, out float maxRemaining)
+        static bool CanAbilityHaveTargetMark(Ability ability)
         {
-            maxRemaining = 0f;
-            bool found = false;
-            if (world == null || target == null) return false;
-
-            for (int i = 0; i < world.Units.Count; i++)
+            if (ability == null) return false;
+            var type = ability.GetType();
+            if (!AbilityMarkOverrideCache.TryGetValue(type, out bool overrides))
             {
-                var predictedCaster = world.Units[i];
-                if (predictedCaster == null || predictedCaster.Team == target.Team) continue;
+                var method = type.GetMethod(nameof(Ability.HasTargetMark), HasTargetMarkParamTypes);
+                overrides = method == null || method.DeclaringType != typeof(Ability);
+                AbilityMarkOverrideCache[type] = overrides;
+            }
+            return overrides;
+        }
+
+        void CollectMarkSources(Simulation world, Simulation remote, Unit own)
+        {
+            markSources.Clear();
+            if (world == null) return;
+            var units = world.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var predictedCaster = units[i];
+                if (predictedCaster == null || predictedCaster.Abilities.Count == 0) continue;
                 var caster = own != null && predictedCaster.Id == own.Id
                     ? predictedCaster
                     : remote?.GetUnit(predictedCaster.Id) ?? predictedCaster;
                 if (caster == null) continue;
 
-                for (int a = 0; a < caster.Abilities.Count; a++)
+                var abilities = caster.Abilities;
+                for (int a = 0; a < abilities.Count; a++)
                 {
-                    if (caster.Abilities[a].HasTargetMark(caster, target.Id, out float rem))
-                    {
-                        found = true;
-                        if (rem > maxRemaining) maxRemaining = rem;
-                    }
+                    var ab = abilities[a];
+                    if (CanAbilityHaveTargetMark(ab))
+                        markSources.Add(new MarkSource { Caster = caster, Ability = ab, Team = predictedCaster.Team });
+                }
+            }
+        }
+
+        bool HasAnyTargetMark(Simulation world, Simulation remote, Unit own, Unit target, out float maxRemaining)
+        {
+            maxRemaining = 0f;
+            if (world == null || target == null) return false;
+
+            if (!markSourcesPrepared)
+                CollectMarkSources(world, remote, own);
+
+            bool found = false;
+            for (int i = 0; i < markSources.Count; i++)
+            {
+                var src = markSources[i];
+                if (src.Team == target.Team) continue;
+                if (src.Ability.HasTargetMark(src.Caster, target.Id, out float rem))
+                {
+                    found = true;
+                    if (rem > maxRemaining) maxRemaining = rem;
                 }
             }
             return found;
@@ -591,11 +642,11 @@ namespace Fbt.View
             if (bar.SubStyle != subStyle)
             {
                 bar.SubStyle = subStyle;
-                bar.SubFill.EnableInClassList("sub-cast", subStyle == 1);
-                bar.SubFill.EnableInClassList("sub-charge", subStyle == 2);
-                bar.SubFill.EnableInClassList("sub-overcharge", subStyle == 3);
-                bar.SubFill.EnableInClassList("sub-ward", subStyle == 4);
-                bar.SubFill.EnableInClassList("sub-spirit", subStyle == 5);
+                HudChrome.SetClass(bar.SubFill, "sub-cast", subStyle == 1);
+                HudChrome.SetClass(bar.SubFill, "sub-charge", subStyle == 2);
+                HudChrome.SetClass(bar.SubFill, "sub-overcharge", subStyle == 3);
+                HudChrome.SetClass(bar.SubFill, "sub-ward", subStyle == 4);
+                HudChrome.SetClass(bar.SubFill, "sub-spirit", subStyle == 5);
             }
             if (Mathf.Abs(subFrac - bar.ShownSubFraction) > 0.002f)
             {

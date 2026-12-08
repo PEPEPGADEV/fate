@@ -28,8 +28,41 @@ namespace Fbt.Tools
         const string OptMeshesPath = MeshDir + "/FuyukiOptimized_meshes.asset";
         const string OrigBindingsPath = MeshDir + "/FuyukiOrigBindings.asset";
         const string PaletteMatPath = MatDir + "/fuyuki_building_palette.mat";
+        const string PaletteTwoSidedMatPath = MatDir + "/fuyuki_building_palette_twosided.mat";
         const string BarkChunkMatPath = MatDir + "/fuyuki_bark_chunk.mat";
         const string OptChunkContainerSuffix = "_OptChunks";
+
+        static readonly HashSet<string> DynamicPropExactNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "jp_cars",
+            "vending_machines",
+            "StreetLampHeadGlow",
+            "NorthParkCedarWood",
+            "sr_quay_wood",
+            "RyuudouCourtyardWoodObs",
+            "SchoolCampusWood",
+            "MatouCourtyardObs_Timber",
+            "NWOverlookBenchWood",
+            "NorthParkLanternFrames",
+            "NorthParkLanternGlow",
+            "ChurchLanternFrames",
+            "ChurchLanternGlow",
+            "NWOverlookLanternFrame",
+            "NWOverlookLanternGlow",
+            "SouthFountainLampPoles",
+            "SouthFountainLampGlows",
+            "sr_lantern_frames",
+            "sr_lantern_glow",
+            "SchoolCampusLampFrames",
+            "SchoolCampusLampGlows",
+        };
+
+        static bool IsDynamicPropMesh(string nm) =>
+            string.IsNullOrEmpty(nm)
+            || DynamicPropExactNames.Contains(nm)
+            || nm.StartsWith("jp_cars_c", StringComparison.Ordinal)
+            || nm.StartsWith("o_light_pole_", StringComparison.Ordinal)
+            || nm.StartsWith("o_harincity_0_", StringComparison.Ordinal);
 
         static readonly HashSet<string> ChunkedMegaMeshNames = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -65,6 +98,7 @@ namespace Fbt.Tools
 
             var glowMap = CollectSkyGlowEntries();
             var paletteMat = GetOrCreatePaletteMaterial();
+            var paletteTwoSidedMat = GetOrCreatePaletteTwoSidedMaterial();
             var barkChunkMat = GetOrCreateBarkChunkMaterial();
             var leafChunkMats = new Dictionary<Material, Material>();
             int totalOptMeshes = 0;
@@ -75,22 +109,22 @@ namespace Fbt.Tools
                 totalOptMeshes++;
             };
 
-            int mergedBuildings = 0, savedSubmeshes = 0, megaChunks = 0, treeChunks = 0;
+            int mergedBuildings = 0, savedSubmeshes = 0, megaChunks = 0, treeChunks = 0, shadowProxyChunks = 0, shadowSavedSubmeshes = 0;
 
             OptimizeLayerBuildingsAndMegaMeshes(
-                $"{LayerPrefabDir}/CityDress.prefab", bindings, glowMap, paletteMat, registerMesh,
-                ref mergedBuildings, ref savedSubmeshes, ref megaChunks);
+                $"{LayerPrefabDir}/CityDress.prefab", bindings, glowMap, paletteMat, paletteTwoSidedMat, registerMesh,
+                ref mergedBuildings, ref savedSubmeshes, ref megaChunks, ref shadowProxyChunks, ref shadowSavedSubmeshes);
             OptimizeLayerBuildingsAndMegaMeshes(
-                $"{LayerPrefabDir}/ArenaBase.prefab", bindings, glowMap, paletteMat, registerMesh,
-                ref mergedBuildings, ref savedSubmeshes, ref megaChunks);
+                $"{LayerPrefabDir}/ArenaBase.prefab", bindings, glowMap, paletteMat, paletteTwoSidedMat, registerMesh,
+                ref mergedBuildings, ref savedSubmeshes, ref megaChunks, ref shadowProxyChunks, ref shadowSavedSubmeshes);
             OptimizeLayerBuildingsAndMegaMeshes(
-                $"{LayerPrefabDir}/River.prefab", bindings, glowMap, paletteMat, registerMesh,
-                ref mergedBuildings, ref savedSubmeshes, ref megaChunks);
+                $"{LayerPrefabDir}/River.prefab", bindings, glowMap, paletteMat, paletteTwoSidedMat, registerMesh,
+                ref mergedBuildings, ref savedSubmeshes, ref megaChunks, ref shadowProxyChunks, ref shadowSavedSubmeshes);
 
             treeChunks += OptimizeArenaTreesPrefab($"{LayerPrefabDir}/Trees.prefab", bindings, barkChunkMat, leafChunkMats, registerMesh);
             treeChunks += OptimizeOutskirtsPortPrefab(
-                $"{LayerPrefabDir}/OutskirtsPort.prefab", bindings, glowMap, paletteMat, barkChunkMat, leafChunkMats, registerMesh,
-                ref mergedBuildings, ref savedSubmeshes);
+                $"{LayerPrefabDir}/OutskirtsPort.prefab", bindings, glowMap, paletteMat, paletteTwoSidedMat, barkChunkMat, leafChunkMats, registerMesh,
+                ref mergedBuildings, ref savedSubmeshes, ref shadowProxyChunks, ref shadowSavedSubmeshes);
 
             EditorUtility.SetDirty(meshHolder);
             EditorUtility.SetDirty(bindings);
@@ -99,7 +133,7 @@ namespace Fbt.Tools
 
             RefreshActiveFuyukiScene();
 
-            Debug.Log($"FuyukiMapOptimizer: finished in {sw.ElapsedMilliseconds} ms | mergedObjects={mergedBuildings} (-{savedSubmeshes} submeshes), megaChunks={megaChunks}, tree/portChunks={treeChunks}, totalOptMeshes={totalOptMeshes}");
+            Debug.Log($"FuyukiMapOptimizer: finished in {sw.ElapsedMilliseconds} ms | mergedObjects={mergedBuildings} (-{savedSubmeshes} submeshes), megaChunks={megaChunks}, tree/portChunks={treeChunks}, shadowProxies={shadowProxyChunks} (-{shadowSavedSubmeshes} shadow submeshes), totalOptMeshes={totalOptMeshes}");
         }
 
         [MenuItem("Fbt/Map/Revert Fuyuki Render Optimizations")]
@@ -437,20 +471,26 @@ namespace Fbt.Tools
             return dict;
         }
 
-        static Material GetOrCreatePaletteMaterial()
+        static Material GetOrCreatePaletteMaterial() =>
+            GetOrCreatePaletteMaterial(PaletteMatPath, "fuyuki_building_palette", CullMode.Back);
+
+        static Material GetOrCreatePaletteTwoSidedMaterial() =>
+            GetOrCreatePaletteMaterial(PaletteTwoSidedMatPath, "fuyuki_building_palette_twosided", CullMode.Off);
+
+        static Material GetOrCreatePaletteMaterial(string path, string matName, CullMode cullMode)
         {
             var shader = Shader.Find("Fbt/Map/FuyukiBuilding");
-            var mat = AssetDatabase.LoadAssetAtPath<Material>(PaletteMatPath);
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (mat == null)
             {
-                mat = new Material(shader) { name = "fuyuki_building_palette" };
-                AssetDatabase.CreateAsset(mat, PaletteMatPath);
+                mat = new Material(shader) { name = matName };
+                AssetDatabase.CreateAsset(mat, path);
             }
             else mat.shader = shader;
 
             mat.SetColor("_BaseColor", Color.white);
             mat.SetFloat("_Metallic", 0f);
-            mat.SetFloat("_Cull", (float)CullMode.Back);
+            mat.SetFloat("_Cull", (float)cullMode);
             mat.EnableKeyword("_VERTEX_PALETTE");
             mat.DisableKeyword("_FBT_DITHER_FADE");
             EditorUtility.SetDirty(mat);
@@ -507,15 +547,63 @@ namespace Fbt.Tools
             return mat;
         }
 
-        static bool IsMergeablePaletteMaterial(Material m)
+        static bool IsMergeablePaletteMaterial(Material m, out bool twoSided)
         {
+            twoSided = false;
             if (m == null || m.shader == null || m.shader.name != "Universal Render Pipeline/Lit") return false;
             if (m.GetTexture("_BaseMap") != null || m.GetTexture("_BumpMap") != null || m.GetTexture("_EmissionMap") != null) return false;
             if (m.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") || m.IsKeywordEnabled("_ALPHATEST_ON")) return false;
             if (m.HasProperty("_Surface") && m.GetFloat("_Surface") > 0.5f) return false;
-            if (m.HasProperty("_Cull") && Mathf.RoundToInt(m.GetFloat("_Cull")) != (int)CullMode.Back) return false;
+            if (m.HasProperty("_Cull"))
+            {
+                int cull = Mathf.RoundToInt(m.GetFloat("_Cull"));
+                if (cull == (int)CullMode.Off) twoSided = true;
+                else if (cull != (int)CullMode.Back) return false;
+            }
             if (m.HasProperty("_Metallic") && m.GetFloat("_Metallic") > 0.05f) return false;
             return true;
+        }
+
+        static bool IsMaterialOpaqueShadowSafe(Material m, out bool twoSided)
+        {
+            twoSided = false;
+            if (m == null) return false;
+            if (m.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") || m.IsKeywordEnabled("_ALPHATEST_ON")) return false;
+            if (m.HasProperty("_Surface") && m.GetFloat("_Surface") > 0.5f) return false;
+            if (m.renderQueue >= (int)RenderQueue.AlphaTest) return false;
+            if (m.HasProperty("_Cull"))
+            {
+                int cull = Mathf.RoundToInt(m.GetFloat("_Cull"));
+                if (cull == (int)CullMode.Off) twoSided = true;
+                else if (cull != (int)CullMode.Back) return false;
+            }
+            return true;
+        }
+
+        static bool CanConsolidateShadowProxy(MeshRenderer mr, Mesh mesh)
+        {
+            if (mr == null || mesh == null || !mr.enabled || !mr.gameObject.activeInHierarchy) return false;
+            if (mr.shadowCastingMode != ShadowCastingMode.On) return false;
+            if (IsDynamicPropMesh(mr.gameObject.name)) return false;
+            var mats = mr.sharedMaterials;
+            if (mats == null || mats.Length < 2) return false;
+            int subCount = Mathf.Min(mesh.subMeshCount, mats.Length);
+            if (subCount < 2) return false;
+            for (int s = 0; s < subCount; s++)
+                if (!IsMaterialOpaqueShadowSafe(mats[s], out _)) return false;
+            return true;
+        }
+
+        static bool IsStaticSpatialBatchable(string layerName, MeshRenderer mr)
+        {
+            if (mr == null || !mr.enabled || !mr.gameObject.activeInHierarchy) return false;
+            string nm = mr.gameObject.name;
+            if (IsDynamicPropMesh(nm)) return false;
+            if (string.Equals(layerName, "ArenaBase", StringComparison.Ordinal))
+                return nm.StartsWith("m_petals_plumb", StringComparison.Ordinal);
+            if (string.Equals(layerName, "CityDress", StringComparison.Ordinal))
+                return nm.StartsWith("jp_yard_", StringComparison.Ordinal);
+            return false;
         }
 
         static void GetPaletteVectors(

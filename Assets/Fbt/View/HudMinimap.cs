@@ -206,7 +206,7 @@ namespace Fbt.View
         {
             if (container == null) return;
             bool show = visible && world != null;
-            container.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(container, show);
             if (!show)
             {
                 ReleaseDragCapture();
@@ -366,13 +366,13 @@ namespace Fbt.View
             foreach (var kv in zoneButtons)
             {
                 bool present = zoneWalks.ContainsKey(kv.Key);
-                kv.Value.style.display = present ? DisplayStyle.Flex : DisplayStyle.None;
+                HudChrome.SetDisplay(kv.Value, present);
             }
         }
 
         void UpdateCameraBox()
         {
-            var cam = Camera.main;
+            var cam = HudChrome.MainCamera;
             if (cam == null) return;
             var pos = cam.transform.position;
             var rot = cam.transform.rotation;
@@ -510,7 +510,7 @@ namespace Fbt.View
             if (styledZone == activeZone) return;
             styledZone = activeZone;
             foreach (var kv in zoneButtons)
-                kv.Value.EnableInClassList("active", kv.Key == activeZone);
+                HudChrome.SetClass(kv.Value, "active", kv.Key == activeZone);
         }
 
         void OnZoneClicked(string zoneId)
@@ -533,8 +533,7 @@ namespace Fbt.View
             if (fogLayer == null) return;
             if (!FogOfWarView.IsActive || bounds.width <= 0f || bounds.height <= 0f)
             {
-                if (fogLayer.style.display != DisplayStyle.None)
-                    fogLayer.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(fogLayer, DisplayStyle.None);
                 shownFogVersion = -1;
                 return;
             }
@@ -551,8 +550,7 @@ namespace Fbt.View
                 fogLayer.style.backgroundImage = new StyleBackground(fogTex);
                 shownFogVersion = -1;
             }
-            if (fogLayer.style.display != DisplayStyle.Flex)
-                fogLayer.style.display = DisplayStyle.Flex;
+            HudChrome.SetDisplay(fogLayer, DisplayStyle.Flex);
 
             int texVer = FogOfWarView.MinimapVersion;
             if (shownFogVersion == texVer && shownFogBounds == bounds)

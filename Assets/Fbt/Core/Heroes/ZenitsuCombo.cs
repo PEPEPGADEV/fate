@@ -412,8 +412,10 @@ namespace Fbt.Core
 
         void AreaHit(Simulation sim, Unit caster, Vector2 at, float radius, float damage, float stun, bool knockback, bool rewind = true, bool includeAllies = false)
         {
-            foreach (var target in sim.Units)
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var target = units[i];
                 bool canHit = includeAllies
                     ? (target != caster && !target.IsComboProtected && !target.IsProtected && sim.CanAffect(caster, target, isDirect: false))
                     : sim.CanHitEnemy(caster, target, isDirect: false);

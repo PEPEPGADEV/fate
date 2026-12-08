@@ -98,6 +98,46 @@ namespace Fbt.View
             return lbl;
         }
 
+        static Camera cachedMainCam;
+        static int cachedMainCamFrame = -1;
+
+        /// <summary>Frame-cached Camera.main lookup to avoid repeated tag searches across HUD/View scripts.</summary>
+        public static Camera MainCamera
+        {
+            get
+            {
+                int frame = Time.frameCount;
+                if (cachedMainCamFrame != frame || cachedMainCam == null)
+                {
+                    cachedMainCam = Camera.main;
+                    cachedMainCamFrame = frame;
+                }
+                return cachedMainCam;
+            }
+        }
+
+        public static void SetDisplay(VisualElement el, DisplayStyle next)
+        {
+            if (el != null && el.style.display != next)
+                el.style.display = next;
+        }
+
+        public static void SetDisplay(VisualElement el, bool visible) =>
+            SetDisplay(el, visible ? DisplayStyle.Flex : DisplayStyle.None);
+
+        public static void SetVisibility(VisualElement el, Visibility next)
+        {
+            if (el != null && el.style.visibility != next)
+                el.style.visibility = next;
+        }
+
+        public static void SetClass(VisualElement el, string className, bool enabled)
+        {
+            if (el == null || string.IsNullOrEmpty(className)) return;
+            if (el.ClassListContains(className) != enabled)
+                el.EnableInClassList(className, enabled);
+        }
+
         public static VisualElement AttachSocketOverlay(VisualElement slotHost)
         {
             if (slotHost == null) return null;

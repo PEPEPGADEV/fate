@@ -432,8 +432,10 @@ namespace Fbt.Core
             var origin = StrikeOrigin(caster);
             float damage = caster.Agility * EffectiveDamageMultiplier(caster);
             int level = IkkiCommon.Level(caster, CombatLevel);
-            foreach (var u in sim.Units)
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var u = units[i];
                 if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
                 // Where Ikki's player saw the target (lag compensation).
                 var at = sim.SeenPosition(caster, u);
@@ -791,8 +793,10 @@ namespace Fbt.Core
             var result = new List<Unit>(8);
             var forward = Forward(caster);
             float minDot = MathF.Cos(angle * MathF.PI / 360f);
-            foreach (var u in sim.Units)
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var u = units[i];
                 if (bothTeams ? (u == caster || !u.IsTargetable || u.IsProtected || sim.IsDirectOnlyFrom(u, caster.Team) || u.IsComboProtected)
                               : !sim.CanHitEnemy(caster, u, isDirect: false))
                     continue;

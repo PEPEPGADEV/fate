@@ -436,6 +436,7 @@ namespace Fbt.View
 
         bool ShowLiShuwen(Entry e, int entryIndex, Simulation drawnWorld, Unit unit, bool usePredicted, bool hidden, bool own, Unit viewer, float interpT, float unitSpeed)
         {
+            if (!string.Equals(unit.Loadout, Loadouts.LiShuwen, System.StringComparison.Ordinal)) return false;
             var qAb = LiShuwenQ.Of(unit);
             var dAb = LiShuwenD.Of(unit);
             var q2 = LiShuwenQRecast.Of(unit);

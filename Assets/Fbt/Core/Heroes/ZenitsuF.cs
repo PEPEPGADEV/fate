@@ -125,8 +125,10 @@ namespace Fbt.Core
             ReleaseRemaining = ReleaseDuration;
             caster.LockRemaining = Math.Max(caster.LockRemaining, ReleaseDuration);
             LastReleaseTick = sim.Tick;
-            foreach (var enemy in sim.Units)
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var enemy = units[i];
                 if (!sim.CanHitEnemy(caster, enemy, isDirect: false)) continue;
                 var delta = sim.SeenPosition(caster, enemy) - caster.Position;
                 if (delta.LengthSquared() <= releaseRadius * releaseRadius)

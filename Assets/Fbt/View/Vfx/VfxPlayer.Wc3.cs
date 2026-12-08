@@ -251,7 +251,7 @@ namespace Fbt.View
             mdx.Tint = Num.Vector4.One;
             mdx.HueShift = 0f;
             var cp = boneAttachment ? ToBoneAttachmentControlPoint(position, rotation) : ToControlPoint(position, rotation);
-            var mainCam = mdx.Definition.HasBillboardedNodes ? Camera.main : null;
+            var mainCam = mdx.Definition.HasBillboardedNodes ? HudChrome.MainCamera : null;
             if (mainCam != null)
             {
                 mdx.SetTransformDeferred(in cp);

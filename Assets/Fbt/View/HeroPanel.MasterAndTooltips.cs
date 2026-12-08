@@ -54,11 +54,7 @@ namespace Fbt.View
         void SetTooltipBody(string next) =>
             DescriptionBlocks.PopulateHost(tooltipStructuredBody, tooltipBody, next, compact: false);
 
-        static void SetDisplay(VisualElement el, DisplayStyle next)
-        {
-            if (el != null && el.style.display != next)
-                el.style.display = next;
-        }
+        static void SetDisplay(VisualElement el, DisplayStyle next) => HudChrome.SetDisplay(el, next);
 
         static Rect GetUnscaledWorldBound(VisualElement el)
         {
@@ -88,7 +84,7 @@ namespace Fbt.View
             if (castToast != null && !string.IsNullOrEmpty(reason))
             {
                 castToast.text = reason;
-                castToast.style.display = DisplayStyle.Flex;
+                HudChrome.SetDisplay(castToast, DisplayStyle.Flex);
                 toastUntil = now + 1.4f;
             }
         }
@@ -99,19 +95,19 @@ namespace Fbt.View
             var master = world != null && ownHero != null ? world.GetMaster(ownHero) : null;
             if (master == null || ownHero == null)
             {
-                masterCard.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(masterCard, DisplayStyle.None);
                 return;
             }
-            masterCard.style.display = DisplayStyle.Flex;
+            HudChrome.SetDisplay(masterCard, DisplayStyle.Flex);
             bool inMaster = controlled != null && controlled.Kind == UnitKind.Master;
             if (inMaster != lastCardInMaster)
             {
                 lastCardInMaster = inMaster;
                 UpdateMasterCardKeyLabel(inMaster);
             }
-            masterCard.EnableInClassList("master-active", inMaster);
+            HudChrome.SetClass(masterCard, "master-active", inMaster);
             bool downed = master.MasterState == MasterState.Downed || (inMaster && !ownHero.IsAlive);
-            masterCard.EnableInClassList("downed", downed);
+            HudChrome.SetClass(masterCard, "downed", downed);
             masterFrame?.SetColors(
                 inMaster ? HudTheme.Crimson : HudTheme.FrameEdge,
                 inMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.55f) : Color.clear);
@@ -141,8 +137,8 @@ namespace Fbt.View
             if (masterCardState != null)
             {
                 if (st != shownCardState) masterCardState.text = shownCardState = st;
-                masterCardState.EnableInClassList("danger", st == "ПАЛ" || st == "ПОГИБ" || st == "СТАН");
-                masterCardState.EnableInClassList("live", st == "В БОЮ" || st == "СЛУГА");
+                HudChrome.SetClass(masterCardState, "danger", st == "ПАЛ" || st == "ПОГИБ" || st == "СТАН");
+                HudChrome.SetClass(masterCardState, "live", st == "В БОЮ" || st == "СЛУГА");
             }
 
             masterSealPips?.SetSeals(master.MasterMana, master.MasterMaxMana);
@@ -276,15 +272,15 @@ namespace Fbt.View
                 bool passive = ab.IsPassiveFor(master);
                 bool passiveDisabled = ab is MasterProvisionPassive rProv && rProv.MasterType == Loadouts.Rin
                     && master.MasterUpgraded && rProv.DisableZelretchComboRefresh;
-                ms.Root.EnableInClassList("passive", passive);
-                ms.Root.EnableInClassList("passive-off", passiveDisabled);
-                ms.Keycap.style.display = passive ? DisplayStyle.None : DisplayStyle.Flex;
+                HudChrome.SetClass(ms.Root, "passive", passive);
+                HudChrome.SetClass(ms.Root, "passive-off", passiveDisabled);
+                HudChrome.SetDisplay(ms.Keycap, !passive);
 
                 float rem = ab.CooldownRemaining;
                 float cdTotal = ab.EffectiveCooldown(master);
                 float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
                 ms.Progress.SetProgress(cdFrac, -1f, -1f);
-                ms.Root.EnableInClassList("cooling", rem > 0f);
+                HudChrome.SetClass(ms.Root, "cooling", rem > 0f);
                 string txt = rem >= 1f ? FormatWholeInt(Mathf.CeilToInt(rem))
                     : rem > 0f ? FormatTenths(rem)
                     : passiveDisabled ? "G✕" : "";
@@ -328,7 +324,7 @@ namespace Fbt.View
                 int keySlot = ResolveSkillKeySlot(slot.SlotIndex);
                 var label = FormatKeyFromBind(GameSettings.Current.GetSlotBind(keySlot));
                 if (label != slot.Key) slot.Keycap.text = slot.Key = label;
-                slot.Keycap?.EnableInClassList("scrambled", keySlot != slot.SlotIndex);
+                HudChrome.SetClass(slot.Keycap, "scrambled", keySlot != slot.SlotIndex);
             }
             for (int i = 0; i < masterSlots.Count; i++)
             {
@@ -340,7 +336,7 @@ namespace Fbt.View
                 int keySlot = ResolveSkillKeySlot(comboSlot.SlotIndex);
                 var label = FormatKeyFromBind(GameSettings.Current.GetSlotBind(keySlot));
                 if (label != comboSlot.Key) comboKeycap.text = comboSlot.Key = label;
-                comboKeycap?.EnableInClassList("scrambled", keySlot != comboSlot.SlotIndex);
+                HudChrome.SetClass(comboKeycap, "scrambled", keySlot != comboSlot.SlotIndex);
             }
             for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
             {
@@ -349,7 +345,7 @@ namespace Fbt.View
                 int keySlot = ResolveItemKeySlot(i);
                 var itemKey = FormatKeyFromBind(GameSettings.Current.GetItemBind(keySlot));
                 if (itemKey != iv.Keycap.text) iv.Keycap.text = itemKey;
-                iv.Keycap.EnableInClassList("scrambled", keySlot != i);
+                HudChrome.SetClass(iv.Keycap, "scrambled", keySlot != i);
             }
             UpdateMasterCardKeyLabel(lastCardInMaster);
         }
@@ -445,9 +441,9 @@ namespace Fbt.View
                 : dmg == DamageKind.Magical ? "Магический урон"
                 : dmg == DamageKind.Adaptive ? "Маг. → Чистый"
                 : "Тактическая");
-            tooltipType.EnableInClassList("dmg-magical", dmg == DamageKind.Magical);
-            tooltipType.EnableInClassList("dmg-pure", dmg == DamageKind.Pure);
-            tooltipType.EnableInClassList("dmg-adaptive", dmg == DamageKind.Adaptive);
+            HudChrome.SetClass(tooltipType, "dmg-magical", dmg == DamageKind.Magical);
+            HudChrome.SetClass(tooltipType, "dmg-pure", dmg == DamageKind.Pure);
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", dmg == DamageKind.Adaptive);
 
             float castTime = fogged ? ability.CastTime : ability.CastTimeFor(targetUnit);
             int manaCost = ability is MasterAbilityBase mbCost ? mbCost.ManaCost(fogged ? null : targetUnit) : 0;
@@ -535,9 +531,9 @@ namespace Fbt.View
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
             SetLabelText(tooltipType, ItemCatalog.IsRelic(item.Id) ? "Реликвия"
                 : ItemCatalog.IsActive(item.Id) ? "Активный предмет" : "Пассивный предмет");
-            tooltipType.EnableInClassList("dmg-magical", false);
-            tooltipType.EnableInClassList("dmg-pure", ItemCatalog.IsRelic(item.Id));
-            tooltipType.EnableInClassList("dmg-adaptive", false);
+            HudChrome.SetClass(tooltipType, "dmg-magical", false);
+            HudChrome.SetClass(tooltipType, "dmg-pure", ItemCatalog.IsRelic(item.Id));
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
 
             SetLabelText(tooltipCast, item.Charges > 0 ? $"Заряды: {item.Charges}" : "");
             SetDisplay(tooltipCast, item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None);
@@ -665,9 +661,9 @@ namespace Fbt.View
                 : ItemCatalog.IsBaseShopItem(itemId) ? "Лавка базы"
                 : "Чёрный рынок";
             SetLabelText(tooltipType, shopKind);
-            tooltipType.EnableInClassList("dmg-magical", false);
-            tooltipType.EnableInClassList("dmg-pure", false);
-            tooltipType.EnableInClassList("dmg-adaptive", false);
+            HudChrome.SetClass(tooltipType, "dmg-magical", false);
+            HudChrome.SetClass(tooltipType, "dmg-pure", false);
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
             byte initCharges = ItemCatalog.InitialCharges(itemId);
             SetLabelText(tooltipCast, initCharges > 0 ? $"Заряды: {initCharges}" : "");
             SetDisplay(tooltipCast, initCharges > 0 ? DisplayStyle.Flex : DisplayStyle.None);
@@ -731,9 +727,9 @@ namespace Fbt.View
             ApplyLvlBadge(0);
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
             SetLabelText(tooltipType, "Лавка базы");
-            tooltipType.EnableInClassList("dmg-magical", false);
-            tooltipType.EnableInClassList("dmg-pure", false);
-            tooltipType.EnableInClassList("dmg-adaptive", false);
+            HudChrome.SetClass(tooltipType, "dmg-magical", false);
+            HudChrome.SetClass(tooltipType, "dmg-pure", false);
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
             SetLabelText(tooltipCast, "");
             SetDisplay(tooltipCast, DisplayStyle.None);
             SetLabelText(tooltipCd, "");
@@ -761,9 +757,9 @@ namespace Fbt.View
             ApplyLvlBadge(0);
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
             SetLabelText(tooltipType, "Реликвия");
-            tooltipType.EnableInClassList("dmg-magical", false);
-            tooltipType.EnableInClassList("dmg-pure", true);
-            tooltipType.EnableInClassList("dmg-adaptive", false);
+            HudChrome.SetClass(tooltipType, "dmg-magical", false);
+            HudChrome.SetClass(tooltipType, "dmg-pure", true);
+            HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
             SetLabelText(tooltipCast, "");
             SetDisplay(tooltipCast, DisplayStyle.None);
             SetLabelText(tooltipCd, "");
@@ -792,9 +788,9 @@ namespace Fbt.View
             {
                 SetDisplay(tooltipMeta, DisplayStyle.Flex);
                 SetLabelText(tooltipType, info.Kind == HudBuffKind.Debuff ? "Отрицательный" : "Положительный");
-                tooltipType.EnableInClassList("dmg-magical", false);
-                tooltipType.EnableInClassList("dmg-pure", info.Kind == HudBuffKind.Parry);
-                tooltipType.EnableInClassList("dmg-adaptive", false);
+                HudChrome.SetClass(tooltipType, "dmg-magical", false);
+                HudChrome.SetClass(tooltipType, "dmg-pure", info.Kind == HudBuffKind.Parry);
+                HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
                 SetDisplay(tooltipCast, DisplayStyle.None);
                 SetDisplay(tooltipCd, DisplayStyle.Flex);
                 SetLabelText(tooltipCd, $"Осталось: {FormatTenths(info.Remaining)} с");
@@ -815,7 +811,7 @@ namespace Fbt.View
             if (needsClassSync)
             {
                 for (int i = 0; i < LvlClasses.Length; i++)
-                    tooltipLvl.EnableInClassList(LvlClasses[i], i == nextIdx);
+                    HudChrome.SetClass(tooltipLvl, LvlClasses[i], i == nextIdx);
                 appliedTooltipLvlIdx = nextIdx;
             }
 

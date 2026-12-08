@@ -107,6 +107,9 @@ namespace Fbt.View
         int boundPropCount = -1;
         GameObject rootGo;
         PropSlot[] slots = Array.Empty<PropSlot>();
+        int[] slotStamp = Array.Empty<int>();
+        int[] slotDynIdx = Array.Empty<int>();
+        int syncStamp;
         readonly List<TreeChunkGroup> treeChunks = new List<TreeChunkGroup>(32);
         readonly List<MeshRenderer> disabledOriginals = new List<MeshRenderer>(48);
         readonly List<MeshRenderer> enabledTreeRenderers = new List<MeshRenderer>(64);
@@ -166,7 +169,30 @@ namespace Fbt.View
             lastClutterVisible = clutterVisible;
 
             // 1. Sync static baked map props against Simulation.DynamicProps (AtOrigin / InFlight / Resting).
-            for (int i = 0; i < slots.Length; i++)
+            int slotCount = slots.Length;
+            if (slotStamp.Length != slotCount)
+            {
+                slotStamp = slotCount > 0 ? new int[slotCount] : Array.Empty<int>();
+                slotDynIdx = slotCount > 0 ? new int[slotCount] : Array.Empty<int>();
+                syncStamp = 0;
+            }
+            if (++syncStamp == int.MaxValue)
+            {
+                Array.Clear(slotStamp, 0, slotCount);
+                syncStamp = 1;
+            }
+            var dynProps = ownWorld.DynamicProps;
+            for (int d = 0; d < dynProps.Count; d++)
+            {
+                int id = dynProps[d].Id;
+                if ((uint)id < (uint)slotCount && slotStamp[id] != syncStamp)
+                {
+                    slotStamp[id] = syncStamp;
+                    slotDynIdx[id] = d;
+                }
+            }
+
+            for (int i = 0; i < slotCount; i++)
             {
                 var slot = slots[i];
                 if (slot == null) continue;
@@ -178,7 +204,7 @@ namespace Fbt.View
                     continue;
                 }
 
-                var dp = ownWorld.FindDynamicProp(i);
+                var dp = slotStamp[i] == syncStamp ? dynProps[slotDynIdx[i]] : null;
                 byte desiredMode = dp == null ? (byte)0
                     : dp.State == DynamicPropState.InFlight ? (byte)1
                     : dp.State == DynamicPropState.Broken ? (byte)3
@@ -708,6 +734,9 @@ namespace Fbt.View
 
             treeChunks.Clear();
             slots = Array.Empty<PropSlot>();
+            slotStamp = Array.Empty<int>();
+            slotDynIdx = Array.Empty<int>();
+            syncStamp = 0;
             boundMap = null;
             boundPropCount = -1;
             lastClutterVisible = false;

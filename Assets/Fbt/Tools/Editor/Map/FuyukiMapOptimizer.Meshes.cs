@@ -92,15 +92,56 @@ namespace Fbt.Tools
             public readonly List<int> Tris = new List<int>();
         }
 
+        sealed class CellBucket
+        {
+            public readonly List<SubmeshAccum> List = new List<SubmeshAccum>();
+            public SubmeshAccum PalBack;
+            public SubmeshAccum PalTwoSided;
+            public readonly Dictionary<Material, SubmeshAccum> ByMat = new Dictionary<Material, SubmeshAccum>();
+
+            public SubmeshAccum GetPalette(bool twoSided, Material paletteMat, Material paletteTwoSidedMat)
+            {
+                if (twoSided)
+                {
+                    if (PalTwoSided == null)
+                    {
+                        PalTwoSided = new SubmeshAccum { Material = paletteTwoSidedMat, IsPalette = true };
+                        List.Add(PalTwoSided);
+                    }
+                    return PalTwoSided;
+                }
+                if (PalBack == null)
+                {
+                    PalBack = new SubmeshAccum { Material = paletteMat, IsPalette = true };
+                    List.Add(PalBack);
+                }
+                return PalBack;
+            }
+
+            public SubmeshAccum GetMaterial(Material m)
+            {
+                if (!ByMat.TryGetValue(m, out var acc))
+                {
+                    acc = new SubmeshAccum { Material = m, IsPalette = false };
+                    ByMat[m] = acc;
+                    List.Add(acc);
+                }
+                return acc;
+            }
+        }
+
         static void OptimizeLayerBuildingsAndMegaMeshes(
             string prefabPath,
             FuyukiOrigBindings bindings,
             Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
             Material paletteMat,
+            Material paletteTwoSidedMat,
             Action<Mesh> registerMesh,
             ref int mergedBuildings,
             ref int savedSubmeshes,
-            ref int megaChunks)
+            ref int megaChunks,
+            ref int shadowProxyChunks,
+            ref int shadowSavedSubmeshes)
         {
             if (!File.Exists(prefabPath)) return;
             var root = PrefabUtility.LoadPrefabContents(prefabPath);
@@ -110,6 +151,10 @@ namespace Fbt.Tools
                 chunkRoot.transform.SetParent(root.transform, false);
 
                 var meshCache = new Dictionary<string, (Mesh mesh, Material[] mats)>(StringComparer.Ordinal);
+                var recordedBindings = new HashSet<MeshRenderer>();
+                var shadowCells = new Dictionary<(int cx, int cz), CellBucket>();
+                var staticShadowCells = new Dictionary<(int cx, int cz), CellBucket>();
+                var staticNoShadowCells = new Dictionary<(int cx, int cz), CellBucket>();
                 var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
 
                 foreach (var mr in renderers)
@@ -123,48 +168,106 @@ namespace Fbt.Tools
                     {
                         if (!mr.gameObject.activeInHierarchy) continue;
                         ShadowCastingMode shMode = nm == "poles_and_wires" ? ShadowCastingMode.Off : mr.shadowCastingMode;
+                        bool routeShadowsToProxy = shMode == ShadowCastingMode.On && !IsDynamicPropMesh(nm);
                         megaChunks += BuildSpatialChunksForMegaMesh(
-                            mr, mf.sharedMesh, chunkRoot.transform, 24f, shMode, glowMap, paletteMat, registerMesh);
+                            mr, mf.sharedMesh, chunkRoot.transform, 24f, shMode, glowMap, paletteMat, paletteTwoSidedMat,
+                            routeShadowsToProxy ? shadowCells : null, registerMesh, ref shadowSavedSubmeshes);
+                        mr.enabled = false;
+                        continue;
+                    }
+
+                    if (IsStaticSpatialBatchable(root.name, mr))
+                    {
+                        bindings.Entries.Add(new FuyukiOrigBindings.Entry
+                        {
+                            PrefabPath = prefabPath,
+                            TransformPath = GetRelativePath(root.transform, mr.transform),
+                            OrigMesh = mf.sharedMesh,
+                            OrigMaterials = mr.sharedMaterials,
+                            OrigShadow = mr.shadowCastingMode,
+                        });
+                        recordedBindings.Add(mr);
+
+                        bool castsShadow = mr.shadowCastingMode != ShadowCastingMode.Off;
+                        AccumRendererIntoCells(
+                            mr, mf.sharedMesh, 32f, glowMap, paletteMat, paletteTwoSidedMat,
+                            castsShadow ? staticShadowCells : staticNoShadowCells);
                         mr.enabled = false;
                         continue;
                     }
 
                     var mats = mr.sharedMaterials;
-                    if (mats.Length <= 1) continue;
-
-                    int mergeableCount = 0;
-                    for (int i = 0; i < mats.Length; i++)
-                        if (IsMergeablePaletteMaterial(mats[i])) mergeableCount++;
-
-                    var uniqMats = new HashSet<Material>(mats);
-                    if (mergeableCount < 2 && uniqMats.Count == mats.Length) continue;
-
-                    bindings.Entries.Add(new FuyukiOrigBindings.Entry
+                    if (mats.Length > 1)
                     {
-                        PrefabPath = prefabPath,
-                        TransformPath = GetRelativePath(root.transform, mr.transform),
-                        OrigMesh = mf.sharedMesh,
-                        OrigMaterials = mats,
-                        OrigShadow = mr.shadowCastingMode,
-                    });
+                        int mergeableBack = 0, mergeableTwoSided = 0;
+                        for (int i = 0; i < mats.Length; i++)
+                        {
+                            if (IsMergeablePaletteMaterial(mats[i], out bool twoSided))
+                            {
+                                if (twoSided) mergeableTwoSided++;
+                                else mergeableBack++;
+                            }
+                        }
 
-                    var sigSb = new System.Text.StringBuilder(mf.sharedMesh.name);
-                    for (int i = 0; i < mats.Length; i++)
-                        sigSb.Append('|').Append(mats[i] != null ? mats[i].GetInstanceID() : 0);
-                    string cacheKey = sigSb.ToString();
+                        var uniqMats = new HashSet<Material>(mats);
+                        if (mergeableBack >= 2 || mergeableTwoSided >= 2 || uniqMats.Count < mats.Length)
+                        {
+                            bindings.Entries.Add(new FuyukiOrigBindings.Entry
+                            {
+                                PrefabPath = prefabPath,
+                                TransformPath = GetRelativePath(root.transform, mr.transform),
+                                OrigMesh = mf.sharedMesh,
+                                OrigMaterials = mats,
+                                OrigShadow = mr.shadowCastingMode,
+                            });
+                            recordedBindings.Add(mr);
 
-                    if (!meshCache.TryGetValue(cacheKey, out var built))
-                    {
-                        built = MergeMeshSubmeshes(mf.sharedMesh, mats, glowMap, paletteMat, $"{mf.sharedMesh.name}__opt");
-                        registerMesh(built.mesh);
-                        meshCache[cacheKey] = built;
+                            var sigSb = new System.Text.StringBuilder(mf.sharedMesh.name);
+                            for (int i = 0; i < mats.Length; i++)
+                                sigSb.Append('|').Append(mats[i] != null ? mats[i].GetInstanceID() : 0);
+                            string cacheKey = sigSb.ToString();
+
+                            if (!meshCache.TryGetValue(cacheKey, out var built))
+                            {
+                                built = MergeMeshSubmeshes(mf.sharedMesh, mats, glowMap, paletteMat, paletteTwoSidedMat, $"{mf.sharedMesh.name}__opt");
+                                registerMesh(built.mesh);
+                                meshCache[cacheKey] = built;
+                            }
+
+                            savedSubmeshes += mats.Length - built.mats.Length;
+                            mergedBuildings++;
+                            mf.sharedMesh = built.mesh;
+                            mr.sharedMaterials = built.mats;
+                        }
                     }
 
-                    savedSubmeshes += mats.Length - built.mats.Length;
-                    mergedBuildings++;
-                    mf.sharedMesh = built.mesh;
-                    mr.sharedMaterials = built.mats;
+                    if (CanConsolidateShadowProxy(mr, mf.sharedMesh))
+                    {
+                        if (!recordedBindings.Contains(mr))
+                        {
+                            bindings.Entries.Add(new FuyukiOrigBindings.Entry
+                            {
+                                PrefabPath = prefabPath,
+                                TransformPath = GetRelativePath(root.transform, mr.transform),
+                                OrigMesh = mf.sharedMesh,
+                                OrigMaterials = mr.sharedMaterials,
+                                OrigShadow = mr.shadowCastingMode,
+                            });
+                            recordedBindings.Add(mr);
+                        }
+                        AccumShadowProxyIntoCells(mr, mf.sharedMesh, 32f, paletteMat, paletteTwoSidedMat, shadowCells);
+                        shadowSavedSubmeshes += mf.sharedMesh.subMeshCount;
+                        mr.shadowCastingMode = ShadowCastingMode.Off;
+                    }
                 }
+
+                megaChunks += EmitStaticBatchChunks(
+                    staticNoShadowCells, chunkRoot.transform, $"{root.name}_StaticBatch", ShadowCastingMode.Off,
+                    paletteMat, paletteTwoSidedMat, null, registerMesh, ref shadowSavedSubmeshes);
+                megaChunks += EmitStaticBatchChunks(
+                    staticShadowCells, chunkRoot.transform, $"{root.name}_StaticShadowBatch", ShadowCastingMode.On,
+                    paletteMat, paletteTwoSidedMat, shadowCells, registerMesh, ref shadowSavedSubmeshes);
+                shadowProxyChunks += EmitShadowProxyChunks(shadowCells, chunkRoot.transform, root.name, registerMesh);
 
                 ApplyChunkOverridesToContainer(root.name, chunkRoot.transform, bindings);
 
@@ -184,6 +287,7 @@ namespace Fbt.Tools
             Material[] srcMats,
             Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
             Material paletteMat,
+            Material paletteTwoSidedMat,
             string outName)
         {
             var srcPos = src.vertices;
@@ -194,33 +298,24 @@ namespace Fbt.Tools
             bool hasTan = srcTan != null && srcTan.Length == srcPos.Length;
             bool hasUv0 = srcUv0 != null && srcUv0.Length == srcPos.Length;
 
-            var accums = new List<SubmeshAccum>();
-            SubmeshAccum palAccum = null;
-            var matToAccum = new Dictionary<Material, SubmeshAccum>();
+            var bucket = new CellBucket();
 
             int subCount = Mathf.Min(src.subMeshCount, srcMats.Length);
             for (int s = 0; s < subCount; s++)
             {
                 var m = srcMats[s];
                 if (m == null) continue;
-                bool isPal = IsMergeablePaletteMaterial(m);
+                bool isPal = IsMergeablePaletteMaterial(m, out bool twoSided);
                 SubmeshAccum acc;
                 Vector4 pal1 = Vector4.zero, pal2 = Vector4.zero;
                 if (isPal)
                 {
                     GetPaletteVectors(m, glowMap, out pal1, out pal2);
-                    if (palAccum == null)
-                    {
-                        palAccum = new SubmeshAccum { Material = paletteMat, IsPalette = true };
-                        accums.Add(palAccum);
-                    }
-                    acc = palAccum;
+                    acc = bucket.GetPalette(twoSided, paletteMat, paletteTwoSidedMat);
                 }
-                else if (!matToAccum.TryGetValue(m, out acc))
+                else
                 {
-                    acc = new SubmeshAccum { Material = m, IsPalette = false };
-                    matToAccum[m] = acc;
-                    accums.Add(acc);
+                    acc = bucket.GetMaterial(m);
                 }
 
                 var tris = src.GetTriangles(s);
@@ -238,7 +333,7 @@ namespace Fbt.Tools
                 }
             }
 
-            return PackAccumsToMesh(accums, outName, hasTan);
+            return PackAccumsToMesh(bucket.List, outName, hasTan);
         }
 
         static int BuildSpatialChunksForMegaMesh(
@@ -249,7 +344,10 @@ namespace Fbt.Tools
             ShadowCastingMode shadowMode,
             Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
             Material paletteMat,
-            Action<Mesh> registerMesh)
+            Material paletteTwoSidedMat,
+            Dictionary<(int cx, int cz), CellBucket> shadowCells,
+            Action<Mesh> registerMesh,
+            ref int shadowSavedSubmeshes)
         {
             var xf = srcMr.transform.localToWorldMatrix;
             var srcPos = src.vertices;
@@ -266,13 +364,14 @@ namespace Fbt.Tools
 
             var mats = srcMr.sharedMaterials;
             int subCount = Mathf.Min(src.subMeshCount, mats.Length);
-            var cellAccums = new Dictionary<(int cx, int cz), (List<SubmeshAccum> list, SubmeshAccum pal, Dictionary<Material, SubmeshAccum> byMat)>();
+            var cellAccums = new Dictionary<(int cx, int cz), CellBucket>();
 
             for (int s = 0; s < subCount; s++)
             {
                 var m = mats[s];
                 if (m == null) continue;
-                bool isPal = !hasExtra && IsMergeablePaletteMaterial(m);
+                bool twoSided = false;
+                bool isPal = !hasExtra && IsMergeablePaletteMaterial(m, out twoSided);
                 Vector4 pal1 = Vector4.zero, pal2 = Vector4.zero;
                 if (isPal) GetPaletteVectors(m, glowMap, out pal1, out pal2);
 
@@ -287,25 +386,11 @@ namespace Fbt.Tools
                     var cellKey = (Mathf.FloorToInt(center.x / cellMeters), Mathf.FloorToInt(center.z / cellMeters));
 
                     if (!cellAccums.TryGetValue(cellKey, out var bucket))
-                        bucket = (new List<SubmeshAccum>(), null, new Dictionary<Material, SubmeshAccum>());
+                        cellAccums[cellKey] = bucket = new CellBucket();
 
-                    SubmeshAccum acc;
-                    if (isPal)
-                    {
-                        if (bucket.pal == null)
-                        {
-                            bucket.pal = new SubmeshAccum { Material = paletteMat, IsPalette = true };
-                            bucket.list.Add(bucket.pal);
-                        }
-                        acc = bucket.pal;
-                    }
-                    else if (!bucket.byMat.TryGetValue(m, out acc))
-                    {
-                        acc = new SubmeshAccum { Material = m, IsPalette = false };
-                        bucket.byMat[m] = acc;
-                        bucket.list.Add(acc);
-                    }
-                    cellAccums[cellKey] = bucket;
+                    SubmeshAccum acc = isPal
+                        ? bucket.GetPalette(twoSided, paletteMat, paletteTwoSidedMat)
+                        : bucket.GetMaterial(m);
 
                     int[] idx3 = { i0, i1, i2 };
                     Vector3[] w3 = { w0, w1, w2 };
@@ -326,7 +411,7 @@ namespace Fbt.Tools
             foreach (var kv in cellAccums)
             {
                 string mName = $"{srcMr.gameObject.name}_c{kv.Key.cx}_{kv.Key.cz}__opt";
-                var (mesh, outMats) = PackAccumsToMesh(kv.Value.list, mName, hasTan);
+                var (mesh, outMats) = PackAccumsToMesh(kv.Value.List, mName, hasTan);
                 registerMesh(mesh);
 
                 var go = new GameObject(mName);
@@ -336,6 +421,12 @@ namespace Fbt.Tools
                 mr.sharedMaterials = outMats;
                 mr.shadowCastingMode = shadowMode;
                 mr.receiveShadows = srcMr.receiveShadows;
+                if (shadowCells != null && CanConsolidateShadowProxy(mr, mesh))
+                {
+                    AccumShadowProxyIntoCells(mr, mesh, 32f, paletteMat, paletteTwoSidedMat, shadowCells);
+                    shadowSavedSubmeshes += mesh.subMeshCount;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                }
                 var role = go.AddComponent<MapSurfaceRole>();
                 role.Role = MapSurfaceKind.Ignored;
                 role.IsOccluder = false;
@@ -450,11 +541,14 @@ namespace Fbt.Tools
             FuyukiOrigBindings bindings,
             Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
             Material paletteMat,
+            Material paletteTwoSidedMat,
             Material barkChunkMat,
             Dictionary<Material, Material> leafChunkMats,
             Action<Mesh> registerMesh,
             ref int mergedBuildings,
-            ref int savedSubmeshes)
+            ref int savedSubmeshes,
+            ref int shadowProxyChunks,
+            ref int shadowSavedSubmeshes)
         {
             if (!File.Exists(prefabPath)) return 0;
             var root = PrefabUtility.LoadPrefabContents(prefabPath);
@@ -463,6 +557,8 @@ namespace Fbt.Tools
                 var chunkRoot = new GameObject($"OutskirtsPort{OptChunkContainerSuffix}");
                 chunkRoot.transform.SetParent(root.transform, false);
                 int created = 0;
+                var shadowCells = new Dictionary<(int cx, int cz), CellBucket>();
+                var recordedBindings = new HashSet<MeshRenderer>();
 
                 var outTrees = new List<(MeshRenderer mr, Mesh mesh, Color tint)>();
                 var disableContainers = new HashSet<GameObject>();
@@ -489,7 +585,7 @@ namespace Fbt.Tools
                 foreach (var go in disableContainers) go.SetActive(false);
 
                 var portGroups = new[] { "Tetrapods", "Containers" };
-                var portCellAccums = new Dictionary<(int cx, int cz), (List<SubmeshAccum> list, SubmeshAccum pal, Dictionary<Material, SubmeshAccum> byMat)>();
+                var portCellAccums = new Dictionary<(int cx, int cz), CellBucket>();
                 foreach (Transform ch in root.GetComponentsInChildren<Transform>(true))
                 {
                     if (Array.IndexOf(portGroups, ch.name) < 0) continue;
@@ -497,14 +593,14 @@ namespace Fbt.Tools
                     {
                         var mf = mr.GetComponent<MeshFilter>();
                         if (mf == null || mf.sharedMesh == null) continue;
-                        AccumRendererIntoCells(mr, mf.sharedMesh, 32f, glowMap, paletteMat, portCellAccums);
+                        AccumRendererIntoCells(mr, mf.sharedMesh, 32f, glowMap, paletteMat, paletteTwoSidedMat, portCellAccums);
                     }
                     ch.gameObject.SetActive(false);
                 }
                 foreach (var kv in portCellAccums)
                 {
                     string mName = $"PortInst_c{kv.Key.cx}_{kv.Key.cz}__opt";
-                    var (mesh, outMats) = PackAccumsToMesh(kv.Value.list, mName, includeTangents: false);
+                    var (mesh, outMats) = PackAccumsToMesh(kv.Value.List, mName, includeTangents: false);
                     registerMesh(mesh);
                     var go = new GameObject(mName);
                     go.transform.SetParent(chunkRoot.transform, false);
@@ -512,6 +608,12 @@ namespace Fbt.Tools
                     var mr = go.AddComponent<MeshRenderer>();
                     mr.sharedMaterials = outMats;
                     mr.shadowCastingMode = ShadowCastingMode.On;
+                    if (CanConsolidateShadowProxy(mr, mesh))
+                    {
+                        AccumShadowProxyIntoCells(mr, mesh, 32f, paletteMat, paletteTwoSidedMat, shadowCells);
+                        shadowSavedSubmeshes += mesh.subMeshCount;
+                        mr.shadowCastingMode = ShadowCastingMode.Off;
+                    }
                     var role = go.AddComponent<MapSurfaceRole>();
                     role.Role = MapSurfaceKind.Ignored;
                     role.IsOccluder = false;
@@ -532,14 +634,23 @@ namespace Fbt.Tools
                         OrigMaterials = mats,
                         OrigShadow = mr.shadowCastingMode,
                     });
-                    var built = MergeMeshSubmeshes(mf.sharedMesh, mats, glowMap, paletteMat, $"{mf.sharedMesh.name}__opt");
+                    recordedBindings.Add(mr);
+                    var built = MergeMeshSubmeshes(mf.sharedMesh, mats, glowMap, paletteMat, paletteTwoSidedMat, $"{mf.sharedMesh.name}__opt");
                     registerMesh(built.mesh);
                     savedSubmeshes += mats.Length - built.mats.Length;
                     mergedBuildings++;
                     mf.sharedMesh = built.mesh;
                     mr.sharedMaterials = built.mats;
+
+                    if (CanConsolidateShadowProxy(mr, mf.sharedMesh))
+                    {
+                        AccumShadowProxyIntoCells(mr, mf.sharedMesh, 32f, paletteMat, paletteTwoSidedMat, shadowCells);
+                        shadowSavedSubmeshes += mf.sharedMesh.subMeshCount;
+                        mr.shadowCastingMode = ShadowCastingMode.Off;
+                    }
                 }
 
+                shadowProxyChunks += EmitShadowProxyChunks(shadowCells, chunkRoot.transform, root.name, registerMesh);
                 ApplyChunkOverridesToContainer(root.name, chunkRoot.transform, bindings);
 
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
@@ -557,13 +668,14 @@ namespace Fbt.Tools
             float cellMeters,
             Dictionary<Material, (Color dayLinear, Color nightLinear)> glowMap,
             Material paletteMat,
-            Dictionary<(int cx, int cz), (List<SubmeshAccum> list, SubmeshAccum pal, Dictionary<Material, SubmeshAccum> byMat)> cellAccums)
+            Material paletteTwoSidedMat,
+            Dictionary<(int cx, int cz), CellBucket> cellAccums)
         {
             var xf = mr.transform.localToWorldMatrix;
-            Vector3 wp = mr.bounds.center;
+            Vector3 wp = xf.MultiplyPoint3x4(src.bounds.center);
             var cellKey = (Mathf.FloorToInt(wp.x / cellMeters), Mathf.FloorToInt(wp.z / cellMeters));
             if (!cellAccums.TryGetValue(cellKey, out var bucket))
-                bucket = (new List<SubmeshAccum>(), null, new Dictionary<Material, SubmeshAccum>());
+                cellAccums[cellKey] = bucket = new CellBucket();
 
             var srcPos = src.vertices;
             var srcNrm = src.normals;
@@ -577,24 +689,17 @@ namespace Fbt.Tools
             {
                 var m = mats[s];
                 if (m == null) continue;
-                bool isPal = IsMergeablePaletteMaterial(m);
+                bool isPal = IsMergeablePaletteMaterial(m, out bool twoSided);
                 Vector4 pal1 = Vector4.zero, pal2 = Vector4.zero;
                 SubmeshAccum acc;
                 if (isPal)
                 {
                     GetPaletteVectors(m, glowMap, out pal1, out pal2);
-                    if (bucket.pal == null)
-                    {
-                        bucket.pal = new SubmeshAccum { Material = paletteMat, IsPalette = true };
-                        bucket.list.Add(bucket.pal);
-                    }
-                    acc = bucket.pal;
+                    acc = bucket.GetPalette(twoSided, paletteMat, paletteTwoSidedMat);
                 }
-                else if (!bucket.byMat.TryGetValue(m, out acc))
+                else
                 {
-                    acc = new SubmeshAccum { Material = m, IsPalette = false };
-                    bucket.byMat[m] = acc;
-                    bucket.list.Add(acc);
+                    acc = bucket.GetMaterial(m);
                 }
 
                 var tris = src.GetTriangles(s);
@@ -610,7 +715,110 @@ namespace Fbt.Tools
                     }
                 }
             }
-            cellAccums[cellKey] = bucket;
+        }
+
+        static void AccumShadowProxyIntoCells(
+            MeshRenderer mr,
+            Mesh src,
+            float cellMeters,
+            Material paletteMat,
+            Material paletteTwoSidedMat,
+            Dictionary<(int cx, int cz), CellBucket> shadowCells)
+        {
+            var xf = mr.transform.localToWorldMatrix;
+            Vector3 wp = xf.MultiplyPoint3x4(src.bounds.center);
+            var cellKey = (Mathf.FloorToInt(wp.x / cellMeters), Mathf.FloorToInt(wp.z / cellMeters));
+            if (!shadowCells.TryGetValue(cellKey, out var bucket))
+                shadowCells[cellKey] = bucket = new CellBucket();
+
+            var srcPos = src.vertices;
+            var srcNrm = src.normals;
+            bool hasNrm = srcNrm != null && srcNrm.Length == srcPos.Length;
+            var mats = mr.sharedMaterials;
+            int subCount = Mathf.Min(src.subMeshCount, mats.Length);
+
+            for (int s = 0; s < subCount; s++)
+            {
+                IsMaterialOpaqueShadowSafe(mats[s], out bool twoSided);
+                var acc = bucket.GetPalette(twoSided, paletteMat, paletteTwoSidedMat);
+                var tris = src.GetTriangles(s);
+                for (int t = 0; t + 2 < tris.Length; t += 3)
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int vi = tris[t + k];
+                        Vector3 w = xf.MultiplyPoint3x4(srcPos[vi]);
+                        Vector3 wn = hasNrm ? xf.MultiplyVector(srcNrm[vi]).normalized : Vector3.up;
+                        acc.Tris.Add(acc.AddWelded(w, wn, new Vector4(1f, 0f, 0f, 1f), Vector2.zero, Vector4.one, Vector4.zero));
+                    }
+                }
+            }
+        }
+
+        static int EmitStaticBatchChunks(
+            Dictionary<(int cx, int cz), CellBucket> cells,
+            Transform chunkRoot,
+            string prefix,
+            ShadowCastingMode shadowMode,
+            Material paletteMat,
+            Material paletteTwoSidedMat,
+            Dictionary<(int cx, int cz), CellBucket> shadowCells,
+            Action<Mesh> registerMesh,
+            ref int shadowSavedSubmeshes)
+        {
+            int created = 0;
+            foreach (var kv in cells)
+            {
+                string mName = $"{prefix}_c{kv.Key.cx}_{kv.Key.cz}__opt";
+                var (mesh, outMats) = PackAccumsToMesh(kv.Value.List, mName, includeTangents: false);
+                registerMesh(mesh);
+
+                var go = new GameObject(mName);
+                go.transform.SetParent(chunkRoot, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = outMats;
+                mr.shadowCastingMode = shadowMode;
+                if (shadowCells != null && CanConsolidateShadowProxy(mr, mesh))
+                {
+                    AccumShadowProxyIntoCells(mr, mesh, 32f, paletteMat, paletteTwoSidedMat, shadowCells);
+                    shadowSavedSubmeshes += mesh.subMeshCount;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                }
+                var role = go.AddComponent<MapSurfaceRole>();
+                role.Role = MapSurfaceKind.Ignored;
+                role.IsOccluder = false;
+                created++;
+            }
+            return created;
+        }
+
+        static int EmitShadowProxyChunks(
+            Dictionary<(int cx, int cz), CellBucket> shadowCells,
+            Transform chunkRoot,
+            string layerName,
+            Action<Mesh> registerMesh)
+        {
+            int created = 0;
+            foreach (var kv in shadowCells)
+            {
+                string mName = $"{layerName}_ShadowProxy_c{kv.Key.cx}_{kv.Key.cz}__opt";
+                var (mesh, outMats) = PackAccumsToMesh(kv.Value.List, mName, includeTangents: false);
+                registerMesh(mesh);
+
+                var go = new GameObject(mName);
+                go.transform.SetParent(chunkRoot, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = outMats;
+                mr.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+                mr.receiveShadows = false;
+                var role = go.AddComponent<MapSurfaceRole>();
+                role.Role = MapSurfaceKind.Ignored;
+                role.IsOccluder = false;
+                created++;
+            }
+            return created;
         }
 
         static int BakeTreeInstancesIntoChunks(

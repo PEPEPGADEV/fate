@@ -1285,6 +1285,7 @@ Texture2D TopBannerTexture { get; }
 
 ### HudChrome
 ```csharp
+static Camera MainCamera { get; }
 static Label AddLabel(VisualElement parent, string text, float size, Color color, bool bold = false, bool center = false, float spacing = 0f)
 static VisualElement AttachSocketOverlay(VisualElement slotHost)
 static void Border(VisualElement el, float w, Color c, float r = 0f)
@@ -1293,6 +1294,10 @@ static void Pad(VisualElement el, float v, float h)
 static void Radius(VisualElement el, float r)
 static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim)
 static VisualElement Row()
+static void SetClass(VisualElement el, string className, bool enabled)
+static void SetDisplay(VisualElement el, DisplayStyle next)
+static void SetDisplay(VisualElement el, bool visible)
+static void SetVisibility(VisualElement el, Visibility next)
 static T StyleBox<T>(T el, float padV, float padH, Color bg, Color border, float radius)
 static bool TryWorldToLocal(VisualElement target, Camera cam, Vector3 worldPos, out Vector2 localPoint)
 static bool TryWorldToPanel(IPanel panel, Camera cam, Vector3 worldPos, out Vector2 panelPoint)

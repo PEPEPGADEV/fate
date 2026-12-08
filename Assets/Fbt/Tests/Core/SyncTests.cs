@@ -1167,5 +1167,94 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(q.RecastOpen, "late Order.ReleaseCast must never trigger Q2 recast");
             Assert.AreEqual(0, li.BufferedOrders.Count);
         }
+
+        [Test]
+        public void SnapshotCompression_RoundTripsSingleAndMultiChunk_AndShrinksRealMatchSnapshots()
+        {
+            TestData.EnsureNpcLoaded();
+            var sim = new Simulation();
+            string[] heroes = { Loadouts.Ikki, Loadouts.Zenitsu, Loadouts.Vespa, Loadouts.LiShuwen, Loadouts.LeiHeng, Loadouts.MetalBat };
+            string[] masters = { Loadouts.Kiritsugu, Loadouts.Rin, Loadouts.Ilyasviel, Loadouts.Len, Loadouts.Shiro, Loadouts.Kiritsugu };
+            for (int i = 0; i < 6; i++)
+            {
+                var h = sim.Spawn(i % 2, new Vector2((i - 2.5f) * 200f, (i % 2) * 300f), 2000f, 350f, heroes[i]);
+                sim.SpawnMaster(h, masters[i]);
+            }
+            sim.Step();
+
+            byte[] raw;
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms))
+            {
+                sim.WriteState(w, includeHistory: false);
+                raw = ms.ToArray();
+            }
+
+            var compressor = new SnapshotCompressor();
+            var chunks = new List<byte[]>();
+            var pool = new List<byte[]>();
+            SnapshotChunks.Split(raw, raw.Length, 1100, chunks, pool, compressor);
+            int totalWireBytes = chunks.Sum(c => c.Length);
+            Assert.Less(totalWireBytes, raw.Length * 0.65, $"Expected strong LZ4 compression on 3v3+Masters snapshot (raw={raw.Length}, wire={totalWireBytes})");
+            Assert.LessOrEqual(chunks.Count, 2, $"3v3+Masters compressed snapshot should fit in <=2 VPN chunks (raw={raw.Length}, wire={totalWireBytes}, chunks={chunks.Count})");
+            Assert.IsTrue(SnapshotChunks.TryReadTick(chunks[0], out long parsedTick) && parsedTick == sim.Tick);
+
+            var asm = new SnapshotAssembler();
+            byte[] restored = null;
+            for (int i = chunks.Count - 1; i >= 0; i--)
+                restored = asm.Add(chunks[i], snapshotSeq: 1);
+            Assert.IsNotNull(restored);
+            CollectionAssert.AreEqual(raw, restored);
+
+            // Force multi-chunk out-of-order reassembly of a compressed snapshot.
+            var smallChunks = new List<byte[]>();
+            SnapshotChunks.Split(raw, raw.Length, 180, smallChunks, null, compressor);
+            Assert.Greater(smallChunks.Count, 2);
+            var asm2 = new SnapshotAssembler();
+            byte[] restoredMulti = null;
+            for (int i = smallChunks.Count - 1; i >= 0; i--)
+                restoredMulti = asm2.Add(smallChunks[i], snapshotSeq: 2);
+            Assert.IsNotNull(restoredMulti);
+            CollectionAssert.AreEqual(raw, restoredMulti);
+        }
+
+        [Test]
+        public void SnapshotCompression_RejectsMalformedBombs_AndFallsBackOnIncompressibleData()
+        {
+            // Random incompressible bytes must fall back to raw without expanding.
+            var rng = new System.Random(12345);
+            var randomState = new byte[512];
+            rng.NextBytes(randomState);
+            BinaryPrimitivesWriteTick(randomState, 77L);
+
+            var compressor = new SnapshotCompressor();
+            Assert.IsFalse(compressor.TryCompress(randomState, randomState.Length, out _, out _));
+            var rawChunks = new List<byte[]>();
+            SnapshotChunks.Split(randomState, randomState.Length, 1100, rawChunks, null, compressor);
+            Assert.AreEqual(1, rawChunks.Count);
+            Assert.AreEqual(0, rawChunks[0][9] & SnapshotChunks.CompressedFlag);
+            var asm = new SnapshotAssembler();
+            CollectionAssert.AreEqual(randomState, asm.Add(rawChunks[0]));
+
+            // Malformed decompression bombs & corrupted streams must return false cleanly.
+            byte[] bomb = new byte[16];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bomb, SnapshotCompressor.MaxUncompressedBytes + 1);
+            Assert.IsFalse(SnapshotCompressor.TryDecompress(bomb, 0, bomb.Length, out _));
+
+            byte[] zeroOffset = new byte[12];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(zeroOffset, 32);
+            zeroOffset[4] = 0x10; // 1 literal, 4-byte match
+            zeroOffset[5] = 0xAA;
+            zeroOffset[6] = 0x00; zeroOffset[7] = 0x00; // invalid offset 0
+            Assert.IsFalse(SnapshotCompressor.TryDecompress(zeroOffset, 0, 8, out _));
+
+            // Compressed chunk whose decompressed tick mismatches header tick must be rejected.
+            byte[] badChunk = new byte[SnapshotChunks.HeaderBytes + 8];
+            BinaryPrimitivesWriteTick(badChunk, 99L);
+            badChunk[8] = 0;
+            badChunk[9] = (byte)(1 | SnapshotChunks.CompressedFlag);
+            Assert.IsNull(new SnapshotAssembler().Add(badChunk, 1, out bool accepted));
+            Assert.IsFalse(accepted);
+        }
     }
 }

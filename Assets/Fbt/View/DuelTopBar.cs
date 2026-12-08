@@ -78,7 +78,7 @@ namespace Fbt.View
                 var predicted = i < count ? world.Units[i] : null;
                 if (predicted == null || predicted.Kind != UnitKind.Hero || string.IsNullOrEmpty(predicted.Loadout))
                 {
-                    card.Root.style.display = DisplayStyle.None;
+                    HudChrome.SetDisplay(card.Root, DisplayStyle.None);
                     continue;
                 }
 
@@ -86,7 +86,7 @@ namespace Fbt.View
                 var unit = HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out var drawnSim);
                 if (unit == null || drawnSim == null)
                 {
-                    card.Root.style.display = DisplayStyle.None;
+                    HudChrome.SetDisplay(card.Root, DisplayStyle.None);
                     continue;
                 }
 
@@ -96,8 +96,9 @@ namespace Fbt.View
                     card.LastVisTick = -1;
                     card.LastVisibleHp = 1f;
                 }
-                card.Root.style.display = DisplayStyle.Flex;
-                card.Root.pickingMode = (canSelect || playerInput != null) ? PickingMode.Position : PickingMode.Ignore;
+                HudChrome.SetDisplay(card.Root, DisplayStyle.Flex);
+                var nextPick = (canSelect || playerInput != null) ? PickingMode.Position : PickingMode.Ignore;
+                if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
 
                 bool isAllySide = unit.Team == ownTeam;
                 if (isAllySide && unit.IsAlive) allyAliveCount++;
@@ -142,8 +143,7 @@ namespace Fbt.View
                         card.ShownLoadout = unit.Loadout;
                         var tex = vis.TopBannerTexture != null ? vis.TopBannerTexture : vis.PortraitTexture;
                         card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
-                        if (card.Fallback != null)
-                            card.Fallback.style.display = tex == null ? DisplayStyle.Flex : DisplayStyle.None;
+                        HudChrome.SetDisplay(card.Fallback, tex == null);
                     }
                     card.Root.tooltip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
                 }
@@ -158,14 +158,14 @@ namespace Fbt.View
                         : StyleKeyword.Null;
                 }
 
-                card.Root.EnableInClassList("own-card", isOwn);
-                card.Root.EnableInClassList("ally-card", isAllySide && !isOwn);
-                card.Root.EnableInClassList("enemy-card", !isAllySide);
-                card.Root.EnableInClassList("dead", dead);
-                card.Root.EnableInClassList("fogged", fogged);
-                card.Root.EnableInClassList("stunned", !dead && !fogged && unit.IsStunned);
+                HudChrome.SetClass(card.Root, "own-card", isOwn);
+                HudChrome.SetClass(card.Root, "ally-card", isAllySide && !isOwn);
+                HudChrome.SetClass(card.Root, "enemy-card", !isAllySide);
+                HudChrome.SetClass(card.Root, "dead", dead);
+                HudChrome.SetClass(card.Root, "fogged", fogged);
+                HudChrome.SetClass(card.Root, "stunned", !dead && !fogged && unit.IsStunned);
                 bool canReturnToOwn = isOwn && playerInput != null && playerInput.InspectedUnitId >= 0;
-                card.Root.EnableInClassList("selectable", canSelect && !dead && (!isOwn || canReturnToOwn));
+                HudChrome.SetClass(card.Root, "selectable", canSelect && !dead && (!isOwn || canReturnToOwn));
 
                 float hpFrac = dead ? 0f
                     : fogged ? card.LastVisibleHp
@@ -182,7 +182,7 @@ namespace Fbt.View
                 {
                     if (isAllySide)
                     {
-                        card.GoldLabel.style.visibility = Visibility.Visible;
+                        HudChrome.SetVisibility(card.GoldLabel, Visibility.Visible);
                         if (unit.Gold != card.ShownGold)
                         {
                             card.ShownGold = unit.Gold;
@@ -191,7 +191,7 @@ namespace Fbt.View
                     }
                     else
                     {
-                        card.GoldLabel.style.visibility = Visibility.Hidden;
+                        HudChrome.SetVisibility(card.GoldLabel, Visibility.Hidden);
                     }
                 }
 
@@ -200,7 +200,7 @@ namespace Fbt.View
                 {
                     card.ShownOverlay = overlay;
                     card.Overlay.text = overlay;
-                    card.Overlay.style.display = overlay.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                    HudChrome.SetDisplay(card.Overlay, overlay.Length > 0);
                 }
 
                 UpdateUltPip(card, drawnSim, unit, showUlt: isAllySide);
@@ -210,13 +210,13 @@ namespace Fbt.View
             {
                 shownAllyAlive = allyAliveCount;
                 aliveAlly.text = allyAliveCount.ToString();
-                aliveAlly.EnableInClassList("low", allyAliveCount < enemyAliveCount);
+                HudChrome.SetClass(aliveAlly, "low", allyAliveCount < enemyAliveCount);
             }
             if (aliveEnemy != null && (enemyAliveCount != shownEnemyAlive || allyAliveCount != shownAllyAlive))
             {
                 shownEnemyAlive = enemyAliveCount;
                 aliveEnemy.text = enemyAliveCount.ToString();
-                aliveEnemy.EnableInClassList("low", enemyAliveCount < allyAliveCount);
+                HudChrome.SetClass(aliveEnemy, "low", enemyAliveCount < allyAliveCount);
             }
 
             bool useRoundScore = world != null && world.Rounds.Enabled;
@@ -242,7 +242,7 @@ namespace Fbt.View
                 if (card.UltState != 0)
                 {
                     card.UltState = 0;
-                    card.UltPip.style.display = DisplayStyle.None;
+                    HudChrome.SetDisplay(card.UltPip, DisplayStyle.None);
                 }
                 return;
             }
@@ -262,7 +262,7 @@ namespace Fbt.View
                 if (card.UltState != 0)
                 {
                     card.UltState = 0;
-                    card.UltPip.style.display = DisplayStyle.None;
+                    HudChrome.SetDisplay(card.UltPip, DisplayStyle.None);
                 }
                 return;
             }
@@ -280,10 +280,10 @@ namespace Fbt.View
             if (card.UltState != state)
             {
                 card.UltState = state;
-                card.UltPip.style.display = DisplayStyle.Flex;
-                card.UltPip.EnableInClassList("cooling", state == 1);
-                card.UltPip.EnableInClassList("ready", state == 2);
-                card.UltPip.EnableInClassList("active", state == 3);
+                HudChrome.SetDisplay(card.UltPip, DisplayStyle.Flex);
+                HudChrome.SetClass(card.UltPip, "cooling", state == 1);
+                HudChrome.SetClass(card.UltPip, "ready", state == 2);
+                HudChrome.SetClass(card.UltPip, "active", state == 3);
             }
         }
 

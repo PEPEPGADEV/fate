@@ -15,6 +15,7 @@ namespace Fbt.View
     internal static class FogOfWarView
     {
         const float StampInterval = 1f / 30f;
+        const float UploadInterval = 1f / 30f;
         const double MinimapBumpInterval = 0.10;
         const float FeatherUnits = 96f;
         const float EnemyFogRevealRadius = 320f;
@@ -90,6 +91,7 @@ namespace Fbt.View
         static bool hasPrevStampRect;
         static int prevStampC0, prevStampR0, prevStampC1, prevStampR1;
         static bool isSmoothing;
+        static float smoothUploadAccum;
         static int smoothC0, smoothR0, smoothC1, smoothR1;
 
         static Vector4 lastFowBounds;
@@ -149,6 +151,7 @@ namespace Fbt.View
             curSources.Clear();
             hasPrevStampRect = false;
             isSmoothing = false;
+            smoothUploadAccum = 0f;
             lastFowBounds = default;
             lastFowTexelSize = default;
             TextureVersion++;
@@ -279,6 +282,7 @@ namespace Fbt.View
             {
                 hasSnapped = true;
                 isSmoothing = false;
+                smoothUploadAccum = 0f;
                 if (useR8)
                 {
                     for (int i = 0; i < ncells; i++)
@@ -308,84 +312,91 @@ namespace Fbt.View
                 float dt = world.Paused ? 0f : Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.25f);
                 if (dt > 0f)
                 {
-                    float kReveal = 1f - Mathf.Exp(-RevealRate * dt);
-                    float kClose = 1f - Mathf.Exp(-CloseRate * dt);
-                    int nextC0 = w, nextR0 = h, nextC1 = -1, nextR1 = -1;
-                    if (useR8)
+                    smoothUploadAccum += dt;
+                    if (smoothUploadAccum >= UploadInterval || !uploaded)
                     {
-                        for (int r = smoothR0; r <= smoothR1; r++)
+                        float stepDt = Mathf.Min(smoothUploadAccum, 0.25f);
+                        smoothUploadAccum = 0f;
+                        float kReveal = 1f - Mathf.Exp(-RevealRate * stepDt);
+                        float kClose = 1f - Mathf.Exp(-CloseRate * stepDt);
+                        int nextC0 = w, nextR0 = h, nextC1 = -1, nextR1 = -1;
+                        if (useR8)
                         {
-                            int rowOff = r * w;
-                            for (int c = smoothC0; c <= smoothC1; c++)
+                            for (int r = smoothR0; r <= smoothR1; r++)
                             {
-                                int i = rowOff + c;
-                                float target = targetMask[i] * Inv255;
-                                float cur = smoothMask[i];
-                                if (cur == target) continue;
-                                float diff = target - cur;
-                                cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
-                                smoothMask[i] = cur;
-                                if (cur != target)
+                                int rowOff = r * w;
+                                for (int c = smoothC0; c <= smoothC1; c++)
                                 {
-                                    if (c < nextC0) nextC0 = c;
-                                    if (c > nextC1) nextC1 = c;
-                                    if (r < nextR0) nextR0 = r;
-                                    if (r > nextR1) nextR1 = r;
-                                }
-                                byte b = (byte)(cur * 255f + 0.5f);
-                                if (uploadBytes[i] != b)
-                                {
-                                    uploadBytes[i] = b;
-                                    anyByteChanged = true;
+                                    int i = rowOff + c;
+                                    float target = targetMask[i] * Inv255;
+                                    float cur = smoothMask[i];
+                                    if (cur == target) continue;
+                                    float diff = target - cur;
+                                    cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
+                                    smoothMask[i] = cur;
+                                    if (cur != target)
+                                    {
+                                        if (c < nextC0) nextC0 = c;
+                                        if (c > nextC1) nextC1 = c;
+                                        if (r < nextR0) nextR0 = r;
+                                        if (r > nextR1) nextR1 = r;
+                                    }
+                                    byte b = (byte)(cur * 255f + 0.5f);
+                                    if (uploadBytes[i] != b)
+                                    {
+                                        uploadBytes[i] = b;
+                                        anyByteChanged = true;
+                                    }
                                 }
                             }
                         }
-                    }
-                    else
-                    {
-                        for (int r = smoothR0; r <= smoothR1; r++)
+                        else
                         {
-                            int rowOff = r * w;
-                            for (int c = smoothC0; c <= smoothC1; c++)
+                            for (int r = smoothR0; r <= smoothR1; r++)
                             {
-                                int i = rowOff + c;
-                                float target = targetMask[i] * Inv255;
-                                float cur = smoothMask[i];
-                                if (cur == target) continue;
-                                float diff = target - cur;
-                                cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
-                                smoothMask[i] = cur;
-                                if (cur != target)
+                                int rowOff = r * w;
+                                for (int c = smoothC0; c <= smoothC1; c++)
                                 {
-                                    if (c < nextC0) nextC0 = c;
-                                    if (c > nextC1) nextC1 = c;
-                                    if (r < nextR0) nextR0 = r;
-                                    if (r > nextR1) nextR1 = r;
-                                }
-                                byte b = (byte)(cur * 255f + 0.5f);
-                                int o = i << 2;
-                                if (uploadBytes[o] != b)
-                                {
-                                    uploadBytes[o] = b;
-                                    uploadBytes[o + 1] = b;
-                                    uploadBytes[o + 2] = b;
-                                    uploadBytes[o + 3] = 255;
-                                    anyByteChanged = true;
+                                    int i = rowOff + c;
+                                    float target = targetMask[i] * Inv255;
+                                    float cur = smoothMask[i];
+                                    if (cur == target) continue;
+                                    float diff = target - cur;
+                                    cur = Mathf.Abs(diff) <= 0.002f ? target : cur + diff * (diff > 0f ? kReveal : kClose);
+                                    smoothMask[i] = cur;
+                                    if (cur != target)
+                                    {
+                                        if (c < nextC0) nextC0 = c;
+                                        if (c > nextC1) nextC1 = c;
+                                        if (r < nextR0) nextR0 = r;
+                                        if (r > nextR1) nextR1 = r;
+                                    }
+                                    byte b = (byte)(cur * 255f + 0.5f);
+                                    int o = i << 2;
+                                    if (uploadBytes[o] != b)
+                                    {
+                                        uploadBytes[o] = b;
+                                        uploadBytes[o + 1] = b;
+                                        uploadBytes[o + 2] = b;
+                                        uploadBytes[o + 3] = 255;
+                                        anyByteChanged = true;
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if (nextC1 >= nextC0)
-                    {
-                        smoothC0 = nextC0;
-                        smoothR0 = nextR0;
-                        smoothC1 = nextC1;
-                        smoothR1 = nextR1;
-                    }
-                    else
-                    {
-                        isSmoothing = false;
+                        if (nextC1 >= nextC0)
+                        {
+                            smoothC0 = nextC0;
+                            smoothR0 = nextR0;
+                            smoothC1 = nextC1;
+                            smoothR1 = nextR1;
+                        }
+                        else
+                        {
+                            isSmoothing = false;
+                            smoothUploadAccum = 0f;
+                        }
                     }
                 }
             }

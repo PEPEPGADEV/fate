@@ -41,6 +41,7 @@ namespace Fbt.View
         PatchNotesPanel patchNotesPanel;
         LobbySection activeSection = LobbySection.Play;
         bool wasShowingRoom;
+        bool lobbyCleanupPending = true;
         readonly Label drawerKey, lobbySummary, lobbyStatus, addressLabel;
         readonly TextField address;
         readonly List<(string Loadout, Button Card)> lobbyHeroCards = new List<(string, Button)>();
@@ -856,6 +857,7 @@ namespace Fbt.View
 
             if (LobbyShown)
             {
+                lobbyCleanupPending = true;
                 if (IsOpen) Show(false);
                 if (lobbyBindingsDirty)
                     ApplyLobbyBindingsAndShowcase();
@@ -865,14 +867,18 @@ namespace Fbt.View
                 return;
             }
 
-            HideShowcaseTooltip();
-            if (wasShowingRoom) ResetRoomSessionState();
-            wasShowingRoom = false;
-            lobby?.EnableInClassList("room-fullscreen", false);
-            if (lobbySidebar != null) lobbySidebar.style.display = DisplayStyle.Flex;
-            if (activeSection != LobbySection.Play) SetLobbySection(LobbySection.Play);
-            codexPanel?.Show(false);
-            patchNotesPanel?.Show(false);
+            if (lobbyCleanupPending)
+            {
+                lobbyCleanupPending = false;
+                HideShowcaseTooltip();
+                if (wasShowingRoom) ResetRoomSessionState();
+                wasShowingRoom = false;
+                HudChrome.SetClass(lobby, "room-fullscreen", false);
+                HudChrome.SetDisplay(lobbySidebar, DisplayStyle.Flex);
+                if (activeSection != LobbySection.Play) SetLobbySection(LobbySection.Play);
+                if (codexPanel != null && codexPanel.IsShown) codexPanel.Show(false);
+                if (patchNotesPanel != null && patchNotesPanel.IsShown) patchNotesPanel.Show(false);
+            }
             if (!IsOpen) return;
 
             UpdateDrawer(nm.ServerManager.Started);

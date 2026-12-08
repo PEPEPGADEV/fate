@@ -306,8 +306,10 @@ namespace Fbt.View
             int bestAny = -1;
             float bestAnyDist = float.MaxValue;
 
-            foreach (var predicted in world.Units)
+            var units = world.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var predicted = units[i];
                 if (predicted.Id == excludeUnitId) continue;
                 var unit = predicted.Id == net.Client.OwnUnitId ? predicted : (remote.GetUnit(predicted.Id) ?? predicted);
                 bool matches = (includeTargetable && unit.IsTargetable && (includeProtected || !unit.IsProtected || (own != null && unit.Team == own.Team)))

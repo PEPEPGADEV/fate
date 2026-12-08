@@ -560,7 +560,7 @@ namespace Fbt.View
             int targetNodes = heavyBurst ? 1024 : 128;
             while (nodeDraws.Count < targetNodes) nodeDraws.Add(new List<FilledDraw>(4));
 
-            var cam = Camera.main;
+            var cam = HudChrome.MainCamera;
             if (cam == null) return;
             if (!batches.TryGetValue(cam, out var batch)) batches[cam] = batch = new CameraBatch();
             int cardCap = heavyBurst ? 16384 : 2048;
@@ -813,7 +813,7 @@ namespace Fbt.View
                         {
                             if (!fetchedMainCam)
                             {
-                                mainCam = Camera.main;
+                                mainCam = HudChrome.MainCamera;
                                 fetchedMainCam = true;
                                 if (mainCam != null) mainCamPos = mainCam.transform.position;
                             }
@@ -928,7 +928,7 @@ namespace Fbt.View
                 {
                     if (!preparedMainCam)
                     {
-                        if (!fetchedMainCam) { mainCam = Camera.main; fetchedMainCam = true; }
+                        if (!fetchedMainCam) { mainCam = HudChrome.MainCamera; fetchedMainCam = true; }
                         preparedMainCam = true;
                         if (mainCam != null)
                         {

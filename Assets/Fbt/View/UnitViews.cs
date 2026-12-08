@@ -641,7 +641,7 @@ namespace Fbt.View
                 bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team));
                 bool hideCamoChrome = unit.IsCamouflaged && (ownUnit == null || (!sameTeam && drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team)));
                 e.HiddenByFog = hidden;
-                e.HiddenInSky = ZenitsuCombo.Of(unit)?.Hidden == true;
+                e.HiddenInSky = loadout == Loadouts.Zenitsu && ZenitsuCombo.Of(unit)?.Hidden == true;
                 e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || hideCamoChrome || unit.Kind == UnitKind.Summon || downedMaster;
 
                 if (!worldPaused) RestoreAnimationChannelScale(e);
@@ -670,26 +670,43 @@ namespace Fbt.View
                     e.ActionRemaining = 0f;
                 if (hideCamoChrome) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
                 ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camoShader);
-                bool strashilkaActing = ShowStrashilka(e, drawnWorld, unit, hidden);
-                ShowHeavySlash(e, i, unit, hidden, ownHeroUnit);
-                ShowBoostDash(e, unit, hidden, ownHeroUnit);
+                bool strashilkaActing = (loadout == Loadouts.StrashilkaMine || loadout == Loadouts.StrashilkaHunter)
+                    && ShowStrashilka(e, drawnWorld, unit, hidden);
                 bool lenStealthEnemy = !sameTeam && drawnWorld.HasLenStealth(unit);
-                ShowIkkiCombo(e, unit, hidden, ownHeroUnit, localMusic: lenStealthEnemy);
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
-                bool zenitsuActing = ShowAllZenitsu(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
-                bool vespaActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
-                bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, interpT, unitSpeed);
-                bool leiHengActing = ShowLeiHeng(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
-                bool metalBatActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
+                bool heroActing = false;
+                switch (loadout)
+                {
+                    case Loadouts.Ikki:
+                        ShowHeavySlash(e, i, unit, hidden, ownHeroUnit);
+                        ShowBoostDash(e, unit, hidden, ownHeroUnit);
+                        ShowIkkiCombo(e, unit, hidden, ownHeroUnit, localMusic: lenStealthEnemy);
+                        heroActing = IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
+                        break;
+                    case Loadouts.Zenitsu:
+                        heroActing = ShowAllZenitsu(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
+                        if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
+                        break;
+                    case Loadouts.Vespa:
+                        heroActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
+                        break;
+                    case Loadouts.LiShuwen:
+                        heroActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, interpT, unitSpeed);
+                        break;
+                    case Loadouts.LeiHeng:
+                        heroActing = ShowLeiHeng(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
+                        break;
+                    case Loadouts.MetalBat:
+                        heroActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
+                        break;
+                }
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
-                if (ownHeroUnit) OwnCombo = ZenitsuCombo.Of(unit);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
                 bool isDead = !unit.IsAlive || downedMaster;
                 bool vanishFading = !hidden && !isDead && VanishStepModifier.Of(unit) is VanishStepModifier vsm && !vsm.Hidden;
-                bool specialActing = masterActing || zenitsuActing || vespaActing || strashilkaActing || liShuwenActing || leiHengActing || metalBatActing || vanishFading
-                    || IkkiFF.Of(unit)?.Stage == BoostDashStage.Hold;
+                bool specialActing = masterActing || heroActing || strashilkaActing || vanishFading;
                 bool clipActing = ResolveClipActing(e, unit, isDead, specialActing, interrupted, worldPaused);
                 bool acting = (!isDead && specialActing) || clipActing;
                 bool stopHiddenIdle = hidden
@@ -725,15 +742,15 @@ namespace Fbt.View
                     || fullZenitsuDash
                     || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
-                    || (!isDead && ZenitsuE.Of(unit)?.Falling == true);
+                    || (!isDead && loadout == Loadouts.Zenitsu && ZenitsuE.Of(unit)?.Falling == true);
                 if (meshHidden != e.MeshHidden)
                 {
                     e.MeshHidden = meshHidden;
                     if (e.Bodygroups != null) e.Bodygroups.SetMeshHidden(meshHidden, e.Renderers);
                     else foreach (var r in e.Renderers) if (r != null) r.enabled = !meshHidden;
                 }
-                SyncVespaHandHarpoon(e, unit);
-                SyncLiShuwenGlassesRenderers(e, unit);
+                if (loadout == Loadouts.Vespa) SyncVespaHandHarpoon(e, unit);
+                else if (loadout == Loadouts.LiShuwen) SyncLiShuwenGlassesRenderers(e, unit);
                 bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !hideCamoChrome;
                 bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
@@ -763,10 +780,16 @@ namespace Fbt.View
                     }
                     ApplyRingColor(e, ringColor);
                 }
-                ShowPassive(e, unit, rollbackEvents, hidden, hideRing: lenStealthEnemy);
-                ShowIkkiCombatBoost(e, i, unit, hidden);
-                ShowVespaAfterimages(e, i, unit, hidden);
-                ShowIkkiSwordRibbon(e, drawnWorld, unit, hidden);
+                if (loadout == Loadouts.Ikki)
+                {
+                    ShowPassive(e, unit, rollbackEvents, hidden, hideRing: lenStealthEnemy);
+                    ShowIkkiCombatBoost(e, i, unit, hidden);
+                    ShowIkkiSwordRibbon(e, drawnWorld, unit, hidden);
+                }
+                else if (loadout == Loadouts.Vespa)
+                {
+                    ShowVespaAfterimages(e, i, unit, hidden);
+                }
                 CollectUnitStatusFx(e, unit, hidden, downedMaster, worldPaused);
             }
             StepIkkiAfterimages(worldPaused);

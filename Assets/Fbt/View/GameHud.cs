@@ -88,6 +88,9 @@ namespace Fbt.View
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
         bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud;
         float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
+        bool dockLayoutDirty = true;
+        int lastDockScreenW, lastDockScreenH, lastDockStyleKey;
+        bool lastDockMapVisible;
         float fpsTimer;
         int fpsFrames;
 
@@ -151,6 +154,9 @@ namespace Fbt.View
             root.pickingMode = PickingMode.Ignore;
 
             var hudRoot = root.Q("hud-root");
+            hudRootEl = hudRoot ?? root;
+            dockLayoutDirty = true;
+            shownDockLeft = shownDockWidth = shownDockHudWidth = shownDockMinLeft = float.NaN;
             worldOverlay = new VisualElement { pickingMode = PickingMode.Ignore };
             worldOverlay.StretchToParentSize();
             worldOverlay.style.overflow = Overflow.Hidden;
@@ -185,15 +191,16 @@ namespace Fbt.View
             controlsAttack = root.Q<Label>("controls-attack");
             controlsSwitch = root.Q<Label>("controls-switch");
             bottomDock = root.Q("bottom-dock");
+            if (bottomDock != null) bottomDock.style.translate = new Translate(0f, 0f);
 
             DuelHeaderChrome.Attach(root.Q("duel-frame"));
             ChamferFrame.Attach(root.Q("settings-window"), cut: 13f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 12f, sheen: 0.06f);
 
             var settings = GameSettings.Current;
             settings.ApplyAudio(Application.isFocused);
-            settings.ApplyVideo(Camera.main, applyResolution: !Application.isEditor);
+            settings.ApplyVideo(HudChrome.MainCamera, applyResolution: !Application.isEditor);
 
-            settingsMenu = new SettingsMenu(root, settings, Camera.main,
+            settingsMenu = new SettingsMenu(root, settings, HudChrome.MainCamera,
                 isInMatch: () => net != null && net.Client != null && menu?.LobbyShown != true,
                 leaveMatch: () =>
                 {
@@ -203,6 +210,9 @@ namespace Fbt.View
                 });
             topBar = new DuelTopBar(root, net, playerInput);
             minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
+            hudRootEl?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
+            bottomDock?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
+            minimap?.Root?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             talentTree = new TalentTreePanel(root, net);
             void ToggleTalentTreePanel()
             {
@@ -273,10 +283,15 @@ namespace Fbt.View
 
         void OnDisable()
         {
+            hudRootEl?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
+            bottomDock?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
+            minimap?.Root?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
+            hudRootEl = null;
+            dockLayoutDirty = true;
             minimap?.Dispose();
             minimap = null;
-            podiumOverlay?.Dispose(Camera.main);
-            menu?.DisposeStage(Camera.main);
+            podiumOverlay?.Dispose(HudChrome.MainCamera);
+            menu?.DisposeStage(HudChrome.MainCamera);
             if (activeHud == this) activeHud = null;
             flashDuration = 0f;
             GameSettings.Current.Changed -= OnSettingsChanged;
@@ -417,10 +432,10 @@ namespace Fbt.View
             var settings = GameSettings.Current;
             HudStyleEngine.ApplyStyle(root?.Q("hud-root") ?? root, settings.UiStyle);
             ApplyUiScale(settings);
+            dockLayoutDirty = true;
             hero?.RefreshKeyLabels();
             menu?.RefreshKeyLabels();
-            if (controlsPanel != null)
-                controlsPanel.style.display = settings.ShowControlsHint ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(controlsPanel, settings.ShowControlsHint);
             if (controlsAbilities != null)
             {
                 var parts = new string[GameSettings.SlotCount];
@@ -457,8 +472,7 @@ namespace Fbt.View
                     controlsSwitch.text = $"{(string.IsNullOrEmpty(sw) ? "—" : sw)} — Герой / Мастер";
                 }
             }
-            if (perfStats != null)
-                perfStats.style.display = (!shownMinimalHud && settings.ShowPerformanceStats) ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(perfStats, !shownMinimalHud && settings.ShowPerformanceStats);
         }
 
         void ApplyMinimalHud(bool minimal)
@@ -466,18 +480,17 @@ namespace Fbt.View
             if (minimal == shownMinimalHud) return;
             shownMinimalHud = minimal;
             var chrome = minimal ? DisplayStyle.None : DisplayStyle.Flex;
-            if (duelHeader != null) duelHeader.style.display = chrome;
-            if (sessionBar != null) sessionBar.style.display = chrome;
+            HudChrome.SetDisplay(duelHeader, chrome);
+            HudChrome.SetDisplay(sessionBar, chrome);
             SyncSpeedBadge();
-            if (perfStats != null)
-                perfStats.style.display = (!minimal && GameSettings.Current.ShowPerformanceStats) ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(perfStats, !minimal && GameSettings.Current.ShowPerformanceStats);
         }
 
         void SyncSpeedBadge()
         {
             if (speedBadge == null) return;
             bool show = !shownMinimalHud && shownSpeedHundredths > 0 && shownSpeedHundredths != 100;
-            speedBadge.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(speedBadge, show);
         }
 
         void ApplyUiScale(GameSettings settings)
@@ -673,9 +686,9 @@ namespace Fbt.View
                 : own;
             var commandSim = canCommandInspected ? inspectedSim : world;
             var hudClassTarget = hudRootEl ?? root;
-            hudClassTarget?.EnableInClassList("lobby-open", lobbyOpen);
-            hudClassTarget?.EnableInClassList("podium-open", victoryShown);
-            hudClassTarget?.EnableInClassList("podium-ended", victoryShown && realMatchEnded);
+            HudChrome.SetClass(hudClassTarget, "lobby-open", lobbyOpen);
+            HudChrome.SetClass(hudClassTarget, "podium-open", victoryShown);
+            HudChrome.SetClass(hudClassTarget, "podium-ended", victoryShown && realMatchEnded);
             UpdateRoundHud(world, own);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
             if (!LobbyBlocking && !minimalHud)
@@ -699,6 +712,15 @@ namespace Fbt.View
             AdjustBottomDockLayout();
         }
 
+        void OnDockGeometryChanged(GeometryChangedEvent e)
+        {
+            if (Mathf.Abs(e.newRect.width - e.oldRect.width) > 0.5f
+                || Mathf.Abs(e.newRect.height - e.oldRect.height) > 0.5f)
+            {
+                dockLayoutDirty = true;
+            }
+        }
+
         void AdjustBottomDockLayout()
         {
             if (bottomDock == null || root == null) return;
@@ -707,14 +729,31 @@ namespace Fbt.View
                 hudRootEl = root.Q("hud-root") ?? root;
                 bottomDock.style.translate = new Translate(0f, 0f);
                 shownDockLeft = shownDockWidth = shownDockHudWidth = shownDockMinLeft = float.NaN;
+                dockLayoutDirty = true;
             }
+
+            var mapEl = minimap?.Root;
+            bool mapVisible = mapEl != null && mapEl.style.display != DisplayStyle.None;
+            int sw = Screen.width, sh = Screen.height;
+            var settings = GameSettings.Current;
+            int styleKey = ((int)settings.UiStyle << 16) ^ Mathf.RoundToInt(settings.UiScale * 1000f);
+            if (!dockLayoutDirty && !float.IsNaN(shownDockLeft)
+                && sw == lastDockScreenW && sh == lastDockScreenH
+                && styleKey == lastDockStyleKey && mapVisible == lastDockMapVisible)
+                return;
+
             float hudW = hudRootEl.contentRect.width;
             float dockW = bottomDock.resolvedStyle.width;
             if (hudW <= 0f || dockW <= 0f || float.IsNaN(dockW)) return;
 
+            dockLayoutDirty = false;
+            lastDockScreenW = sw;
+            lastDockScreenH = sh;
+            lastDockStyleKey = styleKey;
+            lastDockMapVisible = mapVisible;
+
             float minLeft = 16f;
-            var mapEl = minimap?.Root;
-            if (mapEl != null && mapEl.style.display != DisplayStyle.None)
+            if (mapVisible)
             {
                 float mapW = mapEl.resolvedStyle.width;
                 if (!float.IsNaN(mapW) && mapW > 0f)
@@ -756,10 +795,10 @@ namespace Fbt.View
                     clock.text = $"{seconds / 60}:{seconds % 60:00}";
                     if (roundLabel != null) roundLabel.text = "МАТЧ";
                     if (phaseLabel != null) phaseLabel.text = "ДУЭЛЬ";
-                    if (goalLabel != null) goalLabel.style.display = DisplayStyle.None;
+                    HudChrome.SetDisplay(goalLabel, DisplayStyle.None);
                 }
-                if (roundZoneBar != null) roundZoneBar.style.display = DisplayStyle.None;
-                if (roundCountdown != null) roundCountdown.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(roundZoneBar, DisplayStyle.None);
+                HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
                 shownZoneMode = -1;
                 shownZoneActSec = -1;
                 shownOvertimeActive = false;
@@ -790,7 +829,7 @@ namespace Fbt.View
                 if (goalLabel != null)
                 {
                     goalLabel.text = $"победа — {RoundState.RoundWinTarget} очков";
-                    goalLabel.style.display = DisplayStyle.Flex;
+                    HudChrome.SetDisplay(goalLabel, DisplayStyle.Flex);
                 }
             }
 
@@ -824,8 +863,8 @@ namespace Fbt.View
                 if (rounds.TryGetActiveDefeatCountdown(out int losingTeam, out float defeatRem))
                 {
                     int sec = Mathf.Max(1, Mathf.CeilToInt(defeatRem));
-                    roundCountdown.style.display = DisplayStyle.Flex;
-                    roundCountdown.EnableInClassList("overtime", false);
+                    HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
+                    HudChrome.SetClass(roundCountdown, "overtime", false);
                     if (sec != shownDefeatSec || losingTeam != shownDefeatTeam || shownOvertimePct >= 0)
                     {
                         shownDefeatSec = sec;
@@ -840,8 +879,8 @@ namespace Fbt.View
                     int bonusPct = rounds.OvertimeDamageBonusPercent;
                     bool burning = rounds.OvertimeGraceRemaining < RoundState.OvertimeGraceDuration - 0.05f;
                     int graceTenths = burning ? Mathf.Clamp(Mathf.CeilToInt(rounds.OvertimeGraceRemaining * 10f), 0, 15) : -1;
-                    roundCountdown.style.display = DisplayStyle.Flex;
-                    roundCountdown.EnableInClassList("overtime", true);
+                    HudChrome.SetDisplay(roundCountdown, DisplayStyle.Flex);
+                    HudChrome.SetClass(roundCountdown, "overtime", true);
                     if (bonusPct != shownOvertimePct || graceTenths != shownOvertimeGraceTenths || shownDefeatSec >= 0)
                     {
                         shownOvertimePct = bonusPct;
@@ -864,8 +903,8 @@ namespace Fbt.View
                 }
                 else
                 {
-                    roundCountdown.style.display = DisplayStyle.None;
-                    roundCountdown.EnableInClassList("overtime", false);
+                    HudChrome.SetDisplay(roundCountdown, DisplayStyle.None);
+                    HudChrome.SetClass(roundCountdown, "overtime", false);
                     shownDefeatSec = -1;
                     shownOvertimePct = -1;
                     shownOvertimeGraceTenths = -1;
@@ -876,7 +915,7 @@ namespace Fbt.View
         void LateUpdate()
         {
             if (root?.panel == null || bars == null) return;
-            var mainCam = Camera.main;
+            var mainCam = HudChrome.MainCamera;
             // Always release inactive 3D stages before activating another so camera FOV/pose handoffs never capture an overridden stage camera.
             bool menuStageActive = menu != null && menu.StageCameraActive;
             if (!victoryShown) podiumOverlay?.UpdateStage(mainCam, views, false);

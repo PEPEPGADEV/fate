@@ -22,30 +22,27 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 
 ## Last session (2026-12-08)
 
-- **Unified Server Timeline netcode, audit hardening & honest ping** (`Prediction.cs`, `RemoteInterpolation.cs`,
-  `NetPackets.cs`, `SimulationState.cs`, `SimulationRewind.cs`, `GameNet.cs`, `GameNet.Lobby.cs`,
-  `GameNet.Training.cs`, `Assets/link.xml`, `UnitViews.cs`, `UnitViews.Projectiles.cs`, `PlayerInput.cs`,
-  `PlayerInput.Overlays.cs`, `PlayerInput.Vector.cs`, `GameHud.cs`, `SyncTests.cs`, `RemoteInterpolationTests.cs`):
-  replaced split-timeline prediction + `Simulation.SeenPosition` rewind with a Dota/LoL-style unified server timeline
-  (`ClientPrediction.World` = direct 60 Hz `ClientPrediction.SyncLocalHost` + `VisualSmoothing` on host,
-  `RemoteInterpolation.World` on clients with zero rollback teleports and `Unit.ViewLag = 0`); hardened
-  `InputPacket.WriteTo` discrete-order bitmask, `ServerInputQueue` burst shedding, `ClientPrediction.ShouldSendInputPacket`
-  4 Hz idle gating, same-tick pause `ClientPrediction.Pending`/RTT cleanup, `RemoteInterpolation` freeze/hitch burst
-  collapse, step-up re-anchoring, phase-error clamp & final-tick projectile interpolation, send-dirty cached Tugboat
-  wakeups (keeping LiteNetLib's 15 ms clock), 5 B/unit rewind wire omission, remote `PlayerInput` cast-grace & CC/CD
-  buffer lead, tracked Vespa harpoon / Li Shuwen glasses interpolation, and real `GameNet.PingMs` (`0 ms` host incl.
-  lobby; `+ буф` on remote clients).
-- **Hold-to-charge release toggle (`GameSettings.HoldChargeRelease`, `OrderKind.ReleaseCast`)** (`Order.cs`,
-  `NetPackets.cs`, `Ability.cs`, `SimulationOrders.cs`, `LiShuwen.cs`, `LeiHengQ.cs`, `IkkiT.cs`,
-  `GameSettings.cs`, `GameSettings.Storage.cs`, `SettingsMenu.Tabs.cs`, `PlayerInput.cs`, `SyncTests.cs`):
-  added optional "Зарядка по удержанию клавиши" toggle in Control settings (works in `CastMode.Quick` &
-  `CastMode.QuickRelease` for `Ability.SupportsHoldChargeRelease` skills: `LiShuwenQ`, `LeiHengQ`/`LeiHengW`, and
-  `IkkiT` with Phantom Strike); key-down starts charging immediately and key-up emits discrete
-  `Order.ReleaseCast` without risking Q2/W2 auto-recast or buffered duplicate casts.
-- **Li Shuwen, Lei Heng, Metal Bat & Rin balance** (`LiShuwen*.cs`, `LeiHeng*.cs`, `MetalBat*.cs`, `Ikki.cs`,
-  `SimulationCombat.cs`, `SimulationItems.cs`, `PatchNotesPanel.cs`): Li Shuwen E LVL 2, Harmony cap `100`, F `+100` /
-  `≥50` dmg, R `1.5×`, Rin Zelretch `180` s, skill-only LVL (`Modifier.CombatLevelAppliesToItems`), Metal Bat −25% dmg
-  & LVL 1 props, ordinary CDs tick while dead, and Dante's Clock Spirit cap `10000`.
+- **Fuyuki render-batch/shadow optimization & HUD/FoW/Core CPU+GC pass** (`FuyukiMapOptimizer.cs`,
+  `FuyukiMapOptimizer.Meshes.cs`, `HudChrome.cs`, `FogOfWarView.cs`, `UnitViews.cs`, `UnitViews.LiShuwen.cs`,
+  `MapPropViews.cs`, `PlayerInput.Overlays.cs`, `BaseZoneView.cs`, `VfxPlayer.cs`, `UnitBars.cs`,
+  `GameHud.cs`, `GameHud.Overlays.cs`, `HeroPanel.Slots.cs`, `HeroPanel.Economy.cs`, `DuelTopBar.cs`,
+  `HudMinimap.cs`, `MatchMenu.cs`, `VisualSmoothing.cs`, `MapNavGrid.Sight.cs`, `LiShuwenD.cs`):
+  added two-sided vertex-palette merging (`fuyuki_building_palette_twosided.mat`), 32 m spatial shadow-proxy
+  consolidation for opaque multi-submesh buildings/chunks (excluding `MapPropViews` dynamic props), and
+  `jp_yard_*`/`m_petals_plumb*` static spatial chunking (idle Draw Calls `1452 → 974`, Shadow Casters
+  `995 → 564`, idle FPS `~165 → 199` / P1% `90 → 139`); throttled `FogOfWarView` GPU uploads to 30 Hz,
+  added `HudChrome.MainCamera` / `HudChrome.SetDisplay` / `HudChrome.SetVisibility` / `HudChrome.SetClass`,
+  fixed `O(U²×A)` `UnitBars` mark scan & `O(slots×dynamicProps)` `MapPropViews.Sync`, gated `UnitViews`
+  hero `Show*` by loadout, cached HUD dock/stash layout & `BaseZoneView` MPB writes, added
+  `MapNavGrid.StampSightMask` inner-circle fast path, cached `LiShuwenD` per-tick visibility, and removed
+  boxed `foreach` enumerators over `Simulation.Units`.
+- **Unified Server Timeline netcode, LZ4 VPN snapshots, hold-charge release & hero balance** (`Prediction.cs`,
+  `RemoteInterpolation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`, `GameNet.cs`, `Order.cs`, `GameSettings.cs`,
+  `LiShuwen*.cs`, `LeiHeng*.cs`, `MetalBat*.cs`, `PatchNotesPanel.cs`, `SyncTests.cs`, `RemoteInterpolationTests.cs`):
+  unified 60 Hz server timeline (`ClientPrediction.SyncLocalHost` + `VisualSmoothing` on host,
+  `RemoteInterpolation.World` on clients, real `GameNet.PingMs`), zero-alloc LZ4 `SnapshotCompressor` + `1100` B
+  VPN-safe chunk MTU cap, optional `GameSettings.HoldChargeRelease` (`OrderKind.ReleaseCast`), and
+  Li Shuwen/Lei Heng/Metal Bat/Rin balance pass.
 
 ## Not committed
 

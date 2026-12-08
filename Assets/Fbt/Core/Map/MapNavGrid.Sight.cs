@@ -487,6 +487,8 @@ namespace Fbt.Core
             float aroundRSq = aroundR * aroundR;
             float maxRSq = maxR * maxR;
             float feather = float.IsFinite(featherUnits) ? featherUnits : 0f;
+            float innerFull = feather > 0f ? MathF.Max(0f, aroundR - feather) : aroundR;
+            float innerFullSq = (feather <= 0f || innerFull > 0f) ? innerFull * innerFull : -1f;
             var fwd = vision.ForwardDir;
             float cosOuter = vision.CosOuter;
 
@@ -534,27 +536,42 @@ namespace Fbt.Core
                     float distSq = dx * dx + dySq;
                     if (distSq > maxRSq) continue;
 
-                    float dist, effR;
-                    if (distSq > aroundRSq)
+                    byte peakVal;
+                    int endIdx;
+                    if (distSq <= innerFullSq)
                     {
-                        float dot = dx * fwd.X + dy * fwd.Y;
-                        if (cosOuter >= 0f && dot <= 0f) continue;
-                        dist = MathF.Sqrt(distSq);
-                        if (dot / dist <= cosOuter) continue;
-                        effR = vision.RadiusForDelta(dx, dy, dist);
-                        if (dist > effR) continue;
+                        endIdx = rowOff + endCol;
+                        if (unobstructed)
+                        {
+                            mask[endIdx] = 255;
+                            continue;
+                        }
+                        peakVal = 255;
                     }
                     else
                     {
-                        dist = MathF.Sqrt(distSq);
-                        effR = vision.RadiusForDelta(dx, dy, dist);
+                        float dist, effR;
+                        if (distSq > aroundRSq)
+                        {
+                            float dot = dx * fwd.X + dy * fwd.Y;
+                            if (cosOuter >= 0f && dot <= 0f) continue;
+                            dist = MathF.Sqrt(distSq);
+                            if (dot / dist <= cosOuter) continue;
+                            effR = vision.RadiusForDelta(dx, dy, dist);
+                            if (dist > effR) continue;
+                        }
+                        else
+                        {
+                            dist = MathF.Sqrt(distSq);
+                            effR = vision.RadiusForDelta(dx, dy, dist);
+                        }
+
+                        endIdx = rowOff + endCol;
+                        peakVal = (feather <= 0f || dist <= effR - feather)
+                            ? (byte)255
+                            : (byte)Math.Clamp((int)MathF.Round(255f * (effR - dist) / feather), 0, 255);
                     }
 
-                    byte peakVal = (feather <= 0f || dist <= effR - feather)
-                        ? (byte)255
-                        : (byte)Math.Clamp((int)MathF.Round(255f * (effR - dist) / feather), 0, 255);
-
-                    int endIdx = rowOff + endCol;
                     if (peakVal <= mask[endIdx]) continue;
                     if (unobstructed)
                     {

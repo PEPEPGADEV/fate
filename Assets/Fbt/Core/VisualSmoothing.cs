@@ -59,8 +59,10 @@ namespace Fbt.Core
         /// <summary>Call after each client tick.</summary>
         public void OnTick(Simulation world, int onlyUnitId = -1)
         {
-            foreach (var u in world.Units)
+            var units = world.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var u = units[i];
                 if (!ShouldTrackUnit(world, u, onlyUnitId)) continue;
                 float height = world.UnitHeight(u);
                 if (!tracks.TryGetValue(u.Id, out var t))
@@ -88,8 +90,10 @@ namespace Fbt.Core
         /// <summary>Call after each snapshot replay: positions may differ from the prediction.</summary>
         public void OnCorrected(Simulation world, int onlyUnitId = -1)
         {
-            foreach (var u in world.Units)
+            var units = world.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var u = units[i];
                 if (!ShouldTrackUnit(world, u, onlyUnitId) || !tracks.TryGetValue(u.Id, out var t)) continue;
                 float height = world.UnitHeight(u);
                 if (SnapIfTeleported(u, t, height)) continue;

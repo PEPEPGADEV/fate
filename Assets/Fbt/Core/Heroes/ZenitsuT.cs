@@ -270,8 +270,10 @@ namespace Fbt.Core
                 {
                     nextPulse += PulseInterval;
                     LastPulseTick = sim.Tick;
-                    foreach (var victim in sim.Units)
+                    var units = sim.Units;
+                    for (int i = 0; i < units.Count; i++)
                     {
+                        var victim = units[i];
                         if (!sim.CanHitEnemy(caster, victim, isDirect: false)
                             || Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, victim)) > PulseRadius * PulseRadius) continue;
                         float pulseDealt = sim.ApplyMagicalDamage(caster, victim, caster.Agility * PulseDamage);

@@ -414,8 +414,10 @@ namespace Fbt.Core
                 if (!hero.IsAlive) continue;
                 float r2 = PulseRadius * PulseRadius;
                 float dmgBase = hero.Strength * PulseStrMultiplier;
-                foreach (var enemy in sim.Units)
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
                 {
+                    var enemy = units[i];
                     if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
                     var delta = sim.SeenPosition(hero, enemy) - heracles.Position;
                     if (delta.LengthSquared() > r2) continue;
@@ -627,8 +629,10 @@ namespace Fbt.Core
         {
             float r2 = AoeRadius * AoeRadius;
             float str = hero.Strength;
-            foreach (var enemy in sim.Units)
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var enemy = units[i];
                 if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
                 var seenPos = Carried && enemy.Id == GrabbedUnitId ? enemy.Position : sim.SeenPosition(hero, enemy);
                 if (Vector2.DistanceSquared(seenPos, center) > r2) continue;

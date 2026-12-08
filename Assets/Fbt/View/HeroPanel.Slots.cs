@@ -13,7 +13,7 @@ namespace Fbt.View
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count) return;
 
             bool visible = inspectedFogged || world.IsSlotVisible(unit, slot.AbilityIndex);
-            slot.Root.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(slot.Root, visible);
             if (!visible)
             {
                 if (hoveredSlot == slot) HideTooltip();
@@ -51,8 +51,7 @@ namespace Fbt.View
                     ? new StyleBackground(icon)
                     : new StyleBackground(StyleKeyword.None);
             }
-            if (slot.Fallback != null)
-                slot.Fallback.style.display = icon == null ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(slot.Fallback, icon == null);
 
             float remaining = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
             float cdTotal = ability.EffectiveCooldown(inspectedFogged ? null : unit);
@@ -88,7 +87,7 @@ namespace Fbt.View
             {
                 slot.ShownChargeTimer = chargeText;
                 slot.ChargeTimer.text = chargeText;
-                slot.ChargeTimer.style.display = !string.IsNullOrEmpty(chargeText) ? DisplayStyle.Flex : DisplayStyle.None;
+                HudChrome.SetDisplay(slot.ChargeTimer, !string.IsNullOrEmpty(chargeText));
             }
 
             var (curCount, maxCount) = hideEnemyCd || inspectedFogged ? (0, 0) : ability.SlotCounter(unit);
@@ -114,35 +113,34 @@ namespace Fbt.View
             }
 
             var alt = hideEnemyCd || inspectedFogged ? null : (ability.AltSlotAbility(world, unit) ?? baseAbility.AltSlotAbility(world, unit));
-            slot.AltPip.EnableInClassList("alt-ready", alt != null && alt.IsReady);
-            slot.AltPip.EnableInClassList("alt-cooling", alt != null && !alt.IsReady);
+            HudChrome.SetClass(slot.AltPip, "alt-ready", alt != null && alt.IsReady);
+            HudChrome.SetClass(slot.AltPip, "alt-cooling", alt != null && !alt.IsReady);
 
-            if (slot.Keycap != null)
-                slot.Keycap.style.display = IsReadOnlyInspect || passive ? DisplayStyle.None : DisplayStyle.Flex;
+            HudChrome.SetDisplay(slot.Keycap, !IsReadOnlyInspect && !passive);
 
-            slot.Root.EnableInClassList("passive", passive);
-            slot.Root.EnableInClassList("passive-off", passiveOff);
-            slot.Root.EnableInClassList("recast", recast && !toggled);
-            slot.Root.EnableInClassList("toggled", toggled);
-            slot.Root.EnableInClassList("casting", casting);
-            slot.Root.EnableInClassList("cooling", remaining > 0f);
-            slot.Root.EnableInClassList("spent", spent);
-            slot.Root.EnableInClassList("locked", !usable && remaining <= 0f && !spent);
-            slot.Root.EnableInClassList("armed", !IsReadOnlyInspect && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
-            slot.Root.EnableInClassList("rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
+            HudChrome.SetClass(slot.Root, "passive", passive);
+            HudChrome.SetClass(slot.Root, "passive-off", passiveOff);
+            HudChrome.SetClass(slot.Root, "recast", recast && !toggled);
+            HudChrome.SetClass(slot.Root, "toggled", toggled);
+            HudChrome.SetClass(slot.Root, "casting", casting);
+            HudChrome.SetClass(slot.Root, "cooling", remaining > 0f);
+            HudChrome.SetClass(slot.Root, "spent", spent);
+            HudChrome.SetClass(slot.Root, "locked", !usable && remaining <= 0f && !spent);
+            HudChrome.SetClass(slot.Root, "armed", !IsReadOnlyInspect && playerInput != null && playerInput.ArmedSlot == slot.SlotIndex);
+            HudChrome.SetClass(slot.Root, "rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
         }
 
         void UpdateComboBanner(Slot slot, float now)
         {
             if (unit == null || world == null || slot.AbilityIndex >= unit.Abilities.Count)
             {
-                if (comboCol != null) comboCol.style.display = DisplayStyle.None;
-                if (comboDivider != null) comboDivider.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(comboCol, DisplayStyle.None);
+                HudChrome.SetDisplay(comboDivider, DisplayStyle.None);
                 return;
             }
             bool visible = inspectedFogged || world.IsSlotVisible(unit, slot.AbilityIndex);
-            if (comboCol != null) comboCol.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
-            if (comboDivider != null) comboDivider.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(comboCol, visible);
+            HudChrome.SetDisplay(comboDivider, visible);
             if (!visible)
             {
                 if (hoveredSlot == slot) HideTooltip();
@@ -165,10 +163,7 @@ namespace Fbt.View
                 slot.ShownIcon = look.IconTexture;
                 comboArt.style.backgroundImage = new StyleBackground(look.IconTexture);
             }
-            if (comboFallback != null)
-                comboFallback.style.display = (slot.ShownIcon == null && comboArt?.style.backgroundImage.keyword == StyleKeyword.None)
-                    ? DisplayStyle.Flex
-                    : DisplayStyle.None;
+            HudChrome.SetDisplay(comboFallback, slot.ShownIcon == null && comboArt?.style.backgroundImage.keyword == StyleKeyword.None);
 
             bool hideEnemyCd = isInspecting && ownHero != null && unit.Team != ownHero.Team && !(net != null && net.CanPreview);
             float rem = hideEnemyCd || inspectedFogged ? 0f : ability.CooldownRemaining;
@@ -181,17 +176,16 @@ namespace Fbt.View
             float cdFrac = ability.Cooldown > 0f && rem > 0f ? Mathf.Clamp01(rem / ability.Cooldown) : 0f;
             float castFrac = casting ? ability.CastFraction(unit) : -1f;
             comboProgress?.SetProgress(cdFrac, castFrac, activeWin);
-            if (comboKeycap != null)
-                comboKeycap.style.display = IsReadOnlyInspect ? DisplayStyle.None : DisplayStyle.Flex;
+            HudChrome.SetDisplay(comboKeycap, !IsReadOnlyInspect);
 
             bool ready = !inspectedFogged && rem <= 0f && !active && unit.IsAlive && canCastNow;
             bool cooling = inspectedFogged || rem > 0f || lockedByRelic || (!active && !casting && !canCastNow);
-            comboBanner.EnableInClassList("ready", ready);
-            comboBanner.EnableInClassList("cooling", cooling);
-            comboBanner.EnableInClassList("active", active || casting);
-            comboBanner.EnableInClassList("rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
-            comboCol?.EnableInClassList("cooling", cooling);
-            comboCol?.EnableInClassList("active", active || casting);
+            HudChrome.SetClass(comboBanner, "ready", ready);
+            HudChrome.SetClass(comboBanner, "cooling", cooling);
+            HudChrome.SetClass(comboBanner, "active", active || casting);
+            HudChrome.SetClass(comboBanner, "rejected", !IsReadOnlyInspect && now < slot.RejectUntil);
+            HudChrome.SetClass(comboCol, "cooling", cooling);
+            HudChrome.SetClass(comboCol, "active", active || casting);
 
             int comboKind;
             int comboVal = 0;
@@ -269,8 +263,7 @@ namespace Fbt.View
             portrait.style.backgroundImage = shownPortraitTex != null
                 ? new StyleBackground(shownPortraitTex)
                 : new StyleBackground(StyleKeyword.None);
-            if (portraitFallback != null)
-                portraitFallback.style.display = shownPortraitTex == null ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(portraitFallback, shownPortraitTex == null);
 
             var topTex = look.TopBannerTexture != null ? look.TopBannerTexture : look.PortraitTexture;
             if (comboArt != null)
@@ -278,8 +271,7 @@ namespace Fbt.View
                 comboArt.style.backgroundImage = topTex != null
                     ? new StyleBackground(topTex)
                     : new StyleBackground(StyleKeyword.None);
-                if (comboFallback != null)
-                    comboFallback.style.display = topTex == null ? DisplayStyle.Flex : DisplayStyle.None;
+                HudChrome.SetDisplay(comboFallback, topTex == null);
             }
 
             var indexes = Loadouts.Slots(loadout);
@@ -392,8 +384,8 @@ namespace Fbt.View
             }
 
             bool hasCombo = comboSlot != null;
-            if (comboCol != null) comboCol.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
-            if (comboDivider != null) comboDivider.style.display = hasCombo ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(comboCol, hasCombo);
+            HudChrome.SetDisplay(comboDivider, hasCombo);
         }
 
         void DecorateHeroChrome(VisualElement root)
@@ -557,7 +549,7 @@ namespace Fbt.View
             {
                 var view = buffViews[i];
                 if (hoveredBuff == view) HideTooltip();
-                view.Root.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(view.Root, DisplayStyle.None);
                 view.Key = null;
                 view.PeakRemaining = 0f;
             }
@@ -581,7 +573,7 @@ namespace Fbt.View
                 if (i >= buffBuffer.Count)
                 {
                     if (hoveredBuff == view) HideTooltip();
-                    view.Root.style.display = DisplayStyle.None;
+                    HudChrome.SetDisplay(view.Root, DisplayStyle.None);
                     view.Key = null;
                     view.PeakRemaining = 0f;
                     continue;
@@ -589,7 +581,7 @@ namespace Fbt.View
 
                 var info = buffBuffer[i];
                 view.Info = info;
-                view.Root.style.display = DisplayStyle.Flex;
+                HudChrome.SetDisplay(view.Root, DisplayStyle.Flex);
                 if (view.Key != info.Key)
                 {
                     view.Key = info.Key;
@@ -600,11 +592,11 @@ namespace Fbt.View
                     view.PeakRemaining = info.Remaining;
                 }
 
-                view.Root.EnableInClassList("kind-shield", info.Kind == HudBuffKind.Shield);
-                view.Root.EnableInClassList("kind-parry", info.Kind == HudBuffKind.Parry);
-                view.Root.EnableInClassList("kind-ready", info.Kind == HudBuffKind.Ready);
-                view.Root.EnableInClassList("kind-cooldown", info.Kind == HudBuffKind.Cooldown);
-                view.Root.EnableInClassList("kind-debuff", info.Kind == HudBuffKind.Debuff);
+                HudChrome.SetClass(view.Root, "kind-shield", info.Kind == HudBuffKind.Shield);
+                HudChrome.SetClass(view.Root, "kind-parry", info.Kind == HudBuffKind.Parry);
+                HudChrome.SetClass(view.Root, "kind-ready", info.Kind == HudBuffKind.Ready);
+                HudChrome.SetClass(view.Root, "kind-cooldown", info.Kind == HudBuffKind.Cooldown);
+                HudChrome.SetClass(view.Root, "kind-debuff", info.Kind == HudBuffKind.Debuff);
 
                 if (view.ShownIcon != info.Icon)
                 {
@@ -639,7 +631,7 @@ namespace Fbt.View
                 {
                     view.ShownBadge = badge;
                     view.Badge.text = badge;
-                    view.Badge.style.display = string.IsNullOrEmpty(badge) ? DisplayStyle.None : DisplayStyle.Flex;
+                    HudChrome.SetDisplay(view.Badge, !string.IsNullOrEmpty(badge));
                 }
             }
         }

@@ -51,7 +51,7 @@ namespace Fbt.View
         {
             if (activeHud == null) return;
             activeHud.flashDuration = 0f;
-            if (activeHud.screenFlash != null) activeHud.screenFlash.style.display = DisplayStyle.None;
+            HudChrome.SetDisplay(activeHud.screenFlash, DisplayStyle.None);
         }
 
         void UpdateScreenFlash()
@@ -59,8 +59,7 @@ namespace Fbt.View
             if (screenFlash == null) return;
             if (flashDuration <= 0f)
             {
-                if (screenFlash.style.display != DisplayStyle.None)
-                    screenFlash.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(screenFlash, DisplayStyle.None);
                 return;
             }
             if (!VfxPlayer.Paused) flashElapsed += Time.deltaTime;
@@ -68,10 +67,10 @@ namespace Fbt.View
             if (t >= 1f)
             {
                 flashDuration = 0f;
-                screenFlash.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(screenFlash, DisplayStyle.None);
                 return;
             }
-            screenFlash.style.display = DisplayStyle.Flex;
+            HudChrome.SetDisplay(screenFlash, DisplayStyle.Flex);
             screenFlash.style.backgroundColor = Color.Lerp(flashStart, flashEnd, t);
         }
 
@@ -89,7 +88,7 @@ namespace Fbt.View
                 staticZonesValid = false;
                 wardCacheValid = false;
             }
-            var cam = Camera.main;
+            var cam = HudChrome.MainCamera;
             projectedRoutePoints.Clear();
             projectedCirclePoints.Clear();
             projectedCursorPoints.Clear();
@@ -164,6 +163,7 @@ namespace Fbt.View
                 || projectedCirclePoints.Count >= 3
                 || projectedCursorPoints.Count >= 3
                 || projectedHoverPoints.Count >= 3;
+            if (!hasOverlay && !hadProjectedOverlay) return;
             ulong overlayHash = hasOverlay ? ComputeWorldOverlayHash() : 0UL;
             if (hasOverlay != hadProjectedOverlay || (hasOverlay && overlayHash != lastOverlayHash))
             {
@@ -336,7 +336,7 @@ namespace Fbt.View
             const ulong fnvOffset = 14695981039346656037UL;
             const ulong fnvPrime = 1099511628211UL;
             static ulong Mix(ulong h, int v) => unchecked((h ^ (uint)v) * fnvPrime);
-            static ulong MixPt(ulong h, Vector2 pt) => Mix(Mix(h, Mathf.RoundToInt(pt.x * 4f)), Mathf.RoundToInt(pt.y * 4f));
+            static ulong MixPt(ulong h, Vector2 pt) => Mix(Mix(h, Mathf.RoundToInt(pt.x * 2f)), Mathf.RoundToInt(pt.y * 2f));
             static ulong MixCol(ulong h, Color col)
             {
                 Color32 c = col;
@@ -388,7 +388,7 @@ namespace Fbt.View
             for (int i = 0; i < projectedClickDots.Count; i++)
             {
                 var d = projectedClickDots[i];
-                hash = MixCol(Mix(MixPt(hash, d.Center), Mathf.RoundToInt(d.Radius * 4f)), d.Color);
+                hash = MixCol(Mix(MixPt(hash, d.Center), Mathf.RoundToInt(d.Radius * 2f)), d.Color);
             }
             return hash;
         }
@@ -685,6 +685,7 @@ namespace Fbt.View
 
         void DrawWorldOverlay(MeshGenerationContext context)
         {
+            if (!hadProjectedOverlay) return;
             var painter = context.painter2D;
             painter.lineJoin = LineJoin.Round;
             painter.lineCap = LineCap.Round;
@@ -837,7 +838,7 @@ namespace Fbt.View
         {
             if (roundZoneBar == null) return;
             bool showZone = rounds.HasCaptureZone;
-            roundZoneBar.style.display = showZone ? DisplayStyle.Flex : DisplayStyle.None;
+            HudChrome.SetDisplay(roundZoneBar, showZone);
             if (!showZone) return;
 
             bool zoneActive = rounds.IsCaptureZoneActive;
@@ -845,13 +846,13 @@ namespace Fbt.View
             if (mode != shownZoneMode)
             {
                 shownZoneMode = mode;
-                roundZoneBar.EnableInClassList("pending", !zoneActive);
-                if (zonePending != null) zonePending.style.display = zoneActive ? DisplayStyle.None : DisplayStyle.Flex;
+                HudChrome.SetClass(roundZoneBar, "pending", !zoneActive);
+                HudChrome.SetDisplay(zonePending, !zoneActive);
                 var activeDisp = zoneActive ? DisplayStyle.Flex : DisplayStyle.None;
-                if (zoneAlly != null) zoneAlly.style.display = activeDisp;
-                if (zoneDivider != null) zoneDivider.style.display = activeDisp;
-                if (zoneEnemy != null) zoneEnemy.style.display = activeDisp;
-                if (!zoneActive && shownZoneContested) { shownZoneContested = false; roundZoneBar.EnableInClassList("contested", false); }
+                HudChrome.SetDisplay(zoneAlly, activeDisp);
+                HudChrome.SetDisplay(zoneDivider, activeDisp);
+                HudChrome.SetDisplay(zoneEnemy, activeDisp);
+                if (!zoneActive && shownZoneContested) { shownZoneContested = false; HudChrome.SetClass(roundZoneBar, "contested", false); }
             }
             if (!zoneActive)
             {
@@ -867,7 +868,7 @@ namespace Fbt.View
                 if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Синие" : "Красные")}: {pctAlly}%";
                 if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Красные" : "Синие")}: {pctEnemy}%";
             }
-            if (rounds.ZoneContested != shownZoneContested) { shownZoneContested = rounds.ZoneContested; roundZoneBar.EnableInClassList("contested", shownZoneContested); }
+            if (rounds.ZoneContested != shownZoneContested) { shownZoneContested = rounds.ZoneContested; HudChrome.SetClass(roundZoneBar, "contested", shownZoneContested); }
         }
     }
 }

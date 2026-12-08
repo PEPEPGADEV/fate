@@ -115,7 +115,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   room/draft/pause/rematch/dummy sync, masking unconfirmed enemy picks during draft),
   `MatchActionBroadcast` (reliable shop/Grail, gated by `LobbyPhase.InMatch` and `!Simulation.Paused`),
   `InputBroadcast` (unreliable `InputPacket` resend window tagged with `InputBroadcast.MatchEpoch`),
-  and `SnapshotBroadcast` (unreliable 60 Hz `SnapshotChunks` reassembled by `SnapshotAssembler` for remote clients).
+  and `SnapshotBroadcast` (unreliable 60 Hz LZ4-compressed `SnapshotChunks` via `SnapshotCompressor`, capped at
+  1100 B VPN-safe chunk MTU, reassembled by `SnapshotAssembler` for remote clients).
   Snapshot writer omits rewind history and skips idle slot/event fields. Details: docs/API_INDEX.md.
 
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)

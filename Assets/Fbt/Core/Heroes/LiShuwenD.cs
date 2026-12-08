@@ -81,6 +81,11 @@ namespace Fbt.Core
         Vector2 shadowWaypoint;
         Vector2 shadowWaypointGoal;
         byte shadowRepathTicks;
+        // Transient per-tick visibility cache shared only between StepAbility and StepPostTurn.
+        long shadowCheckedTick = -1;
+        int shadowCheckedTargetId = -1;
+        Vector2 shadowCheckedCasterPos;
+        Vector2 shadowCheckedTargetPos;
 
         public float EffectiveShadowCooldown(Unit caster) =>
             caster != null ? ShadowCooldown * caster.CooldownMultiplier : ShadowCooldown;
@@ -386,6 +391,14 @@ namespace Fbt.Core
             shadowRepathTicks = 0;
         }
 
+        void InvalidateShadowVisibilityCache()
+        {
+            shadowCheckedTick = -1;
+            shadowCheckedTargetId = -1;
+            shadowCheckedCasterPos = default;
+            shadowCheckedTargetPos = default;
+        }
+
         void ClearShadow()
         {
             ShadowTargetId = -1;
@@ -393,6 +406,7 @@ namespace Fbt.Core
             ShadowLastTargetPos = default;
             ShadowDurationRemaining = 0f;
             ClearShadowWaypoint();
+            InvalidateShadowVisibilityCache();
         }
 
         internal static bool IsVisibleToAnyEnemy(Simulation sim, Unit caster)
@@ -473,6 +487,7 @@ namespace Fbt.Core
             ShadowTargetId = target.Id;
             ShadowLastTargetPos = target.Position;
             HasShadowTargetPos = true;
+            InvalidateShadowVisibilityCache();
             StillTime = 0f;
             IsMeditating = false;
             caster.MoveTarget = null;
@@ -485,7 +500,7 @@ namespace Fbt.Core
 
         void IAttackUnitShadowAbility.CancelShadow(Unit caster) => ClearShadow();
 
-        bool CanContinueShadow(Simulation sim, Unit caster, out Unit target)
+        bool CanContinueShadow(Simulation sim, Unit caster, out Unit target, bool reuseStepVisibility = false)
         {
             target = null;
             if (!IsShadowWalking || sim == null || caster == null || !caster.IsAlive || caster.ArePassivesDisabled
@@ -499,9 +514,16 @@ namespace Fbt.Core
                 return false;
             target = sim.GetUnit(ShadowTargetId);
             if (target == null || !target.IsAlive || target.Kind != UnitKind.Hero || target.Team == caster.Team
-                || !target.IsTargetable || !sim.IsVisibleToTeam(target, caster.Team))
+                || !target.IsTargetable
+                || Vector2.DistanceSquared(caster.Position, target.Position) > ShadowBreakRange * ShadowBreakRange)
                 return false;
-            return Vector2.DistanceSquared(caster.Position, target.Position) <= ShadowBreakRange * ShadowBreakRange;
+            if (reuseStepVisibility
+                && shadowCheckedTick == sim.Tick
+                && shadowCheckedTargetId == target.Id
+                && caster.Position == shadowCheckedCasterPos
+                && target.Position == shadowCheckedTargetPos)
+                return true;
+            return sim.IsVisibleToTeam(target, caster.Team);
         }
 
         static Vector2 FindShadowBackSpot(Simulation sim, Unit target, Vector2 targetFwd)
@@ -766,8 +788,12 @@ namespace Fbt.Core
             if (IsShadowWalking)
             {
                 ShadowDurationRemaining = Math.Max(0f, ShadowDurationRemaining - dt);
-                if (ShadowDurationRemaining > 1e-4f && CanContinueShadow(sim, caster, out _))
+                if (ShadowDurationRemaining > 1e-4f && CanContinueShadow(sim, caster, out var shadowTarget))
                 {
+                    shadowCheckedTick = sim.Tick;
+                    shadowCheckedTargetId = shadowTarget.Id;
+                    shadowCheckedCasterPos = caster.Position;
+                    shadowCheckedTargetPos = shadowTarget.Position;
                     StillTime = 0f;
                     IsMeditating = false;
                     LastPosition = caster.Position;
@@ -827,7 +853,7 @@ namespace Fbt.Core
         {
             if (!IsShadowWalking) return false;
             if (caster.bufferedOrders.Count > 0) return false;
-            if (!CanContinueShadow(sim, caster, out _))
+            if (!CanContinueShadow(sim, caster, out _, reuseStepVisibility: true))
             {
                 ClearShadow();
                 return false;
@@ -1044,6 +1070,7 @@ namespace Fbt.Core
             shadowWaypoint = readHasWp ? new Vector2(wx, wy) : default;
             shadowWaypointGoal = readHasWp ? new Vector2(gx, gy) : default;
             shadowRepathTicks = readRepathTicks;
+            InvalidateShadowVisibilityCache();
         }
     }
 }

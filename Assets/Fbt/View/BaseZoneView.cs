@@ -86,6 +86,24 @@ namespace Fbt.View
             public float LastCenterX;
             public float LastCenterY;
             public float LastRadiusSim;
+
+            public bool HasGroundProps;
+            public Color LastGroundPrimary;
+            public Color LastGroundAccent;
+            public float LastShopActive;
+            public float LastLockWeight;
+            public float LastUnlockPulse;
+            public Vector4 LastGroundHeroPosWs;
+
+            public bool HasWallProps;
+            public Color LastBarrierColor;
+            public Color LastTrimColor;
+            public Color LastImpactColor;
+            public float LastWallVis;
+            public float LastWallDissolve;
+            public float LastWallUrgency;
+            public float LastRadiusMeters;
+            public Vector4 LastWallHeroPosWs;
         }
 
         static readonly BaseSlot[] slots = new BaseSlot[2];
@@ -184,20 +202,26 @@ namespace Fbt.View
             {
                 var ownSpawn = world.Rounds.SpawnOf(ownTeam);
                 float shopR = RoundState.BaseShopRadius;
-                heroInsideOwnBase = Num.Vector2.DistanceSquared(ownUnit.Position, ownSpawn) <= shopR * shopR;
+                float distSq = Num.Vector2.DistanceSquared(ownUnit.Position, ownSpawn);
+                heroInsideOwnBase = distSq <= shopR * shopR;
 
-                Vector3 livePos;
-                if (views != null && views.Own != null)
+                // Proximity ripple in BaseZoneGround/BaseZoneBarrier decays to <1e-6 past 7.8 m outside the perimeter.
+                float proxR = shopR + 800f;
+                if (distSq <= proxR * proxR)
                 {
-                    livePos = views.Own.position;
+                    Vector3 livePos;
+                    if (views != null && views.Own != null)
+                    {
+                        livePos = views.Own.position;
+                    }
+                    else
+                    {
+                        float hx = ownUnit.Position.X * WorldScale.MetersPerUnit;
+                        float hz = ownUnit.Position.Y * WorldScale.MetersPerUnit;
+                        livePos = new Vector3(hx, SampleGroundY(world.Nav, hx, hz), hz);
+                    }
+                    heroPosWs = new Vector4(livePos.x, livePos.y, livePos.z, 1f);
                 }
-                else
-                {
-                    float hx = ownUnit.Position.X * WorldScale.MetersPerUnit;
-                    float hz = ownUnit.Position.Y * WorldScale.MetersPerUnit;
-                    livePos = new Vector3(hx, SampleGroundY(world.Nav, hx, hz), hz);
-                }
-                heroPosWs = new Vector4(livePos.x, livePos.y, livePos.z, 1f);
             }
 
             float targetShop = heroInsideOwnBase ? 1f : 0f;
@@ -213,8 +237,8 @@ namespace Fbt.View
             else
             {
                 float blend = 1f - Mathf.Exp(-10f * stepDt);
-                smoothShopActive = Mathf.Lerp(smoothShopActive, targetShop, blend);
-                smoothLockWeight = Mathf.Lerp(smoothLockWeight, targetLock, blend);
+                smoothShopActive = Mathf.Abs(targetShop - smoothShopActive) <= 0.0005f ? targetShop : Mathf.Lerp(smoothShopActive, targetShop, blend);
+                smoothLockWeight = Mathf.Abs(targetLock - smoothLockWeight) <= 0.0005f ? targetLock : Mathf.Lerp(smoothLockWeight, targetLock, blend);
             }
 
             bool showWall = inBuyPhase || barrierDissolveT >= 0f;
@@ -261,28 +285,69 @@ namespace Fbt.View
                     groundAccent = EnemyGroundAccent;
                 }
 
-                slot.GroundProps.Clear();
-                slot.GroundProps.SetColor(IdPrimaryColor, groundPrimary);
-                slot.GroundProps.SetColor(IdAccentColor, groundAccent);
-                slot.GroundProps.SetFloat(IdShopActive, slotShopActive);
-                slot.GroundProps.SetFloat(IdLockWeight, smoothLockWeight);
-                slot.GroundProps.SetFloat(IdUnlockPulse, pulseVal);
-                slot.GroundProps.SetVector(IdHeroPosWS, slotHeroWs);
-                slot.GroundRenderer.SetPropertyBlock(slot.GroundProps);
+                if (!slot.HasGroundProps
+                    || slot.LastGroundPrimary != groundPrimary
+                    || slot.LastGroundAccent != groundAccent
+                    || slot.LastShopActive != slotShopActive
+                    || slot.LastLockWeight != smoothLockWeight
+                    || slot.LastUnlockPulse != pulseVal
+                    || slot.LastGroundHeroPosWs != slotHeroWs)
+                {
+                    slot.HasGroundProps = true;
+                    slot.LastGroundPrimary = groundPrimary;
+                    slot.LastGroundAccent = groundAccent;
+                    slot.LastShopActive = slotShopActive;
+                    slot.LastLockWeight = smoothLockWeight;
+                    slot.LastUnlockPulse = pulseVal;
+                    slot.LastGroundHeroPosWs = slotHeroWs;
+
+                    slot.GroundProps.Clear();
+                    slot.GroundProps.SetColor(IdPrimaryColor, groundPrimary);
+                    slot.GroundProps.SetColor(IdAccentColor, groundAccent);
+                    slot.GroundProps.SetFloat(IdShopActive, slotShopActive);
+                    slot.GroundProps.SetFloat(IdLockWeight, smoothLockWeight);
+                    slot.GroundProps.SetFloat(IdUnlockPulse, pulseVal);
+                    slot.GroundProps.SetVector(IdHeroPosWS, slotHeroWs);
+                    slot.GroundRenderer.SetPropertyBlock(slot.GroundProps);
+                }
                 if (!slot.GroundGo.activeSelf) slot.GroundGo.SetActive(true);
 
                 if (showWall && wallVis > 0.002f)
                 {
-                    slot.WallProps.Clear();
-                    slot.WallProps.SetColor(IdBarrierColor, isFriendly ? OwnBarrierColor : EnemyBarrierColor);
-                    slot.WallProps.SetColor(IdTrimColor, isFriendly ? OwnBarrierTrim : EnemyBarrierTrim);
-                    slot.WallProps.SetColor(IdImpactColor, isFriendly ? OwnBarrierImpact : EnemyBarrierImpact);
-                    slot.WallProps.SetFloat(IdVisibility, wallVis);
-                    slot.WallProps.SetFloat(IdDissolve, wallDissolve);
-                    slot.WallProps.SetFloat(IdUrgency, wallUrgency);
-                    slot.WallProps.SetFloat(IdRadiusMeters, radiusM);
-                    slot.WallProps.SetVector(IdHeroPosWS, slotHeroWs);
-                    slot.WallRenderer.SetPropertyBlock(slot.WallProps);
+                    var barrierColor = isFriendly ? OwnBarrierColor : EnemyBarrierColor;
+                    var trimColor = isFriendly ? OwnBarrierTrim : EnemyBarrierTrim;
+                    var impactColor = isFriendly ? OwnBarrierImpact : EnemyBarrierImpact;
+                    if (!slot.HasWallProps
+                        || slot.LastBarrierColor != barrierColor
+                        || slot.LastTrimColor != trimColor
+                        || slot.LastImpactColor != impactColor
+                        || slot.LastWallVis != wallVis
+                        || slot.LastWallDissolve != wallDissolve
+                        || slot.LastWallUrgency != wallUrgency
+                        || slot.LastRadiusMeters != radiusM
+                        || slot.LastWallHeroPosWs != slotHeroWs)
+                    {
+                        slot.HasWallProps = true;
+                        slot.LastBarrierColor = barrierColor;
+                        slot.LastTrimColor = trimColor;
+                        slot.LastImpactColor = impactColor;
+                        slot.LastWallVis = wallVis;
+                        slot.LastWallDissolve = wallDissolve;
+                        slot.LastWallUrgency = wallUrgency;
+                        slot.LastRadiusMeters = radiusM;
+                        slot.LastWallHeroPosWs = slotHeroWs;
+
+                        slot.WallProps.Clear();
+                        slot.WallProps.SetColor(IdBarrierColor, barrierColor);
+                        slot.WallProps.SetColor(IdTrimColor, trimColor);
+                        slot.WallProps.SetColor(IdImpactColor, impactColor);
+                        slot.WallProps.SetFloat(IdVisibility, wallVis);
+                        slot.WallProps.SetFloat(IdDissolve, wallDissolve);
+                        slot.WallProps.SetFloat(IdUrgency, wallUrgency);
+                        slot.WallProps.SetFloat(IdRadiusMeters, radiusM);
+                        slot.WallProps.SetVector(IdHeroPosWS, slotHeroWs);
+                        slot.WallRenderer.SetPropertyBlock(slot.WallProps);
+                    }
                     if (!slot.WallGo.activeSelf) slot.WallGo.SetActive(true);
                 }
                 else if (slot.WallGo.activeSelf)

@@ -11,6 +11,9 @@ namespace Fbt.View
         VisualElement masterShopSection, masterSealCard, masterRefreshCard;
         Label masterSealCostLabel, masterRefreshCostLabel;
         readonly int[] shownShopStockKey = new int[ItemCatalog.BaseShopItems.Length];
+        float nextStashPulseTime;
+        bool stashShiftDirty = true;
+        int lastStashShiftScreenW, lastStashShiftScreenH, lastStashShiftStyleKey;
 
         void InitEconomyAndPopovers(VisualElement root)
         {
@@ -22,6 +25,10 @@ namespace Fbt.View
             goldLabel = root.Q<Label>("gold-label");
             shopZoneLabel = root.Q<Label>("shop-zone-label");
             stashDock = root.Q("stash-dock");
+            hudRoot?.RegisterCallback<GeometryChangedEvent>(OnStashShiftGeometryChanged);
+            bottomDock?.RegisterCallback<GeometryChangedEvent>(OnStashShiftGeometryChanged);
+            economyCard?.RegisterCallback<GeometryChangedEvent>(OnStashShiftGeometryChanged);
+            stashDock?.RegisterCallback<GeometryChangedEvent>(OnStashShiftGeometryChanged);
             stashToggleBtn = root.Q<Button>("stash-toggle-btn");
             stashToggleArrow = root.Q<Label>("stash-toggle-arrow");
             stashToggleCount = root.Q<Label>("stash-toggle-count");
@@ -401,11 +408,11 @@ namespace Fbt.View
                     {
                         var tex = ItemVisual.IconOf(economyHero.Inventory[slotIndex].Id);
                         itemDragGhost.style.backgroundImage = tex != null ? new StyleBackground(tex) : new StyleBackground(StyleKeyword.None);
-                        itemDragGhost.style.display = DisplayStyle.Flex;
+                        HudChrome.SetDisplay(itemDragGhost, DisplayStyle.Flex);
                     }
                     if (stashPanel != null && world != null && economyHero != null && world.IsInOwnBase(economyHero))
                     {
-                        stashPanel.style.display = DisplayStyle.Flex;
+                        HudChrome.SetDisplay(stashPanel, DisplayStyle.Flex);
                         UpdateStashDockShift(true);
                     }
                 }
@@ -488,10 +495,10 @@ namespace Fbt.View
             if (nextTarget != dropTargetSlot)
             {
                 if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
-                    itemSlotViews[dropTargetSlot]?.Root.EnableInClassList("drop-hot", false);
+                    HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-hot", false);
                 dropTargetSlot = nextTarget;
                 if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
-                    itemSlotViews[dropTargetSlot]?.Root.EnableInClassList("drop-hot", true);
+                    HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-hot", true);
             }
         }
 
@@ -524,9 +531,9 @@ namespace Fbt.View
             if (capturer != null && ptrId >= 0 && capturer.HasPointerCapture(ptrId))
                 capturer.ReleasePointer(ptrId);
             if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
-                itemSlotViews[dropTargetSlot]?.Root.EnableInClassList("drop-hot", false);
+                HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-hot", false);
             dropTargetSlot = -1;
-            if (itemDragGhost != null) itemDragGhost.style.display = DisplayStyle.None;
+            HudChrome.SetDisplay(itemDragGhost, DisplayStyle.None);
         }
 
         void UpdateEconomy(Simulation world, Unit hero, bool readOnly = false)
@@ -535,14 +542,14 @@ namespace Fbt.View
             if (economyCard == null) return;
             if (world == null || hero == null)
             {
-                economyCard.style.display = DisplayStyle.None;
-                if (stashDock != null) stashDock.style.display = DisplayStyle.None;
-                if (stashPanel != null) stashPanel.style.display = DisplayStyle.None;
-                if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
-                if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.None;
-                if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
-                if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
-                if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(economyCard, DisplayStyle.None);
+                HudChrome.SetDisplay(stashDock, DisplayStyle.None);
+                HudChrome.SetDisplay(stashPanel, DisplayStyle.None);
+                HudChrome.SetDisplay(grailToggleBtn, DisplayStyle.None);
+                HudChrome.SetDisplay(talentToggleBtn, DisplayStyle.None);
+                HudChrome.SetDisplay(blackMarketBtn, DisplayStyle.None);
+                HudChrome.SetDisplay(holyGrailBoard, DisplayStyle.None);
+                HudChrome.SetDisplay(relicShopPanel, DisplayStyle.None);
                 shopOpen = false;
                 grailOpen = false;
                 stashOpen = false;
@@ -552,7 +559,7 @@ namespace Fbt.View
                 return;
             }
 
-            economyCard.style.display = DisplayStyle.Flex;
+            HudChrome.SetDisplay(economyCard, DisplayStyle.Flex);
             bool hideEnemyCd = readOnly && ownHero != null && hero.Team != ownHero.Team && !(net != null && net.CanPreview);
 
             if (readOnly)
@@ -563,25 +570,25 @@ namespace Fbt.View
                 ResetStashDockShift();
                 CloseItemContextMenu();
                 ClearItemDragVisuals();
-                if (goldLabel != null) goldLabel.style.display = DisplayStyle.None;
-                if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.None;
-                if (shopToggleBtn != null) shopToggleBtn.style.display = DisplayStyle.None;
-                if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.None;
-                if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.None;
-                if (blackMarketBtn != null) blackMarketBtn.style.display = DisplayStyle.None;
-                if (stashDock != null) stashDock.style.display = DisplayStyle.None;
-                if (stashPanel != null) stashPanel.style.display = DisplayStyle.None;
-                if (holyGrailBoard != null) holyGrailBoard.style.display = DisplayStyle.None;
-                if (relicShopPanel != null) relicShopPanel.style.display = DisplayStyle.None;
+                HudChrome.SetDisplay(goldLabel, DisplayStyle.None);
+                HudChrome.SetDisplay(shopZoneLabel, DisplayStyle.None);
+                HudChrome.SetDisplay(shopToggleBtn, DisplayStyle.None);
+                HudChrome.SetDisplay(grailToggleBtn, DisplayStyle.None);
+                HudChrome.SetDisplay(talentToggleBtn, DisplayStyle.None);
+                HudChrome.SetDisplay(blackMarketBtn, DisplayStyle.None);
+                HudChrome.SetDisplay(stashDock, DisplayStyle.None);
+                HudChrome.SetDisplay(stashPanel, DisplayStyle.None);
+                HudChrome.SetDisplay(holyGrailBoard, DisplayStyle.None);
+                HudChrome.SetDisplay(relicShopPanel, DisplayStyle.None);
             }
             else
             {
-                if (goldLabel != null) goldLabel.style.display = DisplayStyle.Flex;
-                if (shopZoneLabel != null) shopZoneLabel.style.display = DisplayStyle.Flex;
-                if (shopToggleBtn != null) shopToggleBtn.style.display = DisplayStyle.Flex;
-                if (grailToggleBtn != null) grailToggleBtn.style.display = DisplayStyle.Flex;
-                if (talentToggleBtn != null) talentToggleBtn.style.display = DisplayStyle.Flex;
-                if (stashDock != null) stashDock.style.display = DisplayStyle.Flex;
+                HudChrome.SetDisplay(goldLabel, DisplayStyle.Flex);
+                HudChrome.SetDisplay(shopZoneLabel, DisplayStyle.Flex);
+                HudChrome.SetDisplay(shopToggleBtn, DisplayStyle.Flex);
+                HudChrome.SetDisplay(grailToggleBtn, DisplayStyle.Flex);
+                HudChrome.SetDisplay(talentToggleBtn, DisplayStyle.Flex);
+                HudChrome.SetDisplay(stashDock, DisplayStyle.Flex);
 
                 if (hero.Gold != shownGold)
                 {
@@ -603,8 +610,8 @@ namespace Fbt.View
                 {
                     shownShopZone = zoneTag;
                     shopZoneLabel.text = zoneTag;
-                    shopZoneLabel.EnableInClassList("enemy", inEnemyBase);
-                    shopZoneLabel.EnableInClassList("remote", !inBaseShop && !world.Rounds.UniversalShop);
+                    HudChrome.SetClass(shopZoneLabel, "enemy", inEnemyBase);
+                    HudChrome.SetClass(shopZoneLabel, "remote", !inBaseShop && !world.Rounds.UniversalShop);
                 }
             }
 
@@ -633,7 +640,7 @@ namespace Fbt.View
                 {
                     view.ShownCharges = item.Charges;
                     view.Charges.text = item.Charges > 0 ? FormatWholeInt(item.Charges) : "";
-                    view.Charges.style.display = item.Charges > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                    HudChrome.SetDisplay(view.Charges, item.Charges > 0);
                 }
 
                 var batRecast = !hideEnemyCd && item.Id == ItemId.Bat ? BatRecastModifier.Of(hero) : null;
@@ -667,15 +674,15 @@ namespace Fbt.View
                     }
                 }
 
-                if (view.Keycap != null && i < ItemCatalog.MainSlotCount)
-                    view.Keycap.style.display = readOnly ? DisplayStyle.None : DisplayStyle.Flex;
+                if (i < ItemCatalog.MainSlotCount)
+                    HudChrome.SetDisplay(view.Keycap, !readOnly);
 
-                view.Root.EnableInClassList("filled", !item.IsEmpty);
-                view.Root.EnableInClassList("active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
-                view.Root.EnableInClassList("cooling", cdRem > 0f);
-                view.Root.EnableInClassList("armed", !readOnly && i < ItemCatalog.MainSlotCount
+                HudChrome.SetClass(view.Root, "filled", !item.IsEmpty);
+                HudChrome.SetClass(view.Root, "active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
+                HudChrome.SetClass(view.Root, "cooling", cdRem > 0f);
+                HudChrome.SetClass(view.Root, "armed", !readOnly && i < ItemCatalog.MainSlotCount
                     && ((playerInput != null && playerInput.ArmedItemSlot == i) || batRecastReady));
-                view.Root.EnableInClassList("menu-open", !readOnly && contextMenuSlot == i);
+                HudChrome.SetClass(view.Root, "menu-open", !readOnly && contextMenuSlot == i);
             }
 
             UpdateItemContextMenu(world, hero, readOnly);
@@ -698,12 +705,13 @@ namespace Fbt.View
             if (stashUiSig != shownStashUiSig)
             {
                 shownStashUiSig = stashUiSig;
+                nextStashPulseTime = 0f;
                 if (stashToggleBtn != null)
                 {
                     stashToggleBtn.SetEnabled(anyStash);
-                    stashToggleBtn.EnableInClassList("has-items", anyStash);
-                    stashToggleBtn.EnableInClassList("open", showStash);
-                    stashToggleBtn.EnableInClassList("can-transfer", canTransfer);
+                    HudChrome.SetClass(stashToggleBtn, "has-items", anyStash);
+                    HudChrome.SetClass(stashToggleBtn, "open", showStash);
+                    HudChrome.SetClass(stashToggleBtn, "can-transfer", canTransfer);
                     stashToggleBtn.tooltip = !anyStash
                         ? (inOwnBase ? "Тайник пуст (на своей базе можно перетащить предмет из инвентаря)" : "Тайник пуст")
                         : showStash ? "Закрыть тайник"
@@ -717,10 +725,22 @@ namespace Fbt.View
             if (stashTabChrome != null)
             {
                 stashTabChrome.SetState(anyStash, showStash, canTransfer, stashToggleHovered && anyStash);
-                float glowAlpha = !anyStash ? 0f
-                    : showStash ? 0.56f
-                    : (canTransfer ? 0.56f : 0.44f) + (canTransfer ? 0.44f : 0.50f) * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.5f));
-                stashTabChrome.SetPulse(glowAlpha);
+                if (!anyStash || showStash)
+                {
+                    nextStashPulseTime = 0f;
+                    stashTabChrome.SetPulse(!anyStash ? 0f : 0.56f);
+                }
+                else
+                {
+                    float now = Time.unscaledTime;
+                    if (now >= nextStashPulseTime)
+                    {
+                        nextStashPulseTime = now + (1f / 24f);
+                        float glowAlpha = (canTransfer ? 0.56f : 0.44f) + (canTransfer ? 0.44f : 0.50f) * (0.5f + 0.5f * Mathf.Sin(now * 3.5f));
+                        glowAlpha = Mathf.Round(glowAlpha * 50f) * 0.02f;
+                        stashTabChrome.SetPulse(glowAlpha);
+                    }
+                }
             }
 
             int transferState = (canTransfer ? 2 : 0) | (inOwnBase ? 1 : 0);
@@ -728,7 +748,7 @@ namespace Fbt.View
             {
                 shownStashTransferState = transferState;
                 stashTransferBtn.SetEnabled(canTransfer);
-                stashTransferBtn.EnableInClassList("ready", canTransfer);
+                HudChrome.SetClass(stashTransferBtn, "ready", canTransfer);
                 stashTransferBtn.text = inOwnBase ? "ЗАБРАТЬ" : "ЗАБРАТЬ (НА БАЗЕ)";
             }
 
@@ -737,7 +757,7 @@ namespace Fbt.View
             bool canBlackMarket = BlackMarketPanel.CanOwnHeroUse(world, hero);
             if (blackMarketBtn != null)
             {
-                blackMarketBtn.style.display = canBlackMarket ? DisplayStyle.Flex : DisplayStyle.None;
+                HudChrome.SetDisplay(blackMarketBtn, canBlackMarket);
                 if (canBlackMarket)
                 {
                     var bm = world.Rounds.BlackMarket;
@@ -748,7 +768,7 @@ namespace Fbt.View
                         shownBmOpen = bm.Open;
                         blackMarketBtn.text = bm.Open ? $"Рынок {bmSec}с" : "Рынок";
                     }
-                    blackMarketBtn.EnableInClassList("highlight", bm.Open);
+                    HudChrome.SetClass(blackMarketBtn, "highlight", bm.Open);
                 }
             }
 
@@ -758,11 +778,8 @@ namespace Fbt.View
             bool hasRelicSlot = relicId != ItemId.None && world.CanReceiveItem(hero, relicId, projected: false, allowStash: inOwnBase);
             bool canBuyRelic = relicId != ItemId.None && !hasRelic && inBaseShop && hero.Gold >= relicCost && hasRelicSlot;
 
-            if (shopToggleBtn != null)
-            {
-                shopToggleBtn.EnableInClassList("highlight", canBuyRelic);
-                shopToggleBtn.EnableInClassList("open", shopOpen);
-            }
+            HudChrome.SetClass(shopToggleBtn, "highlight", canBuyRelic);
+            HudChrome.SetClass(shopToggleBtn, "open", shopOpen);
 
             if (hero.GrailShards != shownGrailShards)
             {
@@ -772,11 +789,8 @@ namespace Fbt.View
                 if (grailShardsLabel != null)
                     grailShardsLabel.text = $"осколки: {hero.GrailShards}";
             }
-            if (grailToggleBtn != null)
-            {
-                grailToggleBtn.EnableInClassList("highlight", hero.GrailShards > 0);
-                grailToggleBtn.EnableInClassList("open", grailOpen);
-            }
+            HudChrome.SetClass(grailToggleBtn, "highlight", hero.GrailShards > 0);
+            HudChrome.SetClass(grailToggleBtn, "open", grailOpen);
 
             if (talentToggleBtn != null)
             {
@@ -787,9 +801,9 @@ namespace Fbt.View
                     shownTalentCurrency = totalTalentCurrency;
                     shownTalentUnlockable = talentUnlockable;
                     talentToggleBtn.text = totalTalentCurrency > 0 ? $"Таланты · {totalTalentCurrency}" : "Таланты";
-                    talentToggleBtn.EnableInClassList("highlight", talentUnlockable);
+                    HudChrome.SetClass(talentToggleBtn, "highlight", talentUnlockable);
                 }
-                talentToggleBtn.EnableInClassList("open", isTalentTreeOpen?.Invoke() == true);
+                HudChrome.SetClass(talentToggleBtn, "open", isTalentTreeOpen?.Invoke() == true);
             }
 
             SetDisplay(holyGrailBoard, grailOpen ? DisplayStyle.Flex : DisplayStyle.None);
@@ -806,9 +820,9 @@ namespace Fbt.View
                     if (stateCode != shownGrailBoonStates[b - 1])
                     {
                         shownGrailBoonStates[b - 1] = stateCode;
-                        card.EnableInClassList("used", used);
-                        card.EnableInClassList("available", avail);
-                        card.EnableInClassList("locked", !used && !avail);
+                        HudChrome.SetClass(card, "used", used);
+                        HudChrome.SetClass(card, "available", avail);
+                        HudChrome.SetClass(card, "locked", !used && !avail);
                         if (stateLbl != null)
                             stateLbl.text = used ? "ВЗЯТО" : avail ? "ВЫБРАТЬ" : "1 ОСК.";
                     }
@@ -828,8 +842,8 @@ namespace Fbt.View
                         1 => "чужая база — 1× (без тайника)",
                         _ => "вне базы — расходники ×1.5",
                     };
-                    baseShopHeader.EnableInClassList("in-base", inBaseShop);
-                    baseShopHeader.EnableInClassList("away", !inBaseShop);
+                    HudChrome.SetClass(baseShopHeader, "in-base", inBaseShop);
+                    HudChrome.SetClass(baseShopHeader, "away", !inBaseShop);
                 }
                 for (int i = 0; i < ItemCatalog.BaseShopItems.Length; i++)
                 {
@@ -851,7 +865,7 @@ namespace Fbt.View
                             baseShopCostLabels[i].text = restockSec > 0
                                 ? $"{itemCost:N0} · {stock}/{maxStock} ({restockSec}с)"
                                 : $"{itemCost:N0} · {stock}/{maxStock}";
-                            baseShopCostLabels[i].EnableInClassList("remote-price", isRemotePrice);
+                            HudChrome.SetClass(baseShopCostLabels[i], "remote-price", isRemotePrice);
                         }
                     }
                     else
@@ -861,13 +875,13 @@ namespace Fbt.View
                         {
                             shownShopStockKey[i] = costKey;
                             baseShopCostLabels[i].text = isRemotePrice ? $"{itemCost:N0} ×1.5" : $"{itemCost:N0}";
-                            baseShopCostLabels[i].EnableInClassList("remote-price", isRemotePrice);
+                            HudChrome.SetClass(baseShopCostLabels[i], "remote-price", isRemotePrice);
                         }
                     }
                     bool hasRoom = world.CanReceiveItem(hero, itemId, projected: false, allowStash: inOwnBase);
                     bool canBuy = inStock && (inBaseShop || ItemCatalog.IsBuyableAnywhere(itemId)) && hero.Gold >= itemCost && hasRoom;
-                    card.EnableInClassList("can-buy", canBuy);
-                    card.EnableInClassList("disabled", !canBuy);
+                    HudChrome.SetClass(card, "can-buy", canBuy);
+                    HudChrome.SetClass(card, "disabled", !canBuy);
                 }
                 var shopMaster = world.GetMaster(hero);
                 if (masterShopSection != null)
@@ -898,16 +912,10 @@ namespace Fbt.View
                             }
                         }
                         bool canRefreshSeals = inBaseShop && hero.IsAlive && anyMasterCd && hero.Gold >= refreshCost;
-                        if (masterSealCard != null)
-                        {
-                            masterSealCard.EnableInClassList("can-buy", canBuySeal);
-                            masterSealCard.EnableInClassList("disabled", !canBuySeal);
-                        }
-                        if (masterRefreshCard != null)
-                        {
-                            masterRefreshCard.EnableInClassList("can-buy", canRefreshSeals);
-                            masterRefreshCard.EnableInClassList("disabled", !canRefreshSeals);
-                        }
+                        HudChrome.SetClass(masterSealCard, "can-buy", canBuySeal);
+                        HudChrome.SetClass(masterSealCard, "disabled", !canBuySeal);
+                        HudChrome.SetClass(masterRefreshCard, "can-buy", canRefreshSeals);
+                        HudChrome.SetClass(masterRefreshCard, "disabled", !canRefreshSeals);
                     }
                 }
                 if (hero.Loadout != shownRelicLoadout || relicCost != shownRelicCost)
@@ -947,7 +955,7 @@ namespace Fbt.View
                             6 => "Нет свободного слота в инвентаре",
                             _ => "Готово к покупке",
                         };
-                        relicOfferStatus.EnableInClassList("ready", canBuyRelic);
+                        HudChrome.SetClass(relicOfferStatus, "ready", canBuyRelic);
                     }
                 }
                 if (buyRelicBtn != null)
@@ -963,6 +971,8 @@ namespace Fbt.View
             }
         }
 
+        void OnStashShiftGeometryChanged(GeometryChangedEvent _) => stashShiftDirty = true;
+
         void UpdateStashDockShift(bool showStash)
         {
             if (!showStash || bottomDock == null || economyCard == null || hudRoot == null)
@@ -970,10 +980,21 @@ namespace Fbt.View
                 ResetStashDockShift();
                 return;
             }
+            int sw = Screen.width, sh = Screen.height;
+            var settings = GameSettings.Current;
+            int styleKey = ((int)settings.UiStyle << 16) ^ Mathf.RoundToInt(settings.UiScale * 1000f);
+            if (!stashShiftDirty && sw == lastStashShiftScreenW && sh == lastStashShiftScreenH && styleKey == lastStashShiftStyleKey)
+                return;
+
             var rootBounds = hudRoot.worldBound;
             var econBounds = economyCard.worldBound;
             var dockBounds = bottomDock.worldBound;
             if (rootBounds.width <= 0f || econBounds.width <= 0f) return;
+
+            stashShiftDirty = false;
+            lastStashShiftScreenW = sw;
+            lastStashShiftScreenH = sh;
+            lastStashShiftStyleKey = styleKey;
 
             float wingWidth = stashDock != null && stashDock.layout.width > 120f ? stashDock.layout.width : 212f;
             float unshiftedRight = econBounds.xMax + appliedStashShiftX + wingWidth;
@@ -988,6 +1009,7 @@ namespace Fbt.View
 
         void ResetStashDockShift()
         {
+            stashShiftDirty = true;
             if (appliedStashShiftX <= 0f) return;
             appliedStashShiftX = 0f;
             if (bottomDock != null) bottomDock.style.marginLeft = StyleKeyword.Null;

@@ -249,8 +249,10 @@ namespace Fbt.Core
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, abilityIndex, position: hero.Position, secondaryId: CueBurst);
 
             float r2 = Radius * Radius;
-            foreach (var enemy in sim.Units)
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
             {
+                var enemy = units[i];
                 if (!sim.CanHitEnemy(hero, enemy, isDirect: false)) continue;
                 var delta = sim.SeenPosition(caster, enemy) - hero.Position;
                 if (delta.LengthSquared() > r2) continue;

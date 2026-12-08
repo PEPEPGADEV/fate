@@ -259,14 +259,18 @@ namespace Fbt.Core
             var delta = start - caster.Position;
             float length = delta.Length();
             byte zone = sim.Nav != null && sim.Nav.IsLoaded ? sim.Nav.ZoneId(caster.Position.X, caster.Position.Y) : MapNavGrid.ZoneArena;
+            var units = sim.Units;
             for (float step = 0f; step <= length + 8f; step += 8f)
             {
                 var at = length <= 0.001f ? caster.Position : caster.Position + delta * (Math.Min(step, length) / length);
                 bool free = sim.Nav == null || !sim.Nav.IsLoaded || sim.Nav.IsTraversableInZone(at.X, at.Y, zone);
                 if (free)
-                    foreach (var u in sim.Units)
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var u = units[i];
                         if (u != caster && sim.HasUnitCollision(u) && Vector2.DistanceSquared(at, u.Position) < 4f * Simulation.HullRadius * Simulation.HullRadius)
                         { free = false; break; }
+                    }
                 if (!free) continue;
                 caster.Position = at;
                 return;
