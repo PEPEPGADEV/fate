@@ -117,6 +117,11 @@ namespace Fbt.View
             showBarNumbers = getInt(KeyBarNumbers, 1) != 0;
 
             showHealthBars = getInt(KeyHealthBars, 1) != 0;
+            ownHealthBarColorRgb = ClampColorRgb(getInt(KeyOwnHealthBarColor, ThemeDefaultColorRgb));
+            allyHealthBarColorRgb = ClampColorRgb(getInt(KeyAllyHealthBarColor, ThemeDefaultColorRgb));
+            enemyHealthBarColorRgb = ClampColorRgb(getInt(KeyEnemyHealthBarColor, ThemeDefaultColorRgb));
+            allyHealthBarMatchesOwn = getInt(KeyAllyHealthBarMatchesOwn, 0) != 0;
+            healthBarPaletteVersion++;
             showCombatText = getInt(KeyCombatText, 1) != 0;
             showControlsHint = getInt(KeyControlsHint, 1) != 0;
             showPerformanceStats = getInt(KeyPerfStats, 0) != 0;
@@ -249,6 +254,11 @@ namespace Fbt.View
                     aoeOnAim = true; setInt(KeyAoeOnAim, 1);
                     selectionRings = true; setInt(KeySelectionRings, 1);
                     showHealthBars = true; setInt(KeyHealthBars, 1);
+                    ownHealthBarColorRgb = ThemeDefaultColorRgb; setInt(KeyOwnHealthBarColor, ThemeDefaultColorRgb);
+                    allyHealthBarColorRgb = ThemeDefaultColorRgb; setInt(KeyAllyHealthBarColor, ThemeDefaultColorRgb);
+                    enemyHealthBarColorRgb = ThemeDefaultColorRgb; setInt(KeyEnemyHealthBarColor, ThemeDefaultColorRgb);
+                    allyHealthBarMatchesOwn = false; setInt(KeyAllyHealthBarMatchesOwn, 0);
+                    healthBarPaletteVersion++;
                     showBarNumbers = true; setInt(KeyBarNumbers, 1);
                     showCombatText = true; setInt(KeyCombatText, 1);
                     break;
@@ -336,6 +346,19 @@ namespace Fbt.View
         }
 
         static int SnapStep(int value, int step) => step <= 1 ? value : Mathf.RoundToInt(value / (float)step) * step;
+
+        static int ClampColorRgb(int rgb) => rgb < 0 ? ThemeDefaultColorRgb : (rgb & 0xFFFFFF);
+
+        bool SetHealthBarColor(ref int field, int value, string key)
+        {
+            int clamped = ClampColorRgb(value);
+            if (field == clamped) return false;
+            field = clamped;
+            healthBarPaletteVersion++;
+            setInt(key, clamped);
+            Changed?.Invoke();
+            return true;
+        }
 
         bool SetInt(ref int field, int value, string key)
         {

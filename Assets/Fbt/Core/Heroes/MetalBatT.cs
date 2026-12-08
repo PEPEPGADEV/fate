@@ -14,8 +14,9 @@ namespace Fbt.Core
     /// <summary>
     /// Metal Bat Active D (metal_bat_d_heavy_ball — Heavy Ball / «Тяжёлый мяч», unlocked by Yellow 2):
     /// Unit-targeted 0.26 s cast (accelerated by Fighting Spirit), 12.0 s CD, 350 u range, LVL 2.
-    /// Uppercuts the target enemy high into the air (<see cref="MetalBatLaunchedModifier"/>, 1.15 s, 200 u peak)
-    /// so Q can bat them like a street object (+1 LVL, 960 u sweeping bowling knockback carrying all collided enemies together!).
+    /// Immediately refreshes Q (or +1 Q charge with Pro Athlete) and uppercuts the target enemy high into the air
+    /// (<see cref="MetalBatLaunchedModifier"/>, 1.15 s, 200 u peak) so Q can bat them like a street object
+    /// (+1 LVL, 960 u sweeping bowling knockback carrying all collided enemies together!).
     /// </summary>
     public sealed class MetalBatDHeavyBall : Ability
     {
@@ -24,7 +25,7 @@ namespace Fbt.Core
 
         public int CombatLevel { get; set; } = 2;
         public float CastRange { get; private set; } = 350f;
-        public float DamageMultiplier { get; private set; } = 0.9f;
+        public float DamageMultiplier { get; private set; } = 1.2f;
         public float LaunchDuration { get; private set; } = MetalBatTalents.HeavyBallLaunchDuration;
         public float LaunchPeakHeight { get; private set; } = MetalBatTalents.HeavyBallPeakHeight;
 
@@ -40,7 +41,7 @@ namespace Fbt.Core
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.26f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 12.0f),
                 CastRange = Math.Max(100f, Kv1.Float(v, "cast_range", 350f)),
-                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 0.9f),
+                DamageMultiplier = Kv1.Float(v, "damage_multiplier", 1.2f),
                 LaunchDuration = Math.Max(0.4f, Kv1.Float(v, "launch_duration", MetalBatTalents.HeavyBallLaunchDuration)),
                 LaunchPeakHeight = Math.Max(60f, Kv1.Float(v, "launch_peak_height", MetalBatTalents.HeavyBallPeakHeight)),
             };
@@ -73,6 +74,7 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
+            MetalBatQ.Of(caster)?.RefreshFromHeavyBall(caster);
             var enemy = target.Unit;
             if (enemy == null || !sim.CanHitEnemy(caster, enemy, isDirect: true)) return;
             var seen = sim.SeenPosition(caster, enemy);

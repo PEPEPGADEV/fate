@@ -285,6 +285,8 @@ namespace Fbt.View
             AddToggleRow("Всплывающий урон и статусы боя", null,
                 settings.ShowCombatText,
                 v => settings.ShowCombatText = v);
+
+            BuildHealthBarColorSection();
         }
 
         void BuildGraphicsTab()

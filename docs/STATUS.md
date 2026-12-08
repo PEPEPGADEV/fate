@@ -11,9 +11,9 @@ kits & 14-node talent trees (`TalentCatalog`, fullscreen `TalentTreePanel`), bat
 Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Relics,
 `Simulation.Rematch`, 12 Base Shop items incl. `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` &
 `ItemId.DoomShroom`, ward stock pools,
-`BlackMarketState` incl. `ItemId.BlinkDagger` & `ItemId.Contract`), unified server-timeline 60 Hz netcode (`GameNet`,
-`ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft + 3D stage & podium (`MatchMenu`,
-`LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`, `PatchNotesPanel`,
+`BlackMarketState` incl. `ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified server-timeline
+60 Hz netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft + 3D stage &
+podium (`MatchMenu`, `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`, `PatchNotesPanel`,
 `DescriptionBlocks`), fog of war (`FogOfWarView`), 3-style HUD (`HudStyleEngine`, `HeroPanel`, `DuelTopBar`,
 `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `PlayerInput`, `ContractTargetPanel`), outline/decals/Sumi-E
 (`HoverOutlineRenderFeature`, `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`), F10 dummy
@@ -23,35 +23,32 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 
 ## Last session (2026-12-08)
 
-- **Zenitsu traits/D-toggle, R knockup & Black Market Beer** (`PlayerInput*.cs`, `Ability.cs`, `Zenitsu*.cs`,
-  `VespaD.cs`, `LiShuwenD.cs`, `LeiHengD.cs`, `MetalBatD.cs`, `Items.cs`, `BlackMarketState.cs`, `SimulationItems.cs`,
-  `ItemVisuals.cs`, `UnitViews.Events.cs`, `PatchNotesPanel.cs`, `CraftBeerTests.cs`): fixed `IVectorBounceAbility` /
-  `ZenitsuW` input drops, added RMB toggle on `ZenitsuD` (`ZenitsuD.BeaconRightClick`), restored `ZenitsuR` knockup,
-  added no-CD-on-interrupt trait, `+5` MS/charge on `ZenitsuD`, `0.1` s `ZenitsuCombo` lightning stun, and Purple-tier
-  `ItemId.CraftBeer` (`6000` g, `90` s CD, `IUniqueResourceRefillAbility`).
-- **Fuyuki render-batch/shadow optimization & HUD/FoW/Core CPU+GC pass** (`FuyukiMapOptimizer.cs`,
-  `FuyukiMapOptimizer.Meshes.cs`, `HudChrome.cs`, `FogOfWarView.cs`, `UnitViews.cs`, `UnitViews.LiShuwen.cs`,
-  `MapPropViews.cs`, `PlayerInput.Overlays.cs`, `BaseZoneView.cs`, `VfxPlayer.cs`, `UnitBars.cs`,
-  `GameHud.cs`, `GameHud.Overlays.cs`, `HeroPanel.Slots.cs`, `HeroPanel.Economy.cs`, `DuelTopBar.cs`,
-  `HudMinimap.cs`, `MatchMenu.cs`, `VisualSmoothing.cs`, `MapNavGrid.Sight.cs`, `LiShuwenD.cs`):
-  added two-sided vertex-palette merging (`fuyuki_building_palette_twosided.mat`), 32 m spatial shadow-proxy
-  consolidation for opaque multi-submesh buildings/chunks (excluding `MapPropViews` dynamic props), and
-  `jp_yard_*`/`m_petals_plumb*` static spatial chunking (idle Draw Calls `1452 → 974`, Shadow Casters
-  `995 → 564`, idle FPS `~165 → 199` / P1% `90 → 139`); throttled `FogOfWarView` GPU uploads to 30 Hz,
-  added `HudChrome.MainCamera` / `HudChrome.SetDisplay` / `HudChrome.SetVisibility` / `HudChrome.SetClass`,
-  fixed `O(U²×A)` `UnitBars` mark scan & `O(slots×dynamicProps)` `MapPropViews.Sync`, gated `UnitViews`
-  hero `Show*` by loadout, cached HUD dock/stash layout & `BaseZoneView` MPB writes, added
-  `MapNavGrid.StampSightMask` inner-circle fast path, cached `LiShuwenD` per-tick visibility, and removed
-  boxed `foreach` enumerators over `Simulation.Units`.
-- **Unified Server Timeline netcode, low-latency input/send pipeline, LZ4 VPN snapshots & balance** (`Prediction.cs`,
-  `RemoteInterpolation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`, `GameNet.cs`, `PlayerInput.cs`, `Order.cs`, `Assets/link.xml`, `GameSettings.cs`, `LiShuwen*.cs`, `LeiHeng*.cs`, `MetalBat*.cs`, `PatchNotesPanel.cs`, `SyncTests.cs`, `RemoteInterpolationTests.cs`, `HudAndInputTests.cs`):
-  unified 60 Hz server timeline (`ClientPrediction.SyncLocalHost` + `VisualSmoothing` on host, `RemoteInterpolation.World` on clients, real `GameNet.PingMs`), pre-tick `PlayerInput` via `GameNet.BeforeNetworkTick`, immediate discrete `InputBroadcast` + LateUpdate UI flush, `ClientOrderQueue` `OrderKind.Move` coalescing, tighter `RemoteInterpolation` margin, LZ4 `SnapshotCompressor` + `1100` B chunk cap, `GameSettings.HoldChargeRelease` (`OrderKind.ReleaseCast`), and hero balance.
-- **Ikki E–E, Zenitsu Red 2 & Doom Mushroom** (`Ikki.cs`, `ZenitsuTalents.cs`, `AbilityVisuals.Ikki.cs`,
-  `AbilityVisuals.Zenitsu.cs`, `TalentVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`, `IkkiTests.cs`, `ZenitsuTalentTests.cs`):
-  removed enemy defense check from `IkkiEE` strike (matches `IkkiQ`, keeps own cast defense), lowered
-  `ZenitsuTalents.EndlessBeaconTeleportCdr` `3 → 1.5` s, and added WC3 `jo_fbt` 1-charge consumable `ItemId.DoomShroom`
-  (`doom_shroom.kv.txt`, `DoomShroomTests.cs`, `ItemVisual.DoomShroomMdx`) to Base Shop (`5000` g) &
-  Black Market Blue tier (consumed on death, `3` s fuse, `800`/`250` mag dmg, `2`/`1` s stun).
+- **Customizable Health Bar Colors & Real Top-Bar Team Colors (`GameSettings.cs`, `GameSettings.Storage.cs`,
+  `HudBars.cs`, `HudStyleEngine.cs`, `UnitBars.cs`, `DuelTopBar.cs`, `GameHud.Overlays.cs`, `SettingsMenu.cs`,
+  `SettingsMenu.Tabs.cs`, `SettingsMenu.HealthBarColors.cs`, `GameHud.uss`, `GameSettingsTests.cs`)**: added per-role
+  (`HealthBarTeam.Own` / `HealthBarTeam.Ally` / `HealthBarTeam.Enemy`) healthbar color customization (defaulting to
+  active `HudVisualStyle`) + separate `GameSettings.AllyHealthBarMatchesOwn` toggle with 3-bar `GradientBar` preview,
+  swatches & HSV/HEX picker wired into `UnitBars`/`DuelTopBar`; switched `DuelHeaderChrome`, top-bar scores/cards, and
+  capture-zone labels to real `Unit.Team` colors (`0` Blue / `1` Red).
+- **Metal Bat balance & Undying/Clock (`Simulation.cs`, `MetalBatModifiers.cs`, `MetalBatTalents.cs`, `MetalBatD.cs`,
+  `MetalBatQ.cs`, `MetalBatW.cs`, `MetalBatR.cs`, `MetalBatT.cs`, `metal_bat_abilities.kv.txt`,
+  `TalentVisuals.MetalBat.cs`, `AbilityVisuals.MetalBat.cs`, `HudModifiers.MetalBat.cs`, `ItemVisuals.cs`,
+  `CodexCatalog.cs`, `PatchNotesPanel.cs`, `MetalBatTests.cs`, `MetalBatTests.Spirit.cs`)**:
+  `Simulation.ForceKill` (`preventRevive: true`) cancels `DanteClockModifier` on `MetalBatUndyingModifier` death;
+  removed `+200` Max HP from `MetalBatTalents.HeavyAlloy`; gated W/R airborne LVL 1 shields on
+  `MetalBatTalents.PitchKing`; made `MetalBatDHeavyBall` refresh `MetalBatQ` (`1.2×` STR); locked `MetalBatQ`/`MetalBatR`
+  aim on cast start.
+- **Zenitsu traits/D-toggle, R knockup, Ikki E–E, Doom Mushroom & Black Market Beer** (`PlayerInput*.cs`, `Ability.cs`,
+  `Zenitsu*.cs`, `Ikki.cs`, `VespaD.cs`, `LiShuwenD.cs`, `LeiHengD.cs`, `MetalBatD.cs`, `Items.cs`,
+  `BlackMarketState.cs`, `SimulationItems.cs`, `ItemVisuals.cs`, `UnitViews.Events.cs`, `PatchNotesPanel.cs`,
+  `CraftBeerTests.cs`, `DoomShroomTests.cs`): fixed `IVectorBounceAbility`/`ZenitsuW` drops, added `ZenitsuD.BeaconRightClick`,
+  restored `ZenitsuR` knockup, no-CD-on-interrupt trait, `+5` MS/charge, `0.1` s `ZenitsuCombo` stun, removed `IkkiEE`
+  enemy defense check, added `ItemId.DoomShroom` (`5000` g) and Purple-tier `ItemId.CraftBeer` (`6000` g,
+  `IUniqueResourceRefillAbility`).
+- **Low-latency netcode & Fuyuki/HUD/FoW/Core optimization** (`GameNet.cs`, `PlayerInput.cs`, `Order.cs`,
+  `RemoteInterpolation.cs`, `FuyukiMapOptimizer.cs`, `HudChrome.cs`, `FogOfWarView.cs`, `HudAndInputTests.cs`):
+  pre-tick `GameNet.BeforeNetworkTick` input sampling, immediate discrete sends + LateUpdate transport flush,
+  same-tick `ClientOrderQueue` move coalescing, tighter `RemoteInterpolation` margin, and Fuyuki static batching/shadow proxies.
 
 ## Not committed
 

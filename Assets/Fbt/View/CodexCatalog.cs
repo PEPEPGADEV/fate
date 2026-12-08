@@ -549,7 +549,7 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag("Машины не разрушаются · малые объекты разбиваются о врагов", CodexTagKind.Synergy));
                     break;
                 case MetalBatDHeavyBall mbhb:
-                    node.Tags.Add(new CodexTag($"Талант: Тяжёлый мяч · удар в цель (дальность {mbhb.CastRange:0})", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Талант: Тяжёлый мяч · удар в цель (дальность {mbhb.CastRange:0}) · сброс Q", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag($"Подбрасывание {mbhb.LaunchDuration:0.##} с → Q бьёт с +1 LVL и сметает врагов на пути", CodexTagKind.Combo));
                     break;
                 case MetalBatQ mbq:
@@ -557,7 +557,12 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Оглушение {mbq.KnockbackStunDuration:0.##} с + отбрасывание {mbq.EffectiveKnockbackDistance(unit):0}", CodexTagKind.Neutral));
                     break;
                 case MetalBatW mbw:
-                    node.Tags.Add(new CodexTag($"{mbw.EffectiveMaxCharges(unit)} заряда · щит LVL {mbw.EffectiveShieldLevel(unit)} ({mbw.AirDuration:0.#} с)", CodexTagKind.Synergy));
+                    int mbwShield = mbw.EffectiveShieldLevel(unit);
+                    node.Tags.Add(new CodexTag(
+                        mbwShield > 0
+                            ? $"{mbw.EffectiveMaxCharges(unit)} заряда · щит LVL {mbwShield} ({mbw.AirDuration:0.#} с)"
+                            : $"{mbw.EffectiveMaxCharges(unit)} заряда · в воздухе {mbw.AirDuration:0.#} с",
+                        CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Отбивается Q / E / R как снаряд", CodexTagKind.Synergy));
                     break;
                 case MetalBatE mbe:
@@ -571,7 +576,11 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Оглушение {mbf.FinalStunDuration:0.##} с финальным ударом", CodexTagKind.Synergy));
                     break;
                 case MetalBatR mbr:
-                    node.Tags.Add(new CodexTag($"Запускает до {mbr.EffectiveMaxPropsLaunched(unit)} объектов (радиус {mbr.PropLaunchRadius:0}) · подбрасывает {mbr.EffectivePopPropCount(unit)} щита", CodexTagKind.Synergy));
+                    int mbrShield = MetalBatW.ResolveAirborneShieldLevel(unit);
+                    string mbrPop = mbrShield > 0
+                        ? $"подбрасывает {mbr.EffectivePopPropCount(unit)} щита LVL {mbrShield}"
+                        : $"подбрасывает {mbr.EffectivePopPropCount(unit)} объекта";
+                    node.Tags.Add(new CodexTag($"Запускает до {mbr.EffectiveMaxPropsLaunched(unit)} объектов (радиус {mbr.PropLaunchRadius:0}) · {mbrPop}", CodexTagKind.Synergy));
                     break;
                 case MetalBatTUnbroken mbtu:
                     node.Tags.Add(new CodexTag("Талант: Несломленный дух · только <50% HP / бессмертие", CodexTagKind.Upgrade));

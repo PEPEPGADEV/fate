@@ -164,8 +164,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `HudModifiers` store view/HUD descriptors outside Core.
   `GameSettings` (InputBind.cs, GameSettings.cs, GameSettings.Storage.cs, GameSettings.Bindings.cs,
   GameSettings.Runtime.cs) persists `InputBind` hotkeys (including `ActionBinding.Scoreboard` and
-  `ActionBinding.PauseMatch`), `HudVisualStyle` (`GameSettings.UiStyle`), camera, audio, UI scale, and URP runtime graphics with Play-exit
-  restore; `SettingsMenu` (SettingsMenu.cs, SettingsMenu.Tabs.cs) hosts the 8-tab modal and
+  `ActionBinding.PauseMatch`), `HudVisualStyle` (`GameSettings.UiStyle`), custom `HealthBarTeam` healthbar colors
+  (`GameSettings.AllyHealthBarMatchesOwn`), camera, audio, UI scale, and URP runtime graphics with Play-exit
+  restore; `SettingsMenu` (SettingsMenu.cs, SettingsMenu.Tabs.cs, `SettingsMenu.HealthBarColors.cs`) hosts the 8-tab modal and
   `MusicPanelView`. Audio/music playback in `Assets/Fbt/View/Audio` (`GameAudioManager`,
   `MusicLibrary`, `NativeFilePicker`) manages master/BGM/SFX mixes and user playlist import.
 - **HUD**: `GameHud` (GameHud.cs, GameHud.Overlays.cs) runs on `DefaultExecutionOrder`, hosts

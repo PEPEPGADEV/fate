@@ -149,8 +149,6 @@ namespace Fbt.Core
         protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
             HeavyBallActive != null && MetalBatTalents.HasHeavyBall(caster) ? HeavyBallActive : this;
 
-        float IPassiveStatsAbility.MaxHealthBonus(Unit owner) =>
-            MetalBatTalents.HasHeavyAlloy(owner) ? MetalBatTalents.HeavyAlloyMaxHealthBonus : 0f;
         float IPassiveStatsAbility.StrengthBonus(Unit owner) =>
             MetalBatTalents.HasHeavyAlloy(owner) ? MetalBatTalents.HeavyAlloyStrengthBonus : 0f;
 

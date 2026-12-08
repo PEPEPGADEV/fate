@@ -86,7 +86,7 @@ namespace Fbt.View
                         Fraction = undying.MaxDuration > 0.01f ? Mathf.Clamp01(undying.Remaining / undying.MaxDuration) : -1f,
                         Title = "Несломленный дух",
                         Description = includeTooltipText
-                            ? $"Бессмертие на 1 HP, пока есть Боевой Дух (сейчас расход {drain:0} Духа/с). По окончании Духа или спустя {undying.MaxDuration:0} с герой гарантированно умирает."
+                            ? $"Бессмертие на 1 HP, пока есть Боевой Дух (сейчас расход {drain:0} Духа/с). По окончании Духа или спустя {undying.MaxDuration:0} с герой гарантированно умирает и не воскрешается Часами Данте."
                             : null,
                     });
                     return true;

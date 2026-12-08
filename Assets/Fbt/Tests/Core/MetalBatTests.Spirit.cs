@@ -449,5 +449,278 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MetalBatUnbrokenStage.None, tUnbroken.Stage);
             Assert.Less(zen.Health, zenHpBeforeSlam - 125f, "Staggered Zenitsu must take full Red 1 T Unbroken counter slam damage.");
         }
+
+        [Test]
+        public void UndyingDeath_CancelsDanteClockRevive_AndStartsRoundDefeat_WhileNormalDeathStillRevives()
+        {
+            // 1. Dante's Clock popped BEFORE entering Undying -> Spirit hits 0 -> ForceKill strips Clock,
+            //    clears RoundRevivePending, starts round defeat immediately, and never revives Metal Bat.
+            var sim1 = new Simulation();
+            var s0 = new Vector2(-1000f, 0f);
+            var s1 = new Vector2(1000f, 0f);
+            var mb1 = sim1.Spawn(0, s0, 2300f, 315f, Loadouts.MetalBat);
+            var foe1 = sim1.Spawn(1, s1, 3000f, 315f, Loadouts.Ikki);
+            sim1.StartMatch(s0, s1, Vector2.Zero);
+            Assert.IsTrue(sim1.AddTalentCurrency(mb1, TalentTier.Red, 1));
+            Assert.IsTrue(sim1.UnlockTalent(mb1, MetalBatTalents.UnbrokenSpirit));
+
+            mb1.Health = 600f;
+            MetalBatD.Of(mb1).Spirit = 1f; // Lethal hit deals 599 -> ~44.4 Spirit total -> drains in ~2.22 s (< 5 s Dante's Clock).
+            Assert.IsTrue(sim1.TryAddItem(mb1, ItemId.DanteClock));
+            Assert.IsTrue(sim1.Apply(mb1, Order.UseItem(mb1.FindItemSlot(ItemId.DanteClock))));
+            Assert.IsNotNull(DanteClockModifier.Of(mb1));
+            Assert.IsTrue(mb1.RoundRevivePending);
+
+            sim1.ApplyDamage(foe1, mb1, 99999f);
+            Assert.IsTrue(mb1.IsAlive);
+            Assert.IsNotNull(MetalBatUndyingModifier.Of(mb1));
+
+            Run(sim1, 2.5);
+            Assert.IsFalse(mb1.IsAlive, "Undying must kill Metal Bat when Spirit hits 0.");
+            Assert.IsNull(DanteClockModifier.Of(mb1), "Undying death must strip DanteClockModifier.");
+            Assert.IsFalse(mb1.RoundRevivePending, "Undying death must clear RoundRevivePending.");
+            Assert.Greater(sim1.Rounds.DefeatRemaining0, 0f, "Round defeat countdown must start immediately when Undying death cancels Dante's Clock.");
+
+            Run(sim1, 3.5);
+            Assert.IsFalse(mb1.IsAlive, "Metal Bat must NOT resurrect after Dante's Clock window passes.");
+
+            // 2. Dante's Clock popped DURING Undying -> 10 s Undying cap kills Metal Bat before Clock finishes -> no revive.
+            var sim2 = new Simulation();
+            var mb2 = sim2.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var foe2 = sim2.Spawn(1, new Vector2(400f, 0f), 3000f, 315f, Loadouts.Proto);
+            var d2 = MetalBatD.Of(mb2);
+            Assert.IsTrue(sim2.AddTalentCurrency(mb2, TalentTier.Red, 1));
+            Assert.IsTrue(sim2.UnlockTalent(mb2, MetalBatTalents.UnbrokenSpirit));
+            d2.Spirit = 150f;
+            sim2.ApplyDamage(foe2, mb2, 99999f);
+            Assert.IsNotNull(MetalBatUndyingModifier.Of(mb2));
+
+            for (int sec = 0; sec < 7; sec++)
+            {
+                d2.Spirit = 150f;
+                Run(sim2, 1.0);
+            }
+            Assert.IsTrue(mb2.IsAlive);
+            Assert.IsTrue(sim2.TryAddItem(mb2, ItemId.DanteClock));
+            Assert.IsTrue(sim2.Apply(mb2, Order.UseItem(mb2.FindItemSlot(ItemId.DanteClock))));
+            Assert.IsNotNull(DanteClockModifier.Of(mb2));
+
+            for (int sec = 0; sec < 3; sec++)
+            {
+                d2.Spirit = 150f;
+                Run(sim2, 1.0);
+            }
+            Run(sim2, 0.25);
+            Assert.IsFalse(mb2.IsAlive, "Undying 10 s timeout must kill Metal Bat even with Dante's Clock active.");
+            Assert.IsNull(DanteClockModifier.Of(mb2));
+            Assert.IsFalse(mb2.RoundRevivePending);
+
+            Run(sim2, 2.5);
+            Assert.IsFalse(mb2.IsAlive, "Metal Bat must remain dead after Clock expires.");
+
+            // 3. Control: normal lethal death (0 Spirit, no Undying) with Dante's Clock STILL revives normally.
+            var sim3 = new Simulation();
+            var mb3 = sim3.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var foe3 = sim3.Spawn(1, new Vector2(400f, 0f), 3000f, 315f, Loadouts.Proto);
+            Assert.IsTrue(sim3.AddTalentCurrency(mb3, TalentTier.Red, 1));
+            Assert.IsTrue(sim3.UnlockTalent(mb3, MetalBatTalents.UnbrokenSpirit));
+            mb3.Health = 1200f;
+            MetalBatD.Of(mb3).Spirit = 0f;
+            Assert.IsTrue(sim3.TryAddItem(mb3, ItemId.DanteClock));
+            Assert.IsTrue(sim3.Apply(mb3, Order.UseItem(mb3.FindItemSlot(ItemId.DanteClock))));
+
+            sim3.ApplyDamage(foe3, mb3, 99999f);
+            Assert.IsFalse(mb3.IsAlive, "At 0 Spirit Metal Bat dies normally without entering Undying.");
+            Assert.IsNotNull(DanteClockModifier.Of(mb3));
+            Assert.IsTrue(mb3.RoundRevivePending);
+
+            Run(sim3, ItemCatalog.DanteClockDuration + 0.15);
+            Assert.IsTrue(mb3.IsAlive, "Normal death with Dante's Clock must still resurrect Metal Bat.");
+            Assert.AreEqual(1200f, mb3.Health, 1f);
+        }
+
+        [Test]
+        public void WAndR_AirborneProps_NoShieldByDefault_Lvl1ShieldOnlyWithPitchKing()
+        {
+            var sim = new Simulation();
+            var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 3000f, 315f, Loadouts.Ikki);
+            var w = MetalBatW.Of(mb);
+
+            // 1. Base W and R airborne objects have ShieldLevel == 0 and do NOT block LVL 1 attacks.
+            Assert.AreEqual(0, w.EffectiveShieldLevel(mb));
+            Assert.AreEqual(0, w.EffectiveCombatLevel(mb));
+            Assert.IsFalse(w.HasCombatLevel);
+
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(1, enemy.Position)));
+            Run(sim, 0.25);
+            Assert.AreEqual(1, sim.DynamicProps.Count);
+            var baseWProp = sim.DynamicProps[0];
+            Assert.AreEqual(DynamicPropState.Airborne, baseWProp.State);
+            Assert.AreEqual(0, baseWProp.ShieldLevel, "Base W airborne prop must have ShieldLevel 0 (no shield).");
+
+            var baseMelee = sim.ResolveDefense(mb, 1, new Vector2(-1f, 0f), enemy.Position, canParry: false, out _, attacker: enemy);
+            Assert.AreEqual(DefenseResult.NoDefense, baseMelee, "Base W airborne prop must NOT block melee/AoE skills.");
+
+            // Use 6000 u/s (720 u/s inside D's 0.12x slow cone) so the shot crosses x=135 (prop) and reaches x=0 within 0.45 s.
+            sim.LaunchProjectile(enemy, null, new Vector2(-1f, 0f), 6000f, 600f, 1.0f,
+                ProjectileParams.Linear(radius: 40f, level: 1, destroyOnHit: true), origin: new Vector2(260f, 0f), sourceItem: ItemId.PigBrickPoint);
+            float hpBeforeBase = mb.Health;
+            Run(sim, 0.45);
+            Assert.Less(mb.Health, hpBeforeBase, "Base W airborne prop must NOT block enemy LVL 1 projectiles.");
+            Assert.AreEqual(DynamicPropState.Airborne, baseWProp.State, "Base W airborne prop must remain untouched while non-shield.");
+            Assert.IsFalse(HasEvent(sim, mb.Id, SimEventKind.DefenseBlocked));
+
+            // Base R popped debris also has ShieldLevel == 0.
+            sim.ResetMapProps();
+            sim.Dispel(mb, strong: true, buffs: false, debuffs: true);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(5, enemy.Position)));
+            Run(sim, 0.52);
+            Assert.AreEqual(2, sim.DynamicProps.Count);
+            for (int i = 0; i < sim.DynamicProps.Count; i++)
+                Assert.AreEqual(0, sim.DynamicProps[i].ShieldLevel, "Base R airborne props must have ShieldLevel 0.");
+
+            // 2. With White 6 Pitch King, W and R airborne objects gain LVL 1 shields (block LVL 1, pierced by LVL 2).
+            sim.ResetMapProps();
+            Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.White, 1));
+            Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.PitchKing));
+            Assert.AreEqual(1, w.EffectiveShieldLevel(mb));
+            Assert.AreEqual(1, w.EffectiveCombatLevel(mb));
+
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(1, enemy.Position)));
+            Run(sim, 0.25);
+            Assert.AreEqual(1, sim.DynamicProps.Count);
+            var pkWProp = sim.DynamicProps[0];
+            Assert.AreEqual(DynamicPropState.Airborne, pkWProp.State);
+            Assert.AreEqual(1, pkWProp.ShieldLevel, "Pitch King W airborne prop must have LVL 1 shield.");
+
+            var pkMelee = sim.ResolveDefense(mb, 1, new Vector2(-1f, 0f), enemy.Position, canParry: false, out _, attacker: enemy);
+            Assert.AreEqual(DefenseResult.Blocked, pkMelee, "Pitch King W airborne prop must block LVL 1 skills.");
+
+            float hpBeforeBlock = mb.Health;
+            sim.LaunchProjectile(enemy, null, new Vector2(-1f, 0f), 6000f, 600f, 1.0f,
+                ProjectileParams.Linear(radius: 40f, level: 1, destroyOnHit: true), origin: new Vector2(260f, 0f), sourceItem: ItemId.PigBrickPoint);
+            Run(sim, 0.45);
+            Assert.AreEqual(hpBeforeBlock, mb.Health, 1e-3f, "Pitch King W LVL 1 shield must block LVL 1 enemy projectiles.");
+            Assert.AreEqual(DynamicPropState.Airborne, pkWProp.State, "Blocking a LVL 1 projectile must keep the LVL 1 shield prop airborne.");
+            Assert.IsTrue(HasEvent(sim, mb.Id, SimEventKind.DefenseBlocked));
+
+            // LVL 2 projectile pierces the LVL 1 shield, knocks the prop down to Resting, and hits Metal Bat!
+            float hpBeforePierce = mb.Health;
+            sim.LaunchProjectile(enemy, null, new Vector2(-1f, 0f), 6000f, 600f, 1.0f,
+                ProjectileParams.Linear(radius: 40f, level: 2, destroyOnHit: true), origin: new Vector2(260f, 0f), sourceItem: ItemId.PigBrickPoint);
+            Run(sim, 0.45);
+            Assert.AreEqual(DynamicPropState.Resting, pkWProp.State, "LVL 2 attack must pierce Pitch King's LVL 1 shield prop.");
+            Assert.Less(mb.Health, hpBeforePierce, "LVL 2 projectile piercing Pitch King's LVL 1 shield must hit Metal Bat.");
+            Assert.IsTrue(HasEvent(sim, mb.Id, SimEventKind.DefensePierced));
+
+            // Pitch King R popped debris also has LVL 1 shield.
+            sim.ResetMapProps();
+            sim.Dispel(mb, strong: true, buffs: false, debuffs: true);
+            MetalBatR.Of(mb).CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(5, enemy.Position)));
+            Run(sim, 0.52);
+            Assert.AreEqual(2, sim.DynamicProps.Count);
+            for (int i = 0; i < sim.DynamicProps.Count; i++)
+                Assert.AreEqual(1, sim.DynamicProps[i].ShieldLevel, "Pitch King R airborne props must have LVL 1 shield.");
+        }
+
+        [Test]
+        public void HeavyBallD_RefreshesQAndDealsIncreasedDamage_AndQAndRLockDirectionDuringCast()
+        {
+            var sim = new Simulation();
+            var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var front = sim.Spawn(1, new Vector2(200f, 0f), 3000f, 315f, Loadouts.Ikki);
+            var behind = sim.Spawn(1, new Vector2(-200f, 0f), 3000f, 315f, Loadouts.Zenitsu);
+            var q = MetalBatQ.Of(mb);
+            var r = MetalBatR.Of(mb);
+            var hb = MetalBatDHeavyBall.Of(mb);
+
+            // 1. Q and R lock cast direction on press (CanSteerCast == false, Order.Aim rejected mid-cast).
+            Assert.IsFalse(q.CanSteerCast, "MetalBatQ must not allow steering during cast.");
+            Assert.IsFalse(r.CanSteerCast, "MetalBatR must not allow steering during cast.");
+
+            float frontHp0 = front.Health;
+            float behindHp0 = behind.Health;
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(0, front.Position)));
+            Run(sim, 0.10);
+            Assert.AreSame(q, mb.Casting);
+            Assert.IsFalse(sim.Apply(mb, Order.Aim(behind.Position)), "Order.Aim must be rejected during Q cast.");
+            Run(sim, 0.25);
+            Assert.Less(front.Health, frontHp0, "Q must hit the originally clicked forward direction.");
+            Assert.AreEqual(behindHp0, behind.Health, 1e-3f, "Q must NOT steer backward toward Order.Aim.");
+            Assert.Greater(q.CooldownRemaining, 3.0f);
+
+            // R also locks direction on press.
+            front.Position = new Vector2(260f, 0f);
+            front.Knockback = null;
+            behind.Position = new Vector2(-260f, 0f);
+            behind.Knockback = null;
+            float frontHpR = front.Health;
+            float behindHpR = behind.Health;
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(5, front.Position)));
+            Run(sim, 0.15);
+            Assert.AreSame(r, mb.Casting);
+            Assert.IsFalse(sim.Apply(mb, Order.Aim(behind.Position)), "Order.Aim must be rejected during R cast.");
+            Run(sim, 0.40);
+            Assert.Less(front.Health, frontHpR, "R must strike the originally clicked forward direction.");
+            Assert.AreEqual(behindHpR, behind.Health, 1e-3f, "R must NOT steer backward toward Order.Aim.");
+
+            // 2. D Heavy Ball deals 1.2x STR magical damage and refreshes 1-charge Q cooldown.
+            sim.ResetMapProps();
+            Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Yellow, 2));
+            Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.HeavyBall));
+            Assert.AreEqual(1.2f, hb.DamageMultiplier, 1e-3f);
+
+            mb.Position = Vector2.Zero;
+            front.Position = new Vector2(180f, 0f);
+            front.Knockback = null;
+            sim.Dispel(front, strong: true, buffs: false, debuffs: true);
+            q.CooldownRemaining = 4.0f;
+
+            // Stun-canceling D mid-windup must NOT refresh Q for free!
+            Assert.IsTrue(sim.Apply(mb, Order.CastOn(3, front.Id, front.Position)));
+            Run(sim, 0.08);
+            Assert.AreSame(hb, mb.Casting);
+            sim.ApplyModifier<StunModifier>(mb, front, 0.2f);
+            Run(sim, 0.25);
+            Assert.Greater(q.CooldownRemaining, 2.0f, "Interrupted D cast must not reset Q cooldown.");
+
+            hb.CooldownRemaining = 0f;
+            MetalBatD.Of(mb).Spirit = 0f;
+            MetalBatD.Of(mb).SyncSpiritAura(sim, mb);
+            float frontHpD = front.Health;
+            Assert.IsTrue(sim.Apply(mb, Order.CastOn(3, front.Id, front.Position)));
+            Run(sim, 0.30);
+            float expectedDmg = 72f * 1.2f * (1f - front.MagicResistance);
+            Assert.AreEqual(expectedDmg, frontHpD - front.Health, 0.5f, "Heavy Ball D must deal 1.2x STR magical damage.");
+            Assert.AreEqual(0f, q.CooldownRemaining, 1e-4f, "Completing Heavy Ball D must immediately refresh Q cooldown.");
+
+            // 3. With 2-charge Q (Pro Athlete), D restores +1 charge (0->1, 1->2) and clears ChargeRestoreRemaining at max.
+            Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.ProAthlete));
+            // Drain both Q charges (2 -> 0)
+            front.Position = new Vector2(800f, 0f);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(400f, 0f))));
+            Run(sim, 0.26);
+            Assert.IsTrue(sim.Apply(mb, Order.Cast(0, new Vector2(400f, 0f))));
+            Run(sim, 0.26);
+            Assert.AreEqual(0, q.Charges);
+
+            front.Position = new Vector2(180f, 0f);
+            front.Knockback = null;
+            hb.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(mb, Order.CastOn(3, front.Id, front.Position)));
+            Assert.AreSame(hb, mb.Casting);
+            Run(sim, 0.30);
+            Assert.AreEqual(1, q.Charges, "Heavy Ball D at 0/2 Q charges must restore 1 charge immediately.");
+            Assert.IsFalse(q.NextCastBaseballFunded);
+
+            hb.CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(mb, Order.CastOn(3, front.Id, front.Position)));
+            Assert.AreSame(hb, mb.Casting);
+            Run(sim, 0.30);
+            Assert.AreEqual(2, q.Charges, "Heavy Ball D at 1/2 Q charges must top Q up to 2/2 charges.");
+            Assert.AreEqual(0f, q.ChargeRestoreRemaining, 1e-4f);
+        }
     }
 }

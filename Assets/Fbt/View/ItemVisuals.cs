@@ -264,7 +264,7 @@ namespace Fbt.View
                     return DescriptionBlocks.Create()
                         .Summary("Запоминает текущее здоровье (и заряд Зеницу) и по окончании действия возвращает его, воскрешая героя на месте гибели.")
                         .Stat("Длительность", DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DanteClockDuration, "0.#")))
-                        .Note("Снимается только сильным развеиванием.")
+                        .Note("Снимается только сильным развеиванием; не воскрешает при принудительной смерти от эффекта бессмертия.")
                         .ToString();
                 case ItemId.BlackMarketGuard:
                     return DescriptionBlocks.Create()

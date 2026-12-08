@@ -8,9 +8,9 @@ namespace Fbt.Core
     /// Metal Bat W (metal_bat_w — Street Toss / «Использование окружения»):
     /// Steerable 0.20 s cast (accelerated by Fighting Spirit), 2 charges (3 w/ White 6 Pitch King), 6.0 s recharge.
     /// Pops an urban street object straight up in front of Metal Bat for 1.0 s (or a cast-iron manhole cover when
-    /// cast on a Fuyuki road!). In mid-air the object acts as a LVL 1 shield (LVL 2 w/ Pitch King) blocking
-    /// incoming projectiles, dashes, and skills. Batting it turns it into a fast projectile that shatters on hitting
-    /// an enemy or stays permanently where it lands if it misses.
+    /// cast on a Fuyuki road!). By default the airborne object has no shield; with Pitch King it acts as a LVL 1
+    /// shield blocking incoming projectiles, dashes, and skills. Batting it turns it into a fast projectile that
+    /// shatters on hitting an enemy or stays permanently where it lands if it misses.
     /// </summary>
     public sealed class MetalBatW : Ability, IChargeAbility
     {
@@ -27,7 +27,7 @@ namespace Fbt.Core
             MapPropKind.VendingMachine,
         };
 
-        public int ShieldLevel { get; private set; } = 1;
+        public int ShieldLevel { get; private set; } = 0;
         public int MaxCharges { get; private set; } = 2;
         public float ChargeRestoreTime { get; private set; } = 6.0f;
         public float TossForwardOffset { get; private set; } = 135f;
@@ -49,7 +49,7 @@ namespace Fbt.Core
             float restore = Math.Max(0.5f, Kv1.Float(v, "charge_restore_time", 6.0f));
             return new MetalBatW
             {
-                ShieldLevel = Math.Clamp((int)Kv1.Float(kv, "CombatLevel", 1f), 1, 5),
+                ShieldLevel = Math.Clamp((int)Kv1.Float(kv, "CombatLevel", 0f), 0, 5),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.20f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 0.25f),
                 MaxCharges = maxCharges,
@@ -83,8 +83,13 @@ namespace Fbt.Core
         public float EffectiveChargeRestoreTime(Unit caster) =>
             Math.Max(1.0f, ChargeRestoreTime) * (caster?.CooldownMultiplier ?? 1f);
 
-        public int EffectiveShieldLevel(Unit caster) =>
-            Simulation.BoostDefenseLevel(caster, ShieldLevel + (MetalBatTalents.HasPitchKing(caster) ? 1 : 0));
+        public static int ResolveAirborneShieldLevel(Unit caster, int baseShieldLevel = 0)
+        {
+            int raw = baseShieldLevel + (MetalBatTalents.HasPitchKing(caster) ? MetalBatTalents.PitchKingShieldLevel : 0);
+            return raw > 0 ? Simulation.BoostDefenseLevel(caster, raw) : 0;
+        }
+
+        public int EffectiveShieldLevel(Unit caster) => ResolveAirborneShieldLevel(caster, ShieldLevel);
 
         protected override float MinCastTime => CastTime * MetalBatD.MinCastSpeedScale;
         public override float CastTimeFor(Unit caster) => CastTime * MetalBatD.CastTimeScaleFor(caster);
@@ -141,7 +146,7 @@ namespace Fbt.Core
             TossVariant = variant;
 
             float yaw = MathF.Atan2(dir.Y, dir.X);
-            byte shieldLvl = (byte)Math.Clamp(EffectiveShieldLevel(caster), 1, 5);
+            byte shieldLvl = (byte)Math.Clamp(EffectiveShieldLevel(caster), 0, 5);
             sim.SpawnAirborneProp(caster, kind, spawnPos, yaw, AirDuration, PeakHeight, shieldLvl);
 
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this),

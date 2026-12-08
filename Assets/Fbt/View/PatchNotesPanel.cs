@@ -96,7 +96,7 @@ namespace Fbt.View
             new PatchVersion(
                 "0.6.3",
                 "2026-12-08",
-                "Хотфикс Часов Данте, сброс Разрушения Ли Шувэня при смерти и правки Зеницу (ловкость, метка D и Красный №2)",
+                "Хотфикс Часов Данте, сброс Разрушения Ли Шувэня при смерти, новые предметы и правки Зеницу, Икки и Стальной Биты",
                 new[]
                 {
                     new PatchGroup(
@@ -175,6 +175,38 @@ namespace Fbt.View
                                 "Hud/li_shuwen_d_destruction"),
                         },
                         affectedLoadouts: new[] { Loadouts.LiShuwen }),
+
+                    new PatchGroup(
+                        "Стальная Бита",
+                        "СЛУГА",
+                        "cat-hero",
+                        "Hud/metal_bat_portrait",
+                        isPortrait: true,
+                        new[]
+                        {
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Белый 1 «Тяжёлый сплав»: убран бонус +200 к макс. здоровью (остаётся +10 Силы).",
+                                "Hud/metal_bat_d"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "W «Использование окружения» и подброшенные от R объекты больше не работают как щиты базово; с талантом «Король подачи» (Белый 7) получают щит LVL 1 (вместо LVL 2).",
+                                "Hud/metal_bat_w"),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Жёлтый 2 «Тяжёлый мяч» (D): применение теперь мгновенно откатывает Q (+1 заряд при 2 зарядах Q); урон увеличен (0.9 → 1.2 × Силы).",
+                                "Hud/metal_bat_d2"),
+                            new PatchChange(
+                                PatchChangeKind.Adjust,
+                                "Q «Хоум-ран» и R «Избиение Дракона»: направление удара фиксируется в момент нажатия и больше не меняется во время подготовки.",
+                                "Hud/metal_bat_r"),
+                            new PatchChange(
+                                PatchChangeKind.Nerf,
+                                "Красный 1 «Несломленный дух»: смерть от окончания эффекта бессмертия отменяет Часы Данте и не даёт воскреснуть.",
+                                "Hud/metal_bat_t",
+                                affectedItems: new[] { ItemId.DanteClock }),
+                        },
+                        affectedLoadouts: new[] { Loadouts.MetalBat }),
 
                     new PatchGroup(
                         "Предметы и сеть",
