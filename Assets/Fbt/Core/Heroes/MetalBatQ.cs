@@ -6,11 +6,11 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat Q (metal_bat_q — Home Run Swing):
-    /// Steerable 0.28 s cast (accelerated by Fighting Spirit and +20% faster w/ Yellow 4 Pro Athlete), 4.5 s CD
+    /// Direction-locked 0.28 s cast (accelerated by Fighting Spirit and +20% faster w/ Yellow 4 Pro Athlete), 4.5 s CD
     /// (3.0 s w/ Red 2 Technicality; 2 charges w/ Pro Athlete), LVL 1 (gains +1 LVL against an enemy launched airborne
     /// by Yellow 2 D Heavy Ball). Sweeps a 195° 290 u horizontal arc that bats ALL projectiles and at most 1 street/airborne
     /// object (prioritizing airborne W/R props; Yellow 1 Baseball resets Q CD when at 0 charges with -20%..-60% damage on
-    /// subsequent rapid Baseball throws within 1.0 s), deals 1.6 × STR magical damage (2.0 × STR w/ Technicality), applies
+    /// subsequent rapid Baseball throws within 1.0 s), deals 1.2 × STR magical damage (1.5 × STR w/ Technicality), applies
     /// 0.20 s hitstun + 400 u (+100 u w/ Tempered Bat) bowling knockback (aimed toward clicked point with Pro Athlete),
     /// and launches Heavy Ball airborne enemies 960 u (+Tempered Bat) with sweeping bowling.
     /// </summary>
@@ -97,7 +97,6 @@ namespace Fbt.Core
         public override float ConeAngleHintFor(Unit caster) => SwingAngle;
         public override float InteractivePropReach(Unit caster) => SwingRadius;
         public override bool AimOnHudClick => true;
-        public override bool CanSteerCast => true;
         internal override bool CollidesKnockbackWithUnits => true;
         public override (int current, int max) SlotCounter(Unit caster)
         {
@@ -174,6 +173,21 @@ namespace Fbt.Core
             {
                 NextCastBaseballFunded = true;
                 BaseballWindowRemaining = MetalBatTalents.BaseballChainWindow;
+            }
+        }
+
+        internal void RefreshFromHeavyBall(Unit caster)
+        {
+            NextCastBaseballFunded = false;
+            int max = EffectiveMaxCharges(caster);
+            if (max > 1)
+            {
+                if (Charges < max) Charges++;
+                if (Charges >= max) ChargeRestoreRemaining = 0f;
+            }
+            else
+            {
+                CooldownRemaining = 0f;
             }
         }
 
@@ -300,14 +314,6 @@ namespace Fbt.Core
         {
             if (Simulation.TryDirection(caster.Position, caster.CastTarget.Point, out var dir, out _))
                 Simulation.Face(caster, dir, instant: true);
-        }
-
-        protected internal override bool OnCastAim(Simulation sim, Unit caster, Vector2 point)
-        {
-            if (!Simulation.TryDirection(caster.Position, point, out var dir, out _)) return false;
-            Simulation.Face(caster, dir, instant: false);
-            caster.CastTarget = CastTarget.At(point);
-            return true;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)

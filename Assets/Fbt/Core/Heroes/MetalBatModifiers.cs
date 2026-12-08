@@ -49,7 +49,7 @@ namespace Fbt.Core
     /// <summary>
     /// Red 1 (Unbroken Spirit / «Несломленный дух») undying immortality window:
     /// Keeps Metal Bat alive at 1 HP as long as Fighting Spirit &gt; 0, draining 20 Spirit/s during [0..5 s]
-    /// and 40 Spirit/s after 5 s; guaranteed death once Spirit reaches 0 or after 10 s total.
+    /// and 40 Spirit/s after 5 s; guaranteed death once Spirit reaches 0 or after 10 s total (cancels Dante's Clock revive).
     /// </summary>
     public sealed class MetalBatUndyingModifier : Modifier
     {
@@ -90,7 +90,7 @@ namespace Fbt.Core
                 if (sim.IsAuthority && unit != null && unit.IsAlive)
                 {
                     unit.modifiers.Remove(this);
-                    sim.ForceKill(unit);
+                    sim.ForceKill(unit, preventRevive: true);
                 }
                 return true;
             }

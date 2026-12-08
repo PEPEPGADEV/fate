@@ -96,6 +96,8 @@ namespace Fbt.View
             public int ShownStatusKind;
             public int ShownDefLevel = -1;
             public int TeamStyle = -1;
+            public int ShownPaletteVersion = -1;
+            public HudVisualStyle ShownUiStyle = (HudVisualStyle)255;
             public int KindStyle = -1;
             public int StatusStyle;
             public int SubStyle;
@@ -323,13 +325,16 @@ namespace Fbt.View
                 : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
                 : isAlly ? (own == null ? 0 : 1)
                 : 2;
-            if (bar.TeamStyle != teamStyle)
+            var settings = GameSettings.Current;
+            var activeStyle = HudStyleEngine.ActiveStyle;
+            if (bar.TeamStyle != teamStyle
+                || bar.ShownPaletteVersion != settings.HealthBarPaletteVersion
+                || bar.ShownUiStyle != activeStyle)
             {
                 bar.TeamStyle = teamStyle;
-                HudChrome.SetClass(bar.Root, "own", teamStyle == 0);
-                HudChrome.SetClass(bar.Root, "ally", teamStyle == 1);
-                HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2);
-                bar.HealthBar.SetColor(teamStyle == 0 ? HudTheme.HealthFill : teamStyle == 1 ? HudTheme.ManaFill : HudTheme.Enemy);
+                bar.ShownPaletteVersion = settings.HealthBarPaletteVersion;
+                bar.ShownUiStyle = activeStyle;
+                ApplyBarTeamPalette(bar, teamStyle, settings);
             }
 
             int kindStyle = unit.Kind == UnitKind.Ward ? 2 : unit.Kind == UnitKind.Master ? 1 : 0;
@@ -345,6 +350,56 @@ namespace Fbt.View
             UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers, isWardEnemy);
             UpdateStunBar(bar, unit);
             UpdateSubBar(bar, drawnSim, unit, localOwned, isWardEnemy);
+        }
+
+        static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings)
+        {
+            HudChrome.SetClass(bar.Root, "own", teamStyle == 0);
+            HudChrome.SetClass(bar.Root, "ally", teamStyle == 1);
+            HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2);
+
+            var team = teamStyle == 0 ? HealthBarTeam.Own : teamStyle == 1 ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
+            ref readonly var spec = ref HudStyleEngine.Current;
+            Color resolved = settings.ResolveHealthBarColor(team, in spec, out bool isCustom);
+            bool allyUsesOwn = team == HealthBarTeam.Ally && settings.AllyHealthBarMatchesOwn;
+
+            if (isCustom)
+            {
+                bar.HealthBar.SetColor(resolved, literal: true);
+            }
+            else
+            {
+                var effectiveTeam = allyUsesOwn ? HealthBarTeam.Own : team;
+                Color token = effectiveTeam == HealthBarTeam.Own
+                    ? HudTheme.HealthFill
+                    : effectiveTeam == HealthBarTeam.Ally ? HudTheme.ManaFill : HudTheme.Enemy;
+                bar.HealthBar.SetColor(token, literal: false);
+            }
+
+            if (isCustom || allyUsesOwn)
+            {
+                Color nameColor = HudTheme.Lighten(resolved, 0.62f);
+                nameColor.a = 1f;
+                bar.NameLabel.style.color = nameColor;
+            }
+            else
+            {
+                bar.NameLabel.style.color = StyleKeyword.Null;
+            }
+
+            if (team == HealthBarTeam.Own && isCustom)
+            {
+                Color border = HudTheme.Lighten(resolved, 0.42f);
+                border.a = 0.78f;
+                HudChrome.BorderColor(bar.HpTrack, border);
+            }
+            else
+            {
+                bar.HpTrack.style.borderTopColor = StyleKeyword.Null;
+                bar.HpTrack.style.borderBottomColor = StyleKeyword.Null;
+                bar.HpTrack.style.borderLeftColor = StyleKeyword.Null;
+                bar.HpTrack.style.borderRightColor = StyleKeyword.Null;
+            }
         }
 
         void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)

@@ -20,6 +20,13 @@ namespace Fbt.View
         NocturneSakura = 4,
     }
 
+    public enum HealthBarTeam : byte
+    {
+        Own = 0,
+        Ally = 1,
+        Enemy = 2,
+    }
+
     /// <summary>
     /// Local player settings (controls, rich keybinds, camera, selection, graphics, audio, music, interface),
     /// persisted via PlayerPrefs. Single source of truth shared across input, camera, audio, HUD and SettingsMenu.
@@ -39,6 +46,7 @@ namespace Fbt.View
         public const int MaxRenderScale = 100;
         public const int MinUiScale = 70;
         public const int MaxUiScale = 150;
+        public const int ThemeDefaultColorRgb = -1;
 
         public static readonly Key[] DefaultSlotKeys =
         {
@@ -129,6 +137,10 @@ namespace Fbt.View
         const string KeyBarNumbers = "Fbt.Sel.BarNumbers";
 
         const string KeyHealthBars = "Fbt.Hud.HealthBars";
+        const string KeyOwnHealthBarColor = "Fbt.Hud.OwnHealthBarColor";
+        const string KeyAllyHealthBarColor = "Fbt.Hud.AllyHealthBarColor";
+        const string KeyEnemyHealthBarColor = "Fbt.Hud.EnemyHealthBarColor";
+        const string KeyAllyHealthBarMatchesOwn = "Fbt.Hud.AllyHealthBarMatchesOwn";
         const string KeyCombatText = "Fbt.Hud.CombatText";
         const string KeyControlsHint = "Fbt.Hud.ControlsHint";
         const string KeyPerfStats = "Fbt.Hud.PerfStats";
@@ -331,6 +343,124 @@ namespace Fbt.View
         {
             get => showHealthBars;
             set => SetBool(ref showHealthBars, value, KeyHealthBars);
+        }
+
+        int ownHealthBarColorRgb = ThemeDefaultColorRgb;
+        public int OwnHealthBarColorRgb
+        {
+            get => ownHealthBarColorRgb;
+            set => SetHealthBarColor(ref ownHealthBarColorRgb, value, KeyOwnHealthBarColor);
+        }
+
+        int allyHealthBarColorRgb = ThemeDefaultColorRgb;
+        public int AllyHealthBarColorRgb
+        {
+            get => allyHealthBarColorRgb;
+            set => SetHealthBarColor(ref allyHealthBarColorRgb, value, KeyAllyHealthBarColor);
+        }
+
+        int enemyHealthBarColorRgb = ThemeDefaultColorRgb;
+        public int EnemyHealthBarColorRgb
+        {
+            get => enemyHealthBarColorRgb;
+            set => SetHealthBarColor(ref enemyHealthBarColorRgb, value, KeyEnemyHealthBarColor);
+        }
+
+        bool allyHealthBarMatchesOwn;
+        public bool AllyHealthBarMatchesOwn
+        {
+            get => allyHealthBarMatchesOwn;
+            set
+            {
+                if (allyHealthBarMatchesOwn == value) return;
+                allyHealthBarMatchesOwn = value;
+                healthBarPaletteVersion++;
+                setInt(KeyAllyHealthBarMatchesOwn, value ? 1 : 0);
+                Changed?.Invoke();
+            }
+        }
+
+        int healthBarPaletteVersion;
+        public int HealthBarPaletteVersion => healthBarPaletteVersion;
+
+        public int GetHealthBarColorRgb(HealthBarTeam team) => team switch
+        {
+            HealthBarTeam.Own => ownHealthBarColorRgb,
+            HealthBarTeam.Ally => allyHealthBarColorRgb,
+            _ => enemyHealthBarColorRgb,
+        };
+
+        public void SetHealthBarColorRgb(HealthBarTeam team, int rgb)
+        {
+            switch (team)
+            {
+                case HealthBarTeam.Own: OwnHealthBarColorRgb = rgb; break;
+                case HealthBarTeam.Ally: AllyHealthBarColorRgb = rgb; break;
+                default: EnemyHealthBarColorRgb = rgb; break;
+            }
+        }
+
+        public int GetEffectiveHealthBarColorRgb(HealthBarTeam team)
+        {
+            var effective = team == HealthBarTeam.Ally && allyHealthBarMatchesOwn
+                ? HealthBarTeam.Own
+                : team;
+            return GetHealthBarColorRgb(effective);
+        }
+
+        public Color ResolveHealthBarColor(HealthBarTeam team) =>
+            ResolveHealthBarColor(team, in HudStyleEngine.Current, out _);
+
+        internal Color ResolveHealthBarColor(HealthBarTeam team, in HudStyleSpec spec, out bool isCustom)
+        {
+            var effective = team == HealthBarTeam.Ally && allyHealthBarMatchesOwn
+                ? HealthBarTeam.Own
+                : team;
+            int rgb = GetHealthBarColorRgb(effective);
+            if (rgb >= 0)
+            {
+                isCustom = true;
+                return HudTheme.Hex(rgb);
+            }
+            isCustom = false;
+            return effective switch
+            {
+                HealthBarTeam.Own => spec.HealthFill,
+                HealthBarTeam.Ally => spec.ManaFill,
+                _ => spec.EnemyFill,
+            };
+        }
+
+        public static int ColorToRgb(Color c)
+        {
+            int r = Mathf.Clamp(Mathf.RoundToInt(c.r * 255f), 0, 255);
+            int g = Mathf.Clamp(Mathf.RoundToInt(c.g * 255f), 0, 255);
+            int b = Mathf.Clamp(Mathf.RoundToInt(c.b * 255f), 0, 255);
+            return (r << 16) | (g << 8) | b;
+        }
+
+        public static string FormatHexRgb(int rgb) => $"#{(rgb & 0xFFFFFF):X6}";
+
+        public static bool TryParseHexRgb(string text, out int rgb)
+        {
+            rgb = ThemeDefaultColorRgb;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string s = text.Trim();
+            if (s.StartsWith("#", StringComparison.Ordinal)) s = s.Substring(1);
+            if (s.Length != 6) return false;
+            int val = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                char ch = s[i];
+                int d;
+                if (ch >= '0' && ch <= '9') d = ch - '0';
+                else if (ch >= 'a' && ch <= 'f') d = 10 + (ch - 'a');
+                else if (ch >= 'A' && ch <= 'F') d = 10 + (ch - 'A');
+                else return false;
+                val = (val << 4) | d;
+            }
+            rgb = val;
+            return true;
         }
 
         bool showCombatText;

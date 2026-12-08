@@ -8,7 +8,7 @@ namespace Fbt.Core
     public static class MetalBatTalents
     {
         // White talents (0..7, unrestricted, zero cooldown reductions)
-        /// <summary>Heavy Alloy («Тяжёлый сплав»): +200 Max HP and +10 Strength.</summary>
+        /// <summary>Heavy Alloy («Тяжёлый сплав»): +10 Strength.</summary>
         public const int HeavyAlloy = 0;
         /// <summary>Tempered Bat («Закалённая бита»): Q &amp; E knockback +100 u; wall-slammed enemies suffer -50% Move Speed for 1.0 s.</summary>
         public const int TemperedBat = 1;
@@ -20,7 +20,7 @@ namespace Fbt.Core
         public const int RecklessCharge = 4;
         /// <summary>Street Tough («Уличная закалка»): +25% Fighting Spirit gained from taking damage and +3.5 s Spirit decay delay out of combat.</summary>
         public const int StreetTough = 5;
-        /// <summary>Pitch King («Король подачи»): W gains +1 max charge (2 -&gt; 3) and airborne W/R shield objects upgrade from LVL 1 to LVL 2 shields.</summary>
+        /// <summary>Pitch King («Король подачи»): W gains +1 max charge (2 -&gt; 3) and airborne W/R objects gain a LVL 1 shield.</summary>
         public const int PitchKing = 6;
         /// <summary>Spirit Grip («Сила духа»): batted enemy projectiles deal +30% bonus damage; deflecting enemy projectiles or hitting enemies with launched objects grants +12 Spirit (instead of +8), and batting any projectile/object grants +15% Move Speed for 1.5 s.</summary>
         public const int SpiritGrip = 7;
@@ -36,13 +36,12 @@ namespace Fbt.Core
         public const int ProAthlete = 11;
 
         // Red talents (12..13, mutually exclusive capstones)
-        /// <summary>Unbroken Spirit («Несломленный дух»): lethal damage enters Undying at 1 HP while Spirit &gt; 0 (drains 20/s for 5 s, 40/s after 5 s, guaranteed death at 10 s or 0 Spirit); +45% Spirit gain; +1 extra STR per 10 Spirit; up to +15% Magic Resistance; slow &lt;50% HP heal up to 49% (round cap 25% + 0.04% per Spirit gained, hard cap 50% MaxHP); unlocks T «НЕ УПАЛ» (20 s CD, consumes all Spirit for +0.75% damage per Spirit).</summary>
+        /// <summary>Unbroken Spirit («Несломленный дух»): lethal damage enters Undying at 1 HP while Spirit &gt; 0 (drains 20/s for 5 s, 40/s after 5 s, guaranteed death at 10 s or 0 Spirit without Dante's Clock revive); +45% Spirit gain; +1 extra STR per 10 Spirit; up to +15% Magic Resistance; slow &lt;50% HP heal up to 49% (round cap 25% + 0.04% per Spirit gained, hard cap 50% MaxHP); unlocks T «НЕ УПАЛ» (20 s CD, consumes all Spirit for +0.75% damage per Spirit).</summary>
         public const int UnbrokenSpirit = 12;
         /// <summary>Technicality («Техничность»): unlocks T «ЛОВЛЮ!» (15 s CD); Q CD -1.5 s &amp; Q damage 2.0x STR; E (+1 -&gt; 2) and R (+1 -&gt; 3) launch an extra object; R pops 3 airborne objects (instead of 2); passive D projectile slow works 360° all around.</summary>
         public const int Technicality = 13;
 
         // White tuning
-        public const float HeavyAlloyMaxHealthBonus = 200f;
         public const float HeavyAlloyStrengthBonus = 10f;
         public const float TemperedBatKnockbackBonus = 100f;
         public const float TemperedBatCrippleDuration = 1.0f;
@@ -59,6 +58,7 @@ namespace Fbt.Core
         public const float StreetToughSpiritTakenScale = 1.25f;
         public const float StreetToughDecayDelayBonus = 3.5f;
         public const int PitchKingBonusCharges = 1;
+        public const int PitchKingShieldLevel = 1;
         public const float SpiritGripBattedDamageBonus = 0.30f;
         public const float SpiritGripBatSpirit = 12f;
         public const float SpiritGripHastePct = 15f;

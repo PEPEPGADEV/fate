@@ -13,6 +13,7 @@ namespace Fbt.View
     {
         readonly Vector2[] trackPts = new Vector2[6];
         Color fillBase = HudTheme.HealthFill;
+        bool literalFill;
         readonly Color trailColor = new Color(0.98f, 0.80f, 0.42f, 0.95f);
         Color reserveColor = new Color(0.27f, 0.62f, 0.88f, 0.36f);
         float fillFraction;
@@ -36,14 +37,17 @@ namespace Fbt.View
             generateVisualContent += Draw;
         }
 
-        public void SetColor(Color baseFill, Color? reserve = null)
+        public void SetColor(Color baseFill, Color? reserve = null, bool literal = false)
         {
             var res = reserve ?? reserveColor;
-            if (fillBase == baseFill && reserveColor == res) return;
+            if (fillBase == baseFill && reserveColor == res && literalFill == literal) return;
             fillBase = baseFill;
             reserveColor = res;
+            literalFill = literal;
             MarkDirtyRepaint();
         }
+
+        internal Color EffectiveFillColor => ResolveStyledFill(in HudStyleEngine.Current);
 
         public void SetFill(float fraction, float trail = 0f, float reserve = 0f, float barrier = 0f)
         {
@@ -88,6 +92,7 @@ namespace Fbt.View
 
         Color ResolveStyledFill(in HudStyleSpec spec)
         {
+            if (literalFill) return fillBase;
             if (fillBase == HudTheme.HealthFill) return spec.HealthFill;
             if (fillBase == HudTheme.ManaFill) return spec.ManaFill;
             if (fillBase == HudTheme.Enemy) return spec.EnemyFill;

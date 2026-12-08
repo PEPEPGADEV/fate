@@ -90,7 +90,9 @@ namespace Fbt.View
 
         public bool IsOpen { get; private set; }
         public bool IsCapturingKey => captureKind != CaptureKind.None;
-        public bool EditingText => IsOpen && currentTab == "music" && musicPanel != null && musicPanel.EditingText;
+        public bool EditingText => IsOpen && (
+            (currentTab == "music" && musicPanel != null && musicPanel.EditingText)
+            || (currentTab == "selection" && IsEditingHealthBarHex()));
 
         public SettingsMenu(VisualElement root, GameSettings settings, Camera cam, Func<bool> isInMatch = null, Action leaveMatch = null)
         {
@@ -278,7 +280,8 @@ namespace Fbt.View
             }
             if (EditingText)
             {
-                musicPanel?.CancelEditing();
+                if (currentTab == "music") musicPanel?.CancelEditing();
+                else CancelHealthBarHexEdit();
                 return true;
             }
             Show(false);
@@ -314,6 +317,7 @@ namespace Fbt.View
         void RebuildActiveTab()
         {
             musicPanel?.Detach();
+            ClearHealthBarColorUi();
             content.Clear();
             slotBindButtons.Clear();
             itemBindButtons.Clear();

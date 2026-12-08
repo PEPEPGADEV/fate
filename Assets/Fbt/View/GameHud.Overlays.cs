@@ -867,8 +867,19 @@ namespace Fbt.View
             if (pctAlly != shownZonePctAlly || pctEnemy != shownZonePctEnemy || ownTeam != shownZoneOwnTeam)
             {
                 shownZonePctAlly = pctAlly; shownZonePctEnemy = pctEnemy; shownZoneOwnTeam = ownTeam;
-                if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Команда 1" : "Команда 2")}: {pctAlly}%";
-                if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Команда 2" : "Команда 1")}: {pctEnemy}%";
+                bool ownIsRed = ownTeam == 1;
+                if (zoneAlly != null)
+                {
+                    zoneAlly.text = $"{(ownIsRed ? "Красные" : "Синие")}: {pctAlly}%";
+                    HudChrome.SetClass(zoneAlly, "team-blue", !ownIsRed);
+                    HudChrome.SetClass(zoneAlly, "team-red", ownIsRed);
+                }
+                if (zoneEnemy != null)
+                {
+                    zoneEnemy.text = $"{(ownIsRed ? "Синие" : "Красные")}: {pctEnemy}%";
+                    HudChrome.SetClass(zoneEnemy, "team-blue", ownIsRed);
+                    HudChrome.SetClass(zoneEnemy, "team-red", !ownIsRed);
+                }
             }
             if (rounds.ZoneContested != shownZoneContested) { shownZoneContested = rounds.ZoneContested; HudChrome.SetClass(roundZoneBar, "contested", shownZoneContested); }
         }

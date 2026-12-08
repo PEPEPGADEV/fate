@@ -93,7 +93,7 @@ namespace Fbt.View
                 desc.TalentPoints("red", "НЕСЛОМЛЕННЫЙ ДУХ", null,
                     $"Предел Духа {DescriptionBlocks.Val(DescriptionBlocks.Num(MetalBatTalents.UnbrokenSpiritMaxSpirit, "0"))}, набор {DescriptionBlocks.Val($"+{Mathf.RoundToInt((MetalBatTalents.UnbrokenSpiritGainScale - 1f) * 100f)}%")}, до {DescriptionBlocks.Guard($"+{Mathf.RoundToInt(MetalBatTalents.UnbrokenSpiritMaxMagicResist * 100f)}%")} маг. сопротивления.",
                     $"При {DescriptionBlocks.Val("<50% HP")} лечит до {DescriptionBlocks.Guard("49% HP")} ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBasePctPerSec * 100f, "0.#")}%–{DescriptionBlocks.Num((MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f, "0.#")}% макс. HP/с; предел за раунд: {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f, "0")}% + {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f, "0.##")}% за 1 Духа, максимум {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f, "0")}% — сейчас {DescriptionBlocks.Val($"{DescriptionBlocks.Num(capPct, "0.#")}%")}{liveHeal}).",
-                    $"При смертельном уроне {DescriptionBlocks.Muted("(1 раз за раунд)")} остаётся на {DescriptionBlocks.Guard("1 HP")}, пока есть Дух ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainEarly, "0")}/с первые {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")}, затем {DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainLate, "0")}/с; гарантированная смерть через {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingMaxDuration, "0")}).");
+                    $"При смертельном уроне {DescriptionBlocks.Muted("(1 раз за раунд)")} остаётся на {DescriptionBlocks.Guard("1 HP")}, пока есть Дух ({DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainEarly, "0")}/с первые {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")}, затем {DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainLate, "0")}/с; гарантированная смерть через {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingMaxDuration, "0")}, без воскрешения от Часов Данте).");
             }
             if (spiritGrip)
             {
@@ -127,9 +127,10 @@ namespace Fbt.View
             float qKb = MetalBatTalents.HeavyBallQKnockbackDistance
                 + (MetalBatTalents.HasTemperedBat(u) ? MetalBatTalents.TemperedBatKnockbackBonus : 0f);
             return DescriptionBlocks.Create()
-                .Summary("Направленный в цель апперкот битой, подбрасывающий врага высоко в воздух для добивания «Хоум-раном» (Q).")
+                .Summary("Направленный в цель апперкот битой, подбрасывающий врага высоко в воздух и сбрасывающий перезарядку «Хоум-рана» (Q) для добивания.")
                 .Stat("Урон", DescriptionBlocks.Damage(MbApDmg(u, hb.DamageMultiplier), $"{DescriptionBlocks.Num(hb.DamageMultiplier, "0.##")} × СИЛ", isPure: false))
                 .Stat("Подбрасывание", $"оглушение в воздухе {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(hb.LaunchDuration))}")
+                .Stat("Сброс Q", $"мгновенно откатывает {DescriptionBlocks.Val("Q")} {DescriptionBlocks.Muted("(+1 заряд при 2 зарядах Q)")}")
                 .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(hb.CastRange, "0")))
                 .Talent(
                     "yellow",
@@ -165,7 +166,7 @@ namespace Fbt.View
             int maxCharges = q.EffectiveMaxCharges(u);
 
             var desc = DescriptionBlocks.Create()
-                .Summary("Наводимый горизонтальный взмах битой перед собой, отбрасывающий врагов, отбивающий снаряды и запускающий уличные объекты.")
+                .Summary("Горизонтальный взмах битой перед собой, отбрасывающий врагов, отбивающий снаряды и запускающий уличные объекты.")
                 .Stat("Урон", DescriptionBlocks.Damage(MbApDmg(u, dmgMult), $"{DescriptionBlocks.Num(dmgMult, "0.##")} × СИЛ", isPure: false))
                 .Stat("Зона взмаха", $"полукруг {DescriptionBlocks.Val($"{DescriptionBlocks.Num(q.SwingAngle, "0")}°")} · радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(q.SwingRadius, "0"))}")
                 .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(q.KnockbackStunDuration))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(kb, "0"))} {DescriptionBlocks.Muted("(боулинг)")}")
@@ -238,10 +239,14 @@ namespace Fbt.View
                     ? $"{DescriptionBlocks.Val($"{w.Charges}/{maxCharges}")} {DescriptionBlocks.Muted($"· восстановление {DescriptionBlocks.Sec(restore, "0.#")}")}"
                     : $"{DescriptionBlocks.Val(maxCharges.ToString())} {DescriptionBlocks.Muted($"· восстановление {DescriptionBlocks.Sec(restore, "0.#")}")}");
 
-            return DescriptionBlocks.Create()
-                .Summary("Наводимым движением подбрасывает перед собой уличный предмет, который зависает в воздухе как щит и готов к отбиванию битой.")
-                .Stat("Подбрасывание", $"впереди на {DescriptionBlocks.Val(DescriptionBlocks.Num(w.TossForwardOffset, "0"))} {DescriptionBlocks.Muted("· в воздухе")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.AirDuration))}")
-                .Stat("Щит в воздухе", $"{DescriptionBlocks.Guard($"LVL {shieldLvl}")} {DescriptionBlocks.Muted("· останавливает вражеские снаряды, рывки и способности")}")
+            var desc = DescriptionBlocks.Create()
+                .Summary(shieldLvl > 0
+                    ? "Наводимым движением подбрасывает перед собой уличный предмет, который зависает в воздухе как щит и готов к отбиванию битой."
+                    : "Наводимым движением подбрасывает перед собой уличный предмет, готовый к отбиванию битой.")
+                .Stat("Подбрасывание", $"впереди на {DescriptionBlocks.Val(DescriptionBlocks.Num(w.TossForwardOffset, "0"))} {DescriptionBlocks.Muted("· в воздухе")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(w.AirDuration))}");
+            if (shieldLvl > 0)
+                desc.Stat("Щит в воздухе", $"{DescriptionBlocks.Guard($"LVL {shieldLvl}")} {DescriptionBlocks.Muted("· останавливает вражеские снаряды, рывки и способности")}");
+            return desc
                 .Stat("Заряды", chargesVal)
                 .Stat("Отбитый объект", $"снаряд {DescriptionBlocks.Guard($"LVL {battedLvl}")} {DescriptionBlocks.Muted("при ударе Q / E / R · сохраняет урон (0.6–0.75 × СИЛ), оглушение и отбрасывание объекта")}")
                 .ToString();
@@ -344,18 +349,24 @@ namespace Fbt.View
         {
             if (!(a is Core.MetalBatR r)) return null;
             int effLvl = r.EffectiveCombatLevel(u);
-            int shieldLvl = Simulation.BoostDefenseLevel(u, 1 + (MetalBatTalents.HasPitchKing(u) ? 1 : 0));
+            int shieldLvl = Core.MetalBatW.ResolveAirborneShieldLevel(u);
             int maxProps = r.EffectiveMaxPropsLaunched(u);
             int popCount = r.EffectivePopPropCount(u);
 
+            string popStat = shieldLvl > 0
+                ? $"подбрасывает {DescriptionBlocks.Val(popCount.ToString())} объекта перед собой на {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.PopAirDuration))} · щит {DescriptionBlocks.Guard($"LVL {shieldLvl}")}"
+                : $"подбрасывает {DescriptionBlocks.Val(popCount.ToString())} объекта перед собой на {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.PopAirDuration))} {DescriptionBlocks.Muted("(готовы к отбиванию битой)")}";
+
             return DescriptionBlocks.Create()
-                .Summary("Наводимый сокрушительный удар битой по земле, отбивающий снаряды на линии, запускающий уличные объекты и подбрасывающий щиты перед собой.")
+                .Summary(shieldLvl > 0
+                    ? "Сокрушительный удар битой по земле, отбивающий снаряды на линии, запускающий уличные объекты и подбрасывающий щиты перед собой."
+                    : "Сокрушительный удар битой по земле, отбивающий снаряды на линии, запускающий уличные объекты и подбрасывающий предметы перед собой.")
                 .Stat("Урон", DescriptionBlocks.Damage(MbApDmg(u, r.DamageMultiplier), $"{DescriptionBlocks.Num(r.DamageMultiplier, "0.##")} × СИЛ", isPure: false))
                 .Stat("Зона удара", $"полоса {DescriptionBlocks.Val($"{DescriptionBlocks.Num(r.LineLength, "0")} × {DescriptionBlocks.Num(r.LineWidth, "0")}")} · кратер радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(r.CraterRadius, "0"))}")
                 .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StunDuration))} {DescriptionBlocks.Muted("· подбрасывание и отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.KnockbackDistance, "0"))} {DescriptionBlocks.Muted("(боулинг)")}")
                 .Stat("Снаряды", $"отбивает все снаряды на линии до {DescriptionBlocks.Guard($"LVL {effLvl + 1}")} {DescriptionBlocks.Muted("· скорость ×2")}")
                 .Stat("Объекты", $"запускает до {DescriptionBlocks.Val(maxProps.ToString())} уличных объектов в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(r.PropLaunchRadius, "0"))} от кратера")
-                .Stat("Объекты-щиты", $"подбрасывает {DescriptionBlocks.Val(popCount.ToString())} объекта перед собой на {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.PopAirDuration))} · щит {DescriptionBlocks.Guard($"LVL {shieldLvl}")}")
+                .Stat(shieldLvl > 0 ? "Объекты-щиты" : "Подброс объектов", popStat)
                 .ToString();
         }
 

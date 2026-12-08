@@ -398,8 +398,7 @@ namespace Fbt.View
             desc = node.Index switch
             {
                 MetalBatTalents.HeavyAlloy => DescriptionBlocks.Create()
-                    .Summary("Повышает максимальный запас здоровья и базовую Силу Стальной Биты.")
-                    .Stat("Макс. здоровье", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(MetalBatTalents.HeavyAlloyMaxHealthBonus, "0")}")} {DescriptionBlocks.Muted("(2300 → 2500)")}")
+                    .Summary("Повышает базовую Силу Стальной Биты.")
                     .Stat("Сила", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(MetalBatTalents.HeavyAlloyStrengthBonus, "0")}")} {DescriptionBlocks.Muted("(72 → 82)")}")
                     .ToString(),
                 MetalBatTalents.TemperedBat => DescriptionBlocks.Create()
@@ -440,9 +439,9 @@ namespace Fbt.View
                 MetalBatTalents.PitchKing => DescriptionBlocks.Create()
                     .AbilityIcon("W", "Hud/metal_bat_w", "Использование окружения")
                     .AbilityIcon("R", "Hud/metal_bat_r", "Избиение Дракона")
-                    .Summary("Даёт дополнительный заряд W и усиливает уровень защиты подброшенных объектов-щитов от W и R.")
+                    .Summary("Даёт дополнительный заряд W и наделяет подброшенные от W и R объекты защитой в воздухе.")
                     .Stat("Заряды W", $"{DescriptionBlocks.Val($"+{MetalBatTalents.PitchKingBonusCharges}")} {DescriptionBlocks.Muted("(2 → 3)")}")
-                    .Stat("Щиты W и R", $"{DescriptionBlocks.Guard("+1 LVL")} {DescriptionBlocks.Muted("(LVL 1 → LVL 2)")}")
+                    .Stat("Щиты W и R", $"{DescriptionBlocks.Guard($"LVL {MetalBatTalents.PitchKingShieldLevel}")} {DescriptionBlocks.Muted("(нет → LVL 1 · останавливают снаряды, рывки и способности)")}")
                     .ToString(),
                 MetalBatTalents.SpiritGrip => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/metal_bat_d", "Боевой Дух и Глаз Бэттера")
@@ -463,10 +462,10 @@ namespace Fbt.View
                 MetalBatTalents.HeavyBall => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/metal_bat_d2", "Тяжёлый мяч")
                     .AbilityIcon("Q", "Hud/metal_bat_q", "Хоум-ран")
-                    .Summary("Открывает активную способность D и позволяет отбивать подброшенного врага «Хоум-раном» (Q) как тяжёлый снаряд.")
+                    .Summary("Открывает активную способность D, сбрасывающую перезарядку «Хоум-рана» (Q), и позволяет отбивать подброшенного врага как тяжёлый снаряд.")
                     .TalentPoints("yellow", "D · ТЯЖЁЛЫЙ МЯЧ", "Hud/metal_bat_d2",
                         $"Направленный в цель апперкот: дальность {DescriptionBlocks.Val("350")} · подготовка {DescriptionBlocks.Val("0.26\u00A0с")} · КД {DescriptionBlocks.Val("12\u00A0с")} · {DescriptionBlocks.Val("LVL 2")}.",
-                        $"Наносит {DescriptionBlocks.Accent("0.9 × СИЛ")} {DescriptionBlocks.Muted("(маг.)")} и подбрасывает врага высоко в воздух на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(MetalBatTalents.HeavyBallLaunchDuration))} {DescriptionBlocks.Muted("(оглушение)")}.")
+                        $"Наносит {DescriptionBlocks.Accent("1.2 × СИЛ")} {DescriptionBlocks.Muted("(маг.)")}, подбрасывает врага высоко в воздух на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(MetalBatTalents.HeavyBallLaunchDuration))} {DescriptionBlocks.Muted("(оглушение)")} и мгновенно откатывает {DescriptionBlocks.Val("Q")} {DescriptionBlocks.Muted("(+1 заряд при 2 зарядах Q)")}.")
                     .TalentPoints("yellow", "СВЕРХ-УДАР Q ПО ПОДБРОШЕННОЙ ЦЕЛИ", "Hud/metal_bat_q",
                         $"«Хоум-ран» (Q) бьёт цель как объект: {DescriptionBlocks.Guard("+1 LVL")} {DescriptionBlocks.Muted("(LVL 2)")}, доп. урон {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(MetalBatTalents.HeavyBallQBonusDamageMult, "0.##")} × СИЛ")} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(MetalBatTalents.HeavyBallQStunDuration))} {DescriptionBlocks.Muted("(вместо 0.2\u00A0с)")}.",
                         $"Отправляет цель в полёт на {DescriptionBlocks.Val(DescriptionBlocks.Num(MetalBatTalents.HeavyBallQKnockbackDistance, "0"))} {DescriptionBlocks.Muted("(1060 с «Закалённой битой»)")} и сметает всех врагов на пути, заставляя их лететь вместе.")
@@ -496,7 +495,7 @@ namespace Fbt.View
                         $"Максимум Духа повышен до {DescriptionBlocks.Val(DescriptionBlocks.Num(MetalBatTalents.UnbrokenSpiritMaxSpirit, "0"))} {DescriptionBlocks.Muted("(100 → 150)")}, набор ускорен на {DescriptionBlocks.Val($"+{Mathf.RoundToInt((MetalBatTalents.UnbrokenSpiritGainScale - 1f) * 100f)}%")}, бонус Силы увеличен на {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(MetalBatTalents.UnbrokenSpiritExtraStrengthPer10, "0.#")}")} за 10 Духа {DescriptionBlocks.Muted("(1.5 → 2.5 · до +37.5 СИЛ)")}, предел скорости передвижения до {DescriptionBlocks.Guard("+118.75")} и скорости подготовки до {DescriptionBlocks.Val("+35%")}.",
                         $"Даёт до {DescriptionBlocks.Guard($"+{Mathf.RoundToInt(MetalBatTalents.UnbrokenSpiritMaxMagicResist * 100f)}%")} маг. сопротивления {DescriptionBlocks.Muted($"(при {DescriptionBlocks.Num(MetalBatTalents.UnbrokenSpiritMaxSpirit, "0")} Духа)")}.",
                         $"При {DescriptionBlocks.Val("<50% HP")} лечит до {DescriptionBlocks.Guard("49% HP")} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBasePctPerSec * 100f, "0.#")}%–{DescriptionBlocks.Num((MetalBatTalents.UnbrokenHealBasePctPerSec + MetalBatTalents.UnbrokenHealSpiritPctPerSec) * 100f, "0.#")}% макс. HP/с)")}; предел за раунд — {DescriptionBlocks.Val($"{DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealBaseRoundCapFraction * 100f, "0")}%")} + {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 100f, "0.##")}% макс. HP за 1 ед. набранного Духа {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealCapFractionPerSpirit * 10000f, "0.#")}% за 100 Духа, максимум {DescriptionBlocks.Num(MetalBatTalents.UnbrokenHealMaxRoundCapFraction * 100f, "0")}% · остаток виден на индикаторе эффекта)")}.",
-                        $"При смертельном уроне {DescriptionBlocks.Muted("(1 раз за раунд, пока есть Дух)")} остаётся на {DescriptionBlocks.Guard("1 HP")}: Дух расходуется по {DescriptionBlocks.Val($"{DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainEarly, "0")}/с")} первые {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")} и по {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainLate, "0")}/с")} после {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")} {DescriptionBlocks.Muted($"(гарантированная смерть при 0 Духа или через {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingMaxDuration, "0")})")}.")
+                        $"При смертельном уроне {DescriptionBlocks.Muted("(1 раз за раунд, пока есть Дух)")} остаётся на {DescriptionBlocks.Guard("1 HP")}: Дух расходуется по {DescriptionBlocks.Val($"{DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainEarly, "0")}/с")} первые {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")} и по {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(MetalBatTalents.UnbrokenUndyingDrainLate, "0")}/с")} после {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingEscalationTime, "0")} {DescriptionBlocks.Muted($"(гарантированная смерть при 0 Духа или через {DescriptionBlocks.Sec(MetalBatTalents.UnbrokenUndyingMaxDuration, "0")}; Часы Данте не воскрешают после этой смерти)")}.")
                     .TalentPoints("red", "T · НЕ УПАЛ", "Hud/metal_bat_t",
                         $"Мгновенная стойка контратаки {DescriptionBlocks.Guard("1\u00A0с")} {DescriptionBlocks.Muted("(КД 20\u00A0с, LVL 3)")}: доступна только в бессмертии или при {DescriptionBlocks.Val("<50% HP")}.",
                         $"Блокирует вражеский урон, обрывает рывок и подготовку атакующего, оглушает его на {DescriptionBlocks.Ctrl("0.66\u00A0с")} и переносит Стальную Биту за спину цели.",
@@ -515,7 +514,7 @@ namespace Fbt.View
                         $"По герою: 1-е нажатие отбивает врага обратно ({DescriptionBlocks.Accent("0.9 × СИЛ")}, оглушение {DescriptionBlocks.Ctrl("0.3\u00A0с")}, отбрасывание {DescriptionBlocks.Val("620")}) и открывает 2-е нажатие {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Sec(MetalBatTCatch.Stage1MaxDuration, "0.#")})")} для удара по земле.")
                     .TalentPoints("red", "МАСТЕРСТВО БИТЫ (Q / E / R / D)", "Hud/metal_bat_q",
                         $"«Хоум-ран» (Q): перезарядка {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(MetalBatTalents.TechnicalityQCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(4.5 → 3\u00A0с)")}, урон увеличен до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(MetalBatTalents.TechnicalityQDamageMultiplier, "0.#")} × СИЛ")} {DescriptionBlocks.Muted("(1.2 → 1.5 × СИЛ)")}.",
-                        $"«Наскок» (E, {DescriptionBlocks.Val($"{MetalBatE.MaxPropsPerDash} → {MetalBatE.MaxPropsPerDash + MetalBatTalents.TechnicalityBonusProps}")}) и «Избиение Дракона» (R, {DescriptionBlocks.Val($"{MetalBatR.MaxPropsLaunched} → {MetalBatR.MaxPropsLaunched + MetalBatTalents.TechnicalityBonusProps}")}) запускают на {DescriptionBlocks.Val($"+{MetalBatTalents.TechnicalityBonusProps}")} объект больше; R подбрасывает {DescriptionBlocks.Val("3")} объекта-щита вместо {DescriptionBlocks.Val("2")}.",
+                        $"«Наскок» (E, {DescriptionBlocks.Val($"{MetalBatE.MaxPropsPerDash} → {MetalBatE.MaxPropsPerDash + MetalBatTalents.TechnicalityBonusProps}")}) и «Избиение Дракона» (R, {DescriptionBlocks.Val($"{MetalBatR.MaxPropsLaunched} → {MetalBatR.MaxPropsLaunched + MetalBatTalents.TechnicalityBonusProps}")}) запускают на {DescriptionBlocks.Val($"+{MetalBatTalents.TechnicalityBonusProps}")} объект больше; R подбрасывает {DescriptionBlocks.Val("3")} объекта вместо {DescriptionBlocks.Val("2")}.",
                         $"«Глаз Бэттера» (D): замедление чужих снарядов действует на все {DescriptionBlocks.Val("360°")} вокруг Стальной Биты {DescriptionBlocks.Muted("(160° → 360°)")}.")
                     .ToString(),
                 _ => null,

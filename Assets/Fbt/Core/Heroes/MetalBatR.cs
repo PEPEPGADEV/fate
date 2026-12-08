@@ -6,12 +6,12 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Metal Bat R (metal_bat_r — Dragon Thrashing):
-    /// Steerable 0.46 s cast (accelerated by Fighting Spirit), 20.0 s CD, LVL 2 (no bonus LVL from Spirit).
+    /// Direction-locked 0.46 s cast (accelerated by Fighting Spirit), 20.0 s CD, LVL 2 (no bonus LVL from Spirit).
     /// Heavy overhead ground smash across a 620 × 220 u shockwave line and a 330 u crater 330 u ahead:
     /// deals 2.0 × STR + 0.65 s stun + 460 u knockback (height 160 u, aimed toward clicked point w/ Pro Athlete),
     /// bats all projectiles in line at 2.0× speed, launches up to 2 street/airborne objects (3 w/ Red 2 Technicality)
     /// within 460 u of impact, AND pops up 2 airborne street objects (3 w/ Red 2 Technicality; cast-iron manhole covers
-    /// on roads; LVL 1 shields, LVL 2 w/ Pitch King) right in front of Metal Bat ready to be batted by Q!
+    /// on roads; no shield base, LVL 1 shields w/ Pitch King) right in front of Metal Bat ready to be batted by Q!
     /// </summary>
     public sealed class MetalBatR : Ability
     {
@@ -79,21 +79,12 @@ namespace Fbt.Core
         public override float RangeHint => LineLength;
         public override float AreaHint => CraterRadius;
         public override bool AimOnHudClick => true;
-        public override bool CanSteerCast => true;
         internal override bool CollidesKnockbackWithUnits => true;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
-        }
-
-        protected internal override bool OnCastAim(Simulation sim, Unit caster, Vector2 point)
-        {
-            if (!Simulation.TryDirection(caster.Position, point, out var dir, out _)) return false;
-            Simulation.Face(caster, dir, instant: false);
-            caster.CastTarget = CastTarget.At(point);
-            return true;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
@@ -162,8 +153,7 @@ namespace Fbt.Core
         void PopAirborneDebris(Simulation sim, Unit caster, Vector2 dir, int count)
         {
             if (count <= 0) return;
-            byte shieldLvl = (byte)Math.Clamp(
-                Simulation.BoostDefenseLevel(caster, 1 + (MetalBatTalents.HasPitchKing(caster) ? 1 : 0)), 1, 5);
+            byte shieldLvl = (byte)Math.Clamp(MetalBatW.ResolveAirborneShieldLevel(caster), 0, 5);
             float baseYaw = MathF.Atan2(dir.Y, dir.X);
 
             for (int i = 0; i < count; i++)

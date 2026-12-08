@@ -841,6 +841,8 @@ namespace Fbt.Core.Tests
             float fBaseCd = mb.Abilities[4].EffectiveCooldown(mb);
             float rBaseCd = mb.Abilities[5].EffectiveCooldown(mb);
 
+            Assert.AreEqual(0, MetalBatW.Of(mb).EffectiveShieldLevel(mb), "Base W airborne objects must have no shield before Pitch King.");
+
             // Unlock all 8 White talents.
             Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.White, 8));
             for (int i = 0; i < 8; i++)
@@ -853,11 +855,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(fBaseCd, mb.Abilities[4].EffectiveCooldown(mb), 1e-4f);
             Assert.AreEqual(rBaseCd, mb.Abilities[5].EffectiveCooldown(mb), 1e-4f);
 
-            // W0 HeavyAlloy (+200 MaxHP, +10 STR) & W6 PitchKing (3 W charges, LVL 2 shield).
-            Assert.AreEqual(2500f, mb.MaxHealth, 1e-2f);
+            // W0 HeavyAlloy (+10 STR, no MaxHP bonus) & W6 PitchKing (3 W charges, LVL 1 airborne shield).
+            Assert.AreEqual(2300f, mb.MaxHealth, 1e-2f);
+            Assert.AreEqual(2300f, mb.Health, 1e-2f);
             Assert.AreEqual(82f, mb.Strength, 1e-2f);
             Assert.AreEqual(3, MetalBatW.Of(mb).EffectiveMaxCharges(mb));
-            Assert.AreEqual(2, MetalBatW.Of(mb).EffectiveShieldLevel(mb));
+            Assert.AreEqual(1, MetalBatW.Of(mb).EffectiveShieldLevel(mb));
 
             // W1 TemperedBat (+100 u KB, wall-slam -50% slow for 1.0 s with zero heal reduction).
             Assert.AreEqual(500f, MetalBatQ.Of(mb).EffectiveKnockbackDistance(mb), 1e-2f);

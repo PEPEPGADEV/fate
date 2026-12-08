@@ -884,9 +884,16 @@ namespace Fbt.Core
         internal static bool IsFinite(Vector2 v) =>
             !float.IsNaN(v.X) && !float.IsInfinity(v.X) && !float.IsNaN(v.Y) && !float.IsInfinity(v.Y);
 
-        internal void ForceKill(Unit unit)
+        internal void ForceKill(Unit unit, bool preventRevive = false)
         {
             if (!IsAuthority || unit == null || !unit.IsAlive) return;
+            if (preventRevive)
+            {
+                for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                    if (unit.modifiers[i] is DanteClockModifier)
+                        unit.modifiers.RemoveAt(i);
+                unit.RoundRevivePending = false;
+            }
             unit.Health = 0f;
             Kill(unit);
         }

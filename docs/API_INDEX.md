@@ -756,7 +756,7 @@ Vector2 FindClearSpace(Unit unit, Vector2 desired)
 DynamicMapProp FindDynamicProp(int propId)
 internal void FinishDanteClock(Unit hero, DanteClockModifier dante)
 void ForceEndHeroCombos(Unit hero)
-internal void ForceKill(Unit unit)
+internal void ForceKill(Unit unit, bool preventRevive = false)
 void GetArenaBounds(Vector2 referencePos, out Vector2 min, out Vector2 max)
 int GetBaseShopBaseCost(Unit hero, ItemId id)
 int GetBaseShopItemCost(Unit hero, ItemId id)
@@ -1206,12 +1206,18 @@ const int MinFreeCameraSpeed = 1000
 const int MinRenderScale = 50
 const int MinUiScale = 70
 const int SlotCount = 8
+const int ThemeDefaultColorRgb = -1
 static GameSettings Current { get; }
+static int ColorToRgb(Color c)
+static string FormatHexRgb(int rgb)
 static string FormatKey(Key key)
 static string GetActionLabel(ActionBinding action)
 static string GetItemSlotLabel(int slot)
 static string GetSlotLabel(int slot)
 static bool IsBindableKey(Key key)
+static bool TryParseHexRgb(string text, out int rgb)
+int AllyHealthBarColorRgb { get; set; }
+bool AllyHealthBarMatchesOwn { get; set; }
 int AntiAliasing { get; set; }
 bool AoeOnAim { get; set; }
 CastMode AttackMoveCastMode { get; set; }
@@ -1227,8 +1233,10 @@ CastMode DefaultCastMode { get; set; }
 FullScreenMode DisplayMode { get; set; }
 bool EdgePan { get; set; }
 int EdgePanWidth { get; set; }
+int EnemyHealthBarColorRgb { get; set; }
 int FpsLimit { get; set; }
 int FreeCameraSpeed { get; set; }
+int HealthBarPaletteVersion { get; }
 bool HoldChargeRelease { get; set; }
 bool HoverHighlight { get; set; }
 float InterfaceVolume { get; }
@@ -1240,6 +1248,7 @@ bool MusicRepeat { get; set; }
 bool MusicShuffle { get; set; }
 float MusicVolume { get; }
 int MusicVolumePercent { get; set; }
+int OwnHealthBarColorRgb { get; set; }
 bool PostProcessing { get; set; }
 bool RangeOnAim { get; set; }
 bool RangeOnHover { get; set; }
@@ -1270,8 +1279,10 @@ void ApplyAudio(bool appFocused = true)
 void ApplyVideo(Camera cam, bool applyResolution = false)
 InputBind GetActionBind(ActionBinding action)
 CastMode GetEffectiveAttackMoveCastMode()
+int GetEffectiveHealthBarColorRgb(HealthBarTeam team)
 CastMode GetEffectiveItemCastMode(int slot)
 CastMode GetEffectiveSlotCastMode(int slot)
+int GetHealthBarColorRgb(HealthBarTeam team)
 InputBind GetItemBind(int slot)
 CastMode GetRawItemCastMode(int slot)
 CastMode GetRawSlotCastMode(int slot)
@@ -1282,9 +1293,11 @@ bool RebindAction(ActionBinding action, Key key)
 bool RebindSlot(int slot, Key key)
 void ResetTab(string tabId)
 void ResetToDefaults()
+Color ResolveHealthBarColor(HealthBarTeam team)
 void Save()
 string SetActionBind(ActionBinding action, InputBind bind)
 void SetCastMode(int slot, CastMode mode)
+void SetHealthBarColorRgb(HealthBarTeam team, int rgb)
 string SetItemBind(int slot, InputBind bind)
 void SetItemCastMode(int slot, CastMode mode)
 string SetSlotBind(int slot, InputBind bind)

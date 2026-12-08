@@ -27,31 +27,28 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
   `MatchPodiumOverlay.cs`, `ScoreboardPanel.cs`, `LayerAuditFixTests.cs`): made `GameNet.StartQuickPlay` run fully
   offline (`GameNet.IsSoloSandbox`, zero FishNet sockets/ports, direct local match/lobby actions, `GameNet.IsSessionActive`
   & `GameNet.IsHostAuthority`, `"ПОЛИГОН"` HUD badge, hidden `"НОВЫЙ ДРАФТ"` button), removed quick-join opponent hijack,
-  and verified `GameNet.StartLobbyRoom` server-socket bind before connecting the local client so a busy port `7770` fails
-  cleanly instead of joining another local host.
-- **Balance sweep, team-color fix & spectator perspective** (`dante_clock.kv.txt`, `doom_shroom.kv.txt`,
-  `craft_beer.kv.txt`, `vanish_step.kv.txt`, `ilyasviel.kv.txt`, `zenitsu_abilities.kv.txt`, `Items.cs`,
+  and verified `GameNet.StartLobbyRoom` server-socket bind before connecting the local client.
+- **Balance sweep, real top-bar team colors, spectator perspective & custom HP bar colors** (`Items.cs`,
   `SimulationItems.cs`, `RoundState.cs`, `MasterIlyasviel.cs`, `Modifier.cs`, `Ikki.cs`, `ZenitsuCombo.cs`,
-  `HudChrome.cs`, `DuelTopBar.cs`, `UnitBars.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `HudMinimap.cs`,
-  `UnitViews.cs`, `UnitViews.Events.cs`, `BaseZoneView.cs`, `PatchNotesPanel.cs`): raised `ItemId.DanteClock` CD
-  to `120` s, stopped `ItemId.ZelretchSword` refreshing another `ItemId.ZelretchSword`, doubled `ItemId.DoomShroom`
-  damage (`1600`/`500`) and removed `fire-chen-hit1.mdx` victim VFX, cut `ItemId.CraftBeer` cost to `1500` g, set
-  `ItemId.VanishStep` fade delay to `1.5` s, cut `RoundState.GrailStatBonus` to `10`, reworked `IlyasvielBlessing`
-  (`15`/`25` s, `+10%`/`+20%` dmg, `+1` LVL upgraded only), removed healing lock on `IkkiTalents.CursedShura`,
-  capped Zenitsu Q/W/E/R/T max dash speeds to `3800`, removed `ZenitsuCombo` fog/sky vision while revealing G-Q on map/FoW,
-  renamed teams to neutral "Команда 1 / Команда 2" with ally-left / enemy-right HUD, and added `HudChrome.SpectatorTeam` switcher.
-- **Zenitsu balance, T distant re-aim & passive charge** (`zenitsu_abilities.kv.txt`, `ZenitsuTalents.cs`,
-  `ZenitsuD.cs`, `ZenitsuT.cs`, `ZenitsuChargedDash.cs`, `Ability.cs`, `PlayerInput.Vector.cs`,
-  `AbilityVisuals.Zenitsu.cs`, `TalentVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`): removed
-  `ZenitsuTalents.EndlessMarkLightningStun`, raised Q/W/E CD (`15 -> 20` s), set R/T to `LVL 2`, nerfed `ZenitsuD`
-  base multiplier (`1.75 -> 1.3125`), added base `ZenitsuD.BasePassiveChargePerSecond` (`0.1/s`, Red 2 adds `+0.1/s`),
-  made distant `ZenitsuT` re-aim at `ThunderDanceStage.DistantWindup` entry, and
-  fixed `PlayerInput.Vector.cs` via `IVectorBounceAbility.PassesThroughTerrain`.
-- **Fuyuki render-batch/shadow optimization & Unified Server Timeline netcode** (`FuyukiMapOptimizer.cs`,
-  `FogOfWarView.cs`, `Prediction.cs`, `RemoteInterpolation.cs`, `SnapshotCompression.cs`, `GameNet.cs`,
-  `PlayerInput.cs`, `GameSettings.cs`, `Ikki.cs`, `DoomShroomTests.cs`): static palette/chunk optimization (idle FPS
-  `~165 -> 199`), 60 Hz server timeline, pre-tick `PlayerInput`, immediate discrete sends, LZ4 `SnapshotCompressor`,
-  `GameSettings.HoldChargeRelease`, `IkkiEE` defense bypass, and `ItemId.DoomShroom`.
+  `HudChrome.cs`, `HudStyleEngine.cs`, `GameSettings.cs`, `SettingsMenu.HealthBarColors.cs`, `DuelTopBar.cs`,
+  `UnitBars.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `HudMinimap.cs`, `PatchNotesPanel.cs`): raised `ItemId.DanteClock`
+  CD (`120` s), stopped `ItemId.ZelretchSword` self-refresh, doubled `ItemId.DoomShroom` damage (`1600`/`500`), cut
+  `ItemId.CraftBeer` to `1500` g, set `ItemId.VanishStep` fade to `1.5` s, cut `RoundState.GrailStatBonus` to `10`,
+  reworked `IlyasvielBlessing` (`15`/`25` s, `+10%`/`+20%`, `+1` LVL upgraded only), removed `IkkiTalents.CursedShura`
+  heal lock, capped Zenitsu dash speeds (`3800`), added per-role `HealthBarTeam` color customization +
+  `GameSettings.AllyHealthBarMatchesOwn`, switched `DuelHeaderChrome`/top-bar/zone labels to real `Unit.Team` colors,
+  and added `HudChrome.SpectatorTeam` switcher.
+- **Zenitsu & Metal Bat balance** (`zenitsu_abilities.kv.txt`, `ZenitsuTalents.cs`, `ZenitsuD.cs`, `ZenitsuT.cs`,
+  `PlayerInput.Vector.cs`, `Simulation.cs`, `MetalBatModifiers.cs`, `MetalBatTalents.cs`, `MetalBatD.cs`, `MetalBatQ.cs`,
+  `MetalBatW.cs`, `MetalBatR.cs`, `MetalBatTests.Spirit.cs`): removed `ZenitsuTalents.EndlessMarkLightningStun`, raised
+  Q/W/E CD (`20` s), R/T `LVL 2`, nerfed `ZenitsuD` (`1.3125×`), added `ZenitsuD.BasePassiveChargePerSecond` (`0.1/s`),
+  distant `ZenitsuT` pre-windup re-aim; `Simulation.ForceKill` (`preventRevive: true`) cancels `DanteClockModifier` on
+  `MetalBatUndyingModifier` death, removed `MetalBatTalents.HeavyAlloy` HP, gated W/R airborne shields on
+  `MetalBatTalents.PitchKing`, `MetalBatDHeavyBall` refreshes `MetalBatQ` (`1.2×` STR), locked `MetalBatQ`/`MetalBatR` aim.
+- **Fuyuki render optimization & low-latency netcode** (`FuyukiMapOptimizer.cs`, `FogOfWarView.cs`, `Prediction.cs`,
+  `RemoteInterpolation.cs`, `SnapshotCompression.cs`, `GameNet.cs`, `PlayerInput.cs`, `DoomShroomTests.cs`): static
+  batching/shadow proxies, 60 Hz server timeline, pre-tick `PlayerInput`, immediate discrete sends + LateUpdate flush, LZ4
+  `SnapshotCompressor`, `GameSettings.HoldChargeRelease`, `IkkiEE` defense bypass, and `ItemId.DoomShroom`.
 
 ## Not committed
 

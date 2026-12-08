@@ -375,8 +375,8 @@ namespace Fbt.View
             else
             {
                 eyebrowLabel.text = "ИТОГИ МАТЧА  ·  ВОЙНА СВЯТОГО ГРААЛЯ";
-                titleLabel.text = rounds.MatchWinner == 0 ? "ПОБЕДА КОМАНДЫ 1"
-                    : rounds.MatchWinner == 1 ? "ПОБЕДА КОМАНДЫ 2"
+                titleLabel.text = rounds.MatchWinner == 0 ? "ПОБЕДА СИНИХ"
+                    : rounds.MatchWinner == 1 ? "ПОБЕДА КРАСНЫХ"
                     : "МАТЧ ЗАВЕРШЁН";
                 Color accent = rounds.MatchWinner == 0 ? HudTheme.ManaSoft
                     : rounds.MatchWinner == 1 ? HudTheme.CrimsonSoft
@@ -391,8 +391,8 @@ namespace Fbt.View
             blueScoreLabel.text = rounds.Team0Score.ToString();
             redScoreLabel.text = rounds.Team1Score.ToString();
             roundMetaLabel.text = rounds.RoundNumber > 0
-                ? $"КОМАНДА 1  vs  КОМАНДА 2  ·  РАУНДОВ: {rounds.RoundNumber}"
-                : "КОМАНДА 1  vs  КОМАНДА 2";
+                ? $"СИНИЕ  vs  КРАСНЫЕ  ·  РАУНДОВ: {rounds.RoundNumber}"
+                : "СИНИЕ  vs  КРАСНЫЕ";
 
             var evaluated = MatchAwards.Evaluate(world);
             bool useDemo = isPreview && !evaluated.HasAnyStats;
@@ -499,7 +499,7 @@ namespace Fbt.View
             var hv = HeroVisual.For(w.HeroLoadout);
             pv.HeroName.text = (hv.Name ?? w.HeroLoadout).ToUpperInvariant();
 
-            string teamLabel = w.Team == 0 ? "КОМАНДА 1" : w.Team == 1 ? "КОМАНДА 2" : "АРЕНА";
+            string teamLabel = w.Team == 0 ? "СИНИЕ" : w.Team == 1 ? "КРАСНЫЕ" : "АРЕНА";
             Color teamCol = w.Team == 0 ? HudTheme.Mana : w.Team == 1 ? HudTheme.Crimson : HudTheme.Gold;
             pv.TeamStripe.style.backgroundColor = teamCol;
 

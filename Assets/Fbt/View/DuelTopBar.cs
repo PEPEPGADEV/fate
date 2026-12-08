@@ -29,13 +29,18 @@ namespace Fbt.View
             public long LastVisTick = -1;
             public int LastOwnTeam = -1;
             public bool LastFogged;
+            public int ShownTeamPalette = -1;
+            public int ShownPaletteVersion = -1;
+            public HudVisualStyle ShownUiStyle = (HudVisualStyle)255;
         }
 
         readonly GameNet net;
         readonly PlayerInput playerInput;
+        readonly DuelHeaderChrome headerChrome;
         readonly VisualElement alliesContainer, enemiesContainer;
         readonly Label scoreAlly, scoreEnemy, aliveAlly, aliveEnemy;
         readonly List<Card> cards = new List<Card>();
+        int shownLeftTeam = -1;
         int shownAllyScore = -1, shownEnemyScore = -1;
         int shownAllyAlive = -1, shownEnemyAlive = -1;
         int prevMatchSeq = -1;
@@ -45,6 +50,7 @@ namespace Fbt.View
         {
             this.net = net;
             this.playerInput = playerInput;
+            headerChrome = root?.Q<DuelHeaderChrome>();
             alliesContainer = root.Q("top-allies");
             enemiesContainer = root.Q("top-enemies");
             scoreAlly = root.Q<Label>("score-ally");
@@ -62,6 +68,16 @@ namespace Fbt.View
 
             int ownTeam = own != null ? own.Team : -1;
             int leftTeam = ownTeam >= 0 ? ownTeam : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
+            if (shownLeftTeam != leftTeam)
+            {
+                shownLeftTeam = leftTeam;
+                bool leftIsRed = leftTeam == 1;
+                headerChrome?.SetLeftTeam(leftTeam);
+                HudChrome.SetClass(scoreAlly, "team-blue", !leftIsRed);
+                HudChrome.SetClass(scoreAlly, "team-red", leftIsRed);
+                HudChrome.SetClass(scoreEnemy, "team-blue", leftIsRed);
+                HudChrome.SetClass(scoreEnemy, "team-red", !leftIsRed);
+            }
             int allyAliveCount = 0, enemyAliveCount = 0;
             bool canSelect = net != null && net.CanPreview;
             bool roundsEnabled = world != null && world.Rounds.Enabled;
@@ -163,11 +179,39 @@ namespace Fbt.View
                 HudChrome.SetClass(card.Root, "own-card", isOwn);
                 HudChrome.SetClass(card.Root, "ally-card", isLeftSide && !isOwn);
                 HudChrome.SetClass(card.Root, "enemy-card", !isLeftSide);
+                HudChrome.SetClass(card.Root, "team-blue", unit.Team == 0);
+                HudChrome.SetClass(card.Root, "team-red", unit.Team != 0);
                 HudChrome.SetClass(card.Root, "dead", dead);
                 HudChrome.SetClass(card.Root, "fogged", fogged);
                 HudChrome.SetClass(card.Root, "stunned", !dead && !fogged && unit.IsStunned);
                 bool canReturnToOwn = isOwn && playerInput != null && playerInput.InspectedUnitId >= 0;
                 HudChrome.SetClass(card.Root, "selectable", canSelect && !dead && (!isOwn || canReturnToOwn));
+
+                var hpSettings = GameSettings.Current;
+                bool isSpectatorAlly = own == null && HudChrome.SpectatorTeam >= 0 && isLeftSide;
+                var hpTeam = (isOwn || isSpectatorAlly) ? HealthBarTeam.Own : isLeftSide ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
+                int hpPaletteKey = ((int)hpTeam << 1) | (fogged ? 1 : 0);
+                var activeUiStyle = HudStyleEngine.ActiveStyle;
+                if (card.ShownTeamPalette != hpPaletteKey
+                    || card.ShownPaletteVersion != hpSettings.HealthBarPaletteVersion
+                    || card.ShownUiStyle != activeUiStyle)
+                {
+                    card.ShownTeamPalette = hpPaletteKey;
+                    card.ShownPaletteVersion = hpSettings.HealthBarPaletteVersion;
+                    card.ShownUiStyle = activeUiStyle;
+                    Color resolved = hpSettings.ResolveHealthBarColor(hpTeam, in HudStyleEngine.Current, out bool isCustom);
+                    bool allyUsesOwn = hpTeam == HealthBarTeam.Ally && hpSettings.AllyHealthBarMatchesOwn;
+                    if (isCustom || allyUsesOwn)
+                    {
+                        Color fill = fogged ? Color.Lerp(resolved, new Color(0.36f, 0.36f, 0.40f, 1f), 0.58f) : resolved;
+                        fill.a = 1f;
+                        card.HpFill.style.backgroundColor = fill;
+                    }
+                    else
+                    {
+                        card.HpFill.style.backgroundColor = StyleKeyword.Null;
+                    }
+                }
 
                 float hpFrac = dead ? 0f
                     : fogged ? card.LastVisibleHp

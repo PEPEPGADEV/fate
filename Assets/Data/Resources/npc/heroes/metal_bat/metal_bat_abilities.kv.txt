@@ -42,7 +42,7 @@
 			"custom_cast_time"			"0.26"
 			"custom_cooldown"			"12.0"
 			"cast_range"				"350"
-			"damage_multiplier"			"0.9"
+			"damage_multiplier"			"1.2"
 			"launch_duration"			"1.15"
 			"launch_peak_height"		"200"
 		}
@@ -71,7 +71,7 @@
 	{
 		"BaseClass"						"ability_lua"
 		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
-		"CombatLevel"					"1"
+		"CombatLevel"					"0"
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.20"

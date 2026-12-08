@@ -275,9 +275,17 @@ namespace Fbt.View
     /// </summary>
     internal sealed class DuelHeaderChrome : VisualElement
     {
+        static readonly Color BlueWingInnerTop = new Color(0.11f, 0.21f, 0.38f, 0.96f);
+        static readonly Color BlueWingInnerBot = new Color(0.06f, 0.12f, 0.24f, 0.98f);
+        static readonly Color BlueWingAccent = new Color(0.28f, 0.66f, 1f, 0.90f);
+        static readonly Color RedWingInnerTop = new Color(0.34f, 0.11f, 0.16f, 0.96f);
+        static readonly Color RedWingInnerBot = new Color(0.20f, 0.06f, 0.09f, 0.98f);
+        static readonly Color RedWingAccent = new Color(0.96f, 0.26f, 0.32f, 0.90f);
+
         readonly Vector2[] wingPts = new Vector2[8];
         readonly Vector2[] shieldPts = new Vector2[8];
         VisualElement clockBox;
+        int leftTeam;
 
         public DuelHeaderChrome()
         {
@@ -299,6 +307,14 @@ namespace Fbt.View
             return el;
         }
 
+        public void SetLeftTeam(int team)
+        {
+            int normalized = team == 1 ? 1 : 0;
+            if (leftTeam == normalized) return;
+            leftTeam = normalized;
+            MarkDirtyRepaint();
+        }
+
         void Draw(MeshGenerationContext ctx)
         {
             var r = contentRect;
@@ -314,27 +330,35 @@ namespace Fbt.View
             float shieldDrop = spec.Style == HudVisualStyle.Chaldea ? 0f : 6f;
             float outerSlant = HudStyleEngine.IsBlade(spec.Style) ? 26f : spec.Style == HudVisualStyle.Grimoire ? 16f : 6f;
 
-            // Left Ally Wing (tapers toward outer left, tinted sapphire near inner score)
+            bool leftIsRed = leftTeam == 1;
+            Color leftInnerTop = leftIsRed ? RedWingInnerTop : BlueWingInnerTop;
+            Color leftInnerBot = leftIsRed ? RedWingInnerBot : BlueWingInnerBot;
+            Color leftAccent = leftIsRed ? RedWingAccent : BlueWingAccent;
+            Color rightInnerTop = leftIsRed ? BlueWingInnerTop : RedWingInnerTop;
+            Color rightInnerBot = leftIsRed ? BlueWingInnerBot : RedWingInnerBot;
+            Color rightAccent = leftIsRed ? BlueWingAccent : RedWingAccent;
+
+            // Left Wing (own team, colored by actual Team 0 = Blue / Team 1 = Red)
             wingPts[0] = new Vector2(r.xMin, r.yMin);
             wingPts[1] = new Vector2(cx - shieldHalfW + 8f, r.yMin);
             wingPts[2] = new Vector2(cx - shieldHalfW + 2f, wingBottom);
             wingPts[3] = new Vector2(r.xMin + outerSlant, wingBottom);
             ChamferFrame.DrawQuadGradient(ctx, wingPts[0], wingPts[1], wingPts[2], wingPts[3],
-                spec.FrameTop, new Color(0.11f, 0.21f, 0.38f, 0.96f),
-                new Color(0.06f, 0.12f, 0.24f, 0.98f), spec.FrameBottom);
+                spec.FrameTop, leftInnerTop,
+                leftInnerBot, spec.FrameBottom);
 
-            // Right Enemy Wing (tapers toward outer right, tinted crimson near inner score)
+            // Right Wing (opposing team, colored by actual Team 0 = Blue / Team 1 = Red)
             wingPts[4] = new Vector2(cx + shieldHalfW - 8f, r.yMin);
             wingPts[5] = new Vector2(r.xMax, r.yMin);
             wingPts[6] = new Vector2(r.xMax - outerSlant, wingBottom);
             wingPts[7] = new Vector2(cx + shieldHalfW - 2f, wingBottom);
             ChamferFrame.DrawQuadGradient(ctx, wingPts[4], wingPts[5], wingPts[6], wingPts[7],
-                new Color(0.34f, 0.11f, 0.16f, 0.96f), spec.FrameTop,
-                spec.FrameBottom, new Color(0.20f, 0.06f, 0.09f, 0.98f));
+                rightInnerTop, spec.FrameTop,
+                spec.FrameBottom, rightInnerBot);
 
             // Top team color accent bars along left & right wings
-            GradientBar.FillSolidRect(ctx, new Rect(r.xMin + 2f, r.yMin, cx - shieldHalfW - r.xMin, 2.5f), new Color(0.28f, 0.66f, 1f, 0.90f));
-            GradientBar.FillSolidRect(ctx, new Rect(cx + shieldHalfW, r.yMin, r.xMax - (cx + shieldHalfW) - 2f, 2.5f), new Color(0.96f, 0.26f, 0.32f, 0.90f));
+            GradientBar.FillSolidRect(ctx, new Rect(r.xMin + 2f, r.yMin, cx - shieldHalfW - r.xMin, 2.5f), leftAccent);
+            GradientBar.FillSolidRect(ctx, new Rect(cx + shieldHalfW, r.yMin, r.xMax - (cx + shieldHalfW) - 2f, 2.5f), rightAccent);
 
             // Wing outlines
             p.lineJoin = LineJoin.Miter;

@@ -610,7 +610,8 @@ namespace Fbt.Core.Tests
             var zd = ZenitsuD.Of(zen);
             Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
             Run(0.5);
-            Assert.AreEqual(3f, zd.StoredCharge, 0.05f);
+            float savedCharge = zd.StoredCharge;
+            Assert.AreEqual(3.05f, savedCharge, 0.05f);
             sim.ApplyDamage(ikki, zen, zen.Health - 1200f);
             sim.TryAddItem(zen, ItemId.DanteClock);
             Assert.IsTrue(sim.Apply(zen, Order.UseItem(0)));
@@ -618,16 +619,16 @@ namespace Fbt.Core.Tests
 
             // Spend charge (cast Q) and die -> round defeat timer must NOT start because RoundRevivePending is true.
             Assert.IsTrue(sim.Apply(zen, Order.Cast(0, s0 + new Vector2(500f, 0f))));
-            Assert.AreEqual(0f, zd.StoredCharge, 0.05f);
+            Assert.AreEqual(savedCharge - 3f, zd.StoredCharge, 0.05f);
             sim.ApplyDamage(ikki, zen, 5000f);
             Assert.IsFalse(zen.IsAlive);
             Assert.Less(sim.Rounds.DefeatRemaining0, 0f, "Dante Clock keeps team from starting defeat confirmation");
 
-            // After 5 s, Zenitsu revives in place with 1200 HP and 3.0 charge.
+            // After 5 s, Zenitsu revives in place with 1200 HP and saved charge.
             Run(5.1);
             Assert.IsTrue(zen.IsAlive);
             Assert.AreEqual(1200f, zen.Health, 1f);
-            Assert.AreEqual(3f, zd.StoredCharge, 0.05f);
+            Assert.AreEqual(savedCharge, zd.StoredCharge, 0.05f);
             Assert.IsFalse(zen.RoundRevivePending);
 
             // Strong buff dispel cancels Dante Clock without restoring HP (120 s cooldown).

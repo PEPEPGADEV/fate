@@ -510,5 +510,67 @@ namespace Fbt.View.Tests
             Assert.AreEqual(CastMode.QuickRelease, reloaded.GetRawSlotCastMode(3));
             Assert.AreEqual(CastMode.Normal, reloaded.GetRawSlotCastMode(5));
         }
+
+        [Test]
+        public void HealthBarColors_PersistenceAllyMatchesOwnHexParsingAndReset()
+        {
+            var (s, store) = CreateSettings();
+
+            Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.OwnHealthBarColorRgb);
+            Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.AllyHealthBarColorRgb);
+            Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.EnemyHealthBarColorRgb);
+            Assert.IsFalse(s.AllyHealthBarMatchesOwn);
+
+            // Default colors follow the active HudStyleSpec (Grimoire by default).
+            var spec = HudStyleEngine.SpecFor(HudVisualStyle.Grimoire);
+            Assert.AreEqual(spec.HealthFill, s.ResolveHealthBarColor(HealthBarTeam.Own, in spec, out bool ownCustom));
+            Assert.IsFalse(ownCustom);
+            Assert.AreEqual(spec.ManaFill, s.ResolveHealthBarColor(HealthBarTeam.Ally, in spec, out bool allyCustom));
+            Assert.IsFalse(allyCustom);
+            Assert.AreEqual(spec.EnemyFill, s.ResolveHealthBarColor(HealthBarTeam.Enemy, in spec, out bool enemyCustom));
+            Assert.IsFalse(enemyCustom);
+
+            // AllyHealthBarMatchesOwn with default own color makes ally resolve to own's theme HealthFill (not ManaFill).
+            int ver = s.HealthBarPaletteVersion;
+            s.AllyHealthBarMatchesOwn = true;
+            Assert.Greater(s.HealthBarPaletteVersion, ver);
+            Assert.AreEqual(spec.HealthFill, s.ResolveHealthBarColor(HealthBarTeam.Ally, in spec, out allyCustom));
+            Assert.IsFalse(allyCustom);
+
+            // Custom colors persist and AllyHealthBarMatchesOwn overrides ally without losing stored ally RGB.
+            s.AllyHealthBarColorRgb = 0x28D4E6;
+            s.OwnHealthBarColorRgb = 0xF2CC38;
+            s.EnemyHealthBarColorRgb = 0xFF8C2A;
+            Assert.AreEqual(0xF2CC38, s.GetEffectiveHealthBarColorRgb(HealthBarTeam.Ally));
+            Assert.AreEqual(HudTheme.Hex(0xF2CC38), s.ResolveHealthBarColor(HealthBarTeam.Ally, in spec, out allyCustom));
+            Assert.IsTrue(allyCustom);
+
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(0xF2CC38, reloaded.OwnHealthBarColorRgb);
+            Assert.AreEqual(0x28D4E6, reloaded.AllyHealthBarColorRgb);
+            Assert.AreEqual(0xFF8C2A, reloaded.EnemyHealthBarColorRgb);
+            Assert.IsTrue(reloaded.AllyHealthBarMatchesOwn);
+
+            reloaded.AllyHealthBarMatchesOwn = false;
+            Assert.AreEqual(0x28D4E6, reloaded.GetEffectiveHealthBarColorRgb(HealthBarTeam.Ally));
+            Assert.AreEqual(HudTheme.Hex(0x28D4E6), reloaded.ResolveHealthBarColor(HealthBarTeam.Ally, in spec, out allyCustom));
+            Assert.IsTrue(allyCustom);
+
+            // HEX parsing and formatting round-trip.
+            Assert.IsTrue(GameSettings.TryParseHexRgb("#a45cff", out int parsed));
+            Assert.AreEqual(0xA45CFF, parsed);
+            Assert.AreEqual("#A45CFF", GameSettings.FormatHexRgb(parsed));
+            Assert.IsTrue(GameSettings.TryParseHexRgb(" 00FF10 ", out parsed));
+            Assert.AreEqual(0x00FF10, parsed);
+            Assert.IsFalse(GameSettings.TryParseHexRgb("#12345", out _));
+            Assert.IsFalse(GameSettings.TryParseHexRgb("#ZZZZZZ", out _));
+
+            // ResetTab("selection") restores all healthbar color settings to theme defaults.
+            s.ResetTab("selection");
+            Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.OwnHealthBarColorRgb);
+            Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.AllyHealthBarColorRgb);
+            Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.EnemyHealthBarColorRgb);
+            Assert.IsFalse(s.AllyHealthBarMatchesOwn);
+        }
     }
 }

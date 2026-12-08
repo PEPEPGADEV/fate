@@ -323,9 +323,9 @@ namespace Fbt.View
                 return btn;
             }
 
-            specTeamAllBtn = MakeSpecBtn("КОМАНДЫ", -1, "Команда 1 — синим, Команда 2 — красным");
-            specTeamBlueBtn = MakeSpecBtn("КОМАНДА 1", 0, "Команда 1 — зелёным (союзники), Команда 2 — красным (враги)");
-            specTeamRedBtn = MakeSpecBtn("КОМАНДА 2", 1, "Команда 2 — зелёным (союзники), Команда 1 — красным (враги)");
+            specTeamAllBtn = MakeSpecBtn("КОМАНДЫ", -1, "Синие — синим, Красные — красным");
+            specTeamBlueBtn = MakeSpecBtn("ЗА СИНИХ", 0, "Синие — зелёным (союзники), Красные — красным (враги)");
+            specTeamRedBtn = MakeSpecBtn("ЗА КРАСНЫХ", 1, "Красные — зелёным (союзники), Синие — красным (враги)");
             specTeamRedBtn.style.marginRight = 0f;
 
             spectatorColorBar.Add(specTeamAllBtn);
@@ -960,7 +960,7 @@ namespace Fbt.View
                         shownDefeatTeam = losingTeam;
                         shownOvertimePct = -1;
                         shownOvertimeGraceTenths = -1;
-                        roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ КОМАНДЫ 1: {sec}" : $"ПОРАЖЕНИЕ КОМАНДЫ 2: {sec}";
+                        roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ СИНИХ: {sec}" : $"ПОРАЖЕНИЕ КРАСНЫХ: {sec}";
                     }
                 }
                 else if (rounds.OvertimeActive && rounds.Active && !rounds.MatchEnded)
