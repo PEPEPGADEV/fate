@@ -268,7 +268,7 @@ function Convert-PrevPatchesToList($PrevEntry) {
             url        = [string]$p.url
         })
     }
-    return $result
+    return ,$result
 }
 
 function Select-UsefulPatchHistory($PrevPatchesList, [string]$AnchorToSha, [long]$LatestPatchSize, [long]$FullGzSize, [int]$MaxExtraHops) {
@@ -297,7 +297,7 @@ function Select-UsefulPatchHistory($PrevPatchesList, [string]$AnchorToSha, [long
         $curTarget = $best.fromSha256
         [void]$visited.Add($curTarget)
     }
-    return $kept
+    return ,$kept
 }
 
 $MinPatchFileSize = [long](256 * 1024)
