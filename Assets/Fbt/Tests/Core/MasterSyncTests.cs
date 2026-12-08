@@ -201,8 +201,8 @@ namespace Fbt.Core.Tests
             }
 
             Assert.IsTrue(sawLenLastStand, "Authority Len entered LenLastStand upon lethal hit");
-            Assert.IsFalse(ZenitsuE.Of(zen).OwnTarget || ZenitsuR.Of(zen).OwnTarget, "Authority does not grab/launch LastStand Len");
-            Assert.IsFalse(ZenitsuE.Of(mZen).OwnTarget || ZenitsuR.Of(mZen).OwnTarget, "Mirror agrees and does not predict phantom grab/launch");
+            Assert.IsFalse(ZenitsuE.Of(zen).OwnTarget || ZenitsuR.Of(zen).Sequencing, "Authority does not grab/launch LastStand Len");
+            Assert.IsFalse(ZenitsuE.Of(mZen).OwnTarget || ZenitsuR.Of(mZen).Sequencing, "Mirror agrees and does not predict phantom grab/launch");
             if (slot == 7)
             {
                 Assert.Greater(ZenitsuD.Of(zen).LastBurstTick, 0, "ZenitsuR non-launch fallback marks Len and completes finisher");

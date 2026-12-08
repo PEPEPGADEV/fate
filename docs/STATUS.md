@@ -9,7 +9,8 @@ kits & 14-node talent trees (`TalentCatalog`, fullscreen `TalentTreePanel`), bat
 (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapPropViews`,
 `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`, incl. Emiya Shirou stages 1–6),
 Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Relics,
-`Simulation.Rematch`, 11 Base Shop items incl. `ItemId.DustOfAppearance` & `ItemId.TeterivBeer`, ward stock pools,
+`Simulation.Rematch`, 12 Base Shop items incl. `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` &
+`ItemId.DoomShroom`, ward stock pools,
 `BlackMarketState` incl. `ItemId.BlinkDagger` & `ItemId.Contract`), unified server-timeline 60 Hz netcode (`GameNet`,
 `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft + 3D stage & podium (`MatchMenu`,
 `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`, `PatchNotesPanel`,
@@ -22,6 +23,12 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 
 ## Last session (2026-12-08)
 
+- **Zenitsu traits/D-toggle, R knockup & Black Market Beer** (`PlayerInput*.cs`, `Ability.cs`, `Zenitsu*.cs`,
+  `VespaD.cs`, `LiShuwenD.cs`, `LeiHengD.cs`, `MetalBatD.cs`, `Items.cs`, `BlackMarketState.cs`, `SimulationItems.cs`,
+  `ItemVisuals.cs`, `UnitViews.Events.cs`, `PatchNotesPanel.cs`, `CraftBeerTests.cs`): fixed `IVectorBounceAbility` /
+  `ZenitsuW` input drops, added RMB toggle on `ZenitsuD` (`ZenitsuD.BeaconRightClick`), restored `ZenitsuR` knockup,
+  added no-CD-on-interrupt trait, `+5` MS/charge on `ZenitsuD`, `0.1` s `ZenitsuCombo` lightning stun, and Purple-tier
+  `ItemId.CraftBeer` (`6000` g, `90` s CD, `IUniqueResourceRefillAbility`).
 - **Fuyuki render-batch/shadow optimization & HUD/FoW/Core CPU+GC pass** (`FuyukiMapOptimizer.cs`,
   `FuyukiMapOptimizer.Meshes.cs`, `HudChrome.cs`, `FogOfWarView.cs`, `UnitViews.cs`, `UnitViews.LiShuwen.cs`,
   `MapPropViews.cs`, `PlayerInput.Overlays.cs`, `BaseZoneView.cs`, `VfxPlayer.cs`, `UnitBars.cs`,
@@ -36,13 +43,15 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
   hero `Show*` by loadout, cached HUD dock/stash layout & `BaseZoneView` MPB writes, added
   `MapNavGrid.StampSightMask` inner-circle fast path, cached `LiShuwenD` per-tick visibility, and removed
   boxed `foreach` enumerators over `Simulation.Units`.
-- **Unified Server Timeline netcode, LZ4 VPN snapshots, hold-charge release & hero balance** (`Prediction.cs`,
-  `RemoteInterpolation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`, `GameNet.cs`, `Order.cs`, `GameSettings.cs`,
-  `LiShuwen*.cs`, `LeiHeng*.cs`, `MetalBat*.cs`, `PatchNotesPanel.cs`, `SyncTests.cs`, `RemoteInterpolationTests.cs`):
-  unified 60 Hz server timeline (`ClientPrediction.SyncLocalHost` + `VisualSmoothing` on host,
-  `RemoteInterpolation.World` on clients, real `GameNet.PingMs`), zero-alloc LZ4 `SnapshotCompressor` + `1100` B
-  VPN-safe chunk MTU cap, optional `GameSettings.HoldChargeRelease` (`OrderKind.ReleaseCast`), and
-  Li Shuwen/Lei Heng/Metal Bat/Rin balance pass.
+- **Unified Server Timeline netcode, low-latency input/send pipeline, LZ4 VPN snapshots & balance** (`Prediction.cs`,
+  `RemoteInterpolation.cs`, `NetPackets.cs`, `SnapshotCompression.cs`, `GameNet.cs`, `PlayerInput.cs`, `Order.cs`, `Assets/link.xml`, `GameSettings.cs`, `LiShuwen*.cs`, `LeiHeng*.cs`, `MetalBat*.cs`, `PatchNotesPanel.cs`, `SyncTests.cs`, `RemoteInterpolationTests.cs`, `HudAndInputTests.cs`):
+  unified 60 Hz server timeline (`ClientPrediction.SyncLocalHost` + `VisualSmoothing` on host, `RemoteInterpolation.World` on clients, real `GameNet.PingMs`), pre-tick `PlayerInput` via `GameNet.BeforeNetworkTick`, immediate discrete `InputBroadcast` + LateUpdate UI flush, `ClientOrderQueue` `OrderKind.Move` coalescing, tighter `RemoteInterpolation` margin, LZ4 `SnapshotCompressor` + `1100` B chunk cap, `GameSettings.HoldChargeRelease` (`OrderKind.ReleaseCast`), and hero balance.
+- **Ikki E–E, Zenitsu Red 2 & Doom Mushroom** (`Ikki.cs`, `ZenitsuTalents.cs`, `AbilityVisuals.Ikki.cs`,
+  `AbilityVisuals.Zenitsu.cs`, `TalentVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`, `IkkiTests.cs`, `ZenitsuTalentTests.cs`):
+  removed enemy defense check from `IkkiEE` strike (matches `IkkiQ`, keeps own cast defense), lowered
+  `ZenitsuTalents.EndlessBeaconTeleportCdr` `3 → 1.5` s, and added WC3 `jo_fbt` 1-charge consumable `ItemId.DoomShroom`
+  (`doom_shroom.kv.txt`, `DoomShroomTests.cs`, `ItemVisual.DoomShroomMdx`) to Base Shop (`5000` g) &
+  Black Market Blue tier (consumed on death, `3` s fuse, `800`/`250` mag dmg, `2`/`1` s stun).
 
 ## Not committed
 

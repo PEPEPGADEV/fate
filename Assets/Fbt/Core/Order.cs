@@ -67,12 +67,13 @@ namespace Fbt.Core
 
     /// <summary>
     /// Sub-tick client order queue: keeps discrete casts across high-FPS frames within a 60 Hz tick so
-    /// held-RMB auto-repeat never overwrites an earlier cast or rapid two-key combo.
+    /// held-RMB auto-repeat never overwrites an earlier cast or rapid two-key combo, while coalescing
+    /// a same-tick Move click superseded by a newer Move or combat action so casts never wait a tick behind walking.
     /// </summary>
     public sealed class ClientOrderQueue
     {
         public const int MaxDiscrete = 4;
-        readonly System.Collections.Generic.Queue<Order> discrete = new System.Collections.Generic.Queue<Order>(MaxDiscrete);
+        readonly System.Collections.Generic.List<Order> discrete = new System.Collections.Generic.List<Order>(MaxDiscrete);
         Order continuousOrder;
 
         public int PendingDiscreteCount => discrete.Count;
@@ -86,8 +87,37 @@ namespace Fbt.Core
                 return;
             }
             continuousOrder = Order.None;
-            if (discrete.Count >= MaxDiscrete) discrete.Dequeue();
-            discrete.Enqueue(order);
+            if (discrete.Count > 0)
+            {
+                int lastIdx = discrete.Count - 1;
+                var last = discrete[lastIdx];
+                if (last.ForMaster == order.ForMaster)
+                {
+                    if (order.Kind == OrderKind.Stop)
+                    {
+                        while (discrete.Count > 0)
+                        {
+                            var tail = discrete[discrete.Count - 1];
+                            if (tail.ForMaster != order.ForMaster
+                                || (tail.Kind != OrderKind.Move && tail.Kind != OrderKind.AttackMove))
+                                break;
+                            discrete.RemoveAt(discrete.Count - 1);
+                        }
+                    }
+                    else if (last.Kind == OrderKind.Move
+                        && (order.Kind == OrderKind.Move
+                            || order.Kind == OrderKind.Cast
+                            || order.Kind == OrderKind.AttackMove
+                            || order.Kind == OrderKind.UseItem
+                            || order.Kind == OrderKind.ReleaseCast))
+                    {
+                        discrete[lastIdx] = order;
+                        return;
+                    }
+                }
+            }
+            if (discrete.Count >= MaxDiscrete) discrete.RemoveAt(0);
+            discrete.Add(order);
         }
 
         public Order DequeueTick()
@@ -95,7 +125,9 @@ namespace Fbt.Core
             if (discrete.Count > 0)
             {
                 continuousOrder = Order.None;
-                return discrete.Dequeue();
+                var head = discrete[0];
+                discrete.RemoveAt(0);
+                return head;
             }
             var cont = continuousOrder;
             continuousOrder = Order.None;

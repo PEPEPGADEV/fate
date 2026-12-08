@@ -186,7 +186,8 @@ their original playback rate.
 - Strike at 0.28 s (`IkkiEE.StrikeTime`, WC3; KV `custom_cast_time` 0.32 is the Dota
   copy's): enemies within `hit_radius` 240 of a point `IkkiEE.StrikeOffset` 85 ahead
   (WC3's strike point; Lua uses the sword attachment) take agility × `damage_multiplier` 2.7625
-  and a `stun_duration` 2 s stun, unless a defense of LVL ≥ 1 facing the point blocks it.
+  and a `stun_duration` 1.3 s stun, ignoring enemy frontal defenses (like `IkkiQ`; `IkkiEE`
+  keeps its own frontal cast defense).
   Then a 0.12 s lock (WC3 unpause at 0.40; the Dota copy had 0.2).
 - View: the marker draws ikki_e_main (CP0 at the spawn, then bound to the ghost's sword by the
   effect; CP3 position, CP1 ahead by the speed, CP2 speed),
@@ -208,7 +209,7 @@ their original playback rate.
   Then the boost for `duration` 30 s.
 - Boost: `bonus_agility` +30 (`Unit.Agility`), walk speed `movespeed` 650
   (`Unit.CurrentMoveSpeed`), `level_bonus` +1 on Q, W and E2 LVL (defenses, the W dash and
-  its counter, the E2 strike; capped at 5). `ItemId.IkkiRelic` only unlocks `IkkiCombo` (G).
+  its counter; capped at 5). `ItemId.IkkiRelic` only unlocks `IkkiCombo` (G).
 - Faster skills (WC3 staging): Q casts in `buffed_cast_time` 0.24 and pauses
   `IkkiQ.BoostedPostCastLock` 0.12; W's dash end pauses `IkkiW.BoostedPostCastLock` 0.06; E2
   strikes at `IkkiEE.BoostedStrikeTime` 0.18 and pauses 0.12.

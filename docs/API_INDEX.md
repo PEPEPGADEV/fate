@@ -245,7 +245,9 @@ static readonly ItemId[] BlackMarketExclusives
 const string BlackMarketGuardKey = "item_black_market_guard"
 const string BlinkDaggerKey = "item_blink_dagger"
 const string ContractKey = "item_contract"
+const string CraftBeerKey = "item_craft_beer"
 const string DanteClockKey = "item_dante_clock"
+const string DoomShroomKey = "item_doom_shroom"
 const string DustOfAppearanceKey = "item_dust_of_appearance"
 const string FatePigKey = "item_fate_pig"
 const string GuardCharmKey = "item_guard_charm"
@@ -257,7 +259,7 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.MetalBatRelic
+const ItemId MaxItemId = ItemId.CraftBeer
 const string MetalBatRelicKey = "item_metal_bat_relic"
 const int ObserverWardMaxStock = 5
 const string PigBrickKey = "item_pig_brick"
@@ -287,8 +289,17 @@ static float BlinkDaggerRange { get; }
 static float ContractAllyDamageMultiplier { get; }
 static float ContractCooldown { get; }
 static float ContractMirrorDamagePercent { get; }
+static float CraftBeerCooldown { get; }
 static float DanteClockCooldown { get; }
 static float DanteClockDuration { get; }
+static float DoomShroomCooldown { get; }
+static float DoomShroomFuseDuration { get; }
+static float DoomShroomInnerDamage { get; }
+static float DoomShroomInnerRadius { get; }
+static float DoomShroomInnerStun { get; }
+static float DoomShroomOuterDamage { get; }
+static float DoomShroomOuterRadius { get; }
+static float DoomShroomOuterStun { get; }
 static float DustCooldown { get; }
 static float DustDuration { get; }
 static float DustRadius { get; }
@@ -1324,6 +1335,9 @@ internal static void GetOverheadStacks(Unit unit, Unit viewer, out int tremorSta
 
 ### ItemVisual
 ```csharp
+const string DoomShroomBoomMdx = "war3mapimported/az_wsy_misslie.mdx"
+const string DoomShroomHitMdx = "war3mapimported/fire-chen-hit1.mdx"
+const string DoomShroomMdx = "war3mapimported/doomshroom.mdx"
 static readonly string[] Effects
 static Texture2D RelicTokenIcon { get; }
 static string DescribeItem(ItemId id, Simulation world, Unit hero)

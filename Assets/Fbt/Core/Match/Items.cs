@@ -29,6 +29,8 @@ namespace Fbt.Core
         Contract = 23,
         DustOfAppearance = 24,
         MetalBatRelic = 25,
+        DoomShroom = 26,
+        CraftBeer = 27,
     }
 
     public enum ItemTargetKind : byte
@@ -98,8 +100,10 @@ namespace Fbt.Core
         public const string TeterivBeerKey = "item_teteriv_beer";
         public const string ContractKey = "item_contract";
         public const string DustOfAppearanceKey = "item_dust_of_appearance";
+        public const string DoomShroomKey = "item_doom_shroom";
+        public const string CraftBeerKey = "item_craft_beer";
 
-        public const ItemId MaxItemId = ItemId.MetalBatRelic;
+        public const ItemId MaxItemId = ItemId.CraftBeer;
 
         public const int ObserverWardMaxStock = 5;
         public const int SentryWardMaxStock = 10;
@@ -124,6 +128,7 @@ namespace Fbt.Core
             ItemId.TohsakaTokiomi,
             ItemId.Bat,
             ItemId.Kawarimi,
+            ItemId.DoomShroom,
             ItemId.WardObserver,
             ItemId.WardSentry,
             ItemId.DustOfAppearance,
@@ -138,6 +143,7 @@ namespace Fbt.Core
             ItemId.BlinkDagger,
             ItemId.Contract,
             ItemId.Strashilka,
+            ItemId.CraftBeer,
         };
 
         public static readonly ItemId[] ProjectionSpecialItems =
@@ -171,6 +177,9 @@ namespace Fbt.Core
         static float teterivBeerCooldown, teterivBeerHealTotal, teterivBeerDuration;
         static float contractCooldown, contractAllyDamageMultiplier, contractMirrorDamagePercent;
         static float dustCooldown, dustDuration, dustRadius;
+        static float doomShroomCooldown, doomShroomFuseDuration, doomShroomInnerRadius, doomShroomOuterRadius;
+        static float doomShroomInnerDamage, doomShroomOuterDamage, doomShroomInnerStun, doomShroomOuterStun;
+        static float craftBeerCooldown;
 
         static float KvFloat(string key, string field, float fallback) =>
             HeroData.HasAbility(key) ? Kv1.Float(HeroData.Ability(key), field, fallback) : fallback;
@@ -262,6 +271,17 @@ namespace Fbt.Core
             dustDuration = AbilityVal(DustOfAppearanceKey, "duration", 10f);
             dustRadius = AbilityVal(DustOfAppearanceKey, "radius", 1050f);
 
+            doomShroomCooldown = AbilityVal(DoomShroomKey, "custom_cooldown", 60f);
+            doomShroomFuseDuration = AbilityVal(DoomShroomKey, "fuse_duration", 3f);
+            doomShroomInnerRadius = AbilityVal(DoomShroomKey, "inner_radius", 500f);
+            doomShroomOuterRadius = AbilityVal(DoomShroomKey, "outer_radius", 1100f);
+            doomShroomInnerDamage = AbilityVal(DoomShroomKey, "inner_damage", 800f);
+            doomShroomOuterDamage = AbilityVal(DoomShroomKey, "outer_damage", 250f);
+            doomShroomInnerStun = AbilityVal(DoomShroomKey, "inner_stun_duration", 2f);
+            doomShroomOuterStun = AbilityVal(DoomShroomKey, "outer_stun_duration", 1f);
+
+            craftBeerCooldown = AbilityVal(CraftBeerKey, "custom_cooldown", 90f);
+
             Array.Clear(costs, 0, costs.Length);
             costs[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "ItemCost", 1000f);
             costs[(int)ItemId.PigBrickPoint] = (int)KvFloat(PigBrickPointKey, "ItemCost", 600f);
@@ -270,6 +290,7 @@ namespace Fbt.Core
             costs[(int)ItemId.TohsakaTokiomi] = (int)KvFloat(TohsakaTokiomiKey, "ItemCost", 5000f);
             costs[(int)ItemId.Bat] = (int)KvFloat(BatKey, "ItemCost", 5000f);
             costs[(int)ItemId.Kawarimi] = (int)KvFloat(KawarimiKey, "ItemCost", 5000f);
+            costs[(int)ItemId.DoomShroom] = (int)KvFloat(DoomShroomKey, "ItemCost", 5000f);
             costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 2500f);
             costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 1500f);
             costs[(int)ItemId.DustOfAppearance] = (int)KvFloat(DustOfAppearanceKey, "ItemCost", 1000f);
@@ -280,6 +301,7 @@ namespace Fbt.Core
             costs[(int)ItemId.BlinkDagger] = (int)KvFloat(BlinkDaggerKey, "ItemCost", 3000f);
             costs[(int)ItemId.Contract] = (int)KvFloat(ContractKey, "ItemCost", 6000f);
             costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 12500f);
+            costs[(int)ItemId.CraftBeer] = (int)KvFloat(CraftBeerKey, "ItemCost", 6000f);
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
             costs[(int)ItemId.VespaRelic] = relicCost;
@@ -311,6 +333,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.TohsakaTokiomi, TohsakaTokiomiKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Bat, BatKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Kawarimi, KawarimiKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.DoomShroom, DoomShroomKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardObserver, WardObserverKey, defaultDroppable: true);
             CacheItemFlags(ItemId.WardSentry, WardSentryKey, defaultDroppable: true);
             CacheItemFlags(ItemId.DustOfAppearance, DustOfAppearanceKey, defaultDroppable: true);
@@ -320,6 +343,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.BlinkDagger, BlinkDaggerKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Contract, ContractKey, defaultDroppable: true);
             CacheItemFlags(ItemId.Strashilka, StrashilkaKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.CraftBeer, CraftBeerKey, defaultDroppable: true);
             CacheItemFlags(ItemId.IkkiRelic, IkkiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZenitsuRelic, ZenitsuRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.VespaRelic, VespaRelicKey, defaultDroppable: false);
@@ -346,6 +370,7 @@ namespace Fbt.Core
             ItemId.DanteClock => ItemTargetKind.NoTarget,
             ItemId.DustOfAppearance => ItemTargetKind.NoTarget,
             ItemId.TeterivBeer => ItemTargetKind.NoTarget,
+            ItemId.CraftBeer => ItemTargetKind.NoTarget,
             ItemId.Contract => ItemTargetKind.EnemyHeroPicker,
             ItemId.PigBrickPoint => ItemTargetKind.Point,
             ItemId.VanishStep => ItemTargetKind.Point,
@@ -371,6 +396,7 @@ namespace Fbt.Core
             ItemId.DanteClock => true,
             ItemId.DustOfAppearance => true,
             ItemId.TeterivBeer => true,
+            ItemId.CraftBeer => true,
             ItemId.Contract => true,
             _ => false,
         };
@@ -398,7 +424,7 @@ namespace Fbt.Core
         public static bool IsBaseShopItem(ItemId id) => id switch
         {
             ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.GuardCharm or ItemId.VanishStep
-                or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi
+                or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi or ItemId.DoomShroom
                 or ItemId.WardObserver or ItemId.WardSentry or ItemId.DustOfAppearance
                 or ItemId.TeterivBeer => true,
             _ => false,
@@ -413,7 +439,7 @@ namespace Fbt.Core
         public static bool IsBlackMarketExclusive(ItemId id) => id switch
         {
             ItemId.FatePig or ItemId.DanteClock or ItemId.BlackMarketGuard
-                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka => true,
+                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.CraftBeer => true,
             _ => false,
         };
 
@@ -529,6 +555,16 @@ namespace Fbt.Core
         public static float DustDuration { get { EnsureCache(); return dustDuration; } }
         public static float DustRadius { get { EnsureCache(); return dustRadius; } }
 
+        public static float DoomShroomCooldown { get { EnsureCache(); return doomShroomCooldown; } }
+        public static float DoomShroomFuseDuration { get { EnsureCache(); return doomShroomFuseDuration; } }
+        public static float DoomShroomInnerRadius { get { EnsureCache(); return doomShroomInnerRadius; } }
+        public static float DoomShroomOuterRadius { get { EnsureCache(); return doomShroomOuterRadius; } }
+        public static float DoomShroomInnerDamage { get { EnsureCache(); return doomShroomInnerDamage; } }
+        public static float DoomShroomOuterDamage { get { EnsureCache(); return doomShroomOuterDamage; } }
+        public static float DoomShroomInnerStun { get { EnsureCache(); return doomShroomInnerStun; } }
+        public static float DoomShroomOuterStun { get { EnsureCache(); return doomShroomOuterStun; } }
+        public static float CraftBeerCooldown { get { EnsureCache(); return craftBeerCooldown; } }
+
         public static byte InitialCharges(ItemId id) => id switch
         {
             ItemId.PigBrick => PigBrickCharges,
@@ -541,6 +577,8 @@ namespace Fbt.Core
             ItemId.Contract => 1,
             ItemId.Strashilka => 1,
             ItemId.TeterivBeer => 1,
+            ItemId.DoomShroom => 1,
+            ItemId.CraftBeer => 1,
             _ => 0,
         };
 
@@ -560,6 +598,8 @@ namespace Fbt.Core
             ItemId.Contract => ContractCooldown,
             ItemId.DustOfAppearance => DustCooldown,
             ItemId.TeterivBeer => TeterivBeerCooldown,
+            ItemId.DoomShroom => DoomShroomCooldown,
+            ItemId.CraftBeer => CraftBeerCooldown,
             _ => 0f,
         };
     }

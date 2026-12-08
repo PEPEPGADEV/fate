@@ -46,14 +46,28 @@ namespace Fbt.View
             if (had && hud != null) hud.ClearDashRoute();
         }
 
-        bool TryBeginVectorKeyHold(Simulation world, Unit commandHero, Unit controlled,
+        bool TryBeginVectorKeyHold(Simulation world, Unit commandHero, Unit controlled, IReadOnlyList<int> slots,
             int slot, int keySlot, int abilityIndex, Ability active, InputBind bind, CastMode mode,
-            bool comboFlight, bool forMaster, System.Numerics.Vector2 castPoint, Vector2 mousePos)
+            bool comboFlight, bool forMaster, System.Numerics.Vector2 castPoint, Vector2 mousePos,
+            Keyboard keyboard, Mouse mouse)
         {
             if (forMaster || comboFlight || mode == CastMode.Normal || bind.UsesWheel) return false;
-            if (controlled == null || controlled.Casting == active) return false;
+            if (controlled == null || controlled.Casting != null) return false;
             if (!(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled)) return false;
             if (!ValidateSlotBeforeAim(world, commandHero, controlled, abilityIndex, active, slot)) return true;
+
+            if (bind.BaseWasReleasedThisFrame(keyboard, mouse) || !IsBaseBindHeld(bind, keyboard, mouse))
+            {
+                CancelVectorAim();
+                aimingW = -1;
+                armedItemSlot = -1;
+                releaseAimKeySlot = -1;
+                releaseAimItemSlot = -1;
+                releaseAimItemKeySlot = -1;
+                attackReleaseArmed = false;
+                TryCastSlot(world, commandHero, controlled, slots, slot, castPoint, mousePos, comboFlight, forMaster);
+                return true;
+            }
 
             ClearReadOnlyInspect();
             StartVectorHold(world, controlled, slot, keySlot, abilityIndex, mouseDrag: false, castPoint, mousePos, vb);
@@ -61,20 +75,22 @@ namespace Fbt.View
         }
 
         bool TryBeginVectorMouseDrag(Simulation world, Unit commandHero, Unit controlled, IReadOnlyList<int> slots,
-            int slot, System.Numerics.Vector2 point, Vector2 mousePos, bool comboFlight, bool forMaster)
+            int slot, System.Numerics.Vector2 point, Vector2 mousePos, bool comboFlight, bool forMaster, Mouse mouse)
         {
-            if (forMaster || comboFlight || controlled == null || slot < 0 || slot >= slots.Count || slots[slot] < 0)
+            if (forMaster || comboFlight || controlled == null || controlled.Casting != null || slot < 0 || slot >= slots.Count || slots[slot] < 0)
                 return false;
             int index = slots[slot];
             if (!world.IsSlotVisible(controlled, index)) return false;
             var active = world.ActiveForm(controlled, index);
-            if (controlled.Casting == active || !(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled))
+            if (!(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled))
                 return false;
             if (!ValidateSlotBeforeAim(world, commandHero, controlled, index, active, slot))
             {
                 armedSlot = -1;
                 return true;
             }
+            if (mouse == null || mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
+                return false;
             ClearReadOnlyInspect();
             StartVectorHold(world, controlled, slot, slot, index, mouseDrag: true, point, mousePos, vb);
             return true;

@@ -478,7 +478,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void EE_StrikeIsBlockedByAFrontalDefenseOfItsLevel()
+        public void EE_StrikeBypassesFrontalDefense_LikeQ()
         {
             var ikki = Ikki(0);
             var guard = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 0f);
@@ -488,7 +488,8 @@ namespace Fbt.Core.Tests
             sim.ApplyDefense(guard, guard, 1, 5f, 180f, ParryKind.None);
             sim.Apply(ikki, Order.Cast(2, Vector2.Zero));
             Run(IkkiEE.StrikeTime);
-            Assert.AreEqual(2000f, guard.Health);
+            Assert.Less(guard.Health, 2000f, "IkkiEE strike bypasses enemy frontal defense like IkkiQ");
+            Assert.IsTrue(guard.IsStunned);
         }
 
         [Test]

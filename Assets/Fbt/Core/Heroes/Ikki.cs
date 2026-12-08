@@ -431,19 +431,13 @@ namespace Fbt.Core
             caster.LockRemaining = PostCastLock;
             var origin = StrikeOrigin(caster);
             float damage = caster.Agility * EffectiveDamageMultiplier(caster);
-            int level = IkkiCommon.Level(caster, CombatLevel);
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (!sim.CanHitEnemy(caster, u, isDirect: false)) continue;
-                // Where Ikki's player saw the target (lag compensation).
                 var at = sim.SeenPosition(caster, u);
                 if (Vector2.DistanceSquared(at, origin) > HitRadius * HitRadius) continue;
-                var travel = at - origin;
-                if (travel.LengthSquared() < 1e-6f) travel = Simulation.SafeForward(caster);
-                if (sim.ResolveDefense(u, level, travel, origin, false, out _, at,
-                    blockedDamage: sim.EstimateHitDamage(caster, u, damage, magical: true), attacker: caster) == DefenseResult.Blocked) continue;
                 if (sim.ApplyMagicalDamage(caster, u, damage) > 0f
                     || (!sim.IsAuthority && damage > 0f && caster.OutgoingDamageMultiplier > 0f))
                     IkkiTalents.OnSkillHit(caster, isQ: false);

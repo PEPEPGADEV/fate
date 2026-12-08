@@ -690,6 +690,7 @@ namespace Fbt.View
                     {
                         CreateItemEntry(ItemId.GuardCharm),
                         CreateItemEntry(ItemId.VanishStep),
+                        CreateItemEntry(ItemId.DoomShroom, extraTag: new CodexTag("Расходуемый · взрыв при смерти", CodexTagKind.Neutral)),
                     },
                 },
                 new CodexItemGroup

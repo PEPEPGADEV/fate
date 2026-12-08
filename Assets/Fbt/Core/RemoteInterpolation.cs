@@ -14,14 +14,14 @@ namespace Fbt.Core
         // Need at least one snapshot interval to always have a newer sample to blend toward.
         public const double MinDelayTicks = SnapshotChunks.TicksPerSnapshot;
         public const double MaxDelayTicks = 10.0;
-        const double MarginTicks = 0.6;
+        const double MarginTicks = 0.25;
         // 1.5 s of 60 Hz snapshots: long enough to measure real jitter, short enough to drop old spikes quickly.
         const int Window = 90;
-        // Smooth exponential recovery (~0.75 s for 90% drop once the jitter window clears).
-        const double ShrinkRate = 0.05;
+        // Smooth exponential recovery (~0.45 s for 90% drop once the jitter window clears).
+        const double ShrinkRate = 0.08;
         // Immediate safety bump if RenderTick actually starves against latestTick, decaying smoothly afterward.
         const double UnderflowBoostStep = 0.5;
-        const double UnderflowDecayPerSec = 0.5;
+        const double UnderflowDecayPerSec = 0.75;
         // Render clock drifts toward its target by at most this fraction of normal speed.
         const double MaxRateCorrection = 0.1;
         const double SnapTicks = Simulation.TickRate / 3.0;
@@ -263,13 +263,13 @@ namespace Fbt.Core
             {
                 inFreezeBurst = false;
                 freezeResetNow = double.NaN;
-                bool isRenderHitch = !double.IsNaN(lastNow) && now - lastNow > 0.1;
+                bool isRenderHitch = !double.IsNaN(lastNow) && now - lastNow > 0.05;
                 bool sameFrameRecord = !double.IsNaN(lastRecordNow)
                     && (now == lastRecordNow
                         || (!double.IsNaN(lastNow) && lastRecordNow > lastNow && now - lastRecordNow < 0.05));
                 if (isRenderHitch && sameFrameRecord && latenessCount > 0)
                 {
-                    // Client render hitch (> 100 ms) draining multiple queued packets in one frame: collapse to newest.
+                    // Client render hitch (> 50 ms) draining multiple queued packets in one frame: collapse to newest.
                     int prevIdx = (latenessHead - 1 + Window) % Window;
                     latenessRing[prevIdx] = sampleLateness;
                     consecutiveShiftSamples = 0;

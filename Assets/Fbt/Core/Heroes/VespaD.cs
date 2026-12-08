@@ -16,7 +16,7 @@ namespace Fbt.Core
     /// hits (-50) and damage taken (1:1) -> Dual Mang -> 8s out of combat drops 2nd Mang and
     /// immediately restores full 1000 Shin + Shin effect).
     /// </summary>
-    public sealed class VespaD : Ability, ISameTickStunGuardAbility, ITremorBurstListener
+    public sealed class VespaD : Ability, ISameTickStunGuardAbility, ITremorBurstListener, IUniqueResourceRefillAbility
     {
         public const string Name = "vespa_d_passive";
 
@@ -171,6 +171,18 @@ namespace Fbt.Core
         }
 
         internal void SyncTalents(Simulation sim, Unit caster) => SyncShinAndMangModifiers(sim, caster);
+
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        {
+            if (owner == null || !owner.IsAlive) return false;
+            if (sim != null && sim.IsAuthority)
+            {
+                if (ShinPhase == VespaShinPhase.DualMang) MangStacks = 1;
+                EnterShinActive(sim, owner);
+                SyncShinAndMangModifiers(sim, owner);
+            }
+            return true;
+        }
 
         void SyncShinAndMangModifiers(Simulation sim, Unit caster)
         {

@@ -39,7 +39,7 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>Red 1: gains charge on taking damage; taking damage at or reaching max charge (30 s CD) applies a strong debuff dispel on Zenitsu and spawns 6 non-overlapping Combo-style lightnings around himself.</summary>
         public const int ThunderRetaliation = 12;
-        /// <summary>Red 2: starts every round at max charge (10/12), passively regenerates 0.25 charge/s, strikes mark-bursted enemies with F-style lightning (0.1 s micro-stun, 3% enemy max HP damage, +1 charge, -5 s beacon CD), and spawns a Zenitsu-only clickable 300 u teleport circle within 1000 u every 20 s (10 s life; right-clicking within 1000 u teleports with lightning, +1 charge, -3 s non-combo CDs).</summary>
+        /// <summary>Red 2: starts every round at max charge (10/12), passively regenerates 0.25 charge/s, strikes mark-bursted enemies with F-style lightning (0.1 s micro-stun, 3% enemy max HP damage, +1 charge, -5 s beacon CD), and spawns a Zenitsu-only clickable 300 u teleport circle within 1000 u every 20 s (10 s life; attack-move clicking within 1000 u teleports with lightning, +1 charge, -1.5 s non-combo CDs).</summary>
         public const int EndlessThunder = 13;
 
         public const float LightningAgilityBonus = 4f;
@@ -81,7 +81,7 @@ namespace Fbt.Core
         public const float EndlessBeaconInteractRange = 1000f;
         public const float EndlessBeaconDuration = 10f;
         public const float EndlessBeaconTeleportChargeGain = 1f;
-        public const float EndlessBeaconTeleportCdr = 3f;
+        public const float EndlessBeaconTeleportCdr = 1.5f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Zenitsu && unit.HasTalent(index);

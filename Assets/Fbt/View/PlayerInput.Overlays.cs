@@ -421,7 +421,7 @@ namespace Fbt.View
         }
 
         // First W chooses the cursor on key-up; a second press releases the charge.
-        bool UpdateWAim(Simulation world, Unit own, ZenitsuW ability, GameSettings settings, Keyboard keyboard, Mouse mouse, bool worldInput, System.Numerics.Vector2 point, int wKeySlot = 1)
+        bool UpdateWAim(Simulation world, Unit own, ZenitsuW ability, GameSettings settings, Keyboard keyboard, Mouse mouse, bool hasAimPoint, System.Numerics.Vector2 castPoint, int wKeySlot = 1)
         {
             bool keepVectorRoute = HasVectorRoutePreview || (own != null && own.Casting is IVectorBounceAbility && own.CastTarget.IsVector);
             if (ability == null || !own.IsAlive || IsHardStunned(own))
@@ -438,7 +438,7 @@ namespace Fbt.View
 
             if (!normalArmed && useReleaseAim)
             {
-                if (worldInput && slotBind.WasPressedThisFrame(keyboard, mouse) && !charging
+                if (slotBind.WasPressedThisFrame(keyboard, mouse) && !charging
                     && ValidateSlotBeforeAim(world, own, own, Loadouts.Slots(own.Loadout)[1], ability, 1))
                 {
                     ClearReadOnlyInspect();
@@ -451,17 +451,17 @@ namespace Fbt.View
                     attackReleaseArmed = false;
                     CancelVectorAim();
                 }
-                bool release = worldInput && slotBind.BaseWasReleasedThisFrame(keyboard, mouse) && aimingW == own.Id && !charging;
+                bool release = slotBind.BaseWasReleasedThisFrame(keyboard, mouse) && aimingW == own.Id && !charging;
                 if (release || !IsBaseBindHeld(slotBind, keyboard, mouse) || aimingW != own.Id || charging) aimingW = -1;
-                if (hudAlive && (charging ? !hud.LobbyBlocking : worldInput && aimingW == own.Id && ability.IsReady))
-                    ShowWPreview(world, own, ability, charging ? own.CastTarget.Point : point, charging);
+                if (hudAlive && (charging ? !hud.LobbyBlocking : hasAimPoint && aimingW == own.Id && ability.IsReady))
+                    ShowWPreview(world, own, ability, charging ? own.CastTarget.Point : castPoint, charging);
                 else if (hudAlive && !keepVectorRoute) hud.ClearDashRoute();
                 return release;
             }
 
             aimingW = -1;
-            if (hudAlive && (charging || (normalArmed && worldInput && ability.IsReady)))
-                ShowWPreview(world, own, ability, charging ? own.CastTarget.Point : point, charging);
+            if (hudAlive && (charging || (normalArmed && hasAimPoint && ability.IsReady)))
+                ShowWPreview(world, own, ability, charging ? own.CastTarget.Point : castPoint, charging);
             else if (hudAlive && !keepVectorRoute) hud.ClearDashRoute();
             return false;
         }

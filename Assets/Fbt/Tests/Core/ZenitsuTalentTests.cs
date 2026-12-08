@@ -220,11 +220,21 @@ namespace Fbt.Core.Tests
             var q = (ZenitsuQ)zen.Abilities[0];
             var combo = ZenitsuCombo.Of(zen);
 
+            Assert.IsFalse(d.CanRightClickToggle(zen), "D RMB beacon toggle requires Endless Thunder.");
             Unlock(sim, zen, ZenitsuTalents.EndlessThunder);
             sim.Step();
 
-            // 1. Beacon spawns within 300..1000 u, lives 10 s, sets 20 s cooldown, and survives snapshot round-trip.
+            // 1. Beacon spawns within 300..1000 u, lives 10 s, sets 20 s cooldown, supports D RMB mode toggle, and survives snapshot round-trip.
             Assert.IsTrue(d.BeaconActive);
+            Assert.IsTrue(d.CanRightClickToggle(zen));
+            Assert.IsFalse(d.BeaconRightClick, "Default Red 2 beacon click mode is Attack-Move.");
+            Assert.IsTrue(((IGroundZoneInteractAbility)d).UsesAttackMoveInteract(zen));
+            int dIndex = Loadouts.Slots(Loadouts.Zenitsu)[3];
+            Assert.AreSame(d, zen.Abilities[dIndex]);
+            Assert.IsTrue(sim.ToggleAbilityMode(zen, dIndex));
+            Assert.IsTrue(d.BeaconRightClick);
+            Assert.IsTrue(d.IsToggleOn(zen));
+            Assert.IsFalse(((IGroundZoneInteractAbility)d).UsesAttackMoveInteract(zen));
             float dist = Vector2.Distance(zen.Position, d.BeaconPosition);
             Assert.GreaterOrEqual(dist, ZenitsuTalents.EndlessBeaconMinSpawnRadius - 1f);
             Assert.LessOrEqual(dist, ZenitsuTalents.EndlessBeaconSpawnRadius + 1f);
@@ -234,8 +244,11 @@ namespace Fbt.Core.Tests
             var snap = Snapshot(sim);
             var mirror = Restore(snap, authority: true);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.IsTrue(ZenitsuD.Of(mirror.GetUnit(zen.Id)).BeaconRightClick);
+            Assert.IsTrue(sim.ToggleAbilityMode(zen, dIndex));
+            Assert.IsFalse(d.BeaconRightClick);
 
-            // 2. Clicking outside the 300u beacon OR beyond 1000u click range fails; clicking inside within 1000u teleports, grants +1 charge, -3s non-combo CDs (not G).
+            // 2. Clicking outside the 300u beacon OR beyond 1000u click range fails; clicking inside within 1000u teleports, grants +1 charge, -1.5s non-combo CDs (not G).
             d.StoredCharge = 2f;
             q.CooldownRemaining = 10f;
             combo.CooldownRemaining = 200f;
@@ -255,7 +268,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(clickPoint.X, zen.Position.X, 1f);
             Assert.AreEqual(clickPoint.Y, zen.Position.Y, 1f);
             Assert.AreEqual(3f, d.StoredCharge, 0.05f, "Beacon teleport must grant +1 charge.");
-            Assert.AreEqual(7f, q.CooldownRemaining, 0.05f, "Beacon teleport must reduce non-combo CDs by 3 s.");
+            Assert.AreEqual(8.5f, q.CooldownRemaining, 0.05f, "Beacon teleport must reduce non-combo CDs by 1.5 s.");
             Assert.AreEqual(200f, combo.CooldownRemaining, 0.05f, "Beacon teleport must NOT reduce Combo G cooldown.");
 
             // 3. D mark burst strikes enemy with F lightning: 3% enemy max HP, 0.1 s micro-stun, +1 charge, and -5 s beacon CD.

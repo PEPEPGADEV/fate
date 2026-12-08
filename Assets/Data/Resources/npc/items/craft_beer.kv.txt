@@ -1,0 +1,28 @@
+"DOTAAbilities"
+{
+	// Black Market Purple-tier item "Пиво" (6000 g, 90 s shared CD, 1-charge consumable): immediately fills hero-unique resource/charges to maximum.
+	"item_craft_beer"
+	{
+		"BaseClass" "item_lua"
+		"ScriptFile" "items/craft_beer"
+		"AbilityTextureName" "custom/craft_beer"
+		"Model" "models/props_gameplay/tpscroll01.vmdl"
+		"Effect" "particles/generic_gameplay/dropped_item.vpcf"
+		"AbilityBehavior" "DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityCastPoint" "0.0"
+		"AbilityCooldown" "90"
+		"AbilityManaCost" "0"
+		"ItemCost" "6000"
+		"ItemPurchasable" "1"
+		"ItemSellable" "1"
+		"ItemDroppable" "1"
+		"ItemShareability" "ITEM_FULLY_SHAREABLE"
+		"ItemPermanent" "0"
+		"ItemInitialCharges" "1"
+		"ItemStackable" "0"
+		"AbilityValues"
+		{
+			"custom_cooldown" "90"
+		}
+	}
+}

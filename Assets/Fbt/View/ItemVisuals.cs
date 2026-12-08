@@ -6,6 +6,10 @@ namespace Fbt.View
 {
     public static class ItemVisual
     {
+        public const string DoomShroomMdx = "war3mapimported/doomshroom.mdx";
+        public const string DoomShroomBoomMdx = "war3mapimported/az_wsy_misslie.mdx";
+        public const string DoomShroomHitMdx = "war3mapimported/fire-chen-hit1.mdx";
+
         public static readonly string[] Effects =
         {
             "particles/items2_fx/refresher.vpcf",
@@ -23,6 +27,9 @@ namespace Fbt.View
             "particles/main/vfx/vfx_hit_red.vpcf",
             "particles/main/items/strashilka/strashilka_realnostrashno.vpcf",
             AbilityVisual.VespaBleedMdx,
+            DoomShroomMdx,
+            DoomShroomBoomMdx,
+            DoomShroomHitMdx,
         };
 
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
@@ -56,6 +63,7 @@ namespace Fbt.View
             ItemId.TohsakaTokiomi => LoadIcon("Hud/item_tohsaka_tokiomi"),
             ItemId.Bat => LoadIcon("Hud/item_bat"),
             ItemId.Kawarimi => LoadIcon("Hud/item_kawarimi"),
+            ItemId.DoomShroom => LoadIcon("Hud/item_doom_shroom"),
             ItemId.WardObserver => LoadIcon("Hud/item_ward_observer"),
             ItemId.WardSentry => LoadIcon("Hud/item_ward_sentry"),
             ItemId.FatePig => LoadIcon("Hud/item_fate_pig"),
@@ -66,6 +74,7 @@ namespace Fbt.View
             ItemId.DustOfAppearance => LoadIcon("Hud/item_dust_of_appearance"),
             ItemId.Strashilka => LoadIcon("Hud/item_ward_sentry"),
             ItemId.TeterivBeer => LoadIcon("Hud/item_teteriv_beer"),
+            ItemId.CraftBeer => LoadIcon("Hud/item_craft_beer"),
             _ => null,
         };
 
@@ -85,6 +94,7 @@ namespace Fbt.View
             ItemId.TohsakaTokiomi => "Талисман Тосаки",
             ItemId.Bat => "Летучая мышь",
             ItemId.Kawarimi => "Каварими",
+            ItemId.DoomShroom => "Взрывной гриб",
             ItemId.WardObserver => "Observer Ward",
             ItemId.WardSentry => "Sentry Ward",
             ItemId.FatePig => "Свинья Судьбы",
@@ -95,6 +105,7 @@ namespace Fbt.View
             ItemId.DustOfAppearance => "Даст прозрения",
             ItemId.Strashilka => "Страшилка",
             ItemId.TeterivBeer => "Пиво \"Тетерiв\"",
+            ItemId.CraftBeer => "Пиво",
             _ => "Предмет",
         };
 
@@ -205,6 +216,13 @@ namespace Fbt.View
                             "Hud/item_black_market_guard");
                     return desc.ToString();
                 }
+                case ItemId.DoomShroom:
+                    return DescriptionBlocks.Create()
+                        .Summary($"Пассивно: при смерти героя на месте гибели появляется растущий гриб, который взрывается через {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.DoomShroomFuseDuration, "0.#"))}, нанося магический урон и оглушая врагов вокруг.")
+                        .Stat("Центр взрыва", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomInnerRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomInnerDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomInnerStun, "0.#"))}")
+                        .Stat("Внешнее кольцо", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))}")
+                        .Note("Расходуется при срабатывании · срабатывает только из основного инвентаря · не задевает союзников.")
+                        .ToString();
                 case ItemId.WardObserver:
                     return DescriptionBlocks.Create()
                         .Summary("Устанавливает в точке наблюдательный вард, дающий обзор команде.")
@@ -283,6 +301,12 @@ namespace Fbt.View
                         .Stat("Дальность / радиус", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("· радиус мины")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaRadius, "0"))}")
                         .Stat("Мина", $"оглушение и блок печатей {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(ItemCatalog.StrashilkaMinStunDuration, "0.#")}–{DescriptionBlocks.Sec(ItemCatalog.StrashilkaStunDuration, "0.#")}")} {DescriptionBlocks.Muted($"(полная сила за {DescriptionBlocks.Sec(ItemCatalog.StrashilkaRampDuration, "0")})")}")
                         .Stat("Охотник", $"удары {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaHitDamage, "0"))} {DescriptionBlocks.Muted($"(оглушение {DescriptionBlocks.Sec(ItemCatalog.StrashilkaHitStun, "0.#")})")} · бросок {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaThrowDamage, "0"))} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(ItemCatalog.StrashilkaThrowDistance, "0")})")}")
+                        .ToString();
+                case ItemId.CraftBeer:
+                    return DescriptionBlocks.Create()
+                        .Summary("Мгновенно заряжает до максимума уникальный ресурс героя. После применения исчезает (перезарядка сохраняется на герое).")
+                        .Stat("Эффект", "Зеницу — полный запас заряда (10/12) · Веспа — активный Син (1000) · Ли Шувэнь — Гармония и/или Разрушение (100) · Лэй Хэн — полный барабан обычных патронов (6/8) · Металлическая Бита — Боевой дух (100/150)")
+                        .Note("Мгновенное применение без прерывания подготовки · не тратит одноразовую перезарядку Лэй Хэна · у Икки нет уникального ресурса.")
                         .ToString();
                 default:
                     return "";

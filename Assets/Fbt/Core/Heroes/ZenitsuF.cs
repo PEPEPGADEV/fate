@@ -118,6 +118,9 @@ namespace Fbt.Core
             points.Clear();
         }
 
+        // Hero trait: interrupting Zenitsu's abilities does not put them on cooldown.
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false) { }
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             releaseCharge = GatheredCharge(caster);

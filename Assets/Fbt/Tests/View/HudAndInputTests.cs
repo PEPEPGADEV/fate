@@ -68,6 +68,36 @@ namespace Fbt.View.Tests
                 queue.Enqueue(Order.Cast(i, Vector2.Zero));
             Assert.AreEqual(ClientOrderQueue.MaxDiscrete, queue.PendingDiscreteCount);
             Assert.AreEqual(2, queue.DequeueTick().AbilityIndex);
+
+            // Rapid discrete Move clicks coalesce to the newest point; a same-tick Cast/Stop supersedes a pending Move
+            // for the same unit (hero vs Master), while Cast followed by Move keeps FIFO order.
+            queue.Clear();
+            queue.Enqueue(Order.Move(new Vector2(100f, 0f)), continuous: false);
+            queue.Enqueue(Order.Move(new Vector2(200f, 0f)), continuous: false);
+            Assert.AreEqual(1, queue.PendingDiscreteCount);
+            Assert.AreEqual(200f, queue.DequeueTick().Point.X);
+
+            queue.Enqueue(Order.Move(new Vector2(100f, 0f)), continuous: false);
+            queue.Enqueue(castQ, continuous: false);
+            Assert.AreEqual(1, queue.PendingDiscreteCount);
+            Assert.AreEqual(OrderKind.Cast, queue.DequeueTick().Kind);
+
+            queue.Enqueue(castQ, continuous: false);
+            queue.Enqueue(Order.Move(new Vector2(350f, 0f)), continuous: false);
+            Assert.AreEqual(2, queue.PendingDiscreteCount);
+            Assert.AreEqual(OrderKind.Cast, queue.DequeueTick().Kind);
+            Assert.AreEqual(OrderKind.Move, queue.DequeueTick().Kind);
+
+            queue.Enqueue(Order.Move(new Vector2(100f, 0f)), continuous: false);
+            queue.Enqueue(Order.Cast(0, new Vector2(300f, 0f)).WithMaster(true), continuous: false);
+            Assert.AreEqual(2, queue.PendingDiscreteCount, "hero Move and Master Cast stay separate");
+            Assert.AreEqual(OrderKind.Move, queue.DequeueTick().Kind);
+            Assert.IsTrue(queue.DequeueTick().ForMaster);
+
+            queue.Enqueue(Order.Move(new Vector2(100f, 0f)), continuous: false);
+            queue.Enqueue(Order.Stop(), continuous: false);
+            Assert.AreEqual(1, queue.PendingDiscreteCount);
+            Assert.AreEqual(OrderKind.Stop, queue.DequeueTick().Kind);
         }
 
         [Test]

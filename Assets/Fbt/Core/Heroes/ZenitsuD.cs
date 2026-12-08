@@ -6,10 +6,11 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>The active reserve refill and the passive follow-up for charged dash hits.</summary>
-    public sealed class ZenitsuD : Ability, IRewindableResourceAbility, IPassiveStatsAbility, ISameTickStunGuardAbility, IGroundZoneInteractAbility
+    public sealed class ZenitsuD : Ability, IRewindableResourceAbility, IPassiveStatsAbility, ISameTickStunGuardAbility, IGroundZoneInteractAbility, IRightClickToggleAbility, IUniqueResourceRefillAbility
     {
         public const float FinisherDelay = 0.4f;
         public const float FinisherRate = 1.5f;
+        public const float MoveSpeedPerCharge = 5f;
         public const float MarkBurstSlowPercent = 80f;
         public const float MarkBurstSlowDuration = 1.0f;
         public const short CueRetaliationLightningBase = 10;
@@ -23,6 +24,7 @@ namespace Fbt.Core
         public float DamageMultiplier { get; private set; }
         public float StunDuration { get; private set; }
         public float StoredCharge { get; internal set; }
+        public int ChargeStacks => (int)MathF.Floor(StoredCharge + 1e-4f);
         public bool Used { get; internal set; }
         public bool Finishing { get; private set; }
         public float FinishDuration { get; private set; } = FinisherDelay;
@@ -34,6 +36,8 @@ namespace Fbt.Core
         public Vector2 BeaconPosition { get; private set; }
         public float BeaconRemaining { get; private set; }
         public float BeaconCooldownRemaining { get; private set; }
+        /// <summary>When false (default), Red 2 thunder beacon teleports on Attack-Move; when true (toggled via RMB on D), teleports on RMB move click.</summary>
+        public bool BeaconRightClick { get; internal set; }
         public IReadOnlyList<int> MarkedTargets => marks;
         public IReadOnlyList<int> BurstTargets => burstTargets;
 
@@ -61,7 +65,15 @@ namespace Fbt.Core
         float IPassiveStatsAbility.MaxHealthBonus(Unit owner) =>
             ZenitsuTalents.HasStormFortitude(owner) ? ZenitsuTalents.StormFortitudeMaxHealthBonus : 0f;
         float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
-            ZenitsuTalents.HasGaleStep(owner) ? ZenitsuTalents.GaleStepMoveSpeedBonus : 0f;
+            (ZenitsuTalents.HasGaleStep(owner) ? ZenitsuTalents.GaleStepMoveSpeedBonus : 0f)
+            + (owner != null && !owner.ArePassivesDisabled ? ChargeStacks * MoveSpeedPerCharge : 0f);
+
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        {
+            if (owner == null || !owner.IsAlive) return false;
+            StoredCharge = EffectiveMaxCharge(owner);
+            return true;
+        }
 
         public static ZenitsuD FromData()
         {
@@ -137,17 +149,11 @@ namespace Fbt.Core
             return true;
         }
 
+        // Hero trait: interrupting Zenitsu's casts does not put them on cooldown (except Thunder Breathing after healing already ticked).
         protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false)
         {
-            if (ZenitsuTalents.HasThunderBreathing(caster))
-            {
-                if (startCooldown || activeBreathChargeGranted > 0f)
-                    CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
-            }
-            else
-            {
-                base.ApplyInterruptCooldown(sim, caster, startCooldown, beforeCastStart);
-            }
+            if (ZenitsuTalents.HasThunderBreathing(caster) && activeBreathChargeGranted > 0f)
+                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
         }
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
@@ -263,6 +269,17 @@ namespace Fbt.Core
             BeaconRemaining = ZenitsuTalents.EndlessBeaconDuration;
             BeaconCooldownRemaining = sim.Wtf ? 0f : ZenitsuTalents.EndlessBeaconCooldown;
         }
+
+        public override bool IsToggleOn(Unit caster) => ZenitsuTalents.HasEndlessThunder(caster) && BeaconRightClick;
+        public bool CanRightClickToggle(Unit caster) => ZenitsuTalents.HasEndlessThunder(caster);
+        public bool ToggleRightClickMode(Simulation sim, Unit caster)
+        {
+            if (!ZenitsuTalents.HasEndlessThunder(caster)) return false;
+            BeaconRightClick = !BeaconRightClick;
+            return true;
+        }
+
+        bool IGroundZoneInteractAbility.UsesAttackMoveInteract(Unit owner) => !BeaconRightClick;
 
         bool IGroundZoneInteractAbility.TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius, out float maxClickRange)
         {
@@ -674,7 +691,7 @@ namespace Fbt.Core
             || LastRetaliationTick != -1
             || activeBreathCastTime != 0f || activeBreathHealRemaining != 0f || activeBreathChargeGranted != 0f
             || retaliationCooldown != 0f
-            || BeaconActive || BeaconPosition != default || BeaconRemaining != 0f || BeaconCooldownRemaining != 0f || beaconRng != 0u
+            || BeaconActive || BeaconPosition != default || BeaconRemaining != 0f || BeaconCooldownRemaining != 0f || beaconRng != 0u || BeaconRightClick
             || marks.Count != 0 || burstTargets.Count != 0;
         internal override void WriteState(BinaryWriter w) => Write(w);
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => Read(r, sim, caster);
@@ -684,6 +701,7 @@ namespace Fbt.Core
             LastFinisherTick = LastBurstTick = LastRetaliationTick = -1;
             activeBreathCastTime = activeBreathHealRemaining = activeBreathChargeGranted = retaliationCooldown = 0f;
             ClearBeaconState();
+            BeaconRightClick = false;
             beaconRng = 0u;
             marks.Clear(); burstTargets.Clear();
         }
@@ -698,7 +716,7 @@ namespace Fbt.Core
             w.Write(activeBreathCastTime); w.Write(activeBreathHealRemaining); w.Write(activeBreathChargeGranted);
             w.Write(retaliationCooldown);
             w.Write(BeaconActive); w.Write(BeaconPosition.X); w.Write(BeaconPosition.Y);
-            w.Write(BeaconRemaining); w.Write(BeaconCooldownRemaining); w.Write(beaconRng);
+            w.Write(BeaconRemaining); w.Write(BeaconCooldownRemaining); w.Write(beaconRng); w.Write(BeaconRightClick);
             Simulation.WriteTargetIds(w, marks); Simulation.WriteTargetIds(w, burstTargets);
         }
 
@@ -719,6 +737,7 @@ namespace Fbt.Core
             BeaconRemaining = r.ReadSingle();
             BeaconCooldownRemaining = r.ReadSingle();
             beaconRng = r.ReadUInt32();
+            BeaconRightClick = r.ReadBoolean();
             float maxStored = MaxCharge + ZenitsuTalents.CapacityMaxChargeBonus;
             float maxBreathCast = Math.Max(CastTime, (MaxCharge * ZenitsuTalents.BreathHpPerCharge) / ZenitsuTalents.BreathHealPerSecond) + 0.01f;
             float maxBreathHeal = MaxCharge * ZenitsuTalents.BreathHpPerCharge + 0.1f;

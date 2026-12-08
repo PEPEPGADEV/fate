@@ -107,10 +107,11 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   slots with auto-pause on disconnect, `GameNet.RequestTogglePause`, `GameNet.RequestRematch` /
   `GameNet.RequestReturnToDraft` (`SnapshotBroadcast.MatchEpoch` snapshot reset), direct 60 Hz local-host
   sync (`ClientPrediction.SyncLocalHost`, `ClientPrediction.IsLocalHost`, `ClientPrediction.RemoteWorld`),
-  low-latency FishNet variable timing + Tugboat socket flushes, `GameNet.PingMs`, and local training
+  low-latency FishNet variable timing + pre-tick `GameNet.BeforeNetworkTick` input sampling + immediate
+  event-driven discrete `InputBroadcast` + `LateUpdate` UI flush + Tugboat socket wakeups, `GameNet.PingMs`, and local training
   (`GameNet.SpawnTestEnemy`, `GameNet.SelectTestHero`, `GameNet.RestoreTestHeroes`,
   `GameNet.SetTestDummyEnabled`, `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`). `ClientOrderQueue` buffers discrete clicks/casts
-  alongside continuous RMB movement.
+  alongside continuous RMB movement and coalesces same-tick `OrderKind.Move` superseded by a newer move or combat order.
 - **Broadcasts**: `ClientHelloBroadcast`, `LobbyCommandBroadcast`, and `LobbyStateBroadcast` (reliable
   room/draft/pause/rematch/dummy sync, masking unconfirmed enemy picks during draft),
   `MatchActionBroadcast` (reliable shop/Grail, gated by `LobbyPhase.InMatch` and `!Simulation.Paused`),

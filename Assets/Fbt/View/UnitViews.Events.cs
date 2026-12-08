@@ -330,9 +330,11 @@ namespace Fbt.View
                     break;
                 }
                 case SimEventKind.ItemUse:
+                {
+                    var itemId = (ItemId)ev.AbilityIndex;
+                    if (itemId == ItemId.DoomShroom) break;
                     if (!hidden)
                     {
-                        var itemId = (ItemId)ev.AbilityIndex;
                         if (itemId == ItemId.ZelretchSword)
                         {
                             var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
@@ -349,12 +351,20 @@ namespace Fbt.View
                             PlaySound(e, "Items/teteriv_beer");
                             TriggerTeterivBeerUse(e, unit);
                         }
+                        else if (itemId == ItemId.CraftBeer)
+                        {
+                            var followAt = e.HitLocation != null ? e.HitLocation : e.Transform;
+                            var at = HitPos(e, 1f);
+                            SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 2.2f, at, e.Transform.rotation, positionOnly: true);
+                            PlaySound(e, "Items/teteriv_beer");
+                        }
                         else if (itemId == ItemId.Contract)
                         {
                             PlaySound(e, "Items/contract");
                         }
                     }
                     break;
+                }
                 case SimEventKind.RelicAcquired:
                     if (!hidden && (ItemId)ev.AbilityIndex == ItemId.ZenitsuRelic)
                         PlaySound(e, "Items/zenitsu_relic");
@@ -379,6 +389,28 @@ namespace Fbt.View
                                 PlayPositionalSound("Items/fate_pig_explosion", worldPos, unit.TimeScale, unit.Id);
                             }
                             break;
+                        case ItemId.DoomShroom:
+                        {
+                            var boomSimPos = hasWorldPos ? ev.Position : unit.Position;
+                            if (ev.SecondaryId == 1)
+                            {
+                                if (!hidden)
+                                    SpawnTimed(ItemVisual.DoomShroomHitMdx, unit, unit.Id, e.HitLocation != null ? e.HitLocation : e.Transform, 1.5f, HitPos(e), Quaternion.identity, boneAttachment: e.HitLocation != null);
+                                break;
+                            }
+                            if (IsDoomShroomEventVisible(unit, boomSimPos, own, hidden, isDetonation: true))
+                            {
+                                var boom = SpawnTimed(ItemVisual.DoomShroomBoomMdx, unit, -1, null, 5.0f, worldPos, Quaternion.identity);
+                                if (boom != null)
+                                {
+                                    boom.SetUniformScale(1.25f);
+                                    boom.Stop();
+                                }
+                                PlayPositionalSound("Items/doom_shroom_boom", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 35f, maxDist: 150f);
+                                FollowCamera.Shake(18f, 0.50f);
+                            }
+                            break;
+                        }
                         case ItemId.TohsakaTokiomi:
                             if (posVisible)
                                 SpawnTimed("particles/main/items/tohsaka_tokiomi/tohsaka_tokiomi.vpcf", unit, -1, null, 3f, worldPos, e.Transform.rotation);
@@ -589,7 +621,7 @@ namespace Fbt.View
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var visual = source != null ? Visual(source, p.AbilityIndex) : null;
-                float heightUnits = p.SourceItem != ItemId.None ? 160f : visual?.ProjectileHeight ?? 0f;
+                float heightUnits = p.SourceItem == ItemId.DoomShroom ? 0f : p.SourceItem != ItemId.None ? 160f : visual?.ProjectileHeight ?? 0f;
                 float heightOffset = heightUnits * WorldScale.MetersPerUnit;
                 if (!projectileViews.TryGetValue(p.Id, out var view))
                 {
@@ -597,6 +629,7 @@ namespace Fbt.View
                     {
                         ItemId.PigBrick or ItemId.PigBrickPoint => "particles/main/items/pig_brick/pig_brick.vpcf",
                         ItemId.FatePig => "particles/main/items/fate_pig/pig_fate.vpcf",
+                        ItemId.DoomShroom => ItemVisual.DoomShroomMdx,
                         _ => visual?.ProjectileEffect,
                     };
                     bool isRinShot = false;
@@ -608,10 +641,23 @@ namespace Fbt.View
                         isRinShot = !stone;
                     }
                     var spawnPos = WorldScale.ToWorldFlat(p.Position) + Vector3.up * (SampleGroundY(p.Position, p.Direction) + heightOffset);
-                    var spawnDir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
+                    var spawnDir = p.SourceItem == ItemId.DoomShroom
+                        ? Vector3.back
+                        : new Vector3(p.Direction.X, 0f, p.Direction.Y);
                     var spawnRot = spawnDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(spawnDir) : Quaternion.identity;
                     var fx = path != null ? VfxPlayer.Play(path, spawnPos, spawnRot) : null;
-                    if (fx != null && visual != null && visual.ProjectileScale > 0f && visual.ProjectileScale != 1f)
+                    if (fx != null && p.SourceItem == ItemId.DoomShroom)
+                    {
+                        fx.SetUniformScale(0.85f);
+                        if (fx.Mdx != null)
+                        {
+                            var seqs = fx.Mdx.Definition.Sequences;
+                            for (int s = 0; s < seqs.Count; s++)
+                                if (string.Equals(seqs[s].Name, "Spell", System.StringComparison.OrdinalIgnoreCase))
+                                { fx.Mdx.SetSequence(s); break; }
+                        }
+                    }
+                    else if (fx != null && visual != null && visual.ProjectileScale > 0f && visual.ProjectileScale != 1f)
                         fx.Scale = visual.ProjectileScale;
                     fx?.BindClock(p.SourceId, p.Clock.Scale);
                     if (fx != null && ownTeam >= 0 && p.Team != ownTeam && visionWorld != null)
@@ -651,7 +697,9 @@ namespace Fbt.View
                 float groundY = groundH * WorldScale.MetersPerUnit;
                 float targetGroundY = targetGroundH * WorldScale.MetersPerUnit;
                 var pos = WorldScale.ToWorldFlat(simPos) + Vector3.up * (groundY + heightOffset);
-                var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
+                var dir = p.SourceItem == ItemId.DoomShroom
+                    ? Vector3.back
+                    : new Vector3(p.Direction.X, 0f, p.Direction.Y);
                 var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                 view.LastPos = pos;
                 view.LastRot = rot;
@@ -687,6 +735,35 @@ namespace Fbt.View
                 var cp1 = WorldScale.ToWorldFlat(targetSim) + Vector3.up * (targetGroundY + heightOffset);
                 if (view.Effect.Mdx != null)
                 {
+                    if (p.SourceItem == ItemId.DoomShroom)
+                    {
+                        float frac = p.Duration > 0f ? Mathf.Clamp01(p.Elapsed / p.Duration) : 1f;
+                        view.Effect.SetUniformScale(Mathf.Lerp(0.85f, 2.60f, frac));
+                        view.Effect.TimeScale = scale * 0.75f;
+                        float pulse = 0.5f + 0.5f * Mathf.Sin(p.Elapsed * Mathf.Lerp(8f, 24f, frac));
+                        float gb = Mathf.Lerp(1f, 0.18f, frac) * Mathf.Lerp(0.85f, 1f, pulse);
+                        view.Effect.Mdx.Tint = new System.Numerics.Vector4(1.05f + 0.65f * frac, gb, gb, 1f);
+                        if (!projHidden)
+                        {
+                            float innerR = ItemCatalog.DoomShroomInnerRadius;
+                            float outerR = ItemCatalog.DoomShroomOuterRadius;
+                            PushAoeZoneDecal(
+                                pos, outerR,
+                                new Color(0.58f, 0.16f, 0.85f, 0.28f + 0.14f * frac),
+                                new Color(0.82f, 0.36f, 1.00f, 0.42f + 0.22f * frac),
+                                yawDeg: p.Elapsed * 22f, dashed: true);
+                            PushAoeZoneDecal(
+                                pos, innerR,
+                                new Color(0.95f, 0.14f, 0.22f, 0.26f + 0.26f * frac),
+                                new Color(1.00f, 0.30f, 0.32f, 0.52f + 0.36f * frac),
+                                yawDeg: -p.Elapsed * 35f, dashed: false);
+                            PushAoeZoneDecal(
+                                pos, Mathf.Lerp(60f, innerR, frac),
+                                new Color(1.00f, 0.26f, 0.16f, 0.24f + 0.24f * frac),
+                                new Color(1.00f, 0.68f, 0.28f, 0.55f + 0.35f * frac),
+                                yawDeg: 0f, dashed: false);
+                        }
+                    }
                     view.Effect.SetControlPoint(0, pos, rot);
                 }
                 else if (pushed)
@@ -724,6 +801,24 @@ namespace Fbt.View
                 else effect.Destroy();
             }
             for (int i = 0; i < deadProjectiles.Count; i++) projectileViews.Remove(deadProjectiles[i]);
+        }
+
+        bool IsDoomShroomEventVisible(Unit owner, System.Numerics.Vector2 simPos, bool own, bool hidden, bool isDetonation)
+        {
+            if (own) return true;
+            var world = boundClient?.World;
+            var localHero = world != null && boundClient.OwnUnitId >= 0 ? world.GetUnit(boundClient.OwnUnitId) : null;
+            if (localHero != null)
+            {
+                if (owner != null && localHero.Team == owner.Team) return true;
+                if (isDetonation)
+                {
+                    float audible = ItemCatalog.DoomShroomOuterRadius + 400f;
+                    if (System.Numerics.Vector2.DistanceSquared(localHero.Position, simPos) <= audible * audible)
+                        return true;
+                }
+            }
+            return simPos != default ? IsPointVisible(simPos) : !hidden;
         }
 
         static void FreezeDashClip(Entry e, Unit unit)

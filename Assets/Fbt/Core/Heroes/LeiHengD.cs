@@ -13,7 +13,7 @@ namespace Fbt.Core
     ///   Yellow 1 (Capo IIII) grants LVL 2 projectile defense &amp; Double Slash stun counter during reload;
     ///   Yellow 2 (Tiantui Star's Blade) paints Tremor into Tremor - Scorch (Amplitude Entanglement).
     /// </summary>
-    public sealed class LeiHengD : Ability, ITremorBurstListener, IProjectileReflector
+    public sealed class LeiHengD : Ability, ITremorBurstListener, IProjectileReflector, IUniqueResourceRefillAbility
     {
         public const string Name = "lei_heng_d";
         public const int BurstCueFlag = 0x4000;
@@ -198,6 +198,13 @@ namespace Fbt.Core
             LoadedKind = kind == LeiHengAmmoKind.None ? LeiHengAmmoKind.Tigermark : kind;
             LeiHengT.Of(caster)?.OnReload();
             if (sim != null) SyncTalentModifiers(sim, caster);
+        }
+
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        {
+            if (owner == null || !owner.IsAlive) return false;
+            LoadFullCylinder(sim, owner, LeiHengAmmoKind.Tigermark);
+            return true;
         }
 
         public LeiHengAmmoKind ConsumeOneRound(Simulation sim, Unit caster, bool deferOverheat = false)

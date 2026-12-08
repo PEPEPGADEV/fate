@@ -201,7 +201,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void ChargeInterruption_RefundsStoredAndHeldCharge_AndStartsCooldown()
+        public void ChargeInterruption_RefundsStoredAndHeldCharge_WithoutCooldown()
         {
             var target = Enemy(1000f);
             sim.Apply(caster, Order.Cast(1, East)); Run(0.4);
@@ -210,7 +210,7 @@ namespace Fbt.Core.Tests
             Run(0.5); sim.ApplyModifier<StunModifier>(caster, target, 0.1f); sim.Step();
             Assert.IsNull(caster.Casting);
             Assert.AreEqual(3.5f, ZenitsuD.Of(caster).StoredCharge, 0.001f);
-            Assert.AreEqual(30f, T.CooldownRemaining, 0.02f);
+            Assert.AreEqual(0f, T.CooldownRemaining, 0.02f);
         }
 
         [TestCase(false)]

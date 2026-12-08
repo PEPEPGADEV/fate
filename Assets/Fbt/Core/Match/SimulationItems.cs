@@ -174,6 +174,11 @@ namespace Fbt.Core
                     ExecuteTeterivBeer(unit, slot);
                     executed = true;
                     break;
+                case ItemId.CraftBeer:
+                    BreakInvisForItem(unit);
+                    ExecuteCraftBeer(unit, slot);
+                    executed = true;
+                    break;
                 case ItemId.Contract:
                     executed = ExecuteContract(unit, slot, targetUnitId);
                     break;
@@ -298,6 +303,15 @@ namespace Fbt.Core
             }
             ConsumeItemCharge(hero, slot, ItemId.TeterivBeer, ItemCatalog.TeterivBeerCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.TeterivBeer);
+        }
+
+        void ExecuteCraftBeer(Unit hero, int slot)
+        {
+            for (int i = 0; i < hero.abilities.Count; i++)
+                if (hero.abilities[i] is IUniqueResourceRefillAbility refill)
+                    refill.RefillUniqueResource(this, hero);
+            ConsumeItemCharge(hero, slot, ItemId.CraftBeer, ItemCatalog.CraftBeerCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.CraftBeer);
         }
 
         bool ExecuteContract(Unit hero, int slot, int targetUnitId)
@@ -445,7 +459,13 @@ namespace Fbt.Core
 
         void OnItemProjectileFinish(Unit source, Projectile p, ProjectileEnd reason)
         {
-            if (p.SourceItem != ItemId.FatePig || reason == ProjectileEnd.Manual) return;
+            if (reason == ProjectileEnd.Manual) return;
+            if (p.SourceItem == ItemId.DoomShroom)
+            {
+                DetonateDoomShroom(source, p);
+                return;
+            }
+            if (p.SourceItem != ItemId.FatePig) return;
             float charge = p.Duration > 0f ? Math.Clamp(p.Elapsed / p.Duration, 0f, 1f) : 1f;
             float radius = ItemCatalog.FatePigMaxRadius * charge;
             if (radius <= 0f) return;
@@ -472,6 +492,65 @@ namespace Fbt.Core
                     if (falloff <= 0f) continue;
                     ApplyMagicalDamage(attacker, u, maxDmg * falloff);
                     float stun = maxStun * falloff;
+                    if (stun > 0f && u.IsAlive && u.IsTargetable)
+                        ApplyModifier<StunModifier>(u, attacker, stun);
+                }
+            }
+            finally
+            {
+                activeDamageAbilityCode = int.MinValue;
+                activeDamageSource = prevSource;
+            }
+        }
+
+        void TryTriggerDeathItems(Unit hero)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero) return;
+            if (SharedCooldownRemaining(hero, ItemId.DoomShroom) > 0f) return;
+            int slot = -1;
+            for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
+            {
+                var item = hero.inventory[i];
+                if (item.Id == ItemId.DoomShroom && item.IsReady) { slot = i; break; }
+            }
+            if (slot < 0) return;
+
+            ConsumeItemCharge(hero, slot, ItemId.DoomShroom, ItemCatalog.DoomShroomCooldown);
+
+            var p = ProjectileParams.Marker;
+            p.DieWithSource = false;
+            LaunchProjectile(hero, null, Vector2.UnitX, speed: 0f, distance: 1f, duration: ItemCatalog.DoomShroomFuseDuration,
+                p, slowImmune: true, origin: hero.Position, sourceItem: ItemId.DoomShroom);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DoomShroom, position: hero.Position);
+        }
+
+        void DetonateDoomShroom(Unit source, Projectile p)
+        {
+            var attacker = EffectiveProjectileAttacker(p, source);
+            EmitEvent(attacker?.Id ?? 0, SimEventKind.ItemEffect, (int)ItemId.DoomShroom, position: p.Position);
+
+            float innerR = ItemCatalog.DoomShroomInnerRadius;
+            float outerR = ItemCatalog.DoomShroomOuterRadius;
+            float innerR2 = innerR * innerR;
+            float outerR2 = outerR * outerR;
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
+            activeDamageAbilityCode = -(int)ItemId.DoomShroom - 2;
+            try
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.Kind == UnitKind.Ward) continue;
+                    if (attacker != null && u.Team == attacker.Team) continue;
+                    if (IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
+                    float d2 = Vector2.DistanceSquared(u.Position, p.Position);
+                    if (d2 > outerR2) continue;
+                    bool inner = d2 <= innerR2;
+                    float dmg = inner ? ItemCatalog.DoomShroomInnerDamage : ItemCatalog.DoomShroomOuterDamage;
+                    float stun = inner ? ItemCatalog.DoomShroomInnerStun : ItemCatalog.DoomShroomOuterStun;
+                    ApplyMagicalDamage(attacker, u, dmg);
+                    EmitEvent(u.Id, SimEventKind.ItemEffect, (int)ItemId.DoomShroom, position: u.Position, secondaryId: 1);
                     if (stun > 0f && u.IsAlive && u.IsTargetable)
                         ApplyModifier<StunModifier>(u, attacker, stun);
                 }

@@ -189,7 +189,7 @@ namespace Fbt.Core.Tests
         {
             Assert.AreEqual(0f, G.PulseStun);
             Assert.AreEqual(0f, G.BlastStun);
-            Assert.AreEqual(0f, G.LightningStun);
+            Assert.AreEqual(0.1f, G.LightningStun, 1e-4f);
             Assert.AreEqual(0f, G.DashAbility.StunDuration);
 
             Fly();
@@ -556,7 +556,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void ComboLightnings_DamageAlliesWithoutStun_WhileChargeAndBlastStayEnemyOnly()
+        public void ComboLightnings_DamageAndStunAllies_WhileChargeAndBlastStayEnemyOnly()
         {
             var ally = sim.Spawn(0, caster.Position + new Vector2(120f, 0f), 100000f, 350f, Loadouts.Ikki);
             var protectedAlly = sim.Spawn(0, Vector2.Zero, 100000f, 350f, Loadouts.Ikki);
@@ -606,7 +606,7 @@ namespace Fbt.Core.Tests
             }
 
             Assert.IsTrue(struckAlly, "Ambient Zenitsu combo lightnings must damage allies");
-            Assert.IsFalse(ally.IsStunned, "Ambient Zenitsu combo lightnings must not stun allies");
+            Assert.IsTrue(ally.IsStunned, "Ambient Zenitsu combo lightnings must stun hit units for 0.1s");
             Assert.AreEqual(protectedAlly.MaxHealth, protectedAlly.Health, 1e-3f, "Protected ally must be spared by combo lightnings");
             Assert.AreEqual(casterBefore, caster.Health, 1e-3f, "Zenitsu himself must not be hit by his own combo lightnings");
         }

@@ -107,7 +107,7 @@ namespace Fbt.Core.Tests
             if (stun) sim.ApplyModifier<StunModifier>(caster, caster, Simulation.TickDt * 0.1f);
             else Assert.IsTrue(sim.Apply(caster, Order.Move(East)));
             Assert.IsNull(caster.Casting); Assert.AreEqual(2.5f, ZenitsuD.Of(caster).StoredCharge, 0.001f);
-            Assert.AreEqual(75f, F.CooldownRemaining); Assert.IsEmpty(F.Points);
+            Assert.AreEqual(0f, F.CooldownRemaining, "Zenitsu hero trait: interrupted F must not go on cooldown."); Assert.IsEmpty(F.Points);
             Assert.AreSame(caster.Abilities[0], sim.ActiveForm(caster, 0));
         }
 

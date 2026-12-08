@@ -918,6 +918,7 @@ namespace Fbt.Core
             unit.ClearBufferedOrders();
             unit.ClearPendingItem();
             unit.ClearPendingCast();
+            TryTriggerDeathItems(unit);
             SyncTimeScales();
             if (IsRoundHero(unit))
             {

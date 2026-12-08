@@ -10,7 +10,7 @@ namespace Fbt.Core
     /// With <see cref="LiShuwenTalents.LethalShadow"/> (Red #1), Meditation HP regen is replaced by Attack-Move dashes
     /// costing 25 Destruction each.
     /// </summary>
-    public sealed class LiShuwenD : Ability, IAttackMoveBlinkAbility, IAttackUnitShadowAbility, IPassiveStatsAbility, IChargeAbility
+    public sealed class LiShuwenD : Ability, IAttackMoveBlinkAbility, IAttackUnitShadowAbility, IPassiveStatsAbility, IChargeAbility, IUniqueResourceRefillAbility
     {
         public const string Name = "li_shuwen_d_passive";
 
@@ -100,6 +100,20 @@ namespace Fbt.Core
             float refunded = ShadowCooldownRemaining;
             ShadowCooldownRemaining = 0f;
             return refunded;
+        }
+
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        {
+            if (owner == null || !owner.IsAlive) return false;
+            if (HasHarmonyBar(owner))
+            {
+                Harmony = HarmonyMax;
+                if (LiShuwenTalents.HasGrandmasterFlow(owner))
+                    HarmonyStealthActive = true;
+            }
+            if (HasDestructionBar(owner))
+                Destruction = DestructionMax;
+            return true;
         }
 
         public bool HasHarmonyBar(Unit caster) => !LiShuwenTalents.HasLethalShadow(caster);

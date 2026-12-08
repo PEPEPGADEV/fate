@@ -16,7 +16,7 @@ namespace Fbt.Core
     /// - With Yellow 2 (Heavy Ball), swaps into the active unit-targeted <see cref="MetalBatDHeavyBall"/> uppercut via <see cref="ActiveForm"/>.
     /// - Hosts shared batting, map-prop launching/landing/shattering/ricochet, Pro Athlete click-point aiming, and bowling collisions.
     /// </summary>
-    public sealed partial class MetalBatD : Ability, IPassiveStatsAbility, IRewindableResourceAbility
+    public sealed partial class MetalBatD : Ability, IPassiveStatsAbility, IRewindableResourceAbility, IUniqueResourceRefillAbility
     {
         public const string Name = "metal_bat_d";
 
@@ -191,6 +191,13 @@ namespace Fbt.Core
             if (added > 0f) RoundSpiritGained = Math.Min(50000f, RoundSpiritGained + added);
             Spirit = max;
             SyncSpiritAura(sim, caster);
+        }
+
+        bool IUniqueResourceRefillAbility.RefillUniqueResource(Simulation sim, Unit owner)
+        {
+            if (owner == null || !owner.IsAlive) return false;
+            FillMaxSpirit(sim, owner);
+            return true;
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }

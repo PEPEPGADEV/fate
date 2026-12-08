@@ -250,13 +250,16 @@ namespace Fbt.View
             }
 
             desc.Stat(
+                    "Скорость от заряда",
+                    $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(Core.ZenitsuD.MoveSpeedPerCharge, "0")}")} к скорости передвижения за каждую единицу запаса {DescriptionBlocks.Muted($"(до +{DescriptionBlocks.Num(maxCharge * Core.ZenitsuD.MoveSpeedPerCharge, "0")})")}")
+                .Stat(
                     "Взрыв метки",
                     $"{DescriptionBlocks.Damage(AgiDmg(u, dmgMult), $"{DescriptionBlocks.Num(dmgMult, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· замедление")} {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(Core.ZenitsuD.MarkBurstSlowPercent, "0")}%")} {DescriptionBlocks.Muted($"на {DescriptionBlocks.Sec(Core.ZenitsuD.MarkBurstSlowDuration, "0.#")}")}")
                 .Stat(
                     "Наложение метки",
                     $"от {DescriptionBlocks.Val(DescriptionBlocks.Num(markMin, "0.##"))} заряда {DescriptionBlocks.Muted("(Q, W, E, R, T; F и G всегда)")}" +
                     (markGain > 0f ? $" {DescriptionBlocks.Muted("· возврат")} {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(markGain, "0.#")}")} заряда" : ""))
-                .Note("Взрыв метки отменяется при оглушении Зеницу во время паузы добивания или при обычном либо сильном развеивании на цели.");
+                .Note("Особенность героя: прерванные (например, оглушением) способности не уходят на перезарядку и возвращают накопленный заряд в запас. Взрыв метки отменяется при оглушении Зеницу во время паузы добивания или при обычном либо сильном развеивании на цели.");
 
             if (breath)
             {
@@ -282,7 +285,8 @@ namespace Fbt.View
                     $"Полный запас заряда ({DescriptionBlocks.Val(DescriptionBlocks.Num(maxCharge, "0"))}) в начале раунда и пассивно {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с")}. " +
                     $"Взрыв метки D бьёт врага молнией: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningMaxHpPct * 100f, "0.#")}%")} макс. HP {DescriptionBlocks.Muted("(чист.)")}, микрооглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ZenitsuTalents.EndlessMarkLightningStun, "0.#"))}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningChargeGain, "0")}")} заряд и {DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldownReductionOnMark, "0")}")} к КД круга. " +
                     $"Раз в {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldown, "0"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconSpawnRadius, "0"))} появляется круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconRadius, "0"))} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconDuration, "0"))} {DescriptionBlocks.Muted("(виден только Зеницу)")}: " +
-                    $"клик ПКМ в пределах {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconInteractRange, "0"))} телепортирует туда с ударом молнии, даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconTeleportChargeGain, "0")}")} заряд и снижает перезарядку умений на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconTeleportCdr, "0")}")}.");
+                    $"клик {(d.BeaconRightClick ? "ПКМ" : "атакой (A)")} в пределах {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconInteractRange, "0"))} телепортирует туда с ударом молнии, даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconTeleportChargeGain, "0")}")} заряд и снижает перезарядку умений на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconTeleportCdr, "0.#")}")}.");
+                desc.Note($"ПКМ по иконке переключает активацию громового круга: атака (A) / ПКМ ({(d.BeaconRightClick ? "ПКМ" : "атака (A)")}).");
             }
             return desc.ToString();
         }
@@ -376,7 +380,7 @@ namespace Fbt.View
                 .Summary("После защищённой от контроля подготовки вызывает взрыв вокруг себя и взлетает над ареной с неуязвимостью и обзором врагов сквозь туман войны, обрушивая на поле грозу.")
                 .Stat("Импульсы подготовки", $"каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.PulseInterval))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PulseRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, g.PulseDamage), $"{DescriptionBlocks.Num(g.PulseDamage, "0.###")} × ЛОВ", isPure: false)}")
                 .Stat("Взрыв взлёта", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.BlastRadius, "0"))} · {DescriptionBlocks.Damage(AgiDmg(u, g.BlastDamage), $"{DescriptionBlocks.Num(g.BlastDamage, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(g.KnockbackDistance, "0"))}")
-                .Stat("Молнии арены", $"каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.LightningInterval, "0.#"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.LightningRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, g.LightningDamage), $"{DescriptionBlocks.Num(g.LightningDamage, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("(бьют и союзников)")}")
+                .Stat("Молнии арены", $"каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.LightningInterval, "0.#"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.LightningRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, g.LightningDamage), $"{DescriptionBlocks.Num(g.LightningDamage, "0.##")} × ЛОВ", isPure: false)}" + (g.LightningStun > 0f ? $" {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.LightningStun, "0.##"))}" : "") + $" {DescriptionBlocks.Muted("(бьют и союзников)")}")
                 .Stat("Полёт", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(g.FlightDuration, "0"))} {DescriptionBlocks.Muted("· неуязвимость и обзор врагов · без оглушения")}")
                 .Note("Не обновляется сбросом перезарядок; во время полёта Зеницу не засчитывается в зоне захвата. Бонус заряда от меток D продлевает полёт.")
                 .Recast("В ПОЛЁТЕ · Q · ГРОМОВАЯ ЛИНИЯ", dashBody, "Hud/zenitsu_start")

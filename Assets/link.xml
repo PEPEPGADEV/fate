@@ -6,6 +6,7 @@
   </assembly>
   <assembly fullname="FishNet.Runtime" ignoreIfMissing="1">
     <type fullname="FishNet.Managing.Timing.TimeManager" preserve="fields" />
+    <type fullname="FishNet.Managing.Transporting.TransportManager" preserve="methods" />
     <type fullname="FishNet.Transporting.Tugboat.CommonSocket" preserve="fields" />
   </assembly>
 </linker>

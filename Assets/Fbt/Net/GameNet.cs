@@ -10,6 +10,7 @@ using FishNet.Connection;
 using FishNet.Managing;
 using FishNet.Managing.Server;
 using FishNet.Managing.Timing;
+using FishNet.Managing.Transporting;
 using FishNet.Transporting;
 using FishNet.Transporting.Tugboat;
 using LiteNetLib;
@@ -108,8 +109,10 @@ namespace Fbt.Net
             typeof(TimeManager).GetField("_timingType", BindingFlags.Instance | BindingFlags.NonPublic);
         static readonly FieldInfo TugboatNetManagerField =
             typeof(CommonSocket).GetField("NetManager", BindingFlags.Instance | BindingFlags.NonPublic);
+        static readonly Action<TransportManager, bool> TransportIterateOutgoing = ResolveTransportIterateOutgoing();
         static bool loggedMissingTimingTypeField;
         static bool loggedMissingNetManagerField;
+        static bool loggedMissingIterateOutgoing;
         internal static double NetNowSeconds => Stopwatch.GetTimestamp() * InvStopwatchFrequency;
         Tugboat cachedTugboat;
         CommonSocket cachedServerSocket;
@@ -118,6 +121,7 @@ namespace Fbt.Net
         NetManager cachedClientNetManager;
         bool pendingServerSocketFlush;
         bool pendingClientSocketFlush;
+        int lastInputBroadcastFrame = -1;
         SnapshotAssembler snapshots;
         Simulation server;
         readonly ClientOrderQueue queuedOrders = new ClientOrderQueue();
@@ -226,6 +230,28 @@ namespace Fbt.Net
                 foreach (var player in players)
                     if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
             UpdateLobbyAndDraft(Time.unscaledDeltaTime);
+        }
+
+        void LateUpdate()
+        {
+            TryFlushImmediateClientOrders();
+            if (!pendingServerSocketFlush && !pendingClientSocketFlush) return;
+            if (network != null && network.TransportManager != null)
+            {
+                if (TransportIterateOutgoing != null)
+                {
+                    if (pendingServerSocketFlush && network.ServerManager.Started)
+                        TransportIterateOutgoing(network.TransportManager, true);
+                    if (pendingClientSocketFlush && network.ClientManager.Started)
+                        TransportIterateOutgoing(network.TransportManager, false);
+                }
+                else if (!loggedMissingIterateOutgoing)
+                {
+                    loggedMissingIterateOutgoing = true;
+                    Debug.LogWarning("FishNet TransportManager.IterateOutgoing(bool) was not found; late-frame flush is deferred to next Update.");
+                }
+            }
+            FlushPendingTransportSends();
         }
 
         public bool StartQuickPlay() => StartHostSession(quick: true);
@@ -390,6 +416,8 @@ namespace Fbt.Net
             if (previewSpeed != 1f) PreviewSpeed = 1f;
         }
 
+        /// <summary>Fires inside FishNet TimeManager.OnUpdate right before IncreaseTick/OnTick so PlayerInput queues orders before the current frame's 60 Hz tick.</summary>
+        public event Action BeforeNetworkTick;
         public event Action ClientTicked;
         public event Action SnapshotApplied;
 
@@ -430,7 +458,7 @@ namespace Fbt.Net
                 "hero_relics", "zelretch_sword", "pig_brick", "fate_pig",
                 "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
                 "dante_clock", "strashilka", "black_market_guard", "blink_dagger", "teteriv_beer",
-                "contract", "dust_of_appearance",
+                "contract", "dust_of_appearance", "doom_shroom",
             })
             {
                 string path = $"npc/items/{file}.kv";
@@ -459,6 +487,7 @@ namespace Fbt.Net
             network.ServerManager.RegisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.RegisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             RegisterLobbyBroadcasts();
+            network.TimeManager.OnUpdate += OnBeforeNetworkTick;
             network.TimeManager.OnTick += OnTick;
         }
 
@@ -474,6 +503,7 @@ namespace Fbt.Net
             network.ServerManager.UnregisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.UnregisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             UnregisterLobbyBroadcasts();
+            network.TimeManager.OnUpdate -= OnBeforeNetworkTick;
             network.TimeManager.OnTick -= OnTick;
         }
 
@@ -665,6 +695,15 @@ namespace Fbt.Net
             return false;
         }
 
+        static Action<TransportManager, bool> ResolveTransportIterateOutgoing()
+        {
+            var method = typeof(TransportManager).GetMethod(
+                "IterateOutgoing", BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(bool) }, null);
+            return method != null
+                ? (Action<TransportManager, bool>)Delegate.CreateDelegate(typeof(Action<TransportManager, bool>), method)
+                : null;
+        }
+
         static void EnableVariableNetworkTiming(TimeManager tm)
         {
             if (tm == null) return;
@@ -759,6 +798,19 @@ namespace Fbt.Net
             {
                 Debug.LogException(ex);
             }
+        }
+
+        void OnBeforeNetworkTick()
+        {
+            try
+            {
+                BeforeNetworkTick?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+            TryFlushImmediateClientOrders();
         }
 
         void OnTick()
@@ -955,25 +1007,56 @@ namespace Fbt.Net
                 pendingServerSocketFlush = true;
         }
 
+        void TryFlushImmediateClientOrders()
+        {
+            if (server != null || Client == null || Client.IsLocalHost || !hasClientMatchEpoch
+                || CurrentLobbyPhase != LobbyPhase.InMatch
+                || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated)
+                return;
+            if (Client.OwnUnitId < 0 || Client.World.Paused)
+            {
+                queuedOrders.Clear();
+                return;
+            }
+            if (queuedOrders.PendingDiscreteCount == 0) return;
+            double now = NetNowSeconds;
+            bool enqueued = false;
+            while (queuedOrders.PendingDiscreteCount > 0)
+            {
+                var order = queuedOrders.DequeueTick();
+                if (order.Kind == OrderKind.None) break;
+                Client.Tick(order, now);
+                enqueued = true;
+            }
+            if (enqueued) SendPendingInputBroadcast();
+        }
+
+        void SendPendingInputBroadcast()
+        {
+            var pendingFrames = Client.Pending;
+            if (pendingFrames.Count == 0) return;
+            int count = Math.Min(pendingFrames.Count, InputPacket.MaxFrames);
+            var frameBytes = inputPacketBuffers[count] ??= new byte[InputPacket.EncodedLength(pendingFrames)];
+            InputPacket.WriteTo(pendingFrames, frameBytes);
+            network.ClientManager.Broadcast(new InputBroadcast
+            {
+                Frames = frameBytes,
+                MatchEpoch = clientMatchEpoch,
+            }, Channel.Unreliable);
+            lastInputBroadcastFrame = Time.frameCount;
+            pendingClientSocketFlush = true;
+        }
+
         void ClientTick()
         {
             if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
             if (Client.OwnUnitId < 0 || Client.World.Paused) { queuedOrders.Clear(); return; }
             double now = NetNowSeconds;
-            Client.Tick(queuedOrders.DequeueTick(), now);
-            var pendingFrames = Client.Pending;
-            if (pendingFrames.Count > 0 && Client.ShouldSendInputPacket(now))
-            {
-                int count = Math.Min(pendingFrames.Count, InputPacket.MaxFrames);
-                var frameBytes = inputPacketBuffers[count] ??= new byte[InputPacket.EncodedLength(pendingFrames)];
-                InputPacket.WriteTo(pendingFrames, frameBytes);
-                network.ClientManager.Broadcast(new InputBroadcast
-                {
-                    Frames = frameBytes,
-                    MatchEpoch = clientMatchEpoch,
-                }, Channel.Unreliable);
-                pendingClientSocketFlush = true;
-            }
+            var order = queuedOrders.DequeueTick();
+            var frame = Client.Tick(order, now);
+            bool alreadySentThisFrame = lastInputBroadcastFrame == Time.frameCount && frame.Seq == 0;
+            if (!alreadySentThisFrame && Client.Pending.Count > 0 && Client.ShouldSendInputPacket(now))
+                SendPendingInputBroadcast();
             ClientTicked?.Invoke();
         }
     }

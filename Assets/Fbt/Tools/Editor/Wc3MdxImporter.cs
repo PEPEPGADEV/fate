@@ -219,6 +219,7 @@ namespace Fbt.Tools
                 if (MdxPath.IsMdx(s)) found.Add(MdxPath.Normalize(s));
 
             ScanTypeForMdxStrings(typeof(Fbt.View.AbilityVisual), found);
+            ScanTypeForMdxStrings(typeof(Fbt.View.ItemVisual), found);
             ScanTypeForMdxStrings(typeof(Fbt.View.UnitViews), found);
 
             var list = found.ToList();

@@ -404,9 +404,10 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void StunDuringCharge_RejectsReleaseAndStartsCooldown()
+        public void StunDuringCharge_RejectsRelease_RefundsChargeAndSkipsCooldown()
         {
             var enemy = sim.Spawn(1, East, 2000f, 300f);
+            var d = ZenitsuD.Of(zenitsu);
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, East)));
             Run(0.5);
             sim.ApplyModifier<StunModifier>(zenitsu, enemy, 0.5f);
@@ -414,7 +415,21 @@ namespace Fbt.Core.Tests
             sim.Step();
             Assert.IsNull(zenitsu.Casting);
             Assert.IsNull(zenitsu.Dash);
-            Assert.AreEqual(15f, Q.CooldownRemaining);
+            Assert.AreEqual(0f, Q.CooldownRemaining, "Zenitsu hero trait: interrupted cast must not go on cooldown.");
+            Assert.AreEqual(0.5f, d.StoredCharge, 0.05f);
+        }
+
+        [Test]
+        public void StoredCharge_GrantsFiveMoveSpeedPerFullChargePoint()
+        {
+            var d = ZenitsuD.Of(zenitsu);
+            float baseMs = zenitsu.CurrentMoveSpeed;
+            d.StoredCharge = 0.9f;
+            Assert.AreEqual(baseMs, zenitsu.CurrentMoveSpeed, 0.01f, "Fractional charge below 1 does not grant a full stack.");
+            d.StoredCharge = 4.2f;
+            Assert.AreEqual(baseMs + 20f, zenitsu.CurrentMoveSpeed, 0.01f, "4 full stacks grant +20 MS.");
+            d.StoredCharge = 10f;
+            Assert.AreEqual(baseMs + 50f, zenitsu.CurrentMoveSpeed, 0.01f, "10 full stacks grant +50 MS.");
         }
 
         [Test]
@@ -526,7 +541,7 @@ namespace Fbt.Core.Tests
             sim.ApplyModifier<StunModifier>(zenitsu, enemy, 0.2f);
             sim.Step();
             Assert.AreEqual(1f, reserve.StoredCharge, 0.001f);
-            Assert.AreEqual(15f, W.CooldownRemaining);
+            Assert.AreEqual(0f, W.CooldownRemaining, "Zenitsu hero trait: interrupted W must not go on cooldown.");
             Assert.IsNull(zenitsu.Dash);
         }
 

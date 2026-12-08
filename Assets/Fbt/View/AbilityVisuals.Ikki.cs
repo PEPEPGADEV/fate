@@ -159,7 +159,7 @@ namespace Fbt.View
                     $"Телепортирует на метку {DescriptionBlocks.Muted($"(LVL {eeLvl} · подготовка {DescriptionBlocks.Sec(eeCast)})")} " +
                     $"с фронтальной защитой {DescriptionBlocks.Num(ee.DefenseAngle, "0")}° ({defWord}) и бьёт в круге радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ee.HitRadius, "0"))}: " +
                     $"{DescriptionBlocks.Damage(AgiDmg(u, eeMult), $"{DescriptionBlocks.Num(eeMult, "0.###")} × ЛОВ", isPure: false)} " +
-                    $"и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ee.StunDuration))}. Блокируется защитой врага равного или выше LVL.";
+                    $"и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ee.StunDuration))}.";
                 desc.Recast("РЕКАСТ E2 · ПРЫЖОК", eeBody, "Hud/ikki_e");
             }
             else
@@ -203,7 +203,7 @@ namespace Fbt.View
             string defKind = bladeParry ? "фронтальное парирование" : "фронтальный блок";
 
             var desc = DescriptionBlocks.Create()
-                .Summary("Телепортируется на летящую метку с фронтальной защитой и наносит круговой удар вокруг клинка. Блокируется вражеской защитой равного или выше LVL.")
+                .Summary("Телепортируется на летящую метку с фронтальной защитой и наносит круговой удар вокруг клинка.")
                 .Stat("Урон", DescriptionBlocks.Damage(AgiDmg(u, mult), $"{DescriptionBlocks.Num(mult, "0.###")} × ЛОВ", isPure: false))
                 .Stat("Оглушение", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ee.StunDuration)))
                 .Stat("Зона удара", $"круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ee.HitRadius, "0"))} {DescriptionBlocks.Muted($"(центр в {DescriptionBlocks.Num(Core.IkkiEE.StrikeOffset, "0")} впереди)")}")

@@ -289,7 +289,7 @@
 			"zone_lightning_interval"                  "0.1"
 			"zone_lightning_radius"                    "172"
 			"zone_lightning_damage_multiplier"         "3.75"
-			"zone_lightning_stun_duration"             "0.0"
+			"zone_lightning_stun_duration"             "0.1"
 		}
 	}
 	"zenitsu_combo_q"

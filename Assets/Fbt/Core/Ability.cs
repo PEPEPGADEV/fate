@@ -375,6 +375,12 @@ namespace Fbt.Core
         float RefillCharges(Unit caster);
     }
 
+    /// <summary>Role interface for hero-unique resource abilities refilled to maximum by Black Market Beer.</summary>
+    public interface IUniqueResourceRefillAbility
+    {
+        bool RefillUniqueResource(Simulation sim, Unit owner);
+    }
+
     /// <summary>Role interface for passive/stored resources snapshotted and restored by Dante's Clock.</summary>
     public interface IRewindableResourceAbility
     {
@@ -397,6 +403,7 @@ namespace Fbt.Core
     /// <summary>Role interface for abilities that spawn a clickable ground zone the owner can interact with.</summary>
     public interface IGroundZoneInteractAbility
     {
+        bool UsesAttackMoveInteract(Unit owner) => false;
         bool TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius, out float maxClickRange);
         bool TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point);
     }

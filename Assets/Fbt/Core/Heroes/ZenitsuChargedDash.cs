@@ -86,6 +86,9 @@ namespace Fbt.Core
             ZenitsuD.Of(caster)?.AddChargeFor(caster, Math.Clamp(max - caster.CastRemaining, 0f, max));
         }
 
+        // Hero trait: interrupting Zenitsu's charged abilities refunds charge and does not put them on cooldown.
+        protected internal override void ApplyInterruptCooldown(Simulation sim, Unit caster, bool startCooldown, bool beforeCastStart = false) { }
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             float progress = Progress(caster);
