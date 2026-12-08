@@ -23,8 +23,8 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 
 - **Zenitsu tuning, `ZenitsuCombo` timer fix & LVL clash audit** (`zenitsu.kv.txt`, `zenitsu_abilities.kv.txt`,
   `Ability.cs`, `SimulationDash.cs`, `SimulationProjectile.cs`, `SimulationMatch.cs`, `Zenitsu*.cs`, `PatchNotesPanel.cs`): raised
-  base Agility to `70`, `ZenitsuTalents.PassiveChargePerSecond` to `0.25/s`, and `zenitsu_w` speed `+25%`;
-  made Q/E/R vector ricochet baseline; sped up `ZenitsuD.FinisherDelay` to `0.3` s with `-80%` `1.0` s
+  base Agility to `62`, `ZenitsuTalents.PassiveChargePerSecond` to `0.25/s`, and `zenitsu_w` speed `+25%`;
+  made Q/E/R vector ricochet baseline; set `ZenitsuD.FinisherDelay` to `0.4` s with `-80%` `1.0` s
   `ZenitsuMarkSlowModifier`; stopped `ZenitsuCombo` flight from freezing defeat/round timers via
   `Ability.PausesDefeatTimer`; fixed LVL 1 `ItemId.PigBrick` / dash bypasses against LVL 2+ dashes.
 - **Ikki RMB toggles, `IkkiT` charged-release/item reactions, Strashilka stealth & Dante's Clock audit** (`Ability.cs`,
@@ -40,7 +40,7 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
   `NetPackets.cs`, `PlayerInput.cs`, `ZenitsuD.cs`, `ZenitsuF.cs`, `ZenitsuR.cs`, `ZenitsuT.cs`, `UnitViews.Zenitsu.cs`,
   `Zenitsu*Tests.cs`): kept only E stun (`0.325–1.625 s`), full-E/R knockups & T micro-stuns, made `ZenitsuD` marks
   basic-dispellable, removed `ZenitsuTalents.LightningForm` AoE immunity, and added `ZenitsuTalents.EndlessThunder`
-  mark lightning + RMB `OrderKind.Interact` `300 u` teleport beacon (`1000 u` spawn & click range + Zenitsu-only range ring; `ZenitsuR` knockup stun/sequence −25%; fixed `UnitViews.Zenitsu.cs` beacon guard so non-Zenitsu `IUnitLoadoutView` isn't reset).
+  mark lightning + RMB `OrderKind.Interact` `300 u` teleport beacon (`1000 u` spawn & click range + Zenitsu-only range ring; fixed `UnitViews.Zenitsu.cs` beacon guard so non-Zenitsu `IUnitLoadoutView` isn't reset).
 - **Lei Heng G/Red 1, Metal Bat −25% dmg & LVL 1 props, skill-only LVL, dead CDs & Dante's Clock** (`Simulation.cs`, `LeiHengCombo.cs`, `LeiHengTalents.cs`, `LeiHengModifiers.cs`, `Ikki.cs`, `Modifier.cs`, `Unit.cs`, `SimulationCombat.cs`, `SimulationItems.cs`, `metal_bat_abilities.kv.txt`, `MetalBat*.cs`, `PatchNotesPanel.cs`, `SyncTests.cs`): `LeiHengCombo` reloads Savage ammo only on capture; nerfed `LeiHengTalents.LeiHengRed` by 30%; scoped Lei Heng (`LeiHengShinModifier`, `LeiHengPassiveStatsModifier`, `LeiHengPreyModifier`) & Ikki (`CombatBoostModifier`) LVL bonuses to skills only via `Modifier.CombatLevelAppliesToItems`; nerfed Metal Bat damage scales by 25% and set all launched street-object projectiles to LVL 1; ordinary ability cooldowns now tick while dead (`Simulation.Step`); `LiShuwenD.OnOwnerKilled` resets Destruction; raised `DanteClockModifier.Read` cap on `DanteClockModifier.SavedZenitsuCharge` (`100 → 10000`) so Metal Bat with Red 1 (`Spirit > 100`) doesn't fail snapshot read.
 
 ## Not committed

@@ -306,7 +306,7 @@ namespace Fbt.View
             {
                 ZenitsuTalents.LightningAgility => DescriptionBlocks.Create()
                     .Summary("Повышает базовую Ловкость Зеницу.")
-                    .Stat("Ловкость", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.LightningAgilityBonus, "0")}")} {DescriptionBlocks.Muted("(70 → 74)")}")
+                    .Stat("Ловкость", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.LightningAgilityBonus, "0")}")} {DescriptionBlocks.Muted("(62 → 66)")}")
                     .ToString(),
                 ZenitsuTalents.StormFortitude => DescriptionBlocks.Create()
                     .Summary("Повышает максимальный запас здоровья.")

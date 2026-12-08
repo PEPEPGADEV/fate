@@ -8,7 +8,7 @@ namespace Fbt.Core
     /// <summary>The active reserve refill and the passive follow-up for charged dash hits.</summary>
     public sealed class ZenitsuD : Ability, IRewindableResourceAbility, IPassiveStatsAbility, ISameTickStunGuardAbility, IGroundZoneInteractAbility
     {
-        public const float FinisherDelay = 0.3f;
+        public const float FinisherDelay = 0.4f;
         public const float FinisherRate = 1.5f;
         public const float MarkBurstSlowPercent = 80f;
         public const float MarkBurstSlowDuration = 1.0f;

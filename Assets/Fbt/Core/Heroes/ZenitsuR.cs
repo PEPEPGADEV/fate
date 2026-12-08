@@ -10,9 +10,9 @@ namespace Fbt.Core
     public sealed class ZenitsuR : ZenitsuChargedDash, IVectorBounceAbility
     {
         public const int CirclePoints = 8;
-        public const float CircleDelay = 0.18f, CircleStep = 0.06f, WindupDuration = 0.36f;
-        public const float FlightDuration = 1.2f, RiseDuration = 0.492f;
-        public const float AirDuration = CircleDelay + CirclePoints * CircleStep + WindupDuration + 0.24f;
+        public const float CircleDelay = 0.24f, CircleStep = 0.08f, WindupDuration = 0.48f;
+        public const float FlightDuration = 1.6f, RiseDuration = 0.656f;
+        public const float AirDuration = CircleDelay + CirclePoints * CircleStep + WindupDuration + 0.32f;
         public float KnockupCharge { get; }
         public float KnockupMinSpeed { get; }
         public float KnockupMaxSpeed { get; }

@@ -9,7 +9,7 @@ namespace Fbt.Core
     public static class ZenitsuTalents
     {
         // White talents (0..7, unrestricted)
-        /// <summary>White 1: +4 Agility (70 -> 74).</summary>
+        /// <summary>White 1: +4 Agility (62 -> 66).</summary>
         public const int LightningAgility = 0;
         /// <summary>White 2: +300 Max Health (2000 -> 2300).</summary>
         public const int StormFortitude = 1;

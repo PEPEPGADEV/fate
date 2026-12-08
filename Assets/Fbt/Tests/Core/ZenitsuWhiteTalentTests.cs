@@ -69,7 +69,7 @@ namespace Fbt.Core.Tests
             var zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
             var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 350f, Loadouts.Ikki);
 
-            Assert.AreEqual(70f, zen.Agility, 1e-4f);
+            Assert.AreEqual(62f, zen.Agility, 1e-4f);
             Assert.AreEqual(2000f, zen.MaxHealth, 1e-4f);
             Assert.AreEqual(350f, zen.CurrentMoveSpeed, 1e-4f);
             Assert.AreEqual(0.25f, zen.MagicResistance, 1e-4f);
@@ -82,7 +82,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ZenitsuTalents.HasLightningAgility(zen));
             Assert.IsTrue(ZenitsuTalents.HasStormFortitude(zen));
             Assert.IsTrue(ZenitsuTalents.HasGaleStep(zen));
-            Assert.AreEqual(74f, zen.Agility, 1e-4f, "White 1 must grant +4 Agility (70 -> 74).");
+            Assert.AreEqual(66f, zen.Agility, 1e-4f, "White 1 must grant +4 Agility (62 -> 66).");
             Assert.AreEqual(2300f, zen.MaxHealth, 1e-4f, "White 2 must grant +300 MaxHealth (2000 -> 2300).");
             Assert.AreEqual(2300f, zen.Health, 1e-4f, "Unlocking StormFortitude must raise live Health by +300.");
             Assert.AreEqual(385f, zen.CurrentMoveSpeed, 1e-4f, "White 3 must grant +35 MoveSpeed (350 -> 385).");
@@ -91,13 +91,13 @@ namespace Fbt.Core.Tests
             // White stat bonuses must NOT be disabled by Break (ArePassivesDisabled).
             sim.ApplyModifier<KiritsuguBulletModifier>(zen, enemy, 3f);
             Assert.IsTrue(zen.ArePassivesDisabled);
-            Assert.AreEqual(74f, zen.Agility, 1e-4f, "White 1 Agility must survive Break.");
+            Assert.AreEqual(66f, zen.Agility, 1e-4f, "White 1 Agility must survive Break.");
             Assert.AreEqual(2300f, zen.MaxHealth, 1e-4f, "White 2 MaxHealth must survive Break.");
             Assert.AreEqual(3.85f, zen.CurrentMoveSpeed, 1e-3f, "White 3 flat MoveSpeed (+35) must survive Break under -99% slow.");
 
             // Resetting talents reverts stats and clamps live Health to 2000.
             Assert.IsTrue(sim.ResetTalents(zen));
-            Assert.AreEqual(70f, zen.Agility, 1e-4f);
+            Assert.AreEqual(62f, zen.Agility, 1e-4f);
             Assert.AreEqual(2000f, zen.MaxHealth, 1e-4f);
             Assert.AreEqual(2000f, zen.Health, 1e-4f);
         }
@@ -145,7 +145,7 @@ namespace Fbt.Core.Tests
             var d = ZenitsuD.Of(zen);
             Unlock(sim, zen, ZenitsuTalents.ThunderclapFinisher);
 
-            Assert.AreEqual(0.3f, ZenitsuD.FinisherDelay, 1e-4f);
+            Assert.AreEqual(0.4f, ZenitsuD.FinisherDelay, 1e-4f);
             Assert.AreEqual(2.0f, d.EffectiveDamageMultiplier(zen), 1e-4f);
             Assert.AreEqual(0f, d.EffectiveStunDuration(zen), 1e-4f);
 
@@ -157,11 +157,11 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(d.Finishing);
             float hpBeforeBurst = enemy.Health;
 
-            // Step until the exact tick the mark bursts (0.3 s finisher delay).
+            // Step until the exact tick the mark bursts (0.4 s finisher delay).
             int burstTicks = 0;
             for (int i = Ticks(1.0); i > 0 && d.LastBurstTick < 0; i--) { sim.Step(); burstTicks++; }
             Assert.AreEqual(sim.Tick, d.LastBurstTick);
-            Assert.LessOrEqual(burstTicks, Ticks(0.35), "D mark burst must trigger at 0.3 s.");
+            Assert.LessOrEqual(burstTicks, Ticks(0.45), "D mark burst must trigger at 0.4 s.");
             Assert.AreEqual(hpBeforeBurst - zen.Agility * 2.0f, enemy.Health, 0.05f,
                 "White 4 mark burst must deal 2.0 x AGI magical damage (0 MR dummy).");
             Assert.IsFalse(enemy.IsStunned, "White 4 mark burst must not stun.");
