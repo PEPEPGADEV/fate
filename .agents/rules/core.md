@@ -8,13 +8,11 @@ globs: "**/Assets/Fbt/Core/**"
 - Distances are game units (100 = 1 m); durations/speeds are simulated seconds via `Simulation.TickDt`.
   Timers store remaining seconds reduced by `Simulation.TickDt * Unit.TimeScale`; never read a wall clock.
 - State changes go through `Simulation`. Player input enters only via `Simulation.Apply` with `Order`
-  (or `InputFrame`, setting `Unit.ViewLag`).
-- Hit tests against other units read `Simulation.SeenPosition` (lag compensation), never `Unit.Position`.
-  Caster's own position, defense state, and facing stay current.
+  (or `InputFrame`; under the unified server timeline `Unit.ViewLag` stays 0, so `Simulation.SeenPosition`
+  resolves directly to live `Unit.Position`).
 - Damage, modifiers, defenses, and enemy knockbacks are authority-only (`Simulation.ApplyDamage`,
   `Simulation.ApplyModifier`, `Simulation.ApplyDefense` no-op when `Simulation.IsAuthority` is false;
   `Simulation.ApplyKnockback` predicts only self-knockbacks where `target == caster`).
-  Movement, casts, dashes, facing, and post-cast lock run on both sides.
 - Snapshot state is plain data on `Unit`, `Ability`, `DashState`, and `Modifier` (no delegates; unit refs by id).
   Serialize new state in `Simulation.WriteState` and `Simulation.ReadState` in identical order
   (`SyncTests.Snapshot_RoundTripsFullState` must stay green), validating every count/index on read.

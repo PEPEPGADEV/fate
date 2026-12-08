@@ -120,8 +120,8 @@ namespace Fbt.Core.Tests
                 down.RemoveAll(d => d.at <= now);
 
                 client.Remote.Advance(now * (double)Simulation.TickDt);
-                client.Tick(order);
-                up.Add((now + delay, InputPacket.Write(client.Pending)));
+                client.Tick(order, now * (double)Simulation.TickDt);
+                if (client.Pending.Count > 0) up.Add((now + delay, InputPacket.Write(client.Pending)));
 
                 foreach (var (_, pkt) in up.FindAll(u => u.at <= now))
                 {
@@ -138,14 +138,11 @@ namespace Fbt.Core.Tests
 
             for (int i = 0; i < 10; i++) StepLink(Order.None);
 
-            // Predict Seal W short blink on hero via Master!
+            // Cast Seal W short blink on hero via Master, summon Len cat via Master F, and walk cat to (600, 200).
             StepLink(Order.Cast(1, new Vector2(400f, 0f)).WithMaster());
-            Assert.AreEqual(400f, client.OwnUnit.Position.X, 0.01f, "Client predicted Seal W blink immediately");
-
-            // Summon Len cat via Master F and walk cat to (600, 200).
             StepLink(Order.Cast(4, Vector2.Zero).WithMaster());
             StepLink(Order.Move(new Vector2(600f, 200f)).WithMaster());
-            for (int i = 0; i < Ticks(1.0); i++) StepLink(Order.None);
+            for (int i = 0; i < Ticks(1.2); i++) StepLink(Order.None);
 
             var cMaster = client.World.GetMaster(client.OwnUnit);
             Assert.AreEqual(sHero.Position.X, client.OwnUnit.Position.X, 0.01f);

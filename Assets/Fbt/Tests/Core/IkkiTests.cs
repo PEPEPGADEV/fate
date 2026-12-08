@@ -72,8 +72,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(sim.Tick, ikki.LastExecuteTick);
         }
 
-        // Lag compensation: the target steps out of reach shortly before the strike. Ikki's player still drew it in
-        // reach (they see it MaxRewindTicks late), so the server hits it; without a view lag it is a miss.
+        // Unified server timeline: hit detection always uses live authoritative target positions (no ViewLag rewind).
         [TestCase(true)]
         [TestCase(false)]
         public void Q_HitsTheTargetWhereTheAttackerSawIt(bool lagged)
@@ -84,7 +83,6 @@ namespace Fbt.Core.Tests
             int lag = Simulation.MaxRewindTicks;
             int castTicks = (int)Math.Ceiling(q.CastTime * Simulation.TickRate - 1e-3);
             Assume.That(castTicks, Is.GreaterThan(lag / 2), "the step-out must fall inside the cast");
-            // A view tick below 0 means "nothing drawn yet": start later than the rewind.
             Run(1);
 
             Assert.IsTrue(sim.Apply(ikki, new InputFrame(1, Order.Cast(0, Vector2.Zero), lagged ? sim.Tick + 1 - lag : -1)));
@@ -94,8 +92,7 @@ namespace Fbt.Core.Tests
 
             Assert.That(ikki.LastExecuteTick, Is.GreaterThanOrEqualTo(0), "Q struck");
             Assert.Greater(target.Position.X, q.HitRadius + Simulation.HullRadius, "out of reach on the server at the strike");
-            if (lagged) Assert.Less(target.Health, target.MaxHealth, "hit where Ikki's player saw it");
-            else Assert.AreEqual(target.MaxHealth, target.Health, "no view lag: a miss");
+            Assert.AreEqual(target.MaxHealth, target.Health, "unified server timeline uses live positions without rewind");
         }
 
         [Test]
@@ -178,7 +175,7 @@ namespace Fbt.Core.Tests
             Assert.IsInstanceOf<DefenseModifier>(mirror.GetUnit(0).Modifiers[0]);
         }
 
-        // Two players over a 5-tick one-way delay: the own client predicts, the server decides.
+        // Two players over a 5-tick one-way delay: server decides, client shows cast & hit once on unified timeline.
         [Test]
         public void Q_OverNetwork_OwnStrikeShowsOnce_HitArrivesFromServer()
         {
@@ -186,23 +183,18 @@ namespace Fbt.Core.Tests
             var casts = new System.Collections.Generic.HashSet<long>();
             var executes = new System.Collections.Generic.HashSet<long>();
 
-
             link.Tick(Order.Cast(0, new Vector2(200f, 0f)));
-            Assert.IsNotNull(link.Client.OwnUnit.Casting, "own cast starts on the same tick");
-            for (int i = Ticks(0.6); i > 0; i--)
+            for (int i = Ticks(0.8); i > 0; i--)
             {
                 link.Tick(Order.None);
                 casts.Add(link.Client.OwnUnit.LastCastTick);
                 executes.Add(link.Client.OwnUnit.LastExecuteTick);
             }
 
-            // Cast in the connection's first round trip: each snapshot shifts the client timeline a tick, so the
-            // event moves. The view takes a move inside the recast window as the same cast (UnitViews.IsNew).
-            var q = link.Client.OwnUnit.Abilities[0];
+            casts.Remove(-1);
             executes.Remove(-1);
-            Assert.Greater(casts.Count, 1, "the timeline did shift");
-            Assert.Less(Spread(casts), q.MinRecastTicks(1f), "clip plays once");
-            Assert.Less(Spread(executes), q.MinRecastTicks(1f), "slash spawns once");
+            Assert.AreEqual(1, casts.Count, "unified server timeline never shifts or duplicates own cast tick");
+            Assert.AreEqual(1, executes.Count, "unified server timeline never shifts or duplicates own execute tick");
             var remote = link.ClientRemote;
             Assert.AreEqual(1000f - 65f * 1.86875f * (1f - remote.MagicResistance), remote.Health, 1e-3f);
             Assert.IsTrue(remote.IsStunned);
@@ -217,7 +209,7 @@ namespace Fbt.Core.Tests
             link.Idle(3);
             Assert.IsTrue(link.Server.Apply(link.ServerRemote, Order.Cast(0, Vector2.Zero)));
             var casts = new System.Collections.Generic.HashSet<long>();
-            for (int i = Ticks(0.6); i > 0; i--)
+            for (int i = Ticks(0.8); i > 0; i--)
             {
                 link.Tick(Order.Move(new Vector2(0f, 1000f)));
                 casts.Add(link.ClientRemote.LastCastTick);

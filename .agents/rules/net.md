@@ -5,15 +5,19 @@ globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
 # Fbt.Net rules
 
 - FishNet carries connections, the tick and broadcasts only. No game state in
-  `NetworkBehaviour`s, no FishNet prediction attributes: all state and prediction live in
-  Core (`docs/DECISIONS.md`).
+  `NetworkBehaviour`s, no FishNet prediction attributes: all simulation and unified-timeline
+  interpolation live in Core (`docs/DECISIONS.md`).
 - FishNet is pinned to git tag 4.7.3 in `Packages/manifest.json`. Tag 4.7.4 does not
   compile from git. Before bumping, check that the new tag compiles.
 - Server tick in `GameNet`: on host, enqueue local input via `ClientPrediction.CreateLocalHostFrame`,
   run `ServerInputQueue.ApplyTick` for each player, `Simulation.Step`, sync host directly via
   `ClientPrediction.SyncLocalHost` (zero loopback or interpolation buffer), and send 60 Hz
   `SnapshotBroadcast` (`SnapshotChunks.TicksPerSnapshot`) to authenticated remote connections only.
-  Remote client tick: `ClientPrediction.Tick`, then `InputBroadcast`.
+  Remote client tick: `ClientPrediction.Tick` (queues non-empty orders + 4 Hz idle RTT heartbeat into
+  `ClientPrediction.Pending` without local position rollback), then `InputBroadcast` when
+  `ClientPrediction.ShouldSendInputPacket` allows transmission. `GameNet` enables FishNet variable
+  network timing and triggers cached Tugboat socket wakeups only after frames that actually sent
+  packets (keeping LiteNetLib's default 15 ms sleep so internal disconnect timers stay accurate).
 - Broadcast fields are primitives and byte arrays; `GameNet` converts game types. Every
   value from a client is validated by `Simulation.Apply`.
 - The tick rate comes from `Simulation.TickRate` and is set on `TimeManager` in
@@ -32,6 +36,6 @@ globs: "**/Assets/Fbt/Net/**, **/Packages/manifest.json"
 - Skip `ClientPrediction.Tick` and `InputBroadcast` for spectators (`ClientPrediction.OwnUnitId < 0`), and
   never auto-pause a live match on spectator disconnect.
 - Reject `InputBroadcast` when `Simulation.Paused` or `InputBroadcast.MatchEpoch` mismatches (`GameNet.TryEnqueueEpochInputs`)
-  so paused/stale packets never advance view tick or enqueue into `ServerInputQueue`.
+  so paused/stale packets never enqueue into `ServerInputQueue`.
 - Reject stale-epoch `SnapshotBroadcast` while in PreMatch lobby (`GameNet.ApplySnapshotPacket` with
   epoch-advance check) so late UDP chunks from an ended match cannot pull clients out of lobby.

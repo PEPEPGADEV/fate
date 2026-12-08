@@ -12,6 +12,7 @@ namespace Fbt.Core
         Stop,
         Aim,
         Interact,
+        ReleaseCast,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -57,6 +58,7 @@ namespace Fbt.Core
         public static Order Stop() => new Order(OrderKind.Stop, default, -1);
         public static Order Aim(Vector2 point) => new Order(OrderKind.Aim, point, -1);
         public static Order Interact(Vector2 point) => new Order(OrderKind.Interact, point, -1);
+        public static Order ReleaseCast(int abilityIndex, Vector2 point) => new Order(OrderKind.ReleaseCast, point, abilityIndex);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel, IsVector);
         public Order WithNoCancel(bool noCancel = true) =>

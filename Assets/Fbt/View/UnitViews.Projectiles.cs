@@ -12,6 +12,7 @@ namespace Fbt.View
             public System.Numerics.Vector2 PrevPos;
             public System.Numerics.Vector2 CurPos;
             public System.Numerics.Vector2 VelocityStep;
+            public bool HasMoved;
             public bool Seen;
         }
 
@@ -55,7 +56,7 @@ namespace Fbt.View
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
 
-                float scale = (source?.TimeScale ?? world.GlobalTimeScale) * p.Clock.Scale;
+                float scale = (source?.TimeScaleFor(TimeChannel.Projectile) ?? world.GlobalTimeScale) * p.Clock.Scale;
                 float tick = Simulation.TickDt * scale;
 
                 if (tracks.TryGetValue(p.Id, out var tr))
@@ -67,6 +68,7 @@ namespace Fbt.View
                         tr.PrevPos = dticks == 1 ? tr.CurPos : p.Position - delta / dticks;
                         tr.CurPos = p.Position;
                         tr.VelocityStep = tr.CurPos - tr.PrevPos;
+                        tr.HasMoved = true;
                         tr.Tick = world.Tick;
                     }
                     else if (world.Tick < tr.Tick)
@@ -87,6 +89,7 @@ namespace Fbt.View
                 }
                 else
                 {
+                    bool freshSpawn = p.Traveled <= 0.01f;
                     var backStep = p.Direction * System.Math.Min(p.CurrentSpeed * tick, System.Math.Max(0f, p.Traveled));
                     tracks[p.Id] = new ProjectilePoseTrack
                     {
@@ -94,6 +97,7 @@ namespace Fbt.View
                         PrevPos = p.Position - backStep,
                         CurPos = p.Position,
                         VelocityStep = backStep,
+                        HasMoved = !freshSpawn,
                         Seen = true,
                     };
                 }
@@ -115,19 +119,29 @@ namespace Fbt.View
             out System.Numerics.Vector2 actualStep)
         {
             var source = world.GetUnit(p.SourceId);
-            float scale = (source?.TimeScale ?? world.GlobalTimeScale) * p.Clock.Scale;
+            float scale = (source?.TimeScaleFor(TimeChannel.Projectile) ?? world.GlobalTimeScale) * p.Clock.Scale;
             float tick = Simulation.TickDt * scale;
             var nominalStep = p.Direction * System.Math.Min(p.CurrentSpeed * tick, System.Math.Max(0f, p.Distance - p.Traveled));
             var tracks = own ? ownProjPoses : remoteProjPoses;
-            if (tracks.TryGetValue(p.Id, out var tr))
+            bool hasTrack = tracks.TryGetValue(p.Id, out var tr);
+            bool freshSpawn = p.Traveled <= 0.01f && (!hasTrack || !tr.HasMoved);
+            if (freshSpawn)
             {
-                actualStep = tr.CurPos - tr.PrevPos;
-                pushed = System.Numerics.Vector2.DistanceSquared(actualStep, nominalStep) > 4f;
-                return System.Numerics.Vector2.Lerp(tr.PrevPos, tr.CurPos, Mathf.Clamp01(t));
+                actualStep = nominalStep;
+                pushed = false;
             }
-            actualStep = p.Position - p.From;
-            pushed = System.Numerics.Vector2.DistanceSquared(actualStep, nominalStep) > 4f;
-            return pushed ? p.Position + actualStep * t : p.Position + nominalStep * t;
+            else
+            {
+                actualStep = hasTrack ? tr.CurPos - tr.PrevPos : p.Position - p.From;
+                pushed = System.Numerics.Vector2.DistanceSquared(actualStep, nominalStep) > 4f;
+            }
+            if (boundClient != null && !boundClient.IsLocalHost
+                && boundClient.Remote.TryGetProjectilePosition(p.Id, out var interpPos))
+                return interpPos;
+            float clampedT = Mathf.Clamp01(t);
+            if (hasTrack)
+                return System.Numerics.Vector2.Lerp(tr.PrevPos, tr.CurPos, clampedT);
+            return pushed ? p.Position + actualStep * clampedT : p.Position + nominalStep * clampedT;
         }
     }
 }

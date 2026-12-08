@@ -125,6 +125,7 @@ namespace Fbt.Core
         public override float InnerRangeHintFor(Unit caster) => CloseRange;
         public override bool AimOnHudClick => true;
         public override bool CanSteerCast => true;
+        public override bool SupportsHoldChargeRelease(Unit caster) => true;
         public override bool CastCountsUp => ActiveCastMode != LeiHengSlashCastMode.CloseFlurry;
         internal override bool CancelsDashOnOrder(Unit caster) => false;
         internal override bool CancelsDashOnCast(Unit caster) => true;

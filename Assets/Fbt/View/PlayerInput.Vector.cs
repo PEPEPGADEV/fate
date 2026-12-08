@@ -109,7 +109,7 @@ namespace Fbt.View
             System.Numerics.Vector2 castPoint, Vector2 mousePos, bool comboFlight, bool forMaster)
         {
             vectorPreviewHasBounce = false;
-            if (!combatActive || forMaster || comboFlight || world == null || controlled == null || !controlled.IsAlive || controlled.IsStunned)
+            if (!combatActive || forMaster || comboFlight || world == null || controlled == null || !controlled.IsAlive || IsHardStunned(controlled))
             {
                 if (vectorSlot >= 0) CancelVectorAim();
                 return;
@@ -176,22 +176,23 @@ namespace Fbt.View
                 if (vectorEngaged && hud != null)
                 {
                     var ab = world.ActiveForm(controlled, vectorAbilityIndex);
+                    var originPos = DrawnSimPos(controlled);
                     if (vectorAnchorHitWall && TryComputePreviewRoute(world, controlled, vb, vectorAnchorPoint, castPoint, out var hit1, out var end2))
                     {
                         Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
                         route[0] = hit1;
                         route[1] = end2;
-                        hud.ShowDashRoute(controlled.Position, route);
+                        hud.ShowDashRoute(originPos, route);
                         vectorPreviewHasBounce = true;
                         vectorPreviewBouncePoint = hit1;
                     }
                     else
                     {
                         float range = ab.RangeHintFor(controlled);
-                        var dir = Simulation.SafeDirection(controlled.Position, castPoint, controlled.Facing, out _);
+                        var dir = Simulation.SafeDirection(originPos, castPoint, controlled.Facing, out _);
                         Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
-                        route[0] = controlled.Position + dir * (range > 0f ? range : 1200f);
-                        hud.ShowDashRoute(controlled.Position, route);
+                        route[0] = originPos + dir * (range > 0f ? range : 1200f);
+                        hud.ShowDashRoute(originPos, route);
                     }
                 }
                 return;
@@ -204,7 +205,7 @@ namespace Fbt.View
                 Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
                 route[0] = lockedHit;
                 route[1] = lockedEnd;
-                hud.ShowDashRoute(controlled.Position, route);
+                hud.ShowDashRoute(DrawnSimPos(controlled), route);
                 vectorPreviewHasBounce = true;
                 vectorPreviewBouncePoint = lockedHit;
             }

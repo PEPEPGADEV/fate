@@ -1,14 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Fbt.Core;
 using FishNet.Broadcast;
 using FishNet.Connection;
 using FishNet.Managing;
 using FishNet.Managing.Server;
+using FishNet.Managing.Timing;
 using FishNet.Transporting;
+using FishNet.Transporting.Tugboat;
+using LiteNetLib;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 using Vec2 = System.Numerics.Vector2;
 
 [assembly: InternalsVisibleTo("Fbt.View.Tests")]
@@ -94,6 +100,21 @@ namespace Fbt.Net
         BinaryWriter stateWriter;
         readonly List<InputFrame> receivedFrames = new List<InputFrame>();
         const int BroadcastOverhead = 64;
+        static readonly double InvStopwatchFrequency = 1.0 / Stopwatch.Frequency;
+        static readonly FieldInfo TimeManagerTimingTypeField =
+            typeof(TimeManager).GetField("_timingType", BindingFlags.Instance | BindingFlags.NonPublic);
+        static readonly FieldInfo TugboatNetManagerField =
+            typeof(CommonSocket).GetField("NetManager", BindingFlags.Instance | BindingFlags.NonPublic);
+        static bool loggedMissingTimingTypeField;
+        static bool loggedMissingNetManagerField;
+        internal static double NetNowSeconds => Stopwatch.GetTimestamp() * InvStopwatchFrequency;
+        Tugboat cachedTugboat;
+        CommonSocket cachedServerSocket;
+        NetManager cachedServerNetManager;
+        CommonSocket cachedClientSocket;
+        NetManager cachedClientNetManager;
+        bool pendingServerSocketFlush;
+        bool pendingClientSocketFlush;
         SnapshotAssembler snapshots;
         Simulation server;
         readonly ClientOrderQueue queuedOrders = new ClientOrderQueue();
@@ -133,8 +154,19 @@ namespace Fbt.Net
         }
 
         public NetworkManager Network => network;
-        /// <summary>Client mirror with the own unit predicted; null while not connected.</summary>
+        /// <summary>Client mirror on the unified server timeline; null while not connected.</summary>
         public ClientPrediction Client { get; private set; }
+        /// <summary>Real network round-trip time in milliseconds (0 on local host; sub-ms ack RTT on active clients, FishNet fallback for spectators).</summary>
+        public double PingMs
+        {
+            get
+            {
+                if (server != null || (Client != null && Client.IsLocalHost)) return 0.0;
+                if (Client == null) return 0.0;
+                if (Client.HasMeasuredRtt) return Client.SmoothedRttMs;
+                return network != null && network.TimeManager != null ? network.TimeManager.RoundTripTime : 0.0;
+            }
+        }
         public string SelectedHero { get; set; } = Loadouts.Ikki;
         public string SelectedMaster { get; set; } = Loadouts.Kiritsugu;
 
@@ -184,11 +216,9 @@ namespace Fbt.Net
                 ShowHitboxes = false;
                 PreviewPodium = false;
             }
-            if (Client != null && !Client.IsLocalHost)
-            {
-                FlushPendingReconcile();
-                if (!Client.World.Paused) Client.Remote.Advance(Time.unscaledTimeAsDouble);
-            }
+            FlushPendingTransportSends();
+            if (Client != null && !Client.IsLocalHost && !Client.World.Paused)
+                Client.Remote.Advance(NetNowSeconds);
             if (!CanPreview && network != null && network.IsHostStarted)
                 foreach (var player in players)
                     if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
@@ -349,6 +379,7 @@ namespace Fbt.Net
             {
                 Kind = (byte)kind, Arg0 = arg0, Arg1 = arg1, MatchEpoch = clientMatchEpoch,
             }, Channel.Reliable);
+            pendingClientSocketFlush = true;
         }
 
         void OnDisable()
@@ -409,6 +440,7 @@ namespace Fbt.Net
         {
             if (network == null) return;
             network.TimeManager.SetTickRate(Simulation.TickRate);
+            EnableVariableNetworkTiming(network.TimeManager);
             network.ServerManager.SetRemoteClientTimeout(RemoteTimeoutType.Development, 15);
             var transport = network.TransportManager != null ? network.TransportManager.Transport : null;
             if (transport != null)
@@ -630,18 +662,75 @@ namespace Fbt.Net
             return false;
         }
 
-        void FlushPendingReconcile()
+        static void EnableVariableNetworkTiming(TimeManager tm)
         {
-            if (Client == null || Client.IsLocalHost || !Client.HasPendingReconcile) return;
+            if (tm == null) return;
+            if (TimeManagerTimingTypeField == null)
+            {
+                if (!loggedMissingTimingTypeField)
+                {
+                    loggedMissingTimingTypeField = true;
+                    Debug.LogWarning("FishNet TimeManager._timingType field was not found; variable network timing could not be enabled.");
+                }
+                return;
+            }
             try
             {
-                Client.ReconcilePending();
-                SnapshotApplied?.Invoke();
+                var enumType = TimeManagerTimingTypeField.FieldType;
+                if (enumType.IsEnum) TimeManagerTimingTypeField.SetValue(tm, Enum.ToObject(enumType, 1)); // TimingType.Variable
             }
             catch (Exception ex)
             {
-                Debug.LogException(ex);
+                Debug.LogWarning($"Failed to set FishNet TimingType.Variable: {ex.Message}");
             }
+        }
+
+        // Drains deferred flushes right after FishNet's NetworkReaderLoop.Update() has run TryIterateData(false)
+        // (which pushes queued broadcasts into LiteNetLib via Tugboat.IterateOutgoing), waking LiteNetLib's send
+        // thread only on frames where packets were actually sent while leaving UpdateTime at its default 15 ms.
+        void FlushPendingTransportSends()
+        {
+            if (!pendingServerSocketFlush && !pendingClientSocketFlush) return;
+            bool flushServer = pendingServerSocketFlush;
+            bool flushClient = pendingClientSocketFlush;
+            pendingServerSocketFlush = false;
+            pendingClientSocketFlush = false;
+            if (network == null || network.TransportManager == null) return;
+            var transport = network.TransportManager.Transport;
+            if (!ReferenceEquals(cachedTugboat, transport))
+            {
+                cachedTugboat = transport as Tugboat;
+                cachedServerSocket = null;
+                cachedServerNetManager = null;
+                cachedClientSocket = null;
+                cachedClientNetManager = null;
+            }
+            if (cachedTugboat == null) return;
+            if (flushServer && network.ServerManager.Started)
+                FlushTugboatSocket(cachedTugboat.ServerSocket, ref cachedServerSocket, ref cachedServerNetManager);
+            if (flushClient && network.ClientManager.Started)
+                FlushTugboatSocket(cachedTugboat.ClientSocket, ref cachedClientSocket, ref cachedClientNetManager);
+        }
+
+        static void FlushTugboatSocket(CommonSocket socket, ref CommonSocket cachedSocket, ref NetManager cachedNetManager)
+        {
+            if (socket == null) return;
+            if (TugboatNetManagerField == null)
+            {
+                if (!loggedMissingNetManagerField)
+                {
+                    loggedMissingNetManagerField = true;
+                    Debug.LogWarning("FishNet Tugboat CommonSocket.NetManager field was not found; low-latency socket flush is disabled.");
+                }
+                return;
+            }
+            if (!ReferenceEquals(cachedSocket, socket) || cachedNetManager == null || !cachedNetManager.IsRunning)
+            {
+                cachedSocket = socket;
+                cachedNetManager = TugboatNetManagerField.GetValue(socket) as NetManager;
+            }
+            if (cachedNetManager != null && cachedNetManager.IsRunning)
+                cachedNetManager.TriggerUpdate();
         }
 
         void OnSnapshot(SnapshotBroadcast msg, Channel channel)
@@ -655,13 +744,13 @@ namespace Fbt.Net
                 clearQueuedOrders ??= queuedOrders.Clear;
                 bool applied = ApplySnapshotPacket(
                     ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
-                    ref lastServerSnapshotTick, msg, Time.unscaledTimeAsDouble, ActiveNav,
+                    ref lastServerSnapshotTick, msg, NetNowSeconds, ActiveNav,
                     out bool enteredMatch, clearQueuedOrders,
                     requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch,
-                    deferReconcile: true);
+                    deferReconcile: false);
                 Client = client;
                 if (enteredMatch && CurrentLobbyPhase != LobbyPhase.InMatch) CurrentLobbyPhase = LobbyPhase.InMatch;
-                if (applied && !client.HasPendingReconcile) SnapshotApplied?.Invoke();
+                if (applied) SnapshotApplied?.Invoke();
             }
             catch (Exception ex)
             {
@@ -719,8 +808,7 @@ namespace Fbt.Net
             }
             var local = FindLocalHostPlayer();
             if (local == null) return;
-            // Host draws all units via 1-tick VisualSmoothing between Tick-1 and Tick, so ViewTick = server.Tick matches eyes.
-            var frame = Client.CreateLocalHostFrame(queuedOrders.DequeueTick(), server.Tick);
+            var frame = Client.CreateLocalHostFrame(queuedOrders.DequeueTick());
             local.Inputs.Enqueue(frame);
         }
 
@@ -859,23 +947,29 @@ namespace Fbt.Net
                     Sequence = seq,
                 }, channel: Channel.Unreliable);
             }
+            if (chunks.Count > 0 && !p.Connection.IsLocalClient)
+                pendingServerSocketFlush = true;
         }
 
         void ClientTick()
         {
-            FlushPendingReconcile();
             if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch) return;
             if (Client.OwnUnitId < 0 || Client.World.Paused) { queuedOrders.Clear(); return; }
-            Client.Tick(queuedOrders.DequeueTick());
+            double now = NetNowSeconds;
+            Client.Tick(queuedOrders.DequeueTick(), now);
             var pendingFrames = Client.Pending;
-            int count = Math.Min(pendingFrames.Count, InputPacket.MaxFrames);
-            var frameBytes = inputPacketBuffers[count] ??= new byte[InputPacket.EncodedLength(pendingFrames)];
-            InputPacket.WriteTo(pendingFrames, frameBytes);
-            network.ClientManager.Broadcast(new InputBroadcast
+            if (pendingFrames.Count > 0 && Client.ShouldSendInputPacket(now))
             {
-                Frames = frameBytes,
-                MatchEpoch = clientMatchEpoch,
-            }, Channel.Unreliable);
+                int count = Math.Min(pendingFrames.Count, InputPacket.MaxFrames);
+                var frameBytes = inputPacketBuffers[count] ??= new byte[InputPacket.EncodedLength(pendingFrames)];
+                InputPacket.WriteTo(pendingFrames, frameBytes);
+                network.ClientManager.Broadcast(new InputBroadcast
+                {
+                    Frames = frameBytes,
+                    MatchEpoch = clientMatchEpoch,
+                }, Channel.Unreliable);
+                pendingClientSocketFlush = true;
+            }
             ClientTicked?.Invoke();
         }
     }

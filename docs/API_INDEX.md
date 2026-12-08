@@ -153,6 +153,7 @@ internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float c
 internal virtual void StepAlways(Simulation sim, Unit caster)
 internal virtual bool StepPostTurn(Simulation sim, Unit caster, float dt)
 internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt)
+virtual bool SupportsHoldChargeRelease(Unit caster)
 internal virtual bool SuppressStartReaction(Unit caster, float castTime)
 virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
 virtual bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
@@ -547,6 +548,7 @@ static Order CastOn(int abilityIndex, int unitId, Vector2 point)
 static Order CastVector(int abilityIndex, Vector2 point, float angle)
 static Order Interact(Vector2 point)
 static Order Move(Vector2 point)
+static Order ReleaseCast(int abilityIndex, Vector2 point)
 static Order Stop()
 static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
 readonly int AbilityIndex
@@ -1016,6 +1018,7 @@ bool CanPreview { get; }
 bool HasPendingSessionStart { get; }
 IReadOnlyList<LobbySlotInfo> LobbySlots { get; }
 NetworkManager Network { get; }
+double PingMs { get; }
 float PreviewSpeed { get; set; }
 TrainingDummyState TestDummy { get; }
 bool TestNoTimeLimit { get; set; }
@@ -1212,6 +1215,7 @@ bool EdgePan { get; set; }
 int EdgePanWidth { get; set; }
 int FpsLimit { get; set; }
 int FreeCameraSpeed { get; set; }
+bool HoldChargeRelease { get; set; }
 bool HoverHighlight { get; set; }
 float InterfaceVolume { get; }
 int InterfaceVolumePercent { get; set; }

@@ -628,8 +628,24 @@ namespace Fbt.View
                 if (fpsTimer >= 0.5f)
                 {
                     int fps = Mathf.RoundToInt(fpsFrames / fpsTimer);
-                    double delay = views != null ? views.RemoteDelayMs : 0d;
-                    perfStats.text = net.Client != null ? $"FPS {fps}  ·  {delay:0} мс" : $"FPS {fps}";
+                    if (net.Client == null)
+                    {
+                        perfStats.text = $"FPS {fps}";
+                    }
+                    else
+                    {
+                        double pingMs = net.PingMs;
+                        bool remoteClient = !net.Client.IsLocalHost && !(nm != null && nm.IsHostStarted);
+                        if (remoteClient)
+                        {
+                            double delayMs = views != null ? views.RemoteDelayMs : 0d;
+                            perfStats.text = $"FPS {fps}  ·  {pingMs:0} мс  ·  буф {delayMs:0} мс";
+                        }
+                        else
+                        {
+                            perfStats.text = $"FPS {fps}  ·  {pingMs:0} мс";
+                        }
+                    }
                     fpsFrames = 0;
                     fpsTimer = 0f;
                 }

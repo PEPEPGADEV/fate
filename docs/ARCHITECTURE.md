@@ -84,16 +84,19 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 ## Netcode Math (`Assets/Fbt/Core`)
 
-- **Input & Prediction**: `ServerInputQueue` buffers one `InputFrame` per server tick, draining
-  backlogs above `ServerInputQueue.MaxQueued` to bound input delay. `ClientPrediction` steps a
-  local mirror (`ClientPrediction.Tick`), resets/replays unacked inputs on snapshots
-  (`ClientPrediction.OnSnapshot`), and measures `ClientPrediction.LastResimMs`.
-- **View Timelines**: `VisualSmoothing` smooths the controlled hero by tick fraction and fades
-  correction offsets. `RemoteInterpolation` renders other units smoothly in the past (dynamic
-  spread delay, `RemoteInterpolation.World`, no extrapolation) advanced once per frame.
-- **Lag Compensation**: `Simulation.Apply` records `Unit.ViewLag` (clamped to
-  `Simulation.MaxRewindTicks`, 0.2 s) so Q/W/E2/dash/projectile hit and deflect checks sample
-  `Simulation.SeenPosition` from target position history while attacker state stays present.
+- **Unified Server Timeline & Input Queue**: `ServerInputQueue` applies at most one non-empty
+  `Order` per server tick in strict FIFO order, immediately draining empty heartbeat frames and
+  coalescing consecutive identical `OrderKind.Move`/`OrderKind.Aim` bursts while preserving all discrete orders.
+  `ClientPrediction` runs on a single authoritative timeline (`ClientPrediction.World` returns the
+  direct local mirror on host and `RemoteInterpolation.World` on remote clients, with zero local
+  position rollback or resimulation), keeps unacked orders in `ClientPrediction.Pending` for
+  unreliable-UDP resend, and measures sub-ms ack RTT (`ClientPrediction.SmoothedRttMs`).
+- **View Timelines**: `VisualSmoothing` provides 1-tick blending on local host. `RemoteInterpolation`
+  renders all units (including own hero) and projectiles (`RemoteInterpolation.TryGetProjectilePosition`)
+  smoothly in the past via a trimmed-percentile jitter buffer (P95−P5 over 1.5 s + underflow guard,
+  no extrapolation, live pause preservation) advanced once per render frame.
+- **Hit Detection**: `Simulation.Apply` keeps `Unit.ViewLag` at `0` under the unified server timeline
+  so `Simulation.SeenPosition` evaluates live authoritative target positions for all players.
 
 ## Network (`Assets/Fbt/Net`)
 
@@ -103,7 +106,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   sandbox, session-persistent `ClientHelloBroadcast.ClientToken` reconnect into dropped Hero/Master
   slots with auto-pause on disconnect, `GameNet.RequestTogglePause`, `GameNet.RequestRematch` /
   `GameNet.RequestReturnToDraft` (`SnapshotBroadcast.MatchEpoch` snapshot reset), direct 60 Hz local-host
-  sync (`ClientPrediction.SyncLocalHost`, `ClientPrediction.IsLocalHost`, `ClientPrediction.RemoteWorld`), and local training
+  sync (`ClientPrediction.SyncLocalHost`, `ClientPrediction.IsLocalHost`, `ClientPrediction.RemoteWorld`),
+  low-latency FishNet variable timing + Tugboat socket flushes, `GameNet.PingMs`, and local training
   (`GameNet.SpawnTestEnemy`, `GameNet.SelectTestHero`, `GameNet.RestoreTestHeroes`,
   `GameNet.SetTestDummyEnabled`, `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`). `ClientOrderQueue` buffers discrete clicks/casts
   alongside continuous RMB movement.
@@ -138,8 +142,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   cage walls with hero-proximity ripples and hex-shatter unlock dissolve), and `ViewClock` (`Assets/Fbt/View/ViewClock.cs`) manage model instances, fog-of-war unit/projectile visibility
   (`Simulation.IsVisibleToTeam`, `Simulation.HasTeamSight`, `Effect.Hidden`), ground rings,
   WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
-  time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time for `UnitViews.Own`
-  (smoothed mirror) and remote units (`RemoteInterpolation.World`). `HoverOutlineRenderFeature`
+  time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time on the unified timeline
+  (`ClientPrediction.World` / `RemoteInterpolation.World`). `HoverOutlineRenderFeature`
   (`HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.SumiE.cs`, `Assets/Fbt/View/HoverOutline.shader`) renders Passes 6–7 (stencil-masked depth-projected ground
   decals that conform over curbs/stairs while keeping opaque units on top), Pass 3 ("FogOfWarOverlay" depth-reconstructed
   world shroud from `FogOfWarView`, paired with `#if defined(_SURFACE_TYPE_TRANSPARENT)` water

@@ -1,16 +1,15 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 
 namespace Fbt.Core
 {
-    // One client tick of input. Seq counts client ticks from 1.
+    // One client input command. Seq counts client inputs from 1.
     public readonly struct InputFrame
     {
         public readonly uint Seq;
         public readonly Order Order;
-        /// <summary>Server tick (fractional) the client was drawing other units at; negative: none yet.</summary>
+        /// <summary>Legacy client view tick (unused under unified server timeline; kept at -1 on wire).</summary>
         public readonly double ViewTick;
 
         public InputFrame(uint seq, Order order, double viewTick = -1)
@@ -21,23 +20,32 @@ namespace Fbt.Core
         }
     }
 
-    // Client side. Keeps a mirror world one round trip ahead of the last snapshot: the own unit
-    // with its inputs, every other unit with the orders it last had. On each server snapshot it
-    // restores the world and replays the inputs the server has not applied yet.
-    // Others in this world are where they will be when this client's input reaches the server
-    // (only a new remote order is learned late); the view draws them from RemoteInterpolation instead.
+    // Client side (unified server timeline, Dota/LoL model). Remote clients never predict/rollback local positions:
+    // all units (including OwnUnit) and projectiles render from RemoteInterpolation.World on one authoritative
+    // timeline. Unacked inputs stay in Pending for unreliable-UDP retransmission and exact ack-based RTT measurement.
+    // Local host bypasses UDP/interpolation and mirrors server state directly on the same 60 Hz tick.
     public sealed class ClientPrediction
     {
-        /// <summary>Bounds replay work after a long stall so reconciliation cannot trigger a freeze spiral.</summary>
+        /// <summary>Bounds unacked input storage across a long stall/disconnect.</summary>
         public const int MaxPending = Simulation.TickRate;
+        /// <summary>Idle RTT probe cadence (seconds) when no player orders are pending.</summary>
+        public const double HeartbeatIntervalSeconds = 0.25;
 
+        const int RttRingSize = 128;
+        const int RttRingMask = RttRingSize - 1;
+        const double RttAlpha = 0.125;
+
+        readonly Simulation localWorld = new Simulation(isAuthority: false);
         readonly List<InputFrame> pending = new List<InputFrame>();
-        readonly Stopwatch resimTimer = new Stopwatch();
         readonly ByteArrayReadStream readStream = new ByteArrayReadStream();
         readonly BinaryReader readReader;
+        readonly double[] sentTimesSec = new double[RttRingSize];
+        readonly uint[] sentSeqs = new uint[RttRingSize];
         uint nextSeq = 1;
+        uint lastMeasuredAckSeq;
         long lastSnapshotTick = -1;
-        bool hasPendingReconcile;
+        double lastSentSec = double.NegativeInfinity;
+        double lastHeartbeatTransmitSec = double.NaN;
 
         public ClientPrediction(MapNavGrid nav = null)
         {
@@ -45,51 +53,104 @@ namespace Fbt.Core
             Nav = nav;
         }
 
-        public Simulation World { get; } = new Simulation(isAuthority: false);
+        /// <summary>Unified display simulation: authoritative local mirror on host, interpolated server world on remote clients.</summary>
+        public Simulation World => IsLocalHost ? localWorld : Remote.World;
         public RemoteInterpolation Remote { get; } = new RemoteInterpolation();
         /// <summary>True when fed directly from the local server on the same 60 Hz tick (no loopback or interpolation buffer).</summary>
         public bool IsLocalHost { get; private set; }
-        /// <summary>Non-local unit simulation: <see cref="World"/> on local host, <see cref="RemoteInterpolation.World"/> on remote clients.</summary>
-        public Simulation RemoteWorld => IsLocalHost ? World : Remote.World;
+        /// <summary>Alias for <see cref="World"/>: all units share one authoritative server timeline.</summary>
+        public Simulation RemoteWorld => World;
         public MapNavGrid Nav
         {
-            get => World.Nav;
+            get => localWorld.Nav;
             set
             {
-                World.Nav = value;
+                localWorld.Nav = value;
                 Remote.World.Nav = value;
             }
         }
         public int OwnUnitId { get; private set; } = -1;
         public Unit OwnUnit => World.GetUnit(OwnUnitId);
         public int PendingCount => pending.Count;
-        /// <summary>Time the last snapshot restore and replay took, in milliseconds.</summary>
-        public double LastResimMs { get; private set; }
+        /// <summary>Always 0 under unified server timeline (no client rollback resimulation).</summary>
+        public double LastResimMs => 0.0;
+        /// <summary>Smoothed end-to-end input→ack RTT in milliseconds (0 on local host).</summary>
+        public double SmoothedRttMs { get; private set; }
+        /// <summary>True once at least one RTT sample has been measured (always true on local host).</summary>
+        public bool HasMeasuredRtt { get; private set; }
+        /// <summary>Always false under unified server timeline (snapshots apply immediately without replay).</summary>
+        public bool HasPendingReconcile => false;
+
         /// <summary>
-        /// Other units as drawn: server snapshots, in the past. Fed here; advance it once per rendered frame.
-        /// Its render tick goes out with each input frame, for the server's lag compensation.
+        /// Enqueues a client order into the unacked resend window without predicting local world state.
+        /// Empty (<see cref="OrderKind.None"/>) ticks are omitted while orders are pending, emitting a lightweight
+        /// RTT heartbeat at <see cref="HeartbeatIntervalSeconds"/> when idle.
         /// </summary>
-
-        public bool HasPendingReconcile => hasPendingReconcile;
-
-        /// <summary>Call once per client tick; send the returned frame to the server.</summary>
-        public InputFrame Tick(Order order)
+        public InputFrame Tick(Order order, double now = -1.0)
         {
-            if (hasPendingReconcile) ReconcilePending();
-            var frame = new InputFrame(nextSeq++, order, double.IsNaN(Remote.RenderTick) ? -1 : Remote.RenderTick);
-            if (pending.Count >= MaxPending) pending.RemoveAt(0);
+            if (order.Kind == OrderKind.None)
+            {
+                if (pending.Count > 0) return default;
+                if (now >= 0.0 && now - lastSentSec < HeartbeatIntervalSeconds) return default;
+            }
+            var frame = new InputFrame(nextSeq++, order);
+            if (pending.Count >= MaxPending) EvictOldestExpendable();
             pending.Add(frame);
-            Advance(frame);
+            lastHeartbeatTransmitSec = double.NaN;
+            if (now >= 0.0)
+            {
+                int slot = (int)(frame.Seq & RttRingMask);
+                sentSeqs[slot] = frame.Seq;
+                sentTimesSec[slot] = now;
+                lastSentSec = now;
+            }
             return frame;
         }
 
-        /// <summary>Advances the client input sequence without stepping the local mirror (local host applies directly to server).</summary>
-        public InputFrame CreateLocalHostFrame(Order order, double viewTick) =>
+        /// <summary>
+        /// Returns true when the client should transmit an input packet on this tick.
+        /// Real orders transmit at 60 Hz until acked; a lone idle <see cref="OrderKind.None"/> heartbeat
+        /// is throttled to <see cref="HeartbeatIntervalSeconds"/> (4 Hz) while awaiting ack.
+        /// </summary>
+        public bool ShouldSendInputPacket(double now)
+        {
+            if (pending.Count == 0) return false;
+            if (pending.Count == 1 && pending[0].Order.Kind == OrderKind.None)
+            {
+                if (!double.IsNaN(lastHeartbeatTransmitSec) && now >= 0.0)
+                {
+                    if (now - lastHeartbeatTransmitSec < HeartbeatIntervalSeconds)
+                        return false;
+                    // Karn's algorithm: clear RTT timestamp on heartbeat retransmission so retransmit delay never poisons SmoothedRttMs.
+                    sentSeqs[(int)(pending[0].Seq & RttRingMask)] = 0;
+                }
+                if (now >= 0.0) lastHeartbeatTransmitSec = now;
+                return true;
+            }
+            return true;
+        }
+
+        void EvictOldestExpendable()
+        {
+            // Never evict a discrete order (Cast/Stop/UseItem/AttackMove/Interact) while continuous/empty frames exist.
+            for (int i = 0; i < pending.Count; i++)
+            {
+                if (!InputPacket.IsDiscreteOrder(pending[i].Order.Kind))
+                {
+                    pending.RemoveAt(i);
+                    return;
+                }
+            }
+            pending.RemoveAt(0);
+        }
+
+        /// <summary>Advances the client input sequence without stepping a local mirror (local host applies directly to server).</summary>
+        public InputFrame CreateLocalHostFrame(Order order, double viewTick = -1.0) =>
             new InputFrame(nextSeq++, order, viewTick);
 
         /// <summary>
         /// Local-host direct sync: mirrors the authoritative server state on the same 60 Hz tick with zero
-        /// pending rollback and zero interpolation buffer delay.
+        /// network RTT and zero interpolation buffer delay.
         /// </summary>
         public void SyncLocalHost(byte[] stateBuffer, int stateLength, int ownUnitId)
         {
@@ -97,157 +158,154 @@ namespace Fbt.Core
                 throw new InvalidDataException("Snapshot too short.");
             IsLocalHost = true;
             pending.Clear();
-            hasPendingReconcile = false;
+            lastHeartbeatTransmitSec = double.NaN;
             long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(stateBuffer.AsSpan(0, 8));
-            ReadWorldState(stateBuffer, stateLength);
+            ReadLocalState(stateBuffer, stateLength);
             lastSnapshotTick = tick;
             OwnUnitId = ownUnitId;
-            LastResimMs = 0.0;
+            SmoothedRttMs = 0.0;
+            HasMeasuredRtt = true;
         }
 
         /// <summary>Frames the server has not acked yet, oldest first: each input packet resends the newest of them.</summary>
         public IReadOnlyList<InputFrame> Pending => pending;
 
-        // Local training changes control without replaying the previous hero's orders.
+        // Local training or same-tick control switch changes control without replaying previous hero's orders.
         public uint ResetControl(byte[] state, int ownUnitId, double now)
         {
             uint discardThrough = nextSeq - 1;
             pending.Clear();
-            hasPendingReconcile = false;
+            lastHeartbeatTransmitSec = double.NaN;
             lastSnapshotTick = -1;
             if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
             long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
-            ReadWorldState(state, state.Length);
+            ReadLocalState(state, state.Length);
             lastSnapshotTick = tick;
             OwnUnitId = ownUnitId;
             if (!IsLocalHost)
             {
-                Remote.ResetForControlSwitch(World, ownUnitId, now, state);
-                World.SyncHistoryFrom(Remote, ownUnitId);
+                Remote.SetLivePaused(localWorld.Paused, localWorld.PauseTeam);
+                Remote.ResetForControlSwitch(localWorld, ownUnitId, now, state);
             }
             return discardThrough;
         }
 
-        /// <summary>Updates pause state on a same-tick snapshot without discarding unacked pending client inputs.</summary>
+        /// <summary>Updates pause state on a same-tick snapshot, clearing pre-pause pending orders and RTT tracking across pause boundaries.</summary>
         public void SetPaused(bool paused, sbyte pauseTeam = -1)
         {
             sbyte resolvedTeam = paused ? pauseTeam : (sbyte)-1;
-            bool changed = World.Paused != paused || Remote.World.Paused != paused
-                || World.PauseTeam != resolvedTeam || Remote.World.PauseTeam != resolvedTeam;
+            if (paused)
+            {
+                pending.Clear();
+                lastHeartbeatTransmitSec = double.NaN;
+            }
+            bool changed = localWorld.Paused != paused || Remote.World.Paused != paused
+                || localWorld.PauseTeam != resolvedTeam || Remote.World.PauseTeam != resolvedTeam;
             if (!changed) return;
-            bool pauseChanged = World.Paused != paused || Remote.World.Paused != paused;
-            World.Paused = paused;
-            World.PauseTeam = resolvedTeam;
-            Remote.World.Paused = paused;
-            Remote.World.PauseTeam = resolvedTeam;
-            if (pauseChanged) Remote.NotifyPaused();
+            bool pauseChanged = localWorld.Paused != paused || Remote.World.Paused != paused;
+            localWorld.Paused = paused;
+            localWorld.PauseTeam = resolvedTeam;
+            Remote.SetLivePaused(paused, resolvedTeam);
+            if (pauseChanged)
+            {
+                Array.Clear(sentSeqs, 0, sentSeqs.Length);
+                Remote.NotifyPaused();
+            }
         }
 
         /// <param name="ackSeq">Last input seq the server applied before writing this state.</param>
-        /// <param name="now">Local time in seconds of the arrival (interpolation clock).</param>
+        /// <param name="now">Local monotonic time in seconds of the arrival (interpolation &amp; RTT clock).</param>
         /// <returns>False for a snapshot not newer than the last one (unreliable channel: late or doubled); it is ignored.</returns>
         public bool OnSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now)
         {
-            if (!IngestSnapshot(state, ackSeq, ownUnitId, now)) return false;
-            ReconcilePending();
-            return true;
-        }
-
-        /// <summary>
-        /// Restores the snapshot into <see cref="World"/> and feeds <see cref="Remote"/> without replaying
-        /// unacked inputs yet. Call <see cref="ReconcilePending"/> once after draining a socket batch so burst
-        /// arrivals after a hitch replay pending inputs once instead of N times.
-        /// </summary>
-        public bool IngestSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now)
-        {
-            // Restoring an older state would replay without the frames a newer ack already dropped.
             if (state.Length < 8) throw new InvalidDataException("Snapshot too short.");
             long tick = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(state);
             if (tick <= lastSnapshotTick) return false;
-            resimTimer.Restart();
-            bool wasPaused = World.Paused;
-            ReadWorldState(state, state.Length);
+            bool wasPaused = localWorld.Paused;
+            ReadLocalState(state, state.Length);
             lastSnapshotTick = tick;
-            bool pausedNow = World.Paused;
-            sbyte pauseTeamNow = World.PauseTeam;
+            bool pausedNow = localWorld.Paused;
+            sbyte pauseTeamNow = localWorld.PauseTeam;
             OwnUnitId = ownUnitId;
+
+            if (pausedNow)
+            {
+                Array.Clear(sentSeqs, 0, sentSeqs.Length);
+            }
+            else if (now >= 0.0 && ackSeq > lastMeasuredAckSeq)
+            {
+                int slot = (int)(ackSeq & RttRingMask);
+                if (sentSeqs[slot] == ackSeq)
+                {
+                    double sampleMs = (now - sentTimesSec[slot]) * 1000.0;
+                    if (sampleMs >= 0.0 && sampleMs < 2500.0)
+                    {
+                        SmoothedRttMs = HasMeasuredRtt
+                            ? SmoothedRttMs + (sampleMs - SmoothedRttMs) * RttAlpha
+                            : sampleMs;
+                        HasMeasuredRtt = true;
+                    }
+                    lastMeasuredAckSeq = ackSeq;
+                }
+            }
+
+            Remote.SetLivePaused(pausedNow, pauseTeamNow);
             if (wasPaused && !pausedNow) Remote.NotifyPaused();
-            // World holds exactly the server's state at its tick until ReconcilePending replays below.
-            Remote.Record(World, ownUnitId, now, state);
+            Remote.Record(localWorld, ownUnitId, now, state);
             if (pausedNow) Remote.NotifyPaused();
-            Remote.World.Paused = pausedNow;
-            Remote.World.PauseTeam = pauseTeamNow;
+
             if (OwnUnitId < 0 || pausedNow)
             {
                 pending.Clear();
+                lastHeartbeatTransmitSec = double.NaN;
             }
             else
             {
                 int drop = 0;
                 while (drop < pending.Count && pending[drop].Seq <= ackSeq) drop++;
                 if (drop > 0) pending.RemoveRange(0, drop);
+                if (pending.Count == 0) lastHeartbeatTransmitSec = double.NaN;
             }
-            hasPendingReconcile = true;
             return true;
         }
 
-        /// <summary>Hydrates rewind history and replays remaining unacked inputs once after ingesting snapshot(s).</summary>
-        public void ReconcilePending()
-        {
-            if (!hasPendingReconcile) return;
-            hasPendingReconcile = false;
-            resimTimer.Restart();
-            World.SyncHistoryFrom(Remote, OwnUnitId);
-            if (!World.Paused && OwnUnitId >= 0 && pending.Count > 0)
-            {
-                for (int i = 0; i < pending.Count; i++) Advance(pending[i]);
-            }
-            LastResimMs = resimTimer.Elapsed.TotalMilliseconds;
-        }
+        /// <summary>Ingests a snapshot immediately (no rollback replay required under unified server timeline).</summary>
+        public bool IngestSnapshot(byte[] state, uint ackSeq, int ownUnitId, double now) =>
+            OnSnapshot(state, ackSeq, ownUnitId, now);
 
-        void ReadWorldState(byte[] state, int length)
+        /// <summary>No-op retained for API compatibility: unified server timeline performs zero rollback replay.</summary>
+        public void ReconcilePending() { }
+
+        void ReadLocalState(byte[] state, int length)
         {
             readStream.Reset(state, 0, length);
             try
             {
-                World.ReadState(readReader);
+                localWorld.ReadState(readReader);
             }
             finally
             {
                 readStream.ClearReference();
             }
         }
-
-        // Same order as the server tick: apply input, then step the whole world.
-        void Advance(InputFrame frame)
-        {
-            var unit = OwnUnit;
-            if (unit != null) World.Apply(unit, frame);
-            World.Step();
-        }
     }
 
-    // Server side, one per player. Applies exactly one input frame per server tick,
-    // the same cadence the client predicted with.
+    // Server side, one per player. Applies at most one non-empty order per server tick in strict FIFO order:
+    // immediately drains empty heartbeat frames and coalesces consecutive identical continuous orders (Move/Aim)
+    // to the freshest point so network bursts never leave a standing input-lag backlog.
     public sealed class ServerInputQueue
     {
-        /// <summary>A client running ahead piles up frames; beyond this (~1/8 s) the backlog is applied at once.</summary>
+        /// <summary>Threshold above which excess empty/stale backlog frames are shed.</summary>
         public const int MaxQueued = Simulation.TickRate / 8;
 
         /// <summary>Hard cap on queued frames per client to block packet-flood DoS.</summary>
         public const int MaxBuffer = Simulation.TickRate;
 
-        /// <summary>
-        /// Frames arrive one per tick and leave one per tick, so a backlog left by a lag burst would stay as input
-        /// delay forever. When the queue never ran below 2 frames during this many ticks, one extra frame is applied.
-        /// </summary>
+        /// <summary>Legacy drain constant retained for compatibility.</summary>
         public const int DrainWindow = Simulation.TickRate / 2;
 
-        readonly Queue<InputFrame> frames = new Queue<InputFrame>();
+        readonly List<InputFrame> frames = new List<InputFrame>();
         uint lastQueued;
-        double maxViewTick = -1;
-        int windowTicks;
-        int windowMin = int.MaxValue;
 
         /// <summary>Seq of the last applied frame; send it with the snapshot.</summary>
         public uint LastApplied { get; private set; }
@@ -258,9 +316,6 @@ namespace Fbt.Core
             frames.Clear();
             lastQueued = Math.Max(lastQueued, seq);
             LastApplied = Math.Max(LastApplied, seq);
-            maxViewTick = -1;
-            windowTicks = 0;
-            windowMin = int.MaxValue;
         }
 
         /// <summary>Drops queued pre-pause inputs without resetting sequence tracking.</summary>
@@ -268,78 +323,129 @@ namespace Fbt.Core
         {
             frames.Clear();
             LastApplied = Math.Max(LastApplied, lastQueued);
-            maxViewTick = -1;
-            windowTicks = 0;
-            windowMin = int.MaxValue;
         }
 
         public void Enqueue(InputFrame frame)
         {
             if (frame.Seq <= lastQueued) return;
+            if (frames.Count >= MaxBuffer) CompactAndShed(MaxBuffer - 1);
             lastQueued = frame.Seq;
-            if (frames.Count >= MaxBuffer) frames.Dequeue();
-            frames.Enqueue(frame);
+            frames.Add(frame);
         }
 
         /// <summary>Call for each player before Simulation.Step().</summary>
         public void ApplyTick(Simulation sim, Unit unit)
         {
-            int appliedNonEmpty = 0;
-            while (frames.Count > MaxQueued)
+            // Drain all leading empty heartbeat frames immediately so they never add input latency.
+            int lead = 0;
+            while (lead < frames.Count && frames[lead].Order.Kind == OrderKind.None)
+                LastApplied = Math.Max(LastApplied, frames[lead++].Seq);
+            if (lead > 0) frames.RemoveRange(0, lead);
+
+            if (frames.Count == 0)
             {
-                var next = frames.Peek();
-                if (next.Order.Kind == OrderKind.None)
-                {
-                    LastApplied = frames.Dequeue().Seq;
-                    continue;
-                }
-                if (appliedNonEmpty == 0)
-                {
-                    ApplyNext(sim, unit);
-                    appliedNonEmpty++;
-                    continue;
-                }
-                // Under extreme packet flood (> 2x MaxQueued), shed excess frames without executing conflicting orders in one tick.
-                if (frames.Count > MaxQueued * 2)
-                {
-                    LastApplied = frames.Dequeue().Seq;
-                    continue;
-                }
-                break;
+                LastApplied = Math.Max(LastApplied, lastQueued);
+                return;
             }
-            windowMin = Math.Min(windowMin, frames.Count);
-            if (++windowTicks >= DrainWindow)
+
+            var chosen = frames[0];
+            int consumed = 1;
+            LastApplied = Math.Max(LastApplied, chosen.Seq);
+
+            // Coalesce consecutive identical continuous orders (Move/Aim) to the newest point in one tick,
+            // never skipping or colliding with discrete orders (Cast/Stop/UseItem/AttackMove/Interact).
+            var k = chosen.Order.Kind;
+            if (k == OrderKind.Move || k == OrderKind.Aim)
             {
-                // A frame always waiting is one tick of added delay, not jitter cover: the jittery link dips to 0 or 1.
-                // Only collapse a drain frame when it will not collide a cast with a following move in the same tick.
-                if (appliedNonEmpty == 0 && windowMin >= 2 && frames.Count >= 2 && frames.Peek().Order.Kind == OrderKind.None)
-                    LastApplied = frames.Dequeue().Seq;
-                windowTicks = 0;
-                windowMin = int.MaxValue;
+                while (consumed < frames.Count)
+                {
+                    var next = frames[consumed];
+                    if (next.Order.Kind == OrderKind.None)
+                    {
+                        LastApplied = Math.Max(LastApplied, next.Seq);
+                        consumed++;
+                        continue;
+                    }
+                    if (next.Order.Kind == k
+                        && next.Order.ForMaster == chosen.Order.ForMaster
+                        && next.Order.NoCancel == chosen.Order.NoCancel)
+                    {
+                        chosen = next;
+                        LastApplied = Math.Max(LastApplied, chosen.Seq);
+                        consumed++;
+                        continue;
+                    }
+                    break;
+                }
             }
-            if (frames.Count > 0 && (appliedNonEmpty == 0 || frames.Peek().Order.Kind == OrderKind.None))
-                ApplyNext(sim, unit);
+            frames.RemoveRange(0, consumed);
+
+            if (unit != null && sim != null) sim.Apply(unit, chosen);
+
+            // Under extreme packet flood (> 2x MaxQueued), coalesce continuous frames and shed expendables without dropping discrete orders.
+            if (frames.Count > MaxQueued * 2)
+                CompactAndShed(MaxQueued * 2);
+
+            if (frames.Count == 0)
+                LastApplied = Math.Max(LastApplied, lastQueued);
         }
 
-        void ApplyNext(Simulation sim, Unit unit)
+        void CompactAndShed(int maxCount)
         {
-            var frame = frames.Dequeue();
-            if (sim != null)
+            // Leading empty heartbeats before any real order can advance LastApplied safely.
+            int lead = 0;
+            while (lead < frames.Count && frames[lead].Order.Kind == OrderKind.None)
+                LastApplied = Math.Max(LastApplied, frames[lead++].Seq);
+            if (lead > 0) frames.RemoveRange(0, lead);
+
+            // Strip embedded empty heartbeats and coalesce adjacent matching continuous (Move/Aim) frames to the newest.
+            int write = 0;
+            for (int read = 0; read < frames.Count; read++)
             {
-                // Reset monotonic ViewTick tracking only when the server tick itself genuinely rewound/reset.
-                if (maxViewTick > sim.Tick + 2.0) maxViewTick = -1;
-                double viewTick = frame.ViewTick;
-                if (viewTick >= 0 && !double.IsInfinity(viewTick))
+                var cur = frames[read];
+                var k = cur.Order.Kind;
+                if (k == OrderKind.None) continue;
+                if (write > 0 && (k == OrderKind.Move || k == OrderKind.Aim))
                 {
-                    // Clamp spoofed future ViewTick without wiping or poisoning maxViewTick.
-                    if (viewTick > sim.Tick + 1.0) viewTick = sim.Tick + 1.0;
-                    else if (maxViewTick >= 0 && viewTick < maxViewTick - 2.0) viewTick = maxViewTick;
-                    else if (viewTick > maxViewTick) maxViewTick = viewTick;
-                    if (viewTick != frame.ViewTick) frame = new InputFrame(frame.Seq, frame.Order, viewTick);
+                    var prev = frames[write - 1];
+                    if (prev.Order.Kind == k
+                        && prev.Order.ForMaster == cur.Order.ForMaster
+                        && prev.Order.NoCancel == cur.Order.NoCancel)
+                    {
+                        frames[write - 1] = cur;
+                        continue;
+                    }
+                }
+                frames[write++] = cur;
+            }
+            if (write < frames.Count) frames.RemoveRange(write, frames.Count - write);
+
+            // Shed oldest expendable frame (None/Move/Aim) first; only drop a discrete head order if all remaining are discrete.
+            while (frames.Count > maxCount)
+            {
+                int dropIdx = -1;
+                for (int i = 0; i < frames.Count; i++)
+                {
+                    if (!InputPacket.IsDiscreteOrder(frames[i].Order.Kind))
+                    {
+                        dropIdx = i;
+                        break;
+                    }
+                }
+                if (dropIdx >= 0)
+                {
+                    if (dropIdx == 0) LastApplied = Math.Max(LastApplied, frames[0].Seq);
+                    frames.RemoveAt(dropIdx);
+                }
+                else
+                {
+                    LastApplied = Math.Max(LastApplied, frames[0].Seq);
+                    frames.RemoveAt(0);
                 }
             }
-            if (unit != null && sim != null) sim.Apply(unit, frame);
-            LastApplied = frame.Seq;
+
+            if (frames.Count == 0)
+                LastApplied = Math.Max(LastApplied, lastQueued);
         }
     }
 

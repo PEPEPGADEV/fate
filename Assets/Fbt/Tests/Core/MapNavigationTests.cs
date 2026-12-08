@@ -273,6 +273,9 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < sUnit.MoveWaypoints.Count; i++)
                 Assert.AreEqual(sUnit.MoveWaypoints[i], mUnit.MoveWaypoints[i]);
 
+            // Deliver mid-path server snapshot to ClientPrediction and advance RemoteInterpolation to server tick.
+            Assert.IsTrue(prediction.OnSnapshot(snapMid, q.LastApplied, 0, 21 * (double)Simulation.TickDt));
+            prediction.Remote.Advance(2.0);
             Assert.LessOrEqual(Vec2.Distance(prediction.OwnUnit.Position, sUnit.Position), 1e-3f);
         }
 

@@ -205,10 +205,10 @@ namespace Fbt.Net
             soloUnitOrders.Clear();
             stateBuffer.SetLength(0);
             stateWriter ??= new BinaryWriter(stateBuffer, System.Text.Encoding.UTF8, leaveOpen: true);
-            server.WriteState(stateWriter);
+            server.WriteState(stateWriter, includeHistory: false);
             stateWriter.Flush();
             int unitId = player.Unit != null ? player.Unit.Id : -1;
-            uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, Time.unscaledTimeAsDouble);
+            uint discarded = Client.ResetControl(stateBuffer.ToArray(), unitId, NetNowSeconds);
             player.Inputs.DiscardThrough(discarded);
             clientMatchEpoch = serverMatchEpoch;
             hasClientMatchEpoch = true;

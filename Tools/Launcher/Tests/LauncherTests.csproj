@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\BinaryPatch.cs" Link="BinaryPatch.cs" />
     <Compile Include="..\Manifest.cs" Link="Manifest.cs" />
     <Compile Include="..\Updater.cs" Link="Updater.cs" />
+    <Compile Include="..\DiffTool\BinaryDiff.cs" Link="BinaryDiff.cs" />
   </ItemGroup>
 </Project>

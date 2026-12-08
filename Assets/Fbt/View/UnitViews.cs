@@ -74,7 +74,7 @@ namespace Fbt.View
             public float UnscaledAnimSpeed, LastAppliedAnimSpeed, LastAppliedAnimMult = 1f;
             public float ActionRemaining, ActionBaseRate = 1f, PlayOutRate = -1f, DeathElapsed = -1f;
             public bool ActionIgnoresStun, ActionIgnoresInterrupt, AttackAnimToggle;
-            public long SeenAttackTick = -1, SeenTeleportTick = -1, SeenTurnTeleportTick = -1, SeenDamagedTick = -1;
+            public long SeenAttackTick = -1, SeenTeleportTick = -1, SeenTurnTeleportTick = -1, SeenTurnBlinkTick = -1, SeenDamagedTick = -1;
 
             public uint SeenEventId;
             public int SeenCastSeq, SeenExecuteSeq, SeenDashEndSeq, SeenBleedStacks;
@@ -93,8 +93,8 @@ namespace Fbt.View
             public int SeenTCastId, TGhostRemaining;
             public HeavySlashStage TStage;
 
-            public bool Resync, WasUsingPredicted, WasUsingPredictedPose;
-            public Vector3 PoseBlendOffset;
+            public bool Resync, WasUsingPredicted;
+            public float MoveSpeedHoldRemaining, HeldMoveSpeed;
         }
 
         // Drawn speed above which the run clip plays, m/s.
@@ -161,6 +161,7 @@ namespace Fbt.View
         bool wasWorldPaused;
         float pausedTickFrac;
         float frameDt;
+        float frameInterpT;
 
         internal struct DisorientCameraState
         {
@@ -417,7 +418,7 @@ namespace Fbt.View
         {
             if (net == null) return;
             Bind(net.Client);
-            if (net.Client != null && !net.Client.World.Paused)
+            if (net.Client != null && net.Client.IsLocalHost && !net.Client.World.Paused)
                 smoothing.OnTick(net.Client.World);
         }
 
@@ -425,7 +426,7 @@ namespace Fbt.View
         {
             if (net == null) return;
             Bind(net.Client);
-            if (net.Client != null)
+            if (net.Client != null && net.Client.IsLocalHost)
                 smoothing.OnCorrected(net.Client.World);
         }
 
@@ -468,10 +469,14 @@ namespace Fbt.View
             frameDt = worldPaused ? 0f : Time.deltaTime;
             bool ownComboMusicPlaying = false;
 
-            if (!worldPaused) smoothing.Decay(frameDt);
+            bool localHost = client.IsLocalHost;
+            if (!worldPaused && localHost) smoothing.Decay(frameDt);
             var remote = client.Remote;
             float t = worldPaused ? pausedTickFrac
                 : (net.Network != null && net.Network.TimeManager != null ? (float)net.Network.TimeManager.GetTickPercentAsDouble() : 0f);
+            float interpT = localHost ? t : remote.TicksPastWorld;
+            frameInterpT = interpT;
+            SyncProjectilePoseTracks(world, world, client.OwnUnitId);
             ViewClock.GlobalTimeScale = world.GlobalTimeScale;
             ViewClock.StepMapShaderClock(frameDt, ViewClock.GlobalTimeScale, VfxPlayer.Paused);
             var ownUnit = world.GetUnit(client.OwnUnitId);
@@ -490,36 +495,19 @@ namespace Fbt.View
                 };
             }
             ViewClock.OwnTimeScale = ownUnit?.TimeScale ?? world.GlobalTimeScale;
-            bool localHost = client.IsLocalHost;
-            var ownMaster = world.GetMaster(ownUnit);
-            var ownHeracles = HeraclesCharge.Of(ownMaster);
-            var ownE = ZenitsuE.Of(ownUnit);
-            var ownLiR = LiShuwenR.Of(ownUnit);
 
             bool podiumActive = net.CurrentLobbyPhase == LobbyPhase.InMatch
                 && ((world.Rounds.Enabled && world.Rounds.MatchEnded) || (net.CanPreview && net.PreviewPodium));
             for (int i = 0; i < world.Units.Count; i++)
             {
-                var predicted = world.Units[i];
-                bool ownHeroUnit = predicted.Id == client.OwnUnitId;
-                bool localOwned = IsLocalOwned(world, predicted, client.OwnUnitId);
-                bool useWorldState = localHost || localOwned;
-                bool rollbackEvents = !localHost && localOwned;
-                // Only hard positional grabs/katas blend remote enemies onto the predicted pose; state/events/HUD stay monotonic.
-                bool pairedGrab = !localHost && !localOwned && ownUnit != null
-                    && ((ownE != null && ownE.OwnTarget && ownE.TargetId == predicted.Id)
-                        || (ownHeracles != null && ownHeracles.GrabOwned && ownHeracles.GrabbedUnitId == predicted.Id)
-                        || (predicted.Loadout == Loadouts.HeraclesSummon
-                            && HeraclesCharge.Of(world.GetUnit(predicted.OwnerUnitId)) is HeraclesCharge enemyHeracles
-                            && enemyHeracles.GrabOwned && enemyHeracles.GrabbedUnitId == ownUnit.Id)
-                        || (ZenitsuE.Of(predicted) is ZenitsuE casterE && casterE.OwnTarget && casterE.TargetId == ownUnit.Id)
-                        || IsLiShuwenRPaired(ownLiR, ownUnit, predicted));
-                bool usePredictedPose = useWorldState || pairedGrab;
-                var drawnWorld = useWorldState ? world : remote.World;
-                var unit = useWorldState ? predicted : remote.World.GetUnit(predicted.Id);
+                var unit = world.Units[i];
+                bool ownHeroUnit = unit.Id == client.OwnUnitId;
+                bool localOwned = IsLocalOwned(world, unit, client.OwnUnitId);
+                const bool rollbackEvents = false;
+                var drawnWorld = world;
 
-                var loadout = (unit ?? predicted).Loadout;
-                var desiredPrefab = ResolveModelPrefab(drawnWorld, unit ?? predicted);
+                var loadout = unit.Loadout;
+                var desiredPrefab = ResolveModelPrefab(drawnWorld, unit);
                 if (i == entries.Count)
                 {
                     entries.Add(Create(i, loadout, desiredPrefab));
@@ -528,31 +516,30 @@ namespace Fbt.View
                 {
                     var prev = entries[i];
                     bool sameLoadoutVariant = prev.Loadout == loadout && !prev.Resync && prev.Transform != null;
+                    var prevPos = sameLoadoutVariant ? prev.Transform.position : default;
+                    var prevRot = sameLoadoutVariant ? prev.Transform.rotation : Quaternion.identity;
                     CleanupEntry(prev, i, dropTimed: !sameLoadoutVariant);
                     if (prev.Transform != null) Destroy(prev.Transform.gameObject);
                     var next = Create(i, loadout, desiredPrefab);
                     if (sameLoadoutVariant)
                     {
                         CopyMasterCounters(prev, next);
+                        next.Transform.SetPositionAndRotation(prevPos, prevRot);
                         next.WasUsingPredicted = prev.WasUsingPredicted;
-                        next.WasUsingPredictedPose = prev.WasUsingPredictedPose;
-                        next.PoseBlendOffset = prev.PoseBlendOffset;
+                        next.SeenEventId = prev.SeenEventId;
+                        next.SeenTeleportTick = prev.SeenTeleportTick;
+                        next.SeenTurnTeleportTick = prev.SeenTurnTeleportTick;
+                        next.SeenTurnBlinkTick = prev.SeenTurnBlinkTick;
+                        next.SeenAttackTick = prev.SeenAttackTick;
                         next.SeenDamagedTick = prev.SeenDamagedTick;
+                        next.SeenBleedStacks = prev.SeenBleedStacks;
                         next.HitFlashRemaining = prev.HitFlashRemaining;
+                        next.Resync = false;
                     }
                     entries[i] = next;
                 }
                 var e = entries[i];
                 if (e.Animation != null && e.Animation.enabled == worldPaused) e.Animation.enabled = !worldPaused;
-                if (unit == null)
-                {
-                    e.CurrentUnit = null;
-                    e.CurrentTimeScale = ViewClock.GlobalTimeScale;
-                    CleanupEntry(e, i, dropTimed: false);
-                    if (e.Transform.gameObject.activeSelf) e.Transform.gameObject.SetActive(false);
-                    e.Resync = true;
-                    continue;
-                }
                 e.CurrentUnit = unit;
                 e.CurrentTimeScale = unit.TimeScale;
                 if (e.ParticleModel != null) e.ParticleModel.UnitTimeScale = unit.TimeScale;
@@ -562,53 +549,63 @@ namespace Fbt.View
                     mv.KiritsuguHideRemaining = Mathf.Max(0f, mv.KiritsuguHideRemaining - unitDt);
                 if (e.ActionRemaining > 0f && !float.IsPositiveInfinity(e.ActionRemaining))
                     e.ActionRemaining = Mathf.Max(0f, e.ActionRemaining - unitDt);
-                bool wasActive = e.Transform.gameObject.activeSelf;
-                if (!wasActive)
+                if (!e.Transform.gameObject.activeSelf)
                     e.Transform.gameObject.SetActive(true);
-                var poseUnit = usePredictedPose ? predicted : unit;
-                var poseWorld = usePredictedPose ? world : drawnWorld;
-                bool drawn = usePredictedPose
-                    ? smoothing.TryGetPosition(poseUnit.Id, t, out var p)
+                bool drawn = localHost
+                    ? smoothing.TryGetPosition(unit.Id, t, out var p)
                     : remote.TryGetPosition(unit.Id, out p);
-                var pos = WorldScale.ToWorld(drawn ? p : poseUnit.Position);
+                var pos = WorldScale.ToWorld(drawn ? p : unit.Position);
                 var curPos = e.Transform.position;
 
-                bool drawnHeight = usePredictedPose
-                    ? smoothing.TryGetHeight(poseUnit.Id, t, out var h)
+                bool drawnHeight = localHost
+                    ? smoothing.TryGetHeight(unit.Id, t, out var h)
                     : remote.TryGetHeight(unit.Id, out h);
-                float height = (drawnHeight ? h : poseWorld.UnitHeight(poseUnit)) * WorldScale.MetersPerUnit;
-                var rawWorldPos = new Vector3(pos.x, pos.y + height, pos.z);
-                if (e.WasUsingPredictedPose != usePredictedPose)
-                {
-                    if (!e.Resync && wasActive)
-                    {
-                        var jump = curPos - rawWorldPos;
-                        float maxBlend = VisualSmoothing.SnapDistance * WorldScale.MetersPerUnit;
-                        e.PoseBlendOffset = jump.sqrMagnitude <= maxBlend * maxBlend ? jump : Vector3.zero;
-                    }
-                    else e.PoseBlendOffset = Vector3.zero;
-                    e.WasUsingPredictedPose = usePredictedPose;
-                }
-                else if (!worldPaused && e.PoseBlendOffset != Vector3.zero)
-                {
-                    e.PoseBlendOffset *= Mathf.Exp(-frameDt / 0.05f);
-                    if (e.PoseBlendOffset.sqrMagnitude < 1e-6f) e.PoseBlendOffset = Vector3.zero;
-                }
-                var worldPos = rawWorldPos + e.PoseBlendOffset;
+                float height = (drawnHeight ? h : drawnWorld.UnitHeight(unit)) * WorldScale.MetersPerUnit;
+                var worldPos = new Vector3(pos.x, pos.y + height, pos.z);
                 var delta = new Vector3(worldPos.x - curPos.x, 0f, worldPos.z - curPos.z);
                 bool transformMoved = (curPos - worldPos).sqrMagnitude > 1e-10f;
                 if (transformMoved) e.Transform.position = worldPos;
 
+                bool teleportedTurn = !e.Resync
+                    && (unit.LastTeleportTick > e.SeenTurnTeleportTick
+                        || unit.LastBlinkTick > e.SeenTurnBlinkTick);
+                e.SeenTurnTeleportTick = unit.LastTeleportTick;
+                e.SeenTurnBlinkTick = unit.LastBlinkTick;
+                float dx = worldPos.x - curPos.x;
+                float dz = worldPos.z - curPos.z;
+                float horizDistSq = dx * dx + dz * dz;
+                float snapMeters = Mathf.Max(3.5f, frameDt * 180f);
+                bool unitSnapped = teleportedTurn || e.Resync
+                    || (unit.Dash == null && horizDistSq > snapMeters * snapMeters);
+
                 float speed = frameDt > 0f ? delta.magnitude / frameDt : 0f;
-                float unitSpeed = speed / Mathf.Max(0.05f, unit.TimeScale);
+                float rawUnitSpeed = unitSnapped ? 0f : speed / Mathf.Max(0.05f, unit.TimeScale);
+                if (unitSnapped)
+                {
+                    e.MoveSpeedHoldRemaining = 0f;
+                    e.HeldMoveSpeed = 0f;
+                }
+                else if (rawUnitSpeed > RunThreshold)
+                {
+                    e.HeldMoveSpeed = rawUnitSpeed;
+                    e.MoveSpeedHoldRemaining = 0.06f;
+                }
+                else if (!worldPaused && e.MoveSpeedHoldRemaining > 0f && (unit.MoveTarget.HasValue || (!localHost && remote.IsStarving)))
+                {
+                    e.MoveSpeedHoldRemaining -= frameDt;
+                }
+                else
+                {
+                    e.MoveSpeedHoldRemaining = 0f;
+                    e.HeldMoveSpeed = rawUnitSpeed;
+                }
+                float unitSpeed = e.MoveSpeedHoldRemaining > 0f ? e.HeldMoveSpeed : rawUnitSpeed;
                 bool rotChanged = false;
                 if (!worldPaused && unit.IsAlive && !(unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed))
                 {
                     EnsureLoadoutViewForUnit(e, unit);
-                    bool teleportedTurn = unit.LastTeleportTick > e.SeenTurnTeleportTick;
-                    e.SeenTurnTeleportTick = unit.LastTeleportTick;
                     var rotation = Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y));
-                    bool snapTurn = teleportedTurn || unit.Kind != UnitKind.Hero || e.LoadoutView?.SnapsTurn(unit) == true;
+                    bool snapTurn = unitSnapped || unit.Kind != UnitKind.Hero || e.LoadoutView?.SnapsTurn(unit) == true;
                     var prevRot = e.Transform.rotation;
                     var nextRot = snapTurn ? rotation
                         : Quaternion.RotateTowards(prevRot, rotation, TurnDegreesPerSecond * frameDt * unit.TimeScale);
@@ -626,18 +623,14 @@ namespace Fbt.View
                     e.OrderFlashElapsed += Time.unscaledDeltaTime;
                     if (e.OrderFlashElapsed >= OrderFlashDuration) e.OrderFlashElapsed = -1f;
                 }
-                var ringGround = e.PoseBlendOffset != Vector3.zero
-                    ? new Vector3(worldPos.x, WorldScale.GroundY(worldPos.x, worldPos.z), worldPos.z)
-                    : pos;
-                PlaceSelectionRing(e, unit, ringGround, transformMoved || rotChanged, flashScale);
+                PlaceSelectionRing(e, unit, pos, transformMoved || rotChanged, flashScale);
 
                 bool wasResync = e.Resync;
-                if (e.Resync || e.WasUsingPredicted != useWorldState)
+                if (e.Resync)
                 {
-                    MarkSeen(e, drawnWorld, unit, resetActive: e.Resync);
-                    SyncStatusSeen(e, unit, resetActive: e.Resync);
+                    MarkSeen(e, drawnWorld, unit, resetActive: true);
+                    SyncStatusSeen(e, unit, resetActive: true);
                     e.Resync = false;
-                    e.WasUsingPredicted = useWorldState;
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
@@ -686,7 +679,7 @@ namespace Fbt.View
                 ShowKiritsuguMark(e, unit, hidden);
                 bool zenitsuActing = ShowAllZenitsu(e, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit);
                 bool vespaActing = ShowVespa(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit, unitSpeed);
-                bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, useWorldState ? t : remote.TicksPastWorld, unitSpeed);
+                bool liShuwenActing = ShowLiShuwen(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, interpT, unitSpeed);
                 bool leiHengActing = ShowLeiHeng(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
                 bool metalBatActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
@@ -781,7 +774,7 @@ namespace Fbt.View
             StepRendSpaceWorldFx(worldPaused);
             StepLeiHengWorldFx(worldPaused);
             StepTimedGroundDecals(worldPaused);
-            DrawAllProjectiles(world, t, localHost ? world : remote.World, localHost ? t : remote.TicksPastWorld, client.OwnUnitId, worldPaused);
+            DrawAllProjectiles(world, interpT, world, interpT, client.OwnUnitId, worldPaused);
             CommitRendSpaceScreenFx();
             SyncHoverOutline();
             CommitStatusFxFrame();

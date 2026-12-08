@@ -19,12 +19,16 @@
 *.csproj
 !Tools/Launcher/*.csproj
 !Tools/Launcher/Tests/*.csproj
+!Tools/Launcher/DiffTool/*.csproj
 Tools/Launcher/bin/
 Tools/Launcher/obj/
 Tools/Launcher/Tests/bin/
 Tools/Launcher/Tests/obj/
+Tools/Launcher/DiffTool/bin/
+Tools/Launcher/DiffTool/obj/
 Tools/Launcher/dist/
 Tools/Launcher/.staging/
+Tools/Launcher/.cache/
 *.unityproj
 *.sln
 *.slnx

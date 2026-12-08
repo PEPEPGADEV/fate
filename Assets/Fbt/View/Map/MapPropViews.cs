@@ -248,10 +248,10 @@ namespace Fbt.View
             // 2. Sync temporary W / R airborne & resting dynamic props.
             SyncTemporaryProps(ownWorld, ownTeam, inArena);
 
-            // 3. Sync flying 3D prop projectiles from both own and remote timelines.
+            // 3. Sync flying 3D prop projectiles (both own and enemy on the unified world timeline).
             foreach (var v in flying.Values) v.Seen = false;
             SyncFlyingFromWorld(ownWorld, ownWorld, ownT, ownUnitId, ownTeam, own: true, inArena, samplePos, decalOut);
-            if (remoteWorld != null && !ReferenceEquals(remoteWorld, ownWorld))
+            if (remoteWorld != null)
                 SyncFlyingFromWorld(remoteWorld, ownWorld, remoteT, ownUnitId, ownTeam, own: false, inArena, samplePos, decalOut);
 
             deadIds.Clear();

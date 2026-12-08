@@ -75,6 +75,7 @@ namespace Fbt.Core
         public override float CastAnimationRateScale(Unit caster) => IkkiCommon.CastAnimScale(caster, CastTime);
         public bool CursorAim { get; internal set; }
         public override bool IsToggleOn(Unit caster) => CursorAim;
+        public override bool SupportsHoldChargeRelease(Unit caster) => IkkiTalents.HasPhantomStrike(caster);
         public override bool AimOnHudClickFor(Unit caster) => CursorAim;
         public bool CanRightClickToggle(Unit caster) => true;
         public bool ToggleRightClickMode(Simulation sim, Unit caster) { CursorAim = !CursorAim; return true; }

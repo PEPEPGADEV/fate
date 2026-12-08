@@ -137,7 +137,10 @@ namespace Fbt.Net
         void SendLobbyCommand(LobbyCommandKind kind, int intArg, string strArg)
         {
             if (network != null && network.ClientManager.Started && network.ClientManager.Connection.IsAuthenticated)
+            {
                 network.ClientManager.Broadcast(new LobbyCommandBroadcast { Kind = (byte)kind, IntArg = intArg, StrArg = strArg ?? "" }, Channel.Reliable);
+                pendingClientSocketFlush = true;
+            }
         }
 
         void RegisterLobbyBroadcasts()
@@ -178,6 +181,9 @@ namespace Fbt.Net
                 server = null;
                 hadRemotePeer = false;
                 launchedFromLobby = false;
+                pendingServerSocketFlush = false;
+                cachedServerSocket = null;
+                cachedServerNetManager = null;
                 players.Clear();
                 disconnectedUnitIds.Clear();
                 ResetSoloTestSelection();
@@ -205,6 +211,9 @@ namespace Fbt.Net
             {
                 Client = null;
                 queuedOrders.Clear();
+                pendingClientSocketFlush = false;
+                cachedClientSocket = null;
+                cachedClientNetManager = null;
                 hasClientMatchEpoch = false;
                 lastServerSnapshotTick = -1;
                 OwnSlotIndex = -1;
@@ -326,6 +335,7 @@ namespace Fbt.Net
                 PreferredHero = ValidHeroOrFirst(SelectedHero), PreferredMaster = ValidMasterOrFirst(SelectedMaster),
                 QuickStart = QuickStartRequested && network.IsHostStarted,
             }, Channel.Reliable);
+            pendingClientSocketFlush = true;
         }
 
         Player CreateSlotPlayer(NetworkConnection conn, string token, string name, byte team, string hero, string master,
@@ -468,7 +478,6 @@ namespace Fbt.Net
                 for (int i = 0; i < players.Count; i++) players[i].Inputs = new ServerInputQueue();
                 SyncDummyControlledUnit();
                 server.StartRound();
-                ResetClientForLobby();
                 BroadcastLobbyState();
                 BroadcastSnapshots();
                 return;
@@ -790,6 +799,7 @@ namespace Fbt.Net
                     OwnSlotIndex = recipient.SlotIndex, MatchEpoch = serverMatchEpoch,
                     SlotsData = WriteLobbySlotsForViewer(recipient.Team),
                 }, channel: Channel.Reliable);
+                pendingServerSocketFlush = true;
             }
         }
 

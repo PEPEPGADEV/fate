@@ -111,6 +111,13 @@ namespace Fbt.Core
                         bufferOnBusy: !slotAbility.BypassesOrderBuffer && !activeAbility.BypassesOrderBuffer,
                         rawOrder: order,
                         allowCancel: allowCancel);
+                case OrderKind.ReleaseCast:
+                    if (Rounds.InBuyPhase) return false;
+                    if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
+                    var releaseAbility = ActiveForm(unit, order.AbilityIndex);
+                    if (unit.Casting != releaseAbility) return false;
+                    return releaseAbility.TryInterceptCast(this, unit, CastTarget.At(order.Point), out bool releaseHandled)
+                        && releaseHandled;
                 case OrderKind.Interact:
                     if (Rounds.InBuyPhase || IsMasterWithDeadHero(unit)) return false;
                     for (int i = 0; i < unit.abilities.Count; i++)

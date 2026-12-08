@@ -14,16 +14,21 @@ namespace Fbt.Core
         const byte EvTeleport = 1 << 5;
         const byte EvDamaged = 1 << 6;
 
-        // Wire history modes: 0 = omitted (client fills from RemoteInterpolation), 1 = stationary (all == Position), 2 = full ring.
-        const byte HistoryOmitted = 0;
+        // Header flags byte (replaces standalone wtf bool): bit 0 = wtf mode, bit 1 = per-unit ViewLag & rewind history present.
+        const byte HeaderWtf = 1 << 0;
+        const byte HeaderHistory = 1 << 1;
+        // Wire history modes when HeaderHistory is set: 1 = stationary (all == Position), 2 = full ring.
         const byte HistoryStationary = 1;
         const byte HistoryFull = 2;
 
-        /// <param name="includeHistory">False on network snapshots (saves 112 B/unit; client hydrates from RemoteInterpolation).</param>
+        /// <param name="includeHistory">False on network snapshots (omits per-unit ViewLag + rewind history, saving 5–117 B/unit).</param>
         public void WriteState(BinaryWriter w, bool includeHistory = true)
         {
             w.Write(Tick);
-            w.Write(wtf);
+            byte headerFlags = 0;
+            if (wtf) headerFlags |= HeaderWtf;
+            if (includeHistory) headerFlags |= HeaderHistory;
+            w.Write(headerFlags);
             // Preserve moving-attack creation order across snapshots.
             w.Write(nextAttackId);
             Rounds.Write(w);
@@ -146,7 +151,10 @@ namespace Fbt.Core
         {
             Tick = r.ReadInt64();
             if (Tick < 0) throw new InvalidDataException("Bad tick.");
-            wtf = r.ReadBoolean();
+            byte headerFlags = r.ReadByte();
+            if ((headerFlags & ~(HeaderWtf | HeaderHistory)) != 0) throw new InvalidDataException("Bad header flags.");
+            wtf = (headerFlags & HeaderWtf) != 0;
+            bool hasHistory = (headerFlags & HeaderHistory) != 0;
             nextAttackId = r.ReadInt32();
             if (nextAttackId < 1) throw new InvalidDataException("Bad attack sequence.");
             Rounds.Read(r);
@@ -198,7 +206,7 @@ namespace Fbt.Core
             {
                 var u = units[i];
                 if (i >= oldCount) u.history[0] = new Vector2(float.NaN, float.NaN);
-                ReadUnitState(r, u);
+                ReadUnitState(r, u, hasHistory);
                 if (i >= oldCount && float.IsNaN(u.history[0].X))
                     for (int h = 0; h < u.history.Length; h++) u.history[h] = u.Position;
             }

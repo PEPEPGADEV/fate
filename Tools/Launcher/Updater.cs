@@ -32,6 +32,7 @@ namespace FbtLauncher
     public sealed class UpdatePlan
     {
         public List<ManifestFile> FilesToDownload { get; } = new List<ManifestFile>();
+        public Dictionary<string, List<ManifestPatch>> PatchChains { get; } = new Dictionary<string, List<ManifestPatch>>(StringComparer.OrdinalIgnoreCase);
         public List<string> FilesToDelete { get; } = new List<string>();
         public long TotalDownloadBytes { get; set; }
         public bool IsUpToDate => FilesToDownload.Count == 0 && FilesToDelete.Count == 0;
@@ -108,20 +109,46 @@ namespace FbtLauncher
 
                 var full = ManifestCodec.ResolveSafePath(gameDir, f.Path);
                 bool matches = false;
+                string? localHash = null;
                 if (File.Exists(full))
                 {
                     var fi = new FileInfo(full);
                     if (fi.Length == f.Size)
                     {
-                        var localHash = ManifestCodec.ComputeFileSha256(full);
+                        localHash = ManifestCodec.ComputeFileSha256(full);
                         matches = string.Equals(localHash, f.Sha256, StringComparison.OrdinalIgnoreCase);
+                    }
+                    else if (f.Patches != null && f.Patches.Count > 0)
+                    {
+                        localHash = ManifestCodec.ComputeFileSha256(full);
                     }
                 }
 
                 if (!matches)
                 {
                     plan.FilesToDownload.Add(f);
-                    plan.TotalDownloadBytes += f.GzSize > 0 ? f.GzSize : f.Size;
+                    long fullWireBytes = f.GzSize > 0 ? f.GzSize : f.Size;
+                    long maxPatchBytes = (long)(fullWireBytes * 0.85);
+
+                    List<ManifestPatch>? chain = null;
+                    long chainBytes = 0;
+                    if (!string.IsNullOrEmpty(localHash)
+                        && f.Patches != null
+                        && f.Patches.Count > 0
+                        && maxPatchBytes > 0)
+                    {
+                        chain = FindBestPatchChain(localHash!, f.Sha256, f.Patches, maxPatchBytes, out chainBytes);
+                    }
+
+                    if (chain != null && chain.Count > 0)
+                    {
+                        plan.PatchChains[ManifestCodec.NormalizeRelPath(f.Path)] = chain;
+                        plan.TotalDownloadBytes += chainBytes;
+                    }
+                    else
+                    {
+                        plan.TotalDownloadBytes += fullWireBytes;
+                    }
                 }
             }
 
@@ -171,8 +198,49 @@ namespace FbtLauncher
             foreach (var file in plan.FilesToDownload)
             {
                 ct.ThrowIfCancellationRequested();
-                long fileWireBudget = file.GzSize > 0 ? file.GzSize : file.Size;
+                string normPath = ManifestCodec.NormalizeRelPath(file.Path);
+                long fullWireBudget = file.GzSize > 0 ? file.GzSize : file.Size;
                 long baseCompleted = completedBytes;
+
+                if (plan.PatchChains.TryGetValue(normPath, out var chain) && chain.Count > 0)
+                {
+                    long chainWireBudget = 0;
+                    foreach (var p in chain)
+                        chainWireBudget += p.Size;
+
+                    bool patchedOk = false;
+                    try
+                    {
+                        await DownloadAndApplyPatchChainAsync(
+                            file,
+                            chain,
+                            gameDir,
+                            (status, wireBytes) =>
+                            {
+                                long done = Math.Min(totalBytes, baseCompleted + wireBytes);
+                                double bps = speedWatch.Elapsed.TotalSeconds > 0.1
+                                    ? done / speedWatch.Elapsed.TotalSeconds
+                                    : 0;
+                                progress?.Report(new UpdateProgress(status, done, totalBytes, bps));
+                            },
+                            ct).ConfigureAwait(false);
+                        patchedOk = true;
+                        completedBytes = Math.Min(totalBytes, baseCompleted + chainWireBudget);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        // Transparent fallback to full file download if any patch in the chain fails.
+                        if (fullWireBudget > chainWireBudget)
+                            totalBytes += fullWireBudget - chainWireBudget;
+                    }
+
+                    if (patchedOk)
+                        continue;
+                }
 
                 await DownloadAndVerifyWithRetryAsync(
                     file,
@@ -191,7 +259,7 @@ namespace FbtLauncher
                     },
                     ct).ConfigureAwait(false);
 
-                completedBytes = Math.Min(totalBytes, baseCompleted + fileWireBudget);
+                completedBytes = Math.Min(totalBytes, baseCompleted + fullWireBudget);
             }
 
             foreach (var relPath in plan.FilesToDelete)
@@ -266,6 +334,260 @@ namespace FbtLauncher
         {
             TryDeleteQuiet(currentExePath + ".old");
             TryDeleteQuiet(currentExePath + ".new");
+        }
+
+        private static List<ManifestPatch>? FindBestPatchChain(
+            string startSha256,
+            string targetSha256,
+            List<ManifestPatch> patches,
+            long maxTotalBytes,
+            out long totalBytes)
+        {
+            const int maxHops = 8;
+            totalBytes = 0;
+
+            var byFrom = new Dictionary<string, List<ManifestPatch>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in patches)
+            {
+                if (p == null || string.IsNullOrWhiteSpace(p.FromSha256) || string.IsNullOrWhiteSpace(p.ToSha256))
+                    continue;
+                if (p.Size <= 0)
+                    continue;
+                if (!byFrom.TryGetValue(p.FromSha256, out var list))
+                {
+                    list = new List<ManifestPatch>();
+                    byFrom[p.FromSha256] = list;
+                }
+                list.Add(p);
+            }
+
+            if (!byFrom.ContainsKey(startSha256))
+                return null;
+
+            // Dijkstra over small patch graph (weighted by patch wire size, capped at maxHops & maxTotalBytes).
+            var bestCost = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            var bestHops = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var prevEdge = new Dictionary<string, ManifestPatch>(StringComparer.OrdinalIgnoreCase);
+            var unvisited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            bestCost[startSha256] = 0;
+            bestHops[startSha256] = 0;
+            unvisited.Add(startSha256);
+
+            while (unvisited.Count > 0)
+            {
+                string? cur = null;
+                long curCost = long.MaxValue;
+                foreach (var node in unvisited)
+                {
+                    long c = bestCost[node];
+                    if (c < curCost)
+                    {
+                        curCost = c;
+                        cur = node;
+                    }
+                }
+
+                if (cur == null || curCost > maxTotalBytes)
+                    break;
+
+                unvisited.Remove(cur);
+
+                if (string.Equals(cur, targetSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    var chain = new List<ManifestPatch>();
+                    string walk = cur;
+                    while (!string.Equals(walk, startSha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var edge = prevEdge[walk];
+                        chain.Add(edge);
+                        walk = edge.FromSha256;
+                    }
+                    chain.Reverse();
+                    totalBytes = curCost;
+                    return chain;
+                }
+
+                int curHop = bestHops[cur];
+                if (curHop >= maxHops || !byFrom.TryGetValue(cur, out var edges))
+                    continue;
+
+                foreach (var edge in edges)
+                {
+                    long nextCost = curCost + edge.Size;
+                    if (nextCost > maxTotalBytes)
+                        continue;
+
+                    if (!bestCost.TryGetValue(edge.ToSha256, out var prevBest) || nextCost < prevBest)
+                    {
+                        bestCost[edge.ToSha256] = nextCost;
+                        bestHops[edge.ToSha256] = curHop + 1;
+                        prevEdge[edge.ToSha256] = edge;
+                        unvisited.Add(edge.ToSha256);
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private async Task DownloadAndApplyPatchChainAsync(
+            ManifestFile file,
+            List<ManifestPatch> chain,
+            string gameDir,
+            Action<string, long> onProgress,
+            CancellationToken ct)
+        {
+            var targetPath = ManifestCodec.ResolveSafePath(gameDir, file.Path);
+            if (!File.Exists(targetPath))
+                throw new FileNotFoundException("Исходный файл для патча не найден.", targetPath);
+
+            var fileName = Path.GetFileName(file.Path);
+            var tempFiles = new List<string>();
+            string currentInput = targetPath;
+            long downloadedWire = 0;
+
+            try
+            {
+                for (int i = 0; i < chain.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var step = chain[i];
+                    var patchTmp = targetPath + $".p{i}.patch.part";
+                    var outTmp = targetPath + $".p{i}.out.part";
+                    tempFiles.Add(patchTmp);
+                    tempFiles.Add(outTmp);
+
+                    long stepBaseWire = downloadedWire;
+                    string dlLabel = chain.Count > 1
+                        ? $"Скачивание патча ({i + 1}/{chain.Count}): {fileName}"
+                        : $"Скачивание патча: {fileName}";
+
+                    await DownloadRawWithRetryAsync(
+                        step.Url,
+                        step.Size,
+                        step.Sha256,
+                        patchTmp,
+                        bytes => onProgress(dlLabel, stepBaseWire + bytes),
+                        ct).ConfigureAwait(false);
+
+                    downloadedWire = stepBaseWire + step.Size;
+
+                    string applyLabel = chain.Count > 1
+                        ? $"Применение патча ({i + 1}/{chain.Count}): {fileName}"
+                        : $"Применение патча: {fileName}";
+                    onProgress(applyLabel, downloadedWire);
+
+                    string actualHash = BinaryPatch.ApplyFile(currentInput, patchTmp, outTmp, step.ToSize);
+                    if (!string.Equals(actualHash, step.ToSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"SHA-256 после патча {i + 1}/{chain.Count} для {file.Path} не совпал.");
+
+                    TryDeleteQuiet(patchTmp);
+                    if (!string.Equals(currentInput, targetPath, StringComparison.OrdinalIgnoreCase))
+                        TryDeleteQuiet(currentInput);
+
+                    currentInput = outTmp;
+                }
+
+                // Final safety verification against manifest file entry.
+                var finalInfo = new FileInfo(currentInput);
+                if (!finalInfo.Exists || finalInfo.Length != file.Size)
+                    throw new InvalidDataException($"Итоговый размер {file.Path} после патча не совпал.");
+
+                if (File.Exists(targetPath))
+                    File.Delete(targetPath);
+                File.Move(currentInput, targetPath);
+                tempFiles.Remove(currentInput);
+            }
+            finally
+            {
+                foreach (var tmp in tempFiles)
+                    TryDeleteQuiet(tmp);
+            }
+        }
+
+        private async Task DownloadRawWithRetryAsync(
+            string url,
+            long expectedSize,
+            string expectedSha256,
+            string destPath,
+            Action<long> onWireBytes,
+            CancellationToken ct)
+        {
+            const int maxAttempts = 3;
+            Exception? lastError = null;
+
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    await DownloadRawOnceAsync(url, expectedSize, expectedSha256, destPath, onWireBytes, ct).ConfigureAwait(false);
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (InvalidDataException)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (attempt < maxAttempts)
+                {
+                    lastError = ex;
+                    await Task.Delay(attempt * 800, ct).ConfigureAwait(false);
+                }
+            }
+
+            throw lastError ?? new IOException($"Не удалось скачать патч: {url}");
+        }
+
+        private async Task DownloadRawOnceAsync(
+            string url,
+            long expectedSize,
+            string expectedSha256,
+            string destPath,
+            Action<long> onWireBytes,
+            CancellationToken ct)
+        {
+            var dir = Path.GetDirectoryName(destPath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            try
+            {
+                using (var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                {
+                    resp.EnsureSuccessStatusCode();
+                    using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var counted = new CountingStream(netStream, onWireBytes))
+                    using (var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
+                    using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+                    {
+                        var buffer = new byte[65536];
+                        long written = 0;
+                        int read;
+                        while ((read = await counted.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
+                        {
+                            await fs.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                            hasher.AppendData(buffer, 0, read);
+                            written += read;
+                        }
+
+                        if (written != expectedSize)
+                            throw new InvalidDataException($"Размер патча не совпал ({written} != {expectedSize}).");
+
+                        var actualHash = ManifestCodec.ToHexLower(hasher.GetHashAndReset());
+                        if (!string.Equals(actualHash, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("SHA-256 файла патча не совпал.");
+                    }
+                }
+            }
+            catch
+            {
+                TryDeleteQuiet(destPath);
+                throw;
+            }
         }
 
         private async Task DownloadAndVerifyWithRetryAsync(

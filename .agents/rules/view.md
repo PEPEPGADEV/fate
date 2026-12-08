@@ -7,10 +7,11 @@ globs: "**/Assets/Fbt/View/**"
 - View reads Core state and never mutates it. Input leaves as `Order` via `GameNet.QueueOrder`.
   Simulation ↔ Unity coordinates go only through `WorldScale` (100 u = 1 m, sim XY → Unity XZ;
   `WorldScale.ToWorld` already samples `WorldScale.GroundY` — never re-wrap or call `WorldScale.GroundY` twice).
-- Draw own unit via `VisualSmoothing` (predicted) and non-local units via `ClientPrediction.RemoteWorld`
-  (`ClientPrediction.World` + 1-tick `VisualSmoothing` on local host; 60 Hz `ClientPrediction.Remote` /
-  `RemoteInterpolation.World` on remote clients). Only positional grabs (`ZenitsuE`, `HeraclesCharge`,
-  `LiShuwenR`) smoothly blend remote pose onto predicted coordinates without switching state/event/HUD timelines.
+- Draw all units on one unified server timeline (`ClientPrediction.World`): local host uses authoritative
+  60 Hz state + 1-tick `VisualSmoothing`; remote clients render all units (including own hero/master)
+  and projectiles via 60 Hz `ClientPrediction.Remote` (`RemoteInterpolation.World` + `RemoteInterpolation.TryGetProjectilePosition`),
+  with zero rollback/pose-blend hacks. Show real RTT via `GameNet.PingMs` (`0 ms` on host) and buffer
+  delay separately via `UnitViews.RemoteDelayMs`.
 - **View extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and `.cs` line-cap rules):
   - Search the `Fbt.View` section of `docs/API_INDEX.md` and `UnitViews.Events.cs` helpers (`UnitViews.SyncLoopEffect`,
     `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`, `UnitViews.HitPos`)

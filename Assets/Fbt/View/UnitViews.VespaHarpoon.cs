@@ -215,6 +215,7 @@ namespace Fbt.View
             Vector3 harpoonScale = VespaHarpoonFlyingScale;
             Entry impaledVictim = null;
             Projectile activeProj = null;
+            System.Numerics.Vector2 activeProjSimPos = default;
 
             bool anchoredImpaled = t != null && (t.State == VespaHarpoonState.Impaled
                 || (t.State == VespaHarpoonState.DashingTo && t.ImpaledTargetId >= 0 && t.ActiveProjectileId < 0));
@@ -280,10 +281,12 @@ namespace Fbt.View
                     }
                     if (activeProj != null)
                     {
-                        bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(activeProj.Position);
+                        bool ownProj = boundClient != null && IsLocalOwned(drawnWorld, drawnWorld.GetUnit(activeProj.SourceId), boundClient.OwnUnitId);
+                        activeProjSimPos = SampleTrackedProjectileSimPos(activeProj, drawnWorld, frameInterpT, ownProj, out _, out _);
+                        bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(activeProjSimPos);
                         if (visible)
                         {
-                            worldPos = WorldScale.ToWorld(activeProj.Position) + Vector3.up * VespaHarpoonHeight;
+                            worldPos = WorldScale.ToWorld(activeProjSimPos) + Vector3.up * VespaHarpoonHeight;
                             var dir = new Vector3(activeProj.Direction.X, 0f, activeProj.Direction.Y);
                             worldRot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                             flatRot = worldRot;
@@ -322,7 +325,7 @@ namespace Fbt.View
                 else
                 {
                     Vector3 toHarpoon = activeProj != null
-                        ? WorldScale.ToWorld(activeProj.Position) - casterGround
+                        ? WorldScale.ToWorld(activeProjSimPos) - casterGround
                         : (vv.HasLastImpaledPos ? vv.LastImpaledGroundPos - casterGround : casterRot * Vector3.forward);
                     toHarpoon.y = 0f;
                     if (toHarpoon.sqrMagnitude > 1e-4f)
@@ -335,7 +338,7 @@ namespace Fbt.View
                 {
                     float returnSpeed = t != null && t.ReturnSpeed > 1f ? t.ReturnSpeed : 6000f;
                     float projScale = activeProj.Clock.Scale > 0.01f ? activeProj.Clock.Scale : 1f;
-                    float simDist = System.Numerics.Vector2.Distance(unit.Position, activeProj.Position);
+                    float simDist = System.Numerics.Vector2.Distance(unit.Position, activeProjSimPos);
                     remFlightSec = simDist / (returnSpeed * projScale);
                 }
             }

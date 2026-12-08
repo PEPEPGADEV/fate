@@ -69,7 +69,7 @@ namespace Fbt.View
 
         float nextDiagUpdateTime = -1f;
         int shownDiagHasClient = -1;
-        int shownDiagPending = int.MinValue, shownDiagResimHundredths = int.MinValue, shownDiagDelayMs = int.MinValue;
+        int shownDiagPending = int.MinValue, shownDiagPingMs = int.MinValue, shownDiagDelayMs = int.MinValue;
 
         void InitDrawer(VisualElement root, IReadOnlyList<string> playable, IReadOnlyList<string> masters, Action openSettings)
         {
@@ -241,7 +241,7 @@ namespace Fbt.View
             InvalidateTabCaches(2);
             nextDiagUpdateTime = -1f;
             shownDiagHasClient = -1;
-            shownDiagPending = shownDiagResimHundredths = shownDiagDelayMs = int.MinValue;
+            shownDiagPending = shownDiagPingMs = shownDiagDelayMs = int.MinValue;
         }
 
         void InvalidateTabCaches(int tab)
@@ -657,21 +657,21 @@ namespace Fbt.View
             var client = net.Client;
             int hasClient = client != null ? 1 : 0;
             int pending = client != null ? client.PendingCount : 0;
-            int resimH = client != null ? (int)Math.Round(client.LastResimMs * 100.0) : 0;
+            int pingMs = hasClient != 0 ? (int)Math.Round(net.PingMs) : 0;
             int delayMs = views != null ? (int)Math.Round(views.RemoteDelayMs) : 0;
 
             if (hasClient == shownDiagHasClient && pending == shownDiagPending
-                && resimH == shownDiagResimHundredths && delayMs == shownDiagDelayMs)
+                && pingMs == shownDiagPingMs && delayMs == shownDiagDelayMs)
                 return;
 
             shownDiagHasClient = hasClient;
             shownDiagPending = pending;
-            shownDiagResimHundredths = resimH;
+            shownDiagPingMs = pingMs;
             shownDiagDelayMs = delayMs;
 
             diagnostics.text = hasClient == 0
                 ? "Нет соединения"
-                : $"Очередь: {pending} · Ресим: {resimH * 0.01:0.00} мс · Задержка: {delayMs} мс";
+                : $"Пинг: {pingMs} мс · Буфер: {delayMs} мс · Очередь: {pending}";
         }
 
         static VisualElement MakeBox(string name, params string[] classes)

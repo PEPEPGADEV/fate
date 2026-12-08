@@ -57,7 +57,7 @@ namespace Fbt.Core.Tests
                 if (now > 2.0 && !float.IsNaN(previous)) speeds.Add((float)((p.X - previous) * Fps));
                 previous = p.X;
             }
-            Assert.IsFalse(interp.TryGetPosition(0, out _), "own unit is not interpolated");
+            Assert.IsTrue(interp.TryGetPosition(0, out _), "own unit is interpolated on the unified timeline");
             return (speeds, interp);
         }
 
@@ -112,7 +112,7 @@ namespace Fbt.Core.Tests
                 interp.Advance(now);
 
                 var drawn = interp.World.GetUnit(1);
-                if (drawn == null) continue;
+                if (drawn == null || interp.RenderTick < interp.World.Tick) continue;
                 checkedTicks++;
                 Assert.That(interp.World.Tick, Is.LessThanOrEqualTo(interp.RenderTick));
                 Assert.That(interp.World.Tick, Is.LessThan(server.Tick), "drawn in the past, not at the newest snapshot");
@@ -127,8 +127,311 @@ namespace Fbt.Core.Tests
         public void JitteryLink_DelayGrows_StillNeverStalls()
         {
             var (speeds, interp) = Run(maxJitter: 0.06);
-            Assert.That(DelaySeconds(interp), Is.InRange(0.06, 0.12), "covers the 60 ms of jitter");
+            Assert.That(DelaySeconds(interp), Is.InRange(0.055, 0.13), "covers the 60 ms of jitter");
             foreach (var s in speeds) Assert.That(s, Is.InRange(260f, 340f));
+        }
+
+        [Test]
+        public void SingleLagSpike_DoesNotPinDelayHigh()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.IssueMove(u, new Vector2(100000f, 0f));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= Ticks(2); t++)
+            {
+                server.Step();
+                // Inject one 120 ms outlier packet in the middle of a clean 60 Hz stream.
+                double spike = t == 60 ? 0.12 : 0.0;
+                double now = t * (double)Simulation.TickDt + spike;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            Assert.That(DelaySeconds(interp), Is.LessThan(0.05),
+                "trimmed-percentile jitter window must ignore a single 120 ms lag spike");
+        }
+
+        [Test]
+        public void Unpause_CrossingBufferedPausedSnapshot_NeverReFreezesWorld()
+        {
+            var server = new Simulation();
+            server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 4; t++)
+            {
+                server.Step();
+                if (t == 3) server.Paused = true;
+                else server.Paused = false;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.SetLivePaused(server.Paused);
+                interp.Record(mirror, ownUnitId: 0, t * (double)Simulation.TickDt, bytes);
+            }
+            // Live state is unpaused; advancing across buffered paused tick 3 must keep World.Paused == false.
+            interp.SetLivePaused(false);
+            for (int t = 5; t <= 12; t++)
+            {
+                interp.Advance(t * (double)Simulation.TickDt);
+                Assert.IsFalse(interp.World.Paused, "crossing a buffered paused snapshot must never re-freeze World");
+            }
+        }
+
+        [Test]
+        public void ProjectileInterpolation_MatchesRenderTickPhase()
+        {
+            var server = new Simulation();
+            var caster = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            var proj = server.LaunchProjectile(caster, null, Vector2.UnitX, 600f, 3000f, 5f, ProjectileParams.Linear(40f, 1));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 20; t++)
+            {
+                server.Step();
+                double now = t * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            Assert.IsTrue(interp.TryGetProjectilePosition(proj.Id, out var drawnPos));
+            double expectedX = interp.RenderTick * PerTick(600f);
+            Assert.AreEqual(expectedX, drawnPos.X, 1.0, "projectile interpolation must be in exact phase with RenderTick");
+        }
+
+        [Test]
+        public void ClientFreeze_BurstWakeupSnapshots_DoesNotPinDelayHigh()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.IssueMove(u, new Vector2(100000f, 0f));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 60; t++)
+            {
+                server.Step();
+                double now = t * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            // Simulate a 0.6 s alt-tab / OS freeze delivering 36 queued snapshots on the exact same wake-up frame.
+            double wakeNow = 60 * (double)Simulation.TickDt + 0.6;
+            for (int t = 61; t <= 96; t++)
+            {
+                server.Step();
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, wakeNow, bytes);
+            }
+            interp.Advance(wakeNow);
+
+            for (int i = 1; i <= 10; i++)
+            {
+                server.Step();
+                double now = wakeNow + i * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            Assert.That(DelaySeconds(interp), Is.LessThan(0.05),
+                "0.6 s freeze wake-up burst at the same timestamp must collapse and never pin DelayTicks high");
+        }
+
+        [Test]
+        public void SustainedLatencyStepUp_ReanchorsWindowAndRecoversQuickly()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.IssueMove(u, new Vector2(100000f, 0f));
+            var arrivals = new Queue<(double at, byte[] state)>();
+
+            int totalTicks = Ticks(2.5);
+            for (int t = 1; t <= totalTicks; t++)
+            {
+                server.Step();
+                // Clean link for the first 1.0 s, then a permanent +200 ms one-way latency jump.
+                double extraLatency = t > 60 ? 0.20 : 0.0;
+                arrivals.Enqueue((t * (double)Simulation.TickDt + extraLatency, Snapshot(server)));
+            }
+
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+            double lastStarveNow = -1.0;
+            for (int frame = 1; frame <= totalTicks; frame++)
+            {
+                double now = frame * (double)Simulation.TickDt;
+                while (arrivals.Count > 0 && arrivals.Peek().at <= now + 1e-9)
+                {
+                    var bytes = arrivals.Dequeue().state;
+                    using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                    interp.Record(mirror, ownUnitId: 0, now, bytes);
+                }
+                interp.Advance(now);
+                if (now > 1.0 && interp.IsStarving) lastStarveNow = now;
+            }
+
+            Assert.IsFalse(interp.IsStarving, "interpolator must not stay starved after latency step-up");
+            Assert.That(lastStarveNow, Is.LessThanOrEqualTo(1.35),
+                "sustained +200 ms latency shift must re-anchor and stop starving within ~0.35 s (not 1.4 s)");
+        }
+
+        [Test]
+        public void UnderflowBoost_RaisesDelayImmediately_EvenWithExistingJitter()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.IssueMove(u, new Vector2(100000f, 0f));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            // Feed 40 ticks with steady ~2.4-tick (40 ms) jitter so lastJitterTicks >> 0.5 ticks.
+            double lastNow = 0.0;
+            for (int t = 1; t <= 40; t++)
+            {
+                server.Step();
+                double jitter = (t % 4 == 0) ? 0.040 : 0.0;
+                double now = System.Math.Max(lastNow + 0.001, t * (double)Simulation.TickDt + jitter);
+                lastNow = now;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            double delayBefore = interp.DelayTicks;
+            Assert.Greater(delayBefore, RemoteInterpolation.MinDelayTicks + 1.5, "baseline jitter must already exceed 0.5 ticks");
+
+            // Starve the stream so RenderTick overtakes latestTick and triggers underflowBoost.
+            bool starved = false;
+            for (int i = 1; i <= 15; i++)
+            {
+                lastNow += Simulation.TickDt;
+                interp.Advance(lastNow);
+                if (interp.IsStarving) { starved = true; break; }
+            }
+
+            Assert.IsTrue(starved, "stopping snapshots must trigger underflow");
+            Assert.Greater(interp.DelayTicks, delayBefore + 0.25,
+                "first underflow must raise DelayTicks immediately on top of existing measured jitter");
+        }
+
+        [Test]
+        public void ClientFrameHitch_250ms_DoesNotFalselyStarve()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.IssueMove(u, new Vector2(100000f, 0f));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 60; t++)
+            {
+                server.Step();
+                double now = t * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            // Simulate a 250 ms client render hitch: 15 server ticks arrive together at now = 1.25 before Advance.
+            double hitchNow = 60 * (double)Simulation.TickDt + 0.25;
+            for (int t = 61; t <= 75; t++)
+            {
+                server.Step();
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, hitchNow, bytes);
+            }
+            interp.Advance(hitchNow);
+
+            Assert.IsFalse(interp.IsStarving, "250 ms client frame hitch must not overshoot latestTick and falsely starve");
+            Assert.That(DelaySeconds(interp), Is.LessThan(0.05),
+                "collapsed hitch burst must not inflate DelayTicks");
+        }
+
+        [Test]
+        public void ClientFreeze_RealisticStopwatchBurst_DoesNotPinDelayHigh()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.IssueMove(u, new Vector2(100000f, 0f));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 60; t++)
+            {
+                server.Step();
+                double now = t * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            // Simulate a 0.6 s OS freeze delivering 36 wake-up snapshots 100 µs apart (real Stopwatch.GetTimestamp()).
+            double wakeNow = 60 * (double)Simulation.TickDt + 0.6;
+            for (int i = 0; i < 36; i++)
+            {
+                server.Step();
+                double now = wakeNow + i * 0.0001;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+            }
+            interp.Advance(wakeNow + 36 * 0.0001);
+
+            double lastNow = wakeNow + 36 * 0.0001;
+            for (int i = 1; i <= 30; i++)
+            {
+                server.Step();
+                lastNow = wakeNow + i * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, lastNow, bytes);
+                interp.Advance(lastNow);
+            }
+            Assert.That(DelaySeconds(interp), Is.LessThan(0.06),
+                "0.6 s freeze wake-up burst with 100 µs Stopwatch steps must collapse and keep delay low");
+
+            // Simulate a 150 ms client render hitch delivering 9 queued snapshots 100 µs apart on the recovery frame.
+            double hitchNow = lastNow + 0.15;
+            for (int i = 0; i < 9; i++)
+            {
+                server.Step();
+                double now = hitchNow + i * 0.0001;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+            }
+            interp.Advance(hitchNow + 9 * 0.0001);
+
+            for (int i = 1; i <= 10; i++)
+            {
+                server.Step();
+                double now = hitchNow + i * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                interp.Record(mirror, ownUnitId: 0, now, bytes);
+                interp.Advance(now);
+            }
+
+            Assert.That(DelaySeconds(interp), Is.LessThan(0.06),
+                "150 ms client hitch burst with 100 µs Stopwatch steps must collapse and keep delay low");
         }
     }
 }

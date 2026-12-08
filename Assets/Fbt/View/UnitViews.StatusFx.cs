@@ -535,6 +535,7 @@ namespace Fbt.View
             foreach (var v in remoteProjectiles.Values) { v.Effect?.Destroy(); v.BoostTrailFx?.Destroy(); }
             ownProjectiles.Clear();
             remoteProjectiles.Clear();
+            ClearProjectilePoseTracks();
             mapPropViews.ClearFlyingOnly();
             foreach (var f in follows) f.effect?.Destroy();
             follows.Clear();
@@ -543,8 +544,8 @@ namespace Fbt.View
                 var e = entries[i];
                 e.Resync = true;
                 e.WasUsingPredicted = false;
-                e.WasUsingPredictedPose = false;
-                e.PoseBlendOffset = Vector3.zero;
+                e.MoveSpeedHoldRemaining = 0f;
+                e.HeldMoveSpeed = 0f;
                 CleanupEntry(e, i, dropTimed: false);
             }
             foreach (var fx in timedEffects) fx.Effect.Destroy();

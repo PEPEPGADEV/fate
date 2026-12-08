@@ -26,6 +26,10 @@ namespace Fbt.View
         int releaseAimKeySlot = -1;
         int releaseAimItemSlot = -1;
         int releaseAimItemKeySlot = -1;
+        int holdChargeSlot = -1;
+        int holdChargeKeySlot = -1;
+        int holdChargeAbilityIndex = -1;
+        bool holdChargeForMaster;
         bool attackArmed;
         bool attackReleaseArmed;
         bool suppressRmbMoveUntilRelease;
@@ -34,6 +38,11 @@ namespace Fbt.View
         float nextHeldMovePulseTime;
         float nextHeldMoveSendTime;
         System.Numerics.Vector2 lastHeldMovePoint;
+        float remoteCastGraceUntil;
+        bool remoteCastGraceSteerable;
+        bool remoteCastGraceForMaster;
+        int remoteCastGraceCastSeq;
+        bool remoteCastGraceHadCast;
 
         const float HeldMovePulseInterval = 0.18f;
 
@@ -58,10 +67,85 @@ namespace Fbt.View
             SyncCommandSelectionState();
         }
 
+        float RemoteInputLeadSeconds()
+        {
+            if (net == null || net.Client == null || net.Client.IsLocalHost) return 0f;
+            double delayMs = views != null ? views.RemoteDelayMs : 0.0;
+            return Mathf.Clamp((float)(net.PingMs + delayMs) * 0.001f + 0.05f, 0.06f, 0.35f);
+        }
+
+        float RemoteAbilityBufferLeadSeconds(Unit caster)
+        {
+            float lead = RemoteInputLeadSeconds();
+            if (lead <= 0f) return 0f;
+            bool busy = caster != null && (caster.Casting != null || caster.Dash != null || caster.LockRemaining > 0f);
+            return busy ? lead + 0.18f : lead;
+        }
+
+        bool IsHardStunned(Unit u)
+        {
+            if (u == null || !u.IsStunned) return false;
+            float lead = RemoteInputLeadSeconds();
+            return lead <= 0f || MaxStunRemainingSeconds(u) > lead;
+        }
+
+        bool IsHardSilenced(Unit u)
+        {
+            if (u == null || !u.IsSilenced) return false;
+            float lead = RemoteInputLeadSeconds();
+            return lead <= 0f || MaxSilenceRemainingSeconds(u) > lead;
+        }
+
+        void ClearHoldChargeState()
+        {
+            holdChargeSlot = -1;
+            holdChargeKeySlot = -1;
+            holdChargeAbilityIndex = -1;
+            holdChargeForMaster = false;
+        }
+
+        void ClearRemoteCastGrace()
+        {
+            remoteCastGraceUntil = 0f;
+            remoteCastGraceSteerable = false;
+            remoteCastGraceForMaster = false;
+            remoteCastGraceCastSeq = 0;
+            remoteCastGraceHadCast = false;
+        }
+
+        void RecordRemoteCastGrace(Order order, bool continuous)
+        {
+            if (order.Kind == OrderKind.Cast)
+            {
+                float lead = RemoteInputLeadSeconds();
+                if (lead <= 0f) return;
+                var world = net.Client.World;
+                var commandHero = ResolveCommandHero(world);
+                if (world == null || commandHero == null) return;
+                var caster = order.ForMaster ? world.GetMaster(commandHero) ?? commandHero : commandHero;
+                Ability active = caster != null && (uint)order.AbilityIndex < (uint)caster.Abilities.Count
+                    ? world.ActiveForm(caster, order.AbilityIndex)
+                    : null;
+                if (caster == null || active == null || active.CastTimeFor(caster) <= 0f) return;
+                remoteCastGraceUntil = Time.unscaledTime + lead;
+                remoteCastGraceSteerable = active.CanSteerCast;
+                remoteCastGraceForMaster = order.ForMaster;
+                remoteCastGraceCastSeq = caster.CastSeq;
+                remoteCastGraceHadCast = caster.Casting != null;
+            }
+            else if (order.Kind == OrderKind.Stop
+                || order.Kind == OrderKind.ReleaseCast
+                || (!continuous && (order.Kind == OrderKind.Move || order.Kind == OrderKind.AttackMove)))
+            {
+                ClearRemoteCastGrace();
+            }
+        }
+
         public void QueueCommandOrder(Order order, bool continuous = false)
         {
             if (order.Kind != OrderKind.Aim)
                 ClearReadOnlyInspect();
+            RecordRemoteCastGrace(order, continuous);
             if (GameSettings.Current.CancelActionOnlyWithStop)
                 order = order.WithNoCancel();
             net?.QueueOrder(order, continuous, CanCommandInspected ? CommandHeroId : -1);
@@ -69,6 +153,7 @@ namespace Fbt.View
 
         void ClearAimAndHoverState()
         {
+            ClearRemoteCastGrace();
             attackArmed = false;
             attackReleaseArmed = false;
             armedSlot = -1;
@@ -284,7 +369,7 @@ namespace Fbt.View
             SyncCommandSelectionState(world, own, master, out var commandHero, out var controlled);
             bool forMaster = IsCommandingMaster;
 
-            if (controlled == null || !controlled.IsAlive || controlled.IsStunned
+            if (controlled == null || !controlled.IsAlive || IsHardStunned(controlled)
                 || (forMaster && (commandHero == null || !commandHero.IsAlive || controlled.MasterState == MasterState.Downed)))
             {
                 attackArmed = false;
@@ -361,6 +446,7 @@ namespace Fbt.View
                 {
                     if (stopBind.UsesWheel) ConsumedWheelThisFrame = true;
                     TryCancelArmedOrder();
+                    ClearHoldChargeState();
                     aimingW = -1;
                     if (hudAlive && !comboFlight) hud.ClearDashRoute();
                     releaseW = false;
@@ -422,6 +508,22 @@ namespace Fbt.View
                 UpdateVectorAimAndPreview(world, commandHero, controlled, slots, settings, keyboard, mouse,
                     combatActive: true, worldInput, castPoint, mousePos, comboFlight, forMaster);
 
+                if (holdChargeSlot >= 0)
+                {
+                    var heldChargeBind = settings.GetSlotBind(holdChargeKeySlot >= 0 ? holdChargeKeySlot : holdChargeSlot);
+                    bool released = heldChargeBind.BaseWasReleasedThisFrame(keyboard, mouse);
+                    bool lostHold = !released && !IsBaseBindHeld(heldChargeBind, keyboard, mouse);
+                    if (released || lostHold || forMaster != holdChargeForMaster)
+                    {
+                        int relIndex = holdChargeAbilityIndex;
+                        bool relMaster = holdChargeForMaster;
+                        bool sameUnit = forMaster == holdChargeForMaster;
+                        ClearHoldChargeState();
+                        if ((released || lostHold) && sameUnit && relIndex >= 0)
+                            QueueCommandOrder(Order.ReleaseCast(relIndex, castPoint).WithMaster(relMaster));
+                    }
+                }
+
                 if (releaseAimSlot >= 0)
                 {
                     var heldBind = settings.GetSlotBind(releaseAimKeySlot >= 0 ? releaseAimKeySlot : releaseAimSlot);
@@ -459,7 +561,23 @@ namespace Fbt.View
                     if (TryBeginVectorKeyHold(world, commandHero, controlled, i, keySlot, index, active, bind, mode, comboFlight, forMaster, castPoint, mousePos))
                         continue;
 
-                    if (needsAim && mode == CastMode.Normal)
+                    bool useHoldCharge = settings.HoldChargeRelease && mode != CastMode.Normal && !bind.UsesWheel
+                        && active.SupportsHoldChargeRelease(controlled) && controlled.Casting != active;
+                    if (useHoldCharge)
+                    {
+                        armedItemSlot = -1;
+                        releaseAimItemSlot = -1;
+                        releaseAimItemKeySlot = -1;
+                        ClearHoldChargeState();
+                        if (TryCastSlot(world, commandHero, controlled, slots, i, castPoint, mousePos, comboFlight, forMaster))
+                        {
+                            holdChargeSlot = i;
+                            holdChargeKeySlot = keySlot;
+                            holdChargeAbilityIndex = index;
+                            holdChargeForMaster = forMaster;
+                        }
+                    }
+                    else if (needsAim && mode == CastMode.Normal)
                     {
                         if ((!forMaster && comboFlight && i == 0) || ValidateSlotBeforeAim(world, commandHero, controlled, index, active, i))
                         {
@@ -527,7 +645,20 @@ namespace Fbt.View
 
             UpdateOverlays(world, commandHero, controlled, slots, settings, mousePos, overWorld, worldInput, point);
 
-            bool steeringCast = combatActive && hasAimPoint && controlled.Casting != null && controlled.Casting.CanSteerCast;
+            if (!combatActive || controlled == null)
+                ClearHoldChargeState();
+
+            if (!combatActive || controlled == null || Time.unscaledTime >= remoteCastGraceUntil
+                || (remoteCastGraceForMaster == forMaster
+                    && (controlled.CastSeq != remoteCastGraceCastSeq || (!remoteCastGraceHadCast && controlled.Casting != null))))
+                ClearRemoteCastGrace();
+            bool inRemoteCastGrace = combatActive
+                && Time.unscaledTime < remoteCastGraceUntil
+                && remoteCastGraceForMaster == forMaster;
+
+            bool steeringCast = combatActive && hasAimPoint
+                && ((controlled.Casting != null && controlled.Casting.CanSteerCast)
+                    || (inRemoteCastGrace && remoteCastGraceSteerable));
             if (steeringCast)
                 QueueCommandOrder(Order.Aim(point).WithMaster(forMaster), continuous: true);
 
@@ -581,7 +712,8 @@ namespace Fbt.View
             else if (combatActive)
             {
                 bool rmbDown = mouse.rightButton.wasPressedThisFrame;
-                bool rmbHeld = settings.AutoRepeatRightMouse && mouse.rightButton.isPressed && !suppressRmbMoveUntilRelease && !steeringCast;
+                bool rmbHeld = settings.AutoRepeatRightMouse && mouse.rightButton.isPressed
+                    && !suppressRmbMoveUntilRelease && !steeringCast && !inRemoteCastGrace;
                 if (rmbDown || rmbHeld)
                 {
                     bool hadAim = armedSlot >= 0 || armedItemSlot >= 0 || releaseAimSlot >= 0
@@ -686,10 +818,11 @@ namespace Fbt.View
             if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)) return;
             if (!commandHero.IsAlive) { NotifyRejected(-1, "ГЕРОЙ ПОГИБ"); return; }
             if (world.Rounds.InBuyPhase && !ItemCatalog.UsableInBuyPhase(item.Id)) { NotifyRejected(-1, "ФАЗА ЗАКУПКИ"); return; }
-            if (commandHero.IsStunned) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return; }
-            if (commandHero.IsSilenced) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return; }
+            float inputLead = RemoteInputLeadSeconds();
+            if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return; }
+            if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return; }
             bool batRecastReady = item.Id == ItemId.Bat && BatRecastModifier.Of(commandHero)?.CanRecastNow == true;
-            if (!item.IsReady && !batRecastReady) { NotifyRejected(-1, "ПЕРЕЗАРЯДКА"); return; }
+            if (!item.IsReady && !batRecastReady && (inputLead <= 0f || item.CooldownRemaining > inputLead)) { NotifyRejected(-1, "ПЕРЕЗАРЯДКА"); return; }
 
             var targetKind = ItemCatalog.TargetKindOf(item.Id);
             if (targetKind == ItemTargetKind.EnemyHeroPicker)
@@ -742,7 +875,9 @@ namespace Fbt.View
         {
             if (world == null || commandHero == null || slot < 0 || slot >= ItemCatalog.MainSlotCount) return;
             var item = commandHero.Inventory[slot];
-            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id) || !item.IsReady) return;
+            float inputLead = RemoteInputLeadSeconds();
+            if (item.IsEmpty || !ItemCatalog.IsActive(item.Id)
+                || (!item.IsReady && (inputLead <= 0f || item.CooldownRemaining > inputLead))) return;
             var targetKind = ItemCatalog.TargetKindOf(item.Id);
             if (targetKind == ItemTargetKind.UnitEnemy)
             {
@@ -798,15 +933,15 @@ namespace Fbt.View
             }
         }
 
-        void TryCastSlot(Simulation world, Unit commandHero, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
+        bool TryCastSlot(Simulation world, Unit commandHero, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
             int slot, System.Numerics.Vector2 point, Vector2 mousePos, bool comboFlight, bool forMaster)
         {
-            if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return;
+            if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return false;
             int index = slots[slot];
-            if (!world.IsSlotVisible(caster, index)) return;
+            if (!world.IsSlotVisible(caster, index)) return false;
 
             var active = world.ActiveForm(caster, index);
-            if (active.IsPassiveFor(caster) || TryOpenProjectionPicker(commandHero, caster, index, active)) return;
+            if (active.IsPassiveFor(caster) || TryOpenProjectionPicker(commandHero, caster, index, active)) return false;
 
             armedSlot = -1;
             releaseAimSlot = -1;
@@ -817,13 +952,13 @@ namespace Fbt.View
                 if (!active.CanUseInCurrentState(world, commandHero))
                 {
                     NotifyRejected(slot, "НЕ ГОТОВО");
-                    return;
+                    return false;
                 }
                 QueueCommandOrder(Order.CastLine(index, point, comboAngle));
-                return;
+                return true;
             }
 
-            if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot)) return;
+            if (!ValidateSlotBeforeAim(world, commandHero, caster, index, active, slot)) return false;
 
             if (active.RequiresUnitTargetFor(caster) && caster.Casting != active)
             {
@@ -833,15 +968,15 @@ namespace Fbt.View
                 {
                     QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
                     if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != commandHero.Team);
-                    return;
+                    return true;
                 }
                 if (active.AllowsPointTarget(caster))
                 {
                     QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
-                    return;
+                    return true;
                 }
                 NotifyRejected(slot, "НЕТ ЦЕЛИ");
-                return;
+                return false;
             }
 
             if (active.AllowsOptionalUnitTarget(caster) && caster.Casting != active)
@@ -855,11 +990,12 @@ namespace Fbt.View
                 {
                     QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
                     if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != commandHero.Team);
-                    return;
+                    return true;
                 }
             }
 
             QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
+            return true;
         }
 
         void OnDisable() => ClearTransientStateOnDisable();

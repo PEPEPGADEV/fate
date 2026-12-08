@@ -107,6 +107,7 @@ namespace Fbt.View
         const string KeyAttackMoveCastMode = "Fbt.CastMode.AttackMove";
 
         const string KeyDefaultCastMode = "Fbt.Input.DefaultCastMode";
+        const string KeyHoldChargeRelease = "Fbt.Input.HoldChargeRelease";
         const string KeyRightClickCancelsAim = "Fbt.Input.RightClickCancelsAim";
         const string KeyCancelActionOnlyWithStop = "Fbt.Input.CancelActionOnlyWithStop";
         const string KeyAutoRepeatRmb = "Fbt.Input.AutoRepeatRmb";
@@ -194,6 +195,13 @@ namespace Fbt.View
                 setInt(KeyDefaultCastMode, (int)clamped);
                 Changed?.Invoke();
             }
+        }
+
+        bool holdChargeRelease;
+        public bool HoldChargeRelease
+        {
+            get => holdChargeRelease;
+            set => SetBool(ref holdChargeRelease, value, KeyHoldChargeRelease);
         }
 
         bool rightClickCancelsAim;

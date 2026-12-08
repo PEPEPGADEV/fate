@@ -8,12 +8,13 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <DebugType>none</DebugType>
     <DebugSymbols>false</DebugSymbols>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;dist\**;.staging\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests\**;DiffTool\**;dist\**;.staging\**;.cache\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(LauncherRepo)' == '' and Exists('repo.txt')">

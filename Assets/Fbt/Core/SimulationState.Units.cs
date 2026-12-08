@@ -161,13 +161,15 @@ namespace Fbt.Core
             if ((evMask & EvTeleport) != 0) w.Write(u.LastTeleportTick);
             if ((evMask & EvDamaged) != 0) w.Write(u.LastDamagedTick);
 
-            w.Write(u.ViewLag);
-            if (!includeHistory) w.Write(HistoryOmitted);
-            else if (IsHistoryStationary(u)) w.Write(HistoryStationary);
-            else
+            if (includeHistory)
             {
-                w.Write(HistoryFull);
-                foreach (var p in u.history) Write(w, p);
+                w.Write(u.ViewLag);
+                if (IsHistoryStationary(u)) w.Write(HistoryStationary);
+                else
+                {
+                    w.Write(HistoryFull);
+                    foreach (var p in u.history) Write(w, p);
+                }
             }
 
             w.Write(u.Knockback != null);
@@ -288,7 +290,7 @@ namespace Fbt.Core
             }
         }
 
-        void ReadUnitState(BinaryReader r, Unit u)
+        void ReadUnitState(BinaryReader r, Unit u, bool hasHistory)
         {
             u.Position = ReadFiniteVector(r, "position");
             u.Health = ReadFiniteNonNegative(r, "health");
@@ -506,20 +508,27 @@ namespace Fbt.Core
             u.LastTeleportTick = (evMask & EvTeleport) != 0 ? ReadEventTick(r) : -1;
             u.LastDamagedTick = (evMask & EvDamaged) != 0 ? ReadEventTick(r) : -1;
 
-            float lag = r.ReadSingle();
-            u.ViewLag = lag >= 0f && lag <= MaxRewindTicks ? lag : throw new InvalidDataException("Bad view lag.");
-            byte historyMode = r.ReadByte();
-            if (historyMode == HistoryFull)
+            if (hasHistory)
             {
-                for (int i = 0; i < u.history.Length; i++) u.history[i] = ReadFiniteVector(r, "position history");
+                float lag = r.ReadSingle();
+                u.ViewLag = lag >= 0f && lag <= MaxRewindTicks ? lag : throw new InvalidDataException("Bad view lag.");
+                byte historyMode = r.ReadByte();
+                if (historyMode == HistoryFull)
+                {
+                    for (int i = 0; i < u.history.Length; i++) u.history[i] = ReadFiniteVector(r, "position history");
+                }
+                else if (historyMode == HistoryStationary)
+                {
+                    for (int i = 0; i < u.history.Length; i++) u.history[i] = u.Position;
+                }
+                else
+                {
+                    throw new InvalidDataException("Bad history mode.");
+                }
             }
-            else if (historyMode == HistoryStationary)
+            else
             {
-                for (int i = 0; i < u.history.Length; i++) u.history[i] = u.Position;
-            }
-            else if (historyMode != HistoryOmitted)
-            {
-                throw new InvalidDataException("Bad history mode.");
+                u.ViewLag = 0f;
             }
 
             if (r.ReadBoolean())

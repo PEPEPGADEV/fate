@@ -70,7 +70,9 @@ namespace Fbt.View
                 hud.ClearHoverRing();
             }
 
-            // Range circle
+            // Range circle (anchored to smoothly drawn unit positions so reticles glide at monitor FPS).
+            var commandHeroPos = DrawnSimPos(commandHero);
+            var casterPos = DrawnSimPos(caster);
             bool showedRange = false;
             bool showedInnerRange = false;
             if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
@@ -79,7 +81,7 @@ namespace Fbt.View
                 float range = ItemCatalog.CastRange(itemId);
                 if (range > 0f && settings.RangeOnAim)
                 {
-                    hud.ShowRangeCircle(commandHero.Position, range, new Color(0.45f, 0.86f, 1f, 0.55f));
+                    hud.ShowRangeCircle(commandHeroPos, range, new Color(0.45f, 0.86f, 1f, 0.55f));
                     showedRange = true;
                 }
             }
@@ -87,19 +89,19 @@ namespace Fbt.View
             {
                 if (caster.Kind == UnitKind.Hero && CombatBoostModifier.Of(caster) is CombatBoostModifier boost && boost.BlinkReady)
                 {
-                    hud.ShowRangeCircle(caster.Position, boost.TeleportRange, new Color(1f, 0.72f, 0.25f, 0.65f));
+                    hud.ShowRangeCircle(casterPos, boost.TeleportRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
                 }
                 else if (caster.Kind == UnitKind.Hero && LiShuwenD.Of(caster) is LiShuwenD liD && liD.HasBlinkReady(caster))
                 {
-                    hud.ShowRangeCircle(caster.Position, liD.RedBlinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
+                    hud.ShowRangeCircle(casterPos, liD.RedBlinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
                 }
                 else if (caster.Kind == UnitKind.Master && caster.Loadout == Loadouts.Len
                     && caster.MasterState == MasterState.Active && caster.MasterIsLenCat
                     && LenDream.Of(caster) is LenDream dream)
                 {
-                    hud.ShowRangeCircle(caster.Position, dream.DashDistance, new Color(0.45f, 0.86f, 1f, 0.52f));
+                    hud.ShowRangeCircle(casterPos, dream.DashDistance, new Color(0.45f, 0.86f, 1f, 0.52f));
                     showedRange = true;
                 }
             }
@@ -107,7 +109,7 @@ namespace Fbt.View
                 && castingAb.AmbientRangeHintFor(caster) is float castAmbient && castAmbient > 0f)
             {
                 float castMax = castingAb.RangeHintFor(caster);
-                hud.ShowRangeCircle(caster.Position, castAmbient, new Color(1.00f, 0.78f, 0.32f, 0.88f),
+                hud.ShowRangeCircle(casterPos, castAmbient, new Color(1.00f, 0.78f, 0.32f, 0.88f),
                     castMax > castAmbient + 1f ? castMax : 0f, new Color(1.00f, 0.78f, 0.32f, 0.28f));
                 showedRange = true;
             }
@@ -117,7 +119,7 @@ namespace Fbt.View
                 float range = ItemCatalog.CastRange(commandHero.Inventory[HoveredItemSlot].Id);
                 if (range > 0f)
                 {
-                    hud.ShowRangeCircle(commandHero.Position, range, new Color(0.45f, 0.86f, 1f, 0.55f));
+                    hud.ShowRangeCircle(commandHeroPos, range, new Color(0.45f, 0.86f, 1f, 0.55f));
                     showedRange = true;
                 }
             }
@@ -134,8 +136,8 @@ namespace Fbt.View
                         var origin = active is ZenitsuRouteOrder ro && ro.Owner.Points.Count > 0
                             ? ro.Owner.Points[ro.Owner.Points.Count - 1]
                             : active.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
-                                ? commandHero.Position
-                                : caster.Position;
+                                ? commandHeroPos
+                                : casterPos;
                         hud.ShowRangeCircle(origin, hint, new Color(0.45f, 0.86f, 1f, 0.52f));
                         showedRange = true;
                         float innerHint = active.InnerRangeHintFor(caster);
@@ -157,7 +159,7 @@ namespace Fbt.View
                 }
                 if (ambientRange > 0f)
                 {
-                    hud.ShowRangeCircle(caster.Position, ambientRange, new Color(0.38f, 0.90f, 0.80f, 0.48f));
+                    hud.ShowRangeCircle(casterPos, ambientRange, new Color(0.38f, 0.90f, 0.80f, 0.48f));
                     showedRange = true;
                 }
             }
@@ -190,8 +192,8 @@ namespace Fbt.View
                     float coneAngle = active.ConeAngleHintFor(caster);
                     if (coneAngle > 0f)
                     {
-                        var dir = Simulation.SafeDirection(caster.Position, point, caster.Facing, out _);
-                        hud.ShowAimCone(caster.Position, dir, area, coneAngle, new Color(1.00f, 0.56f, 0.34f, 0.92f));
+                        var dir = Simulation.SafeDirection(casterPos, point, caster.Facing, out _);
+                        hud.ShowAimCone(casterPos, dir, area, coneAngle, new Color(1.00f, 0.56f, 0.34f, 0.92f));
                         hud.ClearCursorRing();
                         showedAimCone = true;
                     }
@@ -216,6 +218,9 @@ namespace Fbt.View
             if (!showedOuterCursor) hud.ClearOuterCursorRing();
             if (!showedAimCone) hud.ClearAimCone();
         }
+
+        System.Numerics.Vector2 DrawnSimPos(Unit u) =>
+            u != null && views != null && views.TryGetDrawnSimPosition(u.Id, out var p) ? p : (u?.Position ?? default);
 
         /// <summary>Cancels an armed attack-move, HUD/normal/release slot aim, or W aim on Escape; returns true if something was cancelled.</summary>
         internal bool TryCancelArmedOrder()
@@ -247,6 +252,8 @@ namespace Fbt.View
             IsCommandingMaster = false;
             if (net != null) net.SelectedTestUnitId = -1;
             TryCancelArmedOrder();
+            ClearHoldChargeState();
+            ClearRemoteCastGrace();
             suppressRmbMoveUntilRelease = false;
             HoveredSlot = -1;
             HoveredItemSlot = -1;
@@ -415,7 +422,7 @@ namespace Fbt.View
         bool UpdateWAim(Simulation world, Unit own, ZenitsuW ability, GameSettings settings, Keyboard keyboard, Mouse mouse, bool worldInput, System.Numerics.Vector2 point, int wKeySlot = 1)
         {
             bool keepVectorRoute = HasVectorRoutePreview || (own != null && own.Casting is IVectorBounceAbility && own.CastTarget.IsVector);
-            if (ability == null || !own.IsAlive || own.IsStunned)
+            if (ability == null || !own.IsAlive || IsHardStunned(own))
             {
                 aimingW = -1;
                 if (hud != null && !keepVectorRoute) hud.ClearDashRoute();
@@ -518,15 +525,46 @@ namespace Fbt.View
             if (hud != null) hud.NotifySlotRejected(slot, reason);
         }
 
+        static float MaxStunRemainingSeconds(Unit unit)
+        {
+            if (unit == null) return 0f;
+            float max = 0f;
+            var mods = unit.Modifiers;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                var m = mods[i];
+                if (!m.Stuns) continue;
+                if (m.InfiniteDuration) return float.PositiveInfinity;
+                if (m.Remaining > max) max = m.Remaining;
+            }
+            return max;
+        }
+
+        static float MaxSilenceRemainingSeconds(Unit unit)
+        {
+            if (unit == null) return 0f;
+            float max = 0f;
+            var mods = unit.Modifiers;
+            for (int i = 0; i < mods.Count; i++)
+            {
+                var m = mods[i];
+                if (!m.Silences) continue;
+                if (m.InfiniteDuration) return float.PositiveInfinity;
+                if (m.Remaining > max) max = m.Remaining;
+            }
+            return max;
+        }
+
         bool ValidateSlotBeforeAim(Simulation world, Unit hero, Unit caster, int index, Ability active, int slot)
         {
             if (!hero.IsAlive) { NotifyRejected(slot, "ГЕРОЙ ПОГИБ"); return false; }
+            float abilityCdLead = RemoteAbilityBufferLeadSeconds(caster);
             var vis = AbilityVisual.For(active);
             if (caster.Kind == UnitKind.Master)
             {
                 if (caster.MasterState == MasterState.Downed) { NotifyRejected(slot, "МАСТЕР ПОВЕРЖЕН"); return false; }
-                if (caster.IsStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
-                if (caster.IsSilenced) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+                if (IsHardStunned(caster)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+                if (IsHardSilenced(caster)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
                 if (active is MasterAbilityBase mb)
                 {
                     if (mb.IsCommonSeal ? hero.AreSealsRevoked : hero.AreMasterAbilitiesRevoked)
@@ -539,12 +577,12 @@ namespace Fbt.View
                         NotifyRejected(slot, "НЕДОСТУПНО");
                         return false;
                     }
-                    if (mb.RequiresHeroUnstunned && hero.IsStunned)
+                    if (mb.RequiresHeroUnstunned && IsHardStunned(hero))
                     {
                         NotifyRejected(slot, "ГЕРОЙ ОГЛУШЁН");
                         return false;
                     }
-                    if (!active.IsReady)
+                    if (!active.IsReady && (abilityCdLead <= 0f || active.CooldownRemaining > abilityCdLead))
                     {
                         NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
                         return false;
@@ -560,11 +598,12 @@ namespace Fbt.View
                 return true;
             }
 
-            if (hero.IsStunned && !active.CanUseWhileStunned) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
-            if (hero.IsSilenced) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
+            if (!active.CanUseWhileStunned && IsHardStunned(hero)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
+            if (IsHardSilenced(hero)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
             if (active.IsLocked(world, hero)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
             if (active.IsExhausted(world, hero)) { NotifyRejected(slot, "ИСЧЕРПАНО"); return false; }
-            if (!active.IsReady && !active.CanBypassCooldown(hero) && hero.Casting != active)
+            if (!active.IsReady && !active.CanBypassCooldown(hero) && hero.Casting != active
+                && (abilityCdLead <= 0f || active.CooldownRemaining > abilityCdLead))
             {
                 NotifyRejected(slot, "ПЕРЕЗАРЯДКА");
                 return false;

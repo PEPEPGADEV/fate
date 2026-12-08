@@ -576,7 +576,7 @@ namespace Fbt.View
             if (sec <= LeiHengCombo.CuePassBase)
             {
                 int passIndex = LeiHengCombo.CuePassBase - sec;
-                var drawnWorld = e.WasUsingPredicted ? boundClient?.World : boundClient?.Remote.World;
+                var drawnWorld = boundClient?.World;
                 TriggerLeiHengComboPassFx(e, lv, drawnWorld, u, gc, passIndex, own, isParticipant, hidden);
                 PlayLeiHengComboPassAudio(e, lv, u, passIndex, isParticipant, hidden);
             }

@@ -158,6 +158,12 @@ namespace Fbt.Core
         /// <summary>True when cursor aim orders (<see cref="OrderKind.Aim"/>) can steer this ability during its cast windup.</summary>
         public virtual bool CanSteerCast => false;
 
+        /// <summary>
+        /// True when this ability charges during its cast windup and releases early when re-triggered
+        /// (enabling optional hold-to-charge, release-to-launch input in View).
+        /// </summary>
+        public virtual bool SupportsHoldChargeRelease(Unit caster) => false;
+
         /// <summary>Updates aim/facing during a steerable cast windup.</summary>
         protected internal virtual bool OnCastAim(Simulation sim, Unit caster, Vector2 point) => false;
 

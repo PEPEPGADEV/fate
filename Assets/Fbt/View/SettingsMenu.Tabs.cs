@@ -19,6 +19,12 @@ namespace Fbt.View
                 idx => settings.DefaultCastMode = GlobalCastModes[idx]);
 
             AddToggleRow(
+                "Зарядка по удержанию клавиши",
+                "Заряжаемые способности (Q Ли Шувеня, Q/W Лэй Хэна, T Икки с талантом) начинают зарядку при зажатии и срабатывают при отпускании клавиши (в режимах «Быстрый» и «Быстрый по отпусканию»).",
+                settings.HoldChargeRelease,
+                v => settings.HoldChargeRelease = v);
+
+            AddToggleRow(
                 "Правый клик отменяет прицел без приказа идти",
                 null,
                 settings.RightClickCancelsAim,

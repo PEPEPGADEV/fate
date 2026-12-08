@@ -4,4 +4,8 @@
       <property name="rendererFeatures" accessors="get" />
     </type>
   </assembly>
+  <assembly fullname="FishNet.Runtime" ignoreIfMissing="1">
+    <type fullname="FishNet.Managing.Timing.TimeManager" preserve="fields" />
+    <type fullname="FishNet.Transporting.Tugboat.CommonSocket" preserve="fields" />
+  </assembly>
 </linker>

@@ -47,6 +47,31 @@ namespace FbtLauncher
 
         [DataMember(Name = "url")]
         public string Url { get; set; } = "";
+
+        [DataMember(Name = "patches", EmitDefaultValue = false)]
+        public List<ManifestPatch>? Patches { get; set; }
+    }
+
+    [DataContract]
+    public sealed class ManifestPatch
+    {
+        [DataMember(Name = "fromSha256")]
+        public string FromSha256 { get; set; } = "";
+
+        [DataMember(Name = "toSha256")]
+        public string ToSha256 { get; set; } = "";
+
+        [DataMember(Name = "toSize")]
+        public long ToSize { get; set; }
+
+        [DataMember(Name = "size")]
+        public long Size { get; set; }
+
+        [DataMember(Name = "sha256")]
+        public string Sha256 { get; set; } = "";
+
+        [DataMember(Name = "url")]
+        public string Url { get; set; } = "";
     }
 
     public static class ManifestCodec
@@ -134,6 +159,29 @@ namespace FbtLauncher
                 if (file.Size < 0)
                     throw new InvalidDataException($"Некорректный размер для {file.Path}");
                 ValidateUrl(file.Url);
+
+                if (file.Patches != null)
+                {
+                    foreach (var patch in file.Patches)
+                    {
+                        if (patch == null)
+                            throw new InvalidDataException($"Пустая запись патча для {file.Path}");
+                        if (!IsValidSha256(patch.FromSha256))
+                            throw new InvalidDataException($"Некорректный fromSha256 патча для {file.Path}");
+                        if (string.IsNullOrWhiteSpace(patch.ToSha256))
+                        {
+                            patch.ToSha256 = file.Sha256;
+                            patch.ToSize = file.Size;
+                        }
+                        if (!IsValidSha256(patch.ToSha256))
+                            throw new InvalidDataException($"Некорректный toSha256 патча для {file.Path}");
+                        if (patch.ToSize < 0 || patch.Size <= 0)
+                            throw new InvalidDataException($"Некорректные размеры патча для {file.Path}");
+                        if (!IsValidSha256(patch.Sha256))
+                            throw new InvalidDataException($"Некорректный sha256 патча для {file.Path}");
+                        ValidateUrl(patch.Url);
+                    }
+                }
             }
         }
 

@@ -148,12 +148,14 @@ namespace Fbt.View
                 }
                 if (activeProj != null)
                 {
+                    bool ownProj = boundClient != null && IsLocalOwned(drawnWorld, drawnWorld.GetUnit(activeProj.SourceId), boundClient.OwnUnitId);
+                    var projSimPos = SampleTrackedProjectileSimPos(activeProj, drawnWorld, frameInterpT, ownProj, out _, out _);
                     // Combo throw is globally telegraphed unless suppressed by Len; show flying harpoon when visible or to teammates.
                     bool revealProj = unit.RevealsOwnerToEnemies && !drawnWorld.HasLenStealth(unit);
-                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(activeProj.Position) || revealProj;
+                    bool visible = viewer == null || unit.Team == viewer.Team || IsPointVisible(projSimPos) || revealProj;
                     if (visible)
                     {
-                        worldPos = WorldScale.ToWorld(activeProj.Position) + Vector3.up * VespaHarpoonHeight;
+                        worldPos = WorldScale.ToWorld(projSimPos) + Vector3.up * VespaHarpoonHeight;
                         var dir = new Vector3(activeProj.Direction.X, 0f, activeProj.Direction.Y);
                         worldRot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
                         flatRot = worldRot;

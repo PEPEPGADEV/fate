@@ -715,7 +715,7 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(0.65); i > 0; i--) link.Tick(Order.None);
             Assert.AreEqual(3f, ZenitsuD.Of(link.Client.OwnUnit).StoredCharge);
             link.Tick(Order.Cast(0, East));
-            for (int i = Ticks(0.3); i > 0; i--) link.Tick(Order.None);
+            for (int i = Ticks(0.35); i > 0; i--) link.Tick(Order.None);
             Assert.IsTrue(ZenitsuD.Of(link.Client.OwnUnit).Finishing);
             link.Tick(Order.Move(East));
             for (int i = Ticks(1); i > 0; i--) link.Tick(Order.None);

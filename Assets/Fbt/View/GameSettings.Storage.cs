@@ -88,6 +88,7 @@ namespace Fbt.View
             SyncLegacyKeyFields();
 
             defaultCastMode = ClampGlobalCastMode((CastMode)getInt(KeyDefaultCastMode, (int)CastMode.Quick));
+            holdChargeRelease = getInt(KeyHoldChargeRelease, 0) != 0;
             rightClickCancelsAim = getInt(KeyRightClickCancelsAim, 0) != 0;
             cancelActionOnlyWithStop = getInt(KeyCancelActionOnlyWithStop, 0) != 0;
             autoRepeatRightMouse = getInt(KeyAutoRepeatRmb, 1) != 0;
@@ -197,6 +198,7 @@ namespace Fbt.View
             {
                 case "control":
                     defaultCastMode = CastMode.Quick; setInt(KeyDefaultCastMode, (int)defaultCastMode);
+                    holdChargeRelease = false; setInt(KeyHoldChargeRelease, 0);
                     rightClickCancelsAim = false; setInt(KeyRightClickCancelsAim, 0);
                     cancelActionOnlyWithStop = false; setInt(KeyCancelActionOnlyWithStop, 0);
                     autoRepeatRightMouse = true; setInt(KeyAutoRepeatRmb, 1);

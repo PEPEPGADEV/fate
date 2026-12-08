@@ -363,7 +363,8 @@ namespace Fbt.View
             {
                 float scale = unit.TimeScale * proj.Clock.Scale;
                 float tick = Simulation.TickDt * scale;
-                var simPos = proj.Position + proj.Direction * System.Math.Min(proj.CurrentSpeed * tick * interpT, proj.Distance - proj.Traveled);
+                bool ownProj = boundClient != null && IsLocalOwned(drawnWorld, drawnWorld.GetUnit(proj.SourceId), boundClient.OwnUnitId);
+                var simPos = SampleTrackedProjectileSimPos(proj, drawnWorld, interpT, ownProj, out _, out _);
                 bool projVisible = viewer == null || proj.Team == viewer.Team || IsPointVisible(simPos);
                 if (projVisible)
                 {

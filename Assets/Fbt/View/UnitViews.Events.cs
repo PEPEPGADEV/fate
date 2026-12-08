@@ -92,6 +92,7 @@ namespace Fbt.View
             e.SeenExecuteSeq = unit.ExecuteSeq;
             e.SeenDashEndSeq = unit.DashEndSeq;
             e.SeenTeleportTick = e.SeenTurnTeleportTick = unit.LastTeleportTick;
+            e.SeenTurnBlinkTick = unit.LastBlinkTick;
             e.SeenAttackTick = unit.LastAttackTick;
             e.PredictedEvents.MarkSeen(events, drawnWorld.Tick, unit.Id);
 
@@ -481,7 +482,6 @@ namespace Fbt.View
             for (int i = 0; i < entries.Count; i++)
             {
                 var e = entries[i];
-                e.PoseBlendOffset = Vector3.zero;
                 if (e.LoadoutView is ZenitsuLoadoutView zk && zk.RouteEffects.Count > 0)
                 {
                     foreach (var beam in zk.RouteEffects) beam.Destroy();
@@ -568,7 +568,6 @@ namespace Fbt.View
 
         void DrawAllProjectiles(Simulation ownWorld, float ownT, Simulation remoteWorld, float remoteT, int ownUnitId, bool worldPaused)
         {
-            SyncProjectilePoseTracks(ownWorld, remoteWorld, ownUnitId);
             DrawProjectiles(ownWorld, ownT, ownProjectiles, ownUnitId, own: true);
             DrawProjectiles(remoteWorld, remoteT, remoteProjectiles, ownUnitId, own: false);
             mapPropViews.Sync(MapWorld.Current, ownWorld, ownT, remoteWorld, remoteT, ownUnitId, worldPaused,

@@ -14,20 +14,17 @@ namespace Fbt.Core
         bool applyingInputFrame;
 
         /// <summary>
-        /// Player input for one tick: the view lag of the frame (<see cref="InputFrame.ViewTick"/>), then its order.
-        /// The view tick is client data: anything outside 0..MaxRewindTicks back is clamped.
+        /// Player input for one tick. Under the unified server timeline, lag-compensation rewind is disabled
+        /// (<see cref="Unit.ViewLag"/> stays 0) so all clients see identical authoritative hit geometry.
         /// </summary>
         public bool Apply(Unit unit, InputFrame frame)
         {
-            // The order runs in the next step, so the lag is counted from that step's tick.
-            double lag = Tick + 1 - frame.ViewTick;
-            float viewLag = frame.ViewTick >= 0 && !double.IsInfinity(frame.ViewTick) ? (float)Math.Clamp(lag, 0, MaxRewindTicks) : 0f;
-            unit.ViewLag = viewLag;
+            unit.ViewLag = 0f;
             if (GetMaster(unit) is Unit master)
             {
-                master.ViewLag = viewLag;
+                master.ViewLag = 0f;
                 for (int i = 0; i < units.Count; i++)
-                    if (units[i].OwnerUnitId == master.Id) units[i].ViewLag = viewLag;
+                    if (units[i].OwnerUnitId == master.Id) units[i].ViewLag = 0f;
             }
             try
             {
@@ -59,6 +56,12 @@ namespace Fbt.Core
 
         void RecordHistory()
         {
+            bool anyRewindLag = false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (units[i].ViewLag > 0f) { anyRewindLag = true; break; }
+            }
+            if (!anyRewindLag) return;
             int slot = HistorySlot(Tick);
             for (int i = 0; i < units.Count; i++)
                 units[i].history[slot] = units[i].Position;

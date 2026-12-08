@@ -137,6 +137,7 @@ namespace Fbt.Core
         public override float RangeHint => MaxDashDistance;
         public override bool AimOnHudClick => true;
         public override bool CanSteerCast => true;
+        public override bool SupportsHoldChargeRelease(Unit caster) => true;
         public override bool CastCountsUp => true;
         public override float CastDisplayValue(Unit caster) => Progress(caster) * CastTime;
 

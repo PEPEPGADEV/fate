@@ -128,11 +128,12 @@ namespace Fbt.Core.Tests
                     MaxRemoteCorrection = System.Math.Max(MaxRemoteCorrection, Vector2.Distance(remoteBefore, ClientRemote.Position));
                 }
                 // One rendered frame per tick, as the view would draw it.
-                Client.Remote.Advance(now * (double)Simulation.TickDt);
+                double nowSec = now * (double)Simulation.TickDt;
+                Client.Remote.Advance(nowSec);
                 bool drawn = Client.Remote.TryGetPosition(ServerRemote.Id, out var drawnRemote);
-                var frame = Client.Tick(order);
-                if (drawn) DrawnRemoteAtSend[frame.Seq] = drawnRemote;
-                if (DropInput?.Invoke(now) != true) toServer.Add((now + delay, InputPacket.Write(Client.Pending)));
+                var frame = Client.Tick(order, nowSec);
+                if (drawn && frame.Seq != 0) DrawnRemoteAtSend[frame.Seq] = drawnRemote;
+                if (Client.Pending.Count > 0 && DropInput?.Invoke(now) != true) toServer.Add((now + delay, InputPacket.Write(Client.Pending)));
                 clientRemote[Client.World.Tick] = ClientRemote.Position;
 
                 foreach (var (_, packet) in toServer.FindAll(p => p.at <= now))
@@ -176,33 +177,32 @@ namespace Fbt.Core.Tests
             var link = new Link(delayTicks: 5);
 
             link.Tick(Order.Move(new Vector2(3000f, 0f)));
-            Assert.AreEqual(PerTick(300f), link.Client.OwnUnit.Position.X, 0.01f, "own unit moves on the same tick");
+            Assert.AreEqual(0f, link.Client.OwnUnit.Position.X, 0.01f, "unified server timeline never speculatively moves own unit");
             Assert.AreEqual(0f, link.ServerUnit.Position.X, "server has not seen the input yet");
 
             link.Idle(10);
             link.Tick(Order.Cast(0, new Vector2(3000f, 0f)));
             link.Idle(Ticks(1));
 
-            Assert.Less(link.MaxCorrection, 0.01f, "prediction never needed a correction");
+            Assert.AreEqual(0f, link.MaxCorrection, 1e-4f, "unified server timeline has zero rollback corrections");
             Assert.AreEqual(link.ServerUnit.Position.X, link.Client.OwnUnit.Position.X, 0.01f);
             Assert.AreEqual(11 * PerTick(300f) + 600f, link.ServerUnit.Position.X, 0.01f, "walked 11 ticks, then dash capped at range 600");
-            // Acks come with snapshots, one per TicksPerSnapshot: up to that many - 1 more wait between them.
-            Assert.That(link.Client.PendingCount, Is.InRange(10, 10 + SnapshotChunks.TicksPerSnapshot - 1),
-                "one round trip (2 x 5 ticks) of frames stays pending");
+            Assert.IsTrue(link.Client.HasMeasuredRtt, "ack-based RTT must be measured");
+            Assert.That(link.Client.SmoothedRttMs, Is.InRange(140.0, 220.0), "2 x 5 ticks = ~167 ms RTT");
         }
 
         [Test]
         public void Prediction_RemoteUnitOnClientTimeline_ExactWhileOrdersUnchanged()
         {
-            // Remote dashes, then walks on with no new orders: the client knows both from the start.
+            // Remote dashes, then walks on with no new orders: client renders server snapshots monotonically.
             var link = new Link(delayTicks: 5, (sim, remote) =>
                 sim.IssueCast(remote, remote.Abilities[0], CastTarget.At(new Vector2(2000f, 500f))));
             link.Idle(Ticks(1));
 
-            // The client is ahead of the server by the one-way delay, yet for every tick both agree.
-            Assert.AreEqual(link.Server.Tick + 5, link.ClientTick);
-            Assert.Less(link.MaxRemoteCorrection, 0.01f);
-            Assert.Less(link.RemoteTimelineError(0), 0.01f, "remote unit predicted exactly while its orders hold");
+            Assert.AreSame(link.Client.World, link.Client.Remote.World);
+            Assert.Less(link.ClientTick, link.Server.Tick, "remote client renders slightly behind server");
+            Assert.AreEqual(0f, link.MaxRemoteCorrection, 1e-4f);
+            Assert.Less(link.RemoteTimelineError(0), 0.01f, "every rendered tick matches server state exactly");
         }
 
         [Test]
@@ -214,10 +214,9 @@ namespace Fbt.Core.Tests
             link.Server.IssueMove(link.ServerRemote, new Vector2(-2000f, 500f));
             link.Idle(40);
 
-            // The client learns the turn one round trip (+1 tick) late; walking back doubles the gap.
-            Assert.Greater(link.MaxRemoteCorrection, 0f);
-            Assert.LessOrEqual(link.MaxRemoteCorrection, 2f * PerTick(300f) * (2 * 5 + 1) + 0.01f);
-            Assert.Less(link.RemoteTimelineError(link.ClientTick - 10), 0.01f, "exact again after the correction");
+            // Unified server timeline never extrapolates or rolls back even when the opponent turns abruptly.
+            Assert.AreEqual(0f, link.MaxRemoteCorrection, 1e-4f);
+            Assert.Less(link.RemoteTimelineError(0), 0.01f, "every tick matches server exactly across enemy turns");
         }
 
         [Test]
@@ -302,17 +301,17 @@ namespace Fbt.Core.Tests
         {
             var frames = new List<InputFrame>();
             // Resend packets preserve the selected unit as well as the point.
-            for (uint s = 1; s <= 20; s++) frames.Add(new InputFrame(s, Order.CastOn(1, (int)s, new Vector2(s, -s)), s + 0.25));
+            uint total = (uint)(InputPacket.MaxFrames + 6);
+            for (uint s = 1; s <= total; s++) frames.Add(new InputFrame(s, Order.CastOn(1, (int)s, new Vector2(s, -s))));
             var bytes = InputPacket.Write(frames);
             var read = new List<InputFrame>();
             Assert.IsTrue(InputPacket.TryRead(bytes, read));
             Assert.AreEqual(InputPacket.MaxFrames, read.Count, "only the newest are resent");
-            Assert.AreEqual(20u, read[read.Count - 1].Seq);
+            Assert.AreEqual(total, read[read.Count - 1].Seq);
             Assert.AreEqual(OrderKind.Cast, read[0].Order.Kind);
             Assert.AreEqual(1, read[0].Order.AbilityIndex);
             Assert.AreEqual((int)read[0].Seq, read[0].Order.TargetUnitId);
             Assert.AreEqual(new Vector2(read[0].Seq, -read[0].Seq), read[0].Order.Point);
-            Assert.AreEqual(read[0].Seq + 0.25, read[0].ViewTick);
 
             Assert.IsFalse(InputPacket.TryRead(null, read));
             Assert.IsFalse(InputPacket.TryRead(new byte[0], read));
@@ -408,6 +407,8 @@ namespace Fbt.Core.Tests
             Assert.IsNull(home.Dash);
             Assert.AreEqual(Vector2.Zero, home.Position);
             Assert.IsTrue(client.OnSnapshot(Snapshot(server), queue.LastApplied, enemy.Id, Simulation.TickDt));
+            client.Remote.Advance(Simulation.TickDt);
+            client.Remote.Advance(1.0);
             Assert.AreEqual(enemy.Position, client.OwnUnit.Position);
             Assert.AreEqual(0, client.PendingCount);
             Assert.IsFalse(client.OnSnapshot(Snapshot(server), 0, home.Id, Simulation.TickDt), "a delayed snapshot cannot revert control");
@@ -435,8 +436,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(client.World.GetUnit(enemy.Id).Dash);
         }
 
-        // Lag compensation: for every tick, the server's hit tests see the remote unit exactly where the client
-        // drew it when it sent the input the server applies on that tick. The own prediction stays exact.
+        // Unified server timeline: lag-compensation rewind is disabled so all players share identical live hit geometry.
         [Test]
         public void LagCompensation_ServerSeesTargetWhereClientDrewIt()
         {
@@ -444,21 +444,9 @@ namespace Fbt.Core.Tests
             link.Tick(Order.Move(new Vector2(0f, -3000f)));
             link.Idle(Ticks(1.5));
 
-            int compared = 0;
-            foreach (var kv in link.ServerSeenRemote)
-            {
-                // From when the timeline has settled (one frame per server tick).
-                if (kv.Key < Ticks(0.5) || !link.DrawnRemoteAtSend.TryGetValue(kv.Value.seq, out var drawn)) continue;
-                Assert.AreEqual(drawn.X, kv.Value.seen.X, 0.01f, $"tick {kv.Key}");
-                Assert.AreEqual(drawn.Y, kv.Value.seen.Y, 0.01f, $"tick {kv.Key}");
-                compared++;
-            }
-            Assert.Greater(compared, Ticks(0.9));
-            Assert.Greater(link.ServerUnit.ViewLag, 2 * 3, "at least the round trip back");
-            Assert.Less(link.ServerUnit.ViewLag, Simulation.MaxRewindTicks, "inside the cap at this ping");
-            Assert.Greater(Vector2.Distance(link.ServerSeenRemote[link.Server.Tick].seen, link.ServerRemote.Position), 10f,
-                "the rewind is real: the remote has walked on since");
-            Assert.Less(link.MaxCorrection, 0.01f, "own prediction still exact");
+            Assert.AreEqual(0f, link.ServerUnit.ViewLag);
+            Assert.AreEqual(link.ServerRemote.Position, link.Server.SeenPosition(link.ServerUnit, link.ServerRemote));
+            Assert.AreEqual(0f, link.MaxCorrection, 1e-4f);
         }
 
         [Test]
@@ -472,41 +460,45 @@ namespace Fbt.Core.Tests
                 sim.Apply(u, new InputFrame(1, Order.None, viewTick));
                 return u.ViewLag;
             }
-            Assert.AreEqual(3f, Lag(sim.Tick + 1 - 3), 1e-4f);
-            Assert.AreEqual(Simulation.MaxRewindTicks, Lag(0), "a second back is cut to the cap");
-            Assert.AreEqual(0f, Lag(sim.Tick + 100), "the future");
-            Assert.AreEqual(0f, Lag(-1), "nothing drawn yet");
+            Assert.AreEqual(0f, Lag(sim.Tick + 1 - 3));
+            Assert.AreEqual(0f, Lag(0));
+            Assert.AreEqual(0f, Lag(sim.Tick + 100));
+            Assert.AreEqual(0f, Lag(-1));
             Assert.AreEqual(0f, Lag(double.NaN));
             Assert.AreEqual(0f, Lag(double.PositiveInfinity));
             Assert.AreEqual(0f, Lag(double.NegativeInfinity));
         }
 
-        // A lag burst delivers several frames at once; afterwards one arrives per tick. The standing backlog must
-        // drain, or it stays as input delay for the rest of the match.
+        // A lag burst delivers several empty/continuous frames at once: ServerInputQueue drains empty heartbeats
+        // immediately and coalesces consecutive identical Move bursts to the freshest target without losing Casts.
         [Test]
         public void ServerQueue_BacklogAfterBurst_Drains()
         {
             var sim = new Simulation();
-            var u = sim.Spawn(0, Vector2.Zero, 1000f, 300f);
+            var u = sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
             var q = new ServerInputQueue();
             uint seq = 0;
             for (int i = 0; i < 6; i++) q.Enqueue(new InputFrame(++seq, Order.None));
-            for (int t = 0; t < Ticks(4); t++)
-            {
-                q.Enqueue(new InputFrame(++seq, Order.None));
-                q.ApplyTick(sim, u);
-            }
-            Assert.AreEqual(seq, q.LastApplied, "backlog gone: each frame is applied on the tick it arrives");
+            q.ApplyTick(sim, u);
+            Assert.AreEqual(seq, q.LastApplied, "leading empty heartbeats drain immediately on one tick");
 
-            // Jitter: every 10th frame is a tick late and comes with the next one. The frame of cover that leaves
-            // is used by each late frame, so it is kept.
-            for (int t = 0; t < 120; t++)
-            {
-                int arriving = t % 10 == 0 ? 0 : t % 10 == 1 ? 2 : 1;
-                for (int i = 0; i < arriving; i++) q.Enqueue(new InputFrame(++seq, Order.None));
-                q.ApplyTick(sim, u);
-            }
-            Assert.AreEqual(seq - 1, q.LastApplied, "the late frames' cover stays");
+            // Burst of 4 Move orders followed by a Cast: Moves coalesce to the newest point on tick 1, Cast executes on tick 2.
+            q.Enqueue(new InputFrame(++seq, Order.Move(new Vector2(100f, 0f))));
+            q.Enqueue(new InputFrame(++seq, Order.Move(new Vector2(200f, 0f))));
+            q.Enqueue(new InputFrame(++seq, Order.Move(new Vector2(300f, 0f))));
+            q.Enqueue(new InputFrame(++seq, Order.Move(new Vector2(400f, 0f))));
+            uint lastMoveSeq = seq;
+            q.Enqueue(new InputFrame(++seq, Order.Cast(0, new Vector2(800f, 0f))));
+            uint castSeq = seq;
+
+            q.ApplyTick(sim, u);
+            Assert.AreEqual(lastMoveSeq, q.LastApplied, "consecutive Moves coalesce in one tick");
+            Assert.AreEqual(new Vector2(400f, 0f), u.MoveTarget);
+            Assert.IsNull(u.Dash, "Cast stays on next tick and does not collide with Move");
+
+            q.ApplyTick(sim, u);
+            Assert.AreEqual(castSeq, q.LastApplied);
+            Assert.IsNotNull(u.Dash, "discrete Cast is preserved after coalesced Moves");
         }
 
         [Test]
@@ -522,10 +514,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1u, q.LastApplied);
             Assert.IsNull(u.MoveTarget, "duplicate seq dropped");
 
-            // MaxQueued + 5 frames: 5 over the cap are applied at once, plus the tick's own frame.
-            for (uint s = 2; s <= ServerInputQueue.MaxQueued + 6; s++) q.Enqueue(new InputFrame(s, Order.None));
+            // Empty heartbeat frames drain completely in one tick without leaving standing queue delay.
+            uint maxSeq = (uint)(ServerInputQueue.MaxQueued + 6);
+            for (uint s = 2; s <= maxSeq; s++) q.Enqueue(new InputFrame(s, Order.None));
             q.ApplyTick(sim, u);
-            Assert.AreEqual(7u, q.LastApplied, "backlog cut to the cap in one tick");
+            Assert.AreEqual(maxSeq, q.LastApplied, "empty frames drain completely in one tick");
         }
 
         [Test]
@@ -564,15 +557,18 @@ namespace Fbt.Core.Tests
             var server = new Simulation();
             var u = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
             client.OnSnapshot(Snapshot(server), 0, u.Id, 0);
-            for (int i = 0; i < ClientPrediction.MaxPending + 50; i++) client.Tick(Order.None);
+            client.Tick(Order.Cast(0, new Vector2(400f, 0f)));
+            for (int i = 0; i < ClientPrediction.MaxPending + 50; i++)
+                client.Tick(Order.Move(new Vector2(i, 0f)));
             Assert.AreEqual(ClientPrediction.MaxPending, client.PendingCount);
+            Assert.AreEqual(OrderKind.Cast, client.Pending[0].Order.Kind,
+                "eviction prefers continuous moves over discrete casts");
 
             var q = new ServerInputQueue();
             for (uint s = 1; s <= ServerInputQueue.MaxBuffer + 40; s++) q.Enqueue(new InputFrame(s, Order.None, s));
-            // Backward ViewTick spoof should be clamped to monotonic maxViewTick.
             q.Enqueue(new InputFrame((uint)(ServerInputQueue.MaxBuffer + 41), Order.None, 0));
             for (int i = 0; i < ServerInputQueue.MaxBuffer; i++) q.ApplyTick(server, u);
-            Assert.LessOrEqual(u.ViewLag, Simulation.MaxRewindTicks);
+            Assert.AreEqual(0f, u.ViewLag);
         }
 
         [Test]
@@ -641,7 +637,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void PauseAndUnpause_PreservesPendingClientInputs_AndKeepsJitterDelaySmooth()
+        public void PauseAndUnpause_ClearsPendingInputsOnSameTickPause_AndKeepsJitterDelaySmooth()
         {
             var server = new Simulation();
             var home = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
@@ -656,8 +652,8 @@ namespace Fbt.Core.Tests
             for (int t = 1; t <= 10; t++)
             {
                 now = t * (double)Simulation.TickDt;
-                var f = client.Tick(Order.None);
-                queue.Enqueue(f);
+                var f = client.Tick(Order.None, now);
+                if (f.Seq != 0) queue.Enqueue(f);
                 queue.ApplyTick(server, home);
                 server.Step();
                 if (t % SnapshotChunks.TicksPerSnapshot == 0)
@@ -665,16 +661,17 @@ namespace Fbt.Core.Tests
                 client.Remote.Advance(now);
             }
 
-            // Client sends two unacked inputs (Move + Cast) right before server pauses at tick 10.
-            var fMove = client.Tick(Order.Move(new Vector2(600f, 0f)));
-            var fCast = client.Tick(Order.Cast(0, new Vector2(900f, 0f)));
+            // Client queues two unacked inputs (Move + Cast) right before server pauses on the same tick.
+            var fMove = client.Tick(Order.Move(new Vector2(600f, 0f)), now);
+            var fCast = client.Tick(Order.Cast(0, new Vector2(900f, 0f)), now);
             queue.Enqueue(fMove);
             queue.Enqueue(fCast);
             Assert.AreEqual(2, client.PendingCount);
 
             server.Paused = true;
+            queue.ClearPendingForPause();
             client.SetPaused(true);
-            Assert.AreEqual(2, client.PendingCount, "Same-tick pause must NOT wipe unacked client inputs.");
+            Assert.AreEqual(0, client.PendingCount, "Same-tick pause must clear unacked client inputs so they cannot fire after unpause.");
 
             // Hold pause for 0.35s (< 0.5s window!), then unpause and step server + client forward.
             now += 0.35;
@@ -682,11 +679,11 @@ namespace Fbt.Core.Tests
             client.SetPaused(false);
 
             float maxSnapshotCorrection = 0f;
-            for (int step = 0; step < 6; step++)
+            for (int step = 0; step < 10; step++)
             {
                 now += Simulation.TickDt;
-                var f = client.Tick(Order.None);
-                queue.Enqueue(f);
+                var f = client.Tick(Order.None, now);
+                if (f.Seq != 0) queue.Enqueue(f);
                 queue.ApplyTick(server, home);
                 server.Step();
                 if (server.Tick % SnapshotChunks.TicksPerSnapshot == 0)
@@ -698,24 +695,12 @@ namespace Fbt.Core.Tests
                 client.Remote.Advance(now);
             }
 
-            // Drain remaining 2 queued client ticks on server and apply final snapshot.
-            while (client.PendingCount > 0)
-            {
-                queue.ApplyTick(server, home);
-                server.Step();
-                now += Simulation.TickDt;
-                var before = client.OwnUnit.Position;
-                client.OnSnapshot(Snapshot(server), queue.LastApplied, home.Id, now);
-                maxSnapshotCorrection = System.Math.Max(maxSnapshotCorrection, Vector2.Distance(before, client.OwnUnit.Position));
-            }
-
             Assert.Less(client.Remote.DelayTicks, RemoteInterpolation.MinDelayTicks + 2.5,
                 "Short match pause must not spike RemoteInterpolation.DelayTicks to MaxDelayTicks.");
-            Assert.Less(maxSnapshotCorrection, 0.01f,
-                "Zero reconciliation jump across pause/unpause with pending unacked inputs.");
-            Assert.Less(Vector2.Distance(home.Position, client.OwnUnit.Position), 0.01f,
-                "Pending unacked client inputs survived pause and matched server position on unpause.");
-            Assert.IsNotNull(home.Dash, "Queued dash cast executed on server after unpause.");
+            Assert.AreEqual(0f, maxSnapshotCorrection, 1e-4f,
+                "Zero reconciliation jump across pause/unpause.");
+            Assert.IsNull(home.Dash, "Cleared pre-pause cast must never execute after unpause.");
+            Assert.IsNull(client.OwnUnit.Dash);
         }
 
         [Test]
@@ -773,8 +758,10 @@ namespace Fbt.Core.Tests
             Assert.Greater(client.Remote.RenderTick, prePauseRenderTick);
             Assert.Less(client.Remote.DelayTicks, RemoteInterpolation.MinDelayTicks + 2.5);
 
+            double preResetRenderTick = client.Remote.RenderTick;
             client.ResetControl(Snapshot(server), remote.Id, now);
-            Assert.AreEqual(server.Tick - client.Remote.DelayTicks, client.Remote.RenderTick, 0.05);
+            Assert.GreaterOrEqual(client.Remote.RenderTick, preResetRenderTick - 1e-9, "control switch must not rewind RenderTick");
+            Assert.LessOrEqual(client.Remote.RenderTick, server.Tick + 1e-9);
             Assert.AreEqual(2, client.Remote.World.Units.Count);
 
             uint spoofSeq = queue.LastApplied + 1;
@@ -783,7 +770,7 @@ namespace Fbt.Core.Tests
             server.Step();
             queue.Enqueue(new InputFrame(spoofSeq + 1, Order.None, server.Tick - 4.0));
             queue.ApplyTick(server, home);
-            Assert.Greater(home.ViewLag, 3.5f);
+            Assert.AreEqual(0f, home.ViewLag);
         }
 
         [Test]
@@ -929,17 +916,17 @@ namespace Fbt.Core.Tests
             Assert.IsNull(u.MoveTarget);
             Assert.IsNull(u.Casting);
 
-            // Deferred reconcile ingests multiple snapshots without replaying until ReconcilePending().
+            // Under unified server timeline, IngestSnapshot applies immediately with zero pending rollback replay.
             client.SetPaused(false);
             client.Tick(Order.Move(new Vector2(200f, 0f)));
             server.Step();
             Assert.IsTrue(client.IngestSnapshot(Snapshot(server), q.LastApplied, u.Id, 0.1));
             server.Step();
             Assert.IsTrue(client.IngestSnapshot(Snapshot(server), q.LastApplied, u.Id, 0.12));
-            Assert.IsTrue(client.HasPendingReconcile);
+            Assert.IsFalse(client.HasPendingReconcile);
             client.ReconcilePending();
             Assert.IsFalse(client.HasPendingReconcile);
-            Assert.AreEqual(server.Tick + 1, client.World.Tick);
+            Assert.LessOrEqual(client.World.Tick, server.Tick);
         }
 
         [Test]
@@ -1004,6 +991,181 @@ namespace Fbt.Core.Tests
             }
             Assert.IsNull(DanteClockModifier.Of(bat));
             Assert.AreEqual(MetalBatTalents.UnbrokenSpiritMaxSpirit, d.Spirit, 0.01f);
+        }
+
+        [Test]
+        public void InputPacket_WriteTo_PreservesDiscreteCastBeyondMaxFrames()
+        {
+            var frames = new List<InputFrame> { new InputFrame(1, Order.Cast(0, new Vector2(500f, 0f))) };
+            for (uint s = 2; s <= InputPacket.MaxFrames + 10; s++)
+                frames.Add(new InputFrame(s, Order.Move(new Vector2(s * 10f, 0f))));
+
+            var bytes = InputPacket.Write(frames);
+            var read = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(bytes, read));
+            Assert.AreEqual(InputPacket.MaxFrames, read.Count);
+            Assert.AreEqual(1u, read[0].Seq, "unacked discrete Cast must stay in the wire packet even past MaxFrames moves");
+            Assert.AreEqual(OrderKind.Cast, read[0].Order.Kind);
+            Assert.AreEqual((uint)(InputPacket.MaxFrames + 10), read[read.Count - 1].Seq, "newest move must also be included");
+            for (int i = 1; i < read.Count; i++)
+                Assert.Greater(read[i].Seq, read[i - 1].Seq, "emitted frames must stay strictly ordered by seq");
+        }
+
+        [Test]
+        public void ServerInputQueue_BurstShedding_CoalescesMovesAndPreservesDiscreteCast()
+        {
+            var sim = new Simulation();
+            var u = sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var q = new ServerInputQueue();
+
+            uint seq = 0;
+            q.Enqueue(new InputFrame(++seq, Order.Stop()));
+            uint castSeq = ++seq;
+            q.Enqueue(new InputFrame(castSeq, Order.Cast(0, new Vector2(600f, 0f))));
+            // Push > MaxQueued * 2 non-coalescable alternating Move orders plus duplicate moves to force shedding.
+            for (int i = 0; i < ServerInputQueue.MaxQueued * 3; i++)
+            {
+                bool forMaster = (i & 1) == 0;
+                q.Enqueue(new InputFrame(++seq, Order.Move(new Vector2(i * 10f, 0f)).WithMaster(forMaster)));
+                q.Enqueue(new InputFrame(++seq, Order.Move(new Vector2(i * 10f + 5f, 0f)).WithMaster(forMaster)));
+            }
+
+            q.ApplyTick(sim, u); // Applies Stop(1) and triggers CompactAndShed(MaxQueued * 2).
+            Assert.AreEqual(1u, q.LastApplied, "shedding expendable moves must never advance LastApplied past queued discrete Cast");
+
+            q.ApplyTick(sim, u); // Must execute the preserved Cast(2) next tick.
+            Assert.AreEqual(castSeq, q.LastApplied);
+            Assert.IsNotNull(u.Dash, "discrete Cast at head must never be dropped by burst shedding");
+        }
+
+        [Test]
+        public void ClientPrediction_SameTickSetPaused_ClearsPendingAndProtectsRtt()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var client = new ClientPrediction();
+            client.OnSnapshot(Snapshot(server), 0, u.Id, 0.0);
+
+            // Establish a clean 100 ms RTT baseline.
+            var f0 = client.Tick(Order.Move(new Vector2(100f, 0f)), 0.0);
+            server.Step();
+            client.OnSnapshot(Snapshot(server), f0.Seq, u.Id, 0.10);
+            Assert.IsTrue(client.HasMeasuredRtt);
+            Assert.AreEqual(100.0, client.SmoothedRttMs, 1.0);
+
+            // Queue pre-pause orders, then pause on the same server tick.
+            var f1 = client.Tick(Order.Move(new Vector2(200f, 0f)), 0.20);
+            var f2 = client.Tick(Order.Cast(0, new Vector2(600f, 0f)), 0.22);
+            Assert.AreEqual(2, client.PendingCount);
+
+            client.SetPaused(true);
+            Assert.AreEqual(0, client.PendingCount, "same-tick pause must clear pending orders immediately");
+
+            // Hold pause for 5 seconds, unpause, and receive an ack of the pre-pause seq: RTT must stay at ~100 ms.
+            client.SetPaused(false);
+            server.Step();
+            client.OnSnapshot(Snapshot(server), f2.Seq, u.Id, 5.25);
+            Assert.AreEqual(100.0, client.SmoothedRttMs, 1.0, "5-second pause duration must never poison SmoothedRttMs");
+        }
+
+        [Test]
+        public void ClientPrediction_ShouldSendInputPacket_ThrottlesIdleHeartbeatTo4Hz()
+        {
+            var server = new Simulation();
+            var u = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var client = new ClientPrediction();
+            client.OnSnapshot(Snapshot(server), 0, u.Id, 0.0);
+            Assert.IsFalse(client.ShouldSendInputPacket(0.0), "empty pending never transmits");
+
+            // Idle heartbeat enqueued at t=0: transmits immediately once, then throttles to 4 Hz while awaiting ack.
+            var hb = client.Tick(Order.None, 0.0);
+            Assert.AreEqual(1, client.PendingCount);
+            Assert.IsTrue(client.ShouldSendInputPacket(0.0), "initial heartbeat transmits immediately");
+
+            int sendsBeforeInterval = 0;
+            for (int tick = 1; tick < Ticks(ClientPrediction.HeartbeatIntervalSeconds); tick++)
+            {
+                double now = tick * (double)Simulation.TickDt;
+                client.Tick(Order.None, now);
+                if (client.ShouldSendInputPacket(now)) sendsBeforeInterval++;
+            }
+            Assert.AreEqual(0, sendsBeforeInterval, "idle heartbeat must not flood UDP at 60 Hz while waiting for ack");
+            Assert.IsTrue(client.ShouldSendInputPacket(ClientPrediction.HeartbeatIntervalSeconds),
+                "idle heartbeat retransmits once HeartbeatIntervalSeconds elapses");
+            Assert.IsFalse(client.ShouldSendInputPacket(ClientPrediction.HeartbeatIntervalSeconds + Simulation.TickDt));
+
+            // As soon as a real player order arrives, transmit resumes at 60 Hz immediately.
+            client.Tick(Order.Move(new Vector2(300f, 0f)), ClientPrediction.HeartbeatIntervalSeconds + 2 * Simulation.TickDt);
+            Assert.IsTrue(client.ShouldSendInputPacket(ClientPrediction.HeartbeatIntervalSeconds + 2 * Simulation.TickDt));
+            Assert.IsTrue(client.ShouldSendInputPacket(ClientPrediction.HeartbeatIntervalSeconds + 3 * Simulation.TickDt));
+
+            // Karn's algorithm: acking the retransmitted lost heartbeat must not pollute SmoothedRttMs.
+            server.Step();
+            client.OnSnapshot(Snapshot(server), hb.Seq, u.Id, ClientPrediction.HeartbeatIntervalSeconds + 0.10);
+            Assert.IsFalse(client.HasMeasuredRtt, "retransmitted heartbeat ack must not inject retransmit delay into RTT");
+        }
+
+        [Test]
+        public void ServerInputQueue_TailShedMove_AdvancesLastAppliedWhenQueueEmpties()
+        {
+            var sim = new Simulation();
+            var u = sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var q = new ServerInputQueue();
+            var client = new ClientPrediction();
+            client.OnSnapshot(Snapshot(sim), 0, u.Id, 0.0);
+
+            const int discreteCount = ServerInputQueue.MaxQueued * 2 + 1;
+            for (int i = 0; i < discreteCount; i++)
+                q.Enqueue(client.Tick(Order.Stop(), i * 0.001));
+            var tailMove = client.Tick(Order.Move(new Vector2(500f, 0f)), 0.02);
+            q.Enqueue(tailMove);
+            Assert.AreEqual(discreteCount + 1, client.PendingCount);
+
+            // First ApplyTick consumes Stop(1) and triggers CompactAndShed(MaxQueued * 2), shedding tailMove.
+            q.ApplyTick(sim, u);
+            Assert.AreEqual(1u, q.LastApplied, "shedding trailing Move must not advance LastApplied past queued discrete orders");
+
+            for (int i = 1; i < discreteCount; i++)
+                q.ApplyTick(sim, u);
+            Assert.AreEqual(tailMove.Seq, q.LastApplied,
+                "once queue drains empty, LastApplied must advance past shed tail Move so client ack clears pending");
+
+            sim.Step();
+            Assert.IsTrue(client.OnSnapshot(Snapshot(sim), q.LastApplied, u.Id, 0.1));
+            Assert.AreEqual(0, client.PendingCount, "client pending list must clear cleanly to 0");
+        }
+
+        [Test]
+        public void OrderReleaseCast_RoundTripsAndReleasesLiShuwenQ_NeverFiresRecastOrBuffers()
+        {
+            var sim = new Simulation();
+            var li = sim.Spawn(0, Vector2.Zero, 2000f, 320f, Loadouts.LiShuwen);
+            var target = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 320f);
+            var q = LiShuwenQ.Of(li);
+            Assert.IsTrue(q.SupportsHoldChargeRelease(li));
+
+            // Wire round-trip of Order.ReleaseCast.
+            var wire = InputPacket.Write(new[] { new InputFrame(7, Order.ReleaseCast(0, new Vector2(400f, 0f))) });
+            var parsed = new List<InputFrame>();
+            Assert.IsTrue(InputPacket.TryRead(wire, parsed));
+            Assert.AreEqual(1, parsed.Count);
+            Assert.AreEqual(OrderKind.ReleaseCast, parsed[0].Order.Kind);
+
+            // Start Q charge, advance 0.3 s, then release early via Order.ReleaseCast.
+            Assert.IsTrue(sim.Apply(li, Order.Cast(0, target.Position)));
+            Assert.AreEqual(q, li.Casting);
+            for (int i = 0; i < Ticks(0.3); i++) sim.Step();
+            Assert.AreEqual(q, li.Casting);
+            Assert.IsTrue(sim.Apply(li, parsed[0].Order));
+            Assert.IsNotNull(li.Dash, "Order.ReleaseCast must launch charged LiShuwenQ early");
+
+            // Complete dash to hit target and open Q2 recast; a late ReleaseCast must be a no-op (never fire Q2 or buffer).
+            for (int i = 0; i < Ticks(0.4); i++) sim.Step();
+            Assert.IsTrue(q.RecastOpen);
+            Assert.IsFalse(q.Recast.SupportsHoldChargeRelease(li));
+            Assert.IsFalse(sim.Apply(li, Order.ReleaseCast(0, target.Position)));
+            Assert.IsTrue(q.RecastOpen, "late Order.ReleaseCast must never trigger Q2 recast");
+            Assert.AreEqual(0, li.BufferedOrders.Count);
         }
     }
 }
