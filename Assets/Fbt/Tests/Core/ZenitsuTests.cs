@@ -310,7 +310,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, -East)));
             Assert.AreEqual(3050f, zenitsu.Dash.Speed, 0.03f);
             Assert.AreEqual(1, zenitsu.Dash.Params.Level);
-            Assert.AreEqual(15f, Q.CooldownRemaining);
+            Assert.AreEqual(20f, Q.CooldownRemaining);
             Assert.IsFalse(zenitsu.IsDirectOnly);
             // Ikki's D slows the first second of this dash, even though the charge is already over.
             bool firstStunned = false;

@@ -644,7 +644,6 @@ namespace Fbt.Core
         public override float AgilityBonus => Boost.EffectiveBonusAgility(Parent) + (IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f);
         public override float IntelligenceBonus => IsCursed ? IkkiTalents.CursedShuraAllStatsBonus : 0f;
         public override float MoveSpeedAbsolute => Boost.EffectiveMoveSpeed(Parent);
-        public override bool DisablesHealing => IsCursed;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong && !IsPermanent;
         public int LevelBonus => Boost.LevelBonus;
         public override int CombatLevelBonus => IsCursed ? IkkiTalents.CursedShuraLevelBonus : 0;

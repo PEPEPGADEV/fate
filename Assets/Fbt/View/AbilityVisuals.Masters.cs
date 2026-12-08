@@ -380,15 +380,19 @@ namespace Fbt.View
         {
             if (!(a is IlyasvielBlessing bl)) return null;
             bool upgraded = u?.MasterUpgraded == true;
+            float duration = upgraded ? bl.UpgradedDuration : bl.Duration;
             float dmgPct = upgraded ? bl.UpgradedBonusDamagePct : bl.BonusDamagePct;
             float gainPct = upgraded ? bl.UpgradedGainPct : bl.GainPct;
             var b = DescriptionBlocks.Create()
                 .Summary(upgraded
-                    ? "Снимает ослабления с героя и надолго усиливает его боевой уровень, урон и накопление ресурсов."
-                    : "Надолго усиливает боевой уровень, урон и накопление ресурсов героя.")
-                .Stat("Длительность", DescriptionBlocks.Val(DescriptionBlocks.Sec(IlyasvielBlessing.BuffDuration, "0")))
-                .Stat("Боевой LVL", $"{DescriptionBlocks.Accent("+1 LVL")} {DescriptionBlocks.Muted("(не выше LVL 5)")}")
-                .Stat("Урон героя", upgraded
+                    ? "Снимает ослабления с героя и усиливает его боевой уровень, урон и накопление ресурсов."
+                    : "Усиливает урон и накопление классовых ресурсов героя.")
+                .Stat("Длительность", upgraded
+                    ? DescriptionBlocks.Guard(DescriptionBlocks.Sec(duration, "0"))
+                    : DescriptionBlocks.Val(DescriptionBlocks.Sec(duration, "0")));
+            if (upgraded)
+                b.Stat("Боевой LVL", $"{DescriptionBlocks.Accent("+1 LVL")} {DescriptionBlocks.Muted("(не выше LVL 5)")}");
+            b.Stat("Урон героя", upgraded
                     ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(dmgPct, "0")}%")
                     : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(dmgPct, "0")}%"))
                 .Stat("Ресурсы героя", $"{(upgraded ? DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(gainPct, "0")}%") : DescriptionBlocks.Val($"+{DescriptionBlocks.Num(gainPct, "0")}%"))} к приросту классовых ресурсов");

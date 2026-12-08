@@ -27,8 +27,8 @@
 			"fuse_duration" "3.0"
 			"inner_radius" "500"
 			"outer_radius" "1100"
-			"inner_damage" "800"
-			"outer_damage" "250"
+			"inner_damage" "1600"
+			"outer_damage" "500"
 			"inner_stun_duration" "2.0"
 			"outer_stun_duration" "1.0"
 		}

@@ -40,9 +40,9 @@
 
             <ui:VisualElement name="round-zone-bar" class="round-zone-bar" picking-mode="Ignore">
                 <ui:Label name="zone-pending" text="ЗОНА ЧЕРЕЗ 25 с" class="zone-pending" picking-mode="Ignore" />
-                <ui:Label name="zone-ally" text="Синие: 0%" class="zone-side zone-ally" picking-mode="Ignore" />
+                <ui:Label name="zone-ally" text="Команда 1: 0%" class="zone-side zone-ally" picking-mode="Ignore" />
                 <ui:Label name="zone-divider" text="◆" class="zone-divider" picking-mode="Ignore" />
-                <ui:Label name="zone-enemy" text="Красные: 0%" class="zone-side zone-enemy" picking-mode="Ignore" />
+                <ui:Label name="zone-enemy" text="Команда 2: 0%" class="zone-side zone-enemy" picking-mode="Ignore" />
             </ui:VisualElement>
 
             <ui:Label name="speed-badge" class="speed-badge" picking-mode="Ignore" />
@@ -510,8 +510,8 @@
                                     <ui:Button name="round-restart-btn" text="РЕСТАРТ" />
                                 </ui:VisualElement>
                                 <ui:VisualElement class="drawer-btn-row">
-                                    <ui:Button name="win-blue-btn" text="+1 СИНИЕ" class="drawer-team-blue" />
-                                    <ui:Button name="win-red-btn" text="+1 КРАСНЫЕ" class="drawer-team-red" />
+                                    <ui:Button name="win-blue-btn" text="+1 КОМ. 1" class="drawer-team-blue" />
+                                    <ui:Button name="win-red-btn" text="+1 КОМ. 2" class="drawer-team-red" />
                                 </ui:VisualElement>
                                 <ui:Toggle name="no-time-limit" class="settings-toggle drawer-toggle" label="Без лимита времени" />
                                 <ui:Toggle name="preview-podium" class="settings-toggle drawer-toggle drawer-toggle-last" label="Сцена пьедестала" tooltip="Показать 3D-сцену итогов матча с пьедесталами номинаций" />

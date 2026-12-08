@@ -57,7 +57,7 @@ namespace Fbt.Core
         public const int ZoneSlotCount = ZoneColumnCount * ZoneRowCount;
         public const int ZoneShiftSmallThreshold = 3;
         public const int GrailGrantRound = 6;
-        public const float GrailStatBonus = 25f;
+        public const float GrailStatBonus = 10f;
         public const int GrailBoonCount = 3;
         public const float BaseShopRadius = 900f;
         /// <summary>Price multiplier when buying remote-eligible consumables outside both bases (1.5×).</summary>

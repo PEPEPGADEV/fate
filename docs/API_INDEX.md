@@ -586,7 +586,7 @@ const float DefaultZoneRadius = 1200f
 const float DefeatConfirmDuration = 7f
 const int GrailBoonCount = 3
 const int GrailGrantRound = 6
-const float GrailStatBonus = 25f
+const float GrailStatBonus = 10f
 const int MasterRefreshSealsCost = 5000
 const int MasterSealShopCost = 3000
 const float MaxOvertimeSeconds = 3600f
@@ -1027,6 +1027,9 @@ static void ClearActiveNav(MapNavGrid nav)
 static void SetActiveNav(MapNavGrid nav)
 bool CanPreview { get; }
 bool HasPendingSessionStart { get; }
+bool IsHostAuthority { get; }
+bool IsSessionActive { get; }
+bool IsSoloSandbox { get; }
 IReadOnlyList<LobbySlotInfo> LobbySlots { get; }
 NetworkManager Network { get; }
 double PingMs { get; }
@@ -1304,6 +1307,7 @@ static void BorderColor(VisualElement el, Color c)
 static void Pad(VisualElement el, float v, float h)
 static void Radius(VisualElement el, float r)
 static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim)
+static void ResolveTeamRelation(Unit unit, Unit own, out bool isAlly, out bool isTeamColorMode)
 static VisualElement Row()
 static void SetClass(VisualElement el, string className, bool enabled)
 static void SetDisplay(VisualElement el, DisplayStyle next)
@@ -1336,7 +1340,6 @@ internal static void GetOverheadStacks(Unit unit, Unit viewer, out int tremorSta
 ### ItemVisual
 ```csharp
 const string DoomShroomBoomMdx = "war3mapimported/az_wsy_misslie.mdx"
-const string DoomShroomHitMdx = "war3mapimported/fire-chen-hit1.mdx"
 const string DoomShroomMdx = "war3mapimported/doomshroom.mdx"
 static readonly string[] Effects
 static Texture2D RelicTokenIcon { get; }

@@ -286,15 +286,16 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Ilyasviel F buff: +1 Combat LVL (up to 5), outgoing damage %, and resource gain %.</summary>
+    /// <summary>Ilyasviel F buff: outgoing damage %, resource gain %, and (when upgraded) +1 Combat LVL (up to 5).</summary>
     public sealed class IlyasvielBlessingModifier : Modifier
     {
         public float DamagePct { get; internal set; }
         public float GainPct { get; internal set; }
-        public float TotalDuration { get; internal set; } = 30f;
+        public float TotalDuration { get; internal set; } = 15f;
+        public int LevelBonus { get; internal set; } = 1;
         public override float OutgoingDamagePercent => DamagePct;
         public override float ResourceGainPercent => GainPct;
-        public override int CombatLevelBonus => 1;
+        public override int CombatLevelBonus => LevelBonus;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
 
         public static IlyasvielBlessingModifier Of(Unit unit)
@@ -303,15 +304,23 @@ namespace Fbt.Core
             return null;
         }
 
-        internal override void Write(BinaryWriter w) { w.Write(DamagePct); w.Write(GainPct); w.Write(TotalDuration); }
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(DamagePct);
+            w.Write(GainPct);
+            w.Write(TotalDuration);
+            w.Write((byte)Math.Clamp(LevelBonus, 0, 5));
+        }
         internal override void Read(BinaryReader r)
         {
             DamagePct = r.ReadSingle();
             GainPct = r.ReadSingle();
             TotalDuration = r.ReadSingle();
+            byte levelBonus = r.ReadByte();
             if (!(DamagePct >= 0f && DamagePct <= 500f) || !(GainPct >= 0f && GainPct <= 500f)
-                || !(TotalDuration > 0f) || float.IsInfinity(TotalDuration))
+                || !(TotalDuration > 0f) || float.IsInfinity(TotalDuration) || levelBonus > 5)
                 throw new InvalidDataException("Bad Ilyasviel blessing modifier.");
+            LevelBonus = levelBonus;
         }
     }
 

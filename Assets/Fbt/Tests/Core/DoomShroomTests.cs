@@ -69,7 +69,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1, mirror.Projectiles.Count);
             Assert.AreEqual(ItemId.DoomShroom, mirror.Projectiles[0].SourceItem);
 
-            // Detonates at 3.0 s: inner (<=500) takes 800 mag + 2s stun, outer (500..1100) takes 250 mag + 1s stun; ally & far untouched.
+            // Detonates at 3.0 s: inner (<=500) takes 1600 mag + 2s stun, outer (500..1100) takes 500 mag + 1s stun; ally & far untouched.
+            Assert.AreEqual(1600f, ItemCatalog.DoomShroomInnerDamage, 0.01f);
+            Assert.AreEqual(500f, ItemCatalog.DoomShroomOuterDamage, 0.01f);
             Run(1.6);
             Assert.AreEqual(0, sim.Projectiles.Count);
             Assert.AreEqual(2000f, ally.Health, 0.01f, "Doom Shroom must not damage allies.");
@@ -79,8 +81,8 @@ namespace Fbt.Core.Tests
 
             float expectedInner = 2000f - ItemCatalog.DoomShroomInnerDamage * (1f - enemyInner.MagicResistance);
             float expectedOuter = 2000f - ItemCatalog.DoomShroomOuterDamage * (1f - enemyOuter.MagicResistance);
-            Assert.AreEqual(expectedInner, enemyInner.Health, 0.5f, "Inner enemy takes 800 magical damage.");
-            Assert.AreEqual(expectedOuter, enemyOuter.Health, 0.5f, "Outer enemy takes 250 magical damage.");
+            Assert.AreEqual(expectedInner, enemyInner.Health, 0.5f, "Inner enemy takes 1600 magical damage.");
+            Assert.AreEqual(expectedOuter, enemyOuter.Health, 0.5f, "Outer enemy takes 500 magical damage.");
             Assert.IsTrue(enemyInner.IsStunned);
             Assert.IsTrue(enemyOuter.IsStunned);
 

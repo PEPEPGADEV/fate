@@ -65,8 +65,8 @@ namespace Fbt.Core.Tests
         }
 
         [TestCase(0d, 4, 1, 31.2609375f)]
-        [TestCase(3d, 6, 2, 31.2609375f)]
-        [TestCase(6d, 8, 3, 41.68125f)]
+        [TestCase(3d, 6, 1, 31.2609375f)]
+        [TestCase(6d, 8, 2, 41.68125f)]
         public void CloseSeries_HitsPrimaryAndCollateralOnceEveryPass(double charge, int passes, int level, float hit)
         {
             if (charge >= 6d) { sim.AddTalentCurrency(caster, TalentTier.Yellow, 1); Assert.IsTrue(sim.UnlockTalent(caster, ZenitsuTalents.LightningForm)); }
@@ -138,24 +138,33 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void LongApproach_IsHarmless_WaitsHalfSecond_ThenAimsAtLockedCenterWithoutFollowing()
+        public void LongApproach_IsHarmless_ReaimsAtWindupStart_ThenLocksThroughHalfSecondWindup()
         {
             var target = Enemy(2500f); var other = Enemy(1000f, 420f);
             Start(target, 3d);
             Assert.AreEqual(ThunderDanceStage.Approach, T.Stage);
             Assert.IsTrue(caster.Dash.Params.NoUnitHits);
+            // Enemy walks laterally during the zigzag approach: DistantWindup re-aims toward their live position.
+            Position(target, new Vector2(2500f, 400f));
             Until(ThunderDanceStage.DistantWindup);
-            Assert.AreEqual(2250f, caster.Position.X, 0.02f);
-            Assert.AreEqual(0f, caster.Position.Y, 0.02f);
+            var windupPos = caster.Position;
+            Assert.AreEqual(2250f, windupPos.X, 0.02f);
+            Assert.AreEqual(0f, windupPos.Y, 0.02f);
             Assert.AreEqual(10000f, other.Health);
             Assert.AreEqual(10000f, target.Health);
-            Position(target, new Vector2(2400f, 500f));
+            var aimedAtWindup = Vector2.Normalize(new Vector2(2500f, 400f) - windupPos);
+            Assert.Greater(Vector2.Dot(Vector2.Normalize(caster.Facing), aimedAtWindup), 0.99f,
+                "Entering DistantWindup must re-aim toward visible target's live position.");
+            // Enemy then blinks away during the 0.5s windup: Final dash stays locked to windup aim.
+            Position(target, new Vector2(2400f, -600f));
             Run(0.4); Assert.AreEqual(ThunderDanceStage.DistantWindup, T.Stage);
             Until(ThunderDanceStage.Final);
-            Assert.AreEqual(0f, caster.Dash.Destination.Y, 0.05f, "Zenitsu T must not re-aim toward a displaced enemy.");
-            Assert.AreEqual(2250f + T.FinalRange, caster.Dash.Destination.X, 0.5f);
+            var dashDir = Vector2.Normalize(caster.Dash.Destination - windupPos);
+            Assert.Greater(Vector2.Dot(dashDir, aimedAtWindup), 0.99f,
+                "Zenitsu T Final must not follow a target displaced during the 0.5s windup.");
+            Assert.AreEqual(T.FinalRange, Vector2.Distance(windupPos, caster.Dash.Destination), 0.5f);
             Until(ThunderDanceStage.None);
-            Assert.AreEqual(10000f, target.Health, 0.02f, "Enemy who blinked off the locked line must not be hit.");
+            Assert.AreEqual(10000f, target.Health, 0.02f, "Enemy who blinked off the windup line must not be hit.");
         }
 
         [Test]
@@ -206,10 +215,11 @@ namespace Fbt.Core.Tests
             var target = Enemy(1000f);
             sim.Apply(caster, Order.Cast(1, East)); Run(0.4);
             sim.Apply(caster, Order.CastOn(8, target.Id, target.Position));
-            Assert.AreEqual(3f, caster.CastRemaining, 0.001f);
+            float remainingAtStart = caster.CastRemaining;
+            Assert.AreEqual(3f - ZenitsuD.BasePassiveChargePerSecond * 0.4f, remainingAtStart, 0.01f);
             Run(0.5); sim.ApplyModifier<StunModifier>(caster, target, 0.1f); sim.Step();
             Assert.IsNull(caster.Casting);
-            Assert.AreEqual(3.5f, ZenitsuD.Of(caster).StoredCharge, 0.001f);
+            Assert.AreEqual(3.5f + ZenitsuD.BasePassiveChargePerSecond * (0.4f + 0.5f + Simulation.TickDt), ZenitsuD.Of(caster).StoredCharge, 0.02f);
             Assert.AreEqual(0f, T.CooldownRemaining, 0.02f);
         }
 

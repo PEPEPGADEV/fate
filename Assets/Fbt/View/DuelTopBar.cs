@@ -60,7 +60,8 @@ namespace Fbt.View
             int count = world != null ? world.Units.Count : 0;
             while (cards.Count < count) cards.Add(CreateCard(cards.Count));
 
-            int ownTeam = own?.Team ?? 0;
+            int ownTeam = own != null ? own.Team : -1;
+            int leftTeam = ownTeam >= 0 ? ownTeam : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
             int allyAliveCount = 0, enemyAliveCount = 0;
             bool canSelect = net != null && net.CanPreview;
             bool roundsEnabled = world != null && world.Rounds.Enabled;
@@ -100,20 +101,21 @@ namespace Fbt.View
                 var nextPick = (canSelect || playerInput != null) ? PickingMode.Position : PickingMode.Ignore;
                 if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
 
-                bool isAllySide = unit.Team == ownTeam;
-                if (isAllySide && unit.IsAlive) allyAliveCount++;
-                else if (!isAllySide && unit.IsAlive) enemyAliveCount++;
+                bool isLeftSide = unit.Team == leftTeam;
+                bool isFriendly = own == null || unit.Team == ownTeam;
+                if (isLeftSide && unit.IsAlive) allyAliveCount++;
+                else if (!isLeftSide && unit.IsAlive) enemyAliveCount++;
 
-                if (card.Root.parent == null || card.InAllies != isAllySide)
+                if (card.Root.parent == null || card.InAllies != isLeftSide)
                 {
-                    card.InAllies = isAllySide;
-                    (isAllySide ? alliesContainer : enemiesContainer).Add(card.Root);
+                    card.InAllies = isLeftSide;
+                    (isLeftSide ? alliesContainer : enemiesContainer).Add(card.Root);
                 }
 
                 bool dead = !unit.IsAlive;
                 bool disconnected = !dead && net != null && net.IsUnitDisconnected(unit.Id);
                 bool fogged = false;
-                if (!isAllySide && !dead)
+                if (!isFriendly && !dead)
                 {
                     if (unit.IsHiddenByItem)
                     {
@@ -159,8 +161,8 @@ namespace Fbt.View
                 }
 
                 HudChrome.SetClass(card.Root, "own-card", isOwn);
-                HudChrome.SetClass(card.Root, "ally-card", isAllySide && !isOwn);
-                HudChrome.SetClass(card.Root, "enemy-card", !isAllySide);
+                HudChrome.SetClass(card.Root, "ally-card", isLeftSide && !isOwn);
+                HudChrome.SetClass(card.Root, "enemy-card", !isLeftSide);
                 HudChrome.SetClass(card.Root, "dead", dead);
                 HudChrome.SetClass(card.Root, "fogged", fogged);
                 HudChrome.SetClass(card.Root, "stunned", !dead && !fogged && unit.IsStunned);
@@ -180,7 +182,7 @@ namespace Fbt.View
 
                 if (card.GoldLabel != null)
                 {
-                    if (isAllySide)
+                    if (isFriendly)
                     {
                         HudChrome.SetVisibility(card.GoldLabel, Visibility.Visible);
                         if (unit.Gold != card.ShownGold)
@@ -203,7 +205,7 @@ namespace Fbt.View
                     HudChrome.SetDisplay(card.Overlay, overlay.Length > 0);
                 }
 
-                UpdateUltPip(card, drawnSim, unit, showUlt: isAllySide);
+                UpdateUltPip(card, drawnSim, unit, showUlt: isFriendly);
             }
 
             if (aliveAlly != null && (allyAliveCount != shownAllyAlive || enemyAliveCount != shownEnemyAlive))
@@ -220,8 +222,8 @@ namespace Fbt.View
             }
 
             bool useRoundScore = world != null && world.Rounds.Enabled;
-            int allyVal = useRoundScore ? world.Rounds.ScoreOf(ownTeam) : allyAliveCount;
-            int enemyVal = useRoundScore ? world.Rounds.ScoreOf(1 - ownTeam) : enemyAliveCount;
+            int allyVal = useRoundScore ? world.Rounds.ScoreOf(leftTeam) : allyAliveCount;
+            int enemyVal = useRoundScore ? world.Rounds.ScoreOf(1 - leftTeam) : enemyAliveCount;
 
             if (scoreAlly != null && allyVal != shownAllyScore)
             {

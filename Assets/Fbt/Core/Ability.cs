@@ -56,6 +56,8 @@ namespace Fbt.Core
     public interface IVectorBounceAbility
     {
         bool CanVectorCast(Unit caster);
+        /// <summary>True when a plain (non-vector) cast passes through obstacles, so aiming through a wall stays straight unless the player explicitly drags a reflection off the wall.</summary>
+        bool PassesThroughTerrain(Unit caster) => false;
         bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
             out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd);
     }

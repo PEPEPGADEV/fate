@@ -163,11 +163,23 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void IlyasvielF_CastableWhileHeroStunned_BoostsCombatLevelDamageAndChargeGain_AndUpgradedDispels()
+        public void IlyasvielF_CastableWhileHeroStunned_Base15sNoLvl_Upgraded25sPlus1LvlAndDispel()
         {
             var (zen, ilya) = SpawnPair(Loadouts.Zenitsu, Loadouts.Ilyasviel);
             var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 300f, Loadouts.Ikki);
 
+            // Base Ilyasviel F: 15 s, +10% damage, +25% resource gain, NO +1 Combat LVL, no dispel.
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Run(IlyasvielBlessing.Of(ilya).CastTime + 0.02);
+            var baseMod = IlyasvielBlessingModifier.Of(zen);
+            Assert.IsNotNull(baseMod);
+            Assert.AreEqual(15f, baseMod.TotalDuration, 1e-3f);
+            Assert.AreEqual(1.10f, zen.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(1.25f, zen.ResourceGainMultiplier, 1e-4f);
+            Assert.AreEqual(0, zen.CombatLevelBonus, "Base Ilyasviel F must not grant +1 LVL");
+            Assert.AreEqual(3, ZenitsuF.Of(zen).EffectiveCombatLevel(zen), "Zenitsu F stays LVL 3 without Master upgrade");
+
+            ClearCooldowns();
             sim.ApplyModifier<StunModifier>(zen, enemy, 5f);
             ilya.MasterUpgraded = true;
             Assert.IsTrue(sim.Apply(zen, Order.Cast(4, Vector2.Zero).WithMaster()), "Ilya F usable while hero is stunned");
@@ -176,9 +188,11 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(zen.IsStunned, "Upgraded Ilya F strong-dispelled hero stun");
             var mod = IlyasvielBlessingModifier.Of(zen);
             Assert.IsNotNull(mod);
-            Assert.AreEqual(1.25f, zen.OutgoingDamageMultiplier, 1e-4f);
+            Assert.AreEqual(25f, mod.TotalDuration, 1e-3f);
+            Assert.AreEqual(1.20f, zen.OutgoingDamageMultiplier, 1e-4f);
             Assert.AreEqual(1.35f, zen.ResourceGainMultiplier, 1e-4f);
-            Assert.AreEqual(4, ZenitsuF.Of(zen).EffectiveCombatLevel(zen), "Zenitsu F boosted from LVL 3 to LVL 4");
+            Assert.AreEqual(1, zen.CombatLevelBonus);
+            Assert.AreEqual(4, ZenitsuF.Of(zen).EffectiveCombatLevel(zen), "Upgraded Zenitsu F boosted from LVL 3 to LVL 4");
 
             // Zenitsu Q charges 35% faster (3.0s full charge completes in ~2.23s).
             Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(900f, 0f))));
@@ -359,7 +373,7 @@ namespace Fbt.Core.Tests
             var (zen, len) = SpawnPair(Loadouts.Zenitsu, Loadouts.Len);
             Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero))); // Zenitsu D refill (+3 reserve)
             Run(0.45);
-            Assert.AreEqual(3f, ZenitsuD.Of(zen).StoredCharge, 0.01f);
+            Assert.AreEqual(3f + ZenitsuD.BasePassiveChargePerSecond * 0.45f, ZenitsuD.Of(zen).StoredCharge, 0.02f);
 
             // Start Zenitsu R (6s max charge -> spends all 3 reserve, leaving 3s cast), then cancel via Move: 0 CD + refund!
             Assert.IsTrue(sim.Apply(zen, Order.Cast(7, new Vector2(800f, 0f))));

@@ -9,8 +9,11 @@ namespace Fbt.View
     public sealed partial class PlayerInput
     {
         const float VectorHoldDelaySeconds = 0.16f;
-        const float VectorDragPixels = 18f;
+        const float VectorDragPixels = 32f;
+        const float VectorPassThroughDragPixels = 44f;
         const float VectorSteerMinSimDist = 36f;
+        const float VectorPassThroughDragNormalDot = 0.15f;
+        const float VectorBounceNormalDot = 0.08f;
 
         int vectorSlot = -1;
         int vectorKeySlot = -1;
@@ -154,32 +157,49 @@ namespace Fbt.View
                     stillHeld = IsBaseBindHeld(heldBind, keyboard, mouse);
                 }
 
+                bool passesThrough = vb.PassesThroughTerrain(controlled);
+                float dragSq = (mousePos - vectorStartMouse).sqrMagnitude;
                 if (!vectorEngaged)
                 {
                     bool heldLong = (Time.unscaledTime - vectorPressTime) >= VectorHoldDelaySeconds;
-                    bool dragged = (mousePos - vectorStartMouse).sqrMagnitude >= VectorDragPixels * VectorDragPixels;
+                    float engageDrag = passesThrough ? VectorPassThroughDragPixels : VectorDragPixels;
+                    bool dragged = dragSq >= engageDrag * engageDrag;
                     if (heldLong || dragged) vectorEngaged = true;
                 }
 
-                if (vectorEngaged && !vectorAnchorHitWall)
+                if (!passesThrough && vectorEngaged && !vectorAnchorHitWall)
                 {
                     vectorAnchorPoint = castPoint;
                     if (vb.ComputeVectorRoute(world, controlled, castPoint, null, out _, out _, out _))
                         vectorAnchorHitWall = true;
                 }
 
+                bool hasBouncePreview = false;
+                System.Numerics.Vector2 bounceHit = default, bounceEnd = default;
+                if (vectorEngaged && vectorAnchorHitWall)
+                {
+                    hasBouncePreview = passesThrough
+                        ? TryComputePassThroughBounceRoute(world, controlled, vb, vectorAnchorPoint, castPoint, dragSq, out bounceHit, out bounceEnd)
+                        : TryComputePreviewRoute(world, controlled, vb, vectorAnchorPoint, castPoint, out bounceHit, out bounceEnd);
+                }
+
                 if (released)
                 {
                     int slot = vectorSlot;
                     int index = vectorAbilityIndex;
-                    bool castAsVector = vectorEngaged && vectorAnchorHitWall;
                     var anchor = vectorAnchorPoint;
                     CancelVectorAim();
 
-                    if (castAsVector && ComputeBounceAngleForCursor(world, controlled, vb, anchor, castPoint, out float finalAngle))
+                    if (hasBouncePreview)
+                    {
+                        var d2 = bounceEnd - bounceHit;
+                        float finalAngle = d2.LengthSquared() > 1e-4f ? MathF.Atan2(d2.Y, d2.X) : 0f;
                         QueueCommandOrder(Order.CastVector(index, anchor, finalAngle));
+                    }
                     else
+                    {
                         TryCastSlot(world, commandHero, controlled, slots, slot, castPoint, mousePos, comboFlight, forMaster);
+                    }
                     return;
                 }
 
@@ -193,14 +213,14 @@ namespace Fbt.View
                 {
                     var ab = world.ActiveForm(controlled, vectorAbilityIndex);
                     var originPos = DrawnSimPos(controlled);
-                    if (vectorAnchorHitWall && TryComputePreviewRoute(world, controlled, vb, vectorAnchorPoint, castPoint, out var hit1, out var end2))
+                    if (hasBouncePreview)
                     {
                         Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
-                        route[0] = hit1;
-                        route[1] = end2;
+                        route[0] = bounceHit;
+                        route[1] = bounceEnd;
                         hud.ShowDashRoute(originPos, route);
                         vectorPreviewHasBounce = true;
-                        vectorPreviewBouncePoint = hit1;
+                        vectorPreviewBouncePoint = bounceHit;
                     }
                     else
                     {
@@ -240,15 +260,35 @@ namespace Fbt.View
             return vb.ComputeVectorRoute(world, controlled, anchor, steerAngle, out hit1, out _, out end2);
         }
 
-        static bool ComputeBounceAngleForCursor(Simulation world, Unit controlled, IVectorBounceAbility vb,
-            System.Numerics.Vector2 anchor, System.Numerics.Vector2 cursor, out float angle)
+        static bool TryComputePassThroughBounceRoute(Simulation world, Unit controlled, IVectorBounceAbility vb,
+            System.Numerics.Vector2 anchor, System.Numerics.Vector2 cursor, float mouseDragSq,
+            out System.Numerics.Vector2 hit1, out System.Numerics.Vector2 end2)
         {
-            angle = 0f;
-            if (!TryComputePreviewRoute(world, controlled, vb, anchor, cursor, out var hit1, out var end2))
+            hit1 = default;
+            end2 = default;
+            if (mouseDragSq < VectorPassThroughDragPixels * VectorPassThroughDragPixels)
                 return false;
-            var d2 = end2 - hit1;
-            angle = d2.LengthSquared() > 1e-4f ? MathF.Atan2(d2.Y, d2.X) : 0f;
-            return true;
+            if (!vb.ComputeVectorRoute(world, controlled, anchor, null, out hit1, out var hitNormal, out end2))
+                return false;
+            var drag = cursor - anchor;
+            float dragLenSq = drag.LengthSquared();
+            if (dragLenSq < VectorSteerMinSimDist * VectorSteerMinSimDist)
+                return false;
+            var fromHit = cursor - hit1;
+            float fromHitLenSq = fromHit.LengthSquared();
+            if (fromHitLenSq < VectorSteerMinSimDist * VectorSteerMinSimDist)
+                return false;
+            float normalLenSq = hitNormal.LengthSquared();
+            if (normalLenSq <= 1e-6f)
+                return false;
+            var normal = hitNormal / MathF.Sqrt(normalLenSq);
+            var dragDir = drag / MathF.Sqrt(dragLenSq);
+            var fromHitDir = fromHit / MathF.Sqrt(fromHitLenSq);
+            if (System.Numerics.Vector2.Dot(dragDir, normal) < VectorPassThroughDragNormalDot
+                || System.Numerics.Vector2.Dot(fromHitDir, normal) < VectorBounceNormalDot)
+                return false;
+            float steerAngle = MathF.Atan2(fromHit.Y, fromHit.X);
+            return vb.ComputeVectorRoute(world, controlled, anchor, steerAngle, out hit1, out _, out end2);
         }
     }
 }

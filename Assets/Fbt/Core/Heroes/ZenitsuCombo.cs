@@ -125,7 +125,17 @@ namespace Fbt.Core
         internal override bool PausesDefeatTimer(Unit caster) => Protected && !InFlight;
         public bool IsExcludedFromCaptureZone(Unit caster) => Hidden;
         internal override bool IsComboAnchoredActive(Unit caster) => Active || (caster.IsAlive && caster.Casting == this);
-        internal override bool GrantsEnemyFogVisionActive(Unit caster) => Protected;
+        internal override bool RevealsOwnerToEnemiesActive(Unit caster) => Stage == ThunderComboStage.Dash;
+        internal override bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
+        {
+            if (Hidden)
+            {
+                profile = default;
+                return true;
+            }
+            profile = default;
+            return false;
+        }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => End(sim, caster);
         internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) => owner == unit && Active ? Height : 0f;
 
@@ -323,6 +333,7 @@ namespace Fbt.Core
                     Stage = ThunderComboStage.Dash; LastDashTick = sim.Tick;
                     caster.Knockback = null;
                     caster.Position = RouteStart;
+                    caster.LastBlinkTick = sim.Tick;
                     var p = DashParams.Default(DashAbility.Radius);
                     p.Level = DashAbility.EffectiveCombatLevel(caster); p.FrontOnly = true;
                     p.Duration = DashAbility.Duration + Simulation.TickDt;
@@ -342,7 +353,7 @@ namespace Fbt.Core
                     break;
                 case ThunderComboStage.Return:
                     if (EndAfterDash) End(sim, caster);
-                    else { caster.Position = arenaCenter; Simulation.Face(caster, Vector2.UnitY, true); Stage = ThunderComboStage.Flight; }
+                    else { caster.Position = arenaCenter; caster.LastBlinkTick = sim.Tick; Simulation.Face(caster, Vector2.UnitY, true); Stage = ThunderComboStage.Flight; }
                     break;
             }
         }

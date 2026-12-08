@@ -51,7 +51,8 @@ namespace Fbt.Core.Tests
         {
             sim.Apply(caster, Order.Cast(1, East));
             Run(ZenitsuD.Of(caster).CastTime);
-            Assert.AreEqual(3f, ZenitsuD.Of(caster).StoredCharge);
+            float reserveBefore = ZenitsuD.Of(caster).StoredCharge;
+            Assert.AreEqual(3f + ZenitsuD.BasePassiveChargePerSecond * ZenitsuD.Of(caster).CastTime, reserveBefore, 0.02f);
             Start();
             Assert.AreEqual(400f, G.CooldownRemaining);
             Assert.AreEqual(3f, caster.CastRemaining);
@@ -61,7 +62,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ThunderComboStage.Charging, G.Stage);
             Until(ThunderComboStage.Overcharge);
             Assert.AreEqual(397f, G.CooldownRemaining, 0.01f);
-            Assert.AreEqual(3f, ZenitsuD.Of(caster).StoredCharge);
+            Assert.AreEqual(reserveBefore + ZenitsuD.BasePassiveChargePerSecond * 3f, ZenitsuD.Of(caster).StoredCharge, 0.05f);
         }
 
         [Test]
@@ -163,6 +164,8 @@ namespace Fbt.Core.Tests
             Run(0.2); Assert.AreEqual(ThunderComboStage.DashPrecast, G.Stage);
             Until(ThunderComboStage.Blink); Run(0.25); Assert.IsNull(caster.Dash);
             Until(ThunderComboStage.Dash);
+            Assert.IsTrue(G.Hidden, "Zenitsu 3D model stays hidden during G-Q dash");
+            Assert.IsTrue(caster.RevealsOwnerToEnemies, "Zenitsu must be revealed on map/FoW during G-Q dash");
             Assert.AreEqual(4000f, caster.Dash.Speed, 0.01f);
             Assert.AreEqual(3, caster.Dash.Params.Level);
             Assert.AreEqual(0f, G.Height);
@@ -177,8 +180,9 @@ namespace Fbt.Core.Tests
             Assert.Greater(caster.Position.X, 1499f);
             Until(ThunderComboStage.Flight);
             Assert.AreEqual(Vector2.Zero, caster.Position);
+            float chargeAtFlight = ZenitsuD.Of(caster).StoredCharge;
             Run(0.6);
-            Assert.AreEqual(0f, ZenitsuD.Of(caster).StoredCharge);
+            Assert.AreEqual(chargeAtFlight + ZenitsuD.BasePassiveChargePerSecond * 0.6f, ZenitsuD.Of(caster).StoredCharge, 0.02f);
             Assert.Greater(G.FlightRemaining, 27f - 2f);
             Assert.AreEqual(before - caster.Agility * (G.DashAbility.DamageMultiplier + ZenitsuD.Of(caster).DamageMultiplier) * 0.75f, target.Health, 0.03f);
             Assert.IsFalse(target.IsStunned, "D mark burst from a Combo dash must not stun");
@@ -344,10 +348,13 @@ namespace Fbt.Core.Tests
             G.nextLightning = 10f;
             sim.Apply(caster, Order.CastLine(0, Vector2.Zero, 0f)); Until(ThunderComboStage.Return);
             var d = ZenitsuD.Of(caster);
+            float chargeBeforeBurst = d.StoredCharge;
             float before = G.FlightRemaining;
-            for (int i = Ticks(1f); i > 0 && d.Finishing; i--) { before = G.FlightRemaining; sim.Step(); }
+            int burstTicks = 0;
+            for (int i = Ticks(1f); i > 0 && d.Finishing; i--) { before = G.FlightRemaining; sim.Step(); burstTicks++; }
             Assert.Greater(d.LastBurstTick, 0);
-            Assert.AreEqual(final ? 2f : 0f, d.StoredCharge);
+            float passiveGain = ZenitsuD.BasePassiveChargePerSecond * (burstTicks * Simulation.TickDt);
+            Assert.AreEqual(chargeBeforeBurst + passiveGain + (final ? 2f : 0f), d.StoredCharge, 0.02f);
             Assert.AreEqual(final ? 0f : Math.Min(G.FlightDuration, before - Simulation.TickDt + 2f), G.FlightRemaining, 0.001f);
         }
 
@@ -439,7 +446,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Combo_RevealsEnemiesInFogOfWar_DuringOverchargeAndFlight_RespectsInvisibilityAndWards()
+        public void Combo_GrantsNoEnemyFogVision_AndHidesSkyVisionWhileInFlight_WhileDashIsVisible()
         {
             const int w = 60, h = 10;
             const float cell = 64f;
@@ -462,57 +469,20 @@ namespace Fbt.Core.Tests
             var zen = navSim.Spawn(0, nav.CellCenter(43, 5), 100000f, 350f, Loadouts.Zenitsu);
             var ally = navSim.Spawn(0, nav.CellCenter(43, 7), 100000f, 350f, Loadouts.Ikki);
             var enemy = navSim.Spawn(1, nav.CellCenter(51, 5), 100000f, 350f, Loadouts.Ikki);
-            var enemyMaster = navSim.SpawnMaster(enemy, Loadouts.Rin);
-            enemyMaster.MaxHealth = 100000f;
-            enemyMaster.Health = 100000f;
-            var parkedEnemy = navSim.Spawn(1, nav.CellCenter(53, 5), 100000f, 350f, Loadouts.Ikki);
-            var parkedMaster = navSim.SpawnMaster(parkedEnemy, Loadouts.Kiritsugu);
 
-            Assert.IsTrue(MasterCore.Activate(navSim, enemyMaster, 60f, nav.CellCenter(52, 5)));
-            Assert.AreEqual(MasterState.Active, enemyMaster.MasterState);
-
-            navSim.TryAddItem(enemy, ItemId.WardObserver);
-            int enemyWardSlot = enemy.FindItemSlot(ItemId.WardObserver);
-            var enemyWardPos = nav.CellCenter(51, 7);
-            Simulation.Face(enemy, enemyWardPos - enemy.Position, instant: true);
-            Assert.IsTrue(navSim.Apply(enemy, Order.UseItem(enemyWardSlot, enemyWardPos)));
-            var enemyWard = navSim.Units.Last(u => u.Kind == UnitKind.Ward && u.Team == 1 && u.IsAlive);
-
-            // Before combo: enemy hero, active enemy master, and enemy ward behind wall are hidden in fog.
             Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
-            Assert.IsFalse(navSim.HasTeamEnemyFogVision(1));
             Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemyMaster, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(parkedMaster, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemyWard, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(ally, 1));
 
-            // During Charging: still no fog vision.
             var combo = ZenitsuCombo.Of(zen);
             Assert.IsTrue(navSim.Apply(zen, Order.Cast(9, zen.Position + East)));
-            for (int i = Ticks(1.5); i > 0; i--) navSim.Step();
-            Assert.AreEqual(ThunderComboStage.Charging, combo.Stage);
-            Assert.IsFalse(zen.GrantsEnemyFogVision);
-            Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemyMaster, 0));
-
-            // Overcharge: reveals enemy hero and active master behind wall; parked master and ward stay hidden; team 1 gains no fog vision.
             for (int i = Ticks(3.0); i > 0 && combo.Stage != ThunderComboStage.Overcharge; i--) navSim.Step();
             Assert.AreEqual(ThunderComboStage.Overcharge, combo.Stage);
             combo.nextLightning = 100f;
 
-            Assert.IsTrue(zen.GrantsEnemyFogVision);
-            Assert.IsTrue(navSim.HasTeamEnemyFogVision(0));
-            Assert.IsFalse(navSim.HasTeamEnemyFogVision(1));
-            Assert.IsFalse(navSim.HasTeamSight(enemy.Position, 0));
-            Assert.IsTrue(navSim.IsVisibleToTeam(enemy, 0));
-            Assert.IsTrue(navSim.IsVisibleToTeam(enemyMaster, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(parkedMaster, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemyWard, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(ally, 1));
+            Assert.IsFalse(zen.GrantsEnemyFogVision);
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0), "Overcharge must not reveal enemies in fog");
 
-            // Advance to Flight: fog vision stays active, respects invisibility without Sentry, and combines with allied Sentry.
             for (int i = Ticks(6.0); i > 0 && combo.Stage != ThunderComboStage.Flight; i--)
             {
                 combo.nextLightning = 100f;
@@ -521,38 +491,25 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(ThunderComboStage.Flight, combo.Stage);
             combo.nextLightning = 100f;
 
-            Assert.IsTrue(navSim.HasTeamEnemyFogVision(0));
-            Assert.IsFalse(navSim.HasTeamEnemyFogVision(1));
-            Assert.IsFalse(navSim.HasTeamSight(enemy.Position, 0));
-            Assert.IsTrue(navSim.IsVisibleToTeam(enemy, 0));
-            Assert.IsTrue(navSim.IsVisibleToTeam(enemyMaster, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(parkedMaster, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemyWard, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(ally, 1));
+            Assert.IsTrue(combo.Hidden);
+            Assert.IsFalse(zen.RevealsOwnerToEnemies, "Zenitsu is not revealed while hovering in Flight");
+            Assert.AreEqual(0f, navSim.GetUnitVision(zen).MaxRadius, "Flying Zenitsu grants no vision from sky");
+            Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
+            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0), "Flight must not reveal enemies in fog");
 
-            navSim.ApplyModifier<InvisibleModifier>(enemy, enemy, 10f);
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0), "Invisible enemy stays hidden without Sentry true sight");
-
-            navSim.TryAddItem(ally, ItemId.WardSentry);
-            int sentrySlot = ally.FindItemSlot(ItemId.WardSentry);
-            var sentryPos = nav.CellCenter(46, 5);
-            Simulation.Face(ally, sentryPos - ally.Position, instant: true);
-            Assert.IsTrue(navSim.Apply(ally, Order.UseItem(sentrySlot, sentryPos)));
-            Assert.IsFalse(navSim.HasTeamSight(enemy.Position, 0), "Sentry ward grants no base team sight");
-            Assert.IsTrue(navSim.IsVisibleToTeam(enemy, 0), "Combo fog vision + allied Sentry reveals invisible enemy");
-            navSim.Dispel(enemy, strong: false, buffs: true, debuffs: false);
-
-            // Combo ends: fog vision clears and enemies behind wall are fogged again.
-            for (int i = Ticks(31.0); i > 0 && combo.Stage != ThunderComboStage.None; i--)
+            // G-Q dash reveals Zenitsu on the map / through fog of war to enemies (while keeping 3D model hidden as lightning ball).
+            Assert.IsTrue(navSim.Apply(zen, Order.CastLine(0, nav.CellCenter(43, 5), 0f)));
+            for (int i = Ticks(2.0); i > 0 && combo.Stage != ThunderComboStage.Dash; i--)
             {
                 combo.nextLightning = 100f;
                 navSim.Step();
             }
-            Assert.AreEqual(ThunderComboStage.None, combo.Stage);
-            Assert.IsFalse(zen.GrantsEnemyFogVision);
-            Assert.IsFalse(navSim.HasTeamEnemyFogVision(0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemy, 0));
-            Assert.IsFalse(navSim.IsVisibleToTeam(enemyMaster, 0));
+            Assert.AreEqual(ThunderComboStage.Dash, combo.Stage);
+            Assert.IsTrue(combo.Hidden, "Zenitsu 3D model stays hidden during G-Q");
+            Assert.IsTrue(zen.RevealsOwnerToEnemies, "Zenitsu reveals himself to enemies while flying in G-Q");
+            Assert.IsTrue(navSim.IsVisibleToTeam(zen, 1), "Enemy sees Zenitsu on map/through fog during G-Q dash");
+            Assert.IsTrue(combo.IsExcludedFromCaptureZone(zen), "Zenitsu stays excluded from capture zone during G-Q");
+            Assert.IsFalse(navSim.IsVisibleToTeam(ally, 1));
         }
 
         [Test]

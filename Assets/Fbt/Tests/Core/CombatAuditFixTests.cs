@@ -218,7 +218,7 @@ namespace Fbt.Core.Tests
             Run(0.9);
             Assert.GreaterOrEqual(vf.Stacks, 3);
             Assert.IsTrue(sim.UseItem(vespa, 0, new Vector2(1600f, 0f)));
-            Run(0.5);
+            Run(1.55);
             Assert.IsTrue(vespa.IsHiddenByItem);
             Assert.IsFalse(vf.FlurryActive, "VespaF flurry must not trigger while hidden/invulnerable in VanishStep.");
             Assert.AreEqual(2000f, enemy.Health);
@@ -283,15 +283,17 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.TryAddItem(hero, ItemId.VanishStep));
             Assert.IsTrue(sim.TryAddItem(hero, ItemId.VanishStep));
 
-            // Upgraded Ilyasviel no longer makes VanishStep immediate: cannot cancel active cast, still uses 0.5s fade delay, and shares CD across duplicate slots.
+            // Upgraded Ilyasviel no longer makes VanishStep immediate: cannot cancel active cast, still uses 1.5s fade delay, and shares CD across duplicate slots.
             Assert.IsTrue(sim.Apply(hero, Order.Cast(10, Vector2.Zero)));
             Assert.IsNotNull(hero.Casting);
             Assert.IsFalse(sim.UseItem(hero, 0, new Vector2(400f, 0f)), "Non-immediate VanishStep must not cast mid-cast even with Upgraded Ilyasviel.");
             sim.CancelCast(hero, startCooldown: false);
             Assert.IsTrue(sim.UseItem(hero, 0, new Vector2(400f, 0f)));
-            Assert.IsFalse(hero.IsHiddenByItem, "VanishStep uses 0.5s fade delay even with Upgraded Ilyasviel.");
+            Assert.IsFalse(hero.IsHiddenByItem, "VanishStep uses 1.5s fade delay even with Upgraded Ilyasviel.");
             Assert.Greater(hero.Inventory[0].CooldownRemaining, 0f);
             Assert.Greater(hero.Inventory[1].CooldownRemaining, 0f, "Duplicate VanishStep slots must share cooldown.");
+            Run(1.0);
+            Assert.IsFalse(hero.IsHiddenByItem, "VanishStep must still be fading at 1.0s.");
             Run(0.55);
             Assert.IsTrue(hero.IsHiddenByItem);
 

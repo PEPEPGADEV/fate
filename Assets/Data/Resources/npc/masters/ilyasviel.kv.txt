@@ -42,8 +42,10 @@
 		{
 			"custom_cast_time"                          "1.0"
 			"custom_cooldown"                           "40"
-			"bonus_damage_pct"                          "15"
-			"upgraded_bonus_damage_pct"                 "25"
+			"duration"                                  "15"
+			"upgraded_duration"                         "25"
+			"bonus_damage_pct"                          "10"
+			"upgraded_bonus_damage_pct"                 "20"
 			"gain_pct"                                  "25"
 			"upgraded_gain_pct"                         "35"
 		}

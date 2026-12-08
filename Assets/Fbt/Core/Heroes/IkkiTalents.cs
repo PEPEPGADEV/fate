@@ -70,7 +70,7 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>Shura (F) becomes passive and is always active.</summary>
         public const int EternalShura = 12;
-        /// <summary>Shura disables healing, adds +21 all stats, +75 move speed (725), and +1 extra LVL (+2 total with Shura; F-F LVL 4), reduces cast times by 0.1s, drains 1% current HP/s and -0.5 all stats, -3 move speed &amp; -0.2% dash speed/s (+0.05s cast time per 10s, undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end.</summary>
+        /// <summary>Shura adds +21 all stats, +75 move speed (725), and +1 extra LVL (+2 total with Shura; F-F LVL 4), reduces cast times by 0.1s, drains 1% current HP/s and -0.5 all stats, -3 move speed &amp; -0.2% dash speed/s (+0.05s cast time per 10s, undispellable debuff), auto-casts uncancelably at the start of every round, and lasts until round end (does not disable healing).</summary>
         public const int CursedShura = 13;
 
         public static bool Has(Unit unit, int index) =>

@@ -603,7 +603,7 @@ namespace Fbt.View
                     break;
                 case IlyasvielBlessing:
                     node.Tags.Add(new CodexTag("Работает в оглушении героя", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag(withUpgrade ? "+25% урона, +35% ресурсов · сильное развеивание" : "Улучшение: усиление бонусов и сильное развеивание", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag(withUpgrade ? "25 с · +1 LVL, +20% урона, +35% ресурсов · сильное развеивание" : "Улучшение: 25 с, +1 LVL, +20% урона и сильное развеивание", CodexTagKind.Upgrade));
                     break;
                 case LenDream dream:
                 {

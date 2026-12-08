@@ -618,7 +618,7 @@ namespace Fbt.View
                 IkkiTalents.CursedShura => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/ikki_f", "Шура")
                     .AbilityIcon("G", "Hud/ikki_g", "Итто Шура")
-                    .Summary("Принудительно включает предельно усиленную Шуру в каждом раунде ценой непрерывного истощения и запрета лечения.")
+                    .Summary("Принудительно включает предельно усиленную Шуру в каждом раунде ценой непрерывного истощения.")
                     .TalentPoints("red", "F · НЕОТВРАТИМАЯ ШУРА", "Hud/ikki_f",
                         "Автоматически и неотменяемо применяется в начале каждого раунда и действует до его конца (не расходуется при F2 и G, не снимается развеиванием).",
                         $"Бонусы: {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(IkkiTalents.CursedShuraAllStatsBonus, "0.#")}")} ко всем характеристикам {DescriptionBlocks.Muted($"(+{DescriptionBlocks.Num(30f + IkkiTalents.CursedShuraAllStatsBonus, "0.#")} ЛОВ суммарно)")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(IkkiTalents.CursedShuraMoveSpeedBonus, "0")}")} скорости {DescriptionBlocks.Muted("(725)")}.",
@@ -626,7 +626,7 @@ namespace Fbt.View
                     .TalentPoints("red", "G · ИТТО ШУРА", "Hud/ikki_g",
                         $"Поднимает предел замедления времени с {DescriptionBlocks.Muted($"{DescriptionBlocks.Num(IkkiCombo.BaseSlowCap, "0")}%")} до {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(IkkiCombo.CursedShuraSlowCap, "0")}%")}.")
                     .TalentPoints("red", "ПРОКЛЯТИЕ", null,
-                        $"Запрещает лечение и отнимает {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(IkkiTalents.CursedShuraHpDrainPct * 100f, "0.###")}%")} текущего HP/с {DescriptionBlocks.Muted("(не убивает, минимум 1 HP)")}.",
+                        $"Отнимает {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(IkkiTalents.CursedShuraHpDrainPct * 100f, "0.###")}%")} текущего HP/с {DescriptionBlocks.Muted("(не убивает, минимум 1 HP)")}.",
                         $"Каждую секунду накладывает неразвеиваемое ослабление: {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraStatsDrainPerStack, "0.####")}")} ко всем характеристикам, {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraMoveSpeedDrainPerStack, "0.###")}")} скорости и {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(IkkiTalents.CursedShuraDashSlowPctPerStack, "0.###")}%")} скорости всех рывков.",
                         $"Каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastPenaltyIntervalStacks, "0"))} увеличивает время подготовки способностей на {DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Sec(IkkiTalents.CursedShuraCastPenaltyStep, "0.#####")}")} {DescriptionBlocks.Muted("(кроме комбо G и мгновенных способностей)")}.")
                     .ToString(),

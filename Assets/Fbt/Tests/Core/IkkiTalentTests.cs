@@ -192,7 +192,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(boost.IsCursed);
             Assert.IsTrue(boost.IsPermanent);
             Assert.AreEqual(725f, ikki.CurrentMoveSpeed, 1e-3f);
-            Assert.IsTrue(ikki.HealingDisabled);
+            Assert.IsFalse(ikki.HealingDisabled, "Cursed Shura must not disable healing");
             Assert.AreEqual(ikki.BaseStrength + 21f, ikki.Strength, 1e-3f);
             Assert.AreEqual(ikki.BaseAgility + 30f + 21f, ikki.Agility, 1e-3f);
             Assert.AreEqual(ikki.BaseIntelligence + 21f, ikki.Intelligence, 1e-3f);
@@ -225,10 +225,11 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(725f - 9f, ikki.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(0.994f, ikki.DashSpeedMultiplier, 1e-4f);
 
-            // Healing is blocked while Cursed Shura is active.
+            // Healing stays allowed while Cursed Shura is active.
             float hpMid = ikki.Health;
-            Assert.AreEqual(0f, sim.Heal(ikki, 500f));
-            Assert.AreEqual(hpMid, ikki.Health);
+            float healed = sim.Heal(ikki, 500f);
+            Assert.Greater(healed, 0f, "Cursed Shura must allow healing");
+            Assert.Greater(ikki.Health, hpMid);
 
             // Snapshot round-trips Cursed Shura and drain debuff.
             var mirror = new Simulation(isAuthority: false);

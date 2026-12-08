@@ -436,7 +436,7 @@ namespace Fbt.View
             {
                 lobbyStart.text = isHost ? "ПОЛИГОН" : "ПОДКЛЮЧИТЬСЯ";
                 lobbyStart.tooltip = isHost
-                    ? "Быстрый тестовый бой без драфта с парой со сцены"
+                    ? "Одиночный тренировочный полигон с манекеном и песочницей (F10)"
                     : "Подключиться к лобби или матчу хоста по IP";
                 lobbyStart.EnableInClassList("lobby-sandbox-btn", isHost);
                 lobbyStart.EnableInClassList("lobby-start-btn", !isHost);
@@ -750,7 +750,7 @@ namespace Fbt.View
             {
                 PrepareLobbySelectionFromMainMenu();
                 if (!net.StartQuickPlay() && lobbyStatus != null)
-                    lobbyStatus.text = "Не удалось запустить локальный сервер.";
+                    lobbyStatus.text = "Не удалось запустить полигон.";
             }
             else
             {
@@ -836,8 +836,7 @@ namespace Fbt.View
 
         public void Update(bool hideToggle = false)
         {
-            var nm = net.Network;
-            bool connectedOrStarting = nm.ServerManager.Started || nm.ClientManager.Started || net.HasPendingSessionStart;
+            bool connectedOrStarting = net != null && net.IsSessionActive;
             LobbyShown = !connectedOrStarting || net.CurrentLobbyPhase != LobbyPhase.InMatch;
 
             int lobbyDisp = LobbyShown ? 1 : 0;
@@ -881,7 +880,7 @@ namespace Fbt.View
             }
             if (!IsOpen) return;
 
-            UpdateDrawer(nm.ServerManager.Started);
+            UpdateDrawer(net != null && net.IsHostAuthority);
         }
     }
 }

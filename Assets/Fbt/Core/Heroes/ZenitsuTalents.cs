@@ -15,13 +15,13 @@ namespace Fbt.Core
         public const int StormFortitude = 1;
         /// <summary>White 3: +35 Move Speed (350 -> 385) and +15% manual skill charge rate.</summary>
         public const int GaleStep = 2;
-        /// <summary>White 4: +0.25 x AGI D mark burst damage (1.75 -> 2.0).</summary>
+        /// <summary>White 4: +0.25 x AGI D mark burst damage (1.3125 -> 1.5625).</summary>
         public const int ThunderclapFinisher = 3;
         /// <summary>White 5: +2 Max stored charge (10 -> 12) and +1 D active completion charge gain (3 -> 4; stacks with Thunder Breathing heal charge; 12 start with Endless Thunder).</summary>
         public const int ThunderCapacity = 4;
-        /// <summary>White 6: -2.5 s Q/E cooldown (15 -> 12.5 s) and +200 Q/E dash range (1200 -> 1400).</summary>
+        /// <summary>White 6: -2.5 s Q/E cooldown (20 -> 17.5 s) and +200 Q/E dash range (1200 -> 1400).</summary>
         public const int FirstFormFlash = 5;
-        /// <summary>White 7: -2.5 s W cooldown (15 -> 12.5 s), +250 W max range (2000 -> 2250), and +0.05 x AGI damage per jump.</summary>
+        /// <summary>White 7: -2.5 s W cooldown (20 -> 17.5 s), +250 W max range (2000 -> 2250), and +0.05 x AGI damage per jump.</summary>
         public const int ZigzagSurge = 6;
         /// <summary>White 8: -5 s R/T cooldown (30 -> 25 s), -10 s F cooldown (75 -> 65 s), and +0.25 x AGI damage on final dashes of R and T.</summary>
         public const int TempestWrath = 7;
@@ -39,7 +39,7 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>Red 1: gains charge on taking damage; taking damage at or reaching max charge (30 s CD) applies a strong debuff dispel on Zenitsu and spawns 6 non-overlapping Combo-style lightnings around himself.</summary>
         public const int ThunderRetaliation = 12;
-        /// <summary>Red 2: starts every round at max charge (10/12), passively regenerates 0.25 charge/s, strikes mark-bursted enemies with F-style lightning (0.1 s micro-stun, 3% enemy max HP damage, +1 charge, -5 s beacon CD), and spawns a Zenitsu-only clickable 300 u teleport circle within 1000 u every 20 s (10 s life; attack-move clicking within 1000 u teleports with lightning, +1 charge, -1.5 s non-combo CDs).</summary>
+        /// <summary>Red 2: starts every round at max charge (10/12), adds +0.1 passive charge/s (0.2/s total with ZenitsuD base), strikes mark-bursted enemies with F-style lightning (3% enemy max HP damage, +1 charge, -5 s beacon CD), and spawns a Zenitsu-only clickable 300 u teleport circle within 1000 u every 20 s (10 s life; attack-move clicking within 1000 u teleports with lightning, +1 charge, -1.5 s non-combo CDs).</summary>
         public const int EndlessThunder = 13;
 
         public const float LightningAgilityBonus = 4f;
@@ -69,8 +69,8 @@ namespace Fbt.Core
         public const float RetaliationRingRadius = 360f;
         public const float RetaliationCooldown = 30f;
         public const float RetaliationStunDuration = 0f;
-        public const float PassiveChargePerSecond = 0.25f;
-        public const float EndlessMarkLightningStun = 0.1f;
+        public const float PassiveChargePerSecond = 0.1f;
+        public const float EndlessMarkLightningStun = 0f;
         public const float EndlessMarkLightningMaxHpPct = 0.03f;
         public const float EndlessMarkLightningChargeGain = 1f;
         public const float EndlessBeaconCooldown = 20f;

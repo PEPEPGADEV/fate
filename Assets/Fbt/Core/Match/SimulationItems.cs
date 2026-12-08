@@ -262,14 +262,16 @@ namespace Fbt.Core
             }
             for (int i = 0; i < hero.inventory.Length; i++)
             {
-                if (i == slot || hero.inventory[i].IsEmpty) continue;
+                if (i == slot || hero.inventory[i].IsEmpty || hero.inventory[i].Id == ItemId.ZelretchSword) continue;
                 if (hero.inventory[i].CooldownRemaining > 0f)
                 {
                     refreshed += hero.inventory[i].CooldownRemaining;
                     hero.inventory[i].CooldownRemaining = 0f;
                 }
             }
+            float savedZelretchCd = hero.itemCooldowns[(int)ItemId.ZelretchSword];
             hero.ClearItemCooldowns();
+            hero.itemCooldowns[(int)ItemId.ZelretchSword] = savedZelretchCd;
 
             if (isProjected)
             {
@@ -550,7 +552,6 @@ namespace Fbt.Core
                     float dmg = inner ? ItemCatalog.DoomShroomInnerDamage : ItemCatalog.DoomShroomOuterDamage;
                     float stun = inner ? ItemCatalog.DoomShroomInnerStun : ItemCatalog.DoomShroomOuterStun;
                     ApplyMagicalDamage(attacker, u, dmg);
-                    EmitEvent(u.Id, SimEventKind.ItemEffect, (int)ItemId.DoomShroom, position: u.Position, secondaryId: 1);
                     if (stun > 0f && u.IsAlive && u.IsTargetable)
                         ApplyModifier<StunModifier>(u, attacker, stun);
                 }

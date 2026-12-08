@@ -107,6 +107,8 @@ namespace Fbt.Core
             return caster.CastRemaining <= 1e-4f || max <= 1e-4f ? 1f : Math.Clamp(1f - caster.CastRemaining / max, 0f, 1f);
         }
 
+        public bool PassesThroughTerrain(Unit caster) => ZenitsuTalents.HasLightningForm(caster);
+
         protected bool TryComputeVectorBounce(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
             out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd) =>
             ZenitsuTalents.ComputeVectorBounceRoute(sim, caster, caster.Position, aimPoint, bounceAngle, EffectiveDistance(caster),

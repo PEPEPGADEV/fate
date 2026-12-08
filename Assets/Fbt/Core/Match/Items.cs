@@ -226,7 +226,7 @@ namespace Fbt.Core
             guardCharmDuration = AbilityVal(GuardCharmKey, "duration", 3f);
 
             vanishStepCooldown = AbilityVal(VanishStepKey, "custom_cooldown", 30f);
-            vanishStepHideDelay = AbilityVal(VanishStepKey, "hide_delay", 0.5f);
+            vanishStepHideDelay = AbilityVal(VanishStepKey, "hide_delay", 1.5f);
             vanishStepHideDuration = AbilityVal(VanishStepKey, "hide_duration", 2f);
             vanishStepBlinkRange = AbilityVal(VanishStepKey, "blink_range", 500f);
 
@@ -243,7 +243,7 @@ namespace Fbt.Core
             wardSentryLifetime = AbilityVal(WardSentryKey, "lifetime", 420f);
             wardSentryTrueSightRange = AbilityVal(WardSentryKey, "true_sight_range", 1050f);
 
-            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 30f);
+            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 120f);
             danteClockDuration = AbilityVal(DanteClockKey, "duration", 5f);
 
             blinkDaggerCooldown = AbilityVal(BlinkDaggerKey, "custom_cooldown", 15f);
@@ -275,8 +275,8 @@ namespace Fbt.Core
             doomShroomFuseDuration = AbilityVal(DoomShroomKey, "fuse_duration", 3f);
             doomShroomInnerRadius = AbilityVal(DoomShroomKey, "inner_radius", 500f);
             doomShroomOuterRadius = AbilityVal(DoomShroomKey, "outer_radius", 1100f);
-            doomShroomInnerDamage = AbilityVal(DoomShroomKey, "inner_damage", 800f);
-            doomShroomOuterDamage = AbilityVal(DoomShroomKey, "outer_damage", 250f);
+            doomShroomInnerDamage = AbilityVal(DoomShroomKey, "inner_damage", 1600f);
+            doomShroomOuterDamage = AbilityVal(DoomShroomKey, "outer_damage", 500f);
             doomShroomInnerStun = AbilityVal(DoomShroomKey, "inner_stun_duration", 2f);
             doomShroomOuterStun = AbilityVal(DoomShroomKey, "outer_stun_duration", 1f);
 
@@ -301,7 +301,7 @@ namespace Fbt.Core
             costs[(int)ItemId.BlinkDagger] = (int)KvFloat(BlinkDaggerKey, "ItemCost", 3000f);
             costs[(int)ItemId.Contract] = (int)KvFloat(ContractKey, "ItemCost", 6000f);
             costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 12500f);
-            costs[(int)ItemId.CraftBeer] = (int)KvFloat(CraftBeerKey, "ItemCost", 6000f);
+            costs[(int)ItemId.CraftBeer] = (int)KvFloat(CraftBeerKey, "ItemCost", 1500f);
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
             costs[(int)ItemId.VespaRelic] = relicCost;

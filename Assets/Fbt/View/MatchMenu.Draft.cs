@@ -104,8 +104,8 @@ namespace Fbt.View
 
             draftTeamLists = new VisualElement[2];
             draftTeamEmptyHints = new VisualElement[2];
-            var blueWing = BuildDraftVersusWing(0, "СИНИЕ", HudTheme.Mana);
-            var redWing = BuildDraftVersusWing(1, "КРАСНЫЕ", HudTheme.Crimson);
+            var blueWing = BuildDraftVersusWing(0, "КОМАНДА 1", HudTheme.Mana);
+            var redWing = BuildDraftVersusWing(1, "КОМАНДА 2", HudTheme.Crimson);
 
             var centerShield = new VisualElement { pickingMode = PickingMode.Ignore };
             centerShield.AddToClassList("draft-center-shield");

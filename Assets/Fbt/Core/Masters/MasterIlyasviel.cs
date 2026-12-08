@@ -18,13 +18,16 @@ namespace Fbt.Core
 
     /// <summary>
     /// Ilyasviel F: Ilyasviel's Blessing (player_support_ilyasviel_master_ability) — usable while hero is stunned;
-    /// grants 30 s +1 Combat LVL (up to 5), +15%/25% damage, +25%/35% resource gain, and upgraded strong dispel.
+    /// grants 15 s / 25 s (upgraded) +10%/20% damage, +25%/35% resource gain, and upgraded +1 Combat LVL (up to 5) + strong dispel.
     /// </summary>
     public sealed class IlyasvielBlessing : MasterCastAbility
     {
         public const string Name = "player_support_ilyasviel_master_ability";
-        public const float BuffDuration = 30f;
+        public const float BaseBuffDuration = 15f;
+        public const float UpgradedBuffDuration = 25f;
 
+        public float Duration { get; set; } = BaseBuffDuration;
+        public float UpgradedDuration { get; set; } = UpgradedBuffDuration;
         public float BonusDamagePct { get; set; }
         public float UpgradedBonusDamagePct { get; set; }
         public float GainPct { get; set; }
@@ -34,15 +37,21 @@ namespace Fbt.Core
         public int CastStartEvent { get; private set; }
         public int CompleteEvent { get; private set; }
 
-        public static IlyasvielBlessing FromData() => new IlyasvielBlessing
+        public static IlyasvielBlessing FromData()
         {
-            CastTime = HeroData.Value(Name, "custom_cast_time"),
-            Cooldown = HeroData.Value(Name, "custom_cooldown"),
-            BonusDamagePct = HeroData.Value(Name, "bonus_damage_pct"),
-            UpgradedBonusDamagePct = HeroData.Value(Name, "upgraded_bonus_damage_pct"),
-            GainPct = HeroData.Value(Name, "gain_pct"),
-            UpgradedGainPct = HeroData.Value(Name, "upgraded_gain_pct"),
-        };
+            var values = Kv1.Block(HeroData.Ability(Name), "AbilityValues");
+            return new IlyasvielBlessing
+            {
+                CastTime = HeroData.Value(Name, "custom_cast_time"),
+                Cooldown = HeroData.Value(Name, "custom_cooldown"),
+                Duration = Kv1.Float(values, "duration", BaseBuffDuration),
+                UpgradedDuration = Kv1.Float(values, "upgraded_duration", UpgradedBuffDuration),
+                BonusDamagePct = HeroData.Value(Name, "bonus_damage_pct"),
+                UpgradedBonusDamagePct = HeroData.Value(Name, "upgraded_bonus_damage_pct"),
+                GainPct = HeroData.Value(Name, "gain_pct"),
+                UpgradedGainPct = HeroData.Value(Name, "upgraded_gain_pct"),
+            };
+        }
 
         public static IlyasvielBlessing Of(Unit master)
         {
@@ -89,12 +98,14 @@ namespace Fbt.Core
             bool upgraded = caster.MasterUpgraded;
             if (upgraded) sim.Dispel(hero, strong: true, buffs: false, debuffs: true);
 
-            var mod = sim.ApplyModifier<IlyasvielBlessingModifier>(hero, caster, BuffDuration);
+            float duration = upgraded ? UpgradedDuration : Duration;
+            var mod = sim.ApplyModifier<IlyasvielBlessingModifier>(hero, caster, duration);
             if (mod != null)
             {
                 mod.DamagePct = upgraded ? UpgradedBonusDamagePct : BonusDamagePct;
                 mod.GainPct = upgraded ? UpgradedGainPct : GainPct;
-                mod.TotalDuration = BuffDuration;
+                mod.TotalDuration = duration;
+                mod.LevelBonus = upgraded ? 1 : 0;
             }
             CompleteEvent++;
         }

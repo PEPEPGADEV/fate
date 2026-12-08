@@ -244,5 +244,60 @@ namespace Fbt.View.Tests
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
+
+        [Test]
+        public void GameNet_SoloSandbox_RunsCompletelyOfflineWithoutNetwork()
+        {
+            const BindingFlags Priv = BindingFlags.NonPublic | BindingFlags.Instance;
+            var go = new GameObject("GameNetOfflineSandboxTest");
+            try
+            {
+                var net = go.AddComponent<GameNet>();
+                net.SelectedHero = Loadouts.Ikki;
+                net.SelectedMaster = Loadouts.Kiritsugu;
+
+                Assert.IsTrue(net.StartQuickPlay(), "Offline Polygon must start without any NetworkManager or socket.");
+                Assert.IsTrue(net.IsSoloSandbox);
+                Assert.IsTrue(net.IsSessionActive);
+                Assert.IsTrue(net.IsHostAuthority);
+                Assert.IsTrue(net.CanPreview);
+                Assert.AreEqual(LobbyPhase.InMatch, net.CurrentLobbyPhase);
+                Assert.IsNotNull(net.Client);
+                Assert.IsTrue(net.Client.IsLocalHost);
+                Assert.IsNotNull(net.Client.OwnUnit);
+                Assert.AreEqual(Loadouts.Ikki, net.Client.OwnUnit.Loadout);
+                Assert.IsTrue(net.TestDummy.Enabled);
+                Assert.AreEqual(1, net.LobbySlots.Count);
+
+                long tickBefore = net.Client.World.Tick;
+                var onTick = typeof(GameNet).GetMethod("OnTick", Priv);
+                onTick.Invoke(net, null);
+                Assert.Greater(net.Client.World.Tick, tickBefore, "Offline Polygon must advance simulation ticks directly.");
+
+                // Match actions (shop) execute directly without FishNet broadcasts.
+                net.RunSoloTest((_, u) => u.Gold = 5000);
+                net.RequestBuyShopItem(ItemId.GuardCharm);
+                Assert.IsTrue(net.Client.OwnUnit.HasItem(ItemId.GuardCharm));
+
+                // Lobby commands: Pause and Rematch work offline; ReturnToDraft is blocked.
+                net.RequestTogglePause();
+                Assert.IsTrue(net.Client.World.Paused);
+                net.RequestRematch();
+                Assert.IsFalse(net.Client.World.Paused);
+                net.RequestReturnToDraft();
+                Assert.AreEqual(LobbyPhase.InMatch, net.CurrentLobbyPhase);
+
+                net.Disconnect();
+                Assert.IsFalse(net.IsSoloSandbox);
+                Assert.IsFalse(net.IsSessionActive);
+                Assert.IsFalse(net.IsHostAuthority);
+                Assert.IsNull(net.Client);
+                Assert.AreEqual(0, net.LobbySlots.Count);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
     }
 }

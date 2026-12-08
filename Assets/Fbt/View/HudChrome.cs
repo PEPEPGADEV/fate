@@ -9,6 +9,37 @@ namespace Fbt.View
     /// </summary>
     internal static class HudChrome
     {
+        /// <summary>Spectator perspective color mode: -1 = Team colors (Blue vs Red), 0 = Blue as allies, 1 = Red as allies.</summary>
+        public static int SpectatorTeam = -1;
+
+        /// <summary>
+        /// Resolves ally/enemy relationship for world coloring (HP bars, rings, chevrons, minimap).
+        /// Players see own/allies vs enemies; spectators see Blue vs Red by default or chosen team as allies vs enemies.
+        /// </summary>
+        public static void ResolveTeamRelation(Unit unit, Unit own, out bool isAlly, out bool isTeamColorMode)
+        {
+            if (unit == null)
+            {
+                isAlly = false;
+                isTeamColorMode = false;
+                return;
+            }
+            if (own != null)
+            {
+                isTeamColorMode = false;
+                isAlly = unit.Team == own.Team;
+                return;
+            }
+            if (SpectatorTeam == 0 || SpectatorTeam == 1)
+            {
+                isTeamColorMode = false;
+                isAlly = unit.Team == SpectatorTeam;
+                return;
+            }
+            isTeamColorMode = true;
+            isAlly = unit.Team == 0;
+        }
+
         public static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim)
         {
             if (predicted == null)

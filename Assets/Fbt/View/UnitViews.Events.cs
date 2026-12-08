@@ -392,12 +392,6 @@ namespace Fbt.View
                         case ItemId.DoomShroom:
                         {
                             var boomSimPos = hasWorldPos ? ev.Position : unit.Position;
-                            if (ev.SecondaryId == 1)
-                            {
-                                if (!hidden)
-                                    SpawnTimed(ItemVisual.DoomShroomHitMdx, unit, unit.Id, e.HitLocation != null ? e.HitLocation : e.Transform, 1.5f, HitPos(e), Quaternion.identity, boneAttachment: e.HitLocation != null);
-                                break;
-                            }
                             if (IsDoomShroomEventVisible(unit, boomSimPos, own, hidden, isDetonation: true))
                             {
                                 var boom = SpawnTimed(ItemVisual.DoomShroomBoomMdx, unit, -1, null, 5.0f, worldPos, Quaternion.identity);

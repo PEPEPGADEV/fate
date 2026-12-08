@@ -761,9 +761,13 @@ namespace Fbt.View
                     ownComboMusicPlaying = true;
                 if (e.Ring.enabled)
                 {
+                    HudChrome.ResolveTeamRelation(unit, ownUnit, out bool ringAlly, out bool ringTeamColor);
                     var ringColor = unit.Kind == UnitKind.Ward
                         ? (unit.Loadout == Loadouts.WardSentry ? new Color(0.28f, 0.78f, 1f, 0.90f) : new Color(0.96f, 0.80f, 0.28f, 0.90f))
-                        : localOwned ? OwnColor : sameTeam ? AllyColor : EnemyColor;
+                        : localOwned ? OwnColor
+                        : ringTeamColor ? (unit.Team == 0 ? AllyColor : EnemyColor)
+                        : ringAlly ? (ownUnit == null ? OwnColor : AllyColor)
+                        : EnemyColor;
                     if (playerInput != null && playerInput.InspectedUnitId == unit.Id)
                         ringColor = Color.Lerp(ringColor, Color.white, 0.45f);
                     if (flashingRing)

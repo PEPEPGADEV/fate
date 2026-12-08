@@ -11,6 +11,7 @@ namespace Fbt.Core
         public const float FinisherDelay = 0.4f;
         public const float FinisherRate = 1.5f;
         public const float MoveSpeedPerCharge = 5f;
+        public const float BasePassiveChargePerSecond = 0.1f;
         public const float MarkBurstSlowPercent = 80f;
         public const float MarkBurstSlowDuration = 1.0f;
         public const short CueRetaliationLightningBase = 10;
@@ -105,6 +106,9 @@ namespace Fbt.Core
 
         public float EffectiveMarkChargeGain(Unit caster) =>
             ZenitsuTalents.HasOverchargedMarks(caster) ? ZenitsuTalents.MarkBurstChargeGain : markChargeGain;
+
+        public float EffectivePassiveChargePerSecond(Unit caster) =>
+            BasePassiveChargePerSecond + (ZenitsuTalents.HasEndlessThunder(caster) ? ZenitsuTalents.PassiveChargePerSecond : 0f);
 
         public float BreathMissingHp(Unit caster) =>
             caster == null || !ZenitsuTalents.HasThunderBreathing(caster)
@@ -518,7 +522,7 @@ namespace Fbt.Core
                         {
                             float boltDmg = target.MaxHealth * ZenitsuTalents.EndlessMarkLightningMaxHpPct;
                             float boltDealt = boltDmg > 0f ? sim.ApplyDamage(caster, target, boltDmg) : 0f;
-                            if (!sim.WasHitCountered(caster, target, boltDealt) && target.IsAlive)
+                            if (ZenitsuTalents.EndlessMarkLightningStun > 0f && !sim.WasHitCountered(caster, target, boltDealt) && target.IsAlive)
                                 sim.ApplyModifier<StunModifier>(target, caster, ZenitsuTalents.EndlessMarkLightningStun);
                         }
                     }
@@ -567,12 +571,13 @@ namespace Fbt.Core
                     AddChargeFor(caster, rawCharge * caster.ResourceGainMultiplier);
                 }
             }
+            bool roundCombat = !sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase);
+            if (caster.IsAlive && !caster.ArePassivesDisabled && roundCombat)
+                AddChargeFor(caster, EffectivePassiveChargePerSecond(caster) * dt * caster.ResourceGainMultiplier);
             if (ZenitsuTalents.HasEndlessThunder(caster))
             {
-                if (caster.IsAlive && !caster.ArePassivesDisabled)
-                    AddChargeFor(caster, ZenitsuTalents.PassiveChargePerSecond * dt * caster.ResourceGainMultiplier);
                 bool combatReady = caster.IsAlive && !caster.ArePassivesDisabled
-                    && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase))
+                    && roundCombat
                     && ZenitsuCombo.Of(caster)?.InFlight != true;
                 if (BeaconActive)
                 {
@@ -583,7 +588,7 @@ namespace Fbt.Core
                         BeaconRemaining = 0f;
                     }
                 }
-                if (BeaconCooldownRemaining > 0f && (!sim.Rounds.Enabled || (sim.Rounds.Active && !sim.Rounds.InBuyPhase)))
+                if (BeaconCooldownRemaining > 0f && roundCombat)
                     BeaconCooldownRemaining = sim.Wtf || BeaconCooldownRemaining - cdDt <= 1e-4f
                         ? 0f : BeaconCooldownRemaining - cdDt;
                 if (sim.IsAuthority && combatReady && !BeaconActive && BeaconCooldownRemaining <= 1e-4f)

@@ -39,7 +39,7 @@ namespace Fbt.View
         {
             public Num.Vector2 SimPos;
             public bool IsSelf;
-            public bool IsFriend;
+            public byte ColorKind; // 0 = friend green, 1 = spectator team 0 blue, 2 = enemy / team 1 red
             public bool IsHero;
             public bool IsMaster;
         }
@@ -229,7 +229,7 @@ namespace Fbt.View
             UpdateFogLayer();
 
             markers.Clear();
-            int ownTeam = own?.Team ?? 0;
+            int ownTeam = own != null ? own.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
             int ownId = own?.Id ?? -1;
 
             for (int i = 0; i < world.Units.Count; i++)
@@ -243,15 +243,22 @@ namespace Fbt.View
                 if (u == null || !u.IsAlive) continue;
                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active) continue;
 
-                bool isFriend = u.Team == ownTeam;
-                if (!isFriend && (u.IsHiddenByItem || drawnWorld.IsCamouflagedFrom(u, own != null ? ownTeam : -1) || (own != null && !drawnWorld.IsVisibleToTeam(u, ownTeam))))
+                bool sameOwnTeam = own != null && u.Team == own.Team;
+                if (own != null && !sameOwnTeam && (u.IsHiddenByItem || drawnWorld.IsCamouflagedFrom(u, own.Team) || !drawnWorld.IsVisibleToTeam(u, own.Team)))
                     continue;
+                if (own == null && u.IsHiddenByItem)
+                    continue;
+
+                HudChrome.ResolveTeamRelation(u, own, out bool isAlly, out bool isTeamColorMode);
+                byte colorKind = isTeamColorMode ? (u.Team == 0 ? (byte)1 : (byte)2)
+                    : isAlly ? (byte)0
+                    : (byte)2;
 
                 markers.Add(new Marker
                 {
                     SimPos = u.Position,
                     IsSelf = isOwn,
-                    IsFriend = isFriend,
+                    ColorKind = colorKind,
                     IsHero = u.Kind == UnitKind.Hero,
                     IsMaster = u.Kind == UnitKind.Master,
                 });
@@ -327,7 +334,7 @@ namespace Fbt.View
             for (int i = 0; i < markers.Count; i++)
             {
                 var m = markers[i];
-                int flags = (m.IsSelf ? 1 : 0) | (m.IsFriend ? 2 : 0) | (m.IsHero ? 4 : 0) | (m.IsMaster ? 8 : 0);
+                int flags = (m.IsSelf ? 1 : 0) | ((m.ColorKind & 3) << 1) | (m.IsHero ? 8 : 0) | (m.IsMaster ? 16 : 0);
                 hash = Mix(MixQ(MixQ(hash, m.SimPos.X), m.SimPos.Y), flags);
             }
             return hash;
@@ -713,7 +720,9 @@ namespace Fbt.View
                 var m = markers[i];
                 var pt = ToView(m.SimPos, bounds, rect.size);
                 if (!rect.Contains(pt)) continue;
-                Color dotColor = m.IsFriend ? HudTheme.Health : HudTheme.Enemy;
+                Color dotColor = m.ColorKind == 0 ? HudTheme.Health
+                    : m.ColorKind == 1 ? HudTheme.Mana
+                    : HudTheme.Enemy;
                 if (m.IsSelf)
                 {
                     DrawDot(p, pt, 5.5f, SelfHalo);
@@ -727,7 +736,7 @@ namespace Fbt.View
                 else if (m.IsMaster)
                 {
                     DrawDot(p, pt, 3.8f, new Color(0f, 0f, 0f, 0.8f));
-                    DrawDot(p, pt, 2.8f, m.IsFriend ? HudTheme.Mana : HudTheme.CrimsonSoft);
+                    DrawDot(p, pt, 2.8f, m.ColorKind == 2 ? HudTheme.CrimsonSoft : HudTheme.Mana);
                 }
                 else
                 {

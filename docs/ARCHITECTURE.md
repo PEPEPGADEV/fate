@@ -102,8 +102,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 
 - **`GameNet`** (`GameNet.cs`, `GameNet.Lobby.cs`, `GameNet.Training.cs`): FishNet `NetworkBehaviour` driving server tick,
   `HeroData` loading, connected pre-match lobby & two-stage `LobbyPhase` draft (`LobbySlotInfo`:
-  Blue/Red/Spectator teams, unique Servant lock, Master pick), `GameNet.StartQuickPlay` 1-click
-  sandbox, session-persistent `ClientHelloBroadcast.ClientToken` reconnect into dropped Hero/Master
+  Blue/Red/Spectator teams, unique Servant lock, Master pick), `GameNet.StartQuickPlay` pure-offline
+  solo sandbox (`GameNet.IsSoloSandbox`, zero FishNet sockets/ports; `GameNet.IsSessionActive` / `GameNet.IsHostAuthority`),
+  session-persistent `ClientHelloBroadcast.ClientToken` reconnect into dropped Hero/Master
   slots with auto-pause on disconnect, `GameNet.RequestTogglePause`, `GameNet.RequestRematch` /
   `GameNet.RequestReturnToDraft` (`SnapshotBroadcast.MatchEpoch` snapshot reset), direct 60 Hz local-host
   sync (`ClientPrediction.SyncLocalHost`, `ClientPrediction.IsLocalHost`, `ClientPrediction.RemoteWorld`),

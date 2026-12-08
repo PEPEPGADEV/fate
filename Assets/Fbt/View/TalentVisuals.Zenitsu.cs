@@ -320,7 +320,7 @@ namespace Fbt.View
                 ZenitsuTalents.ThunderclapFinisher => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
                     .Summary("Усиливает урон от взрыва меток «Громового добивания» (D).")
-                    .Stat("Урон метки", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.FinisherDamageBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.75 → 2.0 × ЛОВ · маг.)")}")
+                    .Stat("Урон метки", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.FinisherDamageBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(1.3125 → 1.5625 × ЛОВ · маг.)")}")
                     .ToString(),
                 ZenitsuTalents.ThunderCapacity => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
@@ -333,13 +333,13 @@ namespace Fbt.View
                     .AbilityIcon("Q", "Hud/zenitsu_q", "Громовой рывок")
                     .AbilityIcon("E", "Hud/zenitsu_e", "Громовой подброс")
                     .Summary("Сокращает перезарядку и увеличивает дальность рывков Q и E.")
-                    .Stat("Перезарядка Q и E", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.FirstFormCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(15 → 12.5\u00A0с)")}")
+                    .Stat("Перезарядка Q и E", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.FirstFormCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(20 → 17.5\u00A0с)")}")
                     .Stat("Дальность рывка", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.FirstFormDashRangeBonus, "0")}")} {DescriptionBlocks.Muted("(1200 → 1400)")}")
                     .ToString(),
                 ZenitsuTalents.ZigzagSurge => DescriptionBlocks.Create()
                     .AbilityIcon("W", "Hud/zenitsu_w", "Громовой зигзаг")
                     .Summary("Сокращает перезарядку «Громового зигзага» (W), увеличивает его дальность и урон за каждый прыжок.")
-                    .Stat("Перезарядка W", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.ZigzagCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(15 → 12.5\u00A0с)")}")
+                    .Stat("Перезарядка W", $"{DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.ZigzagCooldownReduction, "0.#")}")} {DescriptionBlocks.Muted("(20 → 17.5\u00A0с)")}")
                     .Stat("Макс. дальность", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(ZenitsuTalents.ZigzagRangeBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2250)")}")
                     .Stat("Бонус за прыжок", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(ZenitsuTalents.ZigzagDamagePerJumpBonus, "0.##")} × ЛОВ")} {DescriptionBlocks.Muted("(0.2 → 0.25 × ЛОВ)")}")
                     .ToString(),
@@ -399,8 +399,8 @@ namespace Fbt.View
                     .AbilityIcon("D", "Hud/zenitsu_d", "Громовое добивание")
                     .Summary("Обеспечивает Зеницу постоянным запасом заряда, усиливает взрывы меток D молнией и открывает точки громового телепорта.")
                     .TalentPoints("red", "БЕСКОНЕЧНЫЙ ГРОМ (D)", "Hud/zenitsu_d",
-                        $"Каждый раунд начинается с полным запасом заряда ({DescriptionBlocks.Val("10")}, или {DescriptionBlocks.Val("12")} с «Ёмкостью грома») и пассивным восстановлением {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с")}.",
-                        $"При взрыве метки D по цели бьёт молния: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningMaxHpPct * 100f, "0.#")}%")} от макс. здоровья цели {DescriptionBlocks.Muted("(чист.)")}, микрооглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ZenitsuTalents.EndlessMarkLightningStun, "0.#"))}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningChargeGain, "0")}")} заряд и {DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldownReductionOnMark, "0")}")} к перезарядке громового круга.",
+                        $"Каждый раунд начинается с полным запасом заряда ({DescriptionBlocks.Val("10")}, или {DescriptionBlocks.Val("12")} с «Ёмкостью грома») и добавляет {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с")} к пассивному восстановлению заряда {DescriptionBlocks.Muted($"(итого +{DescriptionBlocks.Num(Core.ZenitsuD.BasePassiveChargePerSecond + ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с)")}.",
+                        $"При взрыве метки D по цели бьёт молния: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningMaxHpPct * 100f, "0.#")}%")} от макс. здоровья цели {DescriptionBlocks.Muted("(чист.)")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningChargeGain, "0")}")} заряд и {DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldownReductionOnMark, "0")}")} к перезарядке громового круга.",
                         $"Раз в {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldown, "0"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconSpawnRadius, "0"))} вокруг Зеницу появляется круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconRadius, "0"))} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconDuration, "0"))} {DescriptionBlocks.Muted("(виден только Зеницу)")}.",
                         $"Клик атакой (A) по кругу {DescriptionBlocks.Muted("(переключается на ПКМ правой кнопкой по иконке D)")} в пределах {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconInteractRange, "0"))} от Зеницу бьёт молнией и телепортирует в выбранную точку, даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconTeleportChargeGain, "0")}")} заряд и снижает перезарядку всех умений {DescriptionBlocks.Muted("(кроме G)")} на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconTeleportCdr, "0.#")}")}.")
                     .ToString(),

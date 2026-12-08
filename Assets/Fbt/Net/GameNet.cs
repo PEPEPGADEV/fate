@@ -183,8 +183,14 @@ namespace Fbt.Net
             get => server != null && server.Wtf;
             set { if (server != null) server.Wtf = value; }
         }
-        /// <summary>Slow-motion preview is allowed only for a local host that has stayed solo in its match.</summary>
-        public bool CanPreview => !hadRemotePeer && network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1;
+        /// <summary>Slow-motion preview &amp; F10 sandbox tools are allowed in offline Polygon or a solo hosted match.</summary>
+        public bool CanPreview => soloSandboxSession
+            || (!hadRemotePeer && network != null && network.IsHostStarted && network.ServerManager.Clients.Count == 1);
+        public bool IsSessionActive => soloSandboxSession
+            || (network != null && (network.ServerManager.Started || network.ClientManager.Started))
+            || HasPendingSessionStart;
+        public bool IsHostAuthority => soloSandboxSession
+            || (network != null && (network.IsHostStarted || network.ServerManager.Started));
 
         public bool ShowHitboxes { get; set; }
         public bool PreviewPodium { get; set; }
@@ -218,7 +224,7 @@ namespace Fbt.Net
         {
             StepPendingSessionStart();
             if (previewSpeed != 1f && !CanPreview) PreviewSpeed = 1f;
-            if ((ShowHitboxes || PreviewPodium) && !CanPreview && network != null && (network.ServerManager.Started || network.ClientManager.Started))
+            if ((ShowHitboxes || PreviewPodium) && !CanPreview && IsSessionActive)
             {
                 ShowHitboxes = false;
                 PreviewPodium = false;
@@ -254,18 +260,27 @@ namespace Fbt.Net
             FlushPendingTransportSends();
         }
 
-        public bool StartQuickPlay() => StartHostSession(quick: true);
-        public bool StartLobbyRoom() => StartHostSession(quick: false);
+        public bool StartQuickPlay()
+        {
+            if (IsNetworkActiveOrStopping())
+            {
+                pendingStart = PendingStart.QuickHost;
+                pendingJoinAddress = null;
+                StopActiveNetwork();
+                return true;
+            }
+            return StartOfflineSoloSandbox();
+        }
 
-        bool StartHostSession(bool quick)
+        public bool StartLobbyRoom()
         {
             if (network == null) return false;
-            QuickStartRequested = quick;
-            CurrentLobbyPhase = quick ? LobbyPhase.InMatch : LobbyPhase.PreMatch;
+            if (soloSandboxSession) StopOfflineSoloSandbox();
+            CurrentLobbyPhase = LobbyPhase.PreMatch;
             DraftRemaining = 0f;
             if (IsNetworkActiveOrStopping())
             {
-                pendingStart = quick ? PendingStart.QuickHost : PendingStart.LobbyHost;
+                pendingStart = PendingStart.LobbyHost;
                 pendingJoinAddress = null;
                 StopActiveNetwork();
                 return true;
@@ -274,18 +289,17 @@ namespace Fbt.Net
             pendingJoinAddress = null;
             stoppingNetwork = false;
             startingSession = true;
+            var transport = network.TransportManager != null ? network.TransportManager.Transport : null;
             try
             {
-                if (!network.ServerManager.StartConnection())
+                if (!TryStartServerVerified(transport))
                 {
-                    QuickStartRequested = false;
                     CurrentLobbyPhase = LobbyPhase.PreMatch;
                     return false;
                 }
-                if (!network.ClientManager.StartConnection("localhost"))
+                if (!network.ClientManager.StartConnection("127.0.0.1"))
                 {
                     network.ServerManager.StopConnection(true);
-                    QuickStartRequested = false;
                     CurrentLobbyPhase = LobbyPhase.PreMatch;
                     return false;
                 }
@@ -300,8 +314,8 @@ namespace Fbt.Net
         public bool Join(string address = "localhost")
         {
             if (network == null || string.IsNullOrWhiteSpace(address)) return false;
+            if (soloSandboxSession) StopOfflineSoloSandbox();
             string trimmed = address.Trim();
-            QuickStartRequested = false;
             CurrentLobbyPhase = LobbyPhase.PreMatch;
             DraftRemaining = 0f;
             if (IsNetworkActiveOrStopping())
@@ -334,7 +348,8 @@ namespace Fbt.Net
             pendingStart = PendingStart.None;
             pendingJoinAddress = null;
             if (mode == PendingStart.JoinClient) Join(addr);
-            else StartHostSession(mode == PendingStart.QuickHost);
+            else if (mode == PendingStart.QuickHost) StartOfflineSoloSandbox();
+            else StartLobbyRoom();
         }
 
         bool IsNetworkActiveOrStopping()
@@ -373,10 +388,14 @@ namespace Fbt.Net
 
         public void Disconnect()
         {
-            if (network == null) return;
             pendingStart = PendingStart.None;
             pendingJoinAddress = null;
-            QuickStartRequested = false;
+            if (soloSandboxSession)
+            {
+                StopOfflineSoloSandbox();
+                return;
+            }
+            if (network == null) return;
             CurrentLobbyPhase = LobbyPhase.PreMatch;
             DraftRemaining = 0f;
             StopActiveNetwork();
@@ -402,6 +421,12 @@ namespace Fbt.Net
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
+            if (soloSandboxSession)
+            {
+                if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch) return;
+                ApplyMatchAction(FindLocalHostPlayer(), kind, arg0, arg1, isLocalClient: true);
+                return;
+            }
             if (Client == null || !hasClientMatchEpoch || CurrentLobbyPhase != LobbyPhase.InMatch
                 || network == null || !network.ClientManager.Started || !network.ClientManager.Connection.IsAuthenticated) return;
             network.ClientManager.Broadcast(new MatchActionBroadcast
@@ -512,36 +537,40 @@ namespace Fbt.Net
             try
             {
                 if (server == null || server.Paused || CurrentLobbyPhase != LobbyPhase.InMatch || msg.MatchEpoch != serverMatchEpoch) return;
-                var player = FindPlayerByConnection(conn);
-                if (player?.Unit == null) return;
-                var actionUnit = CanRunSoloTest() ? ResolveSoloActionUnit(player) : player.Unit;
-                bool changed = (MatchActionKind)msg.Kind switch
-                {
-                    MatchActionKind.BuyRelic => server.BuyHeroRelic(actionUnit),
-                    MatchActionKind.BuyShopItem => msg.Arg0 >= 1 && msg.Arg0 <= (int)ItemCatalog.MaxItemId
-                        && server.BuyShopItem(actionUnit, (ItemId)msg.Arg0),
-                    MatchActionKind.BlackMarketBid => server.PlaceBlackMarketBid(actionUnit, msg.Arg0, msg.Arg1),
-                    MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(actionUnit, msg.Arg0),
-                    MatchActionKind.UnlockTalent => server.UnlockTalent(actionUnit, msg.Arg0),
-                    MatchActionKind.TransferStash => server.TransferStashToInventory(actionUnit),
-                    MatchActionKind.SwapItemSlots => server.SwapItemSlots(actionUnit, msg.Arg0, msg.Arg1),
-                    MatchActionKind.SellItem => server.SellItem(actionUnit, msg.Arg0, msg.Arg1 != 0),
-                    MatchActionKind.DiscardItem => server.DiscardItem(actionUnit, msg.Arg0),
-                    MatchActionKind.ToggleMasterPassive => server.ToggleMasterPassive(actionUnit),
-                    MatchActionKind.BuyMasterSeal => server.BuyMasterSeal(actionUnit),
-                    MatchActionKind.RefreshMasterSeals => server.RefreshMasterSeals(actionUnit),
-                    MatchActionKind.ToggleAbilityMode => server.ToggleAbilityMode(actionUnit, msg.Arg0),
-                    _ => false,
-                };
-                if (changed)
-                {
-                    if (CanRunSoloTest()) RefreshTestControl(player);
-                    else if (conn.IsLocalClient) SyncLocalHostFromServer(player, isTickStep: false);
-                }
+                ApplyMatchAction(FindPlayerByConnection(conn), (MatchActionKind)msg.Kind, msg.Arg0, msg.Arg1, conn != null && conn.IsLocalClient);
             }
             catch (Exception ex)
             {
                 Debug.LogException(ex);
+            }
+        }
+
+        void ApplyMatchAction(Player player, MatchActionKind kind, int arg0, int arg1, bool isLocalClient)
+        {
+            if (player?.Unit == null) return;
+            var actionUnit = CanRunSoloTest() ? ResolveSoloActionUnit(player) : player.Unit;
+            bool changed = kind switch
+            {
+                MatchActionKind.BuyRelic => server.BuyHeroRelic(actionUnit),
+                MatchActionKind.BuyShopItem => arg0 >= 1 && arg0 <= (int)ItemCatalog.MaxItemId
+                    && server.BuyShopItem(actionUnit, (ItemId)arg0),
+                MatchActionKind.BlackMarketBid => server.PlaceBlackMarketBid(actionUnit, arg0, arg1),
+                MatchActionKind.SpendGrailBoon => server.SpendHolyGrailShard(actionUnit, arg0),
+                MatchActionKind.UnlockTalent => server.UnlockTalent(actionUnit, arg0),
+                MatchActionKind.TransferStash => server.TransferStashToInventory(actionUnit),
+                MatchActionKind.SwapItemSlots => server.SwapItemSlots(actionUnit, arg0, arg1),
+                MatchActionKind.SellItem => server.SellItem(actionUnit, arg0, arg1 != 0),
+                MatchActionKind.DiscardItem => server.DiscardItem(actionUnit, arg0),
+                MatchActionKind.ToggleMasterPassive => server.ToggleMasterPassive(actionUnit),
+                MatchActionKind.BuyMasterSeal => server.BuyMasterSeal(actionUnit),
+                MatchActionKind.RefreshMasterSeals => server.RefreshMasterSeals(actionUnit),
+                MatchActionKind.ToggleAbilityMode => server.ToggleAbilityMode(actionUnit, arg0),
+                _ => false,
+            };
+            if (changed)
+            {
+                if (CanRunSoloTest()) RefreshTestControl(player);
+                else if (isLocalClient) SyncLocalHostFromServer(player, isTickStep: false);
             }
         }
 
@@ -835,6 +864,7 @@ namespace Fbt.Net
 
         Player FindLocalHostPlayer()
         {
+            if (soloSandboxSession) return players.Count > 0 ? players[0] : null;
             for (int i = 0; i < players.Count; i++)
                 if (players[i].Connected && players[i].Connection != null && players[i].Connection.IsLocalClient)
                     return players[i];
@@ -904,7 +934,7 @@ namespace Fbt.Net
 
         void BroadcastSnapshots(bool pausedHeartbeat = false)
         {
-            if (server == null || network == null || !network.ServerManager.Started) return;
+            if (server == null || (!soloSandboxSession && (network == null || !network.ServerManager.Started))) return;
             var local = FindLocalHostPlayer();
             bool hasRemote = HasRemoteAuthenticatedPlayer();
             if (local == null && !hasRemote) return;

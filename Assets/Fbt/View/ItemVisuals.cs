@@ -8,7 +8,6 @@ namespace Fbt.View
     {
         public const string DoomShroomMdx = "war3mapimported/doomshroom.mdx";
         public const string DoomShroomBoomMdx = "war3mapimported/az_wsy_misslie.mdx";
-        public const string DoomShroomHitMdx = "war3mapimported/fire-chen-hit1.mdx";
 
         public static readonly string[] Effects =
         {
@@ -29,7 +28,6 @@ namespace Fbt.View
             AbilityVisual.VespaBleedMdx,
             DoomShroomMdx,
             DoomShroomBoomMdx,
-            DoomShroomHitMdx,
         };
 
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
@@ -135,6 +133,7 @@ namespace Fbt.View
                     if (upg)
                     {
                         desc.Stat("Своя перезарядка", $"сумма сброшенных перезарядок {DescriptionBlocks.Muted($"(минимум {DescriptionBlocks.Sec(ItemCatalog.ZelretchEmptyCooldown, "0")})")}")
+                            .Note("Не сбрасывает перезарядку другого Меча Зельретча.")
                             .Talent("yellow", "УЛУЧШЕННАЯ РИН",
                                 comboOff
                                     ? "Сбрасывает умения «раз за раунд»; обновление комбо G отключено пассивной способностью Рин."
@@ -143,7 +142,7 @@ namespace Fbt.View
                     else
                     {
                         desc.Stat("Перезарядка", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ZelretchCooldown, "0")))
-                            .Note("Не сбрасывает комбо G и самого меча.");
+                            .Note("Не сбрасывает комбо G и другой Меч Зельретча.");
                     }
                     return desc.ToString();
                 }

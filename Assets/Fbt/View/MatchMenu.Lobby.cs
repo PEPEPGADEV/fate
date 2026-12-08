@@ -9,7 +9,7 @@ namespace Fbt.View
     public sealed partial class MatchMenu
     {
         const int DisplaySlotsPerTeam = 3;
-        static readonly string[] PreMatchTeamTitles = { "КОМАНДА СИНИХ", "КОМАНДА КРАСНЫХ" };
+        static readonly string[] PreMatchTeamTitles = { "КОМАНДА 1", "КОМАНДА 2" };
 
         sealed class PreMatchRowView
         {
@@ -328,8 +328,8 @@ namespace Fbt.View
 
             teamColumnLists = new VisualElement[3];
             teamColumnHeaders = new Label[2];
-            var blueWing = BuildPreMatchTeamWing(0, "КОМАНДА СИНИХ", "ЗА СИНИХ", HudTheme.Mana, out joinBlueBtn);
-            var redWing = BuildPreMatchTeamWing(1, "КОМАНДА КРАСНЫХ", "ЗА КРАСНЫХ", HudTheme.Crimson, out joinRedBtn);
+            var blueWing = BuildPreMatchTeamWing(0, "КОМАНДА 1", "ЗА КОМАНДУ 1", HudTheme.Mana, out joinBlueBtn);
+            var redWing = BuildPreMatchTeamWing(1, "КОМАНДА 2", "ЗА КОМАНДУ 2", HudTheme.Crimson, out joinRedBtn);
 
             var centerHit = new VisualElement { name = "prematch-stage-hit" };
             centerHit.AddToClassList("room-open-stage-hit");

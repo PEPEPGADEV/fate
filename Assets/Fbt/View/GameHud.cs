@@ -65,7 +65,9 @@ namespace Fbt.View
         UnityEngine.TextCore.Text.FontAsset cjkFallbackFontAsset;
         UnitViews views;
         PlayerInput playerInput;
-        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, bottomDock;
+        VisualElement root, hudRootEl, duelHeader, sessionBar, controlsPanel, worldOverlay, screenFlash, roundZoneBar, bottomDock, spectatorColorBar;
+        Button specTeamAllBtn, specTeamBlueBtn, specTeamRedBtn;
+        int shownSpectatorTeam = int.MinValue;
         Label clock, roundLabel, phaseLabel, goalLabel, zonePending, zoneAlly, zoneDivider, zoneEnemy, roundCountdown;
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
@@ -192,6 +194,7 @@ namespace Fbt.View
             controlsSwitch = root.Q<Label>("controls-switch");
             bottomDock = root.Q("bottom-dock");
             if (bottomDock != null) bottomDock.style.translate = new Translate(0f, 0f);
+            BuildSpectatorColorBar();
 
             DuelHeaderChrome.Attach(root.Q("duel-frame"));
             ChamferFrame.Attach(root.Q("settings-window"), cut: 13f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 12f, sheen: 0.06f);
@@ -281,8 +284,87 @@ namespace Fbt.View
             if (root.panel != null) RegisterPanelNavigation(root.panel);
         }
 
+        void BuildSpectatorColorBar()
+        {
+            if (duelHeader == null) return;
+            spectatorColorBar = duelHeader.Q("spectator-color-bar");
+            if (spectatorColorBar != null) spectatorColorBar.RemoveFromHierarchy();
+
+            spectatorColorBar = new VisualElement { name = "spectator-color-bar" };
+            spectatorColorBar.style.flexDirection = FlexDirection.Row;
+            spectatorColorBar.style.alignItems = Align.Center;
+            spectatorColorBar.style.justifyContent = Justify.Center;
+            spectatorColorBar.style.marginTop = 6f;
+            spectatorColorBar.style.paddingLeft = 10f;
+            spectatorColorBar.style.paddingRight = 6f;
+            spectatorColorBar.style.paddingTop = 3f;
+            spectatorColorBar.style.paddingBottom = 3f;
+            spectatorColorBar.style.backgroundColor = new Color(0.035f, 0.047f, 0.078f, 0.90f);
+            HudChrome.Border(spectatorColorBar, 1f, HudTheme.GoldLine, 4f);
+            spectatorColorBar.style.display = DisplayStyle.None;
+
+            var lbl = HudChrome.AddLabel(spectatorColorBar, "ЦВЕТА:", 10f, HudTheme.Muted, bold: true, spacing: 1.0f);
+            lbl.style.marginRight = 6f;
+
+            Button MakeSpecBtn(string text, int teamValue, string tip)
+            {
+                var btn = new Button(() =>
+                {
+                    GameAudioManager.PlayUiClick();
+                    HudChrome.SpectatorTeam = teamValue;
+                    SyncSpectatorButtons();
+                }) { text = text, tooltip = tip };
+                btn.style.height = 20f;
+                btn.style.fontSize = 10f;
+                btn.style.paddingLeft = 8f;
+                btn.style.paddingRight = 8f;
+                btn.style.marginRight = 4f;
+                btn.style.borderTopLeftRadius = btn.style.borderBottomLeftRadius = btn.style.borderTopRightRadius = btn.style.borderBottomRightRadius = 3f;
+                return btn;
+            }
+
+            specTeamAllBtn = MakeSpecBtn("КОМАНДЫ", -1, "Команда 1 — синим, Команда 2 — красным");
+            specTeamBlueBtn = MakeSpecBtn("КОМАНДА 1", 0, "Команда 1 — зелёным (союзники), Команда 2 — красным (враги)");
+            specTeamRedBtn = MakeSpecBtn("КОМАНДА 2", 1, "Команда 2 — зелёным (союзники), Команда 1 — красным (враги)");
+            specTeamRedBtn.style.marginRight = 0f;
+
+            spectatorColorBar.Add(specTeamAllBtn);
+            spectatorColorBar.Add(specTeamBlueBtn);
+            spectatorColorBar.Add(specTeamRedBtn);
+            duelHeader.Add(spectatorColorBar);
+            SyncSpectatorButtons();
+        }
+
+        void UpdateSpectatorColorBar(Simulation world, Unit own, bool hideBar)
+        {
+            if (own != null && HudChrome.SpectatorTeam != -1)
+                HudChrome.SpectatorTeam = -1;
+            bool show = world != null && own == null && !hideBar;
+            HudChrome.SetDisplay(spectatorColorBar, show);
+            if (show && shownSpectatorTeam != HudChrome.SpectatorTeam)
+                SyncSpectatorButtons();
+        }
+
+        void SyncSpectatorButtons()
+        {
+            shownSpectatorTeam = HudChrome.SpectatorTeam;
+            StyleSpecBtn(specTeamAllBtn, shownSpectatorTeam == -1, HudTheme.Gold, HudTheme.GoldBright, HudTheme.GoldDark);
+            StyleSpecBtn(specTeamBlueBtn, shownSpectatorTeam == 0, HudTheme.Mana, HudTheme.ManaSoft, HudTheme.ManaDark);
+            StyleSpecBtn(specTeamRedBtn, shownSpectatorTeam == 1, HudTheme.Crimson, HudTheme.CrimsonSoft, HudTheme.CrimsonDark);
+        }
+
+        static void StyleSpecBtn(Button btn, bool active, Color border, Color text, Color activeBg)
+        {
+            if (btn == null) return;
+            btn.style.backgroundColor = active ? activeBg : new Color(0.08f, 0.10f, 0.15f, 0.85f);
+            HudChrome.BorderColor(btn, active ? border : HudTheme.Line);
+            btn.style.color = active ? text : HudTheme.Muted;
+        }
+
         void OnDisable()
         {
+            HudChrome.SpectatorTeam = -1;
+            shownSpectatorTeam = int.MinValue;
             hudRootEl?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             bottomDock?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             minimap?.Root?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
@@ -613,13 +695,19 @@ namespace Fbt.View
             ApplyMinimalHud(minimalHud || victoryShown);
             if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
-            int connState = nm == null ? 0 : nm.IsHostStarted ? 3 : nm.ClientManager.Started ? 2 : nm.ServerManager.Started ? 1 : 0;
+            int connState = net.IsSoloSandbox ? 4
+                : nm == null ? 0
+                : nm.IsHostStarted ? 3
+                : nm.ClientManager.Started ? 2
+                : nm.ServerManager.Started ? 1
+                : 0;
             int clientCount = connState == 3 ? nm.ServerManager.Clients.Count : 0;
             if (connState != shownConnectionState || clientCount != shownClientCount)
             {
                 shownConnectionState = connState;
                 shownClientCount = clientCount;
-                connection.text = connState == 3 ? $"HOST · {clientCount} ИГР."
+                connection.text = connState == 4 ? "ПОЛИГОН"
+                    : connState == 3 ? $"HOST · {clientCount} ИГР."
                     : connState == 2 ? "ПОДКЛЮЧЕНО"
                     : connState == 1 ? "ПОДКЛЮЧЕНИЕ…"
                     : "НЕ В СЕТИ";
@@ -648,7 +736,7 @@ namespace Fbt.View
                     else
                     {
                         double pingMs = net.PingMs;
-                        bool remoteClient = !net.Client.IsLocalHost && !(nm != null && nm.IsHostStarted);
+                        bool remoteClient = !net.Client.IsLocalHost && !net.IsHostAuthority;
                         if (remoteClient)
                         {
                             double delayMs = views != null ? views.RemoteDelayMs : 0d;
@@ -690,6 +778,7 @@ namespace Fbt.View
             HudChrome.SetClass(hudClassTarget, "podium-open", victoryShown);
             HudChrome.SetClass(hudClassTarget, "podium-ended", victoryShown && realMatchEnded);
             UpdateRoundHud(world, own);
+            UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || minimalHud);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
             if (!LobbyBlocking && !minimalHud)
                 topBar?.Update(world, remote, own);
@@ -809,7 +898,7 @@ namespace Fbt.View
             }
 
             var rounds = world.Rounds;
-            int ownTeam = own?.Team ?? 0;
+            int ownTeam = own != null ? own.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
 
             int phaseKind = world.Paused ? 3 : rounds.MatchEnded ? 2 : rounds.InBuyPhase ? 1 : rounds.OvertimeActive ? 4 : 0;
             if (rounds.RoundNumber != shownRoundNumber || phaseKind != shownPhaseKind || !shownMatchMode)
@@ -871,7 +960,7 @@ namespace Fbt.View
                         shownDefeatTeam = losingTeam;
                         shownOvertimePct = -1;
                         shownOvertimeGraceTenths = -1;
-                        roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ СИНИХ: {sec}" : $"ПОРАЖЕНИЕ КРАСНЫХ: {sec}";
+                        roundCountdown.text = losingTeam == 0 ? $"ПОРАЖЕНИЕ КОМАНДЫ 1: {sec}" : $"ПОРАЖЕНИЕ КОМАНДЫ 2: {sec}";
                     }
                 }
                 else if (rounds.OvertimeActive && rounds.Active && !rounds.MatchEnded)

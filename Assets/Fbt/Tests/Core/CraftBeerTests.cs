@@ -9,9 +9,9 @@ namespace Fbt.Core.Tests
         public void LoadData() => TestData.EnsureNpcLoaded();
 
         [Test]
-        public void CraftBeer_IsPurpleBlackMarket6000g90sConsumable_AndRefillsUniqueHeroResources()
+        public void CraftBeer_IsPurpleBlackMarket1500g90sConsumable_AndRefillsUniqueHeroResources()
         {
-            Assert.AreEqual(6000, ItemCatalog.Cost(ItemId.CraftBeer));
+            Assert.AreEqual(1500, ItemCatalog.Cost(ItemId.CraftBeer));
             Assert.AreEqual(90f, ItemCatalog.CraftBeerCooldown, 0.001f);
             Assert.IsTrue(ItemCatalog.IsBlackMarketExclusive(ItemId.CraftBeer));
             Assert.IsFalse(ItemCatalog.IsBaseShopItem(ItemId.CraftBeer));

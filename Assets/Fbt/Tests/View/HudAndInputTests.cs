@@ -114,7 +114,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual(1f, idleBar.StepTick, 0.01f);
 
             var q = zenitsu.Abilities[0];
-            Assert.AreEqual(3, q.EffectiveCombatLevel(zenitsu));
+            Assert.AreEqual(2, q.EffectiveCombatLevel(zenitsu));
             Assert.IsTrue(q.CastCountsUp);
 
             Assert.IsTrue(sim.Apply(zenitsu, Order.Cast(0, new Vector2(1000f, 0f))));
@@ -122,7 +122,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual(0f, q.CastDisplayValue(zenitsu), 0.05f);
 
             Run(sim, 1.6);
-            Assert.AreEqual(2, q.EffectiveCombatLevel(zenitsu));
+            Assert.AreEqual(1, q.EffectiveCombatLevel(zenitsu));
             Assert.AreEqual(1.6f, q.CastDisplayValue(zenitsu), 0.05f);
             Assert.IsTrue(sim.TryGetResourceBar(zenitsu, out var chargingBar));
             Assert.AreEqual(1f, chargingBar.Threshold1, 0.01f);

@@ -393,19 +393,21 @@ namespace Fbt.View
                     }
                     case IlyasvielBlessingModifier bless:
                     {
+                        bool hasLvl = bless.CombatLevelBonus > 0;
                         results.Add(new HudBuffInfo
                         {
                             Key = "ilya-blessing",
                             Kind = HudBuffKind.Buff,
                             Icon = AbilityVisual.IlyaFIcon,
-                            Glyph = AbilityVisual.IlyaFIcon == null ? "LVL+1" : null,
-                            Badge = "LVL +1",
+                            Glyph = AbilityVisual.IlyaFIcon == null ? (hasLvl ? "LVL+1" : "БЛАГ") : null,
+                            Badge = hasLvl ? "LVL +1" : $"+{bless.DamagePct:0}%",
                             Remaining = bless.Remaining,
                             Fraction = bless.TotalDuration > 0f ? Mathf.Clamp01(bless.Remaining / bless.TotalDuration) : -1f,
                             Title = "Благословение Иллии",
-                            Description = includeTooltipText
-                                ? $"Боевой уровень способностей +1 (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%."
-                                : null,
+                            Description = !includeTooltipText ? null
+                                : hasLvl
+                                    ? $"Боевой уровень способностей +{bless.CombatLevelBonus} (до LVL 5), исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%."
+                                    : $"Исходящий урон +{bless.DamagePct:0}%, прирост ресурсов (заряд, Shin, Гармония и Разрушение) +{bless.GainPct:0}%.",
                         });
                         break;
                     }

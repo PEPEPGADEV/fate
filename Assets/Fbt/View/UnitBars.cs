@@ -316,8 +316,13 @@ namespace Fbt.View
             bool localOwned = own != null && world != null
                 && (unit.Id == own.Id || world.GetHero(unit)?.Id == own.Id);
             bool isOwnBar = own != null && (unit.Id == own.Id || (controlled != null && unit.Id == controlled.Id));
-            bool isEnemy = own != null && unit.Team != own.Team;
-            int teamStyle = isOwnBar ? 0 : !isEnemy ? 1 : 2;
+            HudChrome.ResolveTeamRelation(unit, own, out bool isAlly, out bool isTeamColorMode);
+            bool isWardEnemy = own != null && unit.Team != own.Team;
+            // 0 = own / spectator chosen ally (green), 1 = ally / spectator Team 0 (blue), 2 = enemy / spectator Team 1 (red).
+            int teamStyle = isOwnBar ? 0
+                : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
+                : isAlly ? (own == null ? 0 : 1)
+                : 2;
             if (bar.TeamStyle != teamStyle)
             {
                 bar.TeamStyle = teamStyle;
@@ -337,9 +342,9 @@ namespace Fbt.View
             }
 
             UpdateBadges(bar, world, remote, own, unit);
-            UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers, isEnemy);
+            UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers, isWardEnemy);
             UpdateStunBar(bar, unit);
-            UpdateSubBar(bar, drawnSim, unit, localOwned, isEnemy);
+            UpdateSubBar(bar, drawnSim, unit, localOwned, isWardEnemy);
         }
 
         void UpdateBadges(Bar bar, Simulation world, Simulation remote, Unit own, Unit unit)

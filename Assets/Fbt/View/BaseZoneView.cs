@@ -267,7 +267,7 @@ namespace Fbt.View
 
                 RebuildIfNeeded(slot, world.Nav, spawn, radiusSim);
 
-                bool isFriendly = ownTeam < 0 ? team == 0 : team == ownTeam;
+                bool isFriendly = ownTeam < 0 ? (HudChrome.SpectatorTeam >= 0 ? team == HudChrome.SpectatorTeam : team == 0) : team == ownTeam;
                 float slotShopActive = isFriendly ? smoothShopActive : 0f;
                 Vector4 slotHeroWs = isFriendly ? heroPosWs : Vector4.zero;
 

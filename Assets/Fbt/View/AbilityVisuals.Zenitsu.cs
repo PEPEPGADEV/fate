@@ -148,7 +148,7 @@ namespace Fbt.View
                 .Stat("Первый рывок", $"{DescriptionBlocks.DamageRange(AgiDmg(u, r.MinDamageMultiplier), AgiDmg(u, r.MaxDamageMultiplier), $"{DescriptionBlocks.Num(r.MinDamageMultiplier, "0.##")}–{DescriptionBlocks.Num(r.MaxDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· дальность")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.EffectiveDistance(u), "0"))}")
                 .Stat("Финальный рывок", $"{DescriptionBlocks.DamageRange(AgiDmg(u, finalMin), AgiDmg(u, finalMax), $"{DescriptionBlocks.Num(finalMin, finalFmt)}–{DescriptionBlocks.Num(finalMax, finalFmt)} × ЛОВ", isPure: false)}")
                 .Stat("Подбрасывание", $"от {DescriptionBlocks.Val(DescriptionBlocks.Num(knockup, "0.##"))} заряда {DescriptionBlocks.Muted("· скорость")} {DescriptionBlocks.Val($"{DescriptionBlocks.Num(r.KnockupMinSpeed, "0")}–{DescriptionBlocks.Num(r.KnockupMaxSpeed, "0")}")} {DescriptionBlocks.Muted("· радиус обхода")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.CircleRadius, "0"))}")
-                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("→")} {DescriptionBlocks.Val("LVL 2")} {DescriptionBlocks.Muted("(от 50%) →")} {DescriptionBlocks.Guard("LVL 3")} {DescriptionBlocks.Muted("(полный заряд)")}")
+                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Guard("LVL 2")} {DescriptionBlocks.Muted("на полном заряде")}")
                 .Note($"До порога подбрасывания рывок ставит метку D от {DescriptionBlocks.Num(markMin, "0.##")} заряда; при подбрасывании метки D накладывает финальный рывок.");
 
             if (lightning)
@@ -186,7 +186,7 @@ namespace Fbt.View
             var desc = DescriptionBlocks.Create()
                 .Summary("Выбирает видимого врага и заряжается из запаса D (повторная T выпускает раньше). Характер атаки зависит от дистанции до цели в момент выпуска.")
                 .Stat("Дальность и порог", $"применение {DescriptionBlocks.Val(DescriptionBlocks.Num(t.CastRange, "0"))} {DescriptionBlocks.Muted("· ближний режим ≤")} {DescriptionBlocks.Val(DescriptionBlocks.Num(t.CloseRange, "0"))}")
-                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("→")} {DescriptionBlocks.Val("LVL 2")} {DescriptionBlocks.Muted("(от 50%) →")} {DescriptionBlocks.Guard("LVL 3")} {DescriptionBlocks.Muted("(полный заряд)")}")
+                .Stat("Уровень рывка", $"{DescriptionBlocks.Val("LVL 1")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Guard("LVL 2")} {DescriptionBlocks.Muted("на полном заряде")}")
                 .Stat("Импульсы зарядки", $"от {DescriptionBlocks.Val(DescriptionBlocks.Num(pulseStart, "0.##"))} заряда каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(t.PulseInterval))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(t.PulseRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, t.PulseDamage), $"{DescriptionBlocks.Num(t.PulseDamage, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.PulseStun, "0.###"))}")
                 .Recast(
                     $"БЛИЖНИЙ РЕЖИМ (≤ {DescriptionBlocks.Num(t.CloseRange, "0")})",
@@ -196,7 +196,7 @@ namespace Fbt.View
                     $"{DescriptionBlocks.Damage(AgiDmg(u, closeFinal), $"{DescriptionBlocks.Num(closeFinal, "0.##")} × ЛОВ", isPure: false)}, микрооглушение {DescriptionBlocks.Ctrl("0.15\u00A0с")} и метка D.")
                 .Recast(
                     $"ДАЛЬНИЙ РЕЖИМ (> {DescriptionBlocks.Num(t.CloseRange, "0")})",
-                    $"Сближается с целью зигзагом (до {DescriptionBlocks.Val(t.MaxApproachSegments.ToString())} прыжков; если цель уже в пределах рывка — бьёт сразу), после паузы {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ZenitsuT.DistantWindupDuration))} выполняет финальный рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(t.FinalRange, "0"))}: " +
+                    $"Сближается с целью зигзагом (до {DescriptionBlocks.Val(t.MaxApproachSegments.ToString())} прыжков; если цель уже в пределах рывка — бьёт сразу), наводится на цель и после паузы {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.ZenitsuT.DistantWindupDuration))} выполняет финальный рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(t.FinalRange, "0"))}: " +
                     $"{DescriptionBlocks.DamageRange(AgiDmg(u, distMin), AgiDmg(u, distMax), $"{DescriptionBlocks.Num(distMin, "0.##")}–{DescriptionBlocks.Num(distMax, "0.##")} × ЛОВ", isPure: false)}, " +
                     $"микрооглушение до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(t.MaxStunDuration, "0.###"))} и метка D от {DescriptionBlocks.Num(markMin, "0.##")} заряда.");
 
@@ -250,11 +250,17 @@ namespace Fbt.View
             }
 
             desc.Stat(
+                    "Пассивный заряд",
+                    $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.EffectivePassiveChargePerSecond(u), "0.##")}/с")}" +
+                    (ZenitsuTalents.HasEndlessThunder(u)
+                        ? $" {DescriptionBlocks.Muted($"(база +{DescriptionBlocks.Num(Core.ZenitsuD.BasePassiveChargePerSecond, "0.##")} · талант +{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.##")})")}"
+                        : ""))
+                .Stat(
                     "Скорость от заряда",
                     $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(Core.ZenitsuD.MoveSpeedPerCharge, "0")}")} к скорости передвижения за каждую единицу запаса {DescriptionBlocks.Muted($"(до +{DescriptionBlocks.Num(maxCharge * Core.ZenitsuD.MoveSpeedPerCharge, "0")})")}")
                 .Stat(
                     "Взрыв метки",
-                    $"{DescriptionBlocks.Damage(AgiDmg(u, dmgMult), $"{DescriptionBlocks.Num(dmgMult, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· замедление")} {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(Core.ZenitsuD.MarkBurstSlowPercent, "0")}%")} {DescriptionBlocks.Muted($"на {DescriptionBlocks.Sec(Core.ZenitsuD.MarkBurstSlowDuration, "0.#")}")}")
+                    $"{DescriptionBlocks.Damage(AgiDmg(u, dmgMult), $"{DescriptionBlocks.Num(dmgMult, "0.####")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· замедление")} {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(Core.ZenitsuD.MarkBurstSlowPercent, "0")}%")} {DescriptionBlocks.Muted($"на {DescriptionBlocks.Sec(Core.ZenitsuD.MarkBurstSlowDuration, "0.#")}")}")
                 .Stat(
                     "Наложение метки",
                     $"от {DescriptionBlocks.Val(DescriptionBlocks.Num(markMin, "0.##"))} заряда {DescriptionBlocks.Muted("(Q, W, E, R, T; F и G всегда)")}" +
@@ -282,8 +288,8 @@ namespace Fbt.View
                 desc.Talent(
                     "red",
                     "БЕСКОНЕЧНЫЙ ГРОМ",
-                    $"Полный запас заряда ({DescriptionBlocks.Val(DescriptionBlocks.Num(maxCharge, "0"))}) в начале раунда и пассивно {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с")}. " +
-                    $"Взрыв метки D бьёт врага молнией: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningMaxHpPct * 100f, "0.#")}%")} макс. HP {DescriptionBlocks.Muted("(чист.)")}, микрооглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ZenitsuTalents.EndlessMarkLightningStun, "0.#"))}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningChargeGain, "0")}")} заряд и {DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldownReductionOnMark, "0")}")} к КД круга. " +
+                    $"Полный запас заряда ({DescriptionBlocks.Val(DescriptionBlocks.Num(maxCharge, "0"))}) в начале раунда и дополнительно {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с")} к пассивному восстановлению заряда {DescriptionBlocks.Muted($"(итого +{DescriptionBlocks.Num(Core.ZenitsuD.BasePassiveChargePerSecond + ZenitsuTalents.PassiveChargePerSecond, "0.##")}/с)")}. " +
+                    $"Взрыв метки D бьёт врага молнией: {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningMaxHpPct * 100f, "0.#")}%")} макс. HP {DescriptionBlocks.Muted("(чист.)")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessMarkLightningChargeGain, "0")}")} заряд и {DescriptionBlocks.Val($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldownReductionOnMark, "0")}")} к КД круга. " +
                     $"Раз в {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconCooldown, "0"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconSpawnRadius, "0"))} появляется круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconRadius, "0"))} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconDuration, "0"))} {DescriptionBlocks.Muted("(виден только Зеницу)")}: " +
                     $"клик {(d.BeaconRightClick ? "ПКМ" : "атакой (A)")} в пределах {DescriptionBlocks.Val(DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconInteractRange, "0"))} телепортирует туда с ударом молнии, даёт {DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(ZenitsuTalents.EndlessBeaconTeleportChargeGain, "0")}")} заряд и снижает перезарядку умений на {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(ZenitsuTalents.EndlessBeaconTeleportCdr, "0.#")}")}.");
                 desc.Note($"ПКМ по иконке переключает активацию громового круга: атака (A) / ПКМ ({(d.BeaconRightClick ? "ПКМ" : "атака (A)")}).");
@@ -377,11 +383,11 @@ namespace Fbt.View
                 : $"Наведите курсор, поверните линию колесом мыши и нажмите {DescriptionBlocks.Val("Q")} (тратит {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.DashCost, "0"))} полёта): рывок от края до края арены сквозь препятствия с наложением меток D без оглушения.";
 
             return DescriptionBlocks.Create()
-                .Summary("После защищённой от контроля подготовки вызывает взрыв вокруг себя и взлетает над ареной с неуязвимостью и обзором врагов сквозь туман войны, обрушивая на поле грозу.")
+                .Summary("После защищённой от контроля подготовки вызывает взрыв вокруг себя и взлетает над ареной с неуязвимостью, обрушивая на поле грозу.")
                 .Stat("Импульсы подготовки", $"каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.PulseInterval))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.PulseRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, g.PulseDamage), $"{DescriptionBlocks.Num(g.PulseDamage, "0.###")} × ЛОВ", isPure: false)}")
                 .Stat("Взрыв взлёта", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(g.BlastRadius, "0"))} · {DescriptionBlocks.Damage(AgiDmg(u, g.BlastDamage), $"{DescriptionBlocks.Num(g.BlastDamage, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(g.KnockbackDistance, "0"))}")
                 .Stat("Молнии арены", $"каждые {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.LightningInterval, "0.#"))} в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(g.LightningRadius, "0"))}: {DescriptionBlocks.Damage(AgiDmg(u, g.LightningDamage), $"{DescriptionBlocks.Num(g.LightningDamage, "0.##")} × ЛОВ", isPure: false)}" + (g.LightningStun > 0f ? $" {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.LightningStun, "0.##"))}" : "") + $" {DescriptionBlocks.Muted("(бьют и союзников)")}")
-                .Stat("Полёт", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(g.FlightDuration, "0"))} {DescriptionBlocks.Muted("· неуязвимость и обзор врагов · без оглушения")}")
+                .Stat("Полёт", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(g.FlightDuration, "0"))} {DescriptionBlocks.Muted("· неуязвимость · не даёт обзора · без оглушения")}")
                 .Note("Не обновляется сбросом перезарядок; во время полёта Зеницу не засчитывается в зоне захвата. Бонус заряда от меток D продлевает полёт.")
                 .Recast("В ПОЛЁТЕ · Q · ГРОМОВАЯ ЛИНИЯ", dashBody, "Hud/zenitsu_start")
                 .ToString();

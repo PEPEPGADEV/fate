@@ -236,6 +236,8 @@ namespace Fbt.Core
                 : Stage == ThunderDanceStage.Passes && ProtectedDash(dash) && !CloseTargetLost(sim, caster);
             if (reason == DashEnd.Completed && !dash.Parried && caster.IsAlive && !caster.IsStunned && keepGoing)
             {
+                if (Stage == ThunderDanceStage.Approach && sim.IsVisibleToTeam(victim, caster.Team))
+                    center = sim.SeenPosition(caster, victim);
                 Stage = Stage == ThunderDanceStage.Passes ? ThunderDanceStage.CloseWindup : ThunderDanceStage.DistantWindup;
                 StageRemaining = Stage == ThunderDanceStage.CloseWindup ? CloseWindupDuration : DistantWindupDuration;
                 caster.LockRemaining = StageRemaining;

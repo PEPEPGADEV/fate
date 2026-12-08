@@ -195,7 +195,7 @@ namespace Fbt.View
                 displayedCapRadius = targetCapRadius;
             }
             bool capActive = world.Rounds.IsCaptureZoneActive;
-            int ownTeam = own?.Team ?? 0;
+            int ownTeam = own != null ? own.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
             float ownProg = world.Rounds.ZoneProgressOf(ownTeam);
             float enemyProg = world.Rounds.ZoneProgressOf(1 - ownTeam);
             Color zoneColor = !capActive
@@ -630,15 +630,17 @@ namespace Fbt.View
                     && TryProjectPoint(cam, GroundAt(groundPos + forward * 0.56f - right * 0.22f), out var wingL)
                     && TryProjectPoint(cam, GroundAt(groundPos + forward * 0.56f + right * 0.22f), out var wingR))
                 {
-                    bool sameTeam = own != null && unit.Team == own.Team;
+                    HudChrome.ResolveTeamRelation(unit, own, out bool isAlly, out bool isTeamColorMode);
+                    Color chevronColor = isOwn ? new Color(0.38f, 0.95f, 0.52f, 0.92f)
+                        : isTeamColorMode ? (unit.Team == 0 ? new Color(0.42f, 0.78f, 0.98f, 0.9f) : new Color(0.98f, 0.36f, 0.32f, 0.9f))
+                        : isAlly ? (own == null ? new Color(0.38f, 0.95f, 0.52f, 0.92f) : new Color(0.42f, 0.78f, 0.98f, 0.9f))
+                        : new Color(0.98f, 0.36f, 0.32f, 0.9f);
                     projectedChevrons.Add(new ProjectedChevron
                     {
                         Left = wingL,
                         Tip = tip,
                         Right = wingR,
-                        Color = isOwn ? new Color(0.38f, 0.95f, 0.52f, 0.92f)
-                            : sameTeam ? new Color(0.42f, 0.78f, 0.98f, 0.9f)
-                            : new Color(0.98f, 0.36f, 0.32f, 0.9f),
+                        Color = chevronColor,
                     });
                 }
 
@@ -865,8 +867,8 @@ namespace Fbt.View
             if (pctAlly != shownZonePctAlly || pctEnemy != shownZonePctEnemy || ownTeam != shownZoneOwnTeam)
             {
                 shownZonePctAlly = pctAlly; shownZonePctEnemy = pctEnemy; shownZoneOwnTeam = ownTeam;
-                if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Синие" : "Красные")}: {pctAlly}%";
-                if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Красные" : "Синие")}: {pctEnemy}%";
+                if (zoneAlly != null) zoneAlly.text = $"{(ownTeam == 0 ? "Команда 1" : "Команда 2")}: {pctAlly}%";
+                if (zoneEnemy != null) zoneEnemy.text = $"{(ownTeam == 0 ? "Команда 2" : "Команда 1")}: {pctEnemy}%";
             }
             if (rounds.ZoneContested != shownZoneContested) { shownZoneContested = rounds.ZoneContested; HudChrome.SetClass(roundZoneBar, "contested", shownZoneContested); }
         }

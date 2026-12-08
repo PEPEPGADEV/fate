@@ -146,7 +146,7 @@ namespace Fbt.Core.Tests
             Unlock(sim, zen, ZenitsuTalents.ThunderclapFinisher);
 
             Assert.AreEqual(0.4f, ZenitsuD.FinisherDelay, 1e-4f);
-            Assert.AreEqual(2.0f, d.EffectiveDamageMultiplier(zen), 1e-4f);
+            Assert.AreEqual(1.5625f, d.EffectiveDamageMultiplier(zen), 1e-4f);
             Assert.AreEqual(0f, d.EffectiveStunDuration(zen), 1e-4f);
 
             // Charge Q to 1.2 s so it marks the target for D burst.
@@ -162,8 +162,8 @@ namespace Fbt.Core.Tests
             for (int i = Ticks(1.0); i > 0 && d.LastBurstTick < 0; i--) { sim.Step(); burstTicks++; }
             Assert.AreEqual(sim.Tick, d.LastBurstTick);
             Assert.LessOrEqual(burstTicks, Ticks(0.45), "D mark burst must trigger at 0.4 s.");
-            Assert.AreEqual(hpBeforeBurst - zen.Agility * 2.0f, enemy.Health, 0.05f,
-                "White 4 mark burst must deal 2.0 x AGI magical damage (0 MR dummy).");
+            Assert.AreEqual(hpBeforeBurst - zen.Agility * 1.5625f, enemy.Health, 0.05f,
+                "White 4 mark burst must deal 1.5625 x AGI magical damage (0 MR dummy).");
             Assert.IsFalse(enemy.IsStunned, "White 4 mark burst must not stun.");
             var slow = ZenitsuMarkSlowModifier.Of(enemy);
             Assert.IsNotNull(slow, "D mark burst must apply 80% move speed slow for 1 s.");
@@ -177,7 +177,7 @@ namespace Fbt.Core.Tests
             Assert.IsNull(ZenitsuMarkSlowModifier.Of(enemy), "D mark slow must be basic-dispellable.");
             var w = (ZenitsuW)zen.Abilities[2];
             Assert.AreEqual(875f, w.MinSpeed, 0.01f, "Zenitsu W min speed +25% (700 -> 875).");
-            Assert.AreEqual(6750f, w.MaxSpeed, 0.01f, "Zenitsu W max speed +25% (5400 -> 6750).");
+            Assert.AreEqual(3800f, w.MaxSpeed, 0.01f, "Zenitsu W max speed capped at 3800.");
         }
 
         [Test]
@@ -191,10 +191,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(12f, d.EffectiveMaxCharge(zen), 1e-4f);
             Assert.AreEqual(4f, d.EffectiveChargeGain(zen), 1e-4f);
 
-            // Base D grants +4 charge and resource bar reports Max = 12.
+            // Base D grants +4 charge (+ passive regen over cast) and resource bar reports Max = 12.
             Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
             Run(sim, d.CastTime + 0.05);
-            Assert.AreEqual(4f, d.StoredCharge, 0.01f);
+            Assert.AreEqual(4f + ZenitsuD.BasePassiveChargePerSecond * (d.CastTime + 0.05f), d.StoredCharge, 0.02f);
             Assert.IsTrue(d.TryGetResourceBar(zen, out var bar));
             Assert.AreEqual(12f, bar.Max, 1e-4f);
 
@@ -234,7 +234,7 @@ namespace Fbt.Core.Tests
             d.CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
             Run(sim, d.CastTime + 0.05);
-            Assert.AreEqual(4f, d.StoredCharge, 0.01f, "Yellow 3 + White 5 must grant default 4 charge at full HP.");
+            Assert.AreEqual(4f + ZenitsuD.BasePassiveChargePerSecond * (d.CastTime + 0.05f), d.StoredCharge, 0.02f, "Yellow 3 + White 5 must grant default 4 charge + passive regen at full HP.");
 
             // Missing 500 HP with Yellow 3 + White 5 heals 500 HP and grants 5 heal + 4 base = 9 charge.
             d.StoredCharge = 0f;
@@ -244,7 +244,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
             Run(sim, 5.1);
             Assert.AreEqual(zen.MaxHealth, zen.Health, 0.05f, "Yellow 3 + White 5 must heal full 500 missing HP.");
-            Assert.AreEqual(9f, d.StoredCharge, 0.05f, "Yellow 3 + White 5 must grant 5 heal + 4 base = 9 charge.");
+            Assert.AreEqual(9f + ZenitsuD.BasePassiveChargePerSecond * 5.1f, d.StoredCharge, 0.05f, "Yellow 3 + White 5 must grant 5 heal + 4 base + passive regen.");
 
             // Red 2 + White 5 in match mode: unlocking White 5 in buy phase fills to 12, and next round starts at 12.
             var simMatch = new Simulation();
@@ -304,16 +304,16 @@ namespace Fbt.Core.Tests
             var wallAim = new Vector2(nav.CellCenter(27, 18).X, start.Y);
 
             Unlock(sim, zen, ZenitsuTalents.RicochetFlash);
-            Assert.AreEqual(15f, q.EffectiveCooldown(zen), 1e-4f);
-            Assert.AreEqual(15f, e.EffectiveCooldown(zen), 1e-4f);
+            Assert.AreEqual(20f, q.EffectiveCooldown(zen), 1e-4f);
+            Assert.AreEqual(20f, e.EffectiveCooldown(zen), 1e-4f);
             Assert.AreEqual(1200f, q.RangeHintFor(zen), 1e-4f);
             Assert.AreEqual(1200f, e.RangeHintFor(zen), 1e-4f);
             Assert.IsFalse(q.ComputeVectorRoute(sim, zen, wallAim, MathF.PI, out _, out _, out _),
                 "Wall at ~1312u is out of reach before White 6.");
 
             Unlock(sim, zen, ZenitsuTalents.FirstFormFlash);
-            Assert.AreEqual(12.5f, q.EffectiveCooldown(zen), 1e-4f);
-            Assert.AreEqual(12.5f, e.EffectiveCooldown(zen), 1e-4f);
+            Assert.AreEqual(17.5f, q.EffectiveCooldown(zen), 1e-4f);
+            Assert.AreEqual(17.5f, e.EffectiveCooldown(zen), 1e-4f);
             Assert.AreEqual(1400f, q.EffectiveDistance(zen), 1e-4f);
             Assert.AreEqual(1400f, q.RangeHintFor(zen), 1e-4f);
             Assert.AreEqual(1400f, e.EffectiveDistance(zen), 1e-4f);
@@ -333,9 +333,9 @@ namespace Fbt.Core.Tests
             ZenitsuD.Of(zenE).StoredCharge = 3.9f;
 
             Assert.IsTrue(simOpen.Apply(zenQ, Order.Cast(0, East)));
-            Assert.AreEqual(12.5f, ((ZenitsuQ)zenQ.Abilities[0]).CooldownRemaining, 1e-4f);
+            Assert.AreEqual(17.5f, ((ZenitsuQ)zenQ.Abilities[0]).CooldownRemaining, 1e-4f);
             Assert.IsTrue(simOpen.Apply(zenE, Order.Cast(3, new Vector2(3000f, 500f))));
-            Assert.AreEqual(12.5f, ZenitsuE.Of(zenE).CooldownRemaining, 1e-4f);
+            Assert.AreEqual(17.5f, ZenitsuE.Of(zenE).CooldownRemaining, 1e-4f);
             Run(simOpen, 0.5);
             Assert.AreEqual(1400f, zenQ.Position.X, 0.5f, "Full Q with White 6 must travel 1400u.");
             Assert.AreEqual(1400f, zenE.Position.X, 0.5f, "Full E with White 6 must travel 1400u.");
@@ -349,7 +349,7 @@ namespace Fbt.Core.Tests
             var w = (ZenitsuW)zen.Abilities[2];
 
             Unlock(sim, zen, ZenitsuTalents.ZigzagSurge);
-            Assert.AreEqual(12.5f, w.EffectiveCooldown(zen), 1e-4f);
+            Assert.AreEqual(17.5f, w.EffectiveCooldown(zen), 1e-4f);
             Assert.AreEqual(2250f, w.EffectiveDistance(zen), 1e-4f);
             Assert.AreEqual(2250f, w.RangeHintFor(zen), 1e-4f);
             Assert.AreEqual(0.25f, w.EffectiveDamagePerJump(zen), 1e-4f);
@@ -364,7 +364,7 @@ namespace Fbt.Core.Tests
             var victim = sim.Spawn(1, Vector2.Lerp(route[lastSeg - 1], route[lastSeg], 0.5f), 5000f, 0f);
             ZenitsuD.Of(zen).StoredCharge = 3f;
             Assert.IsTrue(sim.Apply(zen, Order.Cast(2, East)));
-            Assert.AreEqual(12.5f, w.CooldownRemaining, 1e-4f);
+            Assert.AreEqual(17.5f, w.CooldownRemaining, 1e-4f);
             for (int i = Ticks(1.5); i > 0 && zen.Dash != null; i--) sim.Step();
             float expectedMult = w.MaxDamageMultiplier + 0.25f * lastSeg;
             Assert.AreEqual(5000f - zen.Agility * expectedMult, victim.Health, 0.1f,

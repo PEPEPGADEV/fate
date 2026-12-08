@@ -68,6 +68,7 @@ namespace Fbt.View
         readonly VisualElement scoreboardBackdrop, team0RowsHost, team1RowsHost;
         readonly Label scoreboardTitle, team0ScoreLabel, team1ScoreLabel;
         VisualElement victoryHostActions;
+        Button victoryDraftButton;
 
         readonly SeenEventBuffer seenWorldEvents = new SeenEventBuffer();
         readonly SeenEventBuffer seenRemoteEvents = new SeenEventBuffer();
@@ -173,9 +174,9 @@ namespace Fbt.View
             var closeBtn = ActionBtn("✕", false, () => Close());
             closeBtn.style.width = 26f; closeBtn.style.height = 24f; closeBtn.style.paddingLeft = closeBtn.style.paddingRight = 0f;
             headerRow.Add(closeBtn); window.Add(headerRow);
-            window.Add(BuildTeamSection("КОМАНДА СИНИХ", HudTheme.Mana, out team0ScoreLabel, out team0RowsHost));
+            window.Add(BuildTeamSection("КОМАНДА 1", HudTheme.Mana, out team0ScoreLabel, out team0RowsHost));
             var spacer = new VisualElement { pickingMode = PickingMode.Ignore }; spacer.style.height = 10f; window.Add(spacer);
-            window.Add(BuildTeamSection("КОМАНДА КРАСНЫХ", HudTheme.Crimson, out team1ScoreLabel, out team1RowsHost));
+            window.Add(BuildTeamSection("КОМАНДА 2", HudTheme.Crimson, out team1ScoreLabel, out team1RowsHost));
             scoreboardBackdrop.Add(window);
             var settingsEl = host?.Q("settings-overlay");
             int settingsIdx = host != null && settingsEl != null ? host.IndexOf(settingsEl) : -1;
@@ -214,6 +215,7 @@ namespace Fbt.View
             rematchBtn.style.flexGrow = 1f; rematchBtn.style.marginRight = 8f;
             var draftBtn = ActionBtn("НОВЫЙ ДРАФТ", false, () => { if (net != null) net.RequestReturnToDraft(); });
             draftBtn.style.flexGrow = 1f; draftBtn.style.height = 42f;
+            victoryDraftButton = draftBtn;
             row.Add(rematchBtn); row.Add(draftBtn);
             var lobbyBtn = victoryCard.Q<Button>("victory-lobby");
             victoryCard.Insert(lobbyBtn != null ? victoryCard.IndexOf(lobbyBtn) : victoryCard.childCount, row);
@@ -227,8 +229,9 @@ namespace Fbt.View
 
             if (victoryHostActions != null)
             {
-                bool hosting = net != null && net.Network != null && (net.Network.IsHostStarted || net.Network.ServerManager.Started);
+                bool hosting = net != null && net.IsHostAuthority;
                 SetDisplay(victoryHostActions, hosting ? DisplayStyle.Flex : DisplayStyle.None);
+                SetDisplay(victoryDraftButton, hosting && !net.IsSoloSandbox ? DisplayStyle.Flex : DisplayStyle.None);
             }
 
             if (world == null)
@@ -372,7 +375,7 @@ namespace Fbt.View
 
         static string FormatRoundEndBanner(sbyte winner, RoundEndReason reason)
         {
-            string team = winner == 0 ? "РАУНД ЗА СИНИМИ" : winner == 1 ? "РАУНД ЗА КРАСНЫМИ" : "РАУНД ЗАВЕРШЁН";
+            string team = winner == 0 ? "РАУНД ЗА КОМАНДОЙ 1" : winner == 1 ? "РАУНД ЗА КОМАНДОЙ 2" : "РАУНД ЗАВЕРШЁН";
             return reason switch
             {
                 RoundEndReason.Elimination => $"{team} · УБИЙСТВО",
@@ -486,8 +489,8 @@ namespace Fbt.View
             if (world.PauseTeam != shownPauseTeam)
             {
                 shownPauseTeam = world.PauseTeam;
-                pauseSubtitle.text = world.PauseTeam == 0 ? "Пауза команды Синих"
-                    : world.PauseTeam == 1 ? "Пауза команды Красных" : "Игра приостановлена";
+                pauseSubtitle.text = world.PauseTeam == 0 ? "Пауза Команды 1"
+                    : world.PauseTeam == 1 ? "Пауза Команды 2" : "Игра приостановлена";
             }
             string keyStr = GameSettings.Current.GetActionBind(ActionBinding.PauseMatch).FormatDisplay();
             if (keyStr != shownPauseKey) { shownPauseKey = keyStr; pauseHint.text = $"Клавиша паузы: {keyStr}"; }

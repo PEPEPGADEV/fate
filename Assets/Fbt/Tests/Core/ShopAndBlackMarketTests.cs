@@ -337,12 +337,12 @@ namespace Fbt.Core.Tests
             var (enemy, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
             sim.TryAddItem(ikki, ItemId.VanishStep);
 
-            // Base: 0.5s fade delay before hiding + 500u clamped teleport.
+            // Base: 1.5s fade delay before hiding + 500u clamped teleport.
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
             Assert.IsFalse(ikki.IsHiddenByItem);
-            Run(0.3);
+            Run(1.0);
             Assert.IsFalse(ikki.IsHiddenByItem);
-            Run(0.3);
+            Run(0.55);
             Assert.IsTrue(ikki.IsHiddenByItem);
             Assert.IsFalse(ikki.IsTargetable);
             Assert.AreEqual(500f, ikki.Position.X, 1f);
@@ -352,14 +352,14 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsHiddenByItem);
             Assert.IsTrue(ikki.IsTargetable);
 
-            // Upgraded Ilyasviel no longer makes Vanish Step instant: still waits 0.5s fade delay.
+            // Upgraded Ilyasviel no longer makes Vanish Step instant: still waits 1.5s fade delay.
             ilya.MasterUpgraded = true;
             Run(30.5);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
             Assert.IsFalse(ikki.IsHiddenByItem, "VanishStep must not be instant with Upgraded Ilyasviel");
-            Run(0.3);
+            Run(1.0);
             Assert.IsFalse(ikki.IsHiddenByItem);
-            Run(0.3);
+            Run(0.55);
             Assert.IsTrue(ikki.IsHiddenByItem);
             Assert.AreEqual(1000f, ikki.Position.X, 1f);
         }
@@ -630,8 +630,10 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(3f, zd.StoredCharge, 0.05f);
             Assert.IsFalse(zen.RoundRevivePending);
 
-            // Strong buff dispel cancels Dante Clock without restoring HP.
-            Run(30.5);
+            // Strong buff dispel cancels Dante Clock without restoring HP (120 s cooldown).
+            Assert.AreEqual(120f, ItemCatalog.DanteClockCooldown, 0.01f);
+            sim.Rounds.NoTimeLimit = true;
+            Run(120.5);
             sim.Heal(zen, 300f);
             Assert.AreEqual(1500f, zen.Health, 1f);
             Assert.IsTrue(sim.Apply(zen, Order.UseItem(0)));
@@ -978,14 +980,45 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsHiddenByItem);
             Assert.AreEqual(0f, ikki.Position.X, 0.01f);
 
-            // Protection blocks the stun so VanishStep finishes fade normally.
+            // Protection blocks the stun so VanishStep finishes 1.5s fade normally.
             Run(30.5);
             sim.ApplyModifier<ProtectionModifier>(ikki, ikki, 5f);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(500f, 0f))));
             Assert.IsNull(sim.ApplyModifier<StunModifier>(ikki, enemy, 1f));
-            Run(0.6);
+            Run(1.6);
             Assert.IsTrue(ikki.IsHiddenByItem);
             Assert.AreEqual(500f, ikki.Position.X, 1f);
+        }
+
+        [Test]
+        public void ZelretchSword_DoesNotRefreshAnotherZelretchSword()
+        {
+            var (ikki, rin) = SpawnPair(0, Vector2.Zero, Loadouts.Ikki, Loadouts.Rin);
+            rin.MasterUpgraded = true;
+            int realSlot = ikki.FindItemSlot(ItemId.ZelretchSword);
+            Assert.GreaterOrEqual(realSlot, 0);
+
+            // Add a second Zelretch Sword and another item on cooldown.
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.ZelretchSword, preferMain: true));
+            Assert.IsTrue(sim.TryAddItem(ikki, ItemId.GuardCharm, preferMain: true));
+            int projSlot = -1;
+            int charmSlot = ikki.FindItemSlot(ItemId.GuardCharm);
+            for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                if (s != realSlot && ikki.Inventory[s].Id == ItemId.ZelretchSword) { projSlot = s; break; }
+            Assert.GreaterOrEqual(projSlot, 0);
+
+            // Put GuardCharm on cooldown, use real Zelretch (puts real Zelretch on CD), then put GuardCharm on CD again.
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(charmSlot)));
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(realSlot)));
+            float realCdBefore = ikki.Inventory[realSlot].CooldownRemaining;
+            Assert.Greater(realCdBefore, 10f);
+
+            // Using projected Zelretch refreshes GuardCharm, but MUST NOT refresh the real Zelretch Sword!
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(charmSlot)));
+            Assert.Greater(ikki.Inventory[charmSlot].CooldownRemaining, 10f);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(projSlot)));
+            Assert.AreEqual(0f, ikki.Inventory[charmSlot].CooldownRemaining, 0.01f, "Other items still refresh");
+            Assert.AreEqual(realCdBefore, ikki.Inventory[realSlot].CooldownRemaining, 0.1f, "Zelretch Sword must never refresh another Zelretch Sword");
         }
 
         [Test]

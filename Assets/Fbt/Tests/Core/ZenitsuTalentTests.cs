@@ -183,31 +183,45 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red2_EndlessThunder_GrantsMaxChargeOnRoundStart_AndRegensPointOnePerSecond()
+        public void Red2_EndlessThunder_GrantsMaxChargeOnRoundStart_AndAddsPassiveRegen()
         {
             var sim = new Simulation();
             var s0 = new Vector2(-1000f, 0f);
             var s1 = new Vector2(1000f, 0f);
             var zen = sim.Spawn(0, s0, 2000f, 350f, Loadouts.Zenitsu);
             sim.Spawn(1, s1, 2000f, 350f, Loadouts.Ikki);
-            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 10f);
+            sim.StartMatch(s0, s1, Vector2.Zero, buyTime: 2f);
 
             var d = ZenitsuD.Of(zen);
             Assert.AreEqual(0f, d.StoredCharge);
-            Unlock(sim, zen, ZenitsuTalents.EndlessThunder);
-            Assert.AreEqual(d.MaxCharge, d.StoredCharge, 0.001f, "Unlocking Red 2 in buy phase fills charge.");
+            // No passive charge during buy phase.
+            Run(sim, 1.5);
+            Assert.AreEqual(0f, d.StoredCharge, 0.001f, "Base passive charge must not tick during buy phase.");
+            // Once combat begins, base Zenitsu passively regenerates 0.1 charge/s.
+            Run(sim, 0.6);
+            d.StoredCharge = 0f;
+            Run(sim, 5.0);
+            Assert.AreEqual(0.5f, d.StoredCharge, 0.02f, "Base Zenitsu must passively regenerate 0.1 charge/s in combat.");
 
-            // Drain reserve in round 1, end round, next round starts at max charge again.
-            d.StoredCharge = 2f;
+            // Unlocking Red 2 in buy phase of round 2 fills max charge and adds +0.1/s (0.2/s total) in combat.
             sim.EndRound(0);
             sim.Step();
             Assert.AreEqual(2, sim.Rounds.RoundNumber);
+            Unlock(sim, zen, ZenitsuTalents.EndlessThunder);
+            Assert.AreEqual(d.MaxCharge, d.StoredCharge, 0.001f, "Unlocking Red 2 in buy phase fills charge.");
+
+            // Drain reserve, end round, next round starts at max charge again.
+            d.StoredCharge = 2f;
+            sim.EndRound(0);
+            sim.Step();
+            Assert.AreEqual(3, sim.Rounds.RoundNumber);
             Assert.AreEqual(d.MaxCharge, d.StoredCharge, 0.001f);
 
-            // Passive 0.25 charge/s regen when below max.
+            // Advance past buy phase, then verify 0.2 charge/s regen (0.1 base + 0.1 Red 2).
+            Run(sim, 2.1);
             d.StoredCharge = 0f;
             Run(sim, 5.0);
-            Assert.AreEqual(1.25f, d.StoredCharge, 0.02f);
+            Assert.AreEqual(1.0f, d.StoredCharge, 0.02f, "Red 2 must add +0.1/s to base 0.1/s (0.2/s total).");
         }
 
         [Test]
@@ -271,7 +285,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(8.5f, q.CooldownRemaining, 0.05f, "Beacon teleport must reduce non-combo CDs by 1.5 s.");
             Assert.AreEqual(200f, combo.CooldownRemaining, 0.05f, "Beacon teleport must NOT reduce Combo G cooldown.");
 
-            // 3. D mark burst strikes enemy with F lightning: 3% enemy max HP, 0.1 s micro-stun, +1 charge, and -5 s beacon CD.
+            // 3. D mark burst strikes enemy with F lightning: 3% enemy max HP, no micro-stun, +1 charge, and -5 s beacon CD.
             zen.Position = Vector2.Zero;
             q.CooldownRemaining = 0f;
             d.StoredCharge = 3f;
@@ -286,8 +300,8 @@ namespace Fbt.Core.Tests
 
             float expectedBurstAndBolt = zen.Agility * d.EffectiveDamageMultiplier(zen) + enemy.MaxHealth * ZenitsuTalents.EndlessMarkLightningMaxHpPct;
             Assert.AreEqual(hpBeforeBurst - expectedBurstAndBolt, enemy.Health, 0.1f, "Red 2 mark burst must add 3% enemy max HP lightning damage.");
-            Assert.IsTrue(enemy.IsStunned, "Red 2 mark lightning must apply 0.1 s micro-stun.");
-            Assert.AreEqual(ZenitsuTalents.EndlessMarkLightningStun, enemy.MaxStunRemaining, 0.02f);
+            Assert.AreEqual(0f, ZenitsuTalents.EndlessMarkLightningStun);
+            Assert.IsFalse(enemy.IsStunned, "Red 2 mark lightning must not apply a micro-stun.");
             Assert.GreaterOrEqual(d.StoredCharge, chargeBeforeBurst + 0.99f, "Red 2 mark burst must grant +1 charge.");
             Assert.LessOrEqual(d.BeaconCooldownRemaining, beaconCdBeforeMark - ZenitsuTalents.EndlessBeaconCooldownReductionOnMark + 0.05f,
                 "Red 2 mark proc must reduce 20 s beacon CD by 5 s.");
@@ -318,9 +332,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(q.MaxSpeed, zen.Dash.Speed, 0.01f);
             Assert.AreEqual(2, zen.Dash.Params.Level);
 
-            // Dash completes & D mark bursts -> +1.5 charge (0.75 + 1.5 = 2.25).
+            // Dash completes & D mark bursts -> +1.5 charge + 0.1/s passive regen over 1.0 s (0.75 + 1.5 + 0.1 = 2.35).
             Run(sim, 1.0);
-            Assert.AreEqual(2.25f, d.StoredCharge, 0.01f);
+            Assert.AreEqual(2.25f + ZenitsuD.BasePassiveChargePerSecond * 1.0f, d.StoredCharge, 0.02f);
 
             // F with 7.5 reserve hits full 10 segments immediately.
             d.StoredCharge = 10f;
@@ -354,10 +368,12 @@ namespace Fbt.Core.Tests
             float expectedMag = zenBase.Agility * 2.625f * (1f - enemyBase.MagicResistance);
             Assert.AreEqual(2000f - expectedMag, enemyBase.Health, 0.05f, "Baseline full Q deals Magical damage.");
 
-            // With Yellow 2 (LightningForm): full Q passes straight through wall and deals Pure damage.
+            // With Yellow 2 (LightningForm): full Q and full E pass straight through walls and report PassesThroughTerrain = true.
             var zenLight = sim.Spawn(0, nav.CellCenter(2, 1), 2000f, 350f, Loadouts.Zenitsu);
             var enemyLight = sim.Spawn(1, nav.CellCenter(4, 1), 2000f, 0f, Loadouts.Zenitsu);
+            Assert.IsFalse(((IVectorBounceAbility)ZenitsuE.Of(zenBase)).PassesThroughTerrain(zenBase));
             Unlock(sim, zenLight, ZenitsuTalents.LightningForm);
+            Assert.IsTrue(((IVectorBounceAbility)ZenitsuE.Of(zenLight)).PassesThroughTerrain(zenLight));
             ZenitsuD.Of(zenLight).StoredCharge = 3f;
             Assert.IsTrue(sim.Apply(zenLight, Order.Cast(0, new Vector2(1500f, zenLight.Position.Y))));
             Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, zenLight.Dash.Params.TerrainMode);
@@ -366,6 +382,19 @@ namespace Fbt.Core.Tests
             Assert.Greater(zenLight.Position.X, 8f * nav.Cell, "Yellow 2 Q must pass through the building.");
             float expectedPure = zenLight.Agility * 2.625f;
             Assert.AreEqual(2000f - expectedPure, enemyLight.Health, 0.05f, "Yellow 2 full Q deals Pure damage.");
+
+            // Full E with Yellow 2 passes straight through the building wall and carries a caught enemy across it.
+            var simE = new Simulation(isAuthority: true, nav: nav);
+            var zenELight = simE.Spawn(0, nav.CellCenter(2, 2), 2000f, 350f, Loadouts.Zenitsu);
+            var enemyELight = simE.Spawn(1, nav.CellCenter(4, 2), 2000f, 0f, Loadouts.Zenitsu);
+            Unlock(simE, zenELight, ZenitsuTalents.LightningForm);
+            ZenitsuD.Of(zenELight).StoredCharge = 3f;
+            Assert.IsTrue(simE.Apply(zenELight, Order.Cast(3, new Vector2(1500f, zenELight.Position.Y))));
+            Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, zenELight.Dash.Params.TerrainMode);
+            for (int i = Ticks(1); i > 0 && zenELight.Dash != null; i--) simE.Step();
+            Assert.Greater(zenELight.Position.X, 8f * nav.Cell, "Yellow 2 E must pass through the building wall.");
+            Assert.Greater(enemyELight.Position.X, 8f * nav.Cell, "Yellow 2 full E must drag caught enemy through the wall.");
+            Assert.IsTrue(ZenitsuE.Of(zenELight).Airborne);
 
             // Close T passes through obstacles by default even WITHOUT Yellow 2.
             var zenCloseT = sim.Spawn(0, nav.CellCenter(4, 2), 2000f, 350f, Loadouts.Zenitsu);
@@ -408,7 +437,7 @@ namespace Fbt.Core.Tests
             Run(sim, d.CastTime + 0.05);
             Assert.IsNull(zen.Casting);
             Assert.IsFalse(d.Used);
-            Assert.AreEqual(3f, d.StoredCharge, 0.01f, "Full-HP Thunder Breathing D must grant default 3 charge.");
+            Assert.AreEqual(3f + ZenitsuD.BasePassiveChargePerSecond * (d.CastTime + 0.05f), d.StoredCharge, 0.02f, "Full-HP Thunder Breathing D must grant default 3 charge plus passive regen.");
             Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.1f);
             Run(sim, ZenitsuTalents.BreathCooldown);
             Assert.IsTrue(d.IsReady);
@@ -421,10 +450,10 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
             Assert.AreEqual(5.0f, zen.CastRemaining, 0.001f);
 
-            // After 2.0 s: gradually healed +200 HP (1700) and +2 charge; snapshot round-trips mid-channel.
+            // After 2.0 s: gradually healed +200 HP (1700) and +2 charge (+0.2 passive); snapshot round-trips mid-channel.
             Run(sim, 2.0);
             Assert.AreEqual(1700f, zen.Health, 2f, "Must heal gradually at 100 HP/s during cast.");
-            Assert.AreEqual(2f, d.StoredCharge, 0.05f, "Must gain matching 1 charge/s during cast.");
+            Assert.AreEqual(2f + ZenitsuD.BasePassiveChargePerSecond * 2.0f, d.StoredCharge, 0.05f, "Must gain matching 1 charge/s + passive regen during cast.");
             var snap = Snapshot(sim);
             var mirror = Restore(snap, authority: true);
             CollectionAssert.AreEqual(snap, Snapshot(mirror));
@@ -435,7 +464,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(d.IsExhausted(sim, zen));
             Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.15f);
             Assert.AreEqual(2000f, zen.Health, 0.05f);
-            Assert.AreEqual(8f, d.StoredCharge, 0.05f, "Completed Thunder Breathing D must grant heal charge (5) + base charge (3) = 8.");
+            Assert.AreEqual(8f + ZenitsuD.BasePassiveChargePerSecond * 5.1f, d.StoredCharge, 0.05f, "Completed Thunder Breathing D must grant heal charge (5) + base charge (3) + passive regen.");
 
             // After 30 s CD expires, D is castable again; self-canceling via Move keeps only partial heal/charge (no base +3) and starts 30 s CD.
             Run(sim, ZenitsuTalents.BreathCooldown);
@@ -450,7 +479,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(d.Used);
             Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.05f, "Self-canceling talented D starts 30s CD.");
             Assert.AreEqual(1650f, zen.Health, 2f);
-            Assert.AreEqual(1.5f, d.StoredCharge, 0.05f, "Early cancel must keep only heal charge without base +3 completion bonus.");
+            Assert.AreEqual(1.5f + ZenitsuD.BasePassiveChargePerSecond * 1.5f, d.StoredCharge, 0.05f, "Early cancel must keep only heal charge + passive regen without base +3 completion bonus.");
 
             // Re-pressing D also self-cancels cleanly without granting base completion charge.
             Run(sim, ZenitsuTalents.BreathCooldown + 0.05);
@@ -460,7 +489,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(zen, Order.Cast(1, Vector2.Zero)));
             Assert.IsNull(zen.Casting, "Re-pressing D must cancel D cast.");
             Assert.AreEqual(ZenitsuTalents.BreathCooldown, d.CooldownRemaining, 0.05f);
-            Assert.AreEqual(0.5f, d.StoredCharge, 0.05f, "Re-press cancel must keep only heal charge without base +3.");
+            Assert.AreEqual(0.5f + ZenitsuD.BasePassiveChargePerSecond * 0.5f, d.StoredCharge, 0.05f, "Re-press cancel must keep only heal charge + passive regen without base +3.");
 
             // Missing > 1000 HP caps heal at 1000 HP (10.0 s cast) and clamps charge (10 + 3) to EffectiveMaxCharge (10).
             sim.Wtf = true;
