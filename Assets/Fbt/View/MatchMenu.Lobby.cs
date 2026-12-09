@@ -201,7 +201,7 @@ namespace Fbt.View
         {
             SyncPlayerNameToNet();
             string effectiveHero = !allowSandbox && Loadouts.IsSandboxOnly(selectedLobbyHero)
-                ? (Loadouts.PlayableHeroes.Count > 0 ? Loadouts.PlayableHeroes[0] : Loadouts.Ikki)
+                ? (Loadouts.PlayableHeroes.Count > 0 ? Loadouts.PlayableHeroes[0] : selectedLobbyHero)
                 : selectedLobbyHero;
             if (net != null)
             {

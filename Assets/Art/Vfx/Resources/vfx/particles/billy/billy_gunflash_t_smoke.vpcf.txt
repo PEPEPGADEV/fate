@@ -1,0 +1,52 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:vpcf64:version{c95f3434-dfef-4a35-9913-024beddb416a} -->
+{
+	_class = "CParticleSystemDefinition"
+	m_nMaxParticles = 10
+	m_nBehaviorVersion = 12
+	m_Emitters =
+	[
+		{ _class = "C_OP_InstantaneousEmitter" m_nParticlesToEmit = 6 },
+	]
+	m_Initializers =
+	[
+		{
+			_class = "C_INIT_CreateWithinSphereTransform"
+			m_TransformInput = { m_nControlPoint = 3 }
+			m_bLocalCoords = true
+			m_fRadiusMax = 6.0
+			m_LocalCoordinateSystemSpeedMin = [ 180.0, -95.0, 20.0 ]
+			m_LocalCoordinateSystemSpeedMax = [ 460.0, 95.0, 110.0 ]
+		},
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 1 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 0.34 m_flRandomMax = 0.58 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 3 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 18.0 m_flRandomMax = 30.0 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 4 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 0.0 m_flRandomMax = 360.0 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 5 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = -90.0 m_flRandomMax = 90.0 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 7 m_InputValue = 0.52 },
+		{ _class = "C_INIT_RandomSequence" m_nSequenceMin = 0 m_nSequenceMax = 8 },
+		{ _class = "C_INIT_RandomColor" m_ColorMin = [ 182, 224, 252 ] m_ColorMax = [ 182, 224, 252 ] },
+	]
+	m_Operators =
+	[
+		{ _class = "C_OP_Decay" },
+		{ _class = "C_OP_BasicMovement" m_Gravity = [ 0.0, 0.0, 65.0 ] m_fDrag = 0.14 },
+		{ _class = "C_OP_SpinUpdate" },
+		{ _class = "C_OP_InterpolateRadius" m_flStartScale = 0.7 m_flEndScale = 2.4 m_flBias = 0.32 },
+		{ _class = "C_OP_FadeInSimple" m_flFadeInTime = 0.10 },
+		{ _class = "C_OP_FadeOutSimple" m_flFadeOutTime = 0.72 },
+		{ _class = "C_OP_ColorInterpolate" m_ColorFade = [ 96, 132, 178 ] m_flFadeStartTime = 0.12 m_flFadeEndTime = 0.75 },
+	]
+	m_Renderers =
+	[
+		{
+			_class = "C_OP_RenderSprites"
+			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ALPHA"
+			m_flOverbrightFactor = 1.65
+			m_vecTexturesInput =
+			[
+				{
+					m_hTexture = resource:"materials/particle/smoke3/smoke3b.vtex"
+				},
+			]
+		},
+	]
+}

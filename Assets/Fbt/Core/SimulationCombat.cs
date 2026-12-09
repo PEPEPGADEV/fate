@@ -22,6 +22,7 @@ namespace Fbt.Core
         internal int activeDamageAbilityCode = int.MinValue;
         internal DamageSourceKind activeDamageSource;
         internal bool activeDamageIsProjectile;
+        readonly List<int> killAssisters = new List<int>(8);
 
         void RecordHeroKillStats(Unit victim, Unit killer)
         {
@@ -32,6 +33,7 @@ namespace Fbt.Core
                 killer.Kills = (ushort)Math.Min(ushort.MaxValue, killer.Kills + 1);
                 killerId = killer.Id;
             }
+            killAssisters.Clear();
             if (victim.recentDamageTicks.Count > 0)
             {
                 long assistWindowTicks = (long)MathF.Ceiling(AssistWindowSeconds * TickRate);
@@ -40,10 +42,22 @@ namespace Fbt.Core
                     if (kv.Key == killerId || Tick - kv.Value > assistWindowTicks) continue;
                     var assister = GetUnit(kv.Key);
                     if (assister != null && IsRoundHero(assister) && assister.Team != victim.Team)
+                    {
                         assister.Assists = (ushort)Math.Min(ushort.MaxValue, assister.Assists + 1);
+                        killAssisters.Add(assister.Id);
+                    }
                 }
                 victim.recentDamageTicks.Clear();
             }
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IHeroKillListener listener)
+                        listener.OnAnyHeroKilled(this, u, victim, killer, killAssisters);
+            }
+            killAssisters.Clear();
         }
 
         public void Dispel(Unit target, bool strong, bool buffs = false, bool debuffs = true)
@@ -544,9 +558,9 @@ namespace Fbt.Core
         }
 
         // Refreshing the same modifier type from the same caster keeps the later deadline.
-        public T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true) where T : Modifier, new()
+        public T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = true, bool bypassInvulnerability = false) where T : Modifier, new()
         {
-            if (!IsAuthority || !(duration > 0f) || !CanAffect(caster, target, isDirect)) return null;
+            if (!IsAuthority || !(duration > 0f) || !CanAffect(caster, target, isDirect, bypassInvulnerability)) return null;
             if (caster != null && target != null && caster.Team != target.Team && IsCounterBlocked(caster, target))
                 return null;
             T existing = null;

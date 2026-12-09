@@ -437,4 +437,178 @@ namespace Fbt.Vfx
             }
         }
     }
+
+    sealed class PercentageBetweenTransformLerpCPs : Operator
+    {
+        readonly Field field;
+        readonly float min, max;
+        readonly TransformInput start, end;
+        readonly int outStartCp, outStartField, outEndCp, outEndField;
+        readonly SetMethodKind method;
+        readonly bool active, radial;
+
+        public PercentageBetweenTransformLerpCPs(Kv kv) : base(kv)
+        {
+            field = kv.Field("m_nFieldOutput", Field.Radius);
+            min = kv.Float("m_flInputMin");
+            max = kv.Float("m_flInputMax", 1f);
+            start = kv.TransformInput("m_TransformStart", TransformInput.ControlPoint(kv.Int("m_nStartCP"), true));
+            end = kv.TransformInput("m_TransformEnd", TransformInput.ControlPoint(kv.Int("m_nEndCP", 1), true));
+            outStartCp = kv.Int("m_nOutputStartCP", 2);
+            outStartField = Math.Clamp(kv.Int("m_nOutputStartField"), 0, 2);
+            outEndCp = kv.Int("m_nOutputEndCP", 2);
+            outEndField = Math.Clamp(kv.Int("m_nOutputEndField"), 0, 2);
+            method = PMath.ParseSetMethod(kv.Str("m_nSetMethod", "PARTICLE_SET_REPLACE_VALUE"));
+            active = kv.Bool("m_bActiveRange");
+            radial = kv.Bool("m_bRadialCheck", true);
+        }
+
+        public override ulong RequiredInitialFields => Fields.IsScalar(field) ? PMath.InitialFieldMask(method, field) : 0UL;
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsScalar(field)) return;
+            var a = start.Next(s).Translation;
+            var z = end.Next(s).Translation;
+            var axis = z - a;
+            float length = axis.Length();
+            var sp = s.ControlPointRef(outStartCp).Position;
+            var ep = s.ControlPointRef(outEndCp).Position;
+            float outMin = outStartField == 0 ? sp.X : outStartField == 1 ? sp.Y : sp.Z;
+            float outMax = outEndField == 0 ? ep.X : outEndField == 1 ? ep.Y : ep.Z;
+            var b = s.Particles;
+            var pos = b.Vectors(Field.Position);
+            var values = b.Floats(field);
+            var initial = PMath.ReadsInitial(method) ? b.InitialFloats(field) : null;
+            for (int i = 0; i < b.Count; i++)
+            {
+                float p = radial ? (Vector3.Distance(pos[i], a) + PMath.FloatEpsilon) / (length + PMath.FloatEpsilon)
+                    : axis.LengthSquared() < 1e-5f ? 0f : Vector3.Dot(axis, pos[i] - a) / axis.LengthSquared();
+                if (active && (p < min || p > max)) continue;
+                float val = PMath.RemapValClamped(p, min, max, outMin, outMax);
+                values[i] = PMath.Apply(method, val, initial != null ? initial[i] : 0f, values[i], s.FrameTime);
+            }
+        }
+    }
+
+    sealed class RemapCPVelocityToVector : Operator
+    {
+        readonly int cp;
+        readonly Field field;
+        readonly float scale;
+        readonly bool normalize;
+
+        public RemapCPVelocityToVector(Kv kv) : base(kv)
+        {
+            cp = kv.Int("m_nControlPoint");
+            field = kv.Field("m_nFieldOutput", Field.Position);
+            scale = kv.Float("m_flScale", 1f);
+            normalize = kv.Bool("m_bNormalize");
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsVector(field)) return;
+            var delta = s.ControlPointRef(cp).Position - s.PreviousControlPointRef(cp).Position;
+            var value = normalize
+                ? PMath.SafeNormalize(delta) * scale
+                : (s.PreviousStep > 0f ? delta * (scale / s.PreviousStep) : Vector3.Zero);
+            var dst = s.Particles.Vectors(field);
+            for (int i = 0; i < s.Particles.Count; i++) dst[i] = value;
+        }
+    }
+
+    sealed class SetCPOrientationToGroundNormal : Operator
+    {
+        readonly float interpRate, maxTraceLength, toleranceSq, traceOffset;
+        readonly int inputCp, outputCp;
+
+        sealed class State : IReusableState
+        {
+            public bool Initialized;
+            public Quaternion Current = Quaternion.Identity, Target = Quaternion.Identity;
+            public Vector3 LastTracePos = new Vector3(float.MaxValue);
+            public float InterpStartTime;
+            public void Reset()
+            {
+                Initialized = false;
+                Current = Target = Quaternion.Identity;
+                LastTracePos = new Vector3(float.MaxValue);
+                InterpStartTime = 0f;
+            }
+        }
+
+        public SetCPOrientationToGroundNormal(Kv kv) : base(kv)
+        {
+            AllocateStateSlot();
+            interpRate = kv.Float("m_flInterpRate");
+            maxTraceLength = kv.Float("m_flMaxTraceLength", 128f);
+            float tol = kv.Float("m_flTolerance", 32f);
+            toleranceSq = tol * tol;
+            traceOffset = kv.Float("m_flTraceOffset", 64f);
+            inputCp = kv.Int("m_nInputCP");
+            outputCp = kv.Int("m_nOutputCP", 1);
+            kv.Ignore("m_CollisionGroupName", "VRF does not parse collision groups; ground heightfield is the only geometry here");
+        }
+
+        internal override bool WritesControlPointOrLifecycle => true;
+        public override void Restart(ParticleSystem s) => s.ResetState(this);
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            var st = s.State<State>(this);
+            ref readonly var input = ref s.ControlPointRef(inputCp);
+            if (!st.Initialized)
+            {
+                var rotMat = s.FrameTime == 0f ? input.Rotation : s.PreviousControlPointRef(inputCp).Rotation;
+                st.Current = st.Target = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(rotMat));
+                st.Initialized = true;
+            }
+            var pos = input.Position;
+            if (Vector3.DistanceSquared(pos, st.LastTracePos) > toleranceSq)
+            {
+                st.LastTracePos = pos;
+                var start = pos + new Vector3(0f, 0f, traceOffset);
+                var end = start - new Vector3(0f, 0f, maxTraceLength);
+                var forward = PMath.TraceGround(s.GroundHeight, start, end, out _)
+                    ? PMath.GroundNormal(s.GroundHeight, pos.X, pos.Y)
+                    : Vector3.UnitZ;
+                var q = ForwardToQuaternion(forward);
+                ApplyOrientation(s, outputCp, q);
+                if (interpRate > 0f) { st.Target = q; st.InterpStartTime = s.Age; }
+            }
+            float interpEnd = st.InterpStartTime + interpRate;
+            if (interpRate <= 0f || interpEnd <= s.Age) return;
+            st.Current = Quaternion.Slerp(st.Current, st.Target, PMath.RemapValClamped(s.Age, st.InterpStartTime, interpEnd, 0f, 1f));
+            ApplyOrientation(s, outputCp, st.Current);
+        }
+
+        static Quaternion ForwardToQuaternion(Vector3 forward)
+        {
+            forward = PMath.SafeNormalize(forward, Vector3.UnitZ);
+            Vector3 left, up;
+            if (MathF.Abs(forward.X) < 0.001f && MathF.Abs(forward.Y) < 0.001f)
+            {
+                left = Vector3.UnitY;
+                up = new Vector3(-forward.Z, 0f, 0f);
+            }
+            else
+            {
+                var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitZ));
+                left = -right;
+                up = Vector3.Normalize(Vector3.Cross(right, forward));
+            }
+            return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+                forward.X, forward.Y, forward.Z, 0f,
+                left.X, left.Y, left.Z, 0f,
+                up.X, up.Y, up.Z, 0f,
+                0f, 0f, 0f, 1f)));
+        }
+
+        static void ApplyOrientation(ParticleSystem s, int cp, Quaternion q) =>
+            s.SetControlPointOrientation(cp,
+                Vector3.Transform(Vector3.UnitX, q),
+                Vector3.Transform(Vector3.UnitY, q),
+                Vector3.Transform(Vector3.UnitZ, q));
+    }
 }

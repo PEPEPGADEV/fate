@@ -16,6 +16,8 @@ namespace Fbt.View
     public enum BindMouseButton : byte
     {
         None = 0,
+        Left = 1,
+        Right = 2,
         Middle = 3,
         Back = 4,
         Forward = 5,
@@ -35,6 +37,25 @@ namespace Fbt.View
         SelectMaster,
         Scoreboard,
         PauseMatch,
+    }
+
+    public enum FirstPersonBinding
+    {
+        MoveForward,
+        MoveBack,
+        MoveLeft,
+        MoveRight,
+        Fire,
+        AltFire,
+        Dash,
+        Reload,
+        Highnoon,
+        Thunderer,
+        Combo,
+        FreeCursor,
+        Jump,
+        SwitchWeapon,
+        InspectWeapon,
     }
 
     /// <summary>
@@ -65,6 +86,9 @@ namespace Fbt.View
         public static InputBind FromKey(Key key, bool ctrl = false, bool alt = false, bool shift = false) =>
             GameSettings.IsBindableKey(key) ? new InputBind(key, BindMouseButton.None, ctrl, alt, shift) : Empty;
 
+        public static InputBind FromFirstPersonKey(Key key) =>
+            GameSettings.IsFirstPersonBindableKey(key) ? new InputBind(key, BindMouseButton.None, false, false, false) : Empty;
+
         public static InputBind FromMouse(BindMouseButton mouse, bool ctrl = false, bool alt = false, bool shift = false) =>
             mouse != BindMouseButton.None ? new InputBind(Key.None, mouse, ctrl, alt, shift) : Empty;
 
@@ -82,7 +106,7 @@ namespace Fbt.View
         {
             if (IsEmpty) return "";
             string prefix = BuildModifierPrefix(shortForm: false);
-            if (Mouse != BindMouseButton.None) return prefix + FormatMouse(Mouse, shortForm: false);
+            if (Mouse != BindMouseButton.None) return prefix + FormatMouseToken(Mouse);
             return prefix + Key.ToString();
         }
 
@@ -112,8 +136,22 @@ namespace Fbt.View
             return s;
         }
 
+        static string FormatMouseToken(BindMouseButton mouse) => mouse switch
+        {
+            BindMouseButton.Left => "Mouse1",
+            BindMouseButton.Right => "Mouse2",
+            BindMouseButton.Middle => "Mouse3",
+            BindMouseButton.Back => "Mouse4",
+            BindMouseButton.Forward => "Mouse5",
+            BindMouseButton.WheelUp => "WheelUp",
+            BindMouseButton.WheelDown => "WheelDown",
+            _ => "",
+        };
+
         static string FormatMouse(BindMouseButton mouse, bool shortForm) => mouse switch
         {
+            BindMouseButton.Left => "ЛКМ",
+            BindMouseButton.Right => "ПКМ",
             BindMouseButton.Middle => shortForm ? "M3" : "Mouse3",
             BindMouseButton.Back => shortForm ? "M4" : "Mouse4",
             BindMouseButton.Forward => shortForm ? "M5" : "Mouse5",
@@ -122,7 +160,13 @@ namespace Fbt.View
             _ => "",
         };
 
-        public static bool TryParse(string text, out InputBind bind)
+        public static bool TryParse(string text, out InputBind bind) =>
+            TryParseInternal(text, allowFirstPerson: false, out bind);
+
+        public static bool TryParseFirstPerson(string text, out InputBind bind) =>
+            TryParseInternal(text, allowFirstPerson: true, out bind);
+
+        static bool TryParseInternal(string text, bool allowFirstPerson, out InputBind bind)
         {
             bind = Empty;
             if (string.IsNullOrWhiteSpace(text)) return true;
@@ -140,21 +184,39 @@ namespace Fbt.View
             }
 
             string token = parts[parts.Length - 1].Trim();
-            if (TryParseMouse(token, out var mouse))
+            if (TryParseMouse(token, allowFirstPerson, out var mouse))
             {
                 bind = FromMouse(mouse, ctrl, alt, shift);
                 return true;
             }
-            if (TryParseKeyToken(token, out var key) && GameSettings.IsBindableKey(key))
+            if (TryParseKeyToken(token, out var key))
             {
-                bind = FromKey(key, ctrl, alt, shift);
-                return true;
+                if (allowFirstPerson && !ctrl && !alt && !shift && GameSettings.IsFirstPersonBindableKey(key))
+                {
+                    bind = FromFirstPersonKey(key);
+                    return true;
+                }
+                if (GameSettings.IsBindableKey(key))
+                {
+                    bind = FromKey(key, ctrl, alt, shift);
+                    return true;
+                }
             }
             return false;
         }
 
-        static bool TryParseMouse(string token, out BindMouseButton mouse)
+        static bool TryParseMouse(string token, bool allowPrimary, out BindMouseButton mouse)
         {
+            if (allowPrimary && (string.Equals(token, "Mouse1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "M1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "LMB", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "ЛКМ", StringComparison.OrdinalIgnoreCase)))
+            { mouse = BindMouseButton.Left; return true; }
+            if (allowPrimary && (string.Equals(token, "Mouse2", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "M2", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "RMB", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(token, "ПКМ", StringComparison.OrdinalIgnoreCase)))
+            { mouse = BindMouseButton.Right; return true; }
             if (string.Equals(token, "Mouse3", StringComparison.OrdinalIgnoreCase) || string.Equals(token, "M3", StringComparison.OrdinalIgnoreCase))
             { mouse = BindMouseButton.Middle; return true; }
             if (string.Equals(token, "Mouse4", StringComparison.OrdinalIgnoreCase) || string.Equals(token, "M4", StringComparison.OrdinalIgnoreCase))
@@ -197,6 +259,8 @@ namespace Fbt.View
                 if (mouse == null) return false;
                 return Mouse switch
                 {
+                    BindMouseButton.Left => mouse.leftButton.wasPressedThisFrame,
+                    BindMouseButton.Right => mouse.rightButton.wasPressedThisFrame,
                     BindMouseButton.Middle => mouse.middleButton.wasPressedThisFrame,
                     BindMouseButton.Back => mouse.backButton.wasPressedThisFrame,
                     BindMouseButton.Forward => mouse.forwardButton.wasPressedThisFrame,
@@ -206,6 +270,35 @@ namespace Fbt.View
                 };
             }
 
+            if (kb == null || Key == Key.None) return false;
+            var control = kb[Key];
+            return control != null && control.wasPressedThisFrame;
+        }
+
+        /// <summary>First-person trigger check: ignores unrelated held modifiers (e.g. Shift+W+LMB or standalone Shift/Alt).</summary>
+        public bool WasPressedRaw(Keyboard kb, Mouse mouse)
+        {
+            if (IsEmpty) return false;
+            if (Ctrl || Alt || Shift)
+            {
+                ReadModifiers(kb, out bool ctrlNow, out bool altNow, out bool shiftNow);
+                if ((Ctrl && !ctrlNow) || (Alt && !altNow) || (Shift && !shiftNow)) return false;
+            }
+            if (Mouse != BindMouseButton.None)
+            {
+                if (mouse == null) return false;
+                return Mouse switch
+                {
+                    BindMouseButton.Left => mouse.leftButton.wasPressedThisFrame,
+                    BindMouseButton.Right => mouse.rightButton.wasPressedThisFrame,
+                    BindMouseButton.Middle => mouse.middleButton.wasPressedThisFrame,
+                    BindMouseButton.Back => mouse.backButton.wasPressedThisFrame,
+                    BindMouseButton.Forward => mouse.forwardButton.wasPressedThisFrame,
+                    BindMouseButton.WheelUp => mouse.scroll.ReadValue().y > 0f,
+                    BindMouseButton.WheelDown => mouse.scroll.ReadValue().y < 0f,
+                    _ => false,
+                };
+            }
             if (kb == null || Key == Key.None) return false;
             var control = kb[Key];
             return control != null && control.wasPressedThisFrame;
@@ -222,6 +315,8 @@ namespace Fbt.View
                 if (mouse == null) return false;
                 return Mouse switch
                 {
+                    BindMouseButton.Left => mouse.leftButton.isPressed,
+                    BindMouseButton.Right => mouse.rightButton.isPressed,
                     BindMouseButton.Middle => mouse.middleButton.isPressed,
                     BindMouseButton.Back => mouse.backButton.isPressed,
                     BindMouseButton.Forward => mouse.forwardButton.isPressed,
@@ -229,6 +324,33 @@ namespace Fbt.View
                 };
             }
 
+            if (kb == null || Key == Key.None) return false;
+            var control = kb[Key];
+            return control != null && control.isPressed;
+        }
+
+        /// <summary>First-person hold check: ignores unrelated held modifiers (e.g. Shift+W+LMB or standalone Alt).</summary>
+        public bool IsHeldRaw(Keyboard kb, Mouse mouse)
+        {
+            if (IsEmpty || UsesWheel) return false;
+            if (Ctrl || Alt || Shift)
+            {
+                ReadModifiers(kb, out bool ctrlNow, out bool altNow, out bool shiftNow);
+                if ((Ctrl && !ctrlNow) || (Alt && !altNow) || (Shift && !shiftNow)) return false;
+            }
+            if (Mouse != BindMouseButton.None)
+            {
+                if (mouse == null) return false;
+                return Mouse switch
+                {
+                    BindMouseButton.Left => mouse.leftButton.isPressed,
+                    BindMouseButton.Right => mouse.rightButton.isPressed,
+                    BindMouseButton.Middle => mouse.middleButton.isPressed,
+                    BindMouseButton.Back => mouse.backButton.isPressed,
+                    BindMouseButton.Forward => mouse.forwardButton.isPressed,
+                    _ => false,
+                };
+            }
             if (kb == null || Key == Key.None) return false;
             var control = kb[Key];
             return control != null && control.isPressed;
@@ -242,6 +364,8 @@ namespace Fbt.View
                 if (mouse == null) return false;
                 return Mouse switch
                 {
+                    BindMouseButton.Left => mouse.leftButton.wasReleasedThisFrame,
+                    BindMouseButton.Right => mouse.rightButton.wasReleasedThisFrame,
                     BindMouseButton.Middle => mouse.middleButton.wasReleasedThisFrame,
                     BindMouseButton.Back => mouse.backButton.wasReleasedThisFrame,
                     BindMouseButton.Forward => mouse.forwardButton.wasReleasedThisFrame,

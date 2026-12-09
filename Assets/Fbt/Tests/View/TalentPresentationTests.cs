@@ -621,6 +621,103 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void TalentTreePanel_BillyRevolverEmblemLayoutHasNonOverlappingNodesAndHitTesting()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panel = new TalentTreePanel(root, null);
+            var sim = new Simulation();
+            var billy = sim.Spawn(0, Vector2.Zero, 1800f, 315f, Loadouts.Billy);
+
+            panel.Open();
+            panel.Update(sim, billy);
+
+            var nodesLayer = root.Q("talent-nodes-layer");
+            Assert.IsNotNull(nodesLayer);
+            Assert.IsTrue(nodesLayer.ClassListContains("compact-nodes"));
+            Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"));
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Billy));
+
+            const float stageW = 778f, stageH = 450f;
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.BillyTree;
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = root.Q($"talent-node-{i}");
+                Assert.IsNotNull(node, $"Missing Billy talent node #{i}");
+                Assert.AreEqual(PickingMode.Ignore, node.pickingMode);
+                var pos = TalentVisual.MapNodePosition(Loadouts.Billy, tree[i], stageW, stageH);
+                Assert.AreEqual(i, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, pos), $"HitTest should resolve anchor of Billy node #{i}.");
+                float size = TalentVisual.NodeSize(Loadouts.Billy, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.GreaterOrEqual(rects[i].xMin, 0f, $"Billy node {i} overflows left edge.");
+                Assert.LessOrEqual(rects[i].xMax, stageW, $"Billy node {i} overflows right edge.");
+                Assert.GreaterOrEqual(rects[i].yMin, 0f, $"Billy node {i} overflows top edge.");
+                Assert.LessOrEqual(rects[i].yMax, stageH, $"Billy node {i} overflows bottom edge.");
+            }
+            for (int a = 0; a < rects.Length; a++)
+            {
+                for (int b = a + 1; b < rects.Length; b++)
+                    Assert.IsFalse(rects[a].Overlaps(rects[b]), $"Billy talent nodes {a} and {b} overlap ({rects[a]} vs {rects[b]}).");
+            }
+
+            // Direct shape hit-testing away from gem pins: cartridge tips, flared base rims, chamber rims, and empty center/corner.
+            Assert.AreEqual(0, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, TalentVisual.MapNodePosition(Loadouts.Billy, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.600f, 0.175f), stageW, stageH)));
+            Assert.AreEqual(3, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, TalentVisual.MapNodePosition(Loadouts.Billy, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.912f, 0.450f), stageW, stageH)));
+            Assert.AreEqual(4, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, TalentVisual.MapNodePosition(Loadouts.Billy, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.600f, 0.565f), stageW, stageH)));
+            Assert.AreEqual(7, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, TalentVisual.MapNodePosition(Loadouts.Billy, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.912f, 0.842f), stageW, stageH)));
+            Assert.AreEqual(12, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, TalentVisual.MapNodePosition(Loadouts.Billy, new TalentNodeDef(0, "", TalentTier.Red, 1, null, 0.275f, 0.190f), stageW, stageH)));
+            Assert.AreEqual(13, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, TalentVisual.MapNodePosition(Loadouts.Billy, new TalentNodeDef(0, "", TalentTier.Red, 1, null, 0.275f, 0.810f), stageW, stageH)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, TalentVisual.MapNodePosition(Loadouts.Billy, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.275f, 0.500f), stageW, stageH)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Billy, stageRect, new UnityEngine.Vector2(8f, 8f)));
+
+            // Verify Yellow non-exclusion and Red chamber mutual exclusion in UI classes.
+            Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(billy, 8));
+            Assert.IsTrue(sim.UnlockTalent(billy, 12));
+            panel.Update(sim, billy);
+
+            foreach (int availYellowIdx in new[] { 9, 10, 11 })
+            {
+                var el = root.Q($"talent-node-{availYellowIdx}");
+                Assert.IsFalse(el.ClassListContains("state-excluded"), $"Billy yellow {availYellowIdx} must NOT be excluded.");
+                Assert.IsTrue(el.ClassListContains("state-available"), $"Billy yellow {availYellowIdx} should remain state-available.");
+            }
+            var excludedRed = root.Q("talent-node-13");
+            Assert.IsTrue(excludedRed.ClassListContains("state-excluded"), "Billy bottom Red chamber should show state-excluded.");
+            Assert.IsFalse(excludedRed.ClassListContains("state-available"));
+            Assert.AreEqual("✕", excludedRed.Q<Label>(className: "talent-node-badge").text);
+
+            // Verify Billy White 1-8 and Yellow 1-4 titles and descriptions resolve to real Russian talent copy.
+            Assert.AreEqual("Удлинённый ствол", TalentVisual.TitleOf(tree[BillyTalents.LongBarrel], Loadouts.Billy));
+            Assert.AreEqual("Тяжёлая пуля", TalentVisual.TitleOf(tree[BillyTalents.HollowPoint], Loadouts.Billy));
+            Assert.AreEqual("Ловкие руки", TalentVisual.TitleOf(tree[BillyTalents.QuickHands], Loadouts.Billy));
+            Assert.AreEqual("Орлиный глаз", TalentVisual.TitleOf(tree[BillyTalents.EagleEye], Loadouts.Billy));
+            Assert.AreEqual("Роковой полдень", TalentVisual.TitleOf(tree[BillyTalents.Deadeye], Loadouts.Billy));
+            Assert.AreEqual("Защитный отскок", TalentVisual.TitleOf(tree[BillyTalents.SlipGuard], Loadouts.Billy));
+            Assert.AreEqual("Счастливая монета", TalentVisual.TitleOf(tree[BillyTalents.LuckyCoin], Loadouts.Billy));
+            Assert.AreEqual("Затяжной прицел", TalentVisual.TitleOf(tree[BillyTalents.SteadyAim], Loadouts.Billy));
+            Assert.AreEqual("Заначка", TalentVisual.TitleOf(tree[BillyTalents.Stash], Loadouts.Billy));
+            Assert.AreEqual("Искусство побега", TalentVisual.TitleOf(tree[BillyTalents.EscapeArt], Loadouts.Billy));
+            Assert.AreEqual("Громовержец", TalentVisual.TitleOf(tree[BillyTalents.Thunderer], Loadouts.Billy));
+            Assert.AreEqual("Разыскивается", TalentVisual.TitleOf(tree[BillyTalents.Wanted], Loadouts.Billy));
+            Assert.AreEqual("Глазами стрелка", TalentVisual.TitleOf(tree[BillyTalents.FirstPerson], Loadouts.Billy));
+            foreach (int idx in new[]
+            {
+                BillyTalents.LongBarrel, BillyTalents.HollowPoint, BillyTalents.QuickHands,
+                BillyTalents.EagleEye, BillyTalents.Deadeye, BillyTalents.SlipGuard,
+                BillyTalents.LuckyCoin, BillyTalents.SteadyAim,
+                BillyTalents.Stash, BillyTalents.EscapeArt, BillyTalents.Thunderer, BillyTalents.Wanted,
+                BillyTalents.FirstPerson,
+            })
+                StringAssert.DoesNotContain("Заготовка", TalentVisual.DescriptionOf(tree[idx], Loadouts.Billy));
+        }
+
+        [Test]
         public void TalentTreePanel_StaysHeroAgnostic()
         {
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
@@ -631,6 +728,7 @@ namespace Fbt.View.Tests
             Assert.IsFalse(code.Contains("LiShuwen"), "TalentTreePanel.cs must stay hero-agnostic (no LiShuwen references).");
             Assert.IsFalse(code.Contains("LeiHeng"), "TalentTreePanel.cs must stay hero-agnostic (no LeiHeng references).");
             Assert.IsFalse(code.Contains("MetalBat"), "TalentTreePanel.cs must stay hero-agnostic (no MetalBat references).");
+            Assert.IsFalse(code.Contains("Billy"), "TalentTreePanel.cs must stay hero-agnostic (no Billy references).");
         }
     }
 }

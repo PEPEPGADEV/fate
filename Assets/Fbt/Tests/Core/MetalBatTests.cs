@@ -63,7 +63,9 @@ namespace Fbt.Core.Tests
         public void SpawnAndKvData_LoadsV3AbilitiesSlotsPassiveDAndDynamicTSlot()
         {
             var sim = new Simulation();
-            var hero = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var kv = HeroData.Hero(Loadouts.MetalBatHero);
+            Assert.AreEqual(2000f, Kv1.Float(kv, "StatusHealth", 0f), 1e-3f);
+            var hero = sim.Spawn(0, Vector2.Zero, Kv1.Float(kv, "StatusHealth", 2000f), 315f, Loadouts.MetalBat);
 
             Assert.AreEqual(72f, hero.BaseStrength, 1e-3f);
             Assert.AreEqual(58f, hero.BaseAgility, 1e-3f);
@@ -831,7 +833,7 @@ namespace Fbt.Core.Tests
         {
             var nav = CreateFlatGridWithProps();
             var sim = new Simulation { Nav = nav };
-            var mb = sim.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var mb = sim.Spawn(0, Vector2.Zero, 2000f, 315f, Loadouts.MetalBat);
             var victim = sim.Spawn(1, new Vector2(360f, 0f), 3000f, 315f, Loadouts.Ikki);
             var bystander = sim.Spawn(1, new Vector2(200f, 150f), 3000f, 315f, Loadouts.Zenitsu);
 
@@ -855,9 +857,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(fBaseCd, mb.Abilities[4].EffectiveCooldown(mb), 1e-4f);
             Assert.AreEqual(rBaseCd, mb.Abilities[5].EffectiveCooldown(mb), 1e-4f);
 
-            // W0 HeavyAlloy (+10 STR, no MaxHP bonus) & W6 PitchKing (3 W charges, LVL 1 airborne shield).
-            Assert.AreEqual(2300f, mb.MaxHealth, 1e-2f);
-            Assert.AreEqual(2300f, mb.Health, 1e-2f);
+            // W0 HeavyAlloy (+150 MaxHP: 2000 -> 2150, +10 STR) & W6 PitchKing (3 W charges, LVL 1 airborne shield).
+            Assert.AreEqual(2150f, mb.MaxHealth, 1e-2f);
+            Assert.AreEqual(2150f, mb.Health, 1e-2f);
             Assert.AreEqual(82f, mb.Strength, 1e-2f);
             Assert.AreEqual(3, MetalBatW.Of(mb).EffectiveMaxCharges(mb));
             Assert.AreEqual(1, MetalBatW.Of(mb).EffectiveShieldLevel(mb));

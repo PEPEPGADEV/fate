@@ -26,7 +26,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
   SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
   `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
-  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`, plus Polygon-only `Loadouts.Hei` in `Loadouts.SandboxHeroes`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`, `Loadouts.Billy`, plus Polygon-only `Loadouts.Hei` in `Loadouts.SandboxHeroes`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -39,8 +39,11 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `RoundState.InBuyPhase`, fog-of-war unit targeting via `Simulation.IsVisibleToTeam` /
   `Simulation.HasTeamSight`, `OrderKind.Stop` via `Simulation.IssueStop`, unified 2-slot FIFO
   `Unit.BufferedOrders` across casts/dashes/soft locks, and routing `Order.ForMaster` bits);
-  `Ability.ActiveForm` resolves swapped Q/W/E/F forms, while basic melee swings run through
-  `Order.AttackUnit`, `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`. Casts precede completion hooks
+  `Ability.ActiveForm` resolves swapped Q/W/E/F forms, while basic melee swings and ranged basic attacks
+  (`IRangedBasicAttackAbility`) run through `Order.AttackUnit`, `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`.
+  `IAmmoDrumAbility`, `IEnemyCastReactionAbility`, `IFirstPersonAimAbility`, `IFirstPersonModeAbility`, `IBountyHunterAbility`, `IHeroKillListener`, `Ability.IsInstantToggle`, `Ability.CanSteerActive`, `Ability.OnOwnerOrder`, `OrderKind.WeaponSwitch`,
+  `Modifier.DisablesTeleport` (`Unit.IsTeleportLocked`), `Modifier.VisionRadiusBonus`, `Modifier.VisionRadiusCap`, `Modifier.IgnoresMoveSpeedSlows`, `IPassiveStatsAbility.VisionRadiusBonus`, `ProjectileParams.CanHitWards`,
+  `ProjectileParams.StopOnProps`, and `Simulation.TryFindPropSegmentHit` provide hero-agnostic hooks. Casts precede completion hooks
   (`Ability.OnCastStart` → cooldown → `Ability.Execute`); walking, dashes (`DashState` with
   `DashTerrainMode`: Stop/Slide/PassThrough/PassThroughAndSettle), knockbacks, and teleports
   settle hulls via `Simulation.FindClearSpace`; dashes sweep terrain via `MapNavGrid.TraceDashSegment`
@@ -70,8 +73,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
   `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `TalentCatalog.LiShuwenTree`, `TalentCatalog.IkkiTree`,
-  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `TalentCatalog.MetalBatTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
-  `ZenitsuTalents`, `LeiHengTalents`, `MetalBatTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
+  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `TalentCatalog.MetalBatTree`, `TalentCatalog.BillyTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
+  `ZenitsuTalents`, `LeiHengTalents`, `MetalBatTalents`, `BillyTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
   `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
   14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
   (`TalentNodeDef.ExclusiveGroup`) and three tier currencies (+1 White per lost round up to `8`;
@@ -130,12 +133,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`,
   `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`,
   `UnitViews.LiShuwenGCombo.cs`, `UnitViews.LiShuwenGComboFx.cs`, `UnitViews.LiShuwenGlasses.cs`,
-  `UnitViews.LeiHeng.cs`, `UnitViews.LeiHengVfxEngine.cs`, `UnitViews.LeiHengVfxSpawners.cs`,
-  `UnitViews.LeiHengThrusters.cs`, `UnitViews.LeiHengSwordTrail.cs`, `UnitViews.LeiHengCigar.cs`,
-  `UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`,
-  `UnitViews.LeiHengAudio.cs`, `UnitViews.MetalBat.cs`, `UnitViews.MetalBatComboFx.cs`,
-  `UnitViews.MetalBatAudio.cs`, `UnitViews.MetalBatDemonAura.cs`,
-  `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`, `UnitViews.Hei.cs`, `MapPropViews.cs`,
+  `UnitViews.LeiHeng.cs`, `UnitViews.MetalBat.cs`, `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`, `UnitViews.Hei.cs`, `UnitViews.Billy.cs`, `Assets/Fbt/View/Vfx/BillyBulletTrail.shader`, `Assets/Fbt/View/Vfx/BillyBullet.shader`, `MapPropViews.cs`,
   `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`,
   `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
@@ -147,14 +145,14 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   WC3-staged legacy animation fades, unit-clock action timers, `Bodygroups`, projectiles,
   time-scaled 3D audio pitch, and monotonic `_FbtMapTime` shader time on the unified timeline
   (`ClientPrediction.World` / `RemoteInterpolation.World`). `HoverOutlineRenderFeature`
-  (`HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.SumiE.cs`, `Assets/Fbt/View/HoverOutline.shader`) renders Passes 6–7 (stencil-masked depth-projected ground
+  (`HoverOutlineRenderFeature.cs`, `HoverOutlineRenderFeature.SumiE.cs`, `HoverOutlineRenderFeature.NoirAim.cs`, `Assets/Fbt/View/HoverOutline.shader`) renders Passes 6–7 (stencil-masked depth-projected ground
   decals that conform over curbs/stairs while keeping opaque units on top), Pass 3 ("FogOfWarOverlay" depth-reconstructed
   world shroud from `FogOfWarView`, paired with `#if defined(_SURFACE_TYPE_TRANSPARENT)` water
   shading in `Assets/Fbt/View/Map/Shaders/FbtMapCommon.hlsl`), Pass 2 ("UnitStatusOverlay": white
   hit-flash, golden invulnerable/anti-stun aura, silence rim), silhouette hover outlines, a
   dedicated AfterRenderingTransparents translucent-hero pass (after skybox/water/rings and before
   `VfxRenderFeature`) running the 2-pass `Assets/Fbt/View/Resources/HeroTranslucent.shader`
-  (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, and Passes 8–9 ("SumiEPass") silhouette mask + sumi-e ink calligraphy / inverted manga impact-frame composite; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
+  (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, Passes 8–9 ("SumiEPass") silhouette mask + sumi-e ink calligraphy / inverted manga impact-frame composite, and `Assets/Fbt/View/Resources/NoirAim.shader` (`NoirAimPass`: monochrome noir world, exposed color-pop & through-wall X-ray enemies, and camera-local first-person revolver viewmodel); stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
   simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
   60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`, `PlayerInput.Grapple.cs`) handles `CastMode`
   casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, `IGrappleAnchorAbility` 3D obstacle/rooftop raycasting (`MapWorld.TryRayObstacleWithSnap`), hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
@@ -181,13 +179,13 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `ScoreboardPanel` (buy/fight/round-end
   banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal with K/D/A & zone time, dummy DPS card),
   3D end-of-match championship podium (`MatchPodiumStage`, `MatchPodiumMeshes`, `MatchPodiumOverlay`: Fuyuki bridge
-  tiered pedestals for Cock diff / Hands diff / aura diff, LMB camera orbit, scoreboard & rematch dock), hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
+  tiered pedestals for Cock diff / Hands diff / aura diff, LMB camera orbit, scoreboard & rematch dock), `FirstPersonAimOverlay`, hero-agnostic `HeroPanel` (HeroPanel.cs, HeroPanel.Slots.cs,
   HeroPanel.Economy.cs, `HeroPanel.ItemMenu.cs`, HeroPanel.MasterAndTooltips.cs), style-polymorphic procedural chrome & themes
   (`HudStyleEngine.cs`: `HudStyleEngine`, `DuelHeaderChrome`, `OrnamentDivider`, `ArcaneCrestElement`, `StashTabChrome`; `HudSurfaceTextures.cs`:
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
   `BlackMarketPanel`, fullscreen `TalentTreePanel` (right-column inspector;
-  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`), and `UnitBars`, projects
+  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`, `TalentVisuals.Billy.cs`), and `UnitBars` (`UnitBars.AmmoDrum.cs` overhead revolver drum via `IAmmoDrumAbility`), projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).
@@ -200,8 +198,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 - **VMDL Models**: `Kv3` and `VmdlModel` parse Source `.vmdl` metadata, attachments, animations
   (AnimAddOffset, custom framerates), and named hitboxes (`ParticleModelHitboxes`).
 - **Importers**: `VmdlModelImporter` slices legacy Animation clips from FBX takes in
-  OnPreprocessAnimation from `.fbtmodel.json` (Unity-native direct `.png` manifest) or `.vmdl`,
-  flips attachment X axis, hides non-default meshes, and maps URP Lit materials. Hero models live
+  OnPreprocessAnimation from `.fbtmodel.json` (Unity-native direct `.png` manifest supporting
+  `VmdlModel.KeepNodes`, `VmdlModel.AnimRootPrefix`, piecewise `VmdlModel.TimeKey` curve retiming, two-sided & alpha-clipped materials) or `.vmdl`,
+  flips attachment X axis, hides non-default meshes, and maps URP Lit / `HeroLitTwoSided.shader` materials. Hero models live
   under `Assets/Art/Heroes`, Masters under `Assets/Art/Masters`.
 
 ## VFX (`Assets/Fbt/Vfx`, `Assets/Fbt/View/Vfx`)

@@ -437,7 +437,7 @@ namespace Fbt.Core
                     unit.MoveTarget = null;
                     return;
                 }
-                Face(unit, dir, instant: false);
+                if (!HasFirstPersonMode(unit)) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 bool goalOccupied = IsGoalOccupiedByBlockingUnit(unit, desired, goal);
@@ -458,6 +458,7 @@ namespace Fbt.Core
                 unit.Position = SettleOnNav(unit.Position);
 
             bool repathedThisTick = false;
+            bool fpMode = HasFirstPersonMode(unit);
             while (budget > Epsilon && unit.MoveTarget is Vector2 goal)
             {
                 if (!TryDirection(unit.Position, goal, out var dir, out double dist))
@@ -465,7 +466,7 @@ namespace Fbt.Core
                     AdvanceMoveWaypoint(unit);
                     continue;
                 }
-                Face(unit, dir, instant: false);
+                if (!fpMode) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 if (Nav.TraceSegment(unit.Position, desired, out var safe))
@@ -547,7 +548,7 @@ namespace Fbt.Core
                 unit.MoveTarget = null;
                 return;
             }
-            Face(unit, dir, instant: false);
+            if (!HasFirstPersonMode(unit)) Face(unit, dir, instant: false);
             bool arrived = dist <= budget;
             var desired = arrived ? goal : unit.Position + dir * budget;
             byte zone = ResolveUnitZone(unit.Position);

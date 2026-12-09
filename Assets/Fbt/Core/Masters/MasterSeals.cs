@@ -151,7 +151,7 @@ namespace Fbt.Core
             master != null && master.Abilities.Count > 1 ? master.Abilities[1] as SealShortTeleport : null;
 
         protected override bool ExtraCanCast(Simulation sim, Unit caster, Unit hero) =>
-            !hero.IsAnchored && !hero.IsComboProtected;
+            !hero.IsAnchored && !hero.IsComboProtected && !hero.IsTeleportLocked;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {

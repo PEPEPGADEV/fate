@@ -109,6 +109,7 @@ namespace Fbt.Core
 
             if (outOfRange)
             {
+                if (HasFirstPersonMode(unit)) return false;
                 var target = GetUnit(targetUnitId);
                 if (target == null) return false;
                 if (IssueMove(unit, target.Position) && unit.MoveTarget.HasValue)
@@ -138,7 +139,7 @@ namespace Fbt.Core
             }
 
             unit.ClearPendingItem();
-            if (dir != default) Face(unit, dir, instant: false);
+            if (dir != default) Face(unit, dir, instant: HasFirstPersonMode(unit));
             return ExecuteNonImmediateItem(unit, slot, item.Id, point, targetUnitId);
         }
 
@@ -212,7 +213,7 @@ namespace Fbt.Core
                     executed = true;
                     break;
                 case ItemId.VanishStep:
-                    if (unit.IsComboAnchored || unit.Casting?.IsCombo == true) return false;
+                    if (unit.IsComboAnchored || unit.IsTeleportLocked || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
                     ExecuteVanishStep(unit, slot, point);
                     return true;
@@ -836,7 +837,7 @@ namespace Fbt.Core
 
         bool ExecuteBlinkDagger(Unit hero, int slot, Vector2 point)
         {
-            if (!hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
+            if (!hero.IsAlive || hero.IsComboProtected || hero.IsAnchored || hero.IsTeleportLocked) return false;
             var oldPos = hero.Position;
             var dest = MasterCore.ClampTeleportLocation(hero, point, ItemCatalog.BlinkDaggerRange);
             ConsumeItemCharge(hero, slot, ItemId.BlinkDagger, ItemCatalog.BlinkDaggerCooldown);

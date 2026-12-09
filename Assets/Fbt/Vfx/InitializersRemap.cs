@@ -46,7 +46,7 @@ namespace Fbt.Vfx
 
         public RemapInitialTransformDirectionToRotation(Kv kv, int behaviorVersion) : base(kv)
         {
-            transform = kv.TransformInput("m_TransformInput", TransformInput.Cp0);
+            transform = kv.TransformInput("m_TransformInput", TransformInput.ControlPoint(kv.Int("m_nCP"), true));
             output = kv.Field("m_nFieldOutput", Field.Yaw);
             offsetRot = kv.Float("m_flOffsetRot");
             component = kv.Int("m_nComponent", 1);
@@ -370,6 +370,138 @@ namespace Fbt.Vfx
                 }
                 else normals[i] = Vector3.TransformNormal(axis, transform.AtTime(s, times[i]));
             }
+        }
+    }
+
+    sealed class VelocityFromCP : Initializer
+    {
+        readonly VectorInput velocityInput;
+        readonly TransformInput transformInput;
+        readonly float velocityScale;
+        readonly bool directionOnly;
+
+        public VelocityFromCP(Kv kv) : base(kv)
+        {
+            velocityInput = kv.VectorInput("m_velocityInput", VectorInput.ControlPointValue(0));
+            transformInput = kv.TransformInput("m_transformInput", TransformInput.Identity);
+            velocityScale = kv.Float("m_flVelocityScale", 1f);
+            directionOnly = kv.Bool("m_bDirectionOnly");
+        }
+
+        public override ulong WrittenFields => Mask(Field.PositionPrevious);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var velocity = velocityInput.Eval(s);
+            velocity = Vector3.TransformNormal(velocity, transformInput.Next(s));
+            if (directionOnly) velocity = PMath.SafeNormalize(velocity);
+            var displacement = velocity * s.PreviousStep * velocityScale;
+            var prev = s.Particles.Vectors(Field.PositionPrevious);
+            for (int i = first; i < s.Particles.Count; i++) prev[i] -= displacement;
+        }
+    }
+
+    sealed class InitialRepulsionVelocity : Initializer
+    {
+        readonly Vector3 outputMin, outputMax;
+        readonly int controlPoint, childControlPoint, childGroupId;
+        readonly bool perParticle, translate, proportional, perParticleTraceLength, inherit;
+        readonly float traceLength;
+
+        public InitialRepulsionVelocity(Kv kv) : base(kv)
+        {
+            outputMin = kv.Vec("m_vecOutputMin");
+            outputMax = kv.Vec("m_vecOutputMax", Vector3.One);
+            controlPoint = kv.Int("m_nControlPointNumber");
+            perParticle = kv.Bool("m_bPerParticle");
+            translate = kv.Bool("m_bTranslate");
+            proportional = kv.Bool("m_bProportional");
+            traceLength = kv.Float("m_flTraceLength", 64f);
+            perParticleTraceLength = kv.Bool("m_bPerParticleTR");
+            inherit = kv.Bool("m_bInherit");
+            childControlPoint = kv.Int("m_nChildCP", -1);
+            childGroupId = kv.Int("m_nChildGroupID");
+            kv.Ignore("m_CollisionGroupName", "VRF does not parse the trace set; the ground heightfield is the only geometry here");
+        }
+
+        internal override bool WritesControlPointOrLifecycle => childControlPoint != -1;
+        public override ulong WrittenFields => Mask(Field.Position) | Mask(Field.PositionPrevious);
+
+        public override void Initialize(ParticleSystem s, int first)
+        {
+            var b = s.Particles;
+            if (first >= b.Count) return;
+            Span<Vector3> dirs = stackalloc Vector3[6];
+            dirs[0] = Vector3.UnitX; dirs[1] = -Vector3.UnitX;
+            dirs[2] = Vector3.UnitY; dirs[3] = -Vector3.UnitY;
+            dirs[4] = Vector3.UnitZ; dirs[5] = -Vector3.UnitZ;
+
+            Vector3 runOffset = Vector3.Zero;
+            if (!perParticle)
+            {
+                float creationTime = b.Floats(Field.CreationTime)[first];
+                var origin = TransformInput.ControlPoint(controlPoint, false).PositionAtTime(s, creationTime);
+                if (inherit)
+                {
+                    float mag = TransformInput.ControlPoint(controlPoint + 1, false).PositionAtTime(s, creationTime).X;
+                    runOffset = Vector3.Lerp(outputMin, outputMax, mag) * origin;
+                }
+                else
+                {
+                    runOffset = Repulse(s.GroundHeight, dirs, origin, traceLength, out var direction, out float blocked);
+                    if (childControlPoint != -1)
+                    {
+                        for (int c = 0; c < s.Children.Count; c++)
+                        {
+                            var child = s.Children[c];
+                            if (child.Definition.GroupId != childGroupId) continue;
+                            child.SetControlPointPosition(childControlPoint, direction * blocked);
+                            child.SetControlPointPosition(childControlPoint + 1, new Vector3(blocked, 0f, 0f));
+                        }
+                    }
+                }
+            }
+
+            var positions = b.Vectors(Field.Position);
+            var prev = translate ? b.Vectors(Field.PositionPrevious) : null;
+            bool readsRadius = proportional || (perParticle && perParticleTraceLength);
+            var radii = readsRadius ? b.Floats(Field.Radius) : null;
+            for (int i = first; i < b.Count; i++)
+            {
+                var offset = runOffset;
+                if (perParticle)
+                {
+                    float len = perParticleTraceLength ? radii[i] : traceLength;
+                    offset = Repulse(s.GroundHeight, dirs, positions[i], len, out _, out _);
+                }
+                if (proportional)
+                {
+                    offset *= radii[i];
+                    runOffset = offset;
+                }
+                positions[i] += offset;
+                if (prev != null) prev[i] += offset;
+            }
+        }
+
+        Vector3 Repulse(Func<float, float, float> groundHeight, Span<Vector3> dirs, Vector3 start, float length, out Vector3 direction, out float blocked)
+        {
+            var push = Vector3.Zero;
+            blocked = 0f;
+            for (int i = 0; i < dirs.Length; i++)
+            {
+                var end = start + dirs[i] * length;
+                float fraction = 1f;
+                if (end != start && PMath.TraceGround(groundHeight, start, end, out float hitFraction))
+                    fraction = hitFraction;
+                float weight = 1f - fraction;
+                dirs[i] = -dirs[i] * weight;
+                push += dirs[i];
+                blocked += weight;
+            }
+            if (push == Vector3.Zero) { push = Vector3.UnitZ; blocked = 0f; }
+            direction = Vector3.Normalize(push);
+            return Vector3.Lerp(outputMin, outputMax, blocked) * (direction * blocked);
         }
     }
 }

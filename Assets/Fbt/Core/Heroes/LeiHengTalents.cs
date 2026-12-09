@@ -36,9 +36,9 @@ namespace Fbt.Core
         public const int UnrelentingHunt = 11;
 
         // Red talents (12..13, pick 1 of 2)
-        /// <summary>Lei Heng: Extreme Strength [極力] (never decreases, max 20, +0.5% MR &amp; +1.5% dash speed/stack), 1%/s HP regen after 5 s OOC, 1×/round reload (+1 Tremor on all skills), -15% all dmg (except Burn), +0.75× base multiplier on R, Shin after 6 rounds spent (-15% dmg taken, 20% skill lifesteal, +1 attack LVL, unstoppable Q/W/E &amp; R leap).</summary>
+        /// <summary>Lei Heng: Extreme Strength [極力] (never decreases, max 20, +0.35% MR &amp; +1.05% dash speed/stack), 0.7%/s HP regen after 5 s OOC, 1×/round reload (+1 Tremor on all skills), -15% all dmg (except Burn), +0.525× base multiplier on R, Shin after 6 rounds spent (-10.5% dmg taken, 14% skill lifesteal, unstoppable Q/W/E, Capo IIII counter &amp; R leap).</summary>
         public const int LeiHengRed = 12;
-        /// <summary>Tiantui Star [天退星]: reload activates Savage Tigermark Rounds (faster dashes, 2× Burn), R spends 1 bullet instead of the whole cylinder, +1 Overheat per round spent (-3% out / +3% in, clears 15 s OOC, deferred until after R slam / G finisher), -2 s CD on Q/W/E/R/F per round spent, +1 attack LVL loaded / -1 attack LVL empty.</summary>
+        /// <summary>Tiantui Star [天退星]: reload activates Savage Tigermark Rounds (faster dashes, 2× Burn), +5 max Burn stacks (20 -> 25), R spends 1 bullet instead of the whole cylinder, +1 Overheat per round spent (-3% out / +3% in, clears 15 s OOC, deferred until after R slam / G finisher), -2 s CD on Q/W/E/R/F per round spent, +1 attack LVL loaded / -1 attack LVL empty.</summary>
         public const int TiantuiStar = 13;
 
         // Red 1 tuning
@@ -53,9 +53,9 @@ namespace Fbt.Core
         public const int ShinRequiredRoundsSpent = 6;
         public const float ShinDamageReductionPct = 10.5f;
         public const float ShinSkillLifestealPct = 14f;
-        public const int ShinCombatLevelBonus = 1;
 
         // Red 2 tuning
+        public const int TiantuiStarBurnMaxStacksBonus = 5;
         public const float OverheatOutgoingPctPerStack = 3f;
         public const float OverheatIncomingAmpPctPerStack = 3f;
         public const float OverheatOutOfCombatClearTime = 15f;

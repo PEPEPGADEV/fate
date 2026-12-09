@@ -216,6 +216,7 @@ namespace Fbt.Vfx
             FirstControlPoint = Math.Clamp(kv.Int("m_nFirstControlPoint"), 0, ParticleSystem.MaxControlPoints - 1);
             numControlPoints = kv.Int("m_nNumControlPoints", 1);
             FirstSourcePoint = kv.Int("m_nFirstSourcePoint");
+            kv.Ignore("m_bSkin", "skinned mesh attachment binding is driven by the particle model pose");
         }
 
         public int MaxBoundCount => Math.Max(0, Math.Min(numControlPoints, ParticleSystem.MaxControlPoints - FirstControlPoint));

@@ -20,8 +20,9 @@ namespace Fbt.Core
         public readonly float LayoutX;
         public readonly float LayoutY;
         public readonly byte ExclusiveGroup;
+        public readonly bool Disabled;
 
-        public TalentNodeDef(int index, string id, TalentTier tier, int cost, int[] parents, float layoutX, float layoutY, byte exclusiveGroup = 0)
+        public TalentNodeDef(int index, string id, TalentTier tier, int cost, int[] parents, float layoutX, float layoutY, byte exclusiveGroup = 0, bool disabled = false)
         {
             Index = index;
             Id = id;
@@ -31,6 +32,7 @@ namespace Fbt.Core
             LayoutX = layoutX;
             LayoutY = layoutY;
             ExclusiveGroup = exclusiveGroup;
+            Disabled = disabled;
         }
     }
 
@@ -245,6 +247,35 @@ namespace Fbt.Core
             new TalentNodeDef(MetalBatTalents.Technicality, "metal_bat_technicality", TalentTier.Red, 1, Array.Empty<int>(), 0.500f, 0.560f, RedGroup),
         };
 
+        /// <summary>
+        /// Billy the Kid's revolver-cylinder &amp; cartridge-rack talent tree (normalized 1.62:1 emblem space):
+        /// 8 White nodes arranged as 2 rows of 4 upright cartridges on the right (0..3 top row, 4..7 bottom row),
+        /// 4 Yellow nodes in the left/right revolver cylinder chambers at 10, 8, 2, and 4 o'clock (all 4 learnable),
+        /// and 2 mutually exclusive Red capstones in the top (12 o'clock) and bottom (6 o'clock) chambers (pick 1).
+        /// </summary>
+        public static readonly TalentNodeDef[] BillyTree =
+        {
+            // Right cartridge rack Whites — top row (0..3) and bottom row (4..7)
+            new TalentNodeDef(BillyTalents.LongBarrel, "billy_long_barrel", TalentTier.White, 1, Array.Empty<int>(), 0.600f, 0.340f),
+            new TalentNodeDef(BillyTalents.HollowPoint, "billy_hollow_point", TalentTier.White, 1, Array.Empty<int>(), 0.704f, 0.340f),
+            new TalentNodeDef(BillyTalents.QuickHands, "billy_quick_hands", TalentTier.White, 1, Array.Empty<int>(), 0.808f, 0.340f),
+            new TalentNodeDef(BillyTalents.EagleEye, "billy_eagle_eye", TalentTier.White, 1, Array.Empty<int>(), 0.912f, 0.340f),
+            new TalentNodeDef(BillyTalents.Deadeye, "billy_deadeye", TalentTier.White, 1, Array.Empty<int>(), 0.600f, 0.732f),
+            new TalentNodeDef(BillyTalents.SlipGuard, "billy_slip_guard", TalentTier.White, 1, Array.Empty<int>(), 0.704f, 0.732f),
+            new TalentNodeDef(BillyTalents.LuckyCoin, "billy_lucky_coin", TalentTier.White, 1, Array.Empty<int>(), 0.808f, 0.732f),
+            new TalentNodeDef(BillyTalents.SteadyAim, "billy_steady_aim", TalentTier.White, 1, Array.Empty<int>(), 0.912f, 0.732f),
+
+            // Revolver cylinder flanking chambers Yellows (8..11, all learnable): 10, 8, 2, 4 o'clock
+            new TalentNodeDef(BillyTalents.Stash, "billy_stash", TalentTier.Yellow, 1, Array.Empty<int>(), 0.1510f, 0.3840f, NoExclusiveGroup),
+            new TalentNodeDef(BillyTalents.EscapeArt, "billy_escape_art", TalentTier.Yellow, 1, Array.Empty<int>(), 0.1510f, 0.6160f, NoExclusiveGroup),
+            new TalentNodeDef(BillyTalents.Thunderer, "billy_thunderer", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3990f, 0.3840f, NoExclusiveGroup),
+            new TalentNodeDef(BillyTalents.Wanted, "billy_wanted", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3990f, 0.6160f, NoExclusiveGroup),
+
+            // Revolver cylinder vertical axis Reds (12..13, pick 1): 12 o'clock firing chamber & 6 o'clock chamber
+            new TalentNodeDef(BillyTalents.FirstPerson, "billy_first_person", TalentTier.Red, 1, Array.Empty<int>(), 0.2750f, 0.2680f, RedGroup),
+            new TalentNodeDef(13, "billy_red_2", TalentTier.Red, 1, Array.Empty<int>(), 0.2750f, 0.7320f, RedGroup, disabled: true),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -252,6 +283,7 @@ namespace Fbt.Core
             : loadout == Loadouts.Zenitsu ? ZenitsuTree
             : loadout == Loadouts.LeiHeng ? LeiHengTree
             : loadout == Loadouts.MetalBat ? MetalBatTree
+            : loadout == Loadouts.Billy ? BillyTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -299,11 +331,15 @@ namespace Fbt.Core
         public static bool IsExcluded(string loadout, ushort unlockedMask, int nodeIndex) =>
             TryGetExcludedBy(loadout, unlockedMask, nodeIndex, out _);
 
+        public static bool IsDisabled(string loadout, int nodeIndex) =>
+            TryGetNode(loadout, nodeIndex, out var node) && node.Disabled;
+
         public static bool CanUnlock(Unit hero, int nodeIndex)
         {
             if (hero == null || hero.Kind != UnitKind.Hero) return false;
             if (!TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
-            return !hero.HasTalent(nodeIndex)
+            return !node.Disabled
+                && !hero.HasTalent(nodeIndex)
                 && !IsExcluded(hero.Loadout, hero.TalentMask, nodeIndex)
                 && ArePrerequisitesMet(hero.Loadout, hero.TalentMask, nodeIndex)
                 && hero.GetTalentCurrency(node.Tier) >= node.Cost;
@@ -365,6 +401,7 @@ namespace Fbt.Core
             ZenitsuTalents.OnTalentsChanged(this, hero, nodeIndex);
             LeiHengTalents.OnTalentsChanged(this, hero, nodeIndex);
             MetalBatTalents.OnTalentsChanged(this, hero, nodeIndex);
+            BillyTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -395,6 +432,7 @@ namespace Fbt.Core
             ZenitsuTalents.OnTalentsChanged(this, hero, -1);
             LeiHengTalents.OnTalentsChanged(this, hero, -1);
             MetalBatTalents.OnTalentsChanged(this, hero, -1);
+            BillyTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

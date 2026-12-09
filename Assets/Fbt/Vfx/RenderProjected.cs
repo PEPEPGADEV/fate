@@ -45,6 +45,9 @@ namespace Fbt.Vfx
                 var path = item.Str("m_hMaterial");
                 list.Add(string.IsNullOrEmpty(path) ? null : path.ToLowerInvariant());
             }
+            var singleMat = kv.Str("m_hProjectedMaterial");
+            if (list.Count == 0 && !string.IsNullOrEmpty(singleMat))
+                list.Add(singleMat.ToLowerInvariant());
             Materials = list.ToArray();
 
             FlipHorizontal = kv.Bool("m_bFlipHorizontal", false);

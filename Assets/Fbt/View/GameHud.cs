@@ -81,6 +81,7 @@ namespace Fbt.View
         TalentTreePanel talentTree;
         ScoreboardPanel scoreboard;
         MatchPodiumOverlay podiumOverlay;
+        FirstPersonAimOverlay firstPersonOverlay;
         UnitBars bars;
         MapSky mapSky;
 
@@ -88,7 +89,7 @@ namespace Fbt.View
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
-        bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud;
+        bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownFpModeHud;
         float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
         bool dockLayoutDirty = true;
         int lastDockScreenW, lastDockScreenH, lastDockStyleKey;
@@ -254,6 +255,7 @@ namespace Fbt.View
                 toggleTalentTree: ToggleTalentTreePanel,
                 isTalentTreeOpen: IsTalentTreeOpen);
             scoreboard = new ScoreboardPanel(root, net);
+            shownFpModeHud = false;
             podiumOverlay = new MatchPodiumOverlay(
                 root,
                 net,
@@ -264,6 +266,7 @@ namespace Fbt.View
                     menu?.Show(false);
                 });
             bars = new UnitBars(root.Q("unit-bars"), root.Q("combat-text"));
+            firstPersonOverlay = new FirstPersonAimOverlay(root);
 
             var topSettings = root.Q<Button>("settings-button");
             if (topSettings != null)
@@ -369,6 +372,7 @@ namespace Fbt.View
             bottomDock?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             minimap?.Root?.UnregisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             hudRootEl = null;
+            shownFpModeHud = false;
             dockLayoutDirty = true;
             minimap?.Dispose();
             minimap = null;
@@ -430,7 +434,11 @@ namespace Fbt.View
             panel.visualTree.UnregisterCallback<NavigationSubmitEvent>(OnNavigationSubmit, TrickleDown.TrickleDown);
         }
 
-        internal void NotifySlotRejected(int slot, string reason) => hero?.NotifySlotRejected(slot, reason);
+        internal void NotifySlotRejected(int slot, string reason)
+        {
+            hero?.NotifySlotRejected(slot, reason);
+            firstPersonOverlay?.ShowRejectionPrompt(reason);
+        }
 
         internal void ToggleItemProjection(Unit heroUnit, Unit masterUnit, int abilityIndex)
         {
@@ -625,6 +633,11 @@ namespace Fbt.View
         internal bool IsStageCameraActive => (menu != null && menu.StageCameraActive) || victoryShown;
         internal bool EditingMenuText => menu?.EditingText == true || settingsMenu?.EditingText == true;
         internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
+        internal bool FreeCursorActive =>
+            (hero != null && hero.HasOpenPopover)
+            || menu?.IsOpen == true
+            || scoreboard?.IsOpen == true
+            || GameSettings.Current.GetFirstPersonBind(FirstPersonBinding.FreeCursor).IsHeldRaw(Keyboard.current, Mouse.current);
 
         void Update()
         {
@@ -774,12 +787,33 @@ namespace Fbt.View
                 : own;
             var commandSim = canCommandInspected ? inspectedSim : world;
             var hudClassTarget = hudRootEl ?? root;
+            bool fpModeHud = !lobbyOpen && !victoryShown && !minimalHud
+                && own != null && Simulation.HasFirstPersonMode(own)
+                && (playerInput == null || (!playerInput.ControllingMaster && !playerInput.CanCommandInspected));
             HudChrome.SetClass(hudClassTarget, "lobby-open", lobbyOpen);
             HudChrome.SetClass(hudClassTarget, "podium-open", victoryShown);
             HudChrome.SetClass(hudClassTarget, "podium-ended", victoryShown && realMatchEnded);
+            HudChrome.SetClass(hudClassTarget, "fp-mode-hud", fpModeHud);
+            if (fpModeHud != shownFpModeHud)
+            {
+                shownFpModeHud = fpModeHud;
+                dockLayoutDirty = true;
+                shownDockLeft = shownDockWidth = shownDockHudWidth = shownDockMinLeft = float.NaN;
+                if (fpModeHud && bottomDock != null)
+                {
+                    bottomDock.style.left = StyleKeyword.Null;
+                    bottomDock.style.marginLeft = StyleKeyword.Null;
+                }
+            }
             UpdateRoundHud(world, own);
             UpdateSpectatorColorBar(world, own, hideBar: LobbyBlocking || minimalHud);
             podiumOverlay?.UpdateUi(world, own, victoryShown, realMatchEnded);
+            bool suppressFpOverlay = LobbyBlocking || victoryShown || SuppressCombatInput
+                || (playerInput != null && (playerInput.ControllingMaster || playerInput.CanCommandInspected));
+            int fpLockedTargetId = playerInput != null ? playerInput.FirstPersonLockedTargetId : -1;
+            bool fpLockedInRange = playerInput != null && playerInput.FirstPersonLockedTargetInItemRange;
+            firstPersonOverlay?.Update(world, own, views, suppress: suppressFpOverlay, freeCursor: FreeCursorActive,
+                lockedTargetId: fpLockedTargetId, lockedTargetInRange: fpLockedInRange);
             if (!LobbyBlocking && !minimalHud)
                 topBar?.Update(world, remote, own);
             minimap?.Update(world, remote, own, visible: !LobbyBlocking && !minimalHud);
@@ -795,6 +829,7 @@ namespace Fbt.View
                 scoreboard.SetMinimalHud(minimalHud);
                 scoreboard.SetSuppressWorldChrome(victoryShown);
                 scoreboard.SetDrawerOpen(menu?.IsOpen == true);
+                scoreboard.SetFirstPersonHud(fpModeHud);
                 scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, lobbyOpen, out bool sbWheel);
                 if (sbWheel) ConsumedWheelThisFrame = true;
             }
@@ -813,6 +848,14 @@ namespace Fbt.View
         void AdjustBottomDockLayout()
         {
             if (bottomDock == null || root == null) return;
+            if (shownFpModeHud)
+            {
+                if (bottomDock.style.left.keyword != StyleKeyword.Null)
+                    bottomDock.style.left = StyleKeyword.Null;
+                if (bottomDock.style.marginLeft.keyword != StyleKeyword.Null)
+                    bottomDock.style.marginLeft = StyleKeyword.Null;
+                return;
+            }
             if (hudRootEl == null || hudRootEl.panel == null)
             {
                 hudRootEl = root.Q("hud-root") ?? root;
@@ -1016,6 +1059,7 @@ namespace Fbt.View
             var own = world != null ? world.GetUnit(net.Client.OwnUnitId) : null;
             var controlled = playerInput != null && playerInput.ControllingMaster && own != null ? world.GetMaster(own) ?? own : own;
             bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true || victoryShown);
+            firstPersonOverlay?.RefreshTargetLockProjection(world, views);
             ProjectWorldOverlays(world, remote, own);
             UpdateScreenFlash();
         }

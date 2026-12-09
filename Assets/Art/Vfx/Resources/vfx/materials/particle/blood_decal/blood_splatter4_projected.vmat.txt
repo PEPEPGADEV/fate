@@ -1,0 +1,17 @@
+"Layer0"
+{
+	"shader"	"projected_dota.vfx"
+	"F_FALLOFF"	"2"
+	"F_MOD_2X"	"1"
+	"F_SLOPED"	"1"
+	"g_flAlphaRange"	"0.0"
+	"g_flFalloffFinal"	"0.025"
+	"g_flFalloffRange"	"0.056"
+	"g_flOverbrightFactor"	"2.0"
+	"g_flSolidRange"	"0.01"
+	"TextureColor"	"materials/particle/blood_decal/blood_splatter4_color_psd_1c936ca0.png"
+	"Compiled Textures"
+	{
+		"g_tColor"	"materials/particle/blood_decal/blood_splatter4_color_psd_1c936ca0.vtex"
+	}
+}

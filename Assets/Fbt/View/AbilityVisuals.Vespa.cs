@@ -323,7 +323,7 @@ namespace Fbt.View
             desc.Talent("white", $"SHIN (心) · 0–{DescriptionBlocks.Num(d.ShinMax, "0")}", shinBody, "Hud/vespa_shin");
 
             string mangBody =
-                $"Каждый стак даёт {DescriptionBlocks.Accent("+1 LVL")} к атакам способностей Веспы {DescriptionBlocks.Muted("(кольца света на активном оружии; не усиливает щиты)")}. " +
+                $"Каждый стак даёт {DescriptionBlocks.Accent("+1 LVL")} к атакам способностей Веспы {DescriptionBlocks.Muted("(кольца света на активном оружии; не усиливает щиты и предметы)")}. " +
                 (mangMastery ? $"Mang mastery: {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.MangMasteryFirstAgi, "0")}")} ловкости за 1-й Манг и {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.MangMasterySecondAgi, "0")}")} за 2-й. " : "") +
                 $"Полностью потратив полосу Shin, Веспа теряет Shin и получает 2-й стак Манг; вне боя через {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.DualMangOutOfCombatTime, "0.#"))} 2-й Манг спадает, а полоса Shin мгновенно заполняется до {DescriptionBlocks.Val(DescriptionBlocks.Num(d.ShinMax, "0"))} с повторной активацией Shin.";
             desc.Talent("white", "МАНГ (望)", mangBody, "Hud/vespa_mang");

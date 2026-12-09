@@ -16,6 +16,15 @@ namespace Fbt.View
         Clash,
         TremorBurst,
         WardDestroyed,
+        Headshot,
+    }
+
+    internal enum FirstPersonLockKind : byte
+    {
+        None = 0,
+        Body = 1,
+        Head = 2,
+        OutOfRange = 3,
     }
 
     public readonly struct CombatCallout
@@ -120,6 +129,7 @@ namespace Fbt.View
         [SerializeField] GameObject leiHengModel;
         [SerializeField] GameObject metalBatModel;
         [SerializeField] GameObject heiModel;
+        [SerializeField] GameObject billyModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -175,6 +185,22 @@ namespace Fbt.View
             public int HitSeq;
         }
 
+        internal struct FirstPersonCameraState
+        {
+            public bool Active;
+            public bool IsFreeMode;
+            public Vector3 EyePosition;
+            public Vector3 InitialForward;
+            public float Blend;
+            public float TargetFov;
+            public float MinPitch;
+            public float MaxPitch;
+            public bool AimReady;
+            public float RecoilPitch;
+            public float RecoilYaw;
+            public float RecoilRoll;
+        }
+
         /// <summary>Drawn own unit, or null before connecting.</summary>
         public Transform Own { get; private set; }
         public bool HasWorld => boundClient?.World != null;
@@ -183,6 +209,13 @@ namespace Fbt.View
         internal DisorientCameraState DisorientCamera { get; private set; }
         internal float FlightZoomBoost { get; private set; }
         internal Vector3 FlightLookAhead { get; private set; }
+        internal FirstPersonCameraState ActiveFirstPersonCamera;
+        internal int FirstPersonHiddenUnitId { get; private set; } = -1;
+        internal float FirstPersonHitmarkerAlpha { get; private set; }
+        internal bool FirstPersonHitmarkerHeadshot { get; private set; }
+        internal float FirstPersonHeadshotBannerAlpha { get; private set; }
+        internal FirstPersonLockKind FirstPersonTargetLock { get; private set; }
+        internal bool FirstPersonKnifeEquipped { get; private set; }
 
         internal void SetHoveredUnit(int unitId, Color outlineColor)
         {
@@ -242,13 +275,20 @@ namespace Fbt.View
         public bool TryGetHudAnchor(int unitId, out Vector3 groundPosition, out Vector3 headPosition)
         {
             var e = unitId >= 0 && unitId < entries.Count ? entries[unitId] : null;
-            if (sumiEScreenActive || e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.HiddenByFog || e.HiddenInSky)
+            if (sumiEScreenActive || unitId == FirstPersonHiddenUnitId || e == null || e.Transform == null || !e.Transform.gameObject.activeSelf || e.HiddenByFog || e.HiddenInSky)
             {
                 groundPosition = headPosition = default;
                 return false;
             }
             groundPosition = e.Ring != null ? e.Ring.transform.position : e.Transform.position;
-            headPosition = e.Transform.position + Vector3.up * e.HeadHeight;
+            float anchorH = e.HeadHeight;
+            if (ActiveFirstPersonCamera.Active && e.CurrentUnit != null)
+            {
+                anchorH = e.CurrentUnit.Kind == UnitKind.Ward
+                    ? 0.95f
+                    : Mathf.Clamp(Loadouts.HeadHeight(e.CurrentUnit.Loadout) * WorldScale.MetersPerUnit + 0.36f, 1.65f, 2.45f);
+            }
+            headPosition = e.Transform.position + Vector3.up * anchorH;
             return true;
         }
 
@@ -303,6 +343,7 @@ namespace Fbt.View
                 Loadouts.LiShuwen => liShuwenModel != null ? liShuwenModel : unitModel,
                 Loadouts.LeiHeng => leiHengModel != null ? leiHengModel : unitModel,
                 Loadouts.MetalBat => metalBatModel != null ? metalBatModel : unitModel,
+                Loadouts.Billy => billyModel != null ? billyModel : unitModel,
                 _ => unitModel,
             };
         }
@@ -312,7 +353,7 @@ namespace Fbt.View
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -427,6 +468,7 @@ namespace Fbt.View
             DisposeSharedMetalBatAssets();
             DisposeSharedLiShuwenGlassesAssets(); DisposeSharedLiShuwenGComboAssets();
             DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals(); DisposeSharedHeiAssets();
+            DestroyBillyTrailRenderers(); DisposeBillyBulletTrailAssets(); DisposeBillyComboAssets(); DisposeBillyFpRangeRing();
             DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets();
         }
 
@@ -463,6 +505,10 @@ namespace Fbt.View
             DisorientCamera = default;
             FlightZoomBoost = 0f;
             FlightLookAhead = Vector3.zero;
+            ActiveFirstPersonCamera = default;
+            FirstPersonHiddenUnitId = -1;
+            FirstPersonTargetLock = FirstPersonLockKind.None;
+            FirstPersonKnifeEquipped = false;
             BeginStatusFxFrame();
             if (client == null)
             {
@@ -471,6 +517,7 @@ namespace Fbt.View
                 ClearHoveredUnit();
                 HoverOutlineRenderFeature.ClearStatusEntries(); ClearGroundDecals();
                 HoverOutlineRenderFeature.ClearTranslucentEntries(); HoverOutlineRenderFeature.ClearSumiE();
+                HoverOutlineRenderFeature.ClearNoirAim();
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
                 Bind(null);
@@ -686,7 +733,7 @@ namespace Fbt.View
                     }
                 }
                 if (unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
-                    && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
+                    && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "attack" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
                 if (hideCamoChrome) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
                 ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camoShader);
@@ -723,7 +770,11 @@ namespace Fbt.View
                     case Loadouts.Hei:
                         heroActing = ShowHei(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit);
                         break;
+                    case Loadouts.Billy:
+                        heroActing = ShowBilly(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
+                        break;
                 }
+                SyncBillyThundererMarkFx(e, unit, hidden);
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
@@ -761,7 +812,8 @@ namespace Fbt.View
                     && e.LoadoutView is MasterLoadoutView kmv && kmv.KiritsuguHideRemaining > 0f;
                 bool fullZenitsuDash = !isDead && ZenitsuChargedDash.IsFullDash(unit)
                     && e.LoadoutView is ZenitsuLoadoutView zkv && zkv.ZenitsuEffect != null;
-                bool meshHidden = hidden || heraclesHidden || kiritsuguDashHidden || IsUnitBisected(unit.Id)
+                bool firstPersonOwnHidden = unit.Id == FirstPersonHiddenUnitId;
+                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || IsUnitBisected(unit.Id)
                     || fullZenitsuDash
                     || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
@@ -775,7 +827,7 @@ namespace Fbt.View
                 if (loadout == Loadouts.Vespa) SyncVespaHandHarpoon(e, unit);
                 else if (loadout == Loadouts.LiShuwen) SyncLiShuwenGlassesRenderers(e, unit);
                 else if (loadout == Loadouts.Hei) SyncHeiHandDagger(e, unit);
-                bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !hideCamoChrome;
+                bool canShowRing = !hidden && !firstPersonOwnHidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !hideCamoChrome;
                 bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
@@ -825,9 +877,11 @@ namespace Fbt.View
             StepRendSpaceWorldFx(worldPaused);
             StepLeiHengWorldFx(worldPaused);
             StepHeiWorldFx(worldPaused);
+            StepBillyWorldFx(worldPaused);
             StepTimedGroundDecals(worldPaused);
             DrawAllProjectiles(world, interpT, world, interpT, client.OwnUnitId, worldPaused);
             CommitRendSpaceScreenFx();
+            CommitBillyNoirAimFrame(world, ownUnit, worldPaused);
             SyncHoverOutline();
             CommitStatusFxFrame();
             bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;

@@ -8,6 +8,8 @@ Shader "Fbt/HeroLitTwoSided"
         _BaseMap ("Base Map", 2D) = "white" {}
         _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
         _Smoothness ("Smoothness", Range(0, 1)) = 0
+        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
+        [HideInInspector] _AlphaClip ("Alpha Clip", Float) = 0
         [HideInInspector] _Cull ("Cull", Float) = 0
         [HideInInspector] _EmissionColor ("Emission Color", Color) = (0, 0, 0, 0)
         [HideInInspector] _EmissionMap ("Emission Map", 2D) = "black" {}
@@ -34,6 +36,7 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -44,6 +47,8 @@ Shader "Fbt/HeroLitTwoSided"
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
                 half _Smoothness;
+                half _Cutoff;
+                float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
             CBUFFER_END
@@ -87,7 +92,11 @@ Shader "Fbt/HeroLitTwoSided"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
 
-                half3 baseRgb = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).rgb * _BaseColor.rgb;
+                half4 baseSample = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
+                #ifdef _ALPHATEST_ON
+                    clip(baseSample.a * _BaseColor.a - _Cutoff);
+                #endif
+                half3 baseRgb = baseSample.rgb * _BaseColor.rgb;
                 float3 sidedNormal = IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS);
 
                 SurfaceData surfaceData = (SurfaceData)0;
@@ -133,13 +142,19 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma fragment FragShadow
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            TEXTURE2D(_BaseMap);
+            SAMPLER(sampler_BaseMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
                 half _Smoothness;
+                half _Cutoff;
+                float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
             CBUFFER_END
@@ -151,12 +166,14 @@ Shader "Fbt/HeroLitTwoSided"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct VaryingsShadow
             {
                 float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -179,10 +196,17 @@ Shader "Fbt/HeroLitTwoSided"
                     posCS.z = max(posCS.z, UNITY_NEAR_CLIP_VALUE);
                 #endif
                 output.positionCS = posCS;
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 return output;
             }
 
-            half4 FragShadow(VaryingsShadow input) : SV_Target { return 0; }
+            half4 FragShadow(VaryingsShadow input) : SV_Target
+            {
+                #ifdef _ALPHATEST_ON
+                    clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).a * _BaseColor.a - _Cutoff);
+                #endif
+                return 0;
+            }
             ENDHLSL
         }
 
@@ -199,12 +223,18 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma vertex VertDepth
             #pragma fragment FragDepth
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D(_BaseMap);
+            SAMPLER(sampler_BaseMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
                 half _Smoothness;
+                half _Cutoff;
+                float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
             CBUFFER_END
@@ -212,12 +242,14 @@ Shader "Fbt/HeroLitTwoSided"
             struct AttributesDepth
             {
                 float4 positionOS : POSITION;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct VaryingsDepth
             {
                 float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -227,10 +259,17 @@ Shader "Fbt/HeroLitTwoSided"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 return output;
             }
 
-            half FragDepth(VaryingsDepth input) : SV_Target { return input.positionCS.z; }
+            half FragDepth(VaryingsDepth input) : SV_Target
+            {
+                #ifdef _ALPHATEST_ON
+                    clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).a * _BaseColor.a - _Cutoff);
+                #endif
+                return input.positionCS.z;
+            }
             ENDHLSL
         }
 
@@ -246,12 +285,18 @@ Shader "Fbt/HeroLitTwoSided"
             #pragma vertex VertDN
             #pragma fragment FragDN
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+            TEXTURE2D(_BaseMap);
+            SAMPLER(sampler_BaseMap);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
                 half4 _BaseColor;
                 half _Smoothness;
+                half _Cutoff;
+                float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
             CBUFFER_END
@@ -260,6 +305,7 @@ Shader "Fbt/HeroLitTwoSided"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -267,6 +313,7 @@ Shader "Fbt/HeroLitTwoSided"
             {
                 float4 positionCS : SV_POSITION;
                 float3 normalWS : TEXCOORD0;
+                float2 uv : TEXCOORD1;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -277,11 +324,15 @@ Shader "Fbt/HeroLitTwoSided"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
                 return output;
             }
 
             half4 FragDN(VaryingsDN input, FRONT_FACE_TYPE frontFace : FRONT_FACE_SEMANTIC) : SV_Target
             {
+                #ifdef _ALPHATEST_ON
+                    clip(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv).a * _BaseColor.a - _Cutoff);
+                #endif
                 float3 n = IS_FRONT_VFACE(frontFace, input.normalWS, -input.normalWS);
                 return half4(NormalizeNormalPerPixel(n), 0.0h);
             }

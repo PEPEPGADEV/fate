@@ -85,12 +85,18 @@ namespace Fbt.View
                 detailStatus.style.display = DisplayStyle.Flex;
                 detailStatus.EnableInClassList("status-unlocked", false);
                 detailStatus.EnableInClassList("status-available", false);
-                detailStatus.EnableInClassList("status-error", false);
-                detailStatus.EnableInClassList("status-preview", true);
-                detailStatus.text = $"{def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
+                detailStatus.EnableInClassList("status-error", def.Disabled);
+                detailStatus.EnableInClassList("status-preview", !def.Disabled);
+                detailStatus.text = def.Disabled ? "✕ НЕДОСТУПНО" : $"{def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
 
                 string siblings = FormatExclusiveSiblings(def, loadout);
-                if (!string.IsNullOrEmpty(siblings))
+                if (def.Disabled)
+                {
+                    detailReq.text = "Выбор отключён";
+                    detailReq.EnableInClassList("req-missing", true);
+                    detailReq.style.display = DisplayStyle.Flex;
+                }
+                else if (!string.IsNullOrEmpty(siblings))
                 {
                     detailReq.text = $"Взаимоисключающий с: {siblings} (можно выбрать 1)";
                     detailReq.EnableInClassList("req-missing", false);
@@ -125,13 +131,20 @@ namespace Fbt.View
             detailStatus.EnableInClassList("status-error", nodeFeedback || (!unlocked && !canUnlock));
             detailStatus.text = nodeFeedback ? feedbackMessage
                 : unlocked ? "✓ ИЗУЧЕНО"
+                : def.Disabled ? "✕ НЕДОСТУПНО"
                 : excluded ? "✕ ВЫБРАН ДРУГОЙ"
                 : canUnlock ? $"ЛКМ · {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})"
                 : !prereqs ? "ЗАБЛОКИРОВАНО"
                 : $"НУЖНО: {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
 
             var parents = def.Parents;
-            if (excluded)
+            if (def.Disabled)
+            {
+                detailReq.text = "Выбор отключён";
+                detailReq.EnableInClassList("req-missing", true);
+                detailReq.style.display = DisplayStyle.Flex;
+            }
+            else if (excluded)
             {
                 detailReq.text = $"Недоступно: уже изучен альтернативный талант ({GlyphAt(chosenIdx, loadout)})";
                 detailReq.EnableInClassList("req-missing", true);

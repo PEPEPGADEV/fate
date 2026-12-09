@@ -1,0 +1,18 @@
+"Layer0"
+{
+	"shader"	"hero.vfx"
+	"F_RENDER_BACKFACES"	"1"
+	"F_ADDITIVE_BLEND"	"1"
+	"F_TRANSLUCENT"	"1"
+	"F_TINT_SELF_ILUM"	"1"
+	"F_SCROLL_UV"	"1"
+	"g_flSelfIllumBlendToFull"	"1"
+	"g_flOpacityScale"	"0.7"
+	"g_flScrollUvSpeed"	"0.1"
+	"g_vScrollUvDirection"	"[0.000000 1.000000 0.000000 0.000000]"
+	"g_vColorTint"	"[1.000000 1.000000 1.000000 0.000000]"
+	"g_vTexCoordOffset"	"[0.000000 0.000000 0.000000 0.000000]"
+	"g_vTexCoordScale"	"[1.000000 1.000000 0.000000 0.000000]"
+	"TextureColor"	"materials/models/items/windrunner/windrunner_arcana/windranger_arcana_fx_model_arcs_01_color.png"
+	"TextureTranslucency"	"materials/models/items/windrunner/windrunner_arcana/windranger_arcana_fx_model_arcs_01_trans.png"
+}

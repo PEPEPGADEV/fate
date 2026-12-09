@@ -52,7 +52,7 @@ namespace Fbt.Core
         public static CastTarget On(Unit unit) => new CastTarget(unit.Position, unit);
     }
 
-    /// <summary>Role interface for abilities that support hold-to-vector obstacle-ricochet dashes.</summary>
+    /// <summary>Role interface for abilities that support hold-to-vector bounce/ricochet/shatter casts.</summary>
     public interface IVectorBounceAbility
     {
         bool CanVectorCast(Unit caster);
@@ -60,6 +60,13 @@ namespace Fbt.Core
         bool PassesThroughTerrain(Unit caster) => false;
         bool ComputeVectorRoute(Simulation sim, Unit caster, Vector2 aimPoint, float? bounceAngle,
             out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd);
+        /// <summary>When true, any ground/obstacle anchor engages vector aim (not just wall hits).</summary>
+        bool AlwaysEngagesVector => false;
+        /// <summary>Optional multi-ray spread fan originating from <c>firstHit</c> along the vector direction.</summary>
+        bool TryGetVectorFanPreview(Unit caster, out int rayCount, out float spreadDegrees, out float rayLength)
+        {
+            rayCount = 0; spreadDegrees = 0f; rayLength = 0f; return false;
+        }
     }
 
     // Numbers come from data; each ability's behavior is a subclass overriding Execute.
@@ -182,6 +189,12 @@ namespace Fbt.Core
         /// <summary>Updates aim/facing during a steerable cast windup.</summary>
         protected internal virtual bool OnCastAim(Simulation sim, Unit caster, Vector2 point) => false;
 
+        /// <summary>True when an active post-cast stance accepts continuous <see cref="OrderKind.Aim"/> updates.</summary>
+        public virtual bool CanSteerActive(Unit caster) => false;
+
+        /// <summary>Updates aim/facing during an active steerable post-cast stance.</summary>
+        protected internal virtual bool OnActiveAim(Simulation sim, Unit caster, Vector2 point) => false;
+
         /// <summary>Overrides the owner's vision profile (e.g. narrowed surrounding + extended forward cone during a charge).</summary>
         internal virtual bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
         {
@@ -217,6 +230,9 @@ namespace Fbt.Core
 
         /// <summary>A projectile launched by this ability was batted/accelerated by <paramref name="batter"/>.</summary>
         protected internal virtual void OnProjectileBatted(Simulation sim, Unit source, Projectile projectile, Unit batter) { }
+
+        /// <summary>Optional per-target hit filter for linear projectiles (e.g. 3D elevation check for first-person shots).</summary>
+        internal virtual bool CanProjectileHitTarget(Simulation sim, Unit source, Projectile projectile, Unit target) => true;
 
         /// <summary>
         /// A <see cref="ProjectileParams.StopOnTerrain"/> projectile hit solid terrain at <paramref name="hitPos"/>
@@ -256,12 +272,17 @@ namespace Fbt.Core
         internal virtual void ValidateSnapshotState(Unit caster) { }
 
         internal virtual bool BlocksOrder(Unit caster, Order order) => false;
+        /// <summary>True for zero-interrupt toggle skills whose cast order must not cancel active channels or stances.</summary>
+        public virtual bool IsInstantToggle => false;
+        /// <summary>Called before an order executes on <paramref name="caster"/>; return true to consume the order.</summary>
+        internal virtual bool OnOwnerOrder(Simulation sim, Unit caster, Order order) => false;
         internal virtual bool BlocksActions(Unit caster) => false;
         internal virtual bool BypassesOrderBuffer => false;
         internal virtual bool AllowsOrderBuffering(Unit caster) => true;
         internal virtual bool CancelsOnMoveOrOtherCast => false;
         internal virtual bool CancelsOnMoveOrOtherCastFor(Unit caster) => CancelsOnMoveOrOtherCast;
         internal virtual bool PreservesMoveOnCast => false;
+        internal virtual bool PreservesMoveOnCastFor(Unit caster) => PreservesMoveOnCast;
         internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other) { }
         internal virtual void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed) { }
         internal virtual bool CancelsDashOnOrder(Unit caster) => false;
@@ -446,6 +467,8 @@ namespace Fbt.Core
         float AgilityBonus(Unit owner) => 0f;
         float IntelligenceBonus(Unit owner) => 0f;
         float MoveSpeedBonus(Unit owner) => 0f;
+        float MoveSpeedCap(Unit owner) => 0f;
+        float VisionRadiusBonus(Unit owner) => 0f;
         float MagicResistanceBonus(Unit owner) => 0f;
         bool ForcesZeroMagicResistance(Unit owner) => false;
         float HealingEfficiencyPercent(Unit owner) => 0f;
@@ -481,5 +504,78 @@ namespace Fbt.Core
     internal interface IProjectileReflector
     {
         bool TryReflectIncomingProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 contact, Vector2 targetPos);
+    }
+
+    /// <summary>Role interface for abilities that replace melee basic attacks with ranged projectile attacks.</summary>
+    public interface IRangedBasicAttackAbility
+    {
+        float BasicAttackRange(Unit caster);
+        float BasicAttackInterval(Unit caster);
+        float BasicAttackPoint(Unit caster);
+        bool TryFireRangedBasicAttack(Simulation sim, Unit caster, Unit target);
+    }
+
+    /// <summary>Role interface for revolver-cylinder ammo displays beside a unit's overhead health bar.</summary>
+    public interface IAmmoDrumAbility
+    {
+        int Ammo { get; }
+        int MaxAmmo { get; }
+        bool IsArmed { get; }
+        int SpentSeq { get; }
+        int ReloadSeq { get; }
+        int SpentStep { get; }
+    }
+
+    /// <summary>Role interface for abilities that react when an enemy starts casting a skill or using an item.</summary>
+    internal interface IEnemyCastReactionAbility
+    {
+        void OnEnemyCastStarted(Simulation sim, Unit owner, Unit enemy, bool isItem);
+    }
+
+    /// <summary>Role interface for abilities that shift the local player into first-person free-aim shooting.</summary>
+    public interface IFirstPersonAimAbility
+    {
+        bool IsFirstPersonActive(Unit caster);
+        bool IsFirstPersonAimReady(Unit caster);
+        bool CanFireFirstPersonShot(Unit caster);
+        int FirstPersonShotsRemaining { get; }
+        int FirstPersonMaxShots { get; }
+        float FirstPersonAimRemaining { get; }
+        float FirstPersonAimDuration { get; }
+        float FirstPersonShotDelayRemaining { get; }
+        float FirstPersonShotCooldown { get; }
+        float FirstPersonBlend { get; }
+        int FirstPersonFireSlot { get; }
+    }
+
+    /// <summary>Role interface for persistent first-person mode abilities (camera, direct WASD movement, FPS keybinds, and aimed items without Noir filter).</summary>
+    public interface IFirstPersonModeAbility
+    {
+        bool IsFirstPersonModeActive(Unit caster);
+        bool UsesDirectFirstPersonMovement(Unit caster) => IsFirstPersonModeActive(caster);
+        void RequestFirstPersonJump(Simulation sim, Unit caster) { }
+        bool TrySwitchFirstPersonWeapon(Simulation sim, Unit caster, int mode) => false;
+        bool IsSecondaryWeaponActive(Unit caster) => false;
+        float SecondaryWeaponCooldownRemaining(Unit caster) => 0f;
+    }
+
+    /// <summary>Role interface for bounty-mark abilities (top-bar target selection, Wanted poster state, and fog sense pings).</summary>
+    public interface IBountyHunterAbility
+    {
+        bool IsBountyActive(Unit owner);
+        int BountyTargetUnitId { get; }
+        bool BountyClaimed { get; }
+        bool IsBountyPickOpen { get; }
+        float BountyPickRemaining { get; }
+        int BountyGoldReward { get; }
+        bool CanPickBountyTarget(Simulation sim, Unit owner, Unit target);
+        bool TryPickBountyTarget(Simulation sim, Unit owner, Unit target);
+        bool TryGetBountyPing(out Vector2 position, out float remaining);
+    }
+
+    /// <summary>Role interface for abilities that react when any round hero is killed (receiving killer and assist participants).</summary>
+    internal interface IHeroKillListener
+    {
+        void OnAnyHeroKilled(Simulation sim, Unit owner, Unit victim, Unit killer, System.Collections.Generic.IReadOnlyList<int> assisterIds);
     }
 }

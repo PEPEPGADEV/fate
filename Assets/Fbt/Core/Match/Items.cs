@@ -31,6 +31,7 @@ namespace Fbt.Core
         MetalBatRelic = 25,
         DoomShroom = 26,
         CraftBeer = 27,
+        BillyRelic = 28,
     }
 
     public enum ItemTargetKind : byte
@@ -82,6 +83,7 @@ namespace Fbt.Core
         public const string LiShuwenRelicKey = "item_li_shuwen_relic";
         public const string LeiHengRelicKey = "item_lei_heng_relic";
         public const string MetalBatRelicKey = "item_metal_bat_relic";
+        public const string BillyRelicKey = "item_billy_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
         public const string PigBrickKey = "item_pig_brick";
         public const string PigBrickPointKey = "item_pig_brick_point";
@@ -103,7 +105,7 @@ namespace Fbt.Core
         public const string DoomShroomKey = "item_doom_shroom";
         public const string CraftBeerKey = "item_craft_beer";
 
-        public const ItemId MaxItemId = ItemId.CraftBeer;
+        public const ItemId MaxItemId = ItemId.BillyRelic;
 
         public const int ObserverWardMaxStock = 5;
         public const int SentryWardMaxStock = 10;
@@ -308,6 +310,7 @@ namespace Fbt.Core
             costs[(int)ItemId.LiShuwenRelic] = relicCost;
             costs[(int)ItemId.LeiHengRelic] = relicCost;
             costs[(int)ItemId.MetalBatRelic] = relicCost;
+            costs[(int)ItemId.BillyRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -350,6 +353,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.LiShuwenRelic, LiShuwenRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.LeiHengRelic, LeiHengRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.MetalBatRelic, MetalBatRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.BillyRelic, BillyRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
         }
@@ -417,7 +421,8 @@ namespace Fbt.Core
         };
 
         public static bool IsRelic(ItemId id) =>
-            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LiShuwenRelic || id == ItemId.LeiHengRelic || id == ItemId.MetalBatRelic;
+            id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LiShuwenRelic
+            || id == ItemId.LeiHengRelic || id == ItemId.MetalBatRelic || id == ItemId.BillyRelic;
 
         public static bool GrantsTalentCurrencyOnAcquire(ItemId id) => IsRelic(id);
 
@@ -464,6 +469,7 @@ namespace Fbt.Core
             Loadouts.LiShuwen => ItemId.LiShuwenRelic,
             Loadouts.LeiHeng => ItemId.LeiHengRelic,
             Loadouts.MetalBat => ItemId.MetalBatRelic,
+            Loadouts.Billy => ItemId.BillyRelic,
             _ => ItemId.None,
         };
 

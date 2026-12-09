@@ -318,6 +318,209 @@ namespace Fbt.View
             return true;
         }
 
+        public bool RayGroundOrWall(Ray ray, float maxSimRange, out Num.Vector2 simPoint, float wallBackoffSim = 24f)
+        {
+            simPoint = default;
+            if (maxSimRange <= 0f) return false;
+            var d = ray.direction;
+            float dSqr = d.sqrMagnitude;
+            if (dSqr < 1e-12f) return false;
+            if (MathF.Abs(dSqr - 1f) > 1e-4f)
+                d /= MathF.Sqrt(dSqr);
+
+            const float invScale = 1f / WorldScale.MetersPerUnit;
+            const float scale = WorldScale.MetersPerUnit;
+            var unitRay = new Ray(ray.origin, d);
+            var start = new Num.Vector3(ray.origin.x * invScale, ray.origin.z * invScale, ray.origin.y * invScale);
+            var along = new Num.Vector3(d.x, d.z, d.y);
+            float horizSpeed = MathF.Sqrt(along.X * along.X + along.Y * along.Y);
+            var dir2D = horizSpeed > 1e-5f ? new Num.Vector2(along.X / horizSpeed, along.Y / horizSpeed) : default;
+            float maxTravelSim = horizSpeed > 1e-5f
+                ? MathF.Min(maxSimRange / horizSpeed, maxSimRange * 2.5f)
+                : maxSimRange * 2.5f;
+
+            bool hasHit = false;
+            float bestT = maxTravelSim;
+            bool bestIsWall = false;
+            Num.Vector2 bestPoint = default;
+
+            // (a) Active zone building occluders: AABB early-out then local OBB test.
+            string activeZone = string.IsNullOrEmpty(shownZone) ? ArenaZone : shownZone;
+            float maxTravelMeters = bestT * scale;
+            for (int i = 0; i < occluders.Count; i++)
+            {
+                var entry = occluders[i];
+                if (entry.Renderer == null || entry.Zone != activeZone || !entry.Renderer.gameObject.activeInHierarchy)
+                    continue;
+                if (!entry.WorldBounds.IntersectRay(unitRay, out float worldDist) || worldDist > maxTravelMeters)
+                    continue;
+
+                var worldToLocal = entry.Renderer.transform.worldToLocalMatrix;
+                Vector3 localOrigin = worldToLocal.MultiplyPoint3x4(unitRay.origin);
+                Vector3 localDir = worldToLocal.MultiplyVector(unitRay.direction);
+                float localDirLen = localDir.magnitude;
+                if (localDirLen < 1e-6f) continue;
+
+                var localRay = new Ray(localOrigin, localDir / localDirLen);
+                if (!entry.LocalBounds.IntersectRay(localRay, out float localDist) || localDist <= 1e-4f)
+                    continue;
+
+                float hitDistMeters = localDist / localDirLen;
+                float hitSimT = hitDistMeters * invScale;
+                if (hitSimT > 0f && hitSimT < bestT)
+                {
+                    bestT = hitSimT;
+                    maxTravelMeters = hitDistMeters;
+                    hasHit = true;
+                    bestIsWall = true;
+                    bestPoint = new Num.Vector2(start.X + along.X * hitSimT, start.Y + along.Y * hitSimT);
+                }
+            }
+
+            // (b) Terrain height + (c) Nav blocked wall cells up to closest occluder hit.
+            bool hasWalkable = false;
+            Num.Vector2 lastWalkable = default;
+            if (!nav.IsLoaded)
+            {
+                if (along.Z < -1e-4f && start.Z > 0f)
+                {
+                    float flatT = -start.Z / along.Z;
+                    if (flatT > 0f && flatT <= bestT)
+                    {
+                        bestT = flatT;
+                        hasHit = true;
+                        bestIsWall = false;
+                        bestPoint = new Num.Vector2(start.X + along.X * flatT, start.Y + along.Y * flatT);
+                    }
+                }
+            }
+            else
+            {
+                const float stepSim = 16f;
+                const float navWallHeightSim = 220f;
+                var heights = nav.Heights;
+                int hw = nav.HeightWidth;
+                int hh = nav.HeightHeight;
+                bool fastHeight = hw >= 2 && hh >= 2 && heights.Length == hw * hh;
+                float invCell = fastHeight ? 1f / nav.HeightCell : 0f;
+                int maxCol = fastHeight ? hw - 2 : 0;
+                int maxRow = fastHeight ? hh - 2 : 0;
+
+                float marchLimit = bestT;
+                hasWalkable = !nav.IsBlocked(start.X, start.Y);
+                lastWalkable = new Num.Vector2(start.X, start.Y);
+                float prevT = 0f;
+                float t = 0f;
+
+                while (t < marchLimit)
+                {
+                    float nextT = t + stepSim;
+                    if (nextT > marchLimit) nextT = marchLimit;
+
+                    float px = start.X + along.X * nextT;
+                    float py = start.Y + along.Y * nextT;
+                    float pz = start.Z + along.Z * nextT;
+                    float groundZ = SampleNavGround(nav, heights, hw, maxCol, maxRow, invCell, fastHeight, px, py);
+
+                    bool blocked = nav.IsBlocked(px, py);
+                    if (blocked && pz <= groundZ + navWallHeightSim && (hasWalkable || nextT >= 48f))
+                    {
+                        float lo = prevT;
+                        float hi = nextT;
+                        if (hasWalkable)
+                        {
+                            for (int b = 0; b < 5; b++)
+                            {
+                                float mid = (lo + hi) * 0.5f;
+                                float mx = start.X + along.X * mid;
+                                float my = start.Y + along.Y * mid;
+                                if (nav.IsBlocked(mx, my)) hi = mid;
+                                else lo = mid;
+                            }
+                        }
+                        if (hi <= bestT)
+                        {
+                            var wallPt = new Num.Vector2(start.X + along.X * hi, start.Y + along.Y * hi);
+                            float backDist = wallBackoffSim > 0f && horizSpeed > 1e-5f
+                                ? MathF.Min(wallBackoffSim, hi * horizSpeed)
+                                : 0f;
+                            var backed = backDist > 0f ? wallPt - dir2D * backDist : wallPt;
+                            if (nav.IsBlocked(backed.X, backed.Y) && hasWalkable)
+                                backed = lastWalkable;
+                            bestT = hi;
+                            hasHit = true;
+                            bestIsWall = false;
+                            bestPoint = backed;
+                        }
+                        break;
+                    }
+
+                    if (pz <= groundZ)
+                    {
+                        float lo = prevT;
+                        float hi = nextT;
+                        for (int b = 0; b < 6; b++)
+                        {
+                            float mid = (lo + hi) * 0.5f;
+                            float mx = start.X + along.X * mid;
+                            float my = start.Y + along.Y * mid;
+                            float mz = start.Z + along.Z * mid;
+                            if (mz <= SampleNavGround(nav, heights, hw, maxCol, maxRow, invCell, fastHeight, mx, my))
+                                hi = mid;
+                            else
+                                lo = mid;
+                        }
+                        if (hi <= bestT)
+                        {
+                            bestT = hi;
+                            hasHit = true;
+                            bestIsWall = false;
+                            bestPoint = new Num.Vector2(start.X + along.X * hi, start.Y + along.Y * hi);
+                        }
+                        break;
+                    }
+
+                    if (!blocked)
+                    {
+                        hasWalkable = true;
+                        lastWalkable = new Num.Vector2(px, py);
+                    }
+
+                    prevT = nextT;
+                    t = nextT;
+                }
+            }
+
+            if (!hasHit) return false;
+            if (bestIsWall && wallBackoffSim > 0f && horizSpeed > 1e-5f)
+            {
+                float backDist = MathF.Min(wallBackoffSim, bestT * horizSpeed);
+                bestPoint -= dir2D * backDist;
+                if (nav.IsLoaded && nav.IsBlocked(bestPoint.X, bestPoint.Y) && hasWalkable)
+                    bestPoint = lastWalkable;
+            }
+            if (horizSpeed > 1e-5f)
+            {
+                float dx = bestPoint.X - start.X;
+                float dy = bestPoint.Y - start.Y;
+                float limit = maxSimRange + 1f;
+                if (dx * dx + dy * dy > limit * limit) return false;
+            }
+            simPoint = bestPoint;
+            return true;
+        }
+
+        static float SampleNavGround(
+            MapNavGrid grid, ReadOnlySpan<float> heights, int hw, int maxCol, int maxRow,
+            float invCell, bool fastHeight, float sx, float sy)
+        {
+            if (fastHeight)
+                return SampleHeightSpan(heights, hw, maxCol, maxRow,
+                    (sx - grid.OriginX) * invCell - 0.5f,
+                    (sy - grid.OriginY) * invCell - 0.5f);
+            return grid.GroundHeight(sx, sy);
+        }
+
         static float SampleHeightSpan(ReadOnlySpan<float> heights, int hw, int maxCol, int maxRow, float fx, float fy)
         {
             int col = !(fx > 0f) ? 0 : (fx >= maxCol ? maxCol : (int)fx);

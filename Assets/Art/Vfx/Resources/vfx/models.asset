@@ -41,6 +41,8 @@ MonoBehaviour:
     model: {fileID: 5170560538954104209, guid: 82794b2eb4d3e4c418fc690216979016, type: 3}
   - path: models/events/crownfall/match3/gems/gem_lina.vmdl
     model: {fileID: 4955380240925817506, guid: 75a2766efefedfd4eaad16f116f1c031, type: 3}
+  - path: models/props_generic/sphere.vmdl
+    model: {fileID: 7660354766997740588, guid: ffd72c2d525e0244cb1c6e919046c605, type: 3}
   - path: models/props_rock/land_rock002a.vmdl
     model: {fileID: 5122186971318795965, guid: b8cde550972c9aa4ba0f8b1eb2d41d0a, type: 3}
   - path: models/props_gameplay/neutral_stash.vmdl
@@ -55,3 +57,5 @@ MonoBehaviour:
     model: {fileID: 4724861953703688885, guid: d1e6ba3a491074841a08f5e28465aefd, type: 3}
   - path: particles/units/heroes/hero_techies/techies_explosion_fx.vmdl
     model: {fileID: 260228937190104340, guid: f69ccc8185aed734c9844b429e68ded5, type: 3}
+  - path: models/items/windrunner/windrunner_arcana/windranger_arcana_fx_arcs.vmdl
+    model: {fileID: 7890729362734733778, guid: 54a505b986151d94ca575500776fe937, type: 3}

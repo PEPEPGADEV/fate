@@ -188,7 +188,7 @@ namespace Fbt.View.Tests
                 Assert.AreEqual(Loadouts.Vespa, net.SelectedHero);
                 Assert.AreEqual(Loadouts.Shiro, net.SelectedMaster);
 
-                prepLobby.Invoke(menu, null);
+                prepLobby.Invoke(menu, new object[] { false });
                 PushLobby(LobbyPhase.PreMatch, Loadouts.Vespa, Loadouts.Shiro, heroLocked: false, masterLocked: false);
                 updateOverlay.Invoke(menu, new object[] { true });
                 var subtitle = (Label)roomSubtitleField.GetValue(menu);
@@ -219,7 +219,7 @@ namespace Fbt.View.Tests
                 updateOverlay.Invoke(menu, new object[] { false });
                 chooseHero.Invoke(menu, new object[] { Loadouts.LeiHeng });
                 chooseMaster.Invoke(menu, new object[] { Loadouts.Rin });
-                prepLobby.Invoke(menu, null);
+                prepLobby.Invoke(menu, new object[] { false });
                 PushLobby(LobbyPhase.DraftHero, Loadouts.LeiHeng, Loadouts.Rin, heroLocked: false, masterLocked: false);
                 updateOverlay.Invoke(menu, new object[] { true });
 

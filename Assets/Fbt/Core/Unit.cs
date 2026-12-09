@@ -346,6 +346,8 @@ namespace Fbt.Core
                 bool ignoreSlows = false;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IgnoresMoveSpeedSlowsActive(this)) { ignoreSlows = true; break; }
+                for (int i = 0; i < modifiers.Count && !ignoreSlows; i++)
+                    if (modifiers[i].IgnoresMoveSpeedSlows) { ignoreSlows = true; break; }
                 float absolute = -1f, flat = 0f, percent = 0f;
                 float cap = Math.Max(DefaultMoveSpeedCap, MoveSpeed);
                 for (int i = 0; i < abilities.Count; i++)
@@ -354,6 +356,8 @@ namespace Fbt.Core
                     {
                         float bonus = ps.MoveSpeedBonus(this);
                         if (!ignoreSlows || bonus > 0f) flat += bonus;
+                        float abCap = ps.MoveSpeedCap(this);
+                        if (abCap > cap) cap = abCap;
                     }
                 }
                 foreach (var m in modifiers)
@@ -656,6 +660,16 @@ namespace Fbt.Core
 
         public bool AreSealsRevoked => IsComboProtected || IsComboAnchored || RevokeModifier.Of(this) != null;
 
+        public bool IsTeleportLocked
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].DisablesTeleport) return true;
+                return false;
+            }
+        }
+
         public bool AreMasterAbilitiesRevoked =>
             IsComboProtected || IsComboAnchored || (RevokeModifier.Of(this) is RevokeModifier r && r.BlocksMasterAbilities);
 
@@ -836,7 +850,7 @@ namespace Fbt.Core
             }
         }
 
-        internal bool HasActionBlocker
+        public bool HasActionBlocker
         {
             get
             {

@@ -464,4 +464,195 @@ namespace Fbt.Vfx
             }
         }
     }
+
+    sealed class HSVShiftToCP : PreEmissionOperator
+    {
+        readonly int colorCp, enableCp, outputCp;
+        readonly Vector3 defaultHsv;
+
+        public HSVShiftToCP(Kv kv) : base(kv)
+        {
+            colorCp = kv.Int("m_nColorCP", 60);
+            enableCp = kv.Int("m_nColorGemEnableCP", 61);
+            outputCp = kv.Int("m_nOutputCP", 62);
+            defaultHsv = RgbToHsv(kv.Color("m_DefaultHSVColor", Vector3.One));
+        }
+
+        internal override bool WritesControlPointOrLifecycle => true;
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (s.ControlPointRef(enableCp).Position.X <= 0f)
+            {
+                s.SetControlPointPosition(outputCp, Vector3.Zero);
+                return;
+            }
+            var hsv = RgbToHsv(s.ControlPointRef(colorCp).Position / 255f);
+            float hueDelta = (hsv.X - defaultHsv.X) / 360f;
+            if (hueDelta < 0f) hueDelta += 1f;
+            float gate = 1f;
+            float satRatio = defaultHsv.Y > 0f ? hsv.Y / defaultHsv.Y : 1f;
+            if (defaultHsv.Y <= 0f) gate = 0f;
+            float valRatio = defaultHsv.Z > 0f ? hsv.Z / defaultHsv.Z : 1f;
+            if (defaultHsv.Z <= 0f) gate = 0f;
+            s.SetControlPointPosition(outputCp, new Vector3(gate * hueDelta, satRatio - 1f, valRatio - 1f));
+        }
+
+        static Vector3 RgbToHsv(Vector3 rgb)
+        {
+            float max = MathF.Max(rgb.X, MathF.Max(rgb.Y, rgb.Z));
+            float min = MathF.Min(rgb.X, MathF.Min(rgb.Y, rgb.Z));
+            float chroma = max - min;
+            float sat = max == 0f ? 0f : chroma / max;
+            if (sat == 0f) return new Vector3(0f, 0f, max);
+            float sextant = rgb.X == max ? (rgb.Y - rgb.Z) / chroma
+                : rgb.Y == max ? (rgb.Z - rgb.X) / chroma + 2f
+                : (rgb.X - rgb.Y) / chroma + 4f;
+            float hue = sextant * 60f;
+            if (hue < 0f) hue += 360f;
+            return new Vector3(hue, sat, max);
+        }
+    }
+
+    sealed class RepeatedTriggerChildGroup : PreEmissionOperator
+    {
+        readonly int childGroupId;
+        readonly FloatInput clusterRefireTime, clusterSize, clusterCooldown;
+        readonly bool limitChildCount;
+
+        sealed class State : IReusableState
+        {
+            public bool Initialized;
+            public int CurrentClusterSize, FiredInCluster;
+            public float NextFireTime = -1f;
+            public void Reset() { Initialized = false; CurrentClusterSize = FiredInCluster = 0; NextFireTime = -1f; }
+        }
+
+        public RepeatedTriggerChildGroup(Kv kv) : base(kv)
+        {
+            AllocateStateSlot();
+            childGroupId = kv.Int("m_nChildGroupID", 1);
+            clusterRefireTime = kv.FloatInput("m_flClusterRefireTime", 0f);
+            clusterSize = kv.FloatInput("m_flClusterSize", 0f);
+            clusterCooldown = kv.FloatInput("m_flClusterCooldown", 0f);
+            limitChildCount = kv.Bool("m_bLimitChildCount");
+        }
+
+        internal override bool WritesControlPointOrLifecycle => true;
+        internal override void InitState(ParticleSystem s)
+        {
+            s.ResetState(this);
+            s.HoldChildrenInGroup(childGroupId);
+        }
+        public override void Restart(ParticleSystem s) => InitState(s);
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (s.EmissionStopped) return;
+            var st = s.State<State>(this);
+            float size = clusterSize.Eval(s);
+            if (!st.Initialized)
+            {
+                s.HoldChildrenInGroup(childGroupId);
+                st.CurrentClusterSize = (int)size;
+                st.Initialized = true;
+            }
+            var children = s.Children;
+            for (int i = 0; i < children.Count; i++)
+            {
+                var c = children[i];
+                if (c.Definition.GroupId == childGroupId && c.Age >= 0f && c.IsFinished)
+                    c.Hold(finishedWhileHeld: true);
+            }
+            if (s.Age < st.NextFireTime) return;
+
+            int candCount = 0;
+            int maxCand = limitChildCount ? s.Particles.Count : children.Count;
+            for (int i = 0; i < children.Count && candCount < maxCand; i++)
+            {
+                var c = children[i];
+                if (c.Definition.GroupId == childGroupId && c.Age < 0f) candCount++;
+            }
+            if (candCount > 0)
+            {
+                int pick = s.Random.NextIndex(candCount);
+                int seen = 0;
+                for (int i = 0; i < children.Count; i++)
+                {
+                    var c = children[i];
+                    if (c.Definition.GroupId != childGroupId || c.Age >= 0f) continue;
+                    if (seen++ == pick)
+                    {
+                        c.ReleaseHeldAndRestart();
+                        st.FiredInCluster++;
+                        break;
+                    }
+                }
+            }
+            st.NextFireTime = s.Age + clusterRefireTime.Eval(s);
+            if (st.FiredInCluster > st.CurrentClusterSize)
+            {
+                st.NextFireTime += clusterCooldown.Eval(s);
+                st.FiredInCluster = 0;
+                st.CurrentClusterSize = (int)size;
+            }
+        }
+    }
+
+    sealed class SetControlPointToVectorExpression : PreEmissionOperator
+    {
+        enum Expr : byte { Add, Subtract, Mul, Divide, Input1, Min, Max, Cross, Lerp, Unknown }
+        readonly int outputCp;
+        readonly VectorInput input1, input2;
+        readonly FloatInput lerp;
+        readonly Expr expr;
+        readonly bool normalize;
+
+        public SetControlPointToVectorExpression(Kv kv) : base(kv)
+        {
+            outputCp = kv.Int("m_nOutputCP", 2);
+            input1 = kv.VectorInput("m_vInput1", Vector3.Zero);
+            input2 = kv.VectorInput("m_vInput2", Vector3.Zero);
+            lerp = kv.FloatInput("m_flLerp", 0f);
+            expr = kv.Str("m_nExpression", "VECTOR_EXPRESSION_ADD") switch
+            {
+                "VECTOR_EXPRESSION_ADD" => Expr.Add,
+                "VECTOR_EXPRESSION_SUBTRACT" => Expr.Subtract,
+                "VECTOR_EXPRESSION_MUL" => Expr.Mul,
+                "VECTOR_EXPRESSION_DIVIDE" => Expr.Divide,
+                "VECTOR_EXPRESSION_INPUT_1" => Expr.Input1,
+                "VECTOR_EXPRESSION_MIN" => Expr.Min,
+                "VECTOR_EXPRESSION_MAX" => Expr.Max,
+                "VECTOR_EXPRESSION_CROSSPRODUCT" => Expr.Cross,
+                "VECTOR_EXPRESSION_LERP" => Expr.Lerp,
+                _ => Expr.Unknown,
+            };
+            normalize = kv.Bool("m_bNormalizedOutput");
+        }
+
+        internal override bool WritesControlPointOrLifecycle => true;
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            int pIdx = s.Particles.Count > 0 ? 0 : -1;
+            var v1 = input1.Eval(s, pIdx);
+            var v2 = input2.Eval(s, pIdx);
+            float t = lerp.Eval(s, pIdx);
+            var output = expr switch
+            {
+                Expr.Add => v1 + v2,
+                Expr.Subtract => v1 - v2,
+                Expr.Mul => v1 * v2,
+                Expr.Divide => v1 / v2,
+                Expr.Input1 => v1,
+                Expr.Min => Vector3.Min(v1, v2),
+                Expr.Max => Vector3.Max(v1, v2),
+                Expr.Cross => Vector3.Cross(v1, v2),
+                Expr.Lerp => Vector3.Lerp(v1, v2, t),
+                _ => Vector3.Zero,
+            };
+            if (normalize) output = PMath.SafeNormalize(output);
+            s.SetControlPointPosition(outputCp, output);
+        }
+    }
 }

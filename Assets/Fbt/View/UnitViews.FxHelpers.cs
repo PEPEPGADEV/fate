@@ -51,10 +51,18 @@ namespace Fbt.View
             HoverOutlineRenderFeature.ClearTranslucentEntries();
             ClearGroundDecals();
             HoverOutlineRenderFeature.ClearRendSpace();
+            HoverOutlineRenderFeature.ClearNoirAim();
+            ActiveFirstPersonCamera = default;
+            FirstPersonHiddenUnitId = -1;
+            FirstPersonHitmarkerAlpha = 0f;
+            FirstPersonHitmarkerHeadshot = false;
+            FirstPersonHeadshotBannerAlpha = 0f;
+            FirstPersonTargetLock = FirstPersonLockKind.None;
             ClearRendSpaceWorldFx();
             ClearLeiHengWorldFx();
             ClearLeiHengTargetStatusFx();
             ClearHeiWorldFx();
+            ClearBillyWorldFx();
             ClearDecapitations();
             ClearBisections();
             ClearTeterivBeerFx();
@@ -70,6 +78,7 @@ namespace Fbt.View
             StepBisections();
             StepVespaMangRings();
             StepVespaShinAuras();
+            StepBillyBulletTrails(wasWorldPaused);
             for (int i = 0; i < entries.Count; i++)
                 entries[i].LoadoutView?.OnLateUpdate(this, entries[i], i);
         }
@@ -182,6 +191,7 @@ namespace Fbt.View
             Loadouts.LeiHeng => new LeiHengLoadoutView(),
             Loadouts.MetalBat => new MetalBatLoadoutView(),
             Loadouts.Hei => new HeiLoadoutView(),
+            Loadouts.Billy => new BillyLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -196,6 +206,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.LeiHeng || LeiHengD.Of(unit) != null) return new LeiHengLoadoutView();
             if (unit.Loadout == Loadouts.MetalBat || MetalBatD.Of(unit) != null) return new MetalBatLoadoutView();
             if (unit.Loadout == Loadouts.Hei || HeiD.Of(unit) != null) return new HeiLoadoutView();
+            if (unit.Loadout == Loadouts.Billy || BillyD.Of(unit) != null) return new BillyLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -204,7 +215,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,

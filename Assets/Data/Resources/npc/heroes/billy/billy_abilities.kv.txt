@@ -1,0 +1,193 @@
+"DOTAAbilities"
+{
+	//=================================================================================================================
+	// HERO: Billy the Kid (Archer — Thunderer)
+	// Max-level skill values adapted to fbt_unity (~2000 HP, 25% base MR); Q/W/E = LVL 1, R = LVL 2, T = LVL 2.
+	//=================================================================================================================
+	"billy_bullets_to_spare"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityValues"
+		{
+			"max_bullets"				"6"
+			"attack_range"				"700"
+			"attack_rate"				"2.0"
+			"attack_point"				"0.3"
+			"projectile_speed"			"3500"
+		}
+	}
+
+	"billy_reload"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET | DOTA_ABILITY_BEHAVIOR_IMMEDIATE"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"10.0"
+		}
+	}
+
+	"billy_trickshot"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.28"
+			"custom_cooldown"			"3.0"
+			"range"						"1000"
+			"width"						"90"
+			"speed"						"7000"
+			"ricochet_range"			"450"
+			"auto_ricochet_range"		"400"
+			"ricochet_speed"			"6000"
+			"ricochets"					"1"
+			"d_extra_ricochets"			"3"
+			"agi_mult"					"2.35"
+			"ricochet_agi_mult"			"1.60"
+			"quick_turn_duration"		"1.5"
+			"quick_turn_pct"			"300"
+		}
+	}
+
+	"billy_triple_shot"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.35"
+			"custom_cooldown"			"10.0"
+			"range"						"1000"
+			"width"						"100"
+			"speed"						"2000"
+			"pellet_count"				"6"
+			"pellet_range"				"600"
+			"pellet_width"				"55"
+			"pellet_speed"				"2800"
+			"spread_angle"				"65"
+			"max_hits"					"3"
+			"agi_mult"					"2.25"
+			"pellet_agi_mult"			"1.60"
+			"slow_pct"					"8"
+			"slow_max_stacks"			"6"
+			"slow_duration"				"2.0"
+			"d_max_hp_pct"				"3.0"
+			"d_stun_per_pellet"			"0.30"
+			"quick_turn_duration"		"1.5"
+			"quick_turn_pct"			"300"
+		}
+	}
+
+	"billy_skedaddle"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.1"
+			"custom_cooldown"			"10.0"
+			"dash_distance"				"600"
+			"dash_speed"				"2000"
+			"buff_duration"				"3.0"
+			"bonus_range"				"600"
+			"bonus_vision"				"600"
+			"bonus_agi"					"10"
+			"bullet_count"				"3"
+			"bullet_spread"				"15"
+			"bullet_range"				"900"
+			"bullet_width"				"70"
+			"bullet_speed"				"7000"
+			"bullet_agi_mult"			"1.20"
+		}
+	}
+
+	"billy_highnoon"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.3"
+			"custom_cooldown"			"30.0"
+			"channel_duration"			"2.0"
+			"cancel_grace"				"0.3"
+			"radius"					"2000"
+			"max_range"					"3000"
+			"start_angle"				"150"
+			"end_angle"					"30"
+			"mark_interval"				"0.1"
+			"fire_delay"				"0.25"
+			"shot_interval"				"0.03"
+			"fire_anim_time"			"0.55"
+			"agi_mult"					"2.90"
+			"max_damage_mult"			"4.0"
+			"d_slow_pct"				"30"
+			"d_slow_duration"			"3.0"
+			"d_pure_pct"				"15"
+		}
+	}
+
+	"billy_thunderer"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.3"
+			"custom_cooldown"			"40.0"
+			"ambush_duration"			"6.0"
+			"cancel_grace"				"0.3"
+			"cone_angle"				"30"
+			"max_range"					"2500"
+			"grow_time"					"1.0"
+			"fire_delay"				"0.2"
+			"shot_count"				"3"
+			"shot_interval"				"0.1"
+			"shot_speed"				"8000"
+			"shot_agi_mult"				"2.40"
+			"stun_duration"				"0.5"
+			"mark_duration"				"3.0"
+			"mr_reduction_pct"			"7.5"
+			"slow_pct"					"100"
+		}
+	}
+
+	"billy_combo"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"3"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.25"
+			"custom_cooldown"			"240.0"
+			"leap_distance"				"420"
+			"leap_speed"				"1200"
+			"leap_height"				"110"
+			"aim_duration"				"10.0"
+			"cancel_grace"				"0.35"
+			"max_shots"					"6"
+			"shot_cooldown"				"0.42"
+			"finish_hold"				"0.55"
+			"shot_range"				"25000"
+			"shot_width"				"72"
+			"shot_speed"				"16000"
+			"agi_mult"					"3.80"
+			"final_shot_mult"			"1.5"
+			"hit_stun"					"0.20"
+			"headshot_mult"				"1.30"
+			"headshot_stun"				"0.50"
+			"headshot_radius"			"26"
+			"headshot_height_below"		"20"
+			"headshot_height_above"		"24"
+		}
+	}
+}

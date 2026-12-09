@@ -172,6 +172,7 @@ namespace Fbt.View
         internal void Update(IPanel panel, Simulation world, Simulation remote, Unit own, UnitViews views, Unit controlled, bool lobbyHidden)
         {
             var settings = GameSettings.Current;
+            bool inFirstPerson = views != null && views.ActiveFirstPersonCamera.Active;
             bool showBars = settings.ShowHealthBars && !lobbyHidden;
             bool showNumbers = settings.ShowBarNumbers;
             bool showPopups = settings.ShowCombatText && !lobbyHidden && combatTextContainer != null;
@@ -214,7 +215,7 @@ namespace Fbt.View
                     continue;
                 }
 
-                bool anchored = views.TryGetHudAnchor(unit.Id, out _, out var headWorld);
+                bool anchored = views.TryGetHudAnchor(unit.Id, out var groundWorld, out var headWorld);
                 if (anchored && showPopups)
                 {
                     if (bar.HasLastHp && world.Dummy.IsInfiniteHpTarget(world, unit)
@@ -248,14 +249,32 @@ namespace Fbt.View
                     continue;
                 }
 
-                if (!HudChrome.TryWorldToPanel(panel, cam, headWorld, out var panelPt))
+                bool hasPanelPt = HudChrome.TryWorldToPanel(panel, cam, headWorld, out var panelPt);
+                if (inFirstPerson)
+                {
+                    // At close range in 1st-person, keep an on-screen unit's HP bar + effects pinned cleanly below the top header.
+                    var bodyWorld = groundWorld + Vector3.up * (unit.Kind == UnitKind.Ward ? 0.45f : 1.15f);
+                    if (HudChrome.TryWorldToPanel(panel, cam, bodyWorld, out var bodyPt))
+                    {
+                        if (!hasPanelPt)
+                        {
+                            panelPt = new Vector2(bodyPt.x, 118f);
+                            hasPanelPt = true;
+                        }
+                        else if (panelPt.y < 118f && bodyPt.y >= 20f)
+                        {
+                            panelPt.y = 118f;
+                        }
+                    }
+                }
+                if (!hasPanelPt)
                 {
                     SetDisplay(bar.Anchor, DisplayStyle.None);
                     continue;
                 }
 
                 var localPt = container != null ? container.WorldToLocal(panelPt) : panelPt;
-                SyncUnitBar(i, world, remote, own, controlled, predicted, localPt, showBars: true, showNumbers, dt);
+                SyncUnitBarCore(i, world, remote, own, controlled, predicted, localPt, showBars: true, showNumbers, dt, inFirstPerson);
             }
             markSourcesPrepared = false;
 
@@ -291,11 +310,17 @@ namespace Fbt.View
             bar.BurnPill.Reset();
             bar.ShredPill.Reset();
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
+            HideAmmoDrum(bar);
+            HideFirstPersonEffects(bar);
             SetDisplay(bar.Anchor, DisplayStyle.None);
         }
 
         internal void SyncUnitBar(int index, Simulation world, Simulation remote, Unit own, Unit controlled,
-            Unit predicted, Vector2 localPosition, bool showBars, bool showNumbers, float dt)
+            Unit predicted, Vector2 localPosition, bool showBars, bool showNumbers, float dt) =>
+            SyncUnitBarCore(index, world, remote, own, controlled, predicted, localPosition, showBars, showNumbers, dt, inFirstPerson: false);
+
+        void SyncUnitBarCore(int index, Simulation world, Simulation remote, Unit own, Unit controlled,
+            Unit predicted, Vector2 localPosition, bool showBars, bool showNumbers, float dt, bool inFirstPerson)
         {
             EnsureBarCount(index + 1);
             var bar = bars[index];
@@ -348,10 +373,12 @@ namespace Fbt.View
                 HudChrome.SetClass(bar.Root, "kind-ward", kindStyle == 2);
             }
 
+            UpdateFirstPersonEffects(bar, drawnSim, own, unit, inFirstPerson);
             UpdateBadges(bar, world, remote, own, unit);
             UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers, isWardEnemy);
             UpdateStunBar(bar, unit);
             UpdateSubBar(bar, drawnSim, unit, localOwned, isWardEnemy);
+            UpdateAmmoDrum(bar, unit, localOwned, dt);
         }
 
         static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings)
@@ -802,6 +829,10 @@ namespace Fbt.View
                     lbl.text = "!";
                     lbl.AddToClassList("pop-ward-alert");
                     break;
+                case CombatCalloutKind.Headshot:
+                    lbl.text = "ХЕДШОТ!";
+                    lbl.AddToClassList("pop-headshot");
+                    break;
                 default:
                     lbl.text = "КЛЭШ!";
                     lbl.AddToClassList("pop-clash");
@@ -838,6 +869,7 @@ namespace Fbt.View
             lbl.RemoveFromClassList("pop-clash");
             lbl.RemoveFromClassList("pop-tremor");
             lbl.RemoveFromClassList("pop-ward-alert");
+            lbl.RemoveFromClassList("pop-headshot");
         }
 
         void UpdatePopups(IPanel panel, Camera cam, float dt)
@@ -989,6 +1021,7 @@ namespace Fbt.View
                 SubFill = subFill,
             };
             InitCounterBadge(created);
+            InitAmmoDrum(created);
             return created;
         }
     }

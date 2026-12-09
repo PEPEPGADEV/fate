@@ -1,0 +1,240 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc28:version{fb63b6ca-f435-4aa0-a2c7-c66ddc651dca} -->
+{
+	rootNode = 
+	{
+		_class = "RootNode"
+		children = 
+		[
+			{
+				_class = "BoneMarkupList"
+				children = [  ]
+				bone_cull_type = "None"
+			},
+			{
+				_class = "RenderMeshList"
+				children = 
+				[
+					{
+						_class = "RenderMeshFile"
+						name = "windranger_arcana_fx_model_arcs_01"
+						filename = "models/items/windrunner/windrunner_arcana/windranger_arcana_fx_arcs_windranger_arcana_fx_model_arcs_01.dmx"
+					},
+					{
+						_class = "RenderMeshFile"
+						name = "windranger_arcana_fx_model_arcs_03"
+						filename = "models/items/windrunner/windrunner_arcana/windranger_arcana_fx_arcs_windranger_arcana_fx_model_arcs_031.dmx"
+					},
+				]
+			},
+			{
+				_class = "BodyGroupList"
+				children = 
+				[
+					{
+						_class = "BodyGroup"
+						name = "mesh"
+						children = 
+						[
+							{
+								_class = "BodyGroupChoice"
+								name = "windranger_arcana_fx_model_arcs_01"
+								meshes = 
+								[
+									"windranger_arcana_fx_model_arcs_01",
+								]
+							},
+							{
+								_class = "BodyGroupChoice"
+								name = "windranger_arcana_fx_model_arcs_03"
+								meshes = 
+								[
+									"windranger_arcana_fx_model_arcs_03",
+								]
+							},
+						]
+					},
+				]
+			},
+			{
+				_class = "AnimationList"
+				children = 
+				[
+					{
+						_class = "Folder"
+						children = 
+						[
+							{
+								_class = "AnimFile"
+								name = "wr_arc_fx_arc_01_anim_01"
+								source_filename = "models/items/windrunner/windrunner_arcana/wr_arc_fx_arc_01_anim_01.dmx"
+								fade_in_time = 0.2
+								fade_out_time = 0.2
+								looping = false
+								delta = false
+								worldSpace = false
+								hidden = false
+							},
+							{
+								_class = "AnimFile"
+								name = "wr_arc_fx_arc_01_anim_02"
+								source_filename = "models/items/windrunner/windrunner_arcana/wr_arc_fx_arc_01_anim_02.dmx"
+								fade_in_time = 0.2
+								fade_out_time = 0.2
+								looping = false
+								delta = false
+								worldSpace = false
+								hidden = false
+							},
+							{
+								_class = "AnimFile"
+								name = "wr_arc_fx_arc_01_anim_03"
+								source_filename = "models/items/windrunner/windrunner_arcana/wr_arc_fx_arc_01_anim_03.dmx"
+								fade_in_time = 0.2
+								fade_out_time = 0.2
+								looping = false
+								delta = false
+								worldSpace = false
+								hidden = false
+							},
+							{
+								_class = "AnimFile"
+								name = "wr_arc_fx_arc_01_anim_04"
+								source_filename = "models/items/windrunner/windrunner_arcana/wr_arc_fx_arc_01_anim_04.dmx"
+								fade_in_time = 0.2
+								fade_out_time = 0.2
+								looping = false
+								delta = false
+								worldSpace = false
+								hidden = false
+							},
+						]
+						name = "arc_01"
+					},
+					{
+						_class = "Folder"
+						children = 
+						[
+							{
+								_class = "AnimFile"
+								name = "wr_arc_fx_arc_02_anim_01"
+								source_filename = "models/items/windrunner/windrunner_arcana/wr_arc_fx_arc_02_anim_01.dmx"
+								fade_in_time = 0.2
+								fade_out_time = 0.2
+								looping = false
+								delta = false
+								worldSpace = false
+								hidden = false
+							},
+							{
+								_class = "AnimFile"
+								name = "wr_arc_fx_arc_02_anim_02"
+								source_filename = "models/items/windrunner/windrunner_arcana/wr_arc_fx_arc_02_anim_02.dmx"
+								fade_in_time = 0.2
+								fade_out_time = 0.2
+								looping = false
+								delta = false
+								worldSpace = false
+								hidden = false
+							},
+							{
+								_class = "AnimFile"
+								name = "wr_arc_fx_arc_02_anim_03"
+								source_filename = "models/items/windrunner/windrunner_arcana/wr_arc_fx_arc_02_anim_03.dmx"
+								fade_in_time = 0.2
+								fade_out_time = 0.2
+								looping = false
+								delta = false
+								worldSpace = false
+								hidden = false
+							},
+						]
+						name = "arc_02"
+					},
+				]
+			},
+			{
+				_class = "Skeleton"
+				children = 
+				[
+					{
+						_class = "Bone"
+						name = "arc_01_01_JNT"
+						origin = [ 22.210726, -36.882885, -49.117668 ]
+						angles = [ -28.34672, 48.717987, 131.282013 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_02_JNT"
+						origin = [ 36.727081, -20.348831, -37.247528 ]
+						angles = [ -19.703587, 79.873344, 118.294243 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_03_JNT"
+						origin = [ 40.86533, 2.820745, -28.81867 ]
+						angles = [ -18.779505, 105.913986, 109.578217 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_04_JNT"
+						origin = [ 34.375381, 25.582714, -20.770487 ]
+						angles = [ -28.057285, 133.37355, 98.449356 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_05_JNT"
+						origin = [ 19.22431, 41.619362, -9.011639 ]
+						angles = [ -23.463093, 173.938705, 80.185623 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_06_JNT"
+						origin = [ -3.580408, 44.040901, 0.942325 ]
+						angles = [ -27.261623, -162.123856, 69.803268 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_07_JNT"
+						origin = [ -24.730631, 37.219288, 12.393682 ]
+						angles = [ -32.000942, -136.031357, 56.720909 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_08_JNT"
+						origin = [ -39.98941, 22.500208, 25.642014 ]
+						angles = [ -24.319069, -99.220596, 38.831547 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_09_JNT"
+						origin = [ -43.639866, 0.012916, 35.937462 ]
+						angles = [ -18.747271, -77.183708, 30.646196 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_10_JNT"
+						origin = [ -38.388447, -23.070929, 43.972328 ]
+						angles = [ -23.958223, -42.798603, 17.777466 ]
+						do_not_discard = true
+					},
+					{
+						_class = "Bone"
+						name = "arc_01_11_JNT"
+						origin = [ -21.62524, -38.593071, 54.124092 ]
+						angles = [ -23.958223, -42.798603, 17.777466 ]
+						do_not_discard = true
+					},
+				]
+			},
+		]
+	}
+}

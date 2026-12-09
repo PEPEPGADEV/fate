@@ -47,6 +47,68 @@ namespace Fbt.View
         public InputBind GetItemBind(int slot) =>
             slot >= 0 && slot < ItemSlotCount ? itemBinds[slot] : InputBind.Empty;
 
+        public InputBind GetFirstPersonBind(FirstPersonBinding binding)
+        {
+            int idx = (int)binding;
+            return (uint)idx < (uint)firstPersonBinds.Length ? firstPersonBinds[idx] : InputBind.Empty;
+        }
+
+        public InputBind GetFirstPersonBindForAbilitySlot(int slot) => slot switch
+        {
+            0 => GetFirstPersonBind(FirstPersonBinding.Fire),
+            1 => GetFirstPersonBind(FirstPersonBinding.AltFire),
+            2 => GetFirstPersonBind(FirstPersonBinding.Dash),
+            4 => GetFirstPersonBind(FirstPersonBinding.Reload),
+            5 => GetFirstPersonBind(FirstPersonBinding.Highnoon),
+            6 => GetFirstPersonBind(FirstPersonBinding.Thunderer),
+            7 => GetFirstPersonBind(FirstPersonBinding.Combo),
+            _ => InputBind.Empty,
+        };
+
+        public static string GetFirstPersonLabel(FirstPersonBinding binding) => binding switch
+        {
+            FirstPersonBinding.MoveForward => "Вперёд",
+            FirstPersonBinding.MoveBack => "Назад",
+            FirstPersonBinding.MoveLeft => "Влево",
+            FirstPersonBinding.MoveRight => "Вправо",
+            FirstPersonBinding.Fire => "Выстрел (слот Q)",
+            FirstPersonBinding.AltFire => "Осколочный выстрел (слот W)",
+            FirstPersonBinding.Dash => "Отскок (слот E)",
+            FirstPersonBinding.Reload => "Перезарядка (слот F)",
+            FirstPersonBinding.Highnoon => "Способность слота R",
+            FirstPersonBinding.Thunderer => "Способность слота T",
+            FirstPersonBinding.Combo => "Комбо (слот G)",
+            FirstPersonBinding.FreeCursor => "Свободный курсор (удержание)",
+            FirstPersonBinding.Jump => "Прыжок",
+            FirstPersonBinding.SwitchWeapon => "Пистолет / Нож",
+            FirstPersonBinding.InspectWeapon => "Осмотр / кручение ножа",
+            _ => binding.ToString(),
+        };
+
+        public string SetFirstPersonBind(FirstPersonBinding binding, InputBind bind)
+        {
+            int idx = (int)binding;
+            if ((uint)idx >= (uint)firstPersonBinds.Length) return "";
+            if (firstPersonBinds[idx] == bind) return "";
+
+            string displaced = "";
+            if (!bind.IsEmpty)
+            {
+                for (int i = 0; i < firstPersonBinds.Length; i++)
+                {
+                    if (i == idx || firstPersonBinds[i] != bind) continue;
+                    firstPersonBinds[i] = InputBind.Empty;
+                    setString(KeyFirstPersonBindStrPrefix + (FirstPersonBinding)i, "");
+                    displaced = GetFirstPersonLabel((FirstPersonBinding)i);
+                    break;
+                }
+            }
+            firstPersonBinds[idx] = bind;
+            setString(KeyFirstPersonBindStrPrefix + binding, bind.ToString());
+            Changed?.Invoke();
+            return displaced;
+        }
+
         public CastMode GetRawItemCastMode(int slot) =>
             slot >= 0 && slot < ItemSlotCount ? itemCastModes[slot] : CastMode.Inherit;
 
@@ -326,6 +388,13 @@ namespace Fbt.View
             return Enum.IsDefined(typeof(Key), key);
         }
 
+        public static bool IsFirstPersonBindableKey(Key key)
+        {
+            if (key == Key.None || key == Key.Escape || key == Key.LeftMeta || key == Key.RightMeta)
+                return false;
+            return Enum.IsDefined(typeof(Key), key);
+        }
+
         public static string FormatKey(Key key) => key switch
         {
             Key.None => "—",
@@ -349,11 +418,11 @@ namespace Fbt.View
             Key.Numpad7 => "N7",
             Key.Numpad8 => "N8",
             Key.Numpad9 => "N9",
-            Key.LeftShift => "LSHF",
+            Key.LeftShift => "SHIFT",
             Key.RightShift => "RSHF",
-            Key.LeftCtrl => "LCTL",
+            Key.LeftCtrl => "CTRL",
             Key.RightCtrl => "RCTL",
-            Key.LeftAlt => "LALT",
+            Key.LeftAlt => "ALT",
             Key.RightAlt => "RALT",
             Key.Space => "SPC",
             Key.Tab => "TAB",

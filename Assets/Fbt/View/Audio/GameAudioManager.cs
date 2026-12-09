@@ -60,6 +60,12 @@ namespace Fbt.View
             if (Instance != null) Instance.PlayUiClickInternal();
         }
 
+        public static void PlayGlobalSfx(AudioClip clip, float volumeScale = 1f)
+        {
+            if (Instance == null || clip == null || Instance.uiSource == null) return;
+            Instance.uiSource.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
+        }
+
         void Awake()
         {
             if (Instance != null && Instance != this)

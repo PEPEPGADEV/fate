@@ -7,8 +7,9 @@ using UnityEngine.UIElements;
 namespace Fbt.View
 {
     /// <summary>
-    /// Standalone-style 8-tab MOBA settings modal: Control, Keys (rich binds + per-slot cast modes),
-    /// Camera, Selection &amp; Cursor, Graphics, Sound, Music (playlists &amp; custom tracks), and Interface.
+    /// Standalone-style 9-tab settings modal: Control, Keys (rich binds + per-slot cast modes),
+    /// First-Person (dedicated FPS controls, sensitivity, reticle), Camera, Selection &amp; Cursor,
+    /// Graphics, Sound, Music (playlists &amp; custom tracks), and Interface.
     /// </summary>
     public sealed partial class SettingsMenu
     {
@@ -20,12 +21,13 @@ namespace Fbt.View
             public string Description;
         }
 
-        enum CaptureKind { None, Slot, Item, Action }
+        enum CaptureKind { None, Slot, Item, Action, FirstPerson }
 
         static readonly TabSpec[] Tabs =
         {
             new TabSpec { Id = "control", ButtonName = "tab-control", Title = "Управление", Description = "каст, приказы, ПКМ" },
             new TabSpec { Id = "keys", ButtonName = "tab-keys", Title = "Клавиши", Description = "способности, камера, меню" },
+            new TabSpec { Id = "firstperson", ButtonName = "tab-firstperson", Title = "От 1-го лица", Description = "ходьба, стрельба, прицел" },
             new TabSpec { Id = "camera", ButtonName = "tab-camera", Title = "Камера", Description = "высота, свободная камера, тряска" },
             new TabSpec { Id = "selection", ButtonName = "tab-selection", Title = "Выделение и курсор", Description = "подсветка, круги, полоски" },
             new TabSpec { Id = "graphics", ButtonName = "tab-graphics", Title = "Графика", Description = "окно, масштаб, сглаживание, тени" },
@@ -77,6 +79,7 @@ namespace Fbt.View
         readonly Dictionary<int, Button> slotBindButtons = new Dictionary<int, Button>();
         readonly Dictionary<int, Button> itemBindButtons = new Dictionary<int, Button>();
         readonly Dictionary<ActionBinding, Button> actionBindButtons = new Dictionary<ActionBinding, Button>();
+        readonly Dictionary<FirstPersonBinding, Button> firstPersonBindButtons = new Dictionary<FirstPersonBinding, Button>();
 
         MusicPanelView musicPanel;
         string currentTab = "control";
@@ -84,9 +87,11 @@ namespace Fbt.View
         int captureSlot;
         int captureItemSlot;
         ActionBinding captureAction;
+        FirstPersonBinding captureFirstPerson;
         Button captureButton;
         Button suppressNextClickButton;
         int captureStartFrame = -1;
+        int lastCaptureApplyFrame = -1;
 
         public bool IsOpen { get; private set; }
         public bool IsCapturingKey => captureKind != CaptureKind.None;
@@ -162,7 +167,7 @@ namespace Fbt.View
             };
             overlay.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.target == overlay && !IsCapturingKey)
+                if (e.target == overlay && !IsCapturingKey && Time.frameCount != lastCaptureApplyFrame)
                 {
                     e.StopPropagation();
                     Show(false);
@@ -215,6 +220,53 @@ namespace Fbt.View
 
             var kb = Keyboard.current;
             var mouse = Mouse.current;
+
+            if (captureKind == CaptureKind.FirstPerson)
+            {
+                if (kb != null && kb.escapeKey.wasPressedThisFrame)
+                {
+                    StopCapture();
+                    return;
+                }
+                if (mouse != null)
+                {
+                    BindMouseButton mb = BindMouseButton.None;
+                    if (mouse.leftButton.wasPressedThisFrame)
+                    {
+                        mb = BindMouseButton.Left;
+                        suppressNextClickButton = captureButton;
+                    }
+                    else if (mouse.rightButton.wasPressedThisFrame) mb = BindMouseButton.Right;
+                    else if (mouse.middleButton.wasPressedThisFrame) mb = BindMouseButton.Middle;
+                    else if (mouse.backButton.wasPressedThisFrame) mb = BindMouseButton.Back;
+                    else if (mouse.forwardButton.wasPressedThisFrame) mb = BindMouseButton.Forward;
+                    else
+                    {
+                        float scroll = mouse.scroll.ReadValue().y;
+                        if (scroll > 0f) mb = BindMouseButton.WheelUp;
+                        else if (scroll < 0f) mb = BindMouseButton.WheelDown;
+                    }
+                    if (mb != BindMouseButton.None)
+                    {
+                        ApplyCapturedBind(InputBind.FromMouse(mb));
+                        return;
+                    }
+                }
+                if (kb != null)
+                {
+                    var keys = kb.allKeys;
+                    for (int i = 0; i < keys.Count; i++)
+                    {
+                        var control = keys[i];
+                        if (control == null || !control.wasPressedThisFrame) continue;
+                        var key = control.keyCode;
+                        if (!GameSettings.IsFirstPersonBindableKey(key)) continue;
+                        ApplyCapturedBind(InputBind.FromFirstPersonKey(key));
+                        return;
+                    }
+                }
+                return;
+            }
 
             if (mouse != null)
             {
@@ -322,11 +374,13 @@ namespace Fbt.View
             slotBindButtons.Clear();
             itemBindButtons.Clear();
             actionBindButtons.Clear();
+            firstPersonBindButtons.Clear();
 
             switch (currentTab)
             {
                 case "control": BuildControlTab(); break;
                 case "keys": BuildKeysTab(); break;
+                case "firstperson": BuildFirstPersonTab(); break;
                 case "camera": BuildCameraTab(); break;
                 case "selection": BuildSelectionTab(); break;
                 case "graphics": BuildGraphicsTab(); break;
@@ -470,6 +524,25 @@ namespace Fbt.View
             SetNote("");
         }
 
+        void StartFirstPersonCapture(FirstPersonBinding binding)
+        {
+            suppressNextClickButton = null;
+            if (captureKind == CaptureKind.FirstPerson && captureFirstPerson == binding)
+            {
+                StopCapture();
+                return;
+            }
+            StopCapture();
+            captureKind = CaptureKind.FirstPerson;
+            captureFirstPerson = binding;
+            captureButton = firstPersonBindButtons[binding];
+            captureButton.Blur();
+            captureButton.text = "нажмите…";
+            captureButton.EnableInClassList("capturing", true);
+            captureStartFrame = Time.frameCount;
+            SetNote("");
+        }
+
         void StopCapture()
         {
             if (captureKind != CaptureKind.None && captureButton != null)
@@ -478,6 +551,7 @@ namespace Fbt.View
                 {
                     CaptureKind.Slot => settings.GetSlotBind(captureSlot).FormatDisplay(),
                     CaptureKind.Item => settings.GetItemBind(captureItemSlot).FormatDisplay(),
+                    CaptureKind.FirstPerson => settings.GetFirstPersonBind(captureFirstPerson).FormatDisplay(),
                     _ => settings.GetActionBind(captureAction).FormatDisplay(),
                 };
                 captureButton.EnableInClassList("capturing", false);
@@ -492,9 +566,11 @@ namespace Fbt.View
             {
                 CaptureKind.Slot => settings.SetSlotBind(captureSlot, bind),
                 CaptureKind.Item => settings.SetItemBind(captureItemSlot, bind),
+                CaptureKind.FirstPerson => settings.SetFirstPersonBind(captureFirstPerson, bind),
                 _ => settings.SetActionBind(captureAction, bind),
             };
 
+            lastCaptureApplyFrame = Time.frameCount;
             captureKind = CaptureKind.None;
             captureButton = null;
             RefreshBindButtons();
@@ -526,6 +602,13 @@ namespace Fbt.View
             SetNote("");
         }
 
+        void ClearFirstPersonBind(FirstPersonBinding binding)
+        {
+            settings.SetFirstPersonBind(binding, InputBind.Empty);
+            RefreshBindButtons();
+            SetNote("");
+        }
+
         void RefreshBindButtons()
         {
             foreach (var kv in slotBindButtons)
@@ -541,6 +624,11 @@ namespace Fbt.View
             foreach (var kv in actionBindButtons)
             {
                 kv.Value.text = settings.GetActionBind(kv.Key).FormatDisplay();
+                kv.Value.EnableInClassList("capturing", false);
+            }
+            foreach (var kv in firstPersonBindButtons)
+            {
+                kv.Value.text = settings.GetFirstPersonBind(kv.Key).FormatDisplay();
                 kv.Value.EnableInClassList("capturing", false);
             }
         }

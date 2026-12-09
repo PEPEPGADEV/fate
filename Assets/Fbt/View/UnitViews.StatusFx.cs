@@ -531,8 +531,8 @@ namespace Fbt.View
             FollowCamera.ClearShake();
             FollowCamera.ClearDisorient();
             foreach (var source in lightningPool) if (source != null) source.Stop();
-            foreach (var v in ownProjectiles.Values) { v.Effect?.Destroy(); v.BoostTrailFx?.Destroy(); }
-            foreach (var v in remoteProjectiles.Values) { v.Effect?.Destroy(); v.BoostTrailFx?.Destroy(); }
+            foreach (var v in ownProjectiles.Values) { v.Effect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
+            foreach (var v in remoteProjectiles.Values) { v.Effect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
             ownProjectiles.Clear();
             remoteProjectiles.Clear();
             ClearProjectilePoseTracks();
@@ -804,17 +804,18 @@ namespace Fbt.View
             if (anim[clip] != null) return clip;
             string mapped = clip switch
             {
-                "stand" => anim["lancer2_idle_true"] != null ? "lancer2_idle_true" : "lancer2_idle",
+                "stand" => anim["idle"] != null ? "idle" : (anim["lancer2_idle_true"] != null ? "lancer2_idle_true" : "lancer2_idle"),
                 "walk" => "lancer2_walk",
                 "death" => "lancer2_death",
-                "attack_1" => "lancer2_attack_poke",
-                "attack_2" => "lancer2_attack_thrash",
+                "attack_1" => anim["attack"] != null ? "attack" : "lancer2_attack_poke",
+                "attack_2" => anim["attack"] != null ? "attack" : "lancer2_attack_thrash",
                 "spell_one" => "lancer2_rush_attack",
                 _ => null,
             };
             if (mapped != null && anim[mapped] != null) return mapped;
             if (clip == "walk" && anim["lancer2_walk1"] != null) return "lancer2_walk1";
             if (anim["stand"] != null) return "stand";
+            if (anim["idle"] != null) return "idle";
             if (anim["lancer2_idle"] != null) return "lancer2_idle";
             return null;
         }

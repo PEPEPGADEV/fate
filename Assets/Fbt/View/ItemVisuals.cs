@@ -53,6 +53,7 @@ namespace Fbt.View
             ItemId.LiShuwenRelic => LoadIcon("Hud/item_li_shuwen_relic"),
             ItemId.LeiHengRelic => LoadIcon("Hud/item_lei_heng_relic"),
             ItemId.MetalBatRelic => LoadIcon("Hud/item_metal_bat_relic"),
+            ItemId.BillyRelic => LoadIcon("Hud/item_billy_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -84,6 +85,7 @@ namespace Fbt.View
             ItemId.LiShuwenRelic => "Реликвия Ли Шувэня",
             ItemId.LeiHengRelic => "Tributary Cigars",
             ItemId.MetalBatRelic => "Несокрушимая Стальная Бита",
+            ItemId.BillyRelic => "THE THUNDERER",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -123,6 +125,8 @@ namespace Fbt.View
                     return DescribeRelic("Безупречный Шквал Истребителя Тигров (G)");
                 case ItemId.MetalBatRelic:
                     return DescribeRelic("Гранд-Слэм: Свирепое Избиение Дракона (G)");
+                case ItemId.BillyRelic:
+                    return DescribeRelic("Шесть выстрелов (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);
@@ -262,7 +266,7 @@ namespace Fbt.View
                         .ToString();
                 case ItemId.DanteClock:
                     return DescriptionBlocks.Create()
-                        .Summary("Запоминает текущее здоровье (и заряд Зеницу) и по окончании действия возвращает его, воскрешая героя на месте гибели.")
+                        .Summary("Запоминает текущее здоровье (и уникальный ресурс: заряд Зеницу, Боевой дух, патроны Билли) и по окончании действия возвращает его, воскрешая героя на месте гибели.")
                         .Stat("Длительность", DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DanteClockDuration, "0.#")))
                         .Note("Снимается лёгким развеиванием; не воскрешает при принудительной смерти от эффекта бессмертия.")
                         .ToString();
@@ -305,7 +309,7 @@ namespace Fbt.View
                 case ItemId.CraftBeer:
                     return DescriptionBlocks.Create()
                         .Summary("Мгновенно заряжает до максимума уникальный ресурс героя. После применения исчезает (перезарядка сохраняется на герое).")
-                        .Stat("Эффект", "Зеницу — полный запас заряда (10/12) · Веспа — активный Син (1000) · Ли Шувэнь — Гармония и/или Разрушение (100) · Лэй Хэн — полный барабан обычных патронов (6/8) · Металлическая Бита — Боевой дух (100/150)")
+                        .Stat("Эффект", "Зеницу — полный запас заряда (10/12) · Веспа — активный Син (1000) · Ли Шувэнь — Гармония и/или Разрушение (100) · Лэй Хэн — полный барабан обычных патронов (6/8) · Металлическая Бита — Боевой дух (100/150) · Билли — полный барабан (6)")
                         .Note("Мгновенное применение без прерывания подготовки · не тратит одноразовую перезарядку Лэй Хэна · у Икки нет уникального ресурса.")
                         .ToString();
                 default:

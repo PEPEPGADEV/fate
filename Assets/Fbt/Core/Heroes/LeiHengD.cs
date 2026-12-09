@@ -121,6 +121,8 @@ namespace Fbt.Core
 
         public int EffectiveMaxAmmo(Unit caster) =>
             BaseMaxAmmo + (LeiHengTalents.HasBiggerWeapons(caster) ? LeiHengTalents.BiggerWeaponsBonusAmmo : 0);
+        public int EffectiveBurnMaxStacks(Unit caster) =>
+            BurnMaxStacks + (LeiHengTalents.HasTiantuiStar(caster) ? LeiHengTalents.TiantuiStarBurnMaxStacksBonus : 0);
         public override (int current, int max) SlotCounter(Unit caster) => (Ammo, EffectiveMaxAmmo(caster));
 
         public bool CanRefillAmmo(Simulation sim, Unit caster) =>
@@ -543,17 +545,18 @@ namespace Fbt.Core
                 : sim.CanHitEnemy(caster, target, isDirect: isDirect);
             if (!canHit) return;
             bool choke = LeiHengTalents.HasPowderChoke(caster);
+            int maxStacks = EffectiveBurnMaxStacks(caster);
             var existing = LeiHengBurnModifier.Of(target);
             if (existing == null)
                 target.modifiers.Add(new LeiHengBurnModifier
                 {
-                    Parent = target, Caster = caster, Stacks = Math.Min(BurnMaxStacks, stacks), MaxStacks = BurnMaxStacks,
+                    Parent = target, Caster = caster, Stacks = Math.Min(maxStacks, stacks), MaxStacks = maxStacks,
                     DpsPerStack = BurnDpsPerStack, TotalDuration = BurnDuration, Remaining = BurnDuration, PowderChokeActive = choke,
                 });
             else
             {
                 existing.Caster = caster;
-                existing.MaxStacks = Math.Max(existing.MaxStacks, BurnMaxStacks);
+                existing.MaxStacks = Math.Max(existing.MaxStacks, maxStacks);
                 existing.DpsPerStack = Math.Max(existing.DpsPerStack, BurnDpsPerStack);
                 existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
                 existing.TotalDuration = BurnDuration;

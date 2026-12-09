@@ -505,7 +505,7 @@ namespace Fbt.View
         }
 
         /// <summary>Duration ring + dim sector on buff/debuff icons.</summary>
-        sealed class RadialSweep : VisualElement
+        internal sealed class RadialSweep : VisualElement
         {
             float fraction;
             bool negative;

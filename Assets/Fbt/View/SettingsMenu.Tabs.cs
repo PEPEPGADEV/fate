@@ -182,7 +182,7 @@ namespace Fbt.View
             btn.AddToClassList("bind-btn");
             btn.clicked += () =>
             {
-                if (suppressNextClickButton == btn)
+                if (suppressNextClickButton == btn || Time.frameCount == lastCaptureApplyFrame)
                 {
                     suppressNextClickButton = null;
                     return;
@@ -198,7 +198,7 @@ namespace Fbt.View
             };
             btn.RegisterCallback<PointerDownEvent>(e =>
             {
-                if (e.button == 1 && !IsCapturingKey)
+                if (e.button == 1 && !IsCapturingKey && Time.frameCount != lastCaptureApplyFrame)
                 {
                     e.StopPropagation();
                     GameAudioManager.PlayUiClick();

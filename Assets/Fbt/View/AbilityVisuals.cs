@@ -38,6 +38,8 @@ namespace Fbt.View
 
         public string Clip;
         public float Rate = 1f;
+        /// <summary>Optional crossfade duration (seconds) into Clip at CastStart; negative keeps the outgoing clip's FadeOut.</summary>
+        public float CastFadeIn = -1f;
         /// <summary>Freezes the cast clip during [CastFreezeAt, CastFreezeAt + CastFreezeDuration) seconds of the castpoint.</summary>
         public float CastFreezeAt = -1f;
         public float CastFreezeDuration;
@@ -210,6 +212,15 @@ namespace Fbt.View
                 Core.HeiD _ => HeiD,
                 Core.HeiQ _ => HeiQ,
                 Core.HeiW _ => HeiW,
+                Core.BillyQ _ => BillyQ,
+                Core.BillyW _ => BillyW,
+                Core.BillyE _ => BillyE,
+                Core.BillyD _ => BillyD,
+                Core.BillyF _ => BillyF,
+                Core.BillyR _ => BillyR,
+                Core.BillyT _ => BillyT,
+                Core.BillyCombo _ => BillyCombo,
+                Core.BillyComboShot _ => BillyComboShot,
                 Core.IkkiW _ => IkkiW,
                 Core.IkkiE _ => IkkiE,
                 Core.IkkiEE _ => IkkiEE,
@@ -265,6 +276,8 @@ namespace Fbt.View
                 return ShiroProjectionVisComplete;
             if (ability is Core.LeiHengD lhd && lhd.LoadedKind == LeiHengAmmoKind.Savage && lhd.Ammo > 0)
                 return LeiHengDSavage;
+            if (ability is Core.BillyD bd && bd.Armed)
+                return BillyDActive;
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

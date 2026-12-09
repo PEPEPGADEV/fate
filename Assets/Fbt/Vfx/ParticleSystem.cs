@@ -70,7 +70,7 @@ namespace Fbt.Vfx
         bool previousControlPointsValid;
         int particleIdCounter, preSimFrames;
         float requestedAge;
-        bool frozen;
+        bool frozen, heldFinished;
         readonly List<int> killEvents;
         public int RestartGeneration { get; private set; }
 
@@ -191,7 +191,7 @@ namespace Fbt.Vfx
             firstFramePending = true; previousControlPointsValid = false;
             particleIdCounter = preSimFrames = RestartGeneration = EmitterEventCount = 0;
             requestedAge = OperatorTimeBase = FrameTime = 0f;
-            frozen = InEndCap = EmissionStopped = Disabled = stepping = false;
+            frozen = heldFinished = InEndCap = EmissionStopped = Disabled = stepping = false;
             Age = IsEndCapChild ? float.MinValue : -startDelay;
             PreviousStep = FirstFrameStep; StepStartAge = 1e23f; EndCapStart = float.MinValue;
             SimulationRate = 1f; GroundHeight = null;
@@ -407,7 +407,7 @@ namespace Fbt.Vfx
         public void Restart()
         {
             preSimFrames = 0;
-            frozen = false;
+            frozen = heldFinished = false;
             RestartGeneration++;
             if (IsEndCapChild) { Age = float.MinValue; requestedAge = 0f; OperatorTimeBase = 0f; }
             else { OperatorTimeBase = Age; requestedAge = Age; }
@@ -420,6 +420,31 @@ namespace Fbt.Vfx
             foreach (var f in Definition.Constraints) f.Restart(this);
             foreach (var f in Definition.Renderers) f.Restart(this);
             foreach (var child in Children) child.Restart();
+        }
+
+        internal void Hold(bool finishedWhileHeld)
+        {
+            Age = float.MinValue;
+            requestedAge = 0f;
+            heldFinished = finishedWhileHeld;
+        }
+
+        internal void HoldChildrenInGroup(int groupId)
+        {
+            for (int i = 0; i < Children.Count; i++)
+            {
+                var c = Children[i];
+                if (c.Definition.GroupId == groupId) c.Hold(finishedWhileHeld: true);
+            }
+        }
+
+        internal void ReleaseHeldAndRestart()
+        {
+            heldFinished = false;
+            firstFramePending = true;
+            Age = 0f;
+            requestedAge = 0f;
+            Restart();
         }
 
         /// <summary>Stops instantaneous burst emitters on this system and its children while leaving continuous emitters active.</summary>
@@ -574,7 +599,7 @@ namespace Fbt.Vfx
         {
             get
             {
-                if (Disabled) return true;
+                if (Disabled || heldFinished) return true;
                 if (firstFramePending || Age <= 0f) return false;
                 if (Particles.Count > 0) return false;
                 if (!Definition.SkipEmission)

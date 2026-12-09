@@ -126,6 +126,7 @@ namespace Fbt.View
         bool draggingItem;
         Vector2 dragStartPanel;
         bool shopOpen, grailOpen, stashOpen, stashToggleHovered;
+        internal bool HasOpenPopover => shopOpen || grailOpen || stashOpen || contextMenuSlot >= 0;
         int shownStashCount = -1, shownStashUiSig = int.MinValue, shownStashTransferState = -1;
         float appliedStashShiftX;
         int shownGold = -1, shownGrailShards = -1, shownBmSec = -1, shownTalentCurrency = -1;
@@ -175,6 +176,7 @@ namespace Fbt.View
         string shownCardState;
         bool lastCardInMaster;
         bool shownMinimalHud;
+        bool shownFpModeHud;
         float toastUntil;
         float nextTooltipRefresh;
 
@@ -498,6 +500,33 @@ namespace Fbt.View
                         ? unit
                         : isInspecting ? (playerInput != null && playerInput.ControllingMaster ? world?.GetMaster(ownHero) : ownHero) : unit);
                 UpdateEconomy(world, econHero, readOnly: IsReadOnlyInspect);
+                bool fpModeHud = hudRoot != null && hudRoot.ClassListContains("fp-mode-hud");
+                if (fpModeHud != shownFpModeHud)
+                {
+                    healthBar?.SetVertical(fpModeHud);
+                    resourceBar?.SetVertical(fpModeHud);
+                    secondaryResourceBar?.SetVertical(fpModeHud);
+                    masterHpBar?.SetVertical(fpModeHud);
+                    masterSealPips?.SetVertical(fpModeHud);
+                    shownResCompact = -1;
+                    shownSecResCompact = -1;
+                    ResetTooltipPosition();
+                }
+                if (fpModeHud)
+                {
+                    ResetStashDockShift();
+                    if (stashToggleArrow != null)
+                    {
+                        bool stashShown = stashPanel != null && stashPanel.style.display == DisplayStyle.Flex;
+                        SetLabelText(stashToggleArrow, stashShown ? "›" : "‹");
+                    }
+                }
+                else if (shownFpModeHud && stashToggleArrow != null)
+                {
+                    bool stashShown = stashPanel != null && stashPanel.style.display == DisplayStyle.Flex;
+                    SetLabelText(stashToggleArrow, stashShown ? "‹" : "›");
+                }
+                shownFpModeHud = fpModeHud;
             }
 
             SyncDisorientKeyLabels();

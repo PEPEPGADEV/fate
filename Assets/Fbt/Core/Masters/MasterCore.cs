@@ -88,7 +88,7 @@ namespace Fbt.Core
 
         public static bool TryTeleportHero(Simulation sim, Unit hero, Vector2 destination)
         {
-            if (hero == null || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
+            if (hero == null || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored || hero.IsTeleportLocked) return false;
             if (hero.Dash != null) sim.EndDash(hero, DashEnd.Interrupted);
             destination = sim.FindClearSpace(hero, sim.ClampBlink(hero.Position, destination));
             sim.DisplaceUnit(hero);

@@ -29,6 +29,7 @@ namespace Fbt.View
             public string ActiveOverride;
             public int Skin = -1;
             public Material[][] DefaultMaterials;
+            public OverrideMaterial[] DefaultOverrides;
             public Dictionary<int, Material[][]> SkinMaterials;
             public Dictionary<string, Material[][]> OverrideMaterials;
             public int LastSequence = -2;
@@ -37,6 +38,7 @@ namespace Fbt.View
             public float LastBodygroupTime = float.NaN;
             public bool HasMeshHidden;
             public bool MeshHidden;
+            public ulong LastMeshGroupMask;
             public Num.Matrix4x4 LastTransform;
             public bool HasLastTransform;
             public readonly Dictionary<int, SceneModelObject> Objects = new Dictionary<int, SceneModelObject>();
@@ -55,6 +57,7 @@ namespace Fbt.View
         static readonly int AlphaId = Shader.PropertyToID("_Alpha");
         static readonly int AlphaTestRefId = Shader.PropertyToID("_AlphaTestRef");
         static readonly int VfxTimeId = Shader.PropertyToID("_VfxTime");
+        static readonly int SelfIllumId = Shader.PropertyToID("_SelfIllum");
         static readonly Regex FloatToken = new Regex(@"-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?");
 
         readonly Transform parent;
@@ -87,6 +90,11 @@ namespace Fbt.View
                 {
                     string skinVmat = upm.MaterialForSkin(skin);
                     if (skinVmat != null) Override(skinVmat);
+                }
+                for (int r = 0; r < upm.RendererMaterialCount; r++)
+                {
+                    string rVmat = upm.RendererMaterial(r);
+                    if (rVmat != null) Override(rVmat);
                 }
                 if (!copiesByModel.TryGetValue(upm, out var copies) || copies.Count == 0)
                 {
@@ -215,11 +223,15 @@ namespace Fbt.View
             }
 
             bool hide = !draw;
-            if (!copy.HasMeshHidden || copy.MeshHidden != hide)
+            ulong mask = hide ? 0UL : (model.MeshGroupCount > 1 ? instance.MeshGroupMask : ulong.MaxValue);
+            if (!copy.HasMeshHidden || copy.MeshHidden != hide || copy.LastMeshGroupMask != mask)
             {
-                if (copy.Bodygroups != null) copy.Bodygroups.SetMeshHidden(hide, copy.Renderers);
-                else for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].enabled = draw;
+                if (copy.Bodygroups != null && model.MeshGroupCount <= 1) copy.Bodygroups.SetMeshHidden(hide, copy.Renderers);
+                else
+                    for (int i = 0; i < copy.Renderers.Length; i++)
+                        copy.Renderers[i].enabled = !hide && (model.MeshGroupCount <= 1 || (i < 64 && ((mask >> i) & 1UL) != 0));
                 copy.MeshHidden = hide;
+                copy.LastMeshGroupMask = mask;
                 copy.HasMeshHidden = true;
             }
             if (!draw) return copy;
@@ -282,7 +294,26 @@ namespace Fbt.View
             }
 
             string activeOverride = overridePath ?? skinPath;
-            var material = activeOverride != null ? Override(activeOverride) : null;
+            var singleMat = activeOverride != null ? Override(activeOverride) : null;
+            if (singleMat == null && copy.DefaultOverrides != null)
+            {
+                for (int i = 0; i < copy.Renderers.Length; i++)
+                {
+                    if (!copy.Renderers[i].enabled) continue;
+                    FillPropertyBlock(renderer, s, in instance, copy.DefaultOverrides[i]);
+                    copy.Renderers[i].SetPropertyBlock(block);
+                }
+            }
+            else
+            {
+                FillPropertyBlock(renderer, s, in instance, singleMat);
+                for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].SetPropertyBlock(block);
+            }
+            return copy;
+        }
+
+        void FillPropertyBlock(RenderModels renderer, ParticleSystem s, in ModelInstance instance, OverrideMaterial material)
+        {
             block.Clear();
             block.SetColor(TintId, new Color(instance.Tint.X, instance.Tint.Y, instance.Tint.Z, 1f));
             block.SetFloat(AlphaId, instance.Alpha);
@@ -299,8 +330,6 @@ namespace Fbt.View
                         }
                 block.SetFloat(AlphaTestRefId, threshold);
             }
-            for (int i = 0; i < copy.Renderers.Length; i++) copy.Renderers[i].SetPropertyBlock(block);
-            return copy;
         }
 
         static Material[][] BuildUniformMaterials(Copy copy, Material mat)
@@ -339,19 +368,31 @@ namespace Fbt.View
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             bg.Init(renderers);
             var defaults = new Material[renderers.Length][];
+            OverrideMaterial[] defaultOverrides = null;
             var shadowModes = new ShadowCastingMode[renderers.Length];
             for (int i = 0; i < renderers.Length; i++)
             {
                 var r = renderers[i];
                 shadowModes[i] = r.shadowCastingMode;
-                // Each own material gets a copy that fades with particle alpha (override materials swap lazily per renderer).
+                string rVmat = model.RendererMaterial(i);
                 var mats = r.sharedMaterials;
-                for (int m = 0; m < mats.Length; m++) mats[m] = Own(mats[m]);
+                if (rVmat != null)
+                {
+                    var ov = Override(rVmat);
+                    if (defaultOverrides == null) defaultOverrides = new OverrideMaterial[renderers.Length];
+                    defaultOverrides[i] = ov;
+                    for (int m = 0; m < mats.Length; m++) mats[m] = ov.Material;
+                }
+                else
+                {
+                    // Each own material gets a copy that fades with particle alpha (override materials swap lazily per renderer).
+                    for (int m = 0; m < mats.Length; m++) mats[m] = Own(mats[m]);
+                }
                 r.sharedMaterials = mats;
                 defaults[i] = mats;
             }
             // shortcut: m_nLOD and m_szRenderAttribute are not applied: imported models have one LOD and no Source shader combos.
-            return new Copy { Root = root, Animation = anim, States = states, Bodygroups = bg, Renderers = renderers, DefaultShadowModes = shadowModes, DefaultMaterials = defaults };
+            return new Copy { Root = root, Animation = anim, States = states, Bodygroups = bg, Renderers = renderers, DefaultShadowModes = shadowModes, DefaultMaterials = defaults, DefaultOverrides = defaultOverrides };
         }
 
         /// <summary>
@@ -411,16 +452,23 @@ namespace Fbt.View
             m.SetVector("_TexScaleOffset", new Vector4(scale.x, scale.y, offset.x, offset.y));
             m.SetFloat("_TexRotation", F("g_flTexCoordRotation", 0f) * Mathf.Deg2Rad);
             m.SetFloat("_Cull", On("F_RENDER_BACKFACES") ? 0f : 2f);
+            m.SetFloat(SelfIllumId, On("F_TINT_SELF_ILUM") || F("g_flSelfIllumBlendToFull", 0f) >= 0.5f || On("F_FULLBRIGHT") ? 1f : 0f);
 
             if (vfx != null && vfx.StartsWith("hero") && On("F_ALPHA_TEST"))
             {
                 m.EnableKeyword("_MODE_DISSOLVE");
                 m.SetTexture("_BaseMap", Tex("TextureColor"));
                 m.SetTexture("_MaskMap", Tex("TextureTranslucency"));
-                Blend(m, BlendMode.One, BlendMode.Zero, true, (int)RenderQueue.AlphaTest);
+                var direction = V("g_vScrollUvDirection", Vector4.zero);
+                m.SetVector("_Scroll", On("F_SCROLL_UV") ? direction * F("g_flScrollUvSpeed", 0f) : Vector4.zero);
+                m.SetColor("_ColorTint", (Color)V("g_vColorTint", Vector4.one));
+                m.SetFloat("_Opacity", F("g_flOpacityScale", 1f));
+                bool additive = On("F_ADDITIVE_BLEND");
+                Blend(m, BlendMode.One, additive ? BlendMode.One : BlendMode.Zero, !additive,
+                    additive ? (int)RenderQueue.Transparent : (int)RenderQueue.AlphaTest);
                 o.Threshold = F("g_flAlphaTestReference", 0f);
                 // DynamicParams: "return 1 - $VAR;" or "return $VAR;".
-                var dyn = Regex.Match(text, "g_flAlphaTestReference\\s+\"return\\s+(1\\s*-\\s*)?(\\$\\w+)\\s*;\"");
+                var dyn = Regex.Match(text, "\"?g_flAlphaTestReference\"?\\s+\"return\\s+(1\\s*-\\s*)?(\\$\\w+)\\s*;\"");
                 if (dyn.Success) { o.ThresholdVariable = dyn.Groups[2].Value; o.ThresholdInverted = dyn.Groups[1].Success; }
             }
             else if (vfx != null && (vfx.StartsWith("global_lit_simple") || vfx.StartsWith("hero")) && On("F_TRANSLUCENT"))

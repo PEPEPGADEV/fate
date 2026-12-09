@@ -1250,5 +1250,48 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(-1, f.LastFinisherTick, "Aborted flurry must not trigger 5-hit finisher");
             Assert.AreEqual(hpAfterPass1, target.Health, 1e-3f, "No additional flurry damage may land after target used W Seal");
         }
+
+        [Test]
+        public void Mang_BoostsOnlyAbilities_NotItems()
+        {
+            var v = SpawnVespa(0, 0f, 0f);
+            var target = Dummy(1, 350f, 0f);
+
+            // Reach 2 Mang stacks (DualMang): +2 combat LVL on Vespa's abilities, 0 on items and defenses.
+            sim.ApplyDamage(v, target, 1000f); // 1 Mang
+            sim.ApplyDamage(target, v, 1200f); // 2 Mang
+            Assert.AreEqual(2, MangModifier.Of(v)?.Stacks);
+            Assert.AreEqual(2, v.CombatLevelBonus, "2 Mang must grant +2 combat LVL to Vespa's abilities.");
+            Assert.AreEqual(0, v.DefenseLevelBonus, "Mang must not grant defense LVL.");
+            Assert.AreEqual(0, v.ItemCombatLevelBonus, "Mang must not boost item combat LVL.");
+            Assert.AreEqual(0, v.ItemDefenseLevelBonus, "Mang must not boost item defense LVL.");
+            Assert.AreEqual(2, v.Abilities[0].EffectiveCombatLevel(v), "Vespa Q must still scale to LVL 2 under 2 Mang.");
+
+            Assert.IsTrue(sim.TryAddItem(v, ItemId.PigBrick));
+            Assert.IsTrue(sim.TryAddItem(v, ItemId.PigBrickPoint));
+            Assert.IsTrue(sim.TryAddItem(v, ItemId.GuardCharm));
+
+            // Unit-target PigBrick stays LVL 1 and is blocked by a LVL 1 shield.
+            target.Health = target.MaxHealth;
+            sim.ApplyDefense(target, target, level: 1, duration: 5f, angle: 360f, ParryKind.None);
+            Assert.IsTrue(sim.Apply(v, Order.UseItem(0, target.Position, target.Id)));
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Assert.AreEqual(1, sim.Projectiles[0].Params.Level, "Unit-target PigBrick must remain LVL 1 under 2 Mang.");
+            Run(0.6);
+            Assert.AreEqual(target.MaxHealth, target.Health, 1e-3f, "LVL 1 shield must block Vespa's PigBrick even under 2 Mang.");
+            Assert.IsFalse(target.IsStunned);
+
+            // Point-target PigBrick also stays LVL 1.
+            v.inventory[1].CooldownRemaining = 0f;
+            Assert.IsTrue(sim.Apply(v, Order.UseItem(1, target.Position)));
+            Assert.AreEqual(1, sim.Projectiles.Count);
+            Assert.AreEqual(1, sim.Projectiles[0].Params.Level, "Point-target PigBrick must remain LVL 1 under 2 Mang.");
+
+            // Guard Charm stays LVL 1.
+            Assert.IsTrue(sim.Apply(v, Order.UseItem(2, Vector2.Zero)));
+            var guard = v.FindModifier<DefenseModifier>();
+            Assert.IsNotNull(guard);
+            Assert.AreEqual(1, guard.Level, "Guard Charm must remain LVL 1 under 2 Mang.");
+        }
     }
 }

@@ -46,7 +46,11 @@ namespace Fbt.View
             vectorEngaged = false;
             vectorAnchorHitWall = false;
             vectorPreviewHasBounce = false;
-            if (had && hud != null) hud.ClearDashRoute();
+            if (had && hud != null)
+            {
+                hud.ClearDashRoute();
+                hud.ClearVectorFanPreview();
+            }
         }
 
         bool TryBeginVectorKeyHold(Simulation world, Unit commandHero, Unit controlled, IReadOnlyList<int> slots,
@@ -120,7 +124,7 @@ namespace Fbt.View
             vectorPressTime = Time.unscaledTime;
             vectorStartMouse = mousePos;
             vectorAnchorPoint = castPoint;
-            vectorAnchorHitWall = vb.ComputeVectorRoute(world, controlled, castPoint, null, out _, out _, out _);
+            vectorAnchorHitWall = vb.AlwaysEngagesVector || vb.ComputeVectorRoute(world, controlled, castPoint, null, out _, out _, out _);
         }
 
         void UpdateVectorAimAndPreview(Simulation world, Unit commandHero, Unit controlled, IReadOnlyList<int> slots,
@@ -215,15 +219,28 @@ namespace Fbt.View
                     var originPos = DrawnSimPos(controlled);
                     if (hasBouncePreview)
                     {
-                        Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
-                        route[0] = bounceHit;
-                        route[1] = bounceEnd;
-                        hud.ShowDashRoute(originPos, route);
+                        if (vb.TryGetVectorFanPreview(controlled, out int rayCount, out float spreadDeg, out float rayLen))
+                        {
+                            Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
+                            route[0] = bounceHit;
+                            hud.ShowDashRoute(originPos, route);
+                            var fanDir = Simulation.SafeDirection(bounceHit, bounceEnd, controlled.Facing, out _);
+                            hud.ShowVectorFanPreview(bounceHit, fanDir, rayCount, spreadDeg, rayLen, new Color(1.00f, 0.72f, 0.24f, 0.94f));
+                        }
+                        else
+                        {
+                            hud.ClearVectorFanPreview();
+                            Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
+                            route[0] = bounceHit;
+                            route[1] = bounceEnd;
+                            hud.ShowDashRoute(originPos, route);
+                        }
                         vectorPreviewHasBounce = true;
                         vectorPreviewBouncePoint = bounceHit;
                     }
                     else
                     {
+                        hud.ClearVectorFanPreview();
                         float range = ab.RangeHintFor(controlled);
                         var dir = Simulation.SafeDirection(originPos, castPoint, controlled.Facing, out _);
                         Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
@@ -234,16 +251,32 @@ namespace Fbt.View
                 return;
             }
 
-            // While charging a vector-targeted Q/E/R, keep displaying the locked two-leg ricochet route.
+            // While charging/winding up a vector-targeted ability, keep displaying its locked route/fan.
             if (hud != null && controlled.Casting is IVectorBounceAbility activeVb && controlled.CastTarget.IsVector
                 && activeVb.ComputeVectorRoute(world, controlled, controlled.CastTarget.Point, controlled.CastTarget.Angle, out var lockedHit, out _, out var lockedEnd))
             {
-                Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
-                route[0] = lockedHit;
-                route[1] = lockedEnd;
-                hud.ShowDashRoute(DrawnSimPos(controlled), route);
+                if (activeVb.TryGetVectorFanPreview(controlled, out int rayCount, out float spreadDeg, out float rayLen))
+                {
+                    Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
+                    route[0] = lockedHit;
+                    hud.ShowDashRoute(DrawnSimPos(controlled), route);
+                    var fanDir = Simulation.SafeDirection(lockedHit, lockedEnd, controlled.Facing, out _);
+                    hud.ShowVectorFanPreview(lockedHit, fanDir, rayCount, spreadDeg, rayLen, new Color(1.00f, 0.72f, 0.24f, 0.94f));
+                }
+                else
+                {
+                    hud.ClearVectorFanPreview();
+                    Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[2];
+                    route[0] = lockedHit;
+                    route[1] = lockedEnd;
+                    hud.ShowDashRoute(DrawnSimPos(controlled), route);
+                }
                 vectorPreviewHasBounce = true;
                 vectorPreviewBouncePoint = lockedHit;
+            }
+            else if (hud != null)
+            {
+                hud.ClearVectorFanPreview();
             }
         }
 

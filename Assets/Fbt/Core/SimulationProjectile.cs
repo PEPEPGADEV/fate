@@ -35,6 +35,10 @@ namespace Fbt.Core
         public bool BypassInvulnerability;
         /// <summary>Ends on hitting solid terrain (buildings/cliffs via dash-segment sweep, passing over small street props).</summary>
         public bool StopOnTerrain;
+        /// <summary>Also stops on intact map props (invoking <see cref="Ability.OnProjectileTerrainHit"/> with the prop impact point and normal).</summary>
+        public bool StopOnProps;
+        /// <summary>Allows tracking projectiles to target and hit wards (e.g. ranged basic attacks).</summary>
+        public bool CanHitWards;
         /// <summary>Unit id for a tracking projectile, or -1 for linear.</summary>
         public int TargetUnitId;
 
@@ -133,6 +137,8 @@ namespace Fbt.Core
         public bool Ricocheted { get; internal set; }
         /// <summary>Per-projectile damage multiplier applied by launching abilities/talents (default 1.0).</summary>
         public float DamageScale { get; internal set; } = 1f;
+        /// <summary>Ability-defined projectile subtype/visual variant (default 0; serialized when non-zero).</summary>
+        public byte Variant { get; internal set; }
 
         public Vector2 From { get; internal set; }
         internal ProjectileEnd? PendingEnd;
@@ -252,6 +258,24 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>Current external speed multiplier applied to <paramref name="p"/> (e.g. projectile-slow zones), in [0.02, 1].</summary>
+        public float ProjectileSpeedScale(Projectile p)
+        {
+            if (p == null) return 1f;
+            float slowScale = 1f;
+            for (int uIdx = 0; uIdx < units.Count; uIdx++)
+            {
+                var u = units[uIdx];
+                if (!u.IsAlive || u.ArePassivesDisabled) continue;
+                for (int aIdx = 0; aIdx < u.abilities.Count; aIdx++)
+                {
+                    float s = u.abilities[aIdx].ModifyProjectileSpeedScale(this, u, p);
+                    if (s < slowScale) slowScale = s;
+                }
+            }
+            return slowScale < 1f ? Math.Clamp(slowScale, 0.02f, 1f) : 1f;
+        }
+
         // Lua ProjectileManagerEx:Move, in launch (id) order.
         void StepProjectiles()
         {
@@ -260,18 +284,7 @@ namespace Fbt.Core
                 var p = projectiles[i];
                 if (p.PendingEnd != null) continue;
                 var source = GetUnit(p.SourceId);
-                float slowScale = 1f;
-                for (int uIdx = 0; uIdx < units.Count; uIdx++)
-                {
-                    var u = units[uIdx];
-                    if (!u.IsAlive || u.ArePassivesDisabled) continue;
-                    for (int aIdx = 0; aIdx < u.abilities.Count; aIdx++)
-                    {
-                        float s = u.abilities[aIdx].ModifyProjectileSpeedScale(this, u, p);
-                        if (s < slowScale) slowScale = s;
-                    }
-                }
-                if (slowScale < 1f) slowScale = Math.Clamp(slowScale, 0.02f, 1f);
+                float slowScale = ProjectileSpeedScale(p);
                 float dt = Math.Min(TickDt * (source?.TimeScaleFor(TimeChannel.Projectile) ?? 1f) * p.Clock.Advance(this) * slowScale, Math.Max(0f, p.Duration - p.Elapsed));
                 p.Elapsed += dt;
                 if (p.TargetUnitId < 0 && p.TurnRemaining > 0f && dt > 0f)
@@ -287,7 +300,9 @@ namespace Fbt.Core
                 if (p.TargetUnitId >= 0)
                 {
                     var target = GetUnit(p.TargetUnitId);
-                    if (target == null || !target.IsAlive || !target.IsTargetable)
+                    bool validTarget = target != null && target.IsAlive
+                        && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward));
+                    if (!validTarget)
                     {
                         p.PendingEnd = ProjectileEnd.TargetLost;
                         continue;
@@ -308,24 +323,50 @@ namespace Fbt.Core
                     }
                 }
                 var nextPos = p.Position + p.Direction * step;
-                if (p.Params.StopOnTerrain && Nav != null && Nav.IsLoaded && step > 1e-4f
-                    && !Nav.TraceDashSegment(p.Position, nextPos, out var hitSafe))
+                if ((p.Params.StopOnTerrain || p.Params.StopOnProps) && step > 1e-4f)
                 {
-                    // Allow street props anchored on fence plinths / wall curbs to exit their starting blocked cell
-                    // smoothly if the flight step moves straight into dash-traversable arena space.
-                    bool exitingPropCurb = p.MapPropId >= 0 && p.Traveled < 96f
-                        && !Nav.IsDashTraversablePoint(p.Position.X, p.Position.Y)
-                        && Nav.IsDashTraversablePoint(nextPos.X, nextPos.Y);
-                    if (!exitingPropCurb)
+                    bool hitTerrain = false;
+                    Vector2 terrainHit = nextPos, terrainNormal = -p.Direction;
+                    float terrainDistSq = float.PositiveInfinity;
+                    if (p.Params.StopOnTerrain && Nav != null && Nav.IsLoaded
+                        && !Nav.TraceDashSegment(p.Position, nextPos, out var hitSafe))
                     {
+                        // Allow street props anchored on fence plinths / wall curbs to exit their starting blocked cell
+                        // smoothly if the flight step moves straight into dash-traversable arena space.
+                        bool exitingPropCurb = p.MapPropId >= 0 && p.Traveled < 96f
+                            && !Nav.IsDashTraversablePoint(p.Position.X, p.Position.Y)
+                            && Nav.IsDashTraversablePoint(nextPos.X, nextPos.Y);
+                        if (!exitingPropCurb)
+                        {
+                            hitTerrain = true;
+                            terrainHit = hitSafe;
+                            Nav.TraceDashSegmentWithNormal(p.Position, nextPos, out _, out terrainNormal);
+                            terrainDistSq = Vector2.DistanceSquared(p.Position, terrainHit);
+                        }
+                    }
+
+                    bool hitProp = false;
+                    Vector2 propHit = nextPos, propNormal = -p.Direction;
+                    float propDistSq = float.PositiveInfinity;
+                    if (p.Params.StopOnProps
+                        && TryFindPropSegmentHit(p.Position, nextPos, Math.Max(16f, p.Params.Radius * 0.5f), out _, out propHit, out propNormal))
+                    {
+                        hitProp = true;
+                        propDistSq = Vector2.DistanceSquared(p.Position, propHit);
+                    }
+
+                    if (hitTerrain || hitProp)
+                    {
+                        bool useProp = hitProp && (!hitTerrain || propDistSq < terrainDistSq);
+                        var stopPos = useProp ? propHit : terrainHit;
+                        var stopNormal = useProp ? propNormal : terrainNormal;
                         if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                         {
-                            Nav.TraceDashSegmentWithNormal(p.Position, nextPos, out _, out var hitNormal);
-                            if (source.abilities[p.AbilityIndex].OnProjectileTerrainHit(this, source, p, hitSafe, hitNormal))
+                            if (source.abilities[p.AbilityIndex].OnProjectileTerrainHit(this, source, p, stopPos, stopNormal))
                                 continue;
                         }
-                        p.Traveled += Vector2.Distance(p.Position, hitSafe);
-                        p.Position = hitSafe;
+                        p.Traveled += Vector2.Distance(p.Position, stopPos);
+                        p.Position = stopPos;
                         p.PendingEnd = ProjectileEnd.Blocked;
                         continue;
                     }
@@ -582,8 +623,10 @@ namespace Fbt.Core
             if (p.TargetUnitId >= 0)
             {
                 var target = GetUnit(p.TargetUnitId);
-                if (target != null && target.IsTargetable && target.Team != p.Team && !target.IsComboProtected
-                    && !(target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero)))
+                bool canTarget = target != null && target.IsAlive && target.Team != p.Team && !target.IsComboProtected
+                    && (target.IsTargetable || (p.Params.CanHitWards && target.Kind == UnitKind.Ward))
+                    && !(target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero));
+                if (canTarget)
                 {
                     var at = !p.Parried && source != null ? SeenPosition(source, target) : target.Position;
                     if (Math.Min(DistanceToSegment(target.Position, p.From, p.Position), DistanceToSegment(at, p.From, p.Position)) <= p.Params.Radius + HullRadius
@@ -597,7 +640,8 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    if (!other.IsTargetable || other.Team == p.Team || other.IsComboProtected) continue;
+                    bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
+                    if (!other.IsAlive || !targetable || other.Team == p.Team || other.IsComboProtected) continue;
                     if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
                     if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
                     if (!p.Parried && other.Id == p.SourceId) continue;
@@ -605,6 +649,10 @@ namespace Fbt.Core
                     if (DistanceToSegment(at, p.From, p.Position) > queryRadius) continue;
                     if (p.Params.FrontOnly && Vector2.Dot(at - p.From, p.Direction) < 0f) continue;
                     if (p.Params.ForwardRadius >= 0f && !IsInsideProjectileEllipse(p, at)) continue;
+                    if (!p.Parried && p.SourceItem == ItemId.None && source != null
+                        && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
+                        && !source.abilities[p.AbilityIndex].CanProjectileHitTarget(this, source, p, other))
+                        continue;
                     if (!CanRehit(p, other.Id)) continue;
                     hitCandidates.Add((other, at));
                 }
@@ -615,7 +663,8 @@ namespace Fbt.Core
             foreach (var (target, at) in hitCandidates)
             {
                 if (p.PendingEnd != null) break;
-                if (!target.IsTargetable || target.IsComboProtected
+                if (!target.IsAlive || (!target.IsTargetable && !(p.Params.CanHitWards && target.Kind == UnitKind.Ward))
+                    || target.IsComboProtected
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
                     || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
                 p.hitTimes[target.Id] = p.Elapsed;

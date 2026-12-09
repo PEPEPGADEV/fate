@@ -72,6 +72,13 @@ namespace Fbt.Vfx
             List<object> _ => Vfx.VectorInput.Literal(Vec(key)),
             _ => Vfx.VectorInput.Literal(def),
         };
+
+        public Vfx.VectorInput VectorInput(string key, Vfx.VectorInput def) => Raw(key) switch
+        {
+            Dictionary<string, object> d => new Vfx.VectorInput(new Kv(d)),
+            List<object> _ => Vfx.VectorInput.Literal(Vec(key)),
+            _ => def,
+        };
     }
 
     /// <summary>VRF AttributeMapping: what an input does to its raw value (m_nMapType, m_nInputMode).</summary>
@@ -554,7 +561,9 @@ namespace Fbt.Vfx
         public static readonly HashSet<string> Unsupported = new HashSet<string>();
 
         VectorInput(Vector3 value) { kind = Kind.Literal; literal = value; }
+        VectorInput(int controlPoint) { kind = Kind.CpValue; cp = controlPoint; cpScale = Vector3.One; }
         public static VectorInput Literal(Vector3 value) => new VectorInput(value);
+        public static VectorInput ControlPointValue(int controlPoint) => new VectorInput(controlPoint);
         public bool IsLiteral => kind == Kind.Literal;
 
         public VectorInput(Kv kv)

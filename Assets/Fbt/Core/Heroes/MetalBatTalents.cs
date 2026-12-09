@@ -8,7 +8,7 @@ namespace Fbt.Core
     public static class MetalBatTalents
     {
         // White talents (0..7, unrestricted, zero cooldown reductions)
-        /// <summary>Heavy Alloy («Тяжёлый сплав»): +10 Strength.</summary>
+        /// <summary>Heavy Alloy («Тяжёлый сплав»): +150 Max HP and +10 Strength.</summary>
         public const int HeavyAlloy = 0;
         /// <summary>Tempered Bat («Закалённая бита»): Q &amp; E knockback +100 u; wall-slammed enemies suffer -50% Move Speed for 1.0 s.</summary>
         public const int TemperedBat = 1;
@@ -42,6 +42,7 @@ namespace Fbt.Core
         public const int Technicality = 13;
 
         // White tuning
+        public const float HeavyAlloyMaxHealthBonus = 150f;
         public const float HeavyAlloyStrengthBonus = 10f;
         public const float TemperedBatKnockbackBonus = 100f;
         public const float TemperedBatCrippleDuration = 1.0f;

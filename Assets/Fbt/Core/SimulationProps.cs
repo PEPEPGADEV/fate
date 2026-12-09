@@ -400,6 +400,79 @@ namespace Fbt.Core
             || kind == MapPropKind.Bench
             || kind == MapPropKind.StreetLamp;
 
+        /// <summary>
+        /// Traces segment [<paramref name="from"/>, <paramref name="to"/>] against intact static and resting/airborne dynamic map props,
+        /// returning the earliest intersection point and outward normal.
+        /// </summary>
+        public bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
+        {
+            hitPropId = -1;
+            hitPoint = to;
+            hitNormal = default;
+            var seg = to - from;
+            float segLenSq = seg.LengthSquared();
+            if (segLenSq <= 1e-6f) return false;
+            float segLen = MathF.Sqrt(segLenSq);
+            var dir = seg / segLen;
+            float bestT = float.MaxValue;
+            int bestPropId = -1;
+            Vector2 bestPoint = to;
+            Vector2 bestNormal = default;
+            float extraR = MathF.Max(0f, radius);
+
+            void TestCircle(int id, Vector2 center, float propRadius)
+            {
+                if (propRadius < 18f) return;
+                float r = propRadius + extraR;
+                var oc = from - center;
+                float b = Vector2.Dot(oc, dir);
+                float c = oc.LengthSquared() - r * r;
+                if (c <= 0f)
+                {
+                    if (Vector2.Dot(center - from, dir) <= 0f) return;
+                    if (0f < bestT)
+                    {
+                        bestT = 0f;
+                        bestPropId = id;
+                        bestPoint = from;
+                        bestNormal = oc.LengthSquared() > 1e-6f ? Vector2.Normalize(oc) : -dir;
+                    }
+                    return;
+                }
+                if (b > 0f) return;
+                float disc = b * b - c;
+                if (disc < 0f) return;
+                float t = -b - MathF.Sqrt(disc);
+                if (t < 0f || t > segLen || t >= bestT) return;
+                bestT = t;
+                bestPropId = id;
+                bestPoint = from + dir * t;
+                var n = bestPoint - center;
+                bestNormal = n.LengthSquared() > 1e-6f ? Vector2.Normalize(n) : -dir;
+            }
+
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                var dp = dynamicProps[i];
+                if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
+                TestCircle(dp.Id, dp.Position, dp.Radius);
+            }
+            if (Nav != null && Nav.PropCount > 0)
+            {
+                var props = Nav.Props;
+                for (int i = 0; i < props.Length; i++)
+                {
+                    var pr = props[i];
+                    if (FindDynamicProp(pr.Id) != null) continue;
+                    TestCircle(pr.Id, pr.Position, pr.Radius);
+                }
+            }
+            hitPropId = bestPropId;
+            hitPoint = bestPoint;
+            hitNormal = bestNormal;
+            return bestPropId >= 0;
+        }
+
         /// <summary>Finds the first heavy or airborne prop along a knockback step that the knocked unit is actively moving TOWARD.</summary>
         internal bool TryFindKnockbackPropHit(Vector2 prevPos, Vector2 desired, out int hitPropId, out Vector2 hitPos)
         {
