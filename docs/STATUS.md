@@ -29,15 +29,16 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
   & `GameNet.IsHostAuthority`, `"ПОЛИГОН"` HUD badge, hidden `"НОВЫЙ ДРАФТ"` button), removed quick-join opponent hijack,
   and verified `GameNet.StartLobbyRoom` server-socket bind before connecting the local client.
 - **Balance sweep, real top-bar team colors, spectator perspective & custom HP bar colors** (`Items.cs`,
-  `SimulationItems.cs`, `RoundState.cs`, `MasterIlyasviel.cs`, `Modifier.cs`, `Ikki.cs`, `ZenitsuCombo.cs`,
-  `HudChrome.cs`, `HudStyleEngine.cs`, `GameSettings.cs`, `SettingsMenu.HealthBarColors.cs`, `DuelTopBar.cs`,
-  `UnitBars.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `HudMinimap.cs`, `PatchNotesPanel.cs`): raised `ItemId.DanteClock`
-  CD (`120` s), stopped `ItemId.ZelretchSword` self-refresh, doubled `ItemId.DoomShroom` damage (`1600`/`500`), cut
-  `ItemId.CraftBeer` to `1500` g, set `ItemId.VanishStep` fade to `1.5` s, cut `RoundState.GrailStatBonus` to `10`,
-  reworked `IlyasvielBlessing` (`15`/`25` s, `+10%`/`+20%`, `+1` LVL upgraded only), removed `IkkiTalents.CursedShura`
-  heal lock, capped Zenitsu dash speeds (`3800`), added per-role `HealthBarTeam` color customization +
-  `GameSettings.AllyHealthBarMatchesOwn`, switched `DuelHeaderChrome`/top-bar/zone labels to real `Unit.Team` colors,
-  and added `HudChrome.SpectatorTeam` switcher.
+  `BlackMarketState.cs`, `SimulationItems.cs`, `RoundState.cs`, `MasterIlyasviel.cs`, `Modifier.cs`, `Ikki.cs`,
+  `ZenitsuCombo.cs`, `HudChrome.cs`, `HudStyleEngine.cs`, `GameSettings.cs`, `SettingsMenu.HealthBarColors.cs`,
+  `DuelTopBar.cs`, `UnitBars.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `HudMinimap.cs`, `ItemVisuals.cs`,
+  `PatchNotesPanel.cs`): moved `ItemId.DanteClock` to `BlackMarketTier.Red` (`10000` g, `90` s CD, basic-dispellable),
+  added basic buff dispel to targeted `ItemId.PigBrick`, stopped `ItemId.ZelretchSword` self-refresh, doubled
+  `ItemId.DoomShroom` damage (`1600`/`500`), cut `ItemId.CraftBeer` to `1500` g, set `ItemId.VanishStep` fade to `1.5` s, cut
+  `RoundState.GrailStatBonus` to `10`, reworked `IlyasvielBlessing` (`15`/`25` s, `+10%`/`+20%`, `+1` LVL upgraded
+  only), removed `IkkiTalents.CursedShura` heal lock, capped Zenitsu dash speeds (`3800`), added per-role
+  `HealthBarTeam` color customization + `GameSettings.AllyHealthBarMatchesOwn`, switched `DuelHeaderChrome`/top-bar/zone
+  labels to real `Unit.Team` colors, and added `HudChrome.SpectatorTeam` switcher.
 - **Zenitsu & Metal Bat balance** (`zenitsu_abilities.kv.txt`, `ZenitsuTalents.cs`, `ZenitsuD.cs`, `ZenitsuT.cs`,
   `PlayerInput.Vector.cs`, `Simulation.cs`, `MetalBatModifiers.cs`, `MetalBatTalents.cs`, `MetalBatD.cs`, `MetalBatQ.cs`,
   `MetalBatW.cs`, `MetalBatR.cs`, `MetalBatTests.Spirit.cs`): removed `ZenitsuTalents.EndlessMarkLightningStun`, raised

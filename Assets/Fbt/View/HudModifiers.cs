@@ -643,7 +643,7 @@ namespace Fbt.View
                             Fraction = dante.TotalDuration > 0f ? Mathf.Clamp01(dante.Remaining / dante.TotalDuration) : -1f,
                             Title = ItemVisual.TitleOf(ItemId.DanteClock),
                             Description = includeTooltipText
-                                ? $"Записано {Mathf.CeilToInt(dante.SavedHealth)} ХП. По окончании вернёт здоровье и воскресит героя на месте гибели (снимается сильным развеиванием)."
+                                ? $"Записано {Mathf.CeilToInt(dante.SavedHealth)} ХП. По окончании вернёт здоровье и воскресит героя на месте гибели (снимается лёгким развеиванием)."
                                 : null,
                         });
                         break;

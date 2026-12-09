@@ -447,6 +447,8 @@ namespace Fbt.Core
             var attacker = EffectiveProjectileAttacker(p, source);
             EmitEvent(target.Id, SimEventKind.ItemEffect, (int)ItemId.PigBrick, position: target.Position);
             bool direct = p.Params.DirectOnly;
+            if (p.SourceItem == ItemId.PigBrick)
+                Dispel(target, strong: false, buffs: true, debuffs: false);
             var prevSource = activeDamageSource;
             activeDamageSource = DamageSourceKind.Item;
             activeDamageAbilityCode = -(int)p.SourceItem - 2;

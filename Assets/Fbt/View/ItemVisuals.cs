@@ -148,9 +148,10 @@ namespace Fbt.View
                 }
                 case ItemId.PigBrick:
                     return DescriptionBlocks.Create()
-                        .Summary("Выпускает наведённый снаряд в выбранного врага.")
+                        .Summary("Выпускает наведённый снаряд в выбранного врага и снимает с него базовые усиления.")
                         .Stat("Урон", DescriptionBlocks.Damage(ItemCatalog.PigBrickDamage, null, isPure: false))
                         .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.PigBrickStunDuration, "0.#"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.PigBrickKnockbackDistance, "0"))}")
+                        .Stat("Развеивание", $"{DescriptionBlocks.Guard("лёгкое")} {DescriptionBlocks.Muted("(снимает базовые усиления с цели)")}")
                         .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
                         .Note($"Общая перезарядка с направленным кирпичом ({DescriptionBlocks.Sec(ItemCatalog.PigBrickCooldown, "0")}) · складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
@@ -263,7 +264,7 @@ namespace Fbt.View
                     return DescriptionBlocks.Create()
                         .Summary("Запоминает текущее здоровье (и заряд Зеницу) и по окончании действия возвращает его, воскрешая героя на месте гибели.")
                         .Stat("Длительность", DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.DanteClockDuration, "0.#")))
-                        .Note("Снимается только сильным развеиванием; не воскрешает при принудительной смерти от эффекта бессмертия.")
+                        .Note("Снимается лёгким развеиванием; не воскрешает при принудительной смерти от эффекта бессмертия.")
                         .ToString();
                 case ItemId.BlackMarketGuard:
                     return DescriptionBlocks.Create()

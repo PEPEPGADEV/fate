@@ -162,9 +162,14 @@ namespace Fbt.View
                                 affectedItems: new[] { ItemId.DoomShroom }),
                             new PatchChange(
                                 PatchChangeKind.Nerf,
-                                "Часы Данте: перезарядка увеличена (30 → 120 с).",
+                                "Часы Данте: перенесены в красный тир Чёрного рынка (6000 → 10000 з.), перезарядка увеличена (30 → 90 с), теперь снимаются лёгким развеиванием.",
                                 "Hud/item_dante_clock",
                                 affectedItems: new[] { ItemId.DanteClock }),
+                            new PatchChange(
+                                PatchChangeKind.Buff,
+                                "Свиной кирпич (цель): попадание теперь накладывает лёгкое развеивание (снимает с цели базовые усиления).",
+                                "Hud/item_pig_brick",
+                                affectedItems: new[] { ItemId.PigBrick }),
                             new PatchChange(
                                 PatchChangeKind.Nerf,
                                 "Шаг в тень: задержка исчезновения увеличена (0.5 → 1.5 с).",

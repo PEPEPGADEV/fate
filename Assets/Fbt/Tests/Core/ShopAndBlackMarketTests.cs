@@ -631,19 +631,26 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(savedCharge, zd.StoredCharge, 0.05f);
             Assert.IsFalse(zen.RoundRevivePending);
 
-            // Strong buff dispel cancels Dante Clock without restoring HP (120 s cooldown).
-            Assert.AreEqual(120f, ItemCatalog.DanteClockCooldown, 0.01f);
+            // Basic buff dispel cancels Dante Clock without restoring HP (90 s cooldown, Red tier, 10000 gold).
+            Assert.AreEqual(90f, ItemCatalog.DanteClockCooldown, 0.01f);
+            Assert.AreEqual(10000, ItemCatalog.Cost(ItemId.DanteClock), "Dante Clock cost must be 10000");
+            bool inRedTier = false;
+            foreach (var tier in BlackMarketState.TierDefinitions)
+                if (tier.Tier == BlackMarketTier.Red)
+                    for (int i = 0; i < tier.Items.Count; i++)
+                        if (tier.Items[i] == ItemId.DanteClock) inRedTier = true;
+            Assert.IsTrue(inRedTier, "Dante Clock must be in BlackMarketTier.Red");
             sim.Rounds.NoTimeLimit = true;
-            Run(120.5);
+            Run(90.5);
             sim.Heal(zen, 300f);
             Assert.AreEqual(1500f, zen.Health, 1f);
             Assert.IsTrue(sim.Apply(zen, Order.UseItem(0)));
             sim.ApplyDamage(ikki, zen, 500f);
-            sim.Dispel(zen, strong: true, buffs: true, debuffs: false);
+            sim.Dispel(zen, strong: false, buffs: true, debuffs: false);
             Assert.IsNull(DanteClockModifier.Of(zen));
             Assert.IsFalse(zen.RoundRevivePending);
             Run(5.1);
-            Assert.AreEqual(1000f, zen.Health, 1f, "Strongly dispelled Dante Clock restores nothing");
+            Assert.AreEqual(1000f, zen.Health, 1f, "Dispelled Dante Clock restores nothing");
         }
 
         [Test]
@@ -1204,6 +1211,38 @@ namespace Fbt.Core.Tests
             ikki.inventory[0].CooldownRemaining = 0f;
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
             Assert.IsTrue(ikki.Inventory[0].IsEmpty);
+        }
+
+        [Test]
+        public void PigBrick_TargetedAppliesBasicBuffDispel_PointDoesNot()
+        {
+            var s0 = new Vector2(-200f, 0f);
+            var s1 = new Vector2(200f, 0f);
+            var (ikki, _) = SpawnPair(0, s0, Loadouts.Ikki, Loadouts.Rin);
+            var (zen, _) = SpawnPair(1, s1, Loadouts.Zenitsu, Loadouts.Rin);
+            sim.StartMatch(s0, s1, Vector2.Zero);
+
+            sim.TryAddItem(ikki, ItemId.PigBrickPoint);
+            int pointSlot = ikki.FindItemSlot(ItemId.PigBrickPoint);
+            sim.ApplyModifier<TohsakaGuardBuffModifier>(zen, zen, 10f);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(pointSlot, s1)));
+            Run(0.7);
+            Assert.IsTrue(zen.IsStunned, "Linear PigBrickPoint must hit target");
+            Assert.IsNotNull(TohsakaGuardBuffModifier.Of(zen), "Linear PigBrickPoint must not dispel buffs");
+
+            Run(15.5);
+            sim.TryAddItem(ikki, ItemId.PigBrick);
+            int targetSlot = ikki.FindItemSlot(ItemId.PigBrick);
+            sim.TryAddItem(zen, ItemId.DanteClock);
+            int clockSlot = zen.FindItemSlot(ItemId.DanteClock);
+            Assert.IsTrue(sim.Apply(zen, Order.UseItem(clockSlot)));
+            sim.ApplyModifier<TohsakaGuardBuffModifier>(zen, zen, 10f);
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(targetSlot, zen.Position, zen.Id)));
+            Run(0.7);
+            Assert.IsTrue(zen.IsStunned, "Targeted PigBrick must hit target");
+            Assert.IsNull(TohsakaGuardBuffModifier.Of(zen), "Targeted PigBrick must apply basic buff dispel");
+            Assert.IsNull(DanteClockModifier.Of(zen), "Targeted PigBrick basic dispel must remove DanteClockModifier");
+            Assert.IsFalse(zen.RoundRevivePending, "Dispelled DanteClock must clear RoundRevivePending");
         }
     }
 }

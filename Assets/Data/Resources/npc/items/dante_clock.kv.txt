@@ -11,7 +11,7 @@
 		"AbilityCastPoint" "0.0"
 		"AbilityCooldown" "0"
 		"AbilityManaCost" "0"
-		"ItemCost" "6000"
+		"ItemCost" "10000"
 		"ItemPurchasable" "0"
 		"ItemSellable" "1"
 		"ItemDroppable" "1"
@@ -20,7 +20,7 @@
 		"ItemStackable" "0"
 		"AbilityValues"
 		{
-			"custom_cooldown" "120"
+			"custom_cooldown" "90"
 			"duration" "5"
 		}
 	}

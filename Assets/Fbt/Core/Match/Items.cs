@@ -243,7 +243,7 @@ namespace Fbt.Core
             wardSentryLifetime = AbilityVal(WardSentryKey, "lifetime", 420f);
             wardSentryTrueSightRange = AbilityVal(WardSentryKey, "true_sight_range", 1050f);
 
-            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 120f);
+            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 90f);
             danteClockDuration = AbilityVal(DanteClockKey, "duration", 5f);
 
             blinkDaggerCooldown = AbilityVal(BlinkDaggerKey, "custom_cooldown", 15f);
@@ -296,7 +296,7 @@ namespace Fbt.Core
             costs[(int)ItemId.DustOfAppearance] = (int)KvFloat(DustOfAppearanceKey, "ItemCost", 1000f);
             costs[(int)ItemId.TeterivBeer] = (int)KvFloat(TeterivBeerKey, "ItemCost", 500f);
             costs[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "ItemCost", 6000f);
-            costs[(int)ItemId.DanteClock] = (int)KvFloat(DanteClockKey, "ItemCost", 6000f);
+            costs[(int)ItemId.DanteClock] = (int)KvFloat(DanteClockKey, "ItemCost", 10000f);
             costs[(int)ItemId.BlackMarketGuard] = (int)KvFloat(BlackMarketGuardKey, "ItemCost", 6000f);
             costs[(int)ItemId.BlinkDagger] = (int)KvFloat(BlinkDaggerKey, "ItemCost", 3000f);
             costs[(int)ItemId.Contract] = (int)KvFloat(ContractKey, "ItemCost", 6000f);

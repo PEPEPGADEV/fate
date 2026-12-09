@@ -563,14 +563,14 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Dante's Clock (items/dante_clock.lua): snapshots HP &amp; rewindable hero resource, revives in place on expiry unless strongly dispelled.</summary>
+    /// <summary>Dante's Clock (items/dante_clock.lua): snapshots HP &amp; rewindable hero resource, revives in place on expiry unless dispelled.</summary>
     public sealed class DanteClockModifier : Modifier
     {
         public float SavedHealth { get; internal set; }
         public float SavedZenitsuCharge { get; internal set; } = -1f;
         public float TotalDuration { get; internal set; } = 5f;
         public override bool SurvivesDeath => true;
-        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs && strong;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
         internal override void OnDispelled(Simulation sim, Unit target) => target.RoundRevivePending = false;
 
         internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
