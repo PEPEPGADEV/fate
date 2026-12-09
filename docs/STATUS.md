@@ -32,9 +32,9 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
   `BlackMarketState.cs`, `SimulationItems.cs`, `RoundState.cs`, `MasterIlyasviel.cs`, `Modifier.cs`, `Ikki.cs`,
   `ZenitsuCombo.cs`, `HudChrome.cs`, `HudStyleEngine.cs`, `GameSettings.cs`, `SettingsMenu.HealthBarColors.cs`,
   `DuelTopBar.cs`, `UnitBars.cs`, `GameHud.cs`, `GameHud.Overlays.cs`, `HudMinimap.cs`, `ItemVisuals.cs`,
-  `PatchNotesPanel.cs`): moved `ItemId.DanteClock` to `BlackMarketTier.Red` (`10000` g, `90` s CD, basic-dispellable),
+  `PatchNotesPanel.cs`): tuned `ItemId.DanteClock` (`BlackMarketTier.Purple`, `10000` g, `90` s CD, basic-dispellable),
   added basic buff dispel to targeted `ItemId.PigBrick`, stopped `ItemId.ZelretchSword` self-refresh, doubled
-  `ItemId.DoomShroom` damage (`1600`/`500`), cut `ItemId.CraftBeer` to `1500` g, set `ItemId.VanishStep` fade to `1.5` s, cut
+  `ItemId.DoomShroom` damage (`1600`/`500`), set `ItemId.CraftBeer` to `2000` g / `30` s CD, set `ItemId.VanishStep` fade to `1` s, cut
   `RoundState.GrailStatBonus` to `10`, reworked `IlyasvielBlessing` (`15`/`25` s, `+10%`/`+20%`, `+1` LVL upgraded
   only), removed `IkkiTalents.CursedShura` heal lock, capped Zenitsu dash speeds (`3800`), added per-role
   `HealthBarTeam` color customization + `GameSettings.AllyHealthBarMatchesOwn`, switched `DuelHeaderChrome`/top-bar/zone

@@ -337,10 +337,10 @@ namespace Fbt.Core.Tests
             var (enemy, _) = SpawnPair(1, new Vector2(200f, 0f), Loadouts.Zenitsu, Loadouts.Rin);
             sim.TryAddItem(ikki, ItemId.VanishStep);
 
-            // Base: 1.5s fade delay before hiding + 500u clamped teleport.
+            // Base: 1.0s fade delay before hiding + 500u clamped teleport.
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
             Assert.IsFalse(ikki.IsHiddenByItem);
-            Run(1.0);
+            Run(0.5);
             Assert.IsFalse(ikki.IsHiddenByItem);
             Run(0.55);
             Assert.IsTrue(ikki.IsHiddenByItem);
@@ -352,12 +352,12 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsHiddenByItem);
             Assert.IsTrue(ikki.IsTargetable);
 
-            // Upgraded Ilyasviel no longer makes Vanish Step instant: still waits 1.5s fade delay.
+            // Upgraded Ilyasviel no longer makes Vanish Step instant: still waits 1.0s fade delay.
             ilya.MasterUpgraded = true;
             Run(30.5);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(1000f, 0f))));
             Assert.IsFalse(ikki.IsHiddenByItem, "VanishStep must not be instant with Upgraded Ilyasviel");
-            Run(1.0);
+            Run(0.5);
             Assert.IsFalse(ikki.IsHiddenByItem);
             Run(0.55);
             Assert.IsTrue(ikki.IsHiddenByItem);
@@ -631,15 +631,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(savedCharge, zd.StoredCharge, 0.05f);
             Assert.IsFalse(zen.RoundRevivePending);
 
-            // Basic buff dispel cancels Dante Clock without restoring HP (90 s cooldown, Red tier, 10000 gold).
+            // Basic buff dispel cancels Dante Clock without restoring HP (90 s cooldown, Purple tier, 10000 gold).
             Assert.AreEqual(90f, ItemCatalog.DanteClockCooldown, 0.01f);
             Assert.AreEqual(10000, ItemCatalog.Cost(ItemId.DanteClock), "Dante Clock cost must be 10000");
-            bool inRedTier = false;
+            bool inPurpleTier = false;
             foreach (var tier in BlackMarketState.TierDefinitions)
-                if (tier.Tier == BlackMarketTier.Red)
+                if (tier.Tier == BlackMarketTier.Purple)
                     for (int i = 0; i < tier.Items.Count; i++)
-                        if (tier.Items[i] == ItemId.DanteClock) inRedTier = true;
-            Assert.IsTrue(inRedTier, "Dante Clock must be in BlackMarketTier.Red");
+                        if (tier.Items[i] == ItemId.DanteClock) inPurpleTier = true;
+            Assert.IsTrue(inPurpleTier, "Dante Clock must be in BlackMarketTier.Purple");
             sim.Rounds.NoTimeLimit = true;
             Run(90.5);
             sim.Heal(zen, 300f);
@@ -988,12 +988,12 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsHiddenByItem);
             Assert.AreEqual(0f, ikki.Position.X, 0.01f);
 
-            // Protection blocks the stun so VanishStep finishes 1.5s fade normally.
+            // Protection blocks the stun so VanishStep finishes 1.0s fade normally.
             Run(30.5);
             sim.ApplyModifier<ProtectionModifier>(ikki, ikki, 5f);
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0, new Vector2(500f, 0f))));
             Assert.IsNull(sim.ApplyModifier<StunModifier>(ikki, enemy, 1f));
-            Run(1.6);
+            Run(1.1);
             Assert.IsTrue(ikki.IsHiddenByItem);
             Assert.AreEqual(500f, ikki.Position.X, 1f);
         }

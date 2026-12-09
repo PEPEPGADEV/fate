@@ -226,7 +226,7 @@ namespace Fbt.Core
             guardCharmDuration = AbilityVal(GuardCharmKey, "duration", 3f);
 
             vanishStepCooldown = AbilityVal(VanishStepKey, "custom_cooldown", 30f);
-            vanishStepHideDelay = AbilityVal(VanishStepKey, "hide_delay", 1.5f);
+            vanishStepHideDelay = AbilityVal(VanishStepKey, "hide_delay", 1f);
             vanishStepHideDuration = AbilityVal(VanishStepKey, "hide_duration", 2f);
             vanishStepBlinkRange = AbilityVal(VanishStepKey, "blink_range", 500f);
 
@@ -280,7 +280,7 @@ namespace Fbt.Core
             doomShroomInnerStun = AbilityVal(DoomShroomKey, "inner_stun_duration", 2f);
             doomShroomOuterStun = AbilityVal(DoomShroomKey, "outer_stun_duration", 1f);
 
-            craftBeerCooldown = AbilityVal(CraftBeerKey, "custom_cooldown", 90f);
+            craftBeerCooldown = AbilityVal(CraftBeerKey, "custom_cooldown", 30f);
 
             Array.Clear(costs, 0, costs.Length);
             costs[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "ItemCost", 1000f);
@@ -301,7 +301,7 @@ namespace Fbt.Core
             costs[(int)ItemId.BlinkDagger] = (int)KvFloat(BlinkDaggerKey, "ItemCost", 3000f);
             costs[(int)ItemId.Contract] = (int)KvFloat(ContractKey, "ItemCost", 6000f);
             costs[(int)ItemId.Strashilka] = (int)KvFloat(StrashilkaKey, "ItemCost", 12500f);
-            costs[(int)ItemId.CraftBeer] = (int)KvFloat(CraftBeerKey, "ItemCost", 1500f);
+            costs[(int)ItemId.CraftBeer] = (int)KvFloat(CraftBeerKey, "ItemCost", 2000f);
             costs[(int)ItemId.IkkiRelic] = relicCost;
             costs[(int)ItemId.ZenitsuRelic] = relicCost;
             costs[(int)ItemId.VespaRelic] = relicCost;

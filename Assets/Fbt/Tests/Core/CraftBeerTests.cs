@@ -9,10 +9,10 @@ namespace Fbt.Core.Tests
         public void LoadData() => TestData.EnsureNpcLoaded();
 
         [Test]
-        public void CraftBeer_IsPurpleBlackMarket1500g90sConsumable_AndRefillsUniqueHeroResources()
+        public void CraftBeer_IsPurpleBlackMarket2000g30sConsumable_AndRefillsUniqueHeroResources()
         {
-            Assert.AreEqual(1500, ItemCatalog.Cost(ItemId.CraftBeer));
-            Assert.AreEqual(90f, ItemCatalog.CraftBeerCooldown, 0.001f);
+            Assert.AreEqual(2000, ItemCatalog.Cost(ItemId.CraftBeer));
+            Assert.AreEqual(30f, ItemCatalog.CraftBeerCooldown, 0.001f);
             Assert.IsTrue(ItemCatalog.IsBlackMarketExclusive(ItemId.CraftBeer));
             Assert.IsFalse(ItemCatalog.IsBaseShopItem(ItemId.CraftBeer));
             Assert.IsTrue(ItemCatalog.IsActive(ItemId.CraftBeer));
@@ -30,7 +30,7 @@ namespace Fbt.Core.Tests
             }
             Assert.IsTrue(inPurple, "CraftBeer must belong to BlackMarketTier.Purple.");
 
-            // 1. Zenitsu: fills StoredCharge to EffectiveMaxCharge (10 base), disappears on use, and keeps 90 s shared CD on a second bottle.
+            // 1. Zenitsu: fills StoredCharge to EffectiveMaxCharge (10 base), disappears on use, and keeps 30 s shared CD on a second bottle.
             var sim = new Simulation();
             var zen = sim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Zenitsu);
             Assert.IsTrue(sim.TryAddItem(zen, ItemId.CraftBeer));
@@ -38,8 +38,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(10f, ZenitsuD.Of(zen).StoredCharge, 0.001f);
             Assert.IsTrue(zen.Inventory[0].IsEmpty, "CraftBeer must be consumed on use.");
             Assert.IsTrue(sim.TryAddItem(zen, ItemId.CraftBeer));
-            Assert.AreEqual(90f, zen.Inventory[0].CooldownRemaining, 0.05f, "Hero 90 s cooldown must persist across another CraftBeer.");
-            Assert.IsFalse(sim.Apply(zen, Order.UseItem(0)), "Second CraftBeer must not be usable while 90 s cooldown is active.");
+            Assert.AreEqual(30f, zen.Inventory[0].CooldownRemaining, 0.05f, "Hero 30 s cooldown must persist across another CraftBeer.");
+            Assert.IsFalse(sim.Apply(zen, Order.UseItem(0)), "Second CraftBeer must not be usable while 30 s cooldown is active.");
 
             // 2. Vespa: immediately fills Shin to 1000/1000 and enters ShinActive.
             var vespa = sim.Spawn(0, new Vector2(200f, 0f), 2000f, 350f, Loadouts.Vespa);
@@ -77,13 +77,13 @@ namespace Fbt.Core.Tests
             var mbd = MetalBatD.Of(bat);
             Assert.AreEqual(mbd.MaxSpirit(bat), mbd.Spirit, 0.01f);
 
-            // 6. Ikki: no unique resource — safe no-op that consumes the item and still starts 90 s cooldown.
+            // 6. Ikki: no unique resource — safe no-op that consumes the item and still starts 30 s cooldown.
             var ikki = sim.Spawn(0, new Vector2(1000f, 0f), 2000f, 350f, Loadouts.Ikki);
             Assert.IsTrue(sim.TryAddItem(ikki, ItemId.CraftBeer));
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));
             Assert.IsTrue(ikki.Inventory[0].IsEmpty);
             Assert.IsTrue(sim.TryAddItem(ikki, ItemId.CraftBeer));
-            Assert.AreEqual(90f, ikki.Inventory[0].CooldownRemaining, 0.05f);
+            Assert.AreEqual(30f, ikki.Inventory[0].CooldownRemaining, 0.05f);
         }
     }
 }

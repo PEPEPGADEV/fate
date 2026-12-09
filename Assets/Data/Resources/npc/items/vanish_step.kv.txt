@@ -22,7 +22,7 @@
 		"AbilityValues"
 		{
 			"custom_cooldown" "30"
-			"hide_delay" "1.5"
+			"hide_delay" "1"
 			"hide_duration" "2"
 			"blink_range" "500"
 		}
