@@ -129,15 +129,16 @@ namespace Fbt.View
             lobbyStart = root.Q<Button>("lobby-start");
 
             var playable = Loadouts.PlayableHeroes;
+            var sandboxHeroes = Loadouts.SandboxHeroes;
             var masters = Loadouts.PlayableMasters;
             selectedLobbyHero = playable.Count > 0 ? playable[0] : "";
             selectedLobbyMaster = masters.Count > 0 ? masters[0] : "";
             selectedDraftHero = selectedLobbyHero;
             selectedDraftMaster = selectedLobbyMaster;
 
-            InitStartScreen(root, playable, masters, openSettings);
+            InitStartScreen(root, sandboxHeroes, masters, openSettings);
             InitLobbyAndDraftUi(playable, masters);
-            InitDrawer(root, playable, masters, openSettings);
+            InitDrawer(root, sandboxHeroes, masters, openSettings);
 
             RefreshKeyLabels();
             Show(false);
@@ -235,6 +236,13 @@ namespace Fbt.View
                 {
                     string loadout = playable[i];
                     var card = CreatePickCard(loadout, isMaster: false, () => ChooseLobbyHero(loadout));
+                    if (Loadouts.IsSandboxOnly(loadout))
+                    {
+                        var badge = new Label("ПОЛИГОН") { pickingMode = PickingMode.Ignore };
+                        badge.AddToClassList("draft-card-badge");
+                        card.Add(badge);
+                        card.tooltip = $"{HeroVisual.For(loadout).Name} (только полигон)";
+                    }
                     lobbyHeroCards.Add((loadout, card));
                     heroesGrid.Add(card);
                 }
@@ -266,7 +274,7 @@ namespace Fbt.View
             if (codexPanel != null)
             {
                 codexPanel.SelectTab(CodexTab.Heroes);
-                if (!string.IsNullOrEmpty(loadout)) codexPanel.SelectHero(loadout);
+                if (!string.IsNullOrEmpty(loadout) && !Loadouts.IsSandboxOnly(loadout)) codexPanel.SelectHero(loadout);
             }
         }
 
@@ -287,7 +295,7 @@ namespace Fbt.View
             activeSection = section;
             if (section == LobbySection.Codex && codexPanel != null)
             {
-                if (!string.IsNullOrEmpty(selectedLobbyHero)) codexPanel.SelectHero(selectedLobbyHero);
+                if (!string.IsNullOrEmpty(selectedLobbyHero) && !Loadouts.IsSandboxOnly(selectedLobbyHero)) codexPanel.SelectHero(selectedLobbyHero);
                 if (!string.IsNullOrEmpty(selectedLobbyMaster)) codexPanel.SelectMaster(selectedLobbyMaster);
             }
             lobbyNavPlay?.EnableInClassList("nav-active", section == LobbySection.Play);
@@ -432,6 +440,13 @@ namespace Fbt.View
             if (address != null) address.style.display = isHost ? DisplayStyle.None : DisplayStyle.Flex;
             if (addressLabel != null) addressLabel.style.display = isHost ? DisplayStyle.None : DisplayStyle.Flex;
             if (lobbyCreateRoomBtn != null) lobbyCreateRoomBtn.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
+            for (int i = 0; i < lobbyHeroCards.Count; i++)
+            {
+                if (Loadouts.IsSandboxOnly(lobbyHeroCards[i].Loadout))
+                    lobbyHeroCards[i].Card.style.display = isHost ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            if (!isHost && Loadouts.IsSandboxOnly(selectedLobbyHero) && Loadouts.PlayableHeroes.Count > 0)
+                ChooseLobbyHero(Loadouts.PlayableHeroes[0]);
             if (lobbyStart != null)
             {
                 lobbyStart.text = isHost ? "ПОЛИГОН" : "ПОДКЛЮЧИТЬСЯ";
@@ -730,7 +745,9 @@ namespace Fbt.View
             string masterName = !string.IsNullOrEmpty(selectedLobbyMaster) ? HeroVisual.For(selectedLobbyMaster).ShortName : "—";
             if (hostMode)
             {
-                lobbySummary.text = $"Предвыбор: {heroName} + {masterName}  ·  Лобби с драфтом или полигон";
+                lobbySummary.text = Loadouts.IsSandboxOnly(selectedLobbyHero)
+                    ? $"Предвыбор: {heroName} + {masterName}  ·  Доступен только в полигоне"
+                    : $"Предвыбор: {heroName} + {masterName}  ·  Лобби с драфтом или полигон";
             }
             else
             {
@@ -748,7 +765,7 @@ namespace Fbt.View
 
             if (hostMode)
             {
-                PrepareLobbySelectionFromMainMenu();
+                PrepareLobbySelectionFromMainMenu(allowSandbox: true);
                 if (!net.StartQuickPlay() && lobbyStatus != null)
                     lobbyStatus.text = "Не удалось запустить полигон.";
             }

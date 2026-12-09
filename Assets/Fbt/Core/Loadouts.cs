@@ -27,6 +27,10 @@ namespace Fbt.Core
         public const string MetalBat = "metal_bat";
         public const string MetalBatHero = "npc_dota_hero_metal_bat_template";
 
+        /// <summary>Hei (BK-201): prototype hero available only in Polygon (solo sandbox).</summary>
+        public const string Hei = "hei";
+        public const string HeiHero = "npc_dota_hero_hei_template";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -40,7 +44,10 @@ namespace Fbt.Core
         public const string StrashilkaHunter = "strashilka_hunter";
 
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Hei };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
+
+        public static bool IsSandboxOnly(string loadout) => loadout == Hei;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
@@ -59,6 +66,7 @@ namespace Fbt.Core
             LiShuwen => LiShuwenHero,
             LeiHeng => LeiHengHero,
             MetalBat => MetalBatHero,
+            Hei => HeiHero,
             _ => null,
         };
 
@@ -76,6 +84,8 @@ namespace Fbt.Core
         static readonly int[] LeiHengSlots = { 0, 2, 5, 4, 7, 6, 9, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(5), T(7), G(6); active forms at 8 (D Heavy Ball) and 9 (T Catch).
         static readonly int[] MetalBatSlots = { 0, 1, 2, 3, 4, 5, 7, 6 };
+        // Q(0), W(1), [skip E], D(2) passive, [skip F R T G].
+        static readonly int[] HeiSlots = { 0, 1, -1, 2, -1, -1, -1, -1 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -91,6 +101,7 @@ namespace Fbt.Core
             LiShuwen => LiShuwenSlots,
             LeiHeng => LeiHengSlots,
             MetalBat => MetalBatSlots,
+            Hei => HeiSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
@@ -233,6 +244,11 @@ namespace Fbt.Core
                     var mbCatch = unit.AddAbility(MetalBatTCatch.FromData());
                     mbCatch.CastFrom = mbt;
                     mbt.CatchForm = mbCatch;
+                    return;
+                case Hei:
+                    unit.AddAbility(HeiQ.FromData());
+                    unit.AddAbility(HeiW.FromData());
+                    unit.AddAbility(HeiD.FromData());
                     return;
                 case Kiritsugu:
                 case Rin:

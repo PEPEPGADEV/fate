@@ -75,7 +75,9 @@ namespace Fbt.View
             public VisualElement StunTrack, StunFill;
             public VisualElement HpTrack;
             public GradientBar HealthBar;
+            public Label MysteryHpLabel;
             public VisualElement SubTrack, SubFill;
+            public bool ShownMysteryHp;
 
             public float ShownFraction = -1f;
             public int ShownHp = -1;
@@ -591,9 +593,16 @@ namespace Fbt.View
             }
 
             bool isWard = unit.Kind == UnitKind.Ward;
+            bool hideEnemyHp = isEnemy && !isWard && unit.HidesHealthFromEnemies;
+            if (bar.ShownMysteryHp != hideEnemyHp)
+            {
+                bar.ShownMysteryHp = hideEnemyHp;
+                SetDisplay(bar.HpTrack, hideEnemyHp ? DisplayStyle.None : DisplayStyle.Flex);
+                SetDisplay(bar.MysteryHpLabel, hideEnemyHp ? DisplayStyle.Flex : DisplayStyle.None);
+            }
             WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
             bool showWardTimer = wardMod != null && wardMod.Remaining > 0f;
-            bool showHpLabel = !isWard && showNumbers;
+            bool showHpLabel = !isWard && !hideEnemyHp && showNumbers;
             bool showRightLabel = showWardTimer || showHpLabel;
             SetDisplay(bar.HpText, showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
             if (showWardTimer)
@@ -625,6 +634,11 @@ namespace Fbt.View
             else
             {
                 bar.ShownWardSec = -1;
+            }
+            if (hideEnemyHp)
+            {
+                SetDisplay(bar.HeaderRow, hasName ? DisplayStyle.Flex : DisplayStyle.None);
+                return;
             }
             SetDisplay(bar.HeaderRow, hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
 
@@ -932,6 +946,10 @@ namespace Fbt.View
             var healthBar = new GradientBar();
             hpTrack.Add(healthBar);
 
+            var mysteryHp = new Label("?") { pickingMode = PickingMode.Ignore };
+            mysteryHp.AddToClassList("world-hp-mystery");
+            mysteryHp.style.display = DisplayStyle.None;
+
             var subTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             subTrack.AddToClassList("world-sub-track");
             subTrack.style.display = DisplayStyle.None;
@@ -943,6 +961,7 @@ namespace Fbt.View
             root.Add(header);
             root.Add(stunTrack);
             root.Add(hpTrack);
+            root.Add(mysteryHp);
             root.Add(subTrack);
             anchor.Add(root);
             container?.Add(anchor);
@@ -965,6 +984,7 @@ namespace Fbt.View
                 StunFill = stunFill,
                 HpTrack = hpTrack,
                 HealthBar = healthBar,
+                MysteryHpLabel = mysteryHp,
                 SubTrack = subTrack,
                 SubFill = subFill,
             };

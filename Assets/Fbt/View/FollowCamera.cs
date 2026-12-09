@@ -17,6 +17,8 @@ namespace Fbt.View
         Vector3 basePosition;
         Vector3 smoothedFocus;
         float smoothedZoom, zoomVelocity;
+        float flightZoom;
+        Vector3 flightLead;
         bool hasSmoothedFocus;
         Quaternion normalRotation, baseRotation, cinematicRotation;
         float normalFov = 60f;
@@ -141,6 +143,8 @@ namespace Fbt.View
                 hasInitializedFocus = false;
                 velocity = Vector3.zero;
                 zoomVelocity = 0f;
+                flightZoom = 0f;
+                flightLead = Vector3.zero;
                 baseRotation = normalRotation;
                 disorientYaw = 0f;
                 disorientTargetYaw = 0f;
@@ -364,9 +368,19 @@ namespace Fbt.View
             }
             focusPosition.y = WorldScale.GroundY(focusPosition.x, focusPosition.z);
 
+            float targetFlightZoom = units.FlightZoomBoost;
+            float zoomBreathRate = targetFlightZoom > flightZoom ? 4.5f : 3.0f;
+            flightZoom = Mathf.Lerp(flightZoom, targetFlightZoom, 1f - Mathf.Exp(-zoomBreathRate * camDt));
+            if (Mathf.Abs(flightZoom) < 0.0005f && targetFlightZoom == 0f) flightZoom = 0f;
+
+            Vector3 targetLead = follow && !units.RouteCamera.HasValue ? units.FlightLookAhead : Vector3.zero;
+            flightLead = Vector3.Lerp(flightLead, targetLead, 1f - Mathf.Exp(-4.8f * camDt));
+            if (flightLead.sqrMagnitude < 1e-5f && targetLead == Vector3.zero) flightLead = Vector3.zero;
+
             Vector3 renderFocus = MapWorld.Current != null ? MapWorld.Current.SoftenFocus(focusPosition) : focusPosition;
+            renderFocus += flightLead;
             renderFocus.y = WorldScale.GroundY(renderFocus.x, renderFocus.z);
-            float targetZoom = DistancePercent / 100f;
+            float targetZoom = DistancePercent / 100f + flightZoom;
             if (snapInitial || !hasSmoothedFocus || units.RouteCamera.HasValue || smooth <= 0.0001f || panDrag)
             {
                 smoothedFocus = renderFocus;

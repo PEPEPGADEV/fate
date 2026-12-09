@@ -2205,3 +2205,45 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-09 — Distant `ZenitsuT` pre-windup re-aim & Zenitsu base passive charge regen (`ZenitsuT.cs`, `ZenitsuD.cs`, `ZenitsuTalents.cs`, `AbilityVisuals.Zenitsu.cs`, `TalentVisuals.Zenitsu.cs`, `PatchNotesPanel.cs`, `ZenitsuTTests.cs`, `ZenitsuTalentTests.cs`):
   - **Distant `ZenitsuT` targeting**: re-anchors `center` to `Simulation.SeenPosition` when entering `ThunderDanceStage.DistantWindup` if the target is visible to Zenitsu's team — fixing stale post-approach misses while preserving the `0.5` s dodge/blink window during `ThunderDanceStage.DistantWindup` (zigzag `ThunderDanceStage.Approach` keeps `ZenitsuTalents.DashTerrainModeFor` obstacle handling). (Rejected: tracking all the way into the final dash launch, which removes the `0.5` s blink dodge window; bypassing walls on `ThunderDanceStage.Approach` without `ZenitsuTalents.LightningForm`.)
   - **Zenitsu passive charge regen**: added baseline `ZenitsuD.BasePassiveChargePerSecond` (`0.1/s`, gated on alive, `!Unit.ArePassivesDisabled`, and active combat outside `RoundState.InBuyPhase`) via `ZenitsuD.EffectivePassiveChargePerSecond`, and changed `ZenitsuTalents.PassiveChargePerSecond` under `ZenitsuTalents.EndlessThunder` from `0.25/s` standalone to an additive `+0.1/s` bonus (`0.2/s` total).
+- 2026-12-09 — Polygon-only prototype hero Hei (`Loadouts.Hei`, `HeiQ`, `HeiW`, `HeiD`, `hei.kv.txt`, `hei_abilities.kv.txt`, `MapWorld.Obstacles.cs`, `PlayerInput.Grapple.cs`, `UnitViews.Hei.cs`, `AbilityVisuals.Hei.cs`, `UnitBars.cs`, `DuelTopBar.cs`, `HeroPanel.cs`, `HeiTests.cs`):
+  - **Polygon-only gating**: kept `Loadouts.PlayableHeroes` at the 6 match Servants and added `Loadouts.SandboxHeroes` + `Loadouts.IsSandboxOnly` so Hei loads KV data (`GameNet`) and is pickable/spawnable on the Main Menu (Host mode, badged `"ПОЛИГОН"`) and F10 Polygon Drawer (`MatchMenu.Drawer.cs`), while multiplayer Lobby, Draft, Codex, and Podium reject sandbox-only loadouts.
+  - **Electric dagger (`HeiQ`)**: straight linear projectile (`StopOnTerrain = true`, `DestroyOnHit = true`, no damage/status on hit yet) whose View (`UnitViews.Hei.cs`) bakes and centers Hei's own `"Geoset_1"` weapon mesh with cyan electric emission, hides `"Geoset_1"` in hand while flying, and trails procedural lightning arcs + hit bursts.
+  - **Direct 3D Newtonian grapple pull (`HeiW`, `IGrappleAnchorAbility`, `Ability.TryInterceptOrder`,
+    `UnitViews.HeiWire.cs`, `UnitViews.HeiPose.cs`)**: `MapWorld.TryRayObstacleWithSnap` lazily builds
+    per-mesh `8×8` local-XZ spatial grids for large active-zone obstacle meshes (buildings, rooftops, walls,
+    tree trunks, streetlamps, skipping `Fbt/Map/FuyukiLeaf` foliage and non-obstacle relief) and sends exact
+    3D anchors via `Order.CastVector` with zero netcode packet changes; `PlayerInput.Grapple.cs` gates 3D
+    preview to W aim/hover or active flight at 30 Hz. Ground W uses a `0.2` s castpoint driving Hei's authored
+    `"spell_1"` dagger-throw clip (`f=3.6 → f=19`, full forward right-arm extension + subtle 3D elevation aim tilt on
+    upper torso/head in `UnitViews.HeiPose.cs`, bypassed on mid-air re-grapples for 0.0 s instant chaining), holds
+    `"spell_1"` at `f=19` during snappy distance-scaled `HeiGrappleState.Shooting` (`0.055–0.082` s ground /
+    `0.042–0.065` s mid-air chain), then morphs smoothly over `0.22` s (`ViewClock.ScaledCrossFade`, with `0.22` s takeoff
+    pitch ramp from `0°` and smooth `6.2/s` tilt smoothing so ground-to-air takeoff never snaps) into `"spell_2"`
+    flight pose on latch with a tactile `FollowCamera.Shake` micro-punch (`2.8`, `0.11` s), dry metallic/wind audio,
+    and smooth (`8.5/s`) world-space `"Bip01 R UpperArm"` aim alignment so shoulder → hand → wire form one straight
+    3D line toward the anchor. `HeiGrappleState.Pulling` uses Darker-than-Black-OP2-inspired snap-pull Newtonian
+    physics (`960` u/s ground launch burst + pre-cast carry momentum, `5800` u/s² acceleration up to `2050` u/s,
+    `980` u/s² pull gravity, non-elastic `2.15×` taut-cable arrest + tight lateral U-whip on 180° backward
+    re-grapples so velocity never dead-stops at `(0,0)`, and smooth anchor-biased facing with `SnapsTurn = false` and
+    hero-agnostic airborne `TurnDegreesPerSecondOverride = 580°/s` for weighted aerial turns), auto-detaching near
+    the anchor (`175` u) with an upward slingshot vault into airy ballistic `HeiGrappleState.Gliding` (`1380` gravity,
+    high-speed wind streaks, momentum-preserving RMB air-steering at `5.4` rad/s with aerodynamic body banking) →
+    athletic `"spell_4"` crouch-slide landing (`0.15` s crossfade, `HeiGrappleState.Sliding`). Airborne flight clamps
+    against `MapNavGrid.TryGetZoneWalkBounds` instead of `MapNavGrid.IsExterior` so Hei flies freely over Fuyuki's
+    northern canal (whose border-connected water sets `MapNavGrid.IsExterior`) and retaining walls while
+    `MapNavGrid.SettleDashPosition` guarantees safe walkable touchdown. Airborne diagonal pitch (`±34°`, with
+    air-brake lean when arresting backward momentum), bank, living `"spell_2"` leg-scissor / descent landing-prep
+    motion, weighted `0.48` s Darker-than-Black mid-air re-grapple bank-twist (`54°` side-bank + torso twist +
+    left-arm counterbalance sweep + leg scissor + pivot ghost, replacing hyper-fast `360°` drill spin), and slide lean
+    rotate bones statelessly in `LateUpdate`
+    (guarded on pause/animation enabled) rather than mutating root `Transform.rotation`. `UnitViews.HeiWire.cs`
+    renders a razor-thin (`1.7–2.2` cm) matte charcoal-steel 6-sided wire tube (`Mesh.MarkDynamic`) with `0.14` s
+    physical reel-back retraction on release, dry steel impact ring + silver metallic glint sparks, and baked
+    `"Geoset_1"` dagger-hook. High-speed flight adds hero-agnostic `UnitViews.FlightZoomBoost` /
+    `UnitViews.FlightLookAhead` camera breath in `FollowCamera` plus 2–3 dark charcoal silhouette afterimages
+    (`UnitViews.SpawnIkkiAfterimage`) on peak latch burst. (Rejected: scripted Akshan circular orbit; slow `640` u/s
+    start; chunky `6.4` cm cable with blue lightning on latch; ice-skating `"walk"` during landing slide; mutating
+    root `Transform.rotation`.)
+  - **Hei model scale (`hei.fbtmodel.json`)**: `hei.fbx` raw height is 100 WC3 units (vs ~200 on Dota heroes),
+    so `hei.fbtmodel.json` sets `scale: 1.98` (`globalScale = 0.0198`, ~1.99 m standing height matching Ikki/Li Shuwen).
+  - **Mystery `?` enemy HP bar (`HeiD` & `Unit.HidesHealthFromEnemies`)**: exposed `IPassiveStatsAbility.HidesHealthFromEnemies` / `Unit.HidesHealthFromEnemies` (disabled by passive break) so `UnitBars`, `DuelTopBar`, and read-only `HeroPanel` stay hero-agnostic while replacing Hei's enemy health bar with a styled `?` badge and keeping own/ally bars normal.

@@ -26,7 +26,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
   SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
   `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
-  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`, plus Polygon-only `Loadouts.Hei` in `Loadouts.SandboxHeroes`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -135,7 +135,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `UnitViews.LeiHengPrey.cs`, `UnitViews.LeiHengFx.cs`, `UnitViews.LeiHengComboFx.cs`,
   `UnitViews.LeiHengAudio.cs`, `UnitViews.MetalBat.cs`, `UnitViews.MetalBatComboFx.cs`,
   `UnitViews.MetalBatAudio.cs`, `UnitViews.MetalBatDemonAura.cs`,
-  `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`, `MapPropViews.cs`,
+  `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`, `UnitViews.Hei.cs`, `MapPropViews.cs`,
   `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`,
   `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
@@ -156,8 +156,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `VfxRenderFeature`) running the 2-pass `Assets/Fbt/View/Resources/HeroTranslucent.shader`
   (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, and Passes 8–9 ("SumiEPass") silhouette mask + sumi-e ink calligraphy / inverted manga impact-frame composite; stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
   simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
-  60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`) handles `CastMode`
-  casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
+  60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`, `PlayerInput.Grapple.cs`) handles `CastMode`
+  casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, `IGrappleAnchorAbility` 3D obstacle/rooftop raycasting (`MapWorld.TryRayObstacleWithSnap`), hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
   Hero/Master switching.
 - **Visual Definitions & Settings**: `AbilityVisual` (`AbilityVisuals.cs` and hero/master partials),
   `HeroVisual`, `ItemVisual`, `DescriptionBlocks` (`DescriptionBlocks.cs`: reusable structured tooltip/Codex/talent

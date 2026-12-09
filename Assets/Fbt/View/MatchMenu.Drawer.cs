@@ -366,7 +366,7 @@ namespace Fbt.View
             if (loadoutChanged)
             {
                 shownHeroLoadout = heroLoadout;
-                SyncLoadoutDropdown(testHero, Loadouts.PlayableHeroes, heroLoadout);
+                SyncLoadoutDropdown(testHero, Loadouts.SandboxHeroes, heroLoadout);
             }
             shownSelectedHeroId = selectedId;
 

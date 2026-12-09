@@ -350,6 +350,18 @@ namespace Fbt.View
                 AbilityVisual.VespaBleedMdx,
             },
         };
+        static readonly HeroVisual Hei = new HeroVisual
+        {
+            Name = "ХЭЙ",
+            ShortName = "ХЭЙ",
+            RoleSubtitle = "Чёрный Жнец · Электрический кинжал и трос (полигон)",
+            AccentColor = new Color(0.28f, 0.78f, 1.00f, 1f),
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -360,6 +372,7 @@ namespace Fbt.View
             Loadouts.LiShuwen => LiShuwen,
             Loadouts.LeiHeng => LeiHeng,
             Loadouts.MetalBat => MetalBat,
+            Loadouts.Hei => Hei,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

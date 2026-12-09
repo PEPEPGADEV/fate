@@ -159,6 +159,7 @@ virtual bool TryGetResourceBar(Unit caster, out ResourceBarState state)
 virtual bool TryGetSecondaryResourceBar(Unit caster, out ResourceBarState state)
 protected internal virtual bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
 internal virtual bool TryInterceptDamage(Simulation sim, Unit owner, Unit source, float amount)
+protected internal virtual bool TryInterceptOrder(Simulation sim, Unit caster, Order order)
 internal virtual bool TryModifyVision(Unit owner, float baseRadius, out VisionProfile profile)
 internal virtual bool TryPreventLethalDamage(Simulation sim, Unit owner, Unit source, float remainingDamage)
 virtual float UnitCastRangeFor(Unit caster)
@@ -381,6 +382,8 @@ static bool UsableInBuyPhase(ItemId id)
 
 ### Loadouts
 ```csharp
+const string Hei = "hei"
+const string HeiHero = "npc_dota_hero_hei_template"
 const string HeraclesSummon = "heracles_summon"
 const string HeroDecoy = "hero_decoy"
 const string Ikki = "ikki"
@@ -398,6 +401,7 @@ static readonly IReadOnlyList<string> PlayableHeroes
 static readonly IReadOnlyList<string> PlayableMasters
 const string Proto = "proto"
 const string Rin = "rin"
+static readonly IReadOnlyList<string> SandboxHeroes
 const string Shiro = "shiro"
 const string StrashilkaHunter = "strashilka_hunter"
 const string StrashilkaMine = "strashilka_mine"
@@ -410,6 +414,7 @@ const string ZenitsuHero = "npc_dota_hero_zuus_template"
 static string HeroKey(string loadout)
 static bool IsKnownLoadout(string loadout)
 static bool IsMaster(string loadout)
+static bool IsSandboxOnly(string loadout)
 static IReadOnlyList<int> Slots(string loadout)
 ```
 
@@ -961,6 +966,7 @@ bool HasPendingItem { get; }
 bool HasUnitCollision { get; }
 bool HealingDisabled { get; }
 float HealingMultiplier { get; }
+bool HidesHealthFromEnemies { get; }
 float IncomingDamageMultiplier { get; }
 float IncomingDamageReduction { get; }
 float IncomingHealingMultiplier { get; }
@@ -1417,6 +1423,8 @@ void ShowZone(string zoneName)
 Vector3 SoftenFocus(Vector3 focusWorld)
 bool TryGetSpawn(int team, int slotIndex, out Vector2 simPos)
 bool TryGetTeamSpawnCenter(int team, out Vector2 center)
+bool TryRayObstacle(Ray ray, Vector3 casterWorld, float maxRangeMeters, out Vector3 worldHit, out Vector3 worldNormal)
+bool TryRayObstacleWithSnap(Ray ray, Vector3 casterWorld, float maxRangeMeters, out Vector3 worldHit, out Vector3 worldNormal)
 void UpdateView(Vector3 camPos, Vector3 watchedWorld, bool hasHero, float dt)
 ```
 

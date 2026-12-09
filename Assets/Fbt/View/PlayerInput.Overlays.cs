@@ -29,6 +29,7 @@ namespace Fbt.View
                 hud.ClearCursorRing();
                 hud.ClearAimCone();
                 hud.ClearHoverRing();
+                ClearGrapplePreview();
                 if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
                 return;
@@ -217,6 +218,7 @@ namespace Fbt.View
             }
             if (!showedOuterCursor) hud.ClearOuterCursorRing();
             if (!showedAimCone) hud.ClearAimCone();
+            UpdateGrapplePreviewOverlay(world, caster, slots, mousePos, overWorld, worldInput, point, aimSlot);
         }
 
         System.Numerics.Vector2 DrawnSimPos(Unit u) =>

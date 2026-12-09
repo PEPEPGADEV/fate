@@ -581,7 +581,9 @@ namespace Fbt.View
 
                     var active = world.ActiveForm(controlled, index);
                     if (active.IsPassiveFor(controlled)) continue;
-                    bool needsAim = (active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled)) && controlled.Casting != active;
+                    bool needsAim = (active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled))
+                        && controlled.Casting != active
+                        && !(active is IGrappleAnchorAbility activeGrapple && activeGrapple.IsGrappleActive(controlled));
                     var mode = settings.GetEffectiveSlotCastMode(i);
 
                     if (TryBeginVectorKeyHold(world, commandHero, controlled, slots, i, keySlot, index, active, bind, mode, comboFlight, forMaster, castPoint, mousePos, keyboard, mouse))
@@ -1039,6 +1041,9 @@ namespace Fbt.View
                     return true;
                 }
             }
+
+            if (active is IGrappleAnchorAbility grapple)
+                return TryCastGrappleAbility(world, caster, slot, index, grapple, point, mousePos, forMaster);
 
             QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
             return true;

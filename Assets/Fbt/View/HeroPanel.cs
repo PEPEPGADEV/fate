@@ -615,30 +615,42 @@ namespace Fbt.View
                 return;
             }
 
-            int hp = unit != null ? Mathf.CeilToInt(unit.Health) : 0;
-            int max = unit != null ? Mathf.CeilToInt(unit.MaxHealth) : 0;
-            bool infiniteHp = world != null && unit != null && world.Dummy.IsInfiniteHpTarget(world, unit);
-            int barrier = unit != null ? Mathf.CeilToInt(unit.Barrier) : 0;
-            float hpFraction = max > 0 ? Mathf.Clamp01((float)hp / max) : 0f;
-            float barrierFraction = max > 0 && unit != null ? Mathf.Clamp01(unit.Barrier / unit.MaxHealth) : 0f;
-
-            if (hp != shownHp || max != shownMaxHp || barrier != shownBarrier || infiniteHp != shownInfiniteHp)
+            bool hideEnemyHp = IsReadOnlyInspect && ownHero != null && unit != null
+                && unit.Team != ownHero.Team && unit.HidesHealthFromEnemies;
+            if (hideEnemyHp)
             {
-                if (shownMaxHp != max) healthBar.SetHealthTicks(max);
-                shownHp = hp;
-                shownMaxHp = max;
-                shownBarrier = barrier;
-                shownInfiniteHp = infiniteHp;
-                healthLabel.text = unit == null ? "ОЖИДАНИЕ ГЕРОЯ" : deadText(unit, hp, max, barrier, infiniteHp);
-                healthBar.SetColor(max > 0 && hpFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
+                shownHp = shownMaxHp = shownBarrier = -1;
+                shownInfiniteHp = false;
+                healthLabel.text = "?";
+                healthBar.SetFill(0f, 0f);
             }
+            else
+            {
+                int hp = unit != null ? Mathf.CeilToInt(unit.Health) : 0;
+                int max = unit != null ? Mathf.CeilToInt(unit.MaxHealth) : 0;
+                bool infiniteHp = world != null && unit != null && world.Dummy.IsInfiniteHpTarget(world, unit);
+                int barrier = unit != null ? Mathf.CeilToInt(unit.Barrier) : 0;
+                float hpFraction = max > 0 ? Mathf.Clamp01((float)hp / max) : 0f;
+                float barrierFraction = max > 0 && unit != null ? Mathf.Clamp01(unit.Barrier / unit.MaxHealth) : 0f;
 
-            if (unit == null || damageTrailFraction < 0f || hpFraction >= damageTrailFraction)
-                damageTrailFraction = hpFraction;
-            else if (world == null || !world.Paused)
-                damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
+                if (hp != shownHp || max != shownMaxHp || barrier != shownBarrier || infiniteHp != shownInfiniteHp)
+                {
+                    if (shownMaxHp != max) healthBar.SetHealthTicks(max);
+                    shownHp = hp;
+                    shownMaxHp = max;
+                    shownBarrier = barrier;
+                    shownInfiniteHp = infiniteHp;
+                    healthLabel.text = unit == null ? "ОЖИДАНИЕ ГЕРОЯ" : deadText(unit, hp, max, barrier, infiniteHp);
+                    healthBar.SetColor(max > 0 && hpFraction <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
+                }
 
-            healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction);
+                if (unit == null || damageTrailFraction < 0f || hpFraction >= damageTrailFraction)
+                    damageTrailFraction = hpFraction;
+                else if (world == null || !world.Paused)
+                    damageTrailFraction = Mathf.MoveTowards(damageTrailFraction, hpFraction, Time.unscaledDeltaTime * 0.65f);
+
+                healthBar.SetFill(hpFraction, damageTrailFraction, 0f, barrierFraction);
+            }
 
             var s = StateBadge(unit, out bool danger, out bool buffed);
             if (s != shownState)

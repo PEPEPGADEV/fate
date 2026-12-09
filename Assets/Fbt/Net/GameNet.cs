@@ -465,7 +465,7 @@ namespace Fbt.Net
 
         static void LoadHeroData()
         {
-            foreach (var hero in Loadouts.PlayableHeroes)
+            foreach (var hero in Loadouts.SandboxHeroes)
             foreach (var file in new[] { hero, hero + "_abilities" })
             {
                 string path = $"npc/heroes/{hero}/{file}.kv";

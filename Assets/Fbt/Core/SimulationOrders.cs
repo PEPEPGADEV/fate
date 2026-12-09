@@ -62,7 +62,11 @@ namespace Fbt.Core
                 order = order.WithMaster(false);
             }
             if (order.Kind == OrderKind.Stop)
+            {
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
                 return IssueStop(unit);
+            }
             if (order.Kind == OrderKind.Aim)
                 return IssueCastAim(unit, order.Point);
             if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
@@ -75,6 +79,8 @@ namespace Fbt.Core
             }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].BlocksOrder(unit, order)) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
             bool allowCancel = !order.NoCancel;
             switch (order.Kind)
             {

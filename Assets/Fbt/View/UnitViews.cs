@@ -44,6 +44,7 @@ namespace Fbt.View
             string ResolveIdleClip(Simulation world, Unit unit, Animation anim) => null;
             string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) { speedMult = 1f; return null; }
             bool SnapsTurn(Unit unit) => false;
+            float TurnDegreesPerSecondOverride(Unit unit) => -1f;
             bool IsComboMusicActive => false;
         }
 
@@ -118,6 +119,7 @@ namespace Fbt.View
         [SerializeField] GameObject liShuwenModel;
         [SerializeField] GameObject leiHengModel;
         [SerializeField] GameObject metalBatModel;
+        [SerializeField] GameObject heiModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -179,6 +181,8 @@ namespace Fbt.View
         public Vector3? RouteCamera { get; private set; }
         public ZenitsuCombo OwnCombo { get; private set; }
         internal DisorientCameraState DisorientCamera { get; private set; }
+        internal float FlightZoomBoost { get; private set; }
+        internal Vector3 FlightLookAhead { get; private set; }
 
         internal void SetHoveredUnit(int unitId, Color outlineColor)
         {
@@ -281,22 +285,34 @@ namespace Fbt.View
             return found != null ? found : unitModel;
         }
 
-        GameObject ResolveHeroPrefab(string loadout) => loadout switch
+        GameObject ResolveHeroPrefab(string loadout)
         {
-            Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
-            Loadouts.Vespa => vespaModel != null ? vespaModel : unitModel,
-            Loadouts.LiShuwen => liShuwenModel != null ? liShuwenModel : unitModel,
-            Loadouts.LeiHeng => leiHengModel != null ? leiHengModel : unitModel,
-            Loadouts.MetalBat => metalBatModel != null ? metalBatModel : unitModel,
-            _ => unitModel,
-        };
+            if (loadout == Loadouts.Hei)
+            {
+                if (heiModel != null) return heiModel;
+#if UNITY_EDITOR
+                heiModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/hei/hei.fbx");
+                if (heiModel != null) return heiModel;
+#endif
+                return unitModel;
+            }
+            return loadout switch
+            {
+                Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
+                Loadouts.Vespa => vespaModel != null ? vespaModel : unitModel,
+                Loadouts.LiShuwen => liShuwenModel != null ? liShuwenModel : unitModel,
+                Loadouts.LeiHeng => leiHengModel != null ? leiHengModel : unitModel,
+                Loadouts.MetalBat => metalBatModel != null ? metalBatModel : unitModel,
+                _ => unitModel,
+            };
+        }
 
         GameObject ResolveModelPrefab(Simulation world, Unit unit)
         {
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -410,7 +426,7 @@ namespace Fbt.View
             DisposeSharedHarpoonHandAssets();
             DisposeSharedMetalBatAssets();
             DisposeSharedLiShuwenGlassesAssets(); DisposeSharedLiShuwenGComboAssets();
-            DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals();
+            DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals(); DisposeSharedHeiAssets();
             DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets();
         }
 
@@ -445,6 +461,8 @@ namespace Fbt.View
             RouteCamera = null;
             OwnCombo = null;
             DisorientCamera = default;
+            FlightZoomBoost = 0f;
+            FlightLookAhead = Vector3.zero;
             BeginStatusFxFrame();
             if (client == null)
             {
@@ -606,9 +624,11 @@ namespace Fbt.View
                     EnsureLoadoutViewForUnit(e, unit);
                     var rotation = Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y));
                     bool snapTurn = unitSnapped || unit.Kind != UnitKind.Hero || e.LoadoutView?.SnapsTurn(unit) == true;
+                    float turnRateOverride = e.LoadoutView != null ? e.LoadoutView.TurnDegreesPerSecondOverride(unit) : -1f;
+                    float effectiveTurnRate = turnRateOverride > 0f ? turnRateOverride : TurnDegreesPerSecond;
                     var prevRot = e.Transform.rotation;
                     var nextRot = snapTurn ? rotation
-                        : Quaternion.RotateTowards(prevRot, rotation, TurnDegreesPerSecond * frameDt * unit.TimeScale);
+                        : Quaternion.RotateTowards(prevRot, rotation, effectiveTurnRate * frameDt * unit.TimeScale);
                     if (prevRot.x != nextRot.x || prevRot.y != nextRot.y || prevRot.z != nextRot.z || prevRot.w != nextRot.w)
                     {
                         e.Transform.rotation = nextRot;
@@ -700,6 +720,9 @@ namespace Fbt.View
                     case Loadouts.MetalBat:
                         heroActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
                         break;
+                    case Loadouts.Hei:
+                        heroActing = ShowHei(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit);
+                        break;
                 }
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
 
@@ -751,6 +774,7 @@ namespace Fbt.View
                 }
                 if (loadout == Loadouts.Vespa) SyncVespaHandHarpoon(e, unit);
                 else if (loadout == Loadouts.LiShuwen) SyncLiShuwenGlassesRenderers(e, unit);
+                else if (loadout == Loadouts.Hei) SyncHeiHandDagger(e, unit);
                 bool canShowRing = !hidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !hideCamoChrome;
                 bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
@@ -800,6 +824,7 @@ namespace Fbt.View
             StepPendingIkkiFFHits();
             StepRendSpaceWorldFx(worldPaused);
             StepLeiHengWorldFx(worldPaused);
+            StepHeiWorldFx(worldPaused);
             StepTimedGroundDecals(worldPaused);
             DrawAllProjectiles(world, interpT, world, interpT, client.OwnUnitId, worldPaused);
             CommitRendSpaceScreenFx();

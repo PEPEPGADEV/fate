@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fbt.Core;
 using Fbt.Net;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -196,17 +197,20 @@ namespace Fbt.View
             SetStartMode(hostMode);
         }
 
-        void PrepareLobbySelectionFromMainMenu()
+        void PrepareLobbySelectionFromMainMenu(bool allowSandbox = false)
         {
             SyncPlayerNameToNet();
+            string effectiveHero = !allowSandbox && Loadouts.IsSandboxOnly(selectedLobbyHero)
+                ? (Loadouts.PlayableHeroes.Count > 0 ? Loadouts.PlayableHeroes[0] : Loadouts.Ikki)
+                : selectedLobbyHero;
             if (net != null)
             {
-                net.SelectedHero = selectedLobbyHero;
+                net.SelectedHero = effectiveHero;
                 net.SelectedMaster = selectedLobbyMaster;
             }
-            selectedDraftHero = selectedLobbyHero;
+            selectedDraftHero = effectiveHero;
             selectedDraftMaster = selectedLobbyMaster;
-            inspectedDraftHero = selectedLobbyHero;
+            inspectedDraftHero = effectiveHero;
             inspectedDraftMaster = selectedLobbyMaster;
             ResetRoomSessionState();
         }

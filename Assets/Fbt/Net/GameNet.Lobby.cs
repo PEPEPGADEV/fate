@@ -200,7 +200,7 @@ namespace Fbt.Net
             if (network != null && network.TimeManager != null)
                 network.TimeManager.SetTickRate((ushort)Mathf.RoundToInt(Simulation.TickRate * previewSpeed));
 
-            string hero = ValidHeroOrFirst(SelectedHero);
+            string hero = ValidHeroOrFirst(SelectedHero, allowSandbox: true);
             string master = ValidMasterOrFirst(SelectedMaster);
             string safeName = SanitizePlayerName(PlayerName);
             PlayerName = safeName;
@@ -591,7 +591,7 @@ namespace Fbt.Net
                     LaunchLobbyMatch(RoundState.DefaultBuyTime);
                     break;
                 case LobbyCommandKind.PickHero:
-                    if (Loadouts.HeroKey(strArg) == null) return;
+                    if (Loadouts.HeroKey(strArg) == null || Loadouts.IsSandboxOnly(strArg)) return;
                     if (CurrentLobbyPhase == LobbyPhase.PreMatch) { player.HeroLoadout = strArg; BroadcastLobbyState(); }
                     else if (CurrentLobbyPhase == LobbyPhase.DraftHero && player.Team <= 1 && !player.HeroLocked)
                     {
@@ -755,7 +755,7 @@ namespace Fbt.Net
 
         string ChooseAvailableHero(string preferred, Player self)
         {
-            if (Loadouts.HeroKey(preferred) != null && (!IsHeroLockedByOther(preferred, self) || AreAllPlayableHeroesLocked()))
+            if (Loadouts.HeroKey(preferred) != null && !Loadouts.IsSandboxOnly(preferred) && (!IsHeroLockedByOther(preferred, self) || AreAllPlayableHeroesLocked()))
                 return preferred;
             var playable = Loadouts.PlayableHeroes;
             var free = new List<string>(playable.Count);
@@ -808,8 +808,10 @@ namespace Fbt.Net
             return any;
         }
 
-        static string ValidHeroOrFirst(string h) =>
-            Loadouts.HeroKey(h) != null ? h : (Loadouts.PlayableHeroes.Count > 0 ? Loadouts.PlayableHeroes[0] : Loadouts.Ikki);
+        static string ValidHeroOrFirst(string h, bool allowSandbox = false) =>
+            Loadouts.HeroKey(h) != null && (allowSandbox || !Loadouts.IsSandboxOnly(h))
+                ? h
+                : (Loadouts.PlayableHeroes.Count > 0 ? Loadouts.PlayableHeroes[0] : Loadouts.Ikki);
 
         static string ValidMasterOrFirst(string m) =>
             Loadouts.IsMaster(m) ? m : (Loadouts.PlayableMasters.Count > 0 ? Loadouts.PlayableMasters[0] : Loadouts.Kiritsugu);

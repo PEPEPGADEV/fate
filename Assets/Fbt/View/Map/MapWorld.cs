@@ -14,7 +14,7 @@ namespace Fbt.View
     /// active duel zones (arena / aotk / ubw), and fades tall o_* buildings between camera and hero.
     /// </summary>
     [DefaultExecutionOrder(-80)]
-    public sealed class MapWorld : MonoBehaviour
+    public sealed partial class MapWorld : MonoBehaviour
     {
         public const string ArenaZone = "arena";
         public const float FadedAlpha = 0.22f;
@@ -162,6 +162,7 @@ namespace Fbt.View
         void OnDisable()
         {
             RestoreAllOccluders();
+            ClearGrappleObstacles();
             if (Current == this) Current = null;
             if (GameNet.SpawnResolver == ResolveSpawn) GameNet.SpawnResolver = null;
             if (GameNet.MatchGeometryResolver == ResolveMatchGeometry) GameNet.MatchGeometryResolver = null;

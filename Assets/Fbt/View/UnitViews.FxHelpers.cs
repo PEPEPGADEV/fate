@@ -54,6 +54,7 @@ namespace Fbt.View
             ClearRendSpaceWorldFx();
             ClearLeiHengWorldFx();
             ClearLeiHengTargetStatusFx();
+            ClearHeiWorldFx();
             ClearDecapitations();
             ClearBisections();
             ClearTeterivBeerFx();
@@ -180,6 +181,7 @@ namespace Fbt.View
             Loadouts.LiShuwen => new LiShuwenLoadoutView(),
             Loadouts.LeiHeng => new LeiHengLoadoutView(),
             Loadouts.MetalBat => new MetalBatLoadoutView(),
+            Loadouts.Hei => new HeiLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -193,6 +195,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.LiShuwen || LiShuwenR.Of(unit) != null) return new LiShuwenLoadoutView();
             if (unit.Loadout == Loadouts.LeiHeng || LeiHengD.Of(unit) != null) return new LeiHengLoadoutView();
             if (unit.Loadout == Loadouts.MetalBat || MetalBatD.Of(unit) != null) return new MetalBatLoadoutView();
+            if (unit.Loadout == Loadouts.Hei || HeiD.Of(unit) != null) return new HeiLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -201,7 +204,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,

@@ -213,10 +213,11 @@ namespace Fbt.View
                     }
                 }
 
-                float hpFrac = dead ? 0f
+                bool hideEnemyHp = !isFriendly && !dead && unit.HidesHealthFromEnemies;
+                float hpFrac = dead || hideEnemyHp ? 0f
                     : fogged ? card.LastVisibleHp
                     : unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
-                if (!fogged && !dead) card.LastVisibleHp = hpFrac;
+                if (!fogged && !dead && !hideEnemyHp) card.LastVisibleHp = hpFrac;
 
                 if (Mathf.Abs(hpFrac - card.ShownHp) > 0.001f)
                 {

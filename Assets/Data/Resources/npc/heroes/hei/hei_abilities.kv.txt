@@ -1,0 +1,57 @@
+"DOTAAbilities"
+{
+	//=================================================================================================================
+	// HERO: Hei (BK-201) — Polygon Prototype Kit
+	//=================================================================================================================
+	"hei_d"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"AbilityValues"
+		{
+		}
+	}
+
+	"hei_q"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.22"
+			"custom_cooldown"			"4.0"
+			"range"						"1150"
+			"speed"						"2200"
+			"radius"					"65"
+			"collision_radius"			"55"
+		}
+	}
+
+	"hei_w"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"0"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.2"
+			"custom_cooldown"			"0.25"
+			"max_charges"				"3"
+			"charge_restore_time"		"4.0"
+			"max_range"					"1450"
+			"min_range"					"140"
+			"shoot_duration"			"0.055"
+			"chain_shoot_duration"		"0.042"
+			"start_pull_speed"			"960"
+			"pull_accel"				"5800"
+			"max_pull_speed"			"2050"
+			"max_pull_duration"			"1.15"
+			"release_radius"			"175"
+			"pull_gravity"				"980"
+			"glide_gravity"				"1380"
+			"release_up_boost"			"260"
+			"slide_drag"				"4.2"
+		}
+	}
+}

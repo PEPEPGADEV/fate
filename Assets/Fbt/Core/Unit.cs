@@ -613,6 +613,17 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>True when enemy viewers see a mystery '?' marker instead of this unit's health bar.</summary>
+        public bool HidesHealthFromEnemies
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IPassiveStatsAbility ps && ps.HidesHealthFromEnemies(this)) return true;
+                return false;
+            }
+        }
+
         public bool IsSilenced
         {
             get

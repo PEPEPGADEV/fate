@@ -69,6 +69,16 @@ namespace Fbt.Core
         bool IsExcludedFromCaptureZone(Unit caster);
     }
 
+    /// <summary>Role interface for 3D obstacle-anchoring grapple abilities (e.g. wire swing to roofs, walls, lamps, and trees).</summary>
+    public interface IGrappleAnchorAbility
+    {
+        float GrappleMaxRange(Unit caster);
+        bool CanGrappleNow(Simulation sim, Unit caster);
+        bool IsGrappleActive(Unit caster);
+        bool TryGetGrappleAnchor(Unit caster, out Vector2 anchorXY, out float anchorZ);
+        bool ResolveFallbackAnchor(Simulation sim, Unit caster, Vector2 groundPoint, out Vector2 anchorXY, out float anchorZ);
+    }
+
     public abstract class Ability
     {
         /// <summary>Simulated seconds on the caster's clock; 0 = instant.</summary>
@@ -123,6 +133,9 @@ namespace Fbt.Core
         protected internal virtual Ability ActiveForm(Simulation sim, Unit caster) => this;
         protected internal virtual Ability OverrideSlotForm(Simulation sim, Unit caster, Ability slot) => null;
         protected internal virtual bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled) { handled = false; return false; }
+
+        /// <summary>Intercepts non-cast unit orders (e.g. Move or Stop) while this ability owns an active state; return true when consumed.</summary>
+        protected internal virtual bool TryInterceptOrder(Simulation sim, Unit caster, Order order) => false;
 
         /// <summary>Extra cast condition beyond cooldown and control (Lua CaptureCustomCastContext returning nil).</summary>
         protected internal virtual bool CanCast(Simulation sim, Unit caster) => true;
@@ -439,6 +452,7 @@ namespace Fbt.Core
         float IncomingDamageAmpPercent(Unit owner) => 0f;
         bool GrantsPersistentInvisibility(Unit owner) => false;
         bool GrantsCamouflage(Unit owner) => false;
+        bool HidesHealthFromEnemies(Unit owner) => false;
     }
 
     /// <summary>Role interface for abilities that open an item-projection picker instead of casting blind.</summary>

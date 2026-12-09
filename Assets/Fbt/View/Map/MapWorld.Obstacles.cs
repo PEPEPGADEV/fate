@@ -1,0 +1,537 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Fbt.View
+{
+    public sealed partial class MapWorld
+    {
+        const int ObstacleGridDim = 8;
+        const int ObstacleGridThresholdTris = 128;
+
+        sealed class GrappleObstacleEntry
+        {
+            public MeshRenderer Renderer;
+            public Mesh Mesh;
+            public string Zone;
+            public Bounds WorldBounds;
+            public Bounds LocalBounds;
+            public Vector3[] Verts;
+            public int[] Tris;
+            public bool MeshDataCached;
+            // Optional 8x8 local-XZ spatial grid for large merged chunks (*_OptChunks).
+            public bool HasGrid;
+            public float GridMinX, GridMinZ, GridInvCellX, GridInvCellZ;
+            public int[] CellOffsets; // length = ObstacleGridDim * ObstacleGridDim + 1
+            public int[] CellTris;    // triangle start indices (multiples of 3)
+        }
+
+        struct ObstacleCandidate
+        {
+            public GrappleObstacleEntry Entry;
+            public float BoundsDist;
+        }
+
+        static readonly Vector2[] SnapOffsets =
+        {
+            new Vector2(0f, 0.014f),
+            new Vector2(0f, -0.014f),
+            new Vector2(0.014f, 0f),
+            new Vector2(-0.014f, 0f),
+        };
+
+        readonly List<GrappleObstacleEntry> grappleObstacles = new List<GrappleObstacleEntry>(256);
+        readonly List<ObstacleCandidate> obstacleCandidates = new List<ObstacleCandidate>(32);
+        bool grappleObstaclesBuilt;
+        int rayStampCounter;
+        int[] triStampScratch = Array.Empty<int>();
+
+        void ClearGrappleObstacles()
+        {
+            grappleObstacles.Clear();
+            obstacleCandidates.Clear();
+            grappleObstaclesBuilt = false;
+        }
+
+        void EnsureGrappleObstacles()
+        {
+            if (grappleObstaclesBuilt) return;
+            grappleObstaclesBuilt = true;
+            grappleObstacles.Clear();
+            if (arenaBase != null) CollectGrappleObstaclesUnder(arenaBase, ArenaZone, forceIncludeAll: false, requireExplicitObstacle: false);
+            if (cityDress != null) CollectGrappleObstaclesUnder(cityDress, ArenaZone, forceIncludeAll: false, requireExplicitObstacle: false);
+            if (trees != null) CollectGrappleObstaclesUnder(trees, ArenaZone, forceIncludeAll: true, requireExplicitObstacle: false);
+            if (streetLamps != null) CollectGrappleObstaclesUnder(streetLamps, ArenaZone, forceIncludeAll: true, requireExplicitObstacle: false);
+            if (outskirtsPort != null) CollectGrappleObstaclesUnder(outskirtsPort, ArenaZone, forceIncludeAll: false, requireExplicitObstacle: false);
+            if (river != null) CollectGrappleObstaclesUnder(river, ArenaZone, forceIncludeAll: false, requireExplicitObstacle: false);
+            if (relief != null) CollectGrappleObstaclesUnder(relief, ArenaZone, forceIncludeAll: false, requireExplicitObstacle: true);
+            foreach (var kv in extraZones)
+            {
+                if (kv.Value != null) CollectGrappleObstaclesUnder(kv.Value, kv.Key, forceIncludeAll: false, requireExplicitObstacle: false);
+            }
+        }
+
+        static bool IsLeafOrFoliageRenderer(MeshRenderer mr)
+        {
+            string n = mr.gameObject.name;
+            if (n.IndexOf("leaf", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("leaves", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("foliage", StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            var mats = mr.sharedMaterials;
+            if (mats != null)
+            {
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var sh = mats[i] != null ? mats[i].shader : null;
+                    if (sh != null && sh.name == "Fbt/Map/FuyukiLeaf") return true;
+                }
+            }
+            return false;
+        }
+
+        static bool IsExcludedGroundOrDecorName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return true;
+            string n = name.ToLowerInvariant();
+            if (n.Contains("shadowproxy") || n.Contains("shadow_proxy")) return true;
+            if (n.StartsWith("m_mod_", StringComparison.Ordinal) || n.StartsWith("m_ubw_", StringComparison.Ordinal)) return true;
+            if (n.Contains("decal") || n.Contains("puddle") || n.Contains("water") || n.Contains("river_surface")) return true;
+            if (n.Contains("road") || n.Contains("ground") || n.Contains("terrain") || n.Contains("sidewalk") || n.Contains("plaza")) return true;
+            if (n.Contains("weeds") || n.Contains("petals") || n.Contains("leaves") || n.Contains("leaf") || n.Contains("grass") || n.Contains("steps_") || n.Contains("stairs")) return true;
+            if (n.StartsWith("o_ubw_gear", StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        void CollectGrappleObstaclesUnder(Transform root, string zoneName, bool forceIncludeAll, bool requireExplicitObstacle)
+        {
+            var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var mr = renderers[i];
+                if (mr == null || !mr.enabled || !mr.gameObject.activeSelf) continue;
+                if (mr.shadowCastingMode == ShadowCastingMode.ShadowsOnly) continue;
+                // Never raycast tens of thousands of alpha-cutout tree leaf cards; tree trunks remain grappleable.
+                if (IsLeafOrFoliageRenderer(mr)) continue;
+
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null) continue;
+
+                var role = mr.GetComponent<MapSurfaceRole>();
+                if (role != null)
+                {
+                    if (role.Role == MapSurfaceKind.Ignored || role.Role == MapSurfaceKind.WalkableGround) continue;
+                    if (requireExplicitObstacle && role.Role != MapSurfaceKind.Obstacle && !role.IsOccluder) continue;
+                    if (role.Role != MapSurfaceKind.Obstacle && !role.IsOccluder && !forceIncludeAll && IsExcludedGroundOrDecorName(mr.gameObject.name))
+                        continue;
+                }
+                else
+                {
+                    if (requireExplicitObstacle) continue;
+                    if (!forceIncludeAll)
+                    {
+                        if (IsExcludedGroundOrDecorName(mr.gameObject.name)) continue;
+                        if (mr.bounds.size.y < 0.40f) continue;
+                    }
+                }
+
+                var wb = mr.bounds;
+                if (wb.size.sqrMagnitude < 1e-4f) continue;
+
+                grappleObstacles.Add(new GrappleObstacleEntry
+                {
+                    Renderer = mr,
+                    Mesh = mf.sharedMesh,
+                    Zone = zoneName,
+                    WorldBounds = wb,
+                    LocalBounds = mf.sharedMesh.bounds,
+                });
+            }
+        }
+
+        static void BuildMeshSpatialGrid(GrappleObstacleEntry e)
+        {
+            e.MeshDataCached = true;
+            e.Verts = e.Mesh.vertices;
+            e.Tris = e.Mesh.triangles;
+            if (e.Verts == null || e.Tris == null) return;
+            int triCount = e.Tris.Length / 3;
+            if (triCount <= ObstacleGridThresholdTris) return;
+
+            var lb = e.LocalBounds;
+            float sizeX = MathF.Max(0.01f, lb.size.x);
+            float sizeZ = MathF.Max(0.01f, lb.size.z);
+            float minX = lb.min.x;
+            float minZ = lb.min.z;
+            float invX = ObstacleGridDim / sizeX;
+            float invZ = ObstacleGridDim / sizeZ;
+            const int cellCount = ObstacleGridDim * ObstacleGridDim;
+
+            var counts = new int[cellCount];
+            var verts = e.Verts;
+            var tris = e.Tris;
+            int totalRefs = 0;
+
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                var v0 = verts[tris[t]];
+                var v1 = verts[tris[t + 1]];
+                var v2 = verts[tris[t + 2]];
+                float x0 = MathF.Min(v0.x, MathF.Min(v1.x, v2.x));
+                float x1 = MathF.Max(v0.x, MathF.Max(v1.x, v2.x));
+                float z0 = MathF.Min(v0.z, MathF.Min(v1.z, v2.z));
+                float z1 = MathF.Max(v0.z, MathF.Max(v1.z, v2.z));
+
+                int cx0 = Math.Clamp((int)((x0 - minX) * invX), 0, ObstacleGridDim - 1);
+                int cx1 = Math.Clamp((int)((x1 - minX) * invX), 0, ObstacleGridDim - 1);
+                int cz0 = Math.Clamp((int)((z0 - minZ) * invZ), 0, ObstacleGridDim - 1);
+                int cz1 = Math.Clamp((int)((z1 - minZ) * invZ), 0, ObstacleGridDim - 1);
+
+                for (int cz = cz0; cz <= cz1; cz++)
+                {
+                    int row = cz * ObstacleGridDim;
+                    for (int cx = cx0; cx <= cx1; cx++)
+                    {
+                        counts[row + cx]++;
+                        totalRefs++;
+                    }
+                }
+            }
+
+            var offsets = new int[cellCount + 1];
+            int acc = 0;
+            for (int i = 0; i < cellCount; i++)
+            {
+                offsets[i] = acc;
+                acc += counts[i];
+            }
+            offsets[cellCount] = acc;
+
+            var cellTris = new int[totalRefs];
+            var cursor = new int[cellCount];
+            Array.Copy(offsets, cursor, cellCount);
+
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                var v0 = verts[tris[t]];
+                var v1 = verts[tris[t + 1]];
+                var v2 = verts[tris[t + 2]];
+                float x0 = MathF.Min(v0.x, MathF.Min(v1.x, v2.x));
+                float x1 = MathF.Max(v0.x, MathF.Max(v1.x, v2.x));
+                float z0 = MathF.Min(v0.z, MathF.Min(v1.z, v2.z));
+                float z1 = MathF.Max(v0.z, MathF.Max(v1.z, v2.z));
+
+                int cx0 = Math.Clamp((int)((x0 - minX) * invX), 0, ObstacleGridDim - 1);
+                int cx1 = Math.Clamp((int)((x1 - minX) * invX), 0, ObstacleGridDim - 1);
+                int cz0 = Math.Clamp((int)((z0 - minZ) * invZ), 0, ObstacleGridDim - 1);
+                int cz1 = Math.Clamp((int)((z1 - minZ) * invZ), 0, ObstacleGridDim - 1);
+
+                for (int cz = cz0; cz <= cz1; cz++)
+                {
+                    int row = cz * ObstacleGridDim;
+                    for (int cx = cx0; cx <= cx1; cx++)
+                        cellTris[cursor[row + cx]++] = t;
+                }
+            }
+
+            e.HasGrid = true;
+            e.GridMinX = minX;
+            e.GridMinZ = minZ;
+            e.GridInvCellX = invX;
+            e.GridInvCellZ = invZ;
+            e.CellOffsets = offsets;
+            e.CellTris = cellTris;
+        }
+
+        /// <summary>
+        /// Exact 3D obstacle raycast (including rooftops, roof peaks, walls, lamps, and tree trunks) with a subtle
+        /// angular snap fallback for thin lampposts and roof eaves. Call on discrete clicks, not every idle frame.
+        /// </summary>
+        public bool TryRayObstacleWithSnap(Ray ray, Vector3 casterWorld, float maxRangeMeters, out Vector3 worldHit, out Vector3 worldNormal)
+        {
+            if (TryRayObstacle(ray, casterWorld, maxRangeMeters, out worldHit, out worldNormal))
+                return true;
+
+            Vector3 dir = ray.direction.normalized;
+            Vector3 right = Vector3.Cross(Vector3.up, dir);
+            if (right.sqrMagnitude < 1e-4f) right = Vector3.right;
+            else right.Normalize();
+            Vector3 up = Vector3.Cross(dir, right).normalized;
+
+            float bestDist = float.PositiveInfinity;
+            bool found = false;
+            worldHit = default;
+            worldNormal = Vector3.up;
+            for (int i = 0; i < SnapOffsets.Length; i++)
+            {
+                var off = SnapOffsets[i];
+                var jitterRay = new Ray(ray.origin, (dir + right * off.x + up * off.y).normalized);
+                if (TryRayObstacle(jitterRay, casterWorld, maxRangeMeters, out var hit, out var n))
+                {
+                    float d = (hit - ray.origin).sqrMagnitude;
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        worldHit = hit;
+                        worldNormal = n;
+                        found = true;
+                    }
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// Casts <paramref name="ray"/> against active zone obstacle meshes (rooftops, walls, trees, streetlamps, props),
+        /// returning the nearest valid 3D surface hit within <paramref name="maxRangeMeters"/> of <paramref name="casterWorld"/>.
+        /// </summary>
+        public bool TryRayObstacle(Ray ray, Vector3 casterWorld, float maxRangeMeters, out Vector3 worldHit, out Vector3 worldNormal)
+        {
+            worldHit = default;
+            worldNormal = Vector3.up;
+            EnsureGrappleObstacles();
+            if (grappleObstacles.Count == 0) return false;
+
+            string activeZone = string.IsNullOrEmpty(shownZone) ? ArenaZone : shownZone;
+            float rangeLimit = maxRangeMeters + 0.65f;
+            float rangeLimitSq = rangeLimit * rangeLimit;
+            float broadLimit = rangeLimit + 2.5f;
+            float broadLimitSq = broadLimit * broadLimit;
+
+            obstacleCandidates.Clear();
+            for (int i = 0; i < grappleObstacles.Count; i++)
+            {
+                var e = grappleObstacles[i];
+                if (e.Renderer == null || e.Mesh == null || e.Zone != activeZone || !e.Renderer.gameObject.activeInHierarchy)
+                    continue;
+                var closest = e.WorldBounds.ClosestPoint(casterWorld);
+                float dx = closest.x - casterWorld.x, dz = closest.z - casterWorld.z;
+                if (dx * dx + dz * dz > broadLimitSq) continue;
+                if (e.WorldBounds.IntersectRay(ray, out float bDist) && bDist >= -0.5f)
+                    obstacleCandidates.Add(new ObstacleCandidate { Entry = e, BoundsDist = MathF.Max(0f, bDist) });
+            }
+
+            if (obstacleCandidates.Count == 0) return false;
+            obstacleCandidates.Sort((a, b) => a.BoundsDist.CompareTo(b.BoundsDist));
+
+            float bestT = float.PositiveInfinity;
+            bool hitAny = false;
+
+            for (int c = 0; c < obstacleCandidates.Count; c++)
+            {
+                var cand = obstacleCandidates[c];
+                if (cand.BoundsDist > bestT) break;
+
+                var e = cand.Entry;
+                var tr = e.Renderer.transform;
+                var w2l = tr.worldToLocalMatrix;
+                var l2w = tr.localToWorldMatrix;
+
+                Vector3 localOrigin = w2l.MultiplyPoint3x4(ray.origin);
+                Vector3 localDir = w2l.MultiplyVector(ray.direction);
+                float localDirLen = localDir.magnitude;
+                if (localDirLen < 1e-6f) continue;
+                Vector3 localDirNorm = localDir / localDirLen;
+
+                if (!TryClipRayToAabb(localOrigin, localDirNorm, e.LocalBounds.min, e.LocalBounds.max, out float tEnterLocal, out float tExitLocal))
+                    continue;
+                float worldBoundsT = tEnterLocal / localDirLen;
+                if (worldBoundsT > bestT) continue;
+
+                if (e.Mesh.isReadable)
+                {
+                    if (!e.MeshDataCached) BuildMeshSpatialGrid(e);
+                    var verts = e.Verts;
+                    var tris = e.Tris;
+                    if (verts == null || tris == null || tris.Length < 3) continue;
+
+                    if (e.HasGrid)
+                    {
+                        float tMaxLocal = MathF.Min(tExitLocal, bestT * localDirLen);
+                        if (RaycastGridTriangles(e, ray, localOrigin, localDirNorm, localDirLen, tEnterLocal, tMaxLocal,
+                            l2w, casterWorld, rangeLimitSq, ref bestT, ref worldHit, ref worldNormal))
+                            hitAny = true;
+                    }
+                    else
+                    {
+                        for (int t = 0; t + 2 < tris.Length; t += 3)
+                        {
+                            var v0 = verts[tris[t]];
+                            var v1 = verts[tris[t + 1]];
+                            var v2 = verts[tris[t + 2]];
+                            if (!IntersectRayTriangle(localOrigin, localDirNorm, v0, v1, v2, out float localT, out var localN))
+                                continue;
+                            float worldT = localT / localDirLen;
+                            if (worldT <= 0.01f || worldT >= bestT) continue;
+
+                            Vector3 wHit = ray.origin + ray.direction * worldT;
+                            if (!IsValidObstacleHit(wHit, casterWorld, rangeLimitSq)) continue;
+
+                            bestT = worldT;
+                            worldHit = wHit;
+                            Vector3 wn = l2w.MultiplyVector(localN);
+                            worldNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
+                            hitAny = true;
+                        }
+                    }
+                }
+                else
+                {
+                    float worldT = MathF.Max(0.01f, worldBoundsT);
+                    if (worldT < bestT)
+                    {
+                        Vector3 wHit = ray.origin + ray.direction * worldT;
+                        if (IsValidObstacleHit(wHit, casterWorld, rangeLimitSq))
+                        {
+                            bestT = worldT;
+                            worldHit = wHit;
+                            worldNormal = Vector3.up;
+                            hitAny = true;
+                        }
+                    }
+                }
+            }
+
+            return hitAny;
+        }
+
+        bool RaycastGridTriangles(
+            GrappleObstacleEntry e,
+            Ray worldRay,
+            Vector3 localOrigin,
+            Vector3 localDir,
+            float localDirLen,
+            float tEnter,
+            float tExit,
+            Matrix4x4 l2w,
+            Vector3 casterWorld,
+            float rangeLimitSq,
+            ref float bestT,
+            ref Vector3 worldHit,
+            ref Vector3 worldNormal)
+        {
+            if (tExit < tEnter) return false;
+            var verts = e.Verts;
+            var tris = e.Tris;
+            int triCount = tris.Length / 3;
+            if (triStampScratch.Length < triCount)
+                triStampScratch = new int[Math.Max(triCount, triStampScratch.Length * 2)];
+            int stamp = ++rayStampCounter;
+            if (stamp == int.MaxValue)
+            {
+                Array.Clear(triStampScratch, 0, triStampScratch.Length);
+                stamp = rayStampCounter = 1;
+            }
+
+            Vector3 p0 = localOrigin + localDir * tEnter;
+            Vector3 p1 = localOrigin + localDir * tExit;
+            int cx0 = Math.Clamp((int)((MathF.Min(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
+            int cx1 = Math.Clamp((int)((MathF.Max(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
+            int cz0 = Math.Clamp((int)((MathF.Min(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
+            int cz1 = Math.Clamp((int)((MathF.Max(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
+
+            bool hitAny = false;
+            var offsets = e.CellOffsets;
+            var cellTris = e.CellTris;
+
+            for (int cz = cz0; cz <= cz1; cz++)
+            {
+                int row = cz * ObstacleGridDim;
+                for (int cx = cx0; cx <= cx1; cx++)
+                {
+                    int cellIdx = row + cx;
+                    int start = offsets[cellIdx];
+                    int end = offsets[cellIdx + 1];
+                    for (int k = start; k < end; k++)
+                    {
+                        int t = cellTris[k];
+                        int triIdx = t / 3;
+                        if (triStampScratch[triIdx] == stamp) continue;
+                        triStampScratch[triIdx] = stamp;
+
+                        var v0 = verts[tris[t]];
+                        var v1 = verts[tris[t + 1]];
+                        var v2 = verts[tris[t + 2]];
+                        if (!IntersectRayTriangle(localOrigin, localDir, v0, v1, v2, out float localT, out var localN))
+                            continue;
+                        float worldT = localT / localDirLen;
+                        if (worldT <= 0.01f || worldT >= bestT) continue;
+
+                        Vector3 wHit = worldRay.origin + worldRay.direction * worldT;
+                        if (!IsValidObstacleHit(wHit, casterWorld, rangeLimitSq)) continue;
+
+                        bestT = worldT;
+                        worldHit = wHit;
+                        Vector3 wn = l2w.MultiplyVector(localN);
+                        worldNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
+                        hitAny = true;
+                    }
+                }
+            }
+            return hitAny;
+        }
+
+        static bool TryClipRayToAabb(Vector3 orig, Vector3 dir, Vector3 min, Vector3 max, out float tMin, out float tMax)
+        {
+            tMin = 0f;
+            tMax = float.PositiveInfinity;
+            if (!ClipSlab(orig.x, dir.x, min.x, max.x, ref tMin, ref tMax)) return false;
+            if (!ClipSlab(orig.y, dir.y, min.y, max.y, ref tMin, ref tMax)) return false;
+            if (!ClipSlab(orig.z, dir.z, min.z, max.z, ref tMin, ref tMax)) return false;
+            return tMax >= tMin && tMax >= 0f;
+
+            static bool ClipSlab(float o, float d, float lo, float hi, ref float t0, ref float t1)
+            {
+                if (MathF.Abs(d) < 1e-7f) return o >= lo && o <= hi;
+                float inv = 1f / d;
+                float a = (lo - o) * inv;
+                float b = (hi - o) * inv;
+                if (a > b) (a, b) = (b, a);
+                if (a > t0) t0 = a;
+                if (b < t1) t1 = b;
+                return t0 <= t1;
+            }
+        }
+
+        bool IsValidObstacleHit(Vector3 wHit, Vector3 casterWorld, float rangeLimitSq)
+        {
+            float dx = wHit.x - casterWorld.x, dz = wHit.z - casterWorld.z;
+            float horizSq = dx * dx + dz * dz;
+            if (horizSq > rangeLimitSq || horizSq < 0.45f * 0.45f) return false;
+
+            float groundY = GroundHeightWorld(wHit.x, wHit.z);
+            if (wHit.y >= groundY + 0.30f) return true;
+            if (nav.IsLoaded)
+            {
+                var sim = WorldScale.ToSim(wHit);
+                return !nav.IsWalkablePoint(sim.X, sim.Y);
+            }
+            return false;
+        }
+
+        static bool IntersectRayTriangle(Vector3 orig, Vector3 dir, Vector3 v0, Vector3 v1, Vector3 v2, out float t, out Vector3 normal)
+        {
+            t = 0f;
+            normal = Vector3.up;
+            Vector3 e1 = v1 - v0;
+            Vector3 e2 = v2 - v0;
+            Vector3 p = Vector3.Cross(dir, e2);
+            float det = Vector3.Dot(e1, p);
+            if (MathF.Abs(det) < 1e-6f) return false;
+            float invDet = 1f / det;
+            Vector3 s = orig - v0;
+            float u = Vector3.Dot(s, p) * invDet;
+            if (u < 0f || u > 1f) return false;
+            Vector3 q = Vector3.Cross(s, e1);
+            float v = Vector3.Dot(dir, q) * invDet;
+            if (v < 0f || u + v > 1f) return false;
+            float hitT = Vector3.Dot(e2, q) * invDet;
+            if (hitT <= 0.001f) return false;
+            t = hitT;
+            normal = Vector3.Cross(e1, e2);
+            if (det < 0f) normal = -normal;
+            return true;
+        }
+    }
+}

@@ -1,0 +1,135 @@
+{
+  "primaryMeshSource": "hei.fbx",
+  "scale": 1.98,
+  "materials": [
+    { "from": "imported material 1", "texture": "hei.png", "twoSided": true },
+    { "from": "imported material 2", "texture": "hei.png", "twoSided": true }
+  ],
+  "hiddenNodes": [
+    "Geoset_1"
+  ],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "hei.fbx",
+      "startFrame": 10,
+      "endFrame": 70,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "walk",
+      "source": "hei.fbx",
+      "startFrame": 90,
+      "endFrame": 110,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "death",
+      "source": "hei.fbx",
+      "startFrame": 130,
+      "endFrame": 175,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "attack_1",
+      "source": "hei.fbx",
+      "startFrame": 190,
+      "endFrame": 214,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "attack_2",
+      "source": "hei.fbx",
+      "startFrame": 230,
+      "endFrame": 254,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "spell_1",
+      "source": "hei.fbx",
+      "startFrame": 270,
+      "endFrame": 315,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true },
+        { "frame": 19, "node": "Geoset_1", "visible": false },
+        { "frame": 45, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "spell_2",
+      "source": "hei.fbx",
+      "startFrame": 330,
+      "endFrame": 331,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": false }
+      ]
+    },
+    {
+      "name": "spell_3",
+      "source": "hei.fbx",
+      "startFrame": 350,
+      "endFrame": 380,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "spell_4",
+      "source": "hei.fbx",
+      "startFrame": 400,
+      "endFrame": 460,
+      "looping": false,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    },
+    {
+      "name": "qq_1179298123",
+      "source": "hei.fbx",
+      "startFrame": 480,
+      "endFrame": 480,
+      "looping": true,
+      "fadeIn": 0.2,
+      "fadeOut": 0.2,
+      "bodygroups": [
+        { "frame": 0, "node": "Geoset_1", "visible": true }
+      ]
+    }
+  ]
+}
