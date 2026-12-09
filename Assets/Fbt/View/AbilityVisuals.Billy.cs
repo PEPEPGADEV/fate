@@ -167,7 +167,7 @@ namespace Fbt.View
                     .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0")))
                     .Stat("Расход", $"{DescriptionBlocks.Val("1")} патрон {DescriptionBlocks.Muted("· без рикошета · повреждает варды")}")
                     .Talent("red", "ГЛАЗАМИ СТРЕЛКА",
-                        $"Мгновенный выстрел без задержки и без остановки движения, перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonQCooldown, "0.##"))}, попадание в голову наносит {DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(BillyTalents.FirstPersonHeadshotMult, "0.##")}")} урона. Общая дальность с W отмечена кругом на земле.")
+                        $"Мгновенный выстрел без задержки и без остановки движения, перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonQCooldown, "0.##"))}, урон снижен на {DescriptionBlocks.Ctrl("50%")}, попадание в голову наносит {DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(BillyTalents.FirstPersonHeadshotMult, "0.##")}")} урона. Общая дальность с W отмечена кругом на земле.")
                     .ToString();
             }
             return DescriptionBlocks.Create()

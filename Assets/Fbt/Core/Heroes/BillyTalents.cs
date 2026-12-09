@@ -76,6 +76,7 @@ namespace Fbt.Core
         // Red 1 tuning
         public const float FirstPersonQCooldown = 0.45f;
         public const float FirstPersonQCastTime = 0f;
+        public const float FirstPersonQDamageMult = 0.5f;
         public const float FirstPersonHeadshotMult = 1.35f;
         public const float FirstPersonQHeadRadius = 28f;
         public const float FirstPersonQHeadBelow = 22f;

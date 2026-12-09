@@ -321,7 +321,9 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(billy, Order.CastVector(0, new Vector2(1000f, 0f), -0.14f)));
             Run(sim, 0.20);
             float bodyDmg = bodyHpBefore - bodyTarget.Health;
-            Assert.Greater(bodyDmg, 50f, "Body-pitched FPS Q must damage target.");
+            float expectedBodyRaw = billy.Agility * q.AgiMult * BillyTalents.FirstPersonQDamageMult;
+            float expectedBodyDmg = sim.EstimateHitDamage(billy, bodyTarget, expectedBodyRaw, magical: true);
+            Assert.AreEqual(expectedBodyDmg, bodyDmg, 0.5f, "Body-pitched FPS Q must deal exact halved (50%) Q damage.");
 
             Run(sim, 0.50);
             float headPitch = BillyCombo.HeadshotPitchTo(sim, billy, headTarget, BillyTalents.FirstPersonQMaxPitchRad);

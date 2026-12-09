@@ -129,6 +129,7 @@ namespace Fbt.View
         sealed class GloveModelTemplate
         {
             public Mesh Mesh;
+            public bool OwnsMesh;
             public string[] BoneNames;
             public string RootBoneName;
             public RigSlotKind[] SubmeshKinds;
@@ -498,6 +499,23 @@ namespace Fbt.View
                 if (packPrefab == null) return;
 
                 var smrs = packPrefab.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                Dictionary<string, Matrix4x4> slickBindposes = null;
+                for (int i = 0; i < smrs.Length; i++)
+                {
+                    var smr = smrs[i];
+                    if (smr == null || smr.sharedMesh == null) continue;
+                    if (!TryParseGloveModelName(smr.name, out var m) || m != BillyGloveModel.Slick) continue;
+                    var srcBones = smr.bones;
+                    var srcBps = smr.sharedMesh.bindposes;
+                    if (srcBones == null || srcBps == null) break;
+                    int count = Mathf.Min(srcBones.Length, srcBps.Length);
+                    slickBindposes = new Dictionary<string, Matrix4x4>(count, StringComparer.OrdinalIgnoreCase);
+                    for (int b = 0; b < count; b++)
+                        if (srcBones[b] != null && !string.IsNullOrEmpty(srcBones[b].name) && !slickBindposes.ContainsKey(srcBones[b].name))
+                            slickBindposes[srcBones[b].name] = srcBps[b];
+                    break;
+                }
+
                 for (int i = 0; i < smrs.Length; i++)
                 {
                     var smr = smrs[i];
@@ -509,14 +527,47 @@ namespace Fbt.View
                     for (int b = 0; b < boneNames.Length; b++)
                         boneNames[b] = srcBones[b] != null ? srcBones[b].name : string.Empty;
 
+                    Mesh mesh = smr.sharedMesh;
+                    bool ownsMesh = false;
+                    // Non-Slick meshes in cs2_gloves_pack.fbx were exported with scale=(1,1,1) rot=(270,0,0)
+                    // while vertices live in Gloves_slick's inch space, baking ~39.37x bindposes that blow up
+                    // the gloves off-screen when mounted on the 0.0254-scaled knife/revolver SMRs.
+                    if (model != BillyGloveModel.Slick && slickBindposes != null && NeedsGloveBindposeFix(mesh))
+                    {
+                        var origBps = mesh.bindposes;
+                        var fixedBps = new Matrix4x4[origBps.Length];
+                        for (int b = 0; b < origBps.Length; b++)
+                        {
+                            string bn = b < boneNames.Length ? boneNames[b] : string.Empty;
+                            fixedBps[b] = !string.IsNullOrEmpty(bn) && slickBindposes.TryGetValue(bn, out var bp)
+                                ? bp : origBps[b];
+                        }
+                        mesh = Instantiate(mesh);
+                        mesh.name = smr.sharedMesh.name + "_NormalizedBp";
+                        mesh.hideFlags = HideFlags.HideAndDontSave;
+                        mesh.bindposes = fixedBps;
+                        ownsMesh = true;
+                    }
+
                     gloveTemplates[(int)model] = new GloveModelTemplate
                     {
-                        Mesh = smr.sharedMesh,
+                        Mesh = mesh,
+                        OwnsMesh = ownsMesh,
                         BoneNames = boneNames,
                         RootBoneName = smr.rootBone != null ? smr.rootBone.name : string.Empty,
                         SubmeshKinds = RiggedViewmodelRig.ClassifySmrSubmeshes(smr, isWeaponSmr: false),
                     };
                 }
+            }
+
+            static bool NeedsGloveBindposeFix(Mesh mesh)
+            {
+                if (mesh == null) return false;
+                var bps = mesh.bindposes;
+                if (bps == null || bps.Length == 0) return false;
+                var bp0 = bps[0];
+                float col0LenSq = bp0.m00 * bp0.m00 + bp0.m10 * bp0.m10 + bp0.m20 * bp0.m20;
+                return col0LenSq > 4f;
             }
 
             static bool TryParseGloveModelName(string smrName, out BillyGloveModel model)
@@ -602,6 +653,12 @@ namespace Fbt.View
                 RevolverHandsRig = null;
                 RevolverAttempted = false;
                 glovesPackAttempted = false;
+                for (int i = 0; i < gloveTemplates.Length; i++)
+                {
+                    var t = gloveTemplates[i];
+                    if (t != null && t.OwnsMesh && t.Mesh != null)
+                        DestroyBakedMesh(ref t.Mesh);
+                }
                 Array.Clear(gloveTemplates, 0, gloveTemplates.Length);
                 TexturesLoaded = false;
                 GloveLeft = GloveRight = BareArm = null;

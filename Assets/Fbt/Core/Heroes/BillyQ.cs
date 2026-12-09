@@ -114,7 +114,8 @@ namespace Fbt.Core
             + (BillyTalents.HasLongBarrel(caster) ? BillyTalents.LongBarrelRangeBonus : 0f);
 
         public float EffectiveAgiMult(Unit caster) =>
-            AgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQPrimaryAgiBonus : 0f);
+            (AgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQPrimaryAgiBonus : 0f))
+            * (BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQDamageMult : 1f);
 
         public float EffectiveRicochetAgiMult(Unit caster) =>
             RicochetAgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQRicochetAgiBonus : 0f);
@@ -309,8 +310,10 @@ namespace Fbt.Core
             bool isRicochet = projectile.Variant == VariantRicochet || projectile.Variant == VariantRicochetD;
             bool isHeadshot = target != null && target.Kind != UnitKind.Ward
                 && EvaluateFpProjectileZone(sim, source, projectile, target) == BillyShotZone.Head;
-            float raw = attacker.Agility * (isRicochet ? EffectiveRicochetAgiMult(attacker) : EffectiveAgiMult(attacker))
-                * (isHeadshot ? BillyTalents.FirstPersonHeadshotMult : 1f);
+            float mult = isRicochet
+                ? EffectiveRicochetAgiMult(attacker)
+                : EffectiveAgiMult(attacker) * (attacker != source && BillyTalents.HasFirstPerson(source) ? BillyTalents.FirstPersonQDamageMult : 1f);
+            float raw = attacker.Agility * mult * (isHeadshot ? BillyTalents.FirstPersonHeadshotMult : 1f);
             return sim.EstimateHitDamage(attacker, target, raw, magical: true);
         }
 
@@ -327,8 +330,10 @@ namespace Fbt.Core
             bool isRicochet = projectile.Variant == VariantRicochet || projectile.Variant == VariantRicochetD;
             bool empowered = projectile.Variant == VariantPrimaryD || projectile.Variant == VariantRicochetD;
             bool isHeadshot = !isRicochet && EvaluateFpProjectileZone(sim, source, projectile, target) == BillyShotZone.Head;
-            float raw = attacker.Agility * (isRicochet ? EffectiveRicochetAgiMult(attacker) : EffectiveAgiMult(attacker))
-                * (isHeadshot ? BillyTalents.FirstPersonHeadshotMult : 1f);
+            float mult = isRicochet
+                ? EffectiveRicochetAgiMult(attacker)
+                : EffectiveAgiMult(attacker) * (attacker != source && BillyTalents.HasFirstPerson(source) ? BillyTalents.FirstPersonQDamageMult : 1f);
+            float raw = attacker.Agility * mult * (isHeadshot ? BillyTalents.FirstPersonHeadshotMult : 1f);
             float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
             if (sim.WasHitCountered(attacker, target, dealt)) return;
 

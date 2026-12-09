@@ -237,6 +237,7 @@ namespace Fbt.View
 
                         var depthDesc = colorDesc;
                         depthDesc.name = "_FbtNoirXRayDepth";
+                        depthDesc.colorFormat = GraphicsFormat.None;
                         depthDesc.depthBufferBits = DepthBits.Depth24;
                         depthDesc.msaaSamples = MSAASamples.None;
                         depthDesc.bindTextureMS = false;
@@ -359,10 +360,12 @@ namespace Fbt.View
                         lastGunMat = Material;
                     }
 
-                    var vmDepthDesc = colorDesc;
+                    var gunTargetDesc = renderGraph.GetTextureDesc(gunTarget);
+                    var vmDepthDesc = gunTargetDesc;
                     vmDepthDesc.name = "_FbtNoirGunDepth";
+                    vmDepthDesc.colorFormat = GraphicsFormat.None;
                     vmDepthDesc.depthBufferBits = DepthBits.Depth24;
-                    vmDepthDesc.msaaSamples = MSAASamples.None;
+                    vmDepthDesc.msaaSamples = gunTargetDesc.msaaSamples;
                     vmDepthDesc.bindTextureMS = false;
                     vmDepthDesc.clearBuffer = true;
                     var vmDepth = renderGraph.CreateTexture(vmDepthDesc);

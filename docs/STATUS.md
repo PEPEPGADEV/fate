@@ -41,6 +41,11 @@ EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
   `PatchNotesPanel.cs`): offline `GameNet.IsSoloSandbox`, verified lobby bind, VanishStep 1s fade, CraftBeer
   2000g/30s CD, DanteClock Purple tier 10000g/90s CD basic-dispellable, and targeted PigBrick dispel.
 
+- **Billy FPS fixes & balance** (`UnitViews.BillyKnifeRigs.cs`, `HoverOutlineRenderFeature.NoirAim.cs`, `BillyTalents.cs`,
+  `BillyQ.cs`, `AbilityVisuals.Billy.cs`, `TalentVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyFirstPersonTests.cs`):
+  normalized `cs2_gloves_pack.fbx` non-Driver glove bindposes, matched MSAA sample count on `_FbtNoirGunDepth`, and
+  halved Red 1 FPS Q damage (`BillyTalents.FirstPersonQDamageMult = 0.5f`).
+
 ## Not committed
 
 - Pre-existing local `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`, `Assets/Settings/PC_RPAsset.asset`, `Packages/packages-lock.json`, and `ProjectSettings/`.
