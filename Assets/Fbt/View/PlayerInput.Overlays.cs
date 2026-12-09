@@ -22,12 +22,25 @@ namespace Fbt.View
                 GameCursor.Apply(CursorState.Default);
                 return;
             }
+            if (views != null && views.ActiveFirstPersonCamera.Active)
+            {
+                hud.ClearRangeCircle();
+                hud.ClearInnerRangeCircle();
+                hud.ClearCursorRing();
+                hud.ClearAimCone();
+                hud.ClearVectorFanPreview();
+                hud.ClearHoverRing();
+                hud.ClearDashRoute();
+                views.ClearHoveredUnit();
+                return;
+            }
             if (world == null || commandHero == null || caster == null || !commandHero.IsAlive || hud.LobbyBlocking)
             {
                 hud.ClearRangeCircle();
                 hud.ClearInnerRangeCircle();
                 hud.ClearCursorRing();
                 hud.ClearAimCone();
+                hud.ClearVectorFanPreview();
                 hud.ClearHoverRing();
                 if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
@@ -264,6 +277,7 @@ namespace Fbt.View
                 hud.ClearInnerRangeCircle();
                 hud.ClearCursorRing();
                 hud.ClearAimCone();
+                hud.ClearVectorFanPreview();
                 hud.ClearHoverRing();
                 hud.ClearGroundClicks();
             }

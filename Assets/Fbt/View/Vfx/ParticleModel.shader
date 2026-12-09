@@ -25,6 +25,7 @@ Shader "Fbt/ParticleModel"
         _RimPower ("Ghost rim power", Float) = 2
         _Inner ("Ghost inner amount", Float) = 0.15
         _TexAlpha ("Colour texture alpha is opacity", Float) = 1
+        _SelfIllum ("Self-illuminated", Float) = 0
         _VfxTime ("Effect age", Float) = 0
         [HideInInspector] _SrcBlend ("", Float) = 1
         [HideInInspector] _DstBlend ("", Float) = 10
@@ -56,6 +57,7 @@ Shader "Fbt/ParticleModel"
                 float _RimPower;
                 float _Inner;
                 float _TexAlpha;
+                float _SelfIllum;
                 float _TexRotation;
                 float _Cull;
                 float _SrcBlend;
@@ -112,6 +114,7 @@ Shader "Fbt/ParticleModel"
                 float _RimPower;
                 float _Inner;
                 float _TexAlpha;
+                float _SelfIllum;
                 float _TexRotation;
                 float _Cull;
                 float _SrcBlend;
@@ -239,7 +242,13 @@ Shader "Fbt/ParticleModel"
                 float noise = SrgbLinearToGammaChannel(SAMPLE_TEXTURE2D(_MaskMap, sampler_MaskMap, i.uv).r);
                 float alphaTestRef = UNITY_ACCESS_INSTANCED_PROP(Props, _AlphaTestRef);
                 clip(noise - alphaTestRef - 1e-4);
-                half3 c = (half3)SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
+                half3 c = (half3)(SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb * _ColorTint.rgb);
+                if (abs(_DstBlend - 1.0) < 0.5)
+                {
+                    float a = saturate(noise * saturate((noise - alphaTestRef) * 8.0) * _Opacity * alpha);
+                    float3 lit = lerp(NeutralLight(n), 1.0, _SelfIllum);
+                    return half4((half3)(c * tint * lit * a), (half)a);
+                }
                 half3 rgb = LitHeroPBR(i, n, c * (half3)tint, half3(0.0h, 0.0h, 0.0h), 1.0h);
                 return half4(rgb, 1.0h);
             #else
@@ -257,7 +266,7 @@ Shader "Fbt/ParticleModel"
                 }
                 float3 rgb;
                 if (abs(_DstBlend - 1.0) < 0.5)
-                    rgb = albedo * NeutralLight(n) + glowRgb;
+                    rgb = albedo * lerp(NeutralLight(n), 1.0, _SelfIllum) + glowRgb;
                 else
                     rgb = LitHeroPBR(i, n, (half3)albedo, (half3)glowRgb, (half)a);
                 return half4(rgb * a, a);

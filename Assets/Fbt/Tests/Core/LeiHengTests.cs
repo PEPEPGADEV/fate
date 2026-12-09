@@ -925,14 +925,15 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(shin, "Spending 6 rounds under Red 1 must grant Shin (心) - Tiantui Star.");
             Assert.AreEqual(LeiHengTalents.ShinDamageReductionPct * 0.01f, lh.IncomingDamageReduction, 1e-4f, "Shin must reduce incoming damage by 10.5%.");
 
-            // Shin grants +1 attack LVL across Q/W/E/R/G without boosting defense levels!
-            Assert.AreEqual(2, LeiHengQ.Of(lh).EffectiveCombatLevel(lh), "Shin must grant +1 attack LVL to Q.");
-            Assert.AreEqual(2, LeiHengW.Of(lh).EffectiveCombatLevel(lh), "Shin must grant +1 attack LVL to W.");
-            Assert.AreEqual(3, LeiHengE.Of(lh).EffectiveCombatLevel(lh), "Shin must grant +1 attack LVL to E.");
-            Assert.AreEqual(4, LeiHengE.Of(lh).EffectiveHit3Level(lh), "Shin must grant +1 attack LVL to E hit 3.");
-            Assert.AreEqual(3, LeiHengR.Of(lh).EffectiveCombatLevel(lh), "Shin must grant +1 attack LVL to R.");
-            Assert.AreEqual(4, LeiHengCombo.Of(lh).EffectiveCombatLevel(lh), "Shin must grant +1 attack LVL to G combo.");
+            // Shin does not grant any combat or defense LVL bonus.
+            Assert.AreEqual(0, lh.CombatLevelBonus, "Shin must not grant any combat LVL bonus.");
             Assert.AreEqual(0, lh.DefenseLevelBonus, "Shin must not boost defense levels.");
+            Assert.AreEqual(1, LeiHengQ.Of(lh).EffectiveCombatLevel(lh), "Q LVL must stay 1 under Shin.");
+            Assert.AreEqual(1, LeiHengW.Of(lh).EffectiveCombatLevel(lh), "W LVL must stay 1 under Shin.");
+            Assert.AreEqual(2, LeiHengE.Of(lh).EffectiveCombatLevel(lh), "E LVL must stay 2 under Shin.");
+            Assert.AreEqual(3, LeiHengE.Of(lh).EffectiveHit3Level(lh), "E hit 3 LVL must stay 3 under Shin.");
+            Assert.AreEqual(2, LeiHengR.Of(lh).EffectiveCombatLevel(lh), "R LVL must stay 2 under Shin.");
+            Assert.AreEqual(3, LeiHengCombo.Of(lh).EffectiveCombatLevel(lh), "G combo LVL must stay 3 under Shin.");
 
             // Reload once -> refills to 6; after spending rounds, second reload in same round is blocked.
             Assert.IsTrue(sim.Apply(lh, Order.Cast(dIdx, Vector2.Zero)));
@@ -1003,8 +1004,19 @@ namespace Fbt.Core.Tests
             var enemy = sim.Spawn(1, new Vector2(550f, 0f), 8000f, 300f, Loadouts.Proto);
             var d = LeiHengD.Of(lh);
 
+            // Base Burn cap is 20 stacks; unlocking Red 2 (Tiantui Star) raises cap by +5 to 25 (including existing Burn).
+            Assert.AreEqual(20, d.EffectiveBurnMaxStacks(lh));
+            d.ApplyBurn(sim, lh, enemy, 25);
+            Assert.AreEqual(20, LeiHengBurnModifier.Of(enemy)?.Stacks, "Base Burn must cap at 20 stacks.");
+
             sim.AddTalentCurrency(lh, TalentTier.Red, 1);
             Assert.IsTrue(sim.UnlockTalent(lh, LeiHengTalents.TiantuiStar));
+            Assert.AreEqual(25, d.EffectiveBurnMaxStacks(lh), "Red 2 Tiantui Star must raise Burn cap by +5 (20 -> 25).");
+            d.ApplyBurn(sim, lh, enemy, 10);
+            Assert.AreEqual(25, LeiHengBurnModifier.Of(enemy)?.Stacks, "Red 2 Burn must stack up to 25.");
+            Assert.AreEqual(25, LeiHengBurnModifier.Of(enemy)?.MaxStacks);
+            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
+            enemy.Health = enemy.MaxHealth;
 
             // While loaded -> +1 LVL on all skills (Q 1->2, W/W2 1->2, E hits 1-2 2->3 & hit 3 3->4, R 2->3)
             Assert.AreEqual(2, LeiHengQ.Of(lh).EffectiveCombatLevel(lh));

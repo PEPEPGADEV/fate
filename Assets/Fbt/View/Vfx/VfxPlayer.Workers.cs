@@ -298,6 +298,15 @@ namespace Fbt.View
                             draws.Add(new FilledDraw { System = s, Card = card, Variant = 1, LocalStart = start, LocalCount = count, VertexCount = count * 6, Worker = wByte, ScreenSpace = screenSpace });
                         break;
                     }
+                    case RenderBlobs blobs:
+                    {
+                        int start = wf.Cards.Count;
+                        blobs.FillRaw(s, wf.Context, ref wf.Cards.Items, ref wf.Cards.Count);
+                        int count = wf.Cards.Count - start;
+                        if (count > 0)
+                            draws.Add(new FilledDraw { System = s, Card = card, Variant = 1, LocalStart = start, LocalCount = count, VertexCount = count * 6, Worker = wByte, ScreenSpace = screenSpace });
+                        break;
+                    }
                     case RenderTrails trails:
                     {
                         int start = wf.Trails.Count;

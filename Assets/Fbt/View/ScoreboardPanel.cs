@@ -77,7 +77,7 @@ namespace Fbt.View
         readonly List<ScoreRowView> team0Rows = new List<ScoreRowView>(4);
         readonly List<ScoreRowView> team1Rows = new List<ScoreRowView>(4);
 
-        bool pinnedOpen, holdOpen, minimalHud, suppressWorldChrome, shownDrawerOpen;
+        bool pinnedOpen, holdOpen, minimalHud, suppressWorldChrome, shownDrawerOpen, fpModeHud;
         float holdStartUnscaled = -1f, roundEndTimer, fightTimer;
         int trackedRound = -1, shownBuyRound = -1, shownBuySec = -1, shownPauseTeam = -99;
         bool trackedBuyPhase, trackedMatchEnded, wasFogRound1Buy;
@@ -102,7 +102,32 @@ namespace Fbt.View
         {
             if (open == shownDrawerOpen) return;
             shownDrawerOpen = open;
-            if (dummyCard != null) dummyCard.style.left = open ? 342f : 16f;
+            SyncDummyCardPosition();
+        }
+
+        public void SetFirstPersonHud(bool fpMode)
+        {
+            if (fpMode == fpModeHud) return;
+            fpModeHud = fpMode;
+            SyncDummyCardPosition();
+        }
+
+        void SyncDummyCardPosition()
+        {
+            if (dummyCard == null) return;
+            if (fpModeHud)
+            {
+                dummyCard.style.left = StyleKeyword.Auto;
+                dummyCard.style.right = 14f;
+                dummyCard.style.top = 72f;
+            }
+            else
+            {
+                float targetLeft = shownDrawerOpen || (menuRoot != null && menuRoot.ClassListContains("expanded")) ? 342f : 16f;
+                dummyCard.style.right = StyleKeyword.Auto;
+                dummyCard.style.top = 50f;
+                dummyCard.style.left = targetLeft;
+            }
         }
 
         public ScoreboardPanel(VisualElement root, GameNet net)
@@ -502,9 +527,7 @@ namespace Fbt.View
             bool show = d.Enabled && !lobbyBlocking;
             SetDisplay(dummyCard, show ? DisplayStyle.Flex : DisplayStyle.None);
             if (!show) return;
-            float targetLeft = menuRoot != null && menuRoot.ClassListContains("expanded") ? 342f : 16f;
-            if (dummyCard.style.left.value.value != targetLeft)
-                dummyCard.style.left = targetLeft;
+            SyncDummyCardPosition();
             int dmg = Mathf.RoundToInt(d.ComboDamage), last = Mathf.RoundToInt(d.LastHitDamage), dps = Mathf.RoundToInt(d.ComboDps);
             if (d.ComboHits != shownDummyHits) { shownDummyHits = d.ComboHits; dummyHits.text = $"Серия: {d.ComboHits} уд."; }
             if (dmg != shownDummyDmg) { shownDummyDmg = dmg; dummyDamage.text = $"Урон: {dmg:N0}"; }

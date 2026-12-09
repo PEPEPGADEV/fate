@@ -224,6 +224,7 @@ namespace Fbt.Vfx
             DisableShadows = kv.Bool("m_bDisableShadows");
             kv.Ignore("m_bAcceptsDecals", "no decals in this game");
             kv.Ignore("m_bAllowApproximateTransforms", "only saves updating a model that barely moved");
+            kv.Ignore("m_EconSlotName", "Dota econ cosmetic slot not used");
 
             Resolve(_ => null);
         }

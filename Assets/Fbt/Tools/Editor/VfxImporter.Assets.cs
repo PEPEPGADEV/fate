@@ -17,19 +17,26 @@ namespace Fbt.Tools
         static void ImportStockModels(bool refreshMaterials = false)
         {
             if (!File.Exists(DotaPak)) return;
-            var specs = new (string Folder, string SourcePath, int MeshLimit)[]
+            var specs = new (string Folder, string SourcePath, int MeshLimit, bool SplitMeshes, string[] RendererMaterials)[]
             {
-                ("GemLina", "models/events/crownfall/match3/gems/gem_lina.vmdl", 2),
-                ("CharlieBullet", "models/items/sniper/machine_gun_charlie/machine_gun_charlie_bullet.vmdl", 1),
-                ("LandRock", "models/props_rock/land_rock002a.vmdl", 1),
-                ("EffigyPedestal", "models/heroes/pedestal/effigy_aghs_standard_pedestal.vmdl", 4),
-                ("DefaultWard", "models/props_gameplay/default_ward.vmdl", 4),
-                ("NeutralStash", "models/props_gameplay/neutral_stash.vmdl", 4),
-                ("PigBalloon", "models/props_gameplay/pig_balloon_fx.vmdl", 4),
-                ("TechiesExplosion", "particles/units/heroes/hero_techies/techies_explosion_fx.vmdl", 4),
-                ("SoilRupture", "models/particle/soil_rupture.vmdl", 4),
-                ("RiverRocks", "models/props_nature/river_rocks002.vmdl", 4),
-                ("BadAncientSphere", "models/props_structures/bad_ancient_sphere.vmdl", 4),
+                ("GemLina", "models/events/crownfall/match3/gems/gem_lina.vmdl", 2, false, null),
+                ("CharlieBullet", "models/items/sniper/machine_gun_charlie/machine_gun_charlie_bullet.vmdl", 1, false, null),
+                ("LandRock", "models/props_rock/land_rock002a.vmdl", 1, false, null),
+                ("EffigyPedestal", "models/heroes/pedestal/effigy_aghs_standard_pedestal.vmdl", 4, false, null),
+                ("DefaultWard", "models/props_gameplay/default_ward.vmdl", 4, false, null),
+                ("NeutralStash", "models/props_gameplay/neutral_stash.vmdl", 4, false, null),
+                ("PigBalloon", "models/props_gameplay/pig_balloon_fx.vmdl", 4, false, null),
+                ("TechiesExplosion", "particles/units/heroes/hero_techies/techies_explosion_fx.vmdl", 4, false, null),
+                ("SoilRupture", "models/particle/soil_rupture.vmdl", 4, false, null),
+                ("RiverRocks", "models/props_nature/river_rocks002.vmdl", 4, false, null),
+                ("BadAncientSphere", "models/props_structures/bad_ancient_sphere.vmdl", 4, false, null),
+                ("WindrangerArcs", "models/items/windrunner/windrunner_arcana/windranger_arcana_fx_arcs.vmdl", 4, true,
+                    new[]
+                    {
+                        "materials/models/items/windrunner/windrunner_arcana/windranger_arcana_fx_model_arcs_01.vmat",
+                        "materials/models/items/windrunner/windrunner_arcana/windranger_arcana_fx_model_arc_06.vmat",
+                    }),
+                ("GenericSphere", "models/props_generic/sphere.vmdl", 4, false, null),
             };
             string gltfRoot = Path.Combine(Cache, "stock_gltf");
             bool anyMissing = specs.Any(s => !File.Exists($"Assets/Art/Vfx/Models/{s.Folder}/{Path.GetFileNameWithoutExtension(s.SourcePath)}.prefab"));
@@ -43,7 +50,7 @@ namespace Fbt.Tools
             }
 
             const float GltfToUnity = 0.01f / 0.0254f;
-            foreach (var (folder, sourcePath, meshLimit) in specs)
+            foreach (var (folder, sourcePath, meshLimit, splitMeshes, rendererMaterials) in specs)
             {
                 string stem = Path.GetFileNameWithoutExtension(sourcePath);
                 string dstDir = $"Assets/Art/Vfx/Models/{folder}";
@@ -102,11 +109,6 @@ namespace Fbt.Tools
                     }
                 }
 
-                var mesh = BuildMeshFromGltf(json, bin, stem, meshLimit, GltfToUnity);
-                if (mesh == null) continue;
-                string meshAssetPath = $"{dstDir}/{stem}.asset";
-                AssetDatabase.CreateAsset(mesh, meshAssetPath);
-
                 var mat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = stem };
                 if (baseTex != null) mat.SetTexture("_BaseMap", baseTex);
                 mat.SetColor("_BaseColor", Color.white);
@@ -115,34 +117,127 @@ namespace Fbt.Tools
                 AssetDatabase.CreateAsset(mat, matPath);
 
                 var go = new GameObject(stem);
-                go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
                 var skins = go.AddComponent<Fbt.View.ParticleModelSkins>();
                 skins.SourcePath = sourcePath;
                 skins.Materials = Array.Empty<string>();
+                skins.RendererMaterials = rendererMaterials ?? Array.Empty<string>();
+
+                if (splitMeshes)
+                {
+                    var parts = BuildMeshesFromGltf(json, bin, stem, meshLimit, GltfToUnity);
+                    if (parts.Count == 0) { UnityEngine.Object.DestroyImmediate(go); continue; }
+                    for (int pi = 0; pi < parts.Count; pi++)
+                    {
+                        var partMesh = parts[pi];
+                        AssetDatabase.CreateAsset(partMesh, $"{dstDir}/{partMesh.name}.asset");
+                        var child = new GameObject(partMesh.name);
+                        child.transform.SetParent(go.transform, false);
+                        child.AddComponent<MeshFilter>().sharedMesh = partMesh;
+                        child.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                    }
+                    skins.RenderersAsBodyGroup = parts.Count > 1;
+                }
+                else
+                {
+                    var mesh = BuildMeshFromGltf(json, bin, stem, meshLimit, GltfToUnity);
+                    if (mesh == null) { UnityEngine.Object.DestroyImmediate(go); continue; }
+                    AssetDatabase.CreateAsset(mesh, $"{dstDir}/{stem}.asset");
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                }
                 PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
                 UnityEngine.Object.DestroyImmediate(go);
             }
         }
 
         [Serializable]
-        sealed class GltfDoc { public GltfAccessor[] accessors; public GltfBufferView[] bufferViews; public GltfMesh[] meshes; }
+        sealed class GltfDoc { public GltfAccessor[] accessors; public GltfBufferView[] bufferViews; public GltfMesh[] meshes; public GltfNode[] nodes; }
+        [Serializable]
+        sealed class GltfNode { public int mesh = -1; public float[] matrix; public float[] translation; public float[] rotation; public float[] scale; public int[] children; }
         [Serializable]
         sealed class GltfAccessor { public int bufferView; public int byteOffset; public int count; public int componentType = 5126; }
         [Serializable]
         sealed class GltfBufferView { public int byteOffset; public int byteStride; }
         [Serializable]
-        sealed class GltfMesh { public GltfPrimitive[] primitives; }
+        sealed class GltfMesh { public string name; public GltfPrimitive[] primitives; }
         [Serializable]
         sealed class GltfPrimitive { public GltfAttributes attributes; public int indices = -1; }
         [Serializable]
         sealed class GltfAttributes { public int POSITION = -1; public int NORMAL = -1; public int TEXCOORD_0 = -1; }
 
+        static Matrix4x4[] ResolveGltfMeshMatrices(GltfDoc root)
+        {
+            var result = new Matrix4x4[root.meshes.Length];
+            for (int i = 0; i < result.Length; i++) result[i] = Matrix4x4.identity;
+            if (root.nodes == null || root.nodes.Length == 0) return result;
+            var local = new Matrix4x4[root.nodes.Length];
+            var parent = new int[root.nodes.Length];
+            for (int i = 0; i < root.nodes.Length; i++) parent[i] = -1;
+            for (int i = 0; i < root.nodes.Length; i++)
+            {
+                var n = root.nodes[i];
+                if (n == null) { local[i] = Matrix4x4.identity; continue; }
+                if (n.matrix != null && n.matrix.Length == 16)
+                {
+                    var m = new Matrix4x4();
+                    for (int col = 0; col < 4; col++)
+                        for (int row = 0; row < 4; row++)
+                            m[row, col] = n.matrix[col * 4 + row];
+                    local[i] = m;
+                }
+                else
+                {
+                    var t = n.translation != null && n.translation.Length == 3 ? new Vector3(n.translation[0], n.translation[1], n.translation[2]) : Vector3.zero;
+                    var r = n.rotation != null && n.rotation.Length == 4 ? new Quaternion(n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]) : Quaternion.identity;
+                    var s = n.scale != null && n.scale.Length == 3 ? new Vector3(n.scale[0], n.scale[1], n.scale[2]) : Vector3.one;
+                    local[i] = Matrix4x4.TRS(t, r, s);
+                }
+                if (n.children != null)
+                    foreach (int c in n.children)
+                        if ((uint)c < (uint)parent.Length) parent[c] = i;
+            }
+            var world = new Matrix4x4[root.nodes.Length];
+            var done = new bool[root.nodes.Length];
+            Matrix4x4 World(int idx)
+            {
+                if (done[idx]) return world[idx];
+                done[idx] = true;
+                return world[idx] = parent[idx] >= 0 ? World(parent[idx]) * local[idx] : local[idx];
+            }
+            for (int i = 0; i < root.nodes.Length; i++)
+            {
+                var n = root.nodes[i];
+                if (n != null && (uint)n.mesh < (uint)result.Length)
+                    result[n.mesh] = World(i);
+            }
+            return result;
+        }
+
+        static List<Mesh> BuildMeshesFromGltf(string json, byte[] bin, string stem, int meshLimit, float scale)
+        {
+            var list = new List<Mesh>();
+            var root = JsonUtility.FromJson<GltfDoc>(json);
+            if (root?.accessors == null || root.bufferViews == null || root.meshes == null) return list;
+            var meshMatrices = ResolveGltfMeshMatrices(root);
+            int take = Math.Min(root.meshes.Length, meshLimit);
+            for (int m = 0; m < take; m++)
+            {
+                var mesh = BuildMeshRangeFromGltf(root, meshMatrices, bin, $"{stem}_{m}", m, 1, scale);
+                if (mesh != null) list.Add(mesh);
+            }
+            return list;
+        }
+
         static Mesh BuildMeshFromGltf(string json, byte[] bin, string name, int meshLimit, float scale)
         {
             var root = JsonUtility.FromJson<GltfDoc>(json);
             if (root?.accessors == null || root.bufferViews == null || root.meshes == null) return null;
+            var meshMatrices = ResolveGltfMeshMatrices(root);
+            return BuildMeshRangeFromGltf(root, meshMatrices, bin, name, 0, Math.Min(root.meshes.Length, meshLimit), scale);
+        }
 
+        static Mesh BuildMeshRangeFromGltf(GltfDoc root, Matrix4x4[] meshMatrices, byte[] bin, string name, int firstMesh, int meshCount, float scale)
+        {
             (int offset, int stride, int count, int compType) Accessor(int idx)
             {
                 var a = root.accessors[idx];
@@ -155,11 +250,15 @@ namespace Fbt.Tools
             var uvs = new List<Vector2>();
             var tris = new List<int>();
 
-            int takeMeshes = Math.Min(root.meshes.Length, meshLimit);
-            for (int m = 0; m < takeMeshes; m++)
+            int endMesh = Math.Min(root.meshes.Length, firstMesh + meshCount);
+            for (int m = firstMesh; m < endMesh; m++)
             {
                 var prims = root.meshes[m]?.primitives;
                 if (prims == null) continue;
+                Matrix4x4 nodeMat = meshMatrices[m];
+                // Normal matrix is inverse-transpose of nodeMat; guard singular matrices.
+                Matrix4x4 normMat = Mathf.Abs(nodeMat.determinant) > 1e-12f ? nodeMat.inverse.transpose : Matrix4x4.identity;
+                bool flipWinding = nodeMat.determinant >= 0f;
                 foreach (var primObj in prims)
                 {
                     var attrs = primObj?.attributes;
@@ -170,8 +269,9 @@ namespace Fbt.Tools
                     for (int i = 0; i < vCount; i++)
                     {
                         int o = pOff + i * pStride;
-                        float gx = BitConverter.ToSingle(bin, o), gy = BitConverter.ToSingle(bin, o + 4), gz = BitConverter.ToSingle(bin, o + 8);
-                        verts.Add(new Vector3(-gx * scale, gy * scale, gz * scale));
+                        var pRaw = new Vector3(BitConverter.ToSingle(bin, o), BitConverter.ToSingle(bin, o + 4), BitConverter.ToSingle(bin, o + 8));
+                        var g = nodeMat.MultiplyPoint3x4(pRaw);
+                        verts.Add(new Vector3(-g.x * scale, g.y * scale, g.z * scale));
                     }
                     if (attrs.NORMAL >= 0)
                     {
@@ -180,8 +280,10 @@ namespace Fbt.Tools
                         for (int i = 0; i < nCount; i++)
                         {
                             int o = nOff + i * nStride;
-                            float nx = BitConverter.ToSingle(bin, o), ny = BitConverter.ToSingle(bin, o + 4), nz = BitConverter.ToSingle(bin, o + 8);
-                            norms.Add(new Vector3(-nx, ny, nz));
+                            var nRaw = new Vector3(BitConverter.ToSingle(bin, o), BitConverter.ToSingle(bin, o + 4), BitConverter.ToSingle(bin, o + 8));
+                            var gn = normMat.MultiplyVector(nRaw);
+                            if (gn.sqrMagnitude > 1e-12f) gn.Normalize();
+                            norms.Add(new Vector3(-gn.x, gn.y, gn.z));
                         }
                     }
                     else for (int i = 0; i < vCount; i++) norms.Add(Vector3.up);
@@ -212,8 +314,8 @@ namespace Fbt.Tools
                         for (int k = 0; k + 2 < iCount; k += 3)
                         {
                             tris.Add(baseVertex + ReadIdx(k));
-                            tris.Add(baseVertex + ReadIdx(k + 2));
-                            tris.Add(baseVertex + ReadIdx(k + 1));
+                            tris.Add(baseVertex + ReadIdx(flipWinding ? k + 2 : k + 1));
+                            tris.Add(baseVertex + ReadIdx(flipWinding ? k + 1 : k + 2));
                         }
                     }
                 }

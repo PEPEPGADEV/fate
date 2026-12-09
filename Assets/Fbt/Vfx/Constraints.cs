@@ -212,4 +212,75 @@ namespace Fbt.Vfx
             return moved;
         }
     }
+
+    sealed class ConstrainDistance : Constraint
+    {
+        const float CenterJitter = 0.001f;
+        readonly FloatInput minDistance, maxDistance;
+        readonly TransformInput transform;
+        readonly VectorInput centerOffset;
+        readonly bool globalCenter;
+
+        public ConstrainDistance(Kv kv) : base(kv)
+        {
+            minDistance = kv.FloatInput("m_fMinDistance", 0f);
+            maxDistance = kv.FloatInput("m_fMaxDistance", 100f);
+            transform = kv.TransformInput("m_nControlPointNumber", TransformInput.Cp0);
+            centerOffset = kv.VectorInput("m_CenterOffset", Vector3.Zero);
+            globalCenter = kv.Bool("m_bGlobalCenter");
+        }
+
+        public override bool Apply(ParticleSystem s, float strength)
+        {
+            var offset = centerOffset.Eval(s);
+            var center = globalCenter ? offset : Vector3.Transform(offset, transform.Next(s));
+            float min = minDistance.Eval(s);
+            float max = maxDistance.Eval(s);
+            if (max < 0f) max = float.MaxValue;
+            bool hasMin = min > 0f;
+            float minSq = min * min;
+            float maxSq = max * max;
+            bool moved = false;
+            var pos = s.Particles.Vectors(Field.Position);
+            int count = s.Particles.Count;
+            Span<Vector3> deltas = stackalloc Vector3[4];
+            for (int blockStart = 0; blockStart < count; blockStart += 4)
+            {
+                int length = Math.Min(4, count - blockStart);
+                bool anyOutside = false, anyAtCenter = false;
+                for (int lane = 0; lane < length; lane++)
+                {
+                    deltas[lane] = pos[blockStart + lane] - center;
+                    float d2 = deltas[lane].LengthSquared();
+                    anyOutside |= d2 < minSq || d2 > maxSq;
+                    anyAtCenter |= d2 <= 0f;
+                }
+                if (!anyOutside) continue;
+                bool reseed = hasMin && anyAtCenter;
+                for (int lane = 0; lane < length; lane++)
+                {
+                    var delta = deltas[lane];
+                    float d2 = delta.LengthSquared();
+                    bool outside = d2 < minSq || d2 > maxSq;
+                    if (!outside && !reseed) continue;
+                    if (reseed)
+                    {
+                        delta = d2 <= 0f
+                            ? new Vector3(s.Random.Between(-CenterJitter, CenterJitter), s.Random.Between(-CenterJitter, CenterJitter), s.Random.Between(-CenterJitter, CenterJitter))
+                            : new Vector3(delta.X);
+                    }
+                    float newD2 = delta.LengthSquared();
+                    if (newD2 <= 0f) continue;
+                    float target = hasMin && d2 < minSq ? min : max;
+                    var next = outside ? center + delta * (target / MathF.Sqrt(newD2)) : center + delta;
+                    if (next != pos[blockStart + lane])
+                    {
+                        pos[blockStart + lane] = next;
+                        moved = true;
+                    }
+                }
+            }
+            return moved;
+        }
+    }
 }

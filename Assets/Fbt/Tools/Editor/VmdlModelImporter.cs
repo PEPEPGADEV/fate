@@ -28,10 +28,22 @@ namespace Fbt.Tools
         sealed class UnityManifestDto
         {
             public string primaryMeshSource;
+            public string animRootPrefix;
             public float scale = 1f;
             public UnityMaterialDto[] materials;
             public string[] hiddenNodes;
+            public string[] keepNodes;
+            public UnityAttachmentDto[] attachments;
             public UnityClipDto[] clips;
+        }
+
+        [System.Serializable]
+        sealed class UnityAttachmentDto
+        {
+            public string name;
+            public string parentBone;
+            public float[] origin;
+            public float[] angles;
         }
 
         [System.Serializable]
@@ -56,6 +68,14 @@ namespace Fbt.Tools
             public float fadeIn = 0.2f;
             public float fadeOut = 0.2f;
             public UnityBodygroupDto[] bodygroups;
+            public UnityTimeKeyDto[] timeMap;
+        }
+
+        [System.Serializable]
+        sealed class UnityTimeKeyDto
+        {
+            public float frame;
+            public float time;
         }
 
         [System.Serializable]
@@ -111,6 +131,7 @@ namespace Fbt.Tools
             var model = new VmdlModel
             {
                 PrimaryMeshSource = string.IsNullOrEmpty(dto.primaryMeshSource) ? null : Path.GetFileName(dto.primaryMeshSource),
+                AnimRootPrefix = string.IsNullOrWhiteSpace(dto.animRootPrefix) ? null : dto.animRootPrefix.Trim().Trim('/'),
                 Scale = dto.scale > 0f ? dto.scale : 1f,
             };
 
@@ -134,6 +155,36 @@ namespace Fbt.Tools
                     string trimmed = node.Trim();
                     model.HiddenNodes.Add(trimmed);
                     model.BodygroupNodes.Add(trimmed);
+                }
+            }
+
+            if (dto.keepNodes != null)
+            {
+                foreach (var node in dto.keepNodes)
+                {
+                    if (!string.IsNullOrWhiteSpace(node))
+                        model.KeepNodes.Add(node.Trim());
+                }
+            }
+
+            if (dto.attachments != null)
+            {
+                foreach (var att in dto.attachments)
+                {
+                    if (att == null || string.IsNullOrWhiteSpace(att.name) || string.IsNullOrWhiteSpace(att.parentBone)) continue;
+                    var orig = att.origin != null && att.origin.Length >= 3
+                        ? new System.Numerics.Vector3(att.origin[0], att.origin[1], att.origin[2])
+                        : default;
+                    var ang = att.angles != null && att.angles.Length >= 3
+                        ? new System.Numerics.Vector3(att.angles[0], att.angles[1], att.angles[2])
+                        : default;
+                    model.Attachments.Add(new VmdlModel.Attachment
+                    {
+                        Name = att.name.Trim(),
+                        ParentBone = att.parentBone.Trim(),
+                        Origin = orig,
+                        Angles = ang,
+                    });
                 }
             }
 
@@ -167,6 +218,15 @@ namespace Fbt.Tools
                                 Nodes = new[] { nodeName },
                                 Visible = bg.visible,
                             });
+                        }
+                    }
+                    if (c.timeMap != null)
+                    {
+                        foreach (var tk in c.timeMap)
+                        {
+                            if (tk == null || !float.IsFinite(tk.frame) || !float.IsFinite(tk.time) || tk.time < 0f) continue;
+                            if (clip.TimeMap.Count > 0 && tk.time < clip.TimeMap[clip.TimeMap.Count - 1].Time) continue;
+                            clip.TimeMap.Add(new VmdlModel.TimeKey(tk.frame, tk.time));
                         }
                     }
                     model.Clips.Add(clip);
@@ -260,11 +320,22 @@ namespace Fbt.Tools
             foreach (var binding in AnimationUtility.GetCurveBindings(clip))
                 if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled")
                     AnimationUtility.SetEditorCurve(clip, binding, null);
-            // 60 fps FBX takes authored with vmdl framerate = 30 stretch to ModelDoc's timing.
-            if (c.Framerate > 0f && Mathf.Abs(clip.frameRate - c.Framerate) > 0.01f)
+            if (!string.IsNullOrEmpty(model.AnimRootPrefix) && !IsPrimaryMesh(model, assetPath))
+                RemapAnimRootPrefix(clip, model.AnimRootPrefix);
+            // Piecewise non-linear retiming (timeMap) or uniform framerate stretch to ModelDoc timing.
+            bool hasTimeMap = c.TimeMap.Count >= 2 && c.TimeMap[c.TimeMap.Count - 1].Time > 1e-4f;
+            if (hasTimeMap)
+            {
+                if (c.StartFrame > 0 || c.EndFrame >= 0) FixBoundaryTangents(clip, looping: false);
+                ApplyTimeMap(clip, c);
+            }
+            else if (c.Framerate > 0f && Mathf.Abs(clip.frameRate - c.Framerate) > 0.01f)
             {
                 float timeScale = clip.frameRate / c.Framerate;
-                foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                var bindings = AnimationUtility.GetCurveBindings(clip);
+                var outB = new System.Collections.Generic.List<EditorCurveBinding>(bindings.Length);
+                var outC = new System.Collections.Generic.List<AnimationCurve>(bindings.Length);
+                foreach (var binding in bindings)
                 {
                     var curve = AnimationUtility.GetEditorCurve(clip, binding);
                     if (curve == null) continue;
@@ -276,21 +347,257 @@ namespace Fbt.Tools
                         if (float.IsFinite(keys[i].outTangent)) keys[i].outTangent /= timeScale;
                     }
                     curve.keys = keys;
-                    AnimationUtility.SetEditorCurve(clip, binding, curve);
+                    outB.Add(binding);
+                    outC.Add(curve);
                 }
+                if (outB.Count > 0)
+                    AnimationUtility.SetEditorCurves(clip, outB.ToArray(), outC.ToArray());
                 clip.frameRate = c.Framerate;
             }
             if (c.HasAnimOffset) ApplyAnimOffset(root, clip, c, ((ModelImporter)assetImporter).globalScale);
             if (c.Looping) MakePerfectLoop(clip, c.SmoothLoop);
-            if (c.Looping || c.StartFrame > 0 || c.EndFrame >= 0) FixBoundaryTangents(clip, c.Looping);
+            if (!hasTimeMap && (c.Looping || c.StartFrame > 0 || c.EndFrame >= 0)) FixBoundaryTangents(clip, c.Looping);
             float eventFps = c.Framerate > 0f ? c.Framerate : clip.frameRate > 0f ? clip.frameRate : SourceFps;
             AnimationUtility.SetAnimationEvents(clip, c.Bodygroups.SelectMany(b => b.Nodes.Select(n => new AnimationEvent
             {
-                time = Mathf.Min(b.Frame / eventFps, clip.length),
+                time = Mathf.Min(hasTimeMap ? MapFrameToTime(c.TimeMap, b.Frame) : b.Frame / eventFps, clip.length),
                 functionName = "Bodygroup",
                 stringParameter = n,
                 intParameter = b.Visible ? 1 : 0,
             })).ToArray());
+        }
+
+        static float EvaluateTimeMapFrame(System.Collections.Generic.List<VmdlModel.TimeKey> map, float tOut)
+        {
+            if (tOut <= map[0].Time) return map[0].Frame;
+            int last = map.Count - 1;
+            if (tOut >= map[last].Time) return map[last].Frame;
+            for (int i = 0; i < last; i++)
+            {
+                float t0 = map[i].Time, t1 = map[i + 1].Time;
+                if (tOut <= t1)
+                {
+                    float span = t1 - t0;
+                    float u = span > 1e-6f ? (tOut - t0) / span : 1f;
+                    return Mathf.Lerp(map[i].Frame, map[i + 1].Frame, u);
+                }
+            }
+            return map[last].Frame;
+        }
+
+        static float MapFrameToTime(System.Collections.Generic.List<VmdlModel.TimeKey> map, float frame)
+        {
+            if (map == null || map.Count < 2) return 0f;
+            if (frame <= map[0].Frame) return map[0].Time;
+            int last = map.Count - 1;
+            if (frame >= map[last].Frame) return map[last].Time;
+            for (int i = 0; i < last; i++)
+            {
+                float f0 = map[i].Frame, f1 = map[i + 1].Frame;
+                if ((f1 >= f0 && frame <= f1) || (f1 < f0 && frame >= f1))
+                {
+                    float span = f1 - f0;
+                    float u = Mathf.Abs(span) > 1e-6f ? (frame - f0) / span : 1f;
+                    return Mathf.Lerp(map[i].Time, map[i + 1].Time, Mathf.Clamp01(u));
+                }
+            }
+            return map[last].Time;
+        }
+
+        static void ApplyMonotoneTangents(Keyframe[] keys)
+        {
+            int n = keys.Length;
+            if (n < 2) return;
+            if (n == 2)
+            {
+                float dt = keys[1].time - keys[0].time;
+                float s = dt > 1e-6f ? (keys[1].value - keys[0].value) / dt : 0f;
+                keys[0].inTangent = keys[0].outTangent = s;
+                keys[1].inTangent = keys[1].outTangent = s;
+                keys[0].weightedMode = keys[1].weightedMode = WeightedMode.None;
+                return;
+            }
+            var d = new float[n - 1];
+            var h = new float[n - 1];
+            for (int i = 0; i < n - 1; i++)
+            {
+                h[i] = keys[i + 1].time - keys[i].time;
+                d[i] = h[i] > 1e-6f ? (keys[i + 1].value - keys[i].value) / h[i] : 0f;
+            }
+            keys[0].inTangent = keys[0].outTangent = d[0];
+            keys[0].weightedMode = WeightedMode.None;
+            for (int i = 1; i < n - 1; i++)
+            {
+                float slope;
+                if (d[i - 1] * d[i] <= 0f)
+                {
+                    slope = 0f;
+                }
+                else
+                {
+                    float w1 = 2f * h[i] + h[i - 1];
+                    float w2 = h[i] + 2f * h[i - 1];
+                    slope = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+                }
+                keys[i].inTangent = keys[i].outTangent = slope;
+                keys[i].weightedMode = WeightedMode.None;
+            }
+            keys[n - 1].inTangent = keys[n - 1].outTangent = d[n - 2];
+            keys[n - 1].weightedMode = WeightedMode.None;
+        }
+
+        static AnimationCurve BuildRetimedCurve(Keyframe[] keys, float outDur)
+        {
+            float v0 = keys[0].value;
+            bool constant = true;
+            for (int i = 1; i < keys.Length; i++)
+            {
+                if (Mathf.Abs(keys[i].value - v0) > 1e-5f) { constant = false; break; }
+            }
+            if (constant)
+            {
+                return new AnimationCurve(
+                    new Keyframe(0f, v0, 0f, 0f),
+                    new Keyframe(outDur, v0, 0f, 0f));
+            }
+            ApplyMonotoneTangents(keys);
+            return new AnimationCurve(keys);
+        }
+
+        static void ApplyTimeMap(AnimationClip clip, VmdlModel.Clip c)
+        {
+            var map = c.TimeMap;
+            float outDur = map[map.Count - 1].Time;
+            float srcDur = clip.length;
+            if (outDur <= 1e-4f || srcDur <= 1e-4f) return;
+
+            float srcFps = clip.frameRate > 0f ? clip.frameRate : SourceFps;
+            float firstFrame = c.StartFrame >= 0 ? c.StartFrame : 0f;
+            const float outFps = 60f;
+
+            var rawTimes = new System.Collections.Generic.List<float>(Mathf.CeilToInt(outDur * outFps) + map.Count + 2);
+            int steps = Mathf.Max(2, Mathf.CeilToInt(outDur * outFps));
+            for (int i = 0; i <= steps; i++)
+                rawTimes.Add(Mathf.Min(outDur, i / outFps));
+            for (int i = 0; i < map.Count; i++)
+                rawTimes.Add(Mathf.Clamp(map[i].Time, 0f, outDur));
+            rawTimes.Sort();
+
+            var sampleTimes = new System.Collections.Generic.List<float>(rawTimes.Count);
+            for (int i = 0; i < rawTimes.Count; i++)
+                if (sampleTimes.Count == 0 || rawTimes[i] - sampleTimes[sampleTimes.Count - 1] > 1e-4f)
+                    sampleTimes.Add(rawTimes[i]);
+            if (sampleTimes.Count < 2) return;
+            sampleTimes[sampleTimes.Count - 1] = outDur;
+
+            int n = sampleTimes.Count;
+            var srcTimes = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float srcFrame = EvaluateTimeMapFrame(map, sampleTimes[i]);
+                srcTimes[i] = Mathf.Clamp((srcFrame - firstFrame) / srcFps, 0f, srcDur);
+            }
+
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            var outBindings = new System.Collections.Generic.List<EditorCurveBinding>(bindings.Length);
+            var outCurves = new System.Collections.Generic.List<AnimationCurve>(bindings.Length);
+            var rotPaths = bindings
+                .Where(b => b.type == typeof(Transform) && b.propertyName.StartsWith("m_LocalRotation.", System.StringComparison.Ordinal))
+                .Select(b => b.path)
+                .Distinct()
+                .ToArray();
+
+            foreach (var path in rotPaths)
+            {
+                EditorCurveBinding B(string prop) => EditorCurveBinding.FloatCurve(path, typeof(Transform), prop);
+                var bx = B("m_LocalRotation.x");
+                var by = B("m_LocalRotation.y");
+                var bz = B("m_LocalRotation.z");
+                var bw = B("m_LocalRotation.w");
+                var rx = AnimationUtility.GetEditorCurve(clip, bx);
+                var ry = AnimationUtility.GetEditorCurve(clip, by);
+                var rz = AnimationUtility.GetEditorCurve(clip, bz);
+                var rw = AnimationUtility.GetEditorCurve(clip, bw);
+                if (rx == null || ry == null || rz == null || rw == null) continue;
+
+                var kx = new Keyframe[n];
+                var ky = new Keyframe[n];
+                var kz = new Keyframe[n];
+                var kw = new Keyframe[n];
+                Quaternion prev = Quaternion.identity;
+                for (int i = 0; i < n; i++)
+                {
+                    float st = srcTimes[i];
+                    var q = new Quaternion(rx.Evaluate(st), ry.Evaluate(st), rz.Evaluate(st), rw.Evaluate(st));
+                    float magSq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+                    q = magSq > 1e-8f ? Quaternion.Normalize(q) : Quaternion.identity;
+                    if (i > 0 && Quaternion.Dot(prev, q) < 0f)
+                        q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
+                    prev = q;
+                    float ot = sampleTimes[i];
+                    kx[i] = new Keyframe(ot, q.x);
+                    ky[i] = new Keyframe(ot, q.y);
+                    kz[i] = new Keyframe(ot, q.z);
+                    kw[i] = new Keyframe(ot, q.w);
+                }
+                outBindings.Add(bx); outCurves.Add(BuildRetimedCurve(kx, outDur));
+                outBindings.Add(by); outCurves.Add(BuildRetimedCurve(ky, outDur));
+                outBindings.Add(bz); outCurves.Add(BuildRetimedCurve(kz, outDur));
+                outBindings.Add(bw); outCurves.Add(BuildRetimedCurve(kw, outDur));
+            }
+
+            foreach (var b in bindings)
+            {
+                if (b.type == typeof(Transform) && b.propertyName.StartsWith("m_LocalRotation.", System.StringComparison.Ordinal))
+                    continue;
+                var curve = AnimationUtility.GetEditorCurve(clip, b);
+                if (curve == null) continue;
+                var keys = new Keyframe[n];
+                for (int i = 0; i < n; i++)
+                    keys[i] = new Keyframe(sampleTimes[i], curve.Evaluate(srcTimes[i]));
+                outBindings.Add(b);
+                outCurves.Add(BuildRetimedCurve(keys, outDur));
+            }
+
+            AnimationUtility.SetEditorCurves(clip, outBindings.ToArray(), outCurves.ToArray());
+            clip.frameRate = outFps;
+        }
+
+        static void RemapAnimRootPrefix(AnimationClip clip, string prefix)
+        {
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            string prefixSlash = prefix + "/";
+            var toRemap = new System.Collections.Generic.List<(EditorCurveBinding oldB, EditorCurveBinding newB, AnimationCurve curve)>(bindings.Length);
+            for (int i = 0; i < bindings.Length; i++)
+            {
+                var b = bindings[i];
+                if (b.type != typeof(Transform)) continue;
+                string newPath;
+                if (string.IsNullOrEmpty(b.path))
+                    newPath = prefix;
+                else if (b.path == prefix || b.path.StartsWith(prefixSlash, System.StringComparison.Ordinal))
+                    continue;
+                else
+                    newPath = prefixSlash + b.path;
+                var curve = AnimationUtility.GetEditorCurve(clip, b);
+                if (curve == null) continue;
+                var nb = b;
+                nb.path = newPath;
+                toRemap.Add((b, nb, curve));
+            }
+            if (toRemap.Count == 0) return;
+            var oldBindings = new EditorCurveBinding[toRemap.Count];
+            var nulls = new AnimationCurve[toRemap.Count];
+            var newBindings = new EditorCurveBinding[toRemap.Count];
+            var newCurves = new AnimationCurve[toRemap.Count];
+            for (int i = 0; i < toRemap.Count; i++)
+            {
+                oldBindings[i] = toRemap[i].oldB;
+                newBindings[i] = toRemap[i].newB;
+                newCurves[i] = toRemap[i].curve;
+            }
+            AnimationUtility.SetEditorCurves(clip, oldBindings, nulls);
+            AnimationUtility.SetEditorCurves(clip, newBindings, newCurves);
         }
 
         static void ApplyAnimOffset(GameObject root, AnimationClip clip, VmdlModel.Clip c, float scale)
@@ -362,6 +669,8 @@ namespace Fbt.Tools
             float blendDur = Mathf.Min(dur * 0.18f, 0.14f);
             float blendStart = dur - blendDur;
             var bindings = AnimationUtility.GetCurveBindings(clip);
+            var outB = new System.Collections.Generic.List<EditorCurveBinding>(bindings.Length);
+            var outC = new System.Collections.Generic.List<AnimationCurve>(bindings.Length);
             var rotPaths = bindings
                 .Where(b => b.type == typeof(Transform) && b.propertyName.StartsWith("m_LocalRotation.", System.StringComparison.Ordinal))
                 .Select(b => b.path)
@@ -371,10 +680,14 @@ namespace Fbt.Tools
             foreach (var path in rotPaths)
             {
                 EditorCurveBinding B(string prop) => EditorCurveBinding.FloatCurve(path, typeof(Transform), prop);
-                var rx = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.x"));
-                var ry = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.y"));
-                var rz = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.z"));
-                var rw = AnimationUtility.GetEditorCurve(clip, B("m_LocalRotation.w"));
+                var bx = B("m_LocalRotation.x");
+                var by = B("m_LocalRotation.y");
+                var bz = B("m_LocalRotation.z");
+                var bw = B("m_LocalRotation.w");
+                var rx = AnimationUtility.GetEditorCurve(clip, bx);
+                var ry = AnimationUtility.GetEditorCurve(clip, by);
+                var rz = AnimationUtility.GetEditorCurve(clip, bz);
+                var rw = AnimationUtility.GetEditorCurve(clip, bw);
                 if (rx == null || ry == null || rz == null || rw == null || rx.length < 2) continue;
 
                 var q0 = Quaternion.Normalize(new Quaternion(rx.Evaluate(0f), ry.Evaluate(0f), rz.Evaluate(0f), rw.Evaluate(0f)));
@@ -437,10 +750,10 @@ namespace Fbt.Tools
                     cz.SmoothTangents(i, 0f);
                     cw.SmoothTangents(i, 0f);
                 }
-                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.x"), cx);
-                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.y"), cy);
-                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.z"), cz);
-                AnimationUtility.SetEditorCurve(clip, B("m_LocalRotation.w"), cw);
+                outB.Add(bx); outC.Add(cx);
+                outB.Add(by); outC.Add(cy);
+                outB.Add(bz); outC.Add(cz);
+                outB.Add(bw); outC.Add(cw);
             }
 
             foreach (var b in bindings)
@@ -478,8 +791,11 @@ namespace Fbt.Tools
                 var next = new AnimationCurve(keys);
                 for (int i = 0; i < outCount; i++)
                     if (next.keys[i].time >= blendStart) next.SmoothTangents(i, 0f);
-                AnimationUtility.SetEditorCurve(clip, b, next);
+                outB.Add(b);
+                outC.Add(next);
             }
+            if (outB.Count > 0)
+                AnimationUtility.SetEditorCurves(clip, outB.ToArray(), outC.ToArray());
         }
 
         // Slicing a clip out of a multi-animation FBX take inherits Hermite tangents from adjacent
@@ -490,7 +806,10 @@ namespace Fbt.Tools
         {
             float dur = clip.length;
             if (dur <= 1e-4f) return;
-            foreach (var b in AnimationUtility.GetCurveBindings(clip))
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            var outB = new System.Collections.Generic.List<EditorCurveBinding>(bindings.Length);
+            var outC = new System.Collections.Generic.List<AnimationCurve>(bindings.Length);
+            foreach (var b in bindings)
             {
                 if (b.type != typeof(Transform)) continue;
                 var curve = AnimationUtility.GetEditorCurve(clip, b);
@@ -551,9 +870,12 @@ namespace Fbt.Tools
                 if (changed)
                 {
                     curve.keys = keys;
-                    AnimationUtility.SetEditorCurve(clip, b, curve);
+                    outB.Add(b);
+                    outC.Add(curve);
                 }
             }
+            if (outB.Count > 0)
+                AnimationUtility.SetEditorCurves(clip, outB.ToArray(), outC.ToArray());
         }
 
         static string MeshName(Renderer r) =>
@@ -579,6 +901,12 @@ namespace Fbt.Tools
             if (model == null) return;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
+                if (model.KeepNodes.Count > 0 && !MatchesNode(model.KeepNodes, r))
+                {
+                    if (r.TryGetComponent<MeshFilter>(out var mf)) Object.DestroyImmediate(mf);
+                    Object.DestroyImmediate(r);
+                    continue;
+                }
                 if (MatchesNode(model.HiddenNodes, r))
                 {
                     if (!MatchesNode(model.BodygroupNodes, r))

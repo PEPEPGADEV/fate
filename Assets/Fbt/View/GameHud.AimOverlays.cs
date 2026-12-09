@@ -21,6 +21,14 @@ namespace Fbt.View
         float aimConeAngleDeg;
         Color aimConeColor;
 
+        bool hasVectorFan;
+        System.Numerics.Vector2 vectorFanOrigin;
+        System.Numerics.Vector2 vectorFanDirection;
+        int vectorFanRayCount;
+        float vectorFanSpreadDeg;
+        float vectorFanLength;
+        Color vectorFanColor;
+
         internal void ShowOuterCursorRing(System.Numerics.Vector2 origin, float radius, Color color)
         {
             hasOuterCursorRing = radius > 0f;
@@ -55,6 +63,22 @@ namespace Fbt.View
 
         internal void ClearAimCone() => hasAimCone = false;
 
+        internal void ShowVectorFanPreview(System.Numerics.Vector2 origin, System.Numerics.Vector2 direction,
+            int rayCount, float spreadDeg, float length, Color color)
+        {
+            hasVectorFan = rayCount > 0 && length > 1f && spreadDeg > 1f;
+            vectorFanOrigin = origin;
+            vectorFanDirection = direction.LengthSquared() > 1e-6f
+                ? System.Numerics.Vector2.Normalize(direction)
+                : new System.Numerics.Vector2(1f, 0f);
+            vectorFanRayCount = Mathf.Clamp(rayCount, 1, 16);
+            vectorFanSpreadDeg = Mathf.Clamp(spreadDeg, 5f, 360f);
+            vectorFanLength = length;
+            vectorFanColor = color;
+        }
+
+        internal void ClearVectorFanPreview() => hasVectorFan = false;
+
         void ProjectExtraAimOverlays(Camera cam)
         {
             if (hasInnerRangeCircle && innerRangeCircleRadius > 0f)
@@ -65,6 +89,22 @@ namespace Fbt.View
 
             if (hasAimCone && aimConeRadius > 0f && aimConeAngleDeg > 1f)
                 ProjectClippedConeInto(cam, aimConeOrigin, aimConeDirection, aimConeRadius, aimConeAngleDeg, aimConeColor, 2.4f);
+
+            if (hasVectorFan && vectorFanLength > 1f && vectorFanRayCount > 0)
+            {
+                var arcColor = new Color(vectorFanColor.r, vectorFanColor.g, vectorFanColor.b, vectorFanColor.a * 0.72f);
+                ProjectClippedConeInto(cam, vectorFanOrigin, vectorFanDirection, vectorFanLength, vectorFanSpreadDeg, arcColor, 2.0f);
+                float centerRad = Mathf.Atan2(vectorFanDirection.Y, vectorFanDirection.X);
+                float halfRad = vectorFanSpreadDeg * 0.5f * Mathf.Deg2Rad;
+                var rayColor = new Color(vectorFanColor.r, vectorFanColor.g, vectorFanColor.b, vectorFanColor.a * 0.92f);
+                for (int i = 0; i < vectorFanRayCount; i++)
+                {
+                    float t = vectorFanRayCount > 1 ? (float)i / (vectorFanRayCount - 1) : 0.5f;
+                    float ang = centerRad - halfRad + 2f * halfRad * t;
+                    var endPt = vectorFanOrigin + new System.Numerics.Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * vectorFanLength;
+                    ProjectClippedSegment(cam, vectorFanOrigin, endPt, 6, rayColor, 1.85f);
+                }
+            }
         }
 
         void ProjectClippedConeInto(Camera cam, System.Numerics.Vector2 origin, System.Numerics.Vector2 direction,

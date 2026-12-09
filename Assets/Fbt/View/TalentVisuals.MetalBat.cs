@@ -398,7 +398,8 @@ namespace Fbt.View
             desc = node.Index switch
             {
                 MetalBatTalents.HeavyAlloy => DescriptionBlocks.Create()
-                    .Summary("Повышает базовую Силу Стальной Биты.")
+                    .Summary("Повышает максимальное здоровье и базовую Силу Стальной Биты.")
+                    .Stat("Макс. здоровье", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(MetalBatTalents.HeavyAlloyMaxHealthBonus, "0")}")} {DescriptionBlocks.Muted("(2000 → 2150)")}")
                     .Stat("Сила", $"{DescriptionBlocks.Val($"+{DescriptionBlocks.Num(MetalBatTalents.HeavyAlloyStrengthBonus, "0")}")} {DescriptionBlocks.Muted("(72 → 82)")}")
                     .ToString(),
                 MetalBatTalents.TemperedBat => DescriptionBlocks.Create()

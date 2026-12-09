@@ -211,27 +211,46 @@ namespace Fbt.Tools
         /// </summary>
         static Fbt.View.VfxModelTable WriteModelTable()
         {
-            string content = Path.Combine(Addon, "content");
-            var addonModels = Directory.GetFiles(Path.Combine(content, "models"), "*.vmdl", SearchOption.AllDirectories)
-                .GroupBy(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant())
-                .ToDictionary(g => g.Key, g => g.First());
             var table = ScriptableObject.CreateInstance<Fbt.View.VfxModelTable>();
             var addedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var vmdlFile in Directory.GetFiles("Assets/Art", "*.vmdl", SearchOption.AllDirectories))
+            string content = Path.Combine(Addon, "content");
+            string modelsDir = Path.Combine(content, "models");
+            if (Directory.Exists(modelsDir))
             {
-                string stem = Path.GetFileNameWithoutExtension(vmdlFile).ToLowerInvariant();
-                if (!addonModels.TryGetValue(stem, out var source)) continue;
-                var parsed = Fbt.Core.VmdlModel.Parse(File.ReadAllText(vmdlFile));
-                string dir = Path.GetDirectoryName(vmdlFile);
-                string fbx = Path.ChangeExtension(vmdlFile, ".fbx");
-                if (!File.Exists(fbx) && !string.IsNullOrEmpty(parsed.PrimaryMeshSource))
-                    fbx = Path.Combine(dir, parsed.PrimaryMeshSource);
-                fbx = fbx.Replace('\\', '/');
-                var modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
-                if (modelAsset == null) continue;
-                string path = source.Substring(content.Length + 1).Replace('\\', '/').ToLowerInvariant();
-                if (addedPaths.Add(path))
-                    table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = path, model = modelAsset });
+                var addonModels = Directory.GetFiles(modelsDir, "*.vmdl", SearchOption.AllDirectories)
+                    .GroupBy(f => Path.GetFileNameWithoutExtension(f).ToLowerInvariant())
+                    .ToDictionary(g => g.Key, g => g.First());
+                foreach (var vmdlFile in Directory.GetFiles("Assets/Art", "*.vmdl", SearchOption.AllDirectories))
+                {
+                    string stem = Path.GetFileNameWithoutExtension(vmdlFile).ToLowerInvariant();
+                    if (!addonModels.TryGetValue(stem, out var source)) continue;
+                    var parsed = Fbt.Core.VmdlModel.Parse(File.ReadAllText(vmdlFile));
+                    string dir = Path.GetDirectoryName(vmdlFile);
+                    string fbx = Path.ChangeExtension(vmdlFile, ".fbx");
+                    if (!File.Exists(fbx) && !string.IsNullOrEmpty(parsed.PrimaryMeshSource))
+                        fbx = Path.Combine(dir, parsed.PrimaryMeshSource);
+                    fbx = fbx.Replace('\\', '/');
+                    var modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbx);
+                    if (modelAsset == null) continue;
+                    string path = source.Substring(content.Length + 1).Replace('\\', '/').ToLowerInvariant();
+                    if (addedPaths.Add(path))
+                        table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = path, model = modelAsset });
+                }
+            }
+            else
+            {
+                var existing = AssetDatabase.LoadAssetAtPath<Fbt.View.VfxModelTable>(ModelTablePath);
+                if (existing != null && existing.entries != null)
+                {
+                    foreach (var e in existing.entries)
+                    {
+                        if (string.IsNullOrEmpty(e.path) || e.model == null) continue;
+                        if (e.model.GetComponent<Fbt.View.ParticleModelSkins>() != null) continue;
+                        string key = e.path.ToLowerInvariant();
+                        if (addedPaths.Add(key))
+                            table.entries.Add(new Fbt.View.VfxModelTable.Entry { path = key, model = e.model });
+                    }
+                }
             }
             // Converted stock meshes keep their explicit Source path.
             foreach (var guid in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Art" }))

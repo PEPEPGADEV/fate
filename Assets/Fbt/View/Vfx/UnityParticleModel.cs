@@ -17,6 +17,8 @@ namespace Fbt.View
         readonly string[] names;
         readonly ParticleModelSkins skins;
         readonly string[] materialGroups;
+        readonly int meshGroupCount;
+        readonly int[][] bodyGroups;
         static readonly string[] DefaultGroups = { "default" };
         static readonly int[][] NoBodyGroups = new int[0][];
 
@@ -24,8 +26,23 @@ namespace Fbt.View
         {
             Prefab = prefab;
             skins = prefab.GetComponent<ParticleModelSkins>();
-            materialGroups = skins != null ? new string[skins.Materials.Length] : DefaultGroups;
-            if (skins != null) for (int i = 0; i < materialGroups.Length; i++) materialGroups[i] = i.ToString();
+            materialGroups = skins != null && skins.Materials != null ? new string[skins.Materials.Length] : DefaultGroups;
+            if (skins != null && skins.Materials != null)
+                for (int i = 0; i < materialGroups.Length; i++) materialGroups[i] = i.ToString();
+            int rendererCount = skins != null && skins.RenderersAsBodyGroup
+                ? prefab.GetComponentsInChildren<UnityEngine.Renderer>(true).Length
+                : 1;
+            meshGroupCount = rendererCount > 1 ? rendererCount : 1;
+            if (meshGroupCount > 1)
+            {
+                var choices = new int[meshGroupCount];
+                for (int i = 0; i < meshGroupCount; i++) choices[i] = i;
+                bodyGroups = new[] { choices };
+            }
+            else
+            {
+                bodyGroups = NoBodyGroups;
+            }
             // Animation states exist only on an instance: read them from a copy under an inactive parent.
             var holder = new GameObject("VFX model probe");
             holder.SetActive(false);
@@ -50,10 +67,17 @@ namespace Fbt.View
         public Num.Vector3 BoundsCenter { get; }
         // shortcut: hero mesh/body groups stay as imported; map them when a particle selects another group.
         public IReadOnlyList<string> MaterialGroups => materialGroups;
-        public string MaterialForSkin(int index) => skins != null && (uint)index < skins.Materials.Length ? skins.Materials[index] : null;
-        public int MeshGroupCount => 1;
+        public string MaterialForSkin(int index) => skins != null && skins.Materials != null && (uint)index < skins.Materials.Length ? skins.Materials[index] : null;
+        public int RendererMaterialCount => skins?.RendererMaterials?.Length ?? 0;
+        public string RendererMaterial(int index)
+        {
+            var list = skins?.RendererMaterials;
+            if (list == null || (uint)index >= (uint)list.Length) return null;
+            return string.IsNullOrEmpty(list[index]) ? null : list[index];
+        }
+        public int MeshGroupCount => meshGroupCount;
         public ulong DefaultMeshGroupMask => 1;
-        public IReadOnlyList<int[]> BodyGroups => NoBodyGroups;
+        public IReadOnlyList<int[]> BodyGroups => bodyGroups;
 
         public static Num.Vector3 ToSourceLocal(Vector3 u) => new Num.Vector3(u.z, -u.x, u.y) / WorldScale.MetersPerUnit;
 

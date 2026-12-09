@@ -22,7 +22,16 @@ namespace Fbt.View
         float normalFov = 60f;
         internal float NormalFov => normalFov;
         Vector3 cinematicPosition;
-        bool wasCinematic, wasVespaSide;
+        bool wasCinematic, wasVespaSide, wasFirstPerson;
+        float fpYaw, fpPitch;
+        Vector3 fpEntryPos;
+        Quaternion fpEntryRot;
+
+        internal bool IsFirstPersonActive => wasFirstPerson;
+        internal Vector3 FirstPersonForward { get; private set; } = Vector3.forward;
+        internal Quaternion FirstPersonRotation { get; private set; } = Quaternion.identity;
+        internal Vector2 FirstPersonMouseDelta { get; private set; }
+        internal Vector3 FirstPersonCameraPos { get; private set; }
 
         const float DisorientSnapRate = 24f;
         const float DisorientUnwindWindow = 0.60f;
@@ -102,14 +111,19 @@ namespace Fbt.View
 
         void OnDisable()
         {
-            if (Cursor.lockState == CursorLockMode.Confined)
+            if (Cursor.lockState == CursorLockMode.Confined || Cursor.lockState == CursorLockMode.Locked)
                 Cursor.lockState = CursorLockMode.None;
+            if (!Cursor.visible) Cursor.visible = true;
+            wasFirstPerson = false;
         }
 
         void OnApplicationFocus(bool hasFocus)
         {
-            if (!hasFocus && Cursor.lockState == CursorLockMode.Confined)
+            if (!hasFocus && (Cursor.lockState == CursorLockMode.Confined || Cursor.lockState == CursorLockMode.Locked))
+            {
                 Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
         }
 
         internal static bool ShouldConfineCursor(bool focused, bool uiBlocking, bool hasOwn, bool cameraLock, bool edgePan) =>
@@ -132,11 +146,14 @@ namespace Fbt.View
         {
             if (hud != null && hud.IsStageCameraActive)
             {
-                if (Cursor.lockState == CursorLockMode.Confined)
+                if (Cursor.lockState == CursorLockMode.Confined || Cursor.lockState == CursorLockMode.Locked)
                     Cursor.lockState = CursorLockMode.None;
+                if (!Cursor.visible) Cursor.visible = true;
                 panDrag = false;
                 wasCinematic = false;
                 wasVespaSide = false;
+                wasFirstPerson = false;
+                FirstPersonMouseDelta = Vector2.zero;
                 hasSmoothedFocus = false;
                 hasInitializedFocus = false;
                 velocity = Vector3.zero;
@@ -150,9 +167,9 @@ namespace Fbt.View
                 ClearShake();
                 return;
             }
-            if (cam != null && cam.fieldOfView != normalFov)
-                cam.fieldOfView = normalFov;
             if (units == null) return;
+            if (!units.ActiveFirstPersonCamera.Active && cam != null && cam.fieldOfView != normalFov)
+                cam.fieldOfView = Mathf.MoveTowards(cam.fieldOfView, normalFov, 140f * Time.unscaledDeltaTime);
 
             var settings = GameSettings.Current;
             var mouse = Mouse.current;
@@ -168,7 +185,7 @@ namespace Fbt.View
             bool centerHeld = false;
             bool localConsumedWheel = false;
 
-            if (!uiBlocking)
+            if (!uiBlocking && !units.ActiveFirstPersonCamera.Active)
             {
                 var toggleBind = settings.GetActionBind(ActionBinding.CameraToggle);
                 if (toggleBind.WasPressedThisFrame(kb, mouse))
@@ -186,10 +203,102 @@ namespace Fbt.View
                 }
             }
 
+            var fp = units.ActiveFirstPersonCamera;
+            if (fp.Active)
+            {
+                float fpDt = Time.unscaledDeltaTime;
+                float minPitch = fp.MinPitch < -0.1f ? fp.MinPitch : -32f;
+                float maxPitch = fp.MaxPitch > 0.1f ? fp.MaxPitch : 32f;
+                if (!wasFirstPerson)
+                {
+                    fpEntryPos = transform.position;
+                    fpEntryRot = transform.rotation;
+                    var initFwd = fp.InitialForward;
+                    initFwd.y = 0f;
+                    if (initFwd.sqrMagnitude < 1e-5f) initFwd = Vector3.forward;
+                    else initFwd.Normalize();
+                    fpYaw = Mathf.Atan2(initFwd.x, initFwd.z) * Mathf.Rad2Deg;
+                    fpPitch = 0f;
+                    wasFirstPerson = true;
+                }
+
+                bool freeCursor = fp.IsFreeMode && hud != null && hud.FreeCursorActive;
+                bool allowMouseLook = Application.isFocused && !uiBlocking && !freeCursor && !VfxPlayer.Paused && mouse != null;
+                if (allowMouseLook)
+                {
+                    if (Cursor.lockState != CursorLockMode.Locked) Cursor.lockState = CursorLockMode.Locked;
+                    if (Cursor.visible) Cursor.visible = false;
+                    var delta = mouse.delta.ReadValue();
+                    float dx = Mathf.Clamp(delta.x, -120f, 120f);
+                    float dy = Mathf.Clamp(delta.y, -120f, 120f);
+                    float mouseSensitivity = settings.FirstPersonMouseSensitivity;
+                    fpYaw = Mathf.Repeat(fpYaw + dx * mouseSensitivity, 360f);
+                    fpPitch = Mathf.Clamp(fpPitch - dy * mouseSensitivity, minPitch, maxPitch);
+                    FirstPersonMouseDelta = new Vector2(dx, dy);
+                }
+                else
+                {
+                    if (Cursor.lockState == CursorLockMode.Locked) Cursor.lockState = CursorLockMode.None;
+                    if (!Cursor.visible) Cursor.visible = true;
+                    fpPitch = Mathf.Clamp(fpPitch, minPitch, maxPitch);
+                    FirstPersonMouseDelta = Vector2.zero;
+                }
+
+                Quaternion aimRot = Quaternion.Euler(fpPitch, fpYaw, 0f);
+                FirstPersonRotation = aimRot;
+                FirstPersonForward = aimRot * Vector3.forward;
+
+                Quaternion visualRot = Quaternion.Euler(
+                    Mathf.Clamp(fpPitch - fp.RecoilPitch, minPitch - 14f, maxPitch + 14f),
+                    fpYaw + fp.RecoilYaw,
+                    fp.RecoilRoll);
+
+                float b = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(fp.Blend));
+                basePosition = Vector3.Lerp(fpEntryPos, fp.EyePosition, b);
+                baseRotation = Quaternion.Slerp(fpEntryRot, visualRot, b);
+                if (cam != null)
+                    cam.fieldOfView = Mathf.Lerp(normalFov, fp.TargetFov > 1f ? fp.TargetFov : 62f, b);
+
+                float fpShakeDt = VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.OwnTimeScale;
+                if (shakeRemaining > 0f && fpShakeDt > 0f)
+                {
+                    shakeRemaining = Mathf.Max(0f, shakeRemaining - fpShakeDt);
+                    shakeStepAccum += fpShakeDt;
+                    if (shakeStepAccum >= ShakeSampleInterval)
+                    {
+                        shakeStepAccum %= ShakeSampleInterval;
+                        shakeOffset = Random.insideUnitSphere * shakeAmplitude;
+                    }
+                }
+                bool allowFpShake = settings.CameraShake && shakeRemaining > 0f;
+                Vector3 finalPos = allowFpShake ? basePosition + shakeOffset * 0.16f : basePosition;
+                transform.SetPositionAndRotation(finalPos, baseRotation);
+                FirstPersonCameraPos = finalPos;
+                velocity = Vector3.zero;
+                panDrag = false;
+                wasCinematic = false;
+                wasVespaSide = false;
+                hasSmoothedFocus = false;
+                if (own != null) focusPosition = own.position;
+                if (MapWorld.Current != null)
+                    MapWorld.Current.UpdateView(finalPos, finalPos + FirstPersonForward * 10f, hasHero: false, fpDt);
+                return;
+            }
+            if (wasFirstPerson)
+            {
+                wasFirstPerson = false;
+                FirstPersonMouseDelta = Vector2.zero;
+                if (Cursor.lockState == CursorLockMode.Locked) Cursor.lockState = CursorLockMode.None;
+                if (!Cursor.visible) Cursor.visible = true;
+                if (own != null) focusPosition = own.position;
+                hasSmoothedFocus = false;
+            }
+
             var desiredLock = ShouldConfineCursor(Application.isFocused, uiBlocking, own != null || hasWorld, settings.CameraLock && own != null, settings.EdgePan)
                 ? CursorLockMode.Confined
                 : CursorLockMode.None;
             if (Cursor.lockState != desiredLock) Cursor.lockState = desiredLock;
+            if (!Cursor.visible) Cursor.visible = true;
 
             if (settings.WheelCameraZoom && combo?.Active != true && !units.ActiveSideCamera.Active && !localConsumedWheel
                 && !(playerInput != null && playerInput.ConsumedWheelThisFrame) && !(hud != null && hud.ConsumedWheelThisFrame) && mouse != null)

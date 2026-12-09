@@ -27,6 +27,20 @@ namespace Fbt.Core
             public bool HasAnimOffset;
             public System.Numerics.Vector3 OffsetTranslation, OffsetRotationXyz;
             public List<BodygroupSet> Bodygroups = new List<BodygroupSet>();
+            public List<TimeKey> TimeMap = new List<TimeKey>();
+        }
+
+        /// <summary>Piecewise retiming knot mapping a source take frame to an output clip timestamp in seconds.</summary>
+        public readonly struct TimeKey
+        {
+            public readonly float Frame;
+            public readonly float Time;
+
+            public TimeKey(float frame, float time)
+            {
+                Frame = frame;
+                Time = time;
+            }
         }
 
         // Non-disabled AE_CL_CREATE_PARTICLE_EFFECT events referenced inside the vmdl.
@@ -56,6 +70,8 @@ namespace Fbt.Core
 
         /// <summary>File name of the first RenderMeshFile (e.g. "rin2.fbx" for "rin.vmdl").</summary>
         public string PrimaryMeshSource;
+        /// <summary>Optional armature node prefix prepended to external animation FBX curve paths when Unity strips their single root.</summary>
+        public string AnimRootPrefix;
         public readonly List<Clip> Clips = new List<Clip>();
         public readonly List<ParticleEvent> ParticleEvents = new List<ParticleEvent>();
         // Model-space hitboxes retain their source bone coordinates for VFX.
@@ -72,6 +88,8 @@ namespace Fbt.Core
         public float Scale = 1f;
         /// <summary>FBX nodes not drawn by default (excluded from the base mesh; some belong to a bodygroup, others are permanently excluded).</summary>
         public readonly List<string> HiddenNodes = new List<string>();
+        /// <summary>Optional allowlist of FBX renderer/mesh names to keep (when non-empty, all other renderers are stripped at import).</summary>
+        public readonly HashSet<string> KeepNodes = new HashSet<string>();
         /// <summary>FBX nodes imported as selectable bodygroup meshes (exclude_by_default = true).</summary>
         public readonly HashSet<string> BodygroupNodes = new HashSet<string>();
         /// <summary>Lowercase FBX material name ("imported material 1") → vmat file name or direct texture file.</summary>

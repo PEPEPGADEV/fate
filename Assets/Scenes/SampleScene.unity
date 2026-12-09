@@ -10606,6 +10606,7 @@ MonoBehaviour:
   liShuwenModel: {fileID: 919132149155446097, guid: 9347950ec2ebad242ab1eed6d70bbf7f, type: 3}
   leiHengModel: {fileID: 919132149155446097, guid: 772f45f9e43406e43b043b5489491a2e, type: 3}
   metalBatModel: {fileID: 919132149155446097, guid: c03f0d05e1d8b51428cc645f3f9b8d81, type: 3}
+  billyModel: {fileID: 919132149155446097, guid: 5ae25064a68e44241a07b3d85c17fab2, type: 3}
   kiritsuguModel: {fileID: 919132149155446097, guid: 2736bee3e330036449293e4f33d5acc0, type: 3}
   rinModel: {fileID: 919132149155446097, guid: 9f6d01a86b81afe42877d4faa0fa08f0, type: 3}
   ilyasvielModel: {fileID: 919132149155446097, guid: bce29a1974347504993da585818e3ca7, type: 3}

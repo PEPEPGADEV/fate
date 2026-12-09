@@ -422,7 +422,7 @@ namespace Fbt.View.Tests
                 "settings-overlay", "settings-tabs", "settings-tab-title", "settings-note",
                 "settings-body", "settings-content",
                 "settings-reset-tab", "settings-reset", "settings-close", "settings-close-x",
-                "tab-control", "tab-keys", "tab-camera", "tab-selection",
+                "tab-control", "tab-keys", "tab-firstperson", "tab-camera", "tab-selection",
                 "tab-graphics", "tab-sound", "tab-music", "tab-interface",
             };
 
@@ -571,6 +571,150 @@ namespace Fbt.View.Tests
             Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.AllyHealthBarColorRgb);
             Assert.AreEqual(GameSettings.ThemeDefaultColorRgb, s.EnemyHealthBarColorRgb);
             Assert.IsFalse(s.AllyHealthBarMatchesOwn);
+        }
+
+        [Test]
+        public void FirstPersonBindings_DefaultsPersistenceIsolatedConflictsAndReset()
+        {
+            var (s, store) = CreateSettings();
+
+            // Verify defaults match spec: Shift=E, LMB=Q, RMB=W, R=Reload, E=R(Highnoon), T=T, G=G, WASD=move, Alt=FreeCursor.
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.W), s.GetFirstPersonBind(FirstPersonBinding.MoveForward));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.S), s.GetFirstPersonBind(FirstPersonBinding.MoveBack));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.A), s.GetFirstPersonBind(FirstPersonBinding.MoveLeft));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.D), s.GetFirstPersonBind(FirstPersonBinding.MoveRight));
+            Assert.AreEqual(InputBind.FromMouse(BindMouseButton.Left), s.GetFirstPersonBind(FirstPersonBinding.Fire));
+            Assert.AreEqual(InputBind.FromMouse(BindMouseButton.Right), s.GetFirstPersonBind(FirstPersonBinding.AltFire));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.LeftShift), s.GetFirstPersonBind(FirstPersonBinding.Dash));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.R), s.GetFirstPersonBind(FirstPersonBinding.Reload));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.E), s.GetFirstPersonBind(FirstPersonBinding.Highnoon));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.T), s.GetFirstPersonBind(FirstPersonBinding.Thunderer));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.G), s.GetFirstPersonBind(FirstPersonBinding.Combo));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.LeftAlt), s.GetFirstPersonBind(FirstPersonBinding.FreeCursor));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.Space), s.GetFirstPersonBind(FirstPersonBinding.Jump));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.Q), s.GetFirstPersonBind(FirstPersonBinding.SwitchWeapon));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.F), s.GetFirstPersonBind(FirstPersonBinding.InspectWeapon));
+            Assert.AreEqual(FirstPersonKnifeStyle.Butterfly, s.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonKnifeSkin.Vanilla, s.FirstPersonKnifeSkin);
+            Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, s.FirstPersonGloveSkin);
+            Assert.IsTrue(s.FirstPersonJumpSound);
+
+            Assert.AreEqual("ЛКМ", s.GetFirstPersonBind(FirstPersonBinding.Fire).FormatShort());
+            Assert.AreEqual("ПКМ", s.GetFirstPersonBind(FirstPersonBinding.AltFire).FormatShort());
+            Assert.AreEqual("SHIFT", s.GetFirstPersonBind(FirstPersonBinding.Dash).FormatShort());
+            Assert.AreEqual("SPC", s.GetFirstPersonBind(FirstPersonBinding.Jump).FormatShort());
+            Assert.AreEqual("Q", s.GetFirstPersonBind(FirstPersonBinding.SwitchWeapon).FormatShort());
+            Assert.AreEqual("F", s.GetFirstPersonBind(FirstPersonBinding.InspectWeapon).FormatShort());
+
+            // Conflict resolution happens ONLY inside FirstPersonBinding, never touching MOBA binds.
+            var mobaQBefore = s.GetSlotBind(0);
+            string displaced = s.SetFirstPersonBind(FirstPersonBinding.Fire, InputBind.FromFirstPersonKey(Key.V));
+            Assert.AreEqual("", displaced);
+            Assert.AreEqual(mobaQBefore, s.GetSlotBind(0), "Rebinding FPS key must not clear MOBA Q slot.");
+
+            string displacedSwitch = s.SetFirstPersonBind(FirstPersonBinding.Fire, InputBind.FromFirstPersonKey(Key.Q));
+            Assert.IsNotEmpty(displacedSwitch, "Rebinding FPS Fire to Q must displace SwitchWeapon inside FPS binds.");
+            Assert.AreEqual(mobaQBefore, s.GetSlotBind(0), "Rebinding FPS key to Q must still never clear MOBA Q slot.");
+
+            string displacedInsideFp = s.SetFirstPersonBind(FirstPersonBinding.Dash, InputBind.FromFirstPersonKey(Key.E));
+            Assert.IsNotEmpty(displacedInsideFp, "Conflicting FPS bind must displace previous FPS holder.");
+            Assert.IsTrue(s.GetFirstPersonBind(FirstPersonBinding.Highnoon).IsEmpty);
+
+            // Persistence roundtrip including standalone Shift/LMB/RMB, jump sound toggle, knife & skin choices + clamping.
+            s.SetFirstPersonBind(FirstPersonBinding.Highnoon, InputBind.FromMouse(BindMouseButton.Left));
+            s.SetFirstPersonBind(FirstPersonBinding.Reload, InputBind.FromFirstPersonKey(Key.LeftCtrl));
+            s.SetFirstPersonBind(FirstPersonBinding.SwitchWeapon, InputBind.FromFirstPersonKey(Key.Digit3));
+            s.FirstPersonSensitivityPercent = 145;
+            s.FirstPersonReticle = FirstPersonReticleStyle.CrossDot;
+            s.FirstPersonKnife = FirstPersonKnifeStyle.Skeleton;
+            s.FirstPersonKnifeSkin = FirstPersonKnifeSkin.GammaDoppler;
+            s.FirstPersonGloveSkin = FirstPersonGloveSkin.KingSnake;
+            s.FirstPersonJumpSound = false;
+
+            var (reloaded, _) = CreateSettings(store.Data, store.Strings);
+            Assert.AreEqual(InputBind.FromMouse(BindMouseButton.Left), reloaded.GetFirstPersonBind(FirstPersonBinding.Highnoon));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.LeftCtrl), reloaded.GetFirstPersonBind(FirstPersonBinding.Reload));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.Digit3), reloaded.GetFirstPersonBind(FirstPersonBinding.SwitchWeapon));
+            Assert.AreEqual(145, reloaded.FirstPersonSensitivityPercent);
+            Assert.AreEqual(FirstPersonReticleStyle.CrossDot, reloaded.FirstPersonReticle);
+            Assert.AreEqual(FirstPersonKnifeStyle.Skeleton, reloaded.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonKnifeSkin.GammaDoppler, reloaded.FirstPersonKnifeSkin);
+            Assert.AreEqual(FirstPersonGloveSkin.KingSnake, reloaded.FirstPersonGloveSkin);
+            Assert.IsFalse(reloaded.FirstPersonJumpSound);
+
+            reloaded.FirstPersonKnife = (FirstPersonKnifeStyle)99;
+            Assert.AreEqual(FirstPersonKnifeStyle.Butterfly, reloaded.FirstPersonKnife);
+            reloaded.FirstPersonKnife = (FirstPersonKnifeStyle)7;
+            Assert.AreEqual(FirstPersonKnifeStyle.Butterfly, reloaded.FirstPersonKnife);
+            reloaded.FirstPersonKnifeSkin = (FirstPersonKnifeSkin)99;
+            Assert.AreEqual(FirstPersonKnifeSkin.Vanilla, reloaded.FirstPersonKnifeSkin);
+            reloaded.FirstPersonGloveSkin = (FirstPersonGloveSkin)99;
+            Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, reloaded.FirstPersonGloveSkin);
+            reloaded.FirstPersonGloveSkin = (FirstPersonGloveSkin)9;
+            Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, reloaded.FirstPersonGloveSkin);
+
+            // Bowie, Shadow Daggers, Moto Spearmint & Hand Wraps Slaughter round-trip persistence.
+            reloaded.FirstPersonKnife = FirstPersonKnifeStyle.Bowie;
+            reloaded.FirstPersonGloveSkin = FirstPersonGloveSkin.MotoSpearmint;
+            Assert.AreEqual(FirstPersonKnifeStyle.Bowie, reloaded.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonGloveSkin.MotoSpearmint, reloaded.FirstPersonGloveSkin);
+
+            var (reloadedBowie, bowieStore) = CreateSettings(new Dictionary<string, int>
+            {
+                ["Fbt.Camera.FirstPersonKnifeStyle"] = (int)FirstPersonKnifeStyle.Bowie,
+                ["Fbt.Camera.FirstPersonGloveSkin"] = (int)FirstPersonGloveSkin.MotoSpearmint,
+            });
+            Assert.AreEqual(FirstPersonKnifeStyle.Bowie, reloadedBowie.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonGloveSkin.MotoSpearmint, reloadedBowie.FirstPersonGloveSkin);
+
+            reloadedBowie.FirstPersonKnife = FirstPersonKnifeStyle.ShadowDaggers;
+            reloadedBowie.FirstPersonGloveSkin = FirstPersonGloveSkin.HandWrapsSlaughter;
+            var (reloadedPush, _) = CreateSettings(bowieStore.Data, bowieStore.Strings);
+            Assert.AreEqual(FirstPersonKnifeStyle.ShadowDaggers, reloadedPush.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonGloveSkin.HandWrapsSlaughter, reloadedPush.FirstPersonGloveSkin);
+
+            var (clampedHigh, _) = CreateSettings(new Dictionary<string, int>
+            {
+                ["Fbt.Camera.FirstPersonKnifeStyle"] = 99,
+                ["Fbt.Camera.FirstPersonKnifeSkin"] = 99,
+                ["Fbt.Camera.FirstPersonGloveSkin"] = 99,
+            });
+            Assert.AreEqual(FirstPersonKnifeStyle.Butterfly, clampedHigh.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonKnifeSkin.Vanilla, clampedHigh.FirstPersonKnifeSkin);
+            Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, clampedHigh.FirstPersonGloveSkin);
+            var (clampedNeg, _) = CreateSettings(new Dictionary<string, int>
+            {
+                ["Fbt.Camera.FirstPersonKnifeStyle"] = -1,
+                ["Fbt.Camera.FirstPersonKnifeSkin"] = -1,
+                ["Fbt.Camera.FirstPersonGloveSkin"] = -1,
+            });
+            Assert.AreEqual(FirstPersonKnifeStyle.Butterfly, clampedNeg.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonKnifeSkin.Vanilla, clampedNeg.FirstPersonKnifeSkin);
+            Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, clampedNeg.FirstPersonGloveSkin);
+            var (seededNewMax, _) = CreateSettings(new Dictionary<string, int>
+            {
+                ["Fbt.Camera.FirstPersonKnifeStyle"] = (int)FirstPersonKnifeStyle.ShadowDaggers,
+                ["Fbt.Camera.FirstPersonKnifeSkin"] = (int)FirstPersonKnifeSkin.TigerTooth,
+                ["Fbt.Camera.FirstPersonGloveSkin"] = (int)FirstPersonGloveSkin.HandWrapsSlaughter,
+            });
+            Assert.AreEqual(FirstPersonKnifeStyle.ShadowDaggers, seededNewMax.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonKnifeSkin.TigerTooth, seededNewMax.FirstPersonKnifeSkin);
+            Assert.AreEqual(FirstPersonGloveSkin.HandWrapsSlaughter, seededNewMax.FirstPersonGloveSkin);
+
+            // ResetTab("firstperson") restores defaults without touching MOBA slot binds.
+            s.SetSlotBind(0, InputBind.FromKey(Key.Z));
+            s.ResetTab("firstperson");
+            Assert.AreEqual(InputBind.FromMouse(BindMouseButton.Left), s.GetFirstPersonBind(FirstPersonBinding.Fire));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.LeftShift), s.GetFirstPersonBind(FirstPersonBinding.Dash));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.Q), s.GetFirstPersonBind(FirstPersonBinding.SwitchWeapon));
+            Assert.AreEqual(InputBind.FromFirstPersonKey(Key.F), s.GetFirstPersonBind(FirstPersonBinding.InspectWeapon));
+            Assert.AreEqual(GameSettings.DefaultFirstPersonSensitivity, s.FirstPersonSensitivityPercent);
+            Assert.AreEqual(FirstPersonReticleStyle.Dot, s.FirstPersonReticle);
+            Assert.AreEqual(FirstPersonKnifeStyle.Butterfly, s.FirstPersonKnife);
+            Assert.AreEqual(FirstPersonKnifeSkin.Vanilla, s.FirstPersonKnifeSkin);
+            Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, s.FirstPersonGloveSkin);
+            Assert.IsTrue(s.FirstPersonJumpSound);
+            Assert.AreEqual(InputBind.FromKey(Key.Z), s.GetSlotBind(0));
         }
     }
 }

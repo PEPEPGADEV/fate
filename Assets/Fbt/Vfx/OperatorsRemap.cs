@@ -348,6 +348,42 @@ namespace Fbt.Vfx
         }
     }
 
+    sealed class OscillateVectorSimple : Operator
+    {
+        readonly Field output;
+        readonly Vector3 rate, frequency;
+        readonly float mult, add;
+        readonly bool offsetsPosition;
+
+        public OscillateVectorSimple(Kv kv) : base(kv)
+        {
+            output = kv.Field("m_nField", Field.Position);
+            rate = kv.Vec("m_Rate");
+            frequency = kv.Vec("m_Frequency", Vector3.One);
+            mult = kv.Float("m_flOscMult", 2f);
+            add = kv.Float("m_flOscAdd", 0.5f);
+            offsetsPosition = kv.Bool("m_bOffset") && output == Field.Position;
+        }
+
+        public override void Operate(ParticleSystem s, float strength)
+        {
+            if (!Fields.IsVector(output)) return;
+            var phase = frequency * (mult * s.Age + add);
+            var delta = rate * (strength * s.FrameTime)
+                * new Vector3(PMath.SinPi(phase.X), PMath.SinPi(phase.Y), PMath.SinPi(phase.Z));
+            var b = s.Particles;
+            var values = b.Vectors(output);
+            var previous = offsetsPosition ? b.Vectors(Field.PositionPrevious) : null;
+            bool clampColor = output == Field.Color || output == Field.GlowRgb;
+            for (int i = 0; i < b.Count; i++)
+            {
+                var value = values[i] + delta;
+                values[i] = clampColor ? Vector3.Clamp(value, Vector3.Zero, Vector3.One) : value;
+                if (previous != null) previous[i] += delta;
+            }
+        }
+    }
+
     sealed class OscillateVector : Operator
     {
         readonly Field output;

@@ -102,10 +102,12 @@ namespace Fbt.View
         [SerializeField, Range(1f, 5f)] float outlineWidth = 3.0f;
 
         Material material;
+        Material noirAimMaterial;
         Pass pass;
         TranslucentHeroPass translucentHeroPass;
         RendSpacePass rendSpacePass;
         SumiEPass sumiEPass;
+        NoirAimPass noirAimPass;
 
         internal static void SetTarget(Renderer[] renderers, Renderer skip, Color color)
         {
@@ -290,7 +292,7 @@ namespace Fbt.View
                 if (groundDecals.Count > 0 && resources.cameraDepthTexture.IsValid() && resources.activeDepthTexture.IsValid())
                     RecordGroundDecalsPass(renderGraph, resources);
 
-                if (HasFogOfWar && resources.cameraDepthTexture.IsValid())
+                if (HasFogOfWar && !SuppressesFogOfWar && resources.cameraDepthTexture.IsValid())
                     RecordFogPass(renderGraph, resources);
 
                 if (statusEntries.Count > 0)
@@ -777,15 +779,25 @@ namespace Fbt.View
                 requiresIntermediateTexture = true,
                 Material = material,
             };
+            var noirShader = Resources.Load<Shader>("NoirAim") ?? Shader.Find("Fbt/NoirAim");
+            if (noirShader != null && noirAimMaterial == null)
+                noirAimMaterial = CoreUtils.CreateEngineMaterial(noirShader);
+            noirAimPass = new NoirAimPass
+            {
+                renderPassEvent = RenderPassEvent.AfterRenderingTransparents + 2,
+                requiresIntermediateTexture = true,
+                Material = noirAimMaterial,
+            };
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
-            bool runOpaquePass = HasFogOfWar || HasActiveTarget || HasStatusEntries || HasGroundDecals;
+            bool runOpaquePass = (HasFogOfWar && !SuppressesFogOfWar) || HasActiveTarget || HasStatusEntries || HasGroundDecals;
             bool runTranslucentHeroes = HasTranslucentEntries;
             bool runRendSpace = HasRendSpace;
             bool runSumiE = HasSumiE;
-            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE) return;
+            bool runNoirAim = HasAnyNoirPass;
+            if (!runOpaquePass && !runTranslucentHeroes && !runRendSpace && !runSumiE && !runNoirAim) return;
             if (renderingData.cameraData.cameraType != CameraType.Game) return;
             if (renderingData.cameraData.renderType != CameraRenderType.Base) return;
             if (runOpaquePass || runRendSpace || runSumiE)
@@ -795,6 +807,11 @@ namespace Fbt.View
                     if (outlineShader == null) outlineShader = Shader.Find("Fbt/HoverOutline");
                     if (outlineShader != null) material = CoreUtils.CreateEngineMaterial(outlineShader);
                 }
+            }
+            if (runNoirAim && noirAimMaterial == null)
+            {
+                var noirShader = Resources.Load<Shader>("NoirAim") ?? Shader.Find("Fbt/NoirAim");
+                if (noirShader != null) noirAimMaterial = CoreUtils.CreateEngineMaterial(noirShader);
             }
             if (runOpaquePass && material != null)
             {
@@ -815,12 +832,20 @@ namespace Fbt.View
                 sumiEPass.Material = material;
                 renderer.EnqueuePass(sumiEPass);
             }
+            if (runNoirAim && noirAimMaterial != null)
+            {
+                noirAimPass.Material = noirAimMaterial;
+                noirAimPass.ConfigureInput(ScriptableRenderPassInput.Depth);
+                renderer.EnqueuePass(noirAimPass);
+            }
         }
 
         protected override void Dispose(bool disposing)
         {
             CoreUtils.Destroy(material);
             material = null;
+            CoreUtils.Destroy(noirAimMaterial);
+            noirAimMaterial = null;
         }
     }
 }

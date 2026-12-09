@@ -47,7 +47,7 @@ namespace Fbt.View
         int boundAbilityIndex = 4;
         string builtHeroLoadout, shownBpReject;
         int shownSubGoldPerMana = -1, shownSubSecTenths = -1, shownSubBmBonus = -1, shownSubMaxFree = -1;
-        ItemId hoveredItem, shownActiveItem, shownInspectedItem = (ItemId)255;
+        ItemId hoveredItem, lastHoveredItem, shownActiveItem, shownInspectedItem = (ItemId)255;
         float feedbackUntil, bpReticleProgress;
         Simulation currentWorld;
         Unit currentHero, currentMaster;
@@ -129,9 +129,6 @@ namespace Fbt.View
             activeBanner.Add(Lbl("S — прервать", "shiro-active-hint"));
             window.Add(activeBanner);
 
-            feedbackLabel = Lbl("", "shiro-feedback", "shiro-feedback");
-            window.Add(feedbackLabel);
-
             // Split body: Left symmetric item catalog + Right Structural Analysis blueprint inspector
             var body = El("shiro-body", ignorePick: false);
             var scroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
@@ -169,7 +166,12 @@ namespace Fbt.View
             metrics.Add(BuildMetricRow("Этот каст", out bpCastVal, isLast: true));
             inspector.Add(metrics);
 
-            bpDescScroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
+            bpDescScroll = new ScrollView(ScrollViewMode.Vertical)
+            {
+                horizontalScrollerVisibility = ScrollerVisibility.Hidden,
+                verticalScrollerVisibility = ScrollerVisibility.Auto,
+                mouseWheelScrollSize = 28f,
+            };
             bpDescScroll.AddToClassList("shiro-bp-desc-scroll");
             bpDescHost = new VisualElement { pickingMode = PickingMode.Ignore };
             bpDescScroll.Add(bpDescHost);
@@ -180,6 +182,8 @@ namespace Fbt.View
 
             body.Add(inspector);
             window.Add(body);
+            feedbackLabel = Lbl("", "shiro-feedback", "shiro-feedback");
+            window.Add(feedbackLabel);
             overlay.Add(window);
 
             // Insert before #menu so the F10 sandbox drawer stays accessible beside the modal.
@@ -198,7 +202,7 @@ namespace Fbt.View
             boundAbilityIndex = abilityIndex;
             currentHero = hero;
             currentMaster = master;
-            hoveredItem = ItemId.None;
+            hoveredItem = lastHoveredItem = ItemId.None;
             feedbackUntil = 0f;
             if (feedbackLabel != null) feedbackLabel.style.display = DisplayStyle.None;
             InvalidateCaches();
@@ -214,7 +218,7 @@ namespace Fbt.View
             if (!IsOpen) return;
             IsOpen = false;
             overlay.style.display = DisplayStyle.None;
-            hoveredItem = ItemId.None;
+            hoveredItem = lastHoveredItem = ItemId.None;
         }
 
         public void Update(Simulation world, Unit hero, Unit master)
@@ -251,6 +255,7 @@ namespace Fbt.View
         void RebuildGroups(Unit hero, IItemProjectionAbility proj)
         {
             builtHeroLoadout = hero?.Loadout ?? "";
+            hoveredItem = lastHoveredItem = ItemId.None;
             groupsHost.Clear();
             cards.Clear();
 
@@ -339,6 +344,7 @@ namespace Fbt.View
 
         void SetHoveredItem(ItemId item)
         {
+            if (item != ItemId.None) lastHoveredItem = item;
             if (hoveredItem == item) return;
             hoveredItem = item;
             var proj = ResolveAbility(currentMaster);
@@ -352,7 +358,7 @@ namespace Fbt.View
                     cards[i].Root.EnableInClassList("is-inspected", match);
                 }
             }
-            RefreshDetails(force: true, proj, inspected);
+            RefreshDetails(force: false, proj, inspected);
         }
 
         void TrySelectItem(ItemId item)
@@ -374,6 +380,7 @@ namespace Fbt.View
         ItemId ResolveInspectedItem(IItemProjectionAbility proj, Unit master)
         {
             if (hoveredItem != ItemId.None) return hoveredItem;
+            if (lastHoveredItem != ItemId.None) return lastHoveredItem;
             if (master?.Casting is IItemProjectionAbility active && active.ActiveItem != ItemId.None) return active.ActiveItem;
             if (proj == null) return ItemId.None;
 

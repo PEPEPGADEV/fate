@@ -411,6 +411,7 @@ namespace Fbt.Core.Tests
         [TestCase(Loadouts.LiShuwen, ItemId.LiShuwenRelic)]
         [TestCase(Loadouts.LeiHeng, ItemId.LeiHengRelic)]
         [TestCase(Loadouts.MetalBat, ItemId.MetalBatRelic)]
+        [TestCase(Loadouts.Billy, ItemId.BillyRelic)]
         public void AllFiveHeroTreesAndRelics_HaveDedicatedUnrestrictedYellowTrees_AndGrantRelicTalentCurrency(string loadout, ItemId expectedRelic)
         {
             var tree = TalentCatalog.TreeForHero(loadout);
@@ -432,6 +433,19 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.UnlockTalent(hero, 12));
             Assert.IsTrue(TalentCatalog.IsExcluded(loadout, hero.TalentMask, 13));
             Assert.IsFalse(sim.UnlockTalent(hero, 13));
+        }
+
+        [Test]
+        public void BillyRed2_IsDisabledAndCannotBeUnlocked()
+        {
+            var sim = new Simulation();
+            var billy = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Billy);
+            Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Red, 2));
+            Assert.IsTrue(TalentCatalog.IsDisabled(Loadouts.Billy, 13));
+            Assert.IsFalse(TalentCatalog.CanUnlock(billy, 13));
+            Assert.IsFalse(sim.UnlockTalent(billy, 13));
+            Assert.IsFalse(billy.HasTalent(13));
+            Assert.AreEqual(2, billy.RedTalentCurrency);
         }
 
         [TestCase(Loadouts.Proto)]

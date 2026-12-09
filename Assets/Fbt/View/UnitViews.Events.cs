@@ -198,7 +198,7 @@ namespace Fbt.View
                         ShowIkkiFCastStart(e, unit);
                     bool skipCastClip = castAbility is Core.LiShuwenW lwStart && lwStart.Active;
                     float castRate = visual != null && castAbility != null ? visual.Rate * castAbility.CastAnimationRateScale(unit) : 1f;
-                    if (!skipCastClip && unit.IsAlive && visual?.Clip != null && castAbility != null && PlayFromStart(e, visual.Clip, castRate * unit.TimeScale, unit.TimeScale))
+                    if (!skipCastClip && unit.IsAlive && visual?.Clip != null && castAbility != null && PlayFromStart(e, visual.Clip, castRate * unit.TimeScale, unit.TimeScale, visual.CastFadeIn))
                     {
                         e.ActionBaseRate = castRate;
                         e.ActionRemaining = castAbility.CastTimeFor(unit) + visual.Tail;
@@ -491,10 +491,20 @@ namespace Fbt.View
         sealed class ProjectileView
         {
             public VfxPlayer.Effect Effect;
+            public BillyBulletTrail BillyTrail;
             public VfxPlayer.Effect BoostTrailFx;
             public Vector3 LastPos;
             public Quaternion LastRot = Quaternion.identity;
-            public bool NearEnd, Seen, StopOnDestroy, DestroyImmediately, IsRinShot;
+            public bool NearEnd, Seen, StopOnDestroy, DestroyImmediately, IsRinShot, IsBillyBullet;
+            public BillyTrailStyle BillyTrailStyle;
+            public BillyBulletTrajMode BillyMode;
+            public Vector3 BillyStartWorld, BillyEndWorld, BillyBarrelOffsetXZ;
+            public System.Numerics.Vector2 BillyOriginSim;
+            public float BillyStartHeight, BillyEndHeight, BillyTotalDist, BillyFxLife;
+            public float BillyScale = 1f;
+            public int BillySourceId;
+            public byte BillyBatBoostCount;
+            public bool BillyParried;
         }
 
         readonly Dictionary<int, ProjectileView> ownProjectiles = new Dictionary<int, ProjectileView>();
@@ -541,6 +551,7 @@ namespace Fbt.View
                 if (target.TryGetValue(id, out var existing))
                 {
                     existing.Effect?.Destroy();
+                    DetachBillyBulletTrail(existing.BillyTrail);
                     existing.BoostTrailFx?.Destroy();
                 }
                 target[id] = view;
@@ -615,11 +626,12 @@ namespace Fbt.View
                 var source = world.GetUnit(p.SourceId);
                 if (IsLocalOwned(world, source, ownUnitId) != own) continue;
                 var visual = source != null ? Visual(source, p.AbilityIndex) : null;
-                float heightUnits = p.SourceItem == ItemId.DoomShroom ? 0f : p.SourceItem != ItemId.None ? 160f : visual?.ProjectileHeight ?? 0f;
+                bool isBillyBullet = TryResolveBillyProjectile(source, p, out var billyBulletPath, out var billyTrailStyle, out var billyScale);
+                float heightUnits = p.SourceItem == ItemId.DoomShroom ? 0f : p.SourceItem != ItemId.None ? 160f : isBillyBullet ? 135f : visual?.ProjectileHeight ?? 0f;
                 float heightOffset = heightUnits * WorldScale.MetersPerUnit;
                 if (!projectileViews.TryGetValue(p.Id, out var view))
                 {
-                    string path = p.SourceItem switch
+                    string path = isBillyBullet ? billyBulletPath : p.SourceItem switch
                     {
                         ItemId.PigBrick or ItemId.PigBrickPoint => "particles/main/items/pig_brick/pig_brick.vpcf",
                         ItemId.FatePig => "particles/main/items/fate_pig/pig_fate.vpcf",
@@ -627,18 +639,40 @@ namespace Fbt.View
                         _ => visual?.ProjectileEffect,
                     };
                     bool isRinShot = false;
-                    if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.Abilities.Count
+                    if (!isBillyBullet && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.Abilities.Count
                         && source.Abilities[p.AbilityIndex] is RinBarrage rb)
                     {
                         bool stone = Mathf.Abs(p.Params.Radius - rb.StonesRadius) < 0.5f;
                         path = stone ? AbilityVisual.RinStoneEffect : AbilityVisual.RinShotEffect;
                         isRinShot = !stone;
                     }
-                    var spawnPos = WorldScale.ToWorldFlat(p.Position) + Vector3.up * (SampleGroundY(p.Position, p.Direction) + heightOffset);
-                    var spawnDir = p.SourceItem == ItemId.DoomShroom
-                        ? Vector3.back
-                        : new Vector3(p.Direction.X, 0f, p.Direction.Y);
-                    var spawnRot = spawnDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(spawnDir) : Quaternion.identity;
+                    view = new ProjectileView
+                    {
+                        StopOnDestroy = isBillyBullet || visual?.ProjectileStopOnDestroy == true,
+                        // shortcut: stock pig_balloon_fx has no pop clip, so end-cap would freeze the static mesh for 1-2s; switch back to Stop() if animations are imported.
+                        DestroyImmediately = p.SourceItem != ItemId.None,
+                        IsRinShot = isRinShot,
+                        IsBillyBullet = isBillyBullet,
+                        BillyTrailStyle = billyTrailStyle,
+                        BillyScale = isBillyBullet ? billyScale : 1f,
+                        BillyBatBoostCount = p.BatBoostCount,
+                    };
+                    Vector3 spawnPos;
+                    Quaternion spawnRot;
+                    Vector3 billyInitVel = default;
+                    float billyInitLife = 1f;
+                    if (isBillyBullet)
+                    {
+                        InitBillyBulletTrajectory(view, world, source, p, out spawnPos, out spawnRot, out billyInitVel, out billyInitLife);
+                    }
+                    else
+                    {
+                        spawnPos = WorldScale.ToWorldFlat(p.Position) + Vector3.up * (SampleGroundY(p.Position, p.Direction) + heightOffset);
+                        var spawnDir = p.SourceItem == ItemId.DoomShroom
+                            ? Vector3.back
+                            : new Vector3(p.Direction.X, 0f, p.Direction.Y);
+                        spawnRot = spawnDir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(spawnDir) : Quaternion.identity;
+                    }
                     var fx = path != null ? VfxPlayer.Play(path, spawnPos, spawnRot) : null;
                     if (fx != null && p.SourceItem == ItemId.DoomShroom)
                     {
@@ -651,39 +685,51 @@ namespace Fbt.View
                                 { fx.Mdx.SetSequence(s); break; }
                         }
                     }
-                    else if (fx != null && visual != null && visual.ProjectileScale > 0f && visual.ProjectileScale != 1f)
-                        fx.Scale = visual.ProjectileScale;
-                    fx?.BindClock(p.SourceId, p.Clock.Scale);
-                    if (fx != null && ownTeam >= 0 && p.Team != ownTeam && visionWorld != null)
-                        fx.Hidden = !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis, ownTeam)
+                    else
+                    {
+                        float effScale = isBillyBullet ? billyScale : (visual != null ? visual.ProjectileScale : 1f);
+                        if (fx != null && effScale > 0f && effScale != 1f) fx.Scale = effScale;
+                    }
+                    float spawnSlow = world.ProjectileSpeedScale(p);
+                    float spawnClockMult = p.Clock.Scale * spawnSlow;
+                    fx?.BindClock(p.SourceId, spawnClockMult);
+                    bool spawnHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
+                        && !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis, ownTeam)
                             ? spawnVis
                             : visionWorld.HasTeamSight(p.Position, ownTeam));
-                    view = new ProjectileView
+                    if (isBillyBullet)
                     {
-                        Effect = fx,
-                        LastPos = spawnPos,
-                        LastRot = spawnRot,
-                        StopOnDestroy = visual?.ProjectileStopOnDestroy == true,
-                        // shortcut: stock pig_balloon_fx has no pop clip, so end-cap would freeze the static mesh for 1-2s; switch back to Stop() if animations are imported.
-                        DestroyImmediately = p.SourceItem != ItemId.None,
-                        IsRinShot = isRinShot,
-                    };
+                        ApplyBillyBulletControlPoints(fx, spawnPos, billyInitVel, billyInitLife, syncParticle: false);
+                        view.BillyTrail = StartBillyBulletTrail(
+                            billyTrailStyle, spawnPos, billyInitVel, p.SourceId, spawnClockMult, billyScale, spawnHidden,
+                            slowScale: spawnSlow);
+                    }
+                    if (fx != null && spawnHidden) fx.Hidden = true;
+                    view.Effect = fx;
+                    view.LastPos = spawnPos;
+                    view.LastRot = spawnRot;
                     projectileViews.Add(p.Id, view);
                 }
                 view.Seen = true;
                 float sourceScale = source?.TimeScale ?? world.GlobalTimeScale;
-                float scale = sourceScale * p.Clock.Scale;
+                float extSlow = world.ProjectileSpeedScale(p);
+                float clockMult = p.Clock.Scale * extSlow;
+                float scale = sourceScale * clockMult;
                 float tick = Simulation.TickDt * scale;
                 var simPos = SampleTrackedProjectileSimPos(p, world, t, own, out bool pushed, out var actualStep);
                 view.NearEnd = p.Duration - p.Elapsed <= 2f * tick || p.Distance - p.Traveled <= 2f * p.CurrentSpeed * tick;
-                if (view.Effect == null || !view.Effect.IsAlive) continue;
-                view.Effect.ClockMultiplier = p.Clock.Scale;
-                view.Effect.TimeScale = scale;
+                bool fxAlive = view.Effect != null && view.Effect.IsAlive;
+                if (!view.IsBillyBullet && !fxAlive) continue;
                 bool projHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
                     && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
                         ? projVis
                         : visionWorld.HasTeamSight(simPos, ownTeam));
-                view.Effect.Hidden = projHidden;
+                if (fxAlive)
+                {
+                    view.Effect.ClockMultiplier = clockMult;
+                    view.Effect.TimeScale = scale;
+                    view.Effect.Hidden = projHidden;
+                }
                 EvaluateProjectileSlopeLookAhead(
                     simPos, p.Direction, p.CurrentSpeed,
                     static (sx, sy) => WorldScale.GroundY(sx * WorldScale.MetersPerUnit, sy * WorldScale.MetersPerUnit) / WorldScale.MetersPerUnit,
@@ -695,6 +741,8 @@ namespace Fbt.View
                     ? Vector3.back
                     : new Vector3(p.Direction.X, 0f, p.Direction.Y);
                 var rot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
+                if (view.IsBillyBullet)
+                    UpdateBillyBulletView(view, world, p, simPos, groundY, clockMult, extSlow, projHidden, out pos, out rot);
                 view.LastPos = pos;
                 view.LastRot = rot;
                 if (p.BatBoostCount > 0)
@@ -709,14 +757,14 @@ namespace Fbt.View
                         {
                             view.BoostTrailFx.SetUniformScale(boostScale);
                             if (boostTint != Color.white) view.BoostTrailFx.SetTint(boostTint);
-                            view.BoostTrailFx.BindClock(p.SourceId, p.Clock.Scale);
+                            view.BoostTrailFx.BindClock(p.SourceId, clockMult);
                         }
                     }
                     if (view.BoostTrailFx != null && view.BoostTrailFx.IsAlive)
                     {
                         view.BoostTrailFx.SetUniformScale(boostScale);
                         view.BoostTrailFx.SetTint(boostTint);
-                        view.BoostTrailFx.ClockMultiplier = p.Clock.Scale;
+                        view.BoostTrailFx.ClockMultiplier = clockMult;
                         view.BoostTrailFx.Hidden = projHidden;
                         view.BoostTrailFx.SetControlPoint(0, pos, rot);
                     }
@@ -727,7 +775,11 @@ namespace Fbt.View
                     view.BoostTrailFx = null;
                 }
                 var cp1 = WorldScale.ToWorldFlat(targetSim) + Vector3.up * (targetGroundY + heightOffset);
-                if (view.Effect.Mdx != null)
+                if (view.IsBillyBullet || !fxAlive)
+                {
+                    // Billy bullets updated above via UpdateBillyBulletView (full 3D trajectory + procedural bullet model + trails).
+                }
+                else if (view.Effect.Mdx != null)
                 {
                     if (p.SourceItem == ItemId.DoomShroom)
                     {
@@ -787,6 +839,12 @@ namespace Fbt.View
                 if (kv.Value.Seen) continue;
                 deadProjectiles.Add(kv.Key);
                 if (kv.Value.BoostTrailFx != null && kv.Value.BoostTrailFx.IsAlive) kv.Value.BoostTrailFx.Stop();
+                if (kv.Value.IsBillyBullet && TryHandoffBillyGroundTrail(kv.Value)) continue;
+                if (kv.Value.BillyTrail != null)
+                {
+                    DetachBillyBulletTrail(kv.Value.BillyTrail, completeSelfDriven: false, finalPos: kv.Value.LastPos);
+                    kv.Value.BillyTrail = null;
+                }
                 var effect = kv.Value.Effect;
                 if (effect == null || !effect.IsAlive) continue;
                 if (kv.Value.IsRinShot && !kv.Value.NearEnd)
@@ -861,7 +919,7 @@ namespace Fbt.View
             return true;
         }
 
-        static bool PlayFromStart(Entry e, string clip, float speed, float unitTimeScale = 1f)
+        static bool PlayFromStart(Entry e, string clip, float speed, float unitTimeScale = 1f, float fadeOverride = -1f)
         {
             var state = e.Animation != null ? e.Animation[clip] : null;
             if (state == null) return false;
@@ -872,7 +930,8 @@ namespace Fbt.View
             state.speed = speed;
             state.time = 0f;
             if (e.Bodygroups != null) e.Bodygroups.ApplyAt(state.clip, 0f);
-            e.Animation.CrossFade(clip, ViewClock.ScaledCrossFade(Fade(e), unitTimeScale));
+            float fade = fadeOverride >= 0f ? fadeOverride : Fade(e);
+            e.Animation.CrossFade(clip, ViewClock.ScaledCrossFade(fade, unitTimeScale));
             e.Clip = clip;
             return true;
         }

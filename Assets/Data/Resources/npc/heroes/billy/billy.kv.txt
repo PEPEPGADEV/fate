@@ -1,0 +1,22 @@
+"DOTAHeroes"
+{
+	//=================================================================================================================
+	// HERO: Billy the Kid (Archer — Thunderer)
+	// Q = Trickshot, W = Shatter Shot, E = Skedaddle, D = Bullets to Spare, F = Reload!, R = Highnoon, T = Thunderer
+	//=================================================================================================================
+	"npc_dota_hero_billy_template"
+	{
+		"AttributeBaseStrength"		"48"
+		"AttributeBaseAgility"		"66"
+		"AttributeBaseIntelligence"	"52"
+		"StatusHealth"				"1900"
+		"MagicalResistance"			"25"
+		"VisionNighttimeRange"		"1100"
+		"MovementSpeed"				"330"
+		"MovementTurnRate"			"0.8"
+		"AttackRange"				"700"
+		"AttackRate"				"2.0"
+		"AttackAnimationPoint"		"0.3"
+		"ProjectileSpeed"			"3500"
+	}
+}

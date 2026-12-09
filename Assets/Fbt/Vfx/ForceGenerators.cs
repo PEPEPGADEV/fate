@@ -178,4 +178,84 @@ namespace Fbt.Vfx
             }
         }
     }
+
+    sealed class ParentVortices : ForceGenerator
+    {
+        readonly float forceScale;
+        readonly Vector3 twistAxis;
+        readonly bool flipBasedOnYaw;
+
+        public ParentVortices(Kv kv) : base(kv)
+        {
+            forceScale = kv.Float("m_flForceScale");
+            twistAxis = kv.Vec("m_vecTwistAxis", Vector3.UnitZ);
+            flipBasedOnYaw = kv.Bool("m_bFlipBasedOnYaw");
+        }
+
+        internal override bool ReadsParentParticles => true;
+
+        public override void AddForces(ParticleSystem s, Vector3[] forces, float strength)
+        {
+            var parent = s.Parent;
+            if (parent == null || parent.Particles.Count == 0) return;
+            var axis = PMath.SafeNormalize(twistAxis);
+            var pos = s.Particles.Vectors(Field.Position);
+            int count = s.Particles.Count;
+            var pb = parent.Particles;
+            var pPos = pb.Vectors(Field.Position);
+            var pYaw = pb.Floats(Field.Yaw);
+            var pRad = pb.Floats(Field.Radius);
+            var pAlpha = pb.Floats(Field.Alpha);
+            for (int v = 0; v < pb.Count; v++)
+            {
+                var center = flipBasedOnYaw && pYaw[v] >= MathF.PI ? -pPos[v] : pPos[v];
+                float invRad = 1f / (pRad[v] + 1e-5f);
+                float invRadSq = invRad * invRad;
+                float vortexStrength = strength * forceScale * pAlpha[v];
+                for (int i = 0; i < count; i++)
+                {
+                    var offset = pos[i] - center;
+                    float distSq = offset.LengthSquared();
+                    if (distSq <= PMath.FloatEpsilon) continue;
+                    var dir = offset / MathF.Sqrt(distSq);
+                    var tangent = dir - Vector3.Dot(dir, axis) * dir;
+                    if (tangent.LengthSquared() <= PMath.FloatEpsilon) continue;
+                    float falloff = MathF.Max(0f, 1f - distSq * invRadSq) * vortexStrength;
+                    forces[i] += Vector3.Cross(Vector3.Normalize(tangent), axis) * falloff;
+                }
+            }
+        }
+    }
+
+    sealed class TurbulenceForce : ForceGenerator
+    {
+        readonly float scale0, scale1, scale2, scale3;
+        readonly Vector3 amount0, amount1, amount2, amount3;
+
+        public TurbulenceForce(Kv kv) : base(kv)
+        {
+            scale0 = kv.Float("m_flNoiseCoordScale0", 1f);
+            scale1 = kv.Float("m_flNoiseCoordScale1");
+            scale2 = kv.Float("m_flNoiseCoordScale2");
+            scale3 = kv.Float("m_flNoiseCoordScale3");
+            amount0 = kv.Vec("m_vecNoiseAmount0", Vector3.One);
+            amount1 = kv.Vec("m_vecNoiseAmount1", new Vector3(0.5f));
+            amount2 = kv.Vec("m_vecNoiseAmount2", new Vector3(0.25f));
+            amount3 = kv.Vec("m_vecNoiseAmount3", new Vector3(0.125f));
+        }
+
+        public override void AddForces(ParticleSystem s, Vector3[] forces, float strength)
+        {
+            var pos = s.Particles.Vectors(Field.Position);
+            for (int i = 0; i < s.Particles.Count; i++)
+            {
+                var p = pos[i];
+                var f = amount0 * Noise.ValueVector3(p * scale0)
+                      + amount1 * Noise.ValueVector3(p * scale1)
+                      + amount2 * Noise.ValueVector3(p * scale2)
+                      + amount3 * Noise.ValueVector3(p * scale3);
+                forces[i] += f;
+            }
+        }
+    }
 }

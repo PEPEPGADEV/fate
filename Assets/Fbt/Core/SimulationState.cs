@@ -86,7 +86,9 @@ namespace Fbt.Core
                 w.Write(p.SlowSpeed);
                 var pr = p.Params;
                 bool hasDamageScale = System.MathF.Abs(p.DamageScale - 1f) > 1e-5f;
-                bool hasExtra = pr.StopOnTerrain || p.MapPropId >= 0 || p.BatBoostCount > 0 || p.HitEnemy || p.Ricocheted || hasDamageScale;
+                bool hasVariant = p.Variant != 0;
+                bool hasExtra = pr.StopOnTerrain || pr.StopOnProps || pr.CanHitWards
+                    || p.MapPropId >= 0 || p.BatBoostCount > 0 || p.HitEnemy || p.Ricocheted || hasDamageScale || hasVariant;
                 bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || !pr.DieWithSource
                     || pr.BypassInvulnerability || p.Parried || p.TargetUnitId >= 0 || p.TurnRemaining > 0f
                     || p.SourceItem != ItemId.None || hasExtra;
@@ -123,10 +125,14 @@ namespace Fbt.Core
                         if (p.HitEnemy) exFlags |= 1 << 1;
                         if (p.Ricocheted) exFlags |= 1 << 2;
                         if (hasDamageScale) exFlags |= 1 << 3;
+                        if (pr.CanHitWards) exFlags |= 1 << 4;
+                        if (hasVariant) exFlags |= 1 << 5;
+                        if (pr.StopOnProps) exFlags |= 1 << 6;
                         w.Write(exFlags);
                         w.Write(p.MapPropId);
                         w.Write(p.BatBoostCount);
                         if (hasDamageScale) w.Write(p.DamageScale);
+                        if (hasVariant) w.Write(p.Variant);
                     }
                     w.Write(p.hitTimes.Count);
                     foreach (var kv in p.hitTimes) { w.Write(kv.Key); w.Write(kv.Value); }
@@ -346,6 +352,7 @@ namespace Fbt.Core
                 p.HitEnemy = false;
                 p.Ricocheted = false;
                 p.DamageScale = 1f;
+                p.Variant = 0;
 
                 if (r.ReadBoolean())
                 {
@@ -387,6 +394,9 @@ namespace Fbt.Core
                         p.HitEnemy = (exFlags & (1 << 1)) != 0;
                         p.Ricocheted = (exFlags & (1 << 2)) != 0;
                         bool hasDamageScale = (exFlags & (1 << 3)) != 0;
+                        pr.CanHitWards = (exFlags & (1 << 4)) != 0;
+                        bool hasVariant = (exFlags & (1 << 5)) != 0;
+                        pr.StopOnProps = (exFlags & (1 << 6)) != 0;
                         int propId = r.ReadInt32();
                         byte batBoost = r.ReadByte();
                         if (propId < -1) throw new InvalidDataException("Bad projectile prop id.");
@@ -398,6 +408,8 @@ namespace Fbt.Core
                             if (!(dmgScale >= 0f && dmgScale <= 10f)) throw new InvalidDataException("Bad projectile damage scale.");
                             p.DamageScale = dmgScale;
                         }
+                        if (hasVariant)
+                            p.Variant = r.ReadByte();
                     }
                     if (!float.IsFinite(pr.ForwardRadius) || !float.IsFinite(pr.CollisionRadius) || pr.Level > 6
                         || !float.IsFinite(pr.RehitDelay)

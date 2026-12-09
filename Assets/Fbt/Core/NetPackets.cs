@@ -118,7 +118,7 @@ namespace Fbt.Core
                 bool noCancel = (rawKind & NoCancelFlag) != 0;
                 bool isVector = (rawKind & VectorFlag) != 0;
                 var kind = (OrderKind)(rawKind & KindMask);
-                if (kind > OrderKind.ReleaseCast || (kind == OrderKind.None && (forMaster || noCancel || isVector))
+                if (kind > OrderKind.WeaponSwitch || (kind == OrderKind.None && (forMaster || noCancel || isVector))
                     || (kind == OrderKind.Stop && noCancel) || (isVector && kind != OrderKind.Cast))
                 {
                     into.Clear();

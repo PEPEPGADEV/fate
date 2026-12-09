@@ -38,6 +38,11 @@
                 </ui:VisualElement>
             </ui:VisualElement>
 
+            <ui:VisualElement name="bounty-pick-banner" class="bounty-pick-banner" picking-mode="Ignore">
+                <ui:Label name="bounty-pick-title" text="WANTED: DEAD OR ALIVE" class="bounty-pick-title" picking-mode="Ignore" />
+                <ui:Label name="bounty-pick-text" text="" class="bounty-pick-text" picking-mode="Ignore" />
+            </ui:VisualElement>
+
             <ui:VisualElement name="round-zone-bar" class="round-zone-bar" picking-mode="Ignore">
                 <ui:Label name="zone-pending" text="ЗОНА ЧЕРЕЗ 25 с" class="zone-pending" picking-mode="Ignore" />
                 <ui:Label name="zone-ally" text="Команда 1: 0%" class="zone-side zone-ally" picking-mode="Ignore" />
@@ -92,14 +97,16 @@
                             <ui:Label name="master-card-key" text="F2" class="master-card-key" picking-mode="Ignore" />
                         </ui:VisualElement>
                     </ui:VisualElement>
-                    <ui:VisualElement name="master-seal-pips" class="master-seal-pips" picking-mode="Ignore" />
-                    <ui:VisualElement name="master-abilities-row" class="master-abilities-row" />
-                    <ui:VisualElement class="master-footer" picking-mode="Ignore">
-                        <ui:VisualElement name="master-card-art" class="master-mini-portrait" picking-mode="Ignore" />
-                        <ui:VisualElement name="master-hp-track" class="master-card-hp-track" picking-mode="Ignore">
-                            <ui:VisualElement name="master-card-hp" class="master-card-hp-fill" picking-mode="Ignore" />
+                    <ui:VisualElement class="master-body" picking-mode="Ignore">
+                        <ui:VisualElement name="master-seal-pips" class="master-seal-pips" picking-mode="Ignore" />
+                        <ui:VisualElement name="master-abilities-row" class="master-abilities-row" />
+                        <ui:VisualElement class="master-footer" picking-mode="Ignore">
+                            <ui:VisualElement name="master-card-art" class="master-mini-portrait" picking-mode="Ignore" />
+                            <ui:VisualElement name="master-hp-track" class="master-card-hp-track" picking-mode="Ignore">
+                                <ui:VisualElement name="master-card-hp" class="master-card-hp-fill" picking-mode="Ignore" />
+                            </ui:VisualElement>
+                            <ui:Label name="master-hp-label" text="—" class="master-hp-label" picking-mode="Ignore" />
                         </ui:VisualElement>
-                        <ui:Label name="master-hp-label" text="—" class="master-hp-label" picking-mode="Ignore" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 
@@ -109,42 +116,44 @@
                     <ui:VisualElement name="buff-bar" class="buff-bar" picking-mode="Ignore" />
 
                     <ui:VisualElement name="deck" class="deck chamfer-host">
-                        <!-- Breakout Overlapping Hero Portrait Crest -->
-                        <ui:VisualElement class="portrait-col">
-                            <ui:VisualElement name="portrait-frame" class="portrait chamfer-host">
-                                <ui:Label name="hero-state" text="ОЖИДАНИЕ" class="hero-state" picking-mode="Ignore" />
-                                <ui:Label name="portrait-badge" text="★" class="portrait-badge" picking-mode="Ignore" />
-                                <ui:VisualElement class="portrait-nameplate" picking-mode="Ignore">
-                                    <ui:Label name="hero-name" text="ГЕРОЙ" class="hero-name" picking-mode="Ignore" />
+                        <ui:VisualElement class="deck-identity" picking-mode="Ignore">
+                            <!-- Breakout Overlapping Hero Portrait Crest -->
+                            <ui:VisualElement class="portrait-col">
+                                <ui:VisualElement name="portrait-frame" class="portrait chamfer-host">
+                                    <ui:Label name="hero-state" text="ОЖИДАНИЕ" class="hero-state" picking-mode="Ignore" />
+                                    <ui:Label name="portrait-badge" text="★" class="portrait-badge" picking-mode="Ignore" />
+                                    <ui:VisualElement class="portrait-nameplate" picking-mode="Ignore">
+                                        <ui:Label name="hero-name" text="ГЕРОЙ" class="hero-name" picking-mode="Ignore" />
+                                    </ui:VisualElement>
                                 </ui:VisualElement>
                             </ui:VisualElement>
-                        </ui:VisualElement>
 
-                        <!-- Compact Tactical Stat Pod (replaces bulky 3-row text table) -->
-                        <ui:VisualElement class="stats-col" picking-mode="Ignore">
-                            <ui:VisualElement class="attr-pills-row" picking-mode="Ignore">
-                                <ui:VisualElement class="attr-pill attr-str" picking-mode="Ignore">
-                                    <ui:Label name="stat-str" text="—" class="attr-pill-val" picking-mode="Ignore" />
+                            <!-- Compact Tactical Stat Pod (replaces bulky 3-row text table) -->
+                            <ui:VisualElement class="stats-col" picking-mode="Ignore">
+                                <ui:VisualElement class="attr-pills-row" picking-mode="Ignore">
+                                    <ui:VisualElement class="attr-pill attr-str" picking-mode="Ignore">
+                                        <ui:Label name="stat-str" text="—" class="attr-pill-val" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:VisualElement class="attr-pill attr-agi" picking-mode="Ignore">
+                                        <ui:Label name="stat-agi" text="—" class="attr-pill-val" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:VisualElement class="attr-pill attr-int" picking-mode="Ignore">
+                                        <ui:Label name="stat-int" text="—" class="attr-pill-val" picking-mode="Ignore" />
+                                    </ui:VisualElement>
                                 </ui:VisualElement>
-                                <ui:VisualElement class="attr-pill attr-agi" picking-mode="Ignore">
-                                    <ui:Label name="stat-agi" text="—" class="attr-pill-val" picking-mode="Ignore" />
-                                </ui:VisualElement>
-                                <ui:VisualElement class="attr-pill attr-int" picking-mode="Ignore">
-                                    <ui:Label name="stat-int" text="—" class="attr-pill-val" picking-mode="Ignore" />
-                                </ui:VisualElement>
-                            </ui:VisualElement>
-                            <ui:VisualElement class="stat-rows" picking-mode="Ignore">
-                                <ui:VisualElement class="stat-row" picking-mode="Ignore">
-                                    <ui:Label text="СКР" class="stat-key" picking-mode="Ignore" />
-                                    <ui:Label name="stat-spd" text="—" class="stat-val" picking-mode="Ignore" />
-                                </ui:VisualElement>
-                                <ui:VisualElement class="stat-row" picking-mode="Ignore">
-                                    <ui:Label text="МЗЩ" class="stat-key" picking-mode="Ignore" />
-                                    <ui:Label name="stat-mr" text="—" class="stat-val" picking-mode="Ignore" />
-                                </ui:VisualElement>
-                                <ui:VisualElement class="stat-row" picking-mode="Ignore">
-                                    <ui:Label text="ПВР" class="stat-key" picking-mode="Ignore" />
-                                    <ui:Label name="stat-turn" text="—" class="stat-val" picking-mode="Ignore" />
+                                <ui:VisualElement class="stat-rows" picking-mode="Ignore">
+                                    <ui:VisualElement class="stat-row" picking-mode="Ignore">
+                                        <ui:Label text="СКР" class="stat-key" picking-mode="Ignore" />
+                                        <ui:Label name="stat-spd" text="—" class="stat-val" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:VisualElement class="stat-row" picking-mode="Ignore">
+                                        <ui:Label text="МЗЩ" class="stat-key" picking-mode="Ignore" />
+                                        <ui:Label name="stat-mr" text="—" class="stat-val" picking-mode="Ignore" />
+                                    </ui:VisualElement>
+                                    <ui:VisualElement class="stat-row" picking-mode="Ignore">
+                                        <ui:Label text="ПВР" class="stat-key" picking-mode="Ignore" />
+                                        <ui:Label name="stat-turn" text="—" class="stat-val" picking-mode="Ignore" />
+                                    </ui:VisualElement>
                                 </ui:VisualElement>
                             </ui:VisualElement>
                         </ui:VisualElement>
@@ -551,7 +560,7 @@
             <ui:Button name="menu-button" text="›" tooltip="Открыть меню (F10)" />
         </ui:VisualElement>
 
-        <!-- 8-Tab Settings Modal -->
+        <!-- Settings Modal -->
         <ui:VisualElement name="settings-overlay" class="overlay settings-overlay">
             <ui:VisualElement name="settings-window" class="settings-window chamfer-host">
                 <ui:VisualElement class="settings-sidebar">
@@ -559,6 +568,7 @@
                     <ui:VisualElement name="settings-tabs" class="settings-tabs">
                         <ui:Button name="tab-control" class="settings-tab-btn active" />
                         <ui:Button name="tab-keys" class="settings-tab-btn" />
+                        <ui:Button name="tab-firstperson" class="settings-tab-btn" />
                         <ui:Button name="tab-camera" class="settings-tab-btn" />
                         <ui:Button name="tab-selection" class="settings-tab-btn" />
                         <ui:Button name="tab-graphics" class="settings-tab-btn" />

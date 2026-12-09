@@ -1,0 +1,9 @@
+"Layer0"
+{
+	"shader"	"global_lit_simple.vfx"
+	"F_SPECULAR"	"1"
+	"g_vColorTint"	"[0.015686 0.047059 0.074510 0.000000]"
+	"g_vTexCoordOffset"	"[0.000000 0.000000 0.000000 0.000000]"
+	"g_vTexCoordScale"	"[1.000000 1.000000 0.000000 0.000000]"
+	"TextureColor"	"materials/particle/muerta/muerta_projectile_dark_color.png"
+}

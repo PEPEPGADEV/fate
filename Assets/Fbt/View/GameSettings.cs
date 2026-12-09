@@ -27,6 +27,53 @@ namespace Fbt.View
         Enemy = 2,
     }
 
+    public enum FirstPersonReticleStyle : byte
+    {
+        Dot = 0,
+        Cross = 1,
+        CrossDot = 2,
+        CircleDot = 3,
+        TShape = 4,
+        None = 5,
+    }
+
+    public enum FirstPersonKnifeStyle : byte
+    {
+        Butterfly = 0,
+        Karambit = 1,
+        M9Bayonet = 2,
+        Talon = 3,
+        Skeleton = 4,
+        Bowie = 5,
+        ShadowDaggers = 6,
+    }
+
+    public enum FirstPersonKnifeSkin : byte
+    {
+        Vanilla = 0,
+        DopplerRuby = 1,
+        DopplerSapphire = 2,
+        GammaDoppler = 3,
+        CrimsonWeb = 4,
+        Lore = 5,
+        Fade = 6,
+        MarbleFade = 7,
+        TigerTooth = 8,
+    }
+
+    public enum FirstPersonGloveSkin : byte
+    {
+        CrimsonWeave = 0,
+        BlackTie = 1,
+        KingSnake = 2,
+        ImperialPlaid = 3,
+        Vice = 4,
+        EmeraldWeb = 5,
+        Fade = 6,
+        MotoSpearmint = 7,
+        HandWrapsSlaughter = 8,
+    }
+
     /// <summary>
     /// Local player settings (controls, rich keybinds, camera, selection, graphics, audio, music, interface),
     /// persisted via PlayerPrefs. Single source of truth shared across input, camera, audio, HUD and SettingsMenu.
@@ -42,6 +89,10 @@ namespace Fbt.View
         public const int DefaultEdgePanWidth = 20;
         public const int MinFreeCameraSpeed = 1000;
         public const int MaxFreeCameraSpeed = 6000;
+        public const int MinFirstPersonSensitivity = 20;
+        public const int MaxFirstPersonSensitivity = 300;
+        public const int DefaultFirstPersonSensitivity = 100;
+        public const float BaseFirstPersonSensitivity = 0.145f;
         public const int MinRenderScale = 50;
         public const int MaxRenderScale = 100;
         public const int MinUiScale = 70;
@@ -86,6 +137,26 @@ namespace Fbt.View
         public static readonly InputBind DefaultScoreboardBind = InputBind.FromKey(Key.Backquote);
         public static readonly InputBind DefaultPauseMatchBind = InputBind.FromKey(Key.F9);
 
+        public static readonly int FirstPersonBindCount = Enum.GetValues(typeof(FirstPersonBinding)).Length;
+        public static readonly InputBind[] DefaultFirstPersonBinds =
+        {
+            InputBind.FromFirstPersonKey(Key.W),          // MoveForward
+            InputBind.FromFirstPersonKey(Key.S),          // MoveBack
+            InputBind.FromFirstPersonKey(Key.A),          // MoveLeft
+            InputBind.FromFirstPersonKey(Key.D),          // MoveRight
+            InputBind.FromMouse(BindMouseButton.Left),    // Fire (Q)
+            InputBind.FromMouse(BindMouseButton.Right),   // AltFire (W)
+            InputBind.FromFirstPersonKey(Key.LeftShift),  // Dash (E)
+            InputBind.FromFirstPersonKey(Key.R),          // Reload (F)
+            InputBind.FromFirstPersonKey(Key.E),          // Highnoon (R)
+            InputBind.FromFirstPersonKey(Key.T),          // Thunderer (T)
+            InputBind.FromFirstPersonKey(Key.G),          // Combo (G)
+            InputBind.FromFirstPersonKey(Key.LeftAlt),    // FreeCursor
+            InputBind.FromFirstPersonKey(Key.Space),      // Jump
+            InputBind.FromFirstPersonKey(Key.Q),          // SwitchWeapon
+            InputBind.FromFirstPersonKey(Key.F),          // InspectWeapon
+        };
+
         public static readonly int[] FpsLimitChoices = { 0, 60, 120, 144, 240 };
 
         // Preserve existing preference keys so previously saved user settings carry over.
@@ -113,6 +184,7 @@ namespace Fbt.View
         const string KeyItemBindStrPrefix = "Fbt.BindStr.Item";
         const string KeyItemCastPrefix = "Fbt.CastMode.Item";
         const string KeyAttackMoveCastMode = "Fbt.CastMode.AttackMove";
+        const string KeyFirstPersonBindStrPrefix = "Fbt.BindStr.Fp.";
 
         const string KeyDefaultCastMode = "Fbt.Input.DefaultCastMode";
         const string KeyHoldChargeRelease = "Fbt.Input.HoldChargeRelease";
@@ -128,6 +200,12 @@ namespace Fbt.View
         const string KeyFreeCameraSpeed = "Fbt.Camera.FreeSpeed";
         const string KeyCameraSmooth = "Fbt.Camera.SmoothPercent";
         const string KeyCameraShake = "Fbt.Camera.Shake";
+        const string KeyFirstPersonSensitivity = "Fbt.Camera.FirstPersonSensitivityPercent";
+        const string KeyFirstPersonReticle = "Fbt.Camera.FirstPersonReticleStyle";
+        const string KeyFirstPersonKnife = "Fbt.Camera.FirstPersonKnifeStyle";
+        const string KeyFirstPersonKnifeSkin = "Fbt.Camera.FirstPersonKnifeSkin";
+        const string KeyFirstPersonGloveSkin = "Fbt.Camera.FirstPersonGloveSkin";
+        const string KeyFirstPersonJumpSound = "Fbt.Camera.FirstPersonJumpSound";
 
         const string KeyHoverHighlight = "Fbt.Sel.HoverHighlight";
         const string KeyRangeOnHover = "Fbt.Sel.RangeOnHover";
@@ -188,6 +266,7 @@ namespace Fbt.View
         readonly CastMode[] slotCastModes = new CastMode[SlotCount];
         readonly InputBind[] itemBinds = new InputBind[ItemSlotCount];
         readonly CastMode[] itemCastModes = new CastMode[ItemSlotCount];
+        readonly InputBind[] firstPersonBinds = new InputBind[Enum.GetValues(typeof(FirstPersonBinding)).Length];
         readonly Key[] slotKeys = new Key[SlotCount];
 
         public event Action Changed;
@@ -294,6 +373,104 @@ namespace Fbt.View
         {
             get => cameraShake;
             set => SetBool(ref cameraShake, value, KeyCameraShake);
+        }
+
+        int firstPersonSensitivityPercent;
+        public int FirstPersonSensitivityPercent
+        {
+            get => firstPersonSensitivityPercent;
+            set => SetInt(ref firstPersonSensitivityPercent,
+                SnapStep(Mathf.Clamp(value, MinFirstPersonSensitivity, MaxFirstPersonSensitivity), 5),
+                KeyFirstPersonSensitivity);
+        }
+
+        public float FirstPersonMouseSensitivity => BaseFirstPersonSensitivity * (firstPersonSensitivityPercent * 0.01f);
+
+        FirstPersonReticleStyle firstPersonReticle;
+        public FirstPersonReticleStyle FirstPersonReticle
+        {
+            get => firstPersonReticle;
+            set
+            {
+                var clamped = ClampFirstPersonReticle(value);
+                if (firstPersonReticle == clamped) return;
+                firstPersonReticle = clamped;
+                setInt(KeyFirstPersonReticle, (int)clamped);
+                saveStore();
+                Changed?.Invoke();
+            }
+        }
+
+        static FirstPersonReticleStyle ClampFirstPersonReticle(FirstPersonReticleStyle style) =>
+            style >= FirstPersonReticleStyle.Dot && style <= FirstPersonReticleStyle.None
+                ? style
+                : FirstPersonReticleStyle.Dot;
+
+        FirstPersonKnifeStyle firstPersonKnife;
+        public FirstPersonKnifeStyle FirstPersonKnife
+        {
+            get => firstPersonKnife;
+            set
+            {
+                var clamped = ClampFirstPersonKnife(value);
+                if (firstPersonKnife == clamped) return;
+                firstPersonKnife = clamped;
+                setInt(KeyFirstPersonKnife, (int)clamped);
+                saveStore();
+                Changed?.Invoke();
+            }
+        }
+
+        static FirstPersonKnifeStyle ClampFirstPersonKnife(FirstPersonKnifeStyle style) =>
+            style >= FirstPersonKnifeStyle.Butterfly && style <= FirstPersonKnifeStyle.ShadowDaggers
+                ? style
+                : FirstPersonKnifeStyle.Butterfly;
+
+        FirstPersonKnifeSkin firstPersonKnifeSkin;
+        public FirstPersonKnifeSkin FirstPersonKnifeSkin
+        {
+            get => firstPersonKnifeSkin;
+            set
+            {
+                var clamped = ClampFirstPersonKnifeSkin(value);
+                if (firstPersonKnifeSkin == clamped) return;
+                firstPersonKnifeSkin = clamped;
+                setInt(KeyFirstPersonKnifeSkin, (int)clamped);
+                saveStore();
+                Changed?.Invoke();
+            }
+        }
+
+        static FirstPersonKnifeSkin ClampFirstPersonKnifeSkin(FirstPersonKnifeSkin skin) =>
+            skin >= FirstPersonKnifeSkin.Vanilla && skin <= FirstPersonKnifeSkin.TigerTooth
+                ? skin
+                : FirstPersonKnifeSkin.Vanilla;
+
+        FirstPersonGloveSkin firstPersonGloveSkin;
+        public FirstPersonGloveSkin FirstPersonGloveSkin
+        {
+            get => firstPersonGloveSkin;
+            set
+            {
+                var clamped = ClampFirstPersonGloveSkin(value);
+                if (firstPersonGloveSkin == clamped) return;
+                firstPersonGloveSkin = clamped;
+                setInt(KeyFirstPersonGloveSkin, (int)clamped);
+                saveStore();
+                Changed?.Invoke();
+            }
+        }
+
+        static FirstPersonGloveSkin ClampFirstPersonGloveSkin(FirstPersonGloveSkin skin) =>
+            skin >= FirstPersonGloveSkin.CrimsonWeave && skin <= FirstPersonGloveSkin.HandWrapsSlaughter
+                ? skin
+                : FirstPersonGloveSkin.CrimsonWeave;
+
+        bool firstPersonJumpSound;
+        public bool FirstPersonJumpSound
+        {
+            get => firstPersonJumpSound;
+            set => SetBool(ref firstPersonJumpSound, value, KeyFirstPersonJumpSound);
         }
 
         bool hoverHighlight;

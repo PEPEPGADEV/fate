@@ -56,6 +56,7 @@ namespace Fbt.Net
         BuyMasterSeal = 11,
         RefreshMasterSeals = 12,
         ToggleAbilityMode = 13,
+        SelectBountyTarget = 14,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -418,6 +419,7 @@ namespace Fbt.Net
         public void RequestBuyMasterSeal() => SendMatchAction(MatchActionKind.BuyMasterSeal, 0, 0);
         public void RequestRefreshMasterSeals() => SendMatchAction(MatchActionKind.RefreshMasterSeals, 0, 0);
         public void RequestToggleAbilityMode(int abilityIndex) => SendMatchAction(MatchActionKind.ToggleAbilityMode, abilityIndex, 0);
+        public void RequestSelectBountyTarget(int targetUnitId) => SendMatchAction(MatchActionKind.SelectBountyTarget, targetUnitId, 0);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
@@ -565,6 +567,7 @@ namespace Fbt.Net
                 MatchActionKind.BuyMasterSeal => server.BuyMasterSeal(actionUnit),
                 MatchActionKind.RefreshMasterSeals => server.RefreshMasterSeals(actionUnit),
                 MatchActionKind.ToggleAbilityMode => server.ToggleAbilityMode(actionUnit, arg0),
+                MatchActionKind.SelectBountyTarget => server.SelectBountyTarget(actionUnit, arg0),
                 _ => false,
             };
             if (changed)

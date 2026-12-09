@@ -350,6 +350,49 @@ namespace Fbt.View
                 AbilityVisual.VespaBleedMdx,
             },
         };
+        static readonly HeroVisual Billy = new HeroVisual
+        {
+            Name = "БИЛЛИ КИД",
+            ShortName = "БИЛЛИ",
+            RoleSubtitle = "Стрелок · Револьвер на 6 патронов, рикошеты и засада",
+            AccentColor = new Color(0.95f, 0.54f, 0.18f, 1f),
+            Portrait = "Hud/billy_portrait",
+            TopBanner = "Hud/billy_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+                AbilityVisual.BillyBulletLinearFx,
+                AbilityVisual.BillyBulletDFx,
+                AbilityVisual.BillyComboBulletFx,
+                AbilityVisual.BillyComboBulletDFx,
+                AbilityVisual.BillyComboShotFx,
+                AbilityVisual.BillyBurstDFx,
+                AbilityVisual.BillyGunflashFx,
+                AbilityVisual.BillyGunflashDFx,
+                AbilityVisual.BillyGunflashTFx,
+                AbilityVisual.BillyCasingFx,
+                AbilityVisual.BillyRicochetDustFx,
+                AbilityVisual.BillyHitsparksFx,
+                AbilityVisual.BillyBloodSFx,
+                AbilityVisual.BillyBloodMFx,
+                AbilityVisual.BillyBloodLFx,
+                AbilityVisual.BillyCrosshairFx,
+                AbilityVisual.BillyHighnoonConeFx,
+                AbilityVisual.BillyStandoffFloorFx,
+                AbilityVisual.BillyHighnoonWallFx,
+                AbilityVisual.BillyStandoffWallFx,
+                AbilityVisual.BillyStandoffEdgeFx,
+                AbilityVisual.BillyComboAuraFx,
+                AbilityVisual.BillyComboWindFx,
+                AbilityVisual.BillyComboDustFx,
+                AbilityVisual.BillyComboRingBurstFx,
+                AbilityVisual.BillyComboBlastFx,
+                AbilityVisual.BillyComboMark1Fx,
+                AbilityVisual.BillyComboMark2Fx,
+                AbilityVisual.BillyComboMark3Fx,
+            },
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -360,6 +403,7 @@ namespace Fbt.View
             Loadouts.LiShuwen => LiShuwen,
             Loadouts.LeiHeng => LeiHeng,
             Loadouts.MetalBat => MetalBat,
+            Loadouts.Billy => Billy,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

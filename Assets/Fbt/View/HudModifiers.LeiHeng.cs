@@ -23,6 +23,8 @@ namespace Fbt.View
                 return;
             if (TryCollectMetalBatModifier(unit, m, results, includeTooltipText))
                 return;
+            if (TryCollectBillyModifier(unit, m, results, includeTooltipText))
+                return;
 
             switch (m)
             {
@@ -58,7 +60,7 @@ namespace Fbt.View
                         Fraction = -1f,
                         Title = "Shin (心) - Tiantui Star [天退星]",
                         Description = includeTooltipText
-                            ? $"−{shin.DamageReductionPercent:0}% получаемого урона, {shin.SkillLifestealPercent:0}% лечения со скиллов, +{LeiHengTalents.ShinCombatLevelBonus} LVL к атакам, удары Q/W/E и прыжок R несбиваемы станом (рывки сбиваются на зарядке, R — на подготовке)."
+                            ? $"−{shin.DamageReductionPercent:0.#}% получаемого урона, {shin.SkillLifestealPercent:0.#}% лечения от способностей; удары Q/W/E, контратака Capo IIII и прыжок R не прерываются оглушением (рывки сбиваются на зарядке, R — на подготовке)."
                             : null,
                     });
                     break;

@@ -58,11 +58,11 @@ namespace Fbt.View
             }
 
             SetDisplay(track, DisplayStyle.Flex);
-            int compactKey = compact ? 1 : 0;
+            int compactKey = bar.IsVertical ? -2 : (compact ? 1 : 0);
             if (compactKey != shownCompact)
             {
                 shownCompact = compactKey;
-                track.style.height = compact ? 14f : StyleKeyword.Null;
+                track.style.height = !bar.IsVertical && compact ? 14f : StyleKeyword.Null;
             }
 
             bool styleChanged = res.Style != shownStyle;

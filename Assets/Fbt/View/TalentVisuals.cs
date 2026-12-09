@@ -29,6 +29,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Zenitsu && TryGetZenitsuTitle(node, out var zenCustom)) return zenCustom;
             if (loadout == Loadouts.LeiHeng && TryGetLeiHengTitle(node, out var lhCustom)) return lhCustom;
             if (loadout == Loadouts.MetalBat && TryGetMetalBatTitle(node, out var mbCustom)) return mbCustom;
+            if (loadout == Loadouts.Billy && TryGetBillyTitle(node, out var billyCustom)) return billyCustom;
             int local = LocalIndex(node);
             string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
             return $"{TierName(node.Tier)} талант {num}";
@@ -57,9 +58,12 @@ namespace Fbt.View
             if (loadout == Loadouts.Zenitsu && TryGetZenitsuDescription(node, out var zenCustom)) return zenCustom;
             if (loadout == Loadouts.LeiHeng && TryGetLeiHengDescription(node, out var lhCustom)) return lhCustom;
             if (loadout == Loadouts.MetalBat && TryGetMetalBatDescription(node, out var mbCustom)) return mbCustom;
+            if (loadout == Loadouts.Billy && TryGetBillyDescription(node, out var billyCustom)) return billyCustom;
             return node.Tier switch
             {
-                TalentTier.Yellow => "Ощутимое усиление и изменение механики одного из умений героя (можно выбрать только 1 в крыле).\nЗаготовка: игровой эффект будет добавлен позже.",
+                TalentTier.Yellow => node.ExclusiveGroup == TalentCatalog.NoExclusiveGroup
+                    ? "Ощутимое усиление и изменение механики одного из умений героя (можно выбрать любые 2).\nЗаготовка: игровой эффект будет добавлен позже."
+                    : "Ощутимое усиление и изменение механики одного из умений героя (можно выбрать только 1 в крыле).\nЗаготовка: игровой эффект будет добавлен позже.",
                 TalentTier.Red => "Ключевой талант, сильно меняющий механику умений героя (можно выбрать только 1 из 2).\nЗаготовка: игровой эффект будет добавлен позже.",
                 _ => "Небольшой пассивный бонус к характеристикам героя.\nЗаготовка: игровой эффект будет добавлен позже.",
             };
@@ -68,6 +72,8 @@ namespace Fbt.View
         public static string StageHint(string loadout = null, bool preview = false)
         {
             string action = preview ? "Наведите или нажмите ЛКМ на талант для просмотра." : "ЛКМ — изучить.";
+            if (loadout == Loadouts.Billy)
+                return $"Белые — 8 пуль справа (до 8, +1 за проигранный раунд) · Жёлтые — 4 каморы барабана (Грааль +1, Реликвия +1; любые 2) · Красные — 2 каморы барабана (1 из 2, Реликвия). {action}";
             return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen || loadout == Loadouts.Ikki || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat
                 ? $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; можно оба с одного крыла) · Красные (1 из 2, Реликвия). {action}"
                 : $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; по 1 с крыла) · Красные (1 из 2, Реликвия). {action}";
@@ -77,10 +83,10 @@ namespace Fbt.View
             tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;
 
         public static bool UsesCompactNodes(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy;
 
         public static bool UsesEmblemHitTest(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy;
 
         public static int HitTestCustomStage(string loadout, Rect rect, Vector2 localPos)
         {
@@ -90,6 +96,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Zenitsu) return HitTestZenitsuEmblem(rect, localPos);
             if (loadout == Loadouts.LeiHeng) return HitTestLeiHengSword(rect, localPos);
             if (loadout == Loadouts.MetalBat) return HitTestMetalBatEmblem(rect, localPos);
+            if (loadout == Loadouts.Billy) return HitTestBillyEmblem(rect, localPos);
             return -1;
         }
 
@@ -101,6 +108,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Zenitsu) return EmblemNodeSize(ZenitsuSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.LeiHeng) return LeiHengNodeSize(tier, stageWidth, stageHeight);
             if (loadout == Loadouts.MetalBat) return EmblemNodeSize(MetalBatSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.Billy) return EmblemNodeSize(BillySpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             return tier == TalentTier.Yellow ? DefaultYellowNodeSize
                 : tier == TalentTier.Red ? DefaultRedNodeSize
                 : DefaultWhiteNodeSize;
@@ -114,6 +122,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Zenitsu) return ZenitsuSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.LeiHeng) return LeiHengMapPoint(node.LayoutX, node.LayoutY, stageWidth, stageHeight);
             if (loadout == Loadouts.MetalBat) return MetalBatSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.Billy) return BillySpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             return new Vector2(node.LayoutX * stageWidth, node.LayoutY * stageHeight);
         }
 
@@ -150,6 +159,11 @@ namespace Fbt.View
             if (loadout == Loadouts.MetalBat)
             {
                 DrawMetalBatEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
+            if (loadout == Loadouts.Billy)
+            {
+                DrawBillyEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
                 return true;
             }
             return false;
@@ -204,7 +218,7 @@ namespace Fbt.View
             public EmblemPartState(string loadout, ushort mask, ushort availMask, int idx, int hoveredIdx, int rejectedIdx)
             {
                 Unlocked = (mask & (1 << idx)) != 0;
-                Excluded = !Unlocked && TalentCatalog.IsExcluded(loadout, mask, idx);
+                Excluded = !Unlocked && (TalentCatalog.IsExcluded(loadout, mask, idx) || TalentCatalog.IsDisabled(loadout, idx));
                 Available = !Unlocked && !Excluded && (availMask & (1 << idx)) != 0;
                 Hovered = hoveredIdx == idx;
                 Rejected = rejectedIdx == idx;

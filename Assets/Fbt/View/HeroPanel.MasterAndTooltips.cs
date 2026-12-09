@@ -288,6 +288,9 @@ namespace Fbt.View
             }
         }
 
+        bool HasActiveFirstPersonSlots =>
+            !IsReadOnlyInspect && unit != null && unit.Kind == UnitKind.Hero && Simulation.HasFirstPersonMode(unit);
+
         void SyncDisorientKeyLabels()
         {
             var skillDis = !IsReadOnlyInspect ? LiShuwenDisorientModifier.Of(unit) : null;
@@ -297,6 +300,7 @@ namespace Fbt.View
             sig = unchecked(sig * 31 + (skillDis != null ? skillDis.HitSeq + 1 : 0));
             sig = unchecked(sig * 31 + (economyHero?.Id ?? -1));
             sig = unchecked(sig * 31 + (itemDis != null ? itemDis.HitSeq + 1 : 0));
+            sig = unchecked(sig * 31 + (HasActiveFirstPersonSlots ? 1 : 0));
             if (sig == shownDisorientKeySig) return;
             shownDisorientKeySig = sig;
             RefreshKeyLabels();
@@ -318,32 +322,40 @@ namespace Fbt.View
 
         public void RefreshKeyLabels()
         {
+            bool fpSlots = HasActiveFirstPersonSlots;
+            var settings = GameSettings.Current;
             for (int i = 0; i < slots.Count; i++)
             {
                 var slot = slots[i];
-                int keySlot = ResolveSkillKeySlot(slot.SlotIndex);
-                var label = FormatKeyFromBind(GameSettings.Current.GetSlotBind(keySlot));
+                int keySlot = fpSlots ? slot.SlotIndex : ResolveSkillKeySlot(slot.SlotIndex);
+                var bind = fpSlots
+                    ? settings.GetFirstPersonBindForAbilitySlot(slot.SlotIndex)
+                    : settings.GetSlotBind(keySlot);
+                var label = FormatKeyFromBind(bind);
                 if (label != slot.Key) slot.Keycap.text = slot.Key = label;
-                HudChrome.SetClass(slot.Keycap, "scrambled", keySlot != slot.SlotIndex);
+                HudChrome.SetClass(slot.Keycap, "scrambled", !fpSlots && keySlot != slot.SlotIndex);
             }
             for (int i = 0; i < masterSlots.Count; i++)
             {
                 var ms = masterSlots[i];
-                ms.Keycap.text = FormatKeyFromBind(GameSettings.Current.GetSlotBind(ms.SlotIndex));
+                ms.Keycap.text = FormatKeyFromBind(settings.GetSlotBind(ms.SlotIndex));
             }
             if (comboSlot != null)
             {
-                int keySlot = ResolveSkillKeySlot(comboSlot.SlotIndex);
-                var label = FormatKeyFromBind(GameSettings.Current.GetSlotBind(keySlot));
+                int keySlot = fpSlots ? comboSlot.SlotIndex : ResolveSkillKeySlot(comboSlot.SlotIndex);
+                var bind = fpSlots
+                    ? settings.GetFirstPersonBind(FirstPersonBinding.Combo)
+                    : settings.GetSlotBind(keySlot);
+                var label = FormatKeyFromBind(bind);
                 if (label != comboSlot.Key) comboKeycap.text = comboSlot.Key = label;
-                HudChrome.SetClass(comboKeycap, "scrambled", keySlot != comboSlot.SlotIndex);
+                HudChrome.SetClass(comboKeycap, "scrambled", !fpSlots && keySlot != comboSlot.SlotIndex);
             }
             for (int i = 0; i < ItemCatalog.MainSlotCount; i++)
             {
                 var iv = itemSlotViews[i];
                 if (iv?.Keycap == null) continue;
                 int keySlot = ResolveItemKeySlot(i);
-                var itemKey = FormatKeyFromBind(GameSettings.Current.GetItemBind(keySlot));
+                var itemKey = FormatKeyFromBind(settings.GetItemBind(keySlot));
                 if (itemKey != iv.Keycap.text) iv.Keycap.text = itemKey;
                 HudChrome.SetClass(iv.Keycap, "scrambled", keySlot != i);
             }
@@ -836,9 +848,26 @@ namespace Fbt.View
 
             bool measured = tooltip.resolvedStyle.width > 10f;
             float tooltipWidth = measured ? tooltip.resolvedStyle.width : 368f;
-            float centerX = anchorBounds.center.x - rootBounds.xMin;
-            float left = Mathf.Round(Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f)));
-            float bottom = Mathf.Round(Mathf.Max(140f, rootBounds.yMax - anchorBounds.yMin + 8f));
+            float tooltipHeight = tooltip.resolvedStyle.height > 10f ? tooltip.resolvedStyle.height : 200f;
+            float left;
+            float bottom;
+            bool leftRailAnchor = shownFpModeHud && (anchorBounds.xMax - rootBounds.xMin) < 220f;
+            if (leftRailAnchor)
+            {
+                float railRight = deck != null && deck.worldBound.width > 10f
+                    ? Mathf.Max(anchorBounds.xMax, deck.worldBound.xMax)
+                    : anchorBounds.xMax;
+                left = Mathf.Round(Mathf.Clamp(railRight - rootBounds.xMin + 12f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f)));
+                float desiredBottom = rootBounds.yMax - (anchorBounds.center.y + tooltipHeight * 0.5f);
+                float maxBottom = Mathf.Max(14f, rootBounds.height - tooltipHeight - 14f);
+                bottom = Mathf.Round(Mathf.Clamp(desiredBottom, 14f, maxBottom));
+            }
+            else
+            {
+                float centerX = anchorBounds.center.x - rootBounds.xMin;
+                left = Mathf.Round(Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f)));
+                bottom = Mathf.Round(Mathf.Max(140f, rootBounds.yMax - anchorBounds.yMin + 8f));
+            }
 
             positionedTooltipAnchor = anchor;
             tooltipWidthMeasured = measured;

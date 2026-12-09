@@ -57,6 +57,7 @@ namespace Fbt.View
         {
             if (!(a is Core.LeiHengD d)) return null;
             int maxAmmo = d.EffectiveMaxAmmo(u);
+            int burnMax = d.EffectiveBurnMaxStacks(u);
             bool red1 = LeiHengTalents.HasLeiHengRed(u);
             bool red2 = LeiHengTalents.HasTiantuiStar(u);
             bool savageNow = LhHasSavageLoaded(d);
@@ -78,7 +79,7 @@ namespace Fbt.View
                 .Summary($"{DescriptionBlocks.Accent("Активно:")} перезаряжает барабан до {DescriptionBlocks.Val($"{maxAmmo}/{maxAmmo}")} {reloadRoundLabel}{wingedReset}.")
                 .Summary($"{DescriptionBlocks.Guard("Пассивно:")} начинает раунд с {DescriptionBlocks.Val(maxAmmo.ToString())} Tigermark Round. Заряженные патроны ускоряют рывки и прыжок R; способности тратят патроны, усиливая удары и накладывая Burn, а каждый удар способностей добавляет Тремор.")
                 .Stat("Патроны", ammoStat)
-                .Stat("Burn", $"{DescriptionBlocks.Damage(d.BurnDpsPerStack, "в секунду за стак", isPure: false)} {DescriptionBlocks.Muted($"({DescriptionBlocks.Sec(d.BurnDuration, "0.#")}, до {d.BurnMaxStacks} стаков{(savageNow ? " · ×2 от Savage" : "")})")}")
+                .Stat("Burn", $"{DescriptionBlocks.Damage(d.BurnDpsPerStack, "в секунду за стак", isPure: false)} {DescriptionBlocks.Muted($"({DescriptionBlocks.Sec(d.BurnDuration, "0.#")}, до {burnMax} стаков{(savageNow ? " · ×2 от Savage" : "")})")}")
                 .Stat("Тремор", $"{DescriptionBlocks.Ctrl($"+{tremorPerHit}")} за удар {DescriptionBlocks.Muted($"({DescriptionBlocks.Sec(d.TremorDuration, "0.#")}, до {d.TremorMaxStacks} стаков · Tremor Burst: {DescriptionBlocks.Sec(d.TremorStunPerStack, "0.##")}/стак)")}")
                 .Note($"Сила атаки Лэй Хэна равна {DescriptionBlocks.Val("(СИЛ + ЛОВ) / 2")}.");
 
@@ -136,7 +137,7 @@ namespace Fbt.View
                     ? " (с Capo IIII D остаётся контратакой; старт с полным барабаном не тратит перезарядку раунда и не запускает Reload Mastery)"
                     : "";
                 string shinBullet = shinActive
-                    ? $"{DescriptionBlocks.Guard("Shin (心) - Tiantui Star [天退星] активно:")} {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0.#")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0.#")}%")} лечения от способностей, {DescriptionBlocks.Val($"+{LeiHengTalents.ShinCombatLevelBonus} LVL")} к способностям {DescriptionBlocks.Muted("(не влияет на предметы и защиты)")} и несбиваемые оглушением удары Q/W/E, контратака Capo IIII и прыжок R."
+                    ? $"{DescriptionBlocks.Guard("Shin (心) - Tiantui Star [天退星] активно:")} {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0.#")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0.#")}%")} лечения от способностей и несбиваемые оглушением удары Q/W/E, контратака Capo IIII и прыжок R."
                     : $"Потрачено патронов: {DescriptionBlocks.Val($"{d.RoundsSpentThisRound}/{LeiHengTalents.ShinRequiredRoundsSpent}")} до активации Shin (心) - Tiantui Star [天退星].";
                 desc.TalentPoints(
                     "red",
@@ -152,7 +153,7 @@ namespace Fbt.View
                     "red",
                     "TIANTUI STAR [天退星]",
                     "Hud/lei_heng_savage_ammo",
-                    $"Перезарядка заряжает Savage Tigermark Round ({DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.SavageDashSpeedBonusPct, "0")}%")} скорости рывков, {DescriptionBlocks.Accent("×2 Burn")}); R тратит лишь {DescriptionBlocks.Val("1")} патрон.",
+                    $"Перезарядка заряжает Savage Tigermark Round ({DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(d.SavageDashSpeedBonusPct, "0")}%")} скорости рывков, {DescriptionBlocks.Accent("×2 Burn")}); лимит Burn увеличен на {DescriptionBlocks.Accent($"+{LeiHengTalents.TiantuiStarBurnMaxStacksBonus}")} {DescriptionBlocks.Muted($"({d.BurnMaxStacks} → {burnMax})")}; R тратит лишь {DescriptionBlocks.Val("1")} патрон.",
                     $"Каждый потраченный патрон: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(LeiHengTalents.BulletSpendCooldownReduction, "0.#")}")} КД Q/W/E/R/F и {DescriptionBlocks.Ctrl("+1 Overheat")} {DescriptionBlocks.Muted("(от R и комбо G начисляется после приземления / финала)")}.",
                     $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.");
             }

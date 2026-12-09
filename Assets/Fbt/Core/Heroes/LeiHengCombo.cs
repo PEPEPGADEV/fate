@@ -661,7 +661,7 @@ namespace Fbt.Core
                 float expectedRaw = raw;
                 if (d != null)
                 {
-                    int burnStacks = Math.Min(d.BurnMaxStacks, (LeiHengBurnModifier.Of(t)?.Stacks ?? 0) + FinisherBurnStacks);
+                    int burnStacks = Math.Min(d.EffectiveBurnMaxStacks(caster), (LeiHengBurnModifier.Of(t)?.Stacks ?? 0) + FinisherBurnStacks);
                     if (burnStacks > 0)
                         expectedRaw += burnStacks * d.ScorchDamagePerBurn;
                 }

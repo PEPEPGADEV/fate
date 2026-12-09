@@ -597,6 +597,37 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Защита LVL {mbg.EffectiveDefenseLevel(unit)} (360°) · буйство {mbg.SlamDuration:0.#} с (радиус {mbg.SlamRadius:0})", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Макс. Дух при попадании · финал: отбрасывание {mbg.FinalKnockbackDistance:0}", CodexTagKind.Synergy));
                     break;
+                case BillyQ bq:
+                    node.Tags.Add(new CodexTag("Векторный первый рикошет", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"С D: +{bq.DExtraRicochets} авто-рикошета", CodexTagKind.Synergy));
+                    break;
+                case BillyW bw:
+                    node.Tags.Add(new CodexTag($"Векторный разлёт · {bw.PelletCount} дробинок ({bw.SpreadAngle:0}°)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"От земли, стен и объектов · с D: оглушение {bw.DStunPerPellet:0.##} с за дробинку", CodexTagKind.Synergy));
+                    break;
+                case BillyE be:
+                    node.Tags.Add(new CodexTag($"Отскок · +{be.BonusRange:0} дальности Q/W · Ж2: сквозь стены и обзор 200", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"С D: веер из {be.BulletCount} пуль LVL 1", CodexTagKind.Synergy));
+                    break;
+                case BillyD bd:
+                    node.Tags.Add(new CodexTag($"Барабан {bd.MaxBullets} патронов · дальняя атака {bd.AttackRange:0}", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("Переключение не прерывает действия", CodexTagKind.Synergy));
+                    break;
+                case BillyF:
+                    node.Tags.Add(new CodexTag("Мгновенная перезарядка на ходу · Ж1: −6 с КД и 600 скорости (2 с)", CodexTagKind.Neutral));
+                    break;
+                case BillyR br:
+                    node.Tags.Add(new CodexTag($"Сужающийся конус {br.StartAngle:0}° → {br.EndAngle:0}° · до ×{br.MaxDamageMult:0.#}", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"С D: {br.DPurePct:0}% чистый урон и замедление", CodexTagKind.Synergy));
+                    break;
+                case BillyT bt:
+                    node.Tags.Add(new CodexTag("Талант: Громовержец", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Засада {bt.AmbushDuration:0.#} с · {bt.ShotCount} выстрела сквозь неуязвимость · −{bt.MrReductionPct:0.#}% маг. сопр./попадание", CodexTagKind.Combo));
+                    break;
+                case BillyCombo bg:
+                    node.Tags.Add(new CodexTag($"От первого лица · {bg.MaxShots} сквозных выстрелов · обзор сквозь стены", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"6-й выстрел ×{bg.FinalShotMult:0.#} · 1 раз за раунд", CodexTagKind.OncePerRound));
+                    break;
             }
         }
 

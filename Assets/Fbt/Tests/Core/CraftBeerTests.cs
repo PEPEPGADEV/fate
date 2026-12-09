@@ -77,7 +77,19 @@ namespace Fbt.Core.Tests
             var mbd = MetalBatD.Of(bat);
             Assert.AreEqual(mbd.MaxSpirit(bat), mbd.Spirit, 0.01f);
 
-            // 6. Ikki: no unique resource — safe no-op that consumes the item and still starts 90 s cooldown.
+            // 6. Billy: refills revolver cylinder to MaxBullets (6) and advances ReloadSeq for drum animation.
+            var billy = sim.Spawn(0, new Vector2(900f, 0f), 1900f, 330f, Loadouts.Billy);
+            var bd = BillyD.Of(billy);
+            Assert.IsTrue(bd.TrySpend(sim, billy, 5, requireArmed: false));
+            Assert.AreEqual(1, bd.Bullets);
+            int reloadSeqBefore = bd.ReloadSeq;
+            Assert.IsTrue(sim.TryAddItem(billy, ItemId.CraftBeer));
+            Assert.IsTrue(sim.Apply(billy, Order.UseItem(0)));
+            Assert.AreEqual(bd.MaxBullets, bd.Bullets);
+            Assert.AreEqual(reloadSeqBefore + 1, bd.ReloadSeq);
+            Assert.IsTrue(billy.Inventory[0].IsEmpty);
+
+            // 7. Ikki: no unique resource — safe no-op that consumes the item and still starts 90 s cooldown.
             var ikki = sim.Spawn(0, new Vector2(1000f, 0f), 2000f, 350f, Loadouts.Ikki);
             Assert.IsTrue(sim.TryAddItem(ikki, ItemId.CraftBeer));
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(0)));

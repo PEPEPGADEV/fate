@@ -65,11 +65,24 @@ namespace Fbt.Core
             hero != null && target != null && target != hero && target.IsAlive && target.Team != hero.Team && !IsCamouflagedFrom(target, hero.Team)
             && (target.Kind == UnitKind.Ward || (target.IsTargetable && !target.IsProtected && !target.IsComboProtected));
 
+        static IRangedBasicAttackAbility FindRangedBasicAttack(Unit hero)
+        {
+            if (hero == null) return null;
+            for (int i = 0; i < hero.abilities.Count; i++)
+                if (hero.abilities[i] is IRangedBasicAttackAbility r) return r;
+            return null;
+        }
+
+        static float EffectiveAttackRange(Unit hero) =>
+            FindRangedBasicAttack(hero) is IRangedBasicAttackAbility r ? r.BasicAttackRange(hero) : WardAttackRange;
+
         Unit FindAttackMoveTarget(Unit hero, Vector2 point)
         {
             if (hero == null || hero.IsDisarmed) return null;
             Unit best = null;
-            float bestDistSq = HeroAttackAcquireRange * HeroAttackAcquireRange;
+            float attackRange = EffectiveAttackRange(hero);
+            float acquireRange = Math.Max(HeroAttackAcquireRange, attackRange);
+            float bestDistSq = acquireRange * acquireRange;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
@@ -77,7 +90,7 @@ namespace Fbt.Core
                 var seen = SeenPosition(hero, u);
                 float dPoint = Vector2.DistanceSquared(seen, point);
                 float dSelf = Vector2.DistanceSquared(seen, hero.Position);
-                if (dPoint > bestDistSq && dSelf > WardAttackRange * WardAttackRange) continue;
+                if (dPoint > bestDistSq && dSelf > attackRange * attackRange) continue;
                 float score = Math.Min(dPoint, dSelf);
                 if (score < bestDistSq)
                 {
@@ -126,7 +139,8 @@ namespace Fbt.Core
             hero.AttackWardId = target.Id;
             hero.AttackSwingRemaining = 0f;
             var seen = SeenPosition(hero, target);
-            if (Vector2.DistanceSquared(hero.Position, seen) <= WardAttackRange * WardAttackRange)
+            float attackRange = EffectiveAttackRange(hero);
+            if (Vector2.DistanceSquared(hero.Position, seen) <= attackRange * attackRange)
             {
                 hero.MoveTarget = null;
                 Face(hero, seen - hero.Position, instant: false);
@@ -151,6 +165,7 @@ namespace Fbt.Core
                 return false;
             }
             var seen = SeenPosition(hero, target);
+            float attackRange = EffectiveAttackRange(hero);
             if (hero.AttackSwingRemaining > 0f)
             {
                 hero.MoveTarget = null;
@@ -159,13 +174,13 @@ namespace Fbt.Core
                 if (hero.AttackSwingRemaining <= Epsilon)
                 {
                     hero.AttackSwingRemaining = 0f;
-                    float landRange = WardAttackRange + 60f;
+                    float landRange = attackRange + 60f;
                     if (Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange)
                         LandHeroAttack(hero, target);
                 }
                 return true;
             }
-            if (Vector2.DistanceSquared(hero.Position, seen) <= WardAttackRange * WardAttackRange)
+            if (Vector2.DistanceSquared(hero.Position, seen) <= attackRange * attackRange)
             {
                 hero.MoveTarget = null;
                 Face(hero, seen - hero.Position, instant: false);
@@ -194,7 +209,8 @@ namespace Fbt.Core
                 return;
             }
             if (hero.WardAttackCooldown > 0f) return;
-            hero.AttackSwingRemaining = HeroAttackPoint;
+            var ranged = FindRangedBasicAttack(hero);
+            hero.AttackSwingRemaining = ranged != null ? ranged.BasicAttackPoint(hero) : HeroAttackPoint;
             hero.LastAttackTick = Tick;
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
         }
@@ -206,6 +222,16 @@ namespace Fbt.Core
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
                 return;
+            }
+            var ranged = FindRangedBasicAttack(hero);
+            if (ranged != null)
+            {
+                float point = ranged.BasicAttackPoint(hero);
+                float interval = ranged.BasicAttackInterval(hero);
+                hero.WardAttackCooldown = Math.Max(0f, interval - point);
+                hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+                if (ranged.TryFireRangedBasicAttack(this, hero, target))
+                    return;
             }
             if (target.Kind == UnitKind.Ward)
             {
@@ -223,19 +249,24 @@ namespace Fbt.Core
                 hero.AttackWardId = -1;
         }
 
-        void TryStrikeWard(Unit hero, Unit ward)
+        internal void DamageWardHit(Unit hero, Unit ward)
         {
-            hero.WardAttackCooldown = Math.Max(0f, WardAttackInterval - HeroAttackPoint);
-            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
-            if (!IsAuthority) return;
+            if (!IsAuthority || ward == null || ward.Kind != UnitKind.Ward || !ward.IsAlive) return;
             ward.Health = Math.Max(0f, ward.Health - 1f);
             ItemId wardItem = ward.Loadout == Loadouts.WardSentry ? ItemId.WardSentry : ItemId.WardObserver;
             EmitEvent(ward.Id, SimEventKind.ItemEffect, (int)wardItem, position: ward.Position, secondaryId: ward.IsAlive ? 0 : 1);
             if (!ward.IsAlive)
             {
                 ward.modifiers.Clear();
-                hero.AttackWardId = -1;
+                if (hero != null && hero.AttackWardId == ward.Id) hero.AttackWardId = -1;
             }
+        }
+
+        void TryStrikeWard(Unit hero, Unit ward)
+        {
+            hero.WardAttackCooldown = Math.Max(0f, WardAttackInterval - HeroAttackPoint);
+            hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+            DamageWardHit(hero, ward);
         }
 
         // ── Strashilka (items/strashilka.lua) ────────────────────────────────
@@ -300,6 +331,7 @@ namespace Fbt.Core
             dir = default;
             needsTurn = false;
             outOfRange = false;
+            bool fp = HasFirstPersonMode(hero);
             switch (ItemCatalog.TargetKindOf(id))
             {
                 case ItemTargetKind.UnitEnemy:
@@ -315,13 +347,13 @@ namespace Fbt.Core
                         return true;
                     }
                     if (TryDirection(hero.Position, seen, out dir, out _))
-                        needsTurn = Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
+                        needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }
                 case ItemTargetKind.Point:
                 {
                     if (id != ItemId.BlinkDagger && TryDirection(hero.Position, point, out dir, out _))
-                        needsTurn = Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
+                        needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }
                 case ItemTargetKind.NoTarget:
@@ -366,6 +398,11 @@ namespace Fbt.Core
             }
             if (outOfRange)
             {
+                if (HasFirstPersonMode(hero))
+                {
+                    hero.ClearPendingItem();
+                    return false;
+                }
                 var target = GetUnit(hero.PendingItemTargetId);
                 int pendingSlot = hero.PendingItemSlot;
                 var pendingId = hero.PendingItemId;
@@ -416,15 +453,39 @@ namespace Fbt.Core
                 _ => 0f,
             };
             if (baseRadius <= 0f) return default;
-            float visionPct = 0f;
+            float visionPct = 0f, visionFlat = 0f, visionCap = -1f;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IPassiveStatsAbility ps) visionFlat += ps.VisionRadiusBonus(unit);
             for (int i = 0; i < unit.modifiers.Count; i++)
-                visionPct += unit.modifiers[i].VisionRadiusPercent;
+            {
+                var m = unit.modifiers[i];
+                visionPct += m.VisionRadiusPercent;
+                visionFlat += m.VisionRadiusBonus;
+                float cap = m.VisionRadiusCap;
+                if (cap >= 0f && (visionCap < 0f || cap < visionCap))
+                    visionCap = cap;
+            }
+            baseRadius = Math.Max(0f, baseRadius + visionFlat);
             if (visionPct != 0f)
                 baseRadius = Math.Max(0f, baseRadius * Math.Max(0f, 1f + visionPct / 100f));
+            if (visionCap >= 0f)
+                baseRadius = Math.Min(baseRadius, visionCap);
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].TryModifyVision(unit, baseRadius, out var modified))
-                    return modified;
+                    return visionCap >= 0f ? ClampVisionProfile(modified, visionCap) : modified;
             return VisionProfile.Circle(baseRadius);
+        }
+
+        static VisionProfile ClampVisionProfile(VisionProfile profile, float cap)
+        {
+            float maxR = MathF.Max(0f, cap);
+            if (profile.IsDirectional)
+                return VisionProfile.Directional(
+                    MathF.Min(profile.Radius, maxR),
+                    MathF.Min(profile.ForwardRadius, maxR),
+                    profile.ForwardDir, profile.CosInner, profile.CosOuter,
+                    profile.Unobstructed, profile.HideEnemyCone);
+            return VisionProfile.Circle(MathF.Min(profile.Radius, maxR), profile.Unobstructed);
         }
 
         public bool HasModifierFogReveal(Unit target, int viewerTeam)

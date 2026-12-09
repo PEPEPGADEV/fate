@@ -227,6 +227,7 @@ namespace Fbt.Vfx
 
         public static Vector3 GroundNormal(Func<float, float, float> lookup, float x, float y)
         {
+            if (lookup == null) return Vector3.UnitZ;
             const float eps = 8f;
             float hx = lookup(x + eps, y) - lookup(x - eps, y);
             float hy = lookup(x, y + eps) - lookup(x, y - eps);

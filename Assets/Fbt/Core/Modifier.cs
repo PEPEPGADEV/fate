@@ -17,6 +17,8 @@ namespace Fbt.Core
         public virtual bool Disarms => false;
         public virtual bool DisablesPassives => false;
         public virtual bool DisablesHealing => false;
+        /// <summary>Blocks blinks and teleport seals while active (Dimensional Lock).</summary>
+        public virtual bool DisablesTeleport => false;
         public virtual bool BlocksActions => false;
         public virtual bool Anchors => false;
         public virtual bool GrantsUncancelableInvisibility => false;
@@ -40,6 +42,8 @@ namespace Fbt.Core
         public virtual float MoveSpeedCap => 0f;
         // T slows movement and turning independently of action clocks.
         public virtual float MoveSpeedPercent => 0f;
+        /// <summary>True when this modifier grants immunity to move-speed slows (not time slows).</summary>
+        public virtual bool IgnoresMoveSpeedSlows => false;
         public virtual float TurnRatePercent => 0f;
         /// <summary>Additive percentage modifier on dash speed (e.g. -20 slows all dashes by 20%).</summary>
         public virtual float DashSpeedPercent => 0f;
@@ -47,6 +51,10 @@ namespace Fbt.Core
         public virtual float UnitTimeScaleFactor => 1f;
         /// <summary>Additive percentage modifier on unit vision radius (e.g. -75 reduces vision to 25% of base).</summary>
         public virtual float VisionRadiusPercent => 0f;
+        /// <summary>Additive flat modifier on unit vision radius in game units (e.g. +600).</summary>
+        public virtual float VisionRadiusBonus => 0f;
+        /// <summary>Maximum vision radius cap in game units when &gt;= 0 (e.g. 200 for blind/near-sight); negative means uncapped.</summary>
+        public virtual float VisionRadiusCap => -1f;
         public virtual float OutgoingDamagePercent => 0f;
         public virtual float OutgoingDamageFactor => 1f;
         public virtual float OutgoingDamageFactorAgainst(Unit target) => 1f;
@@ -777,6 +785,16 @@ namespace Fbt.Core
             Register<MetalBatBarrierModifier>();
             Register<MetalBatHasteModifier>();
             Register<ZenitsuMarkSlowModifier>();
+            Register<BillyQuickTurnModifier>();
+            Register<BillySkedaddleBuffModifier>();
+            Register<BillyTripleShotSlowModifier>();
+            Register<BillyDimensionalLockModifier>();
+            Register<BillyHighnoonSlowModifier>();
+            Register<BillyThundererMarkModifier>();
+            Register<BillyThundererSlowModifier>();
+            Register<BillyEscapeBlindModifier>();
+            Register<BillyWantedRewardModifier>();
+            Register<BillyStashHasteModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

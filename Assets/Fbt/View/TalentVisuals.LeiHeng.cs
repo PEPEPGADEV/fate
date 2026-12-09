@@ -198,7 +198,7 @@ namespace Fbt.View
                         "red",
                         "SHIN (心) - TIANTUI STAR [天退星]",
                         "Hud/lei_heng_shin",
-                        $"Активируется на весь раунд после траты {DescriptionBlocks.Val(LeiHengTalents.ShinRequiredRoundsSpent.ToString())} патронов: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0.#")}%")} получаемого урона, {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0.#")}%")} лечения от способностей и {DescriptionBlocks.Val($"+{LeiHengTalents.ShinCombatLevelBonus} LVL")} к способностям {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.",
+                        $"Активируется на весь раунд после траты {DescriptionBlocks.Val(LeiHengTalents.ShinRequiredRoundsSpent.ToString())} патронов: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Num(LeiHengTalents.ShinDamageReductionPct, "0.#")}%")} получаемого урона и {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(LeiHengTalents.ShinSkillLifestealPct, "0.#")}%")} лечения от способностей.",
                         "Удары ближней серии Q/W, рекасты Q2/W2, рывки Q/W, серия E, контратака Capo IIII и прыжок R не прерываются оглушением (зарядка рывков Q/W и подготовка R на земле по-прежнему сбиваются).")
                     .ToString(),
                 LeiHengTalents.TiantuiStar => DescriptionBlocks.Create()
@@ -209,7 +209,7 @@ namespace Fbt.View
                         "red",
                         "SAVAGE TIGERMARK ROUND (D / R)",
                         "Hud/lei_heng_savage_ammo",
-                        $"Перезарядка (D) заряжает Savage Tigermark Round: {DescriptionBlocks.Guard("+50%")} скорости рывков {DescriptionBlocks.Muted("(вместо +30%)")} и {DescriptionBlocks.Accent("×2 Burn")}.",
+                        $"Перезарядка (D) заряжает Savage Tigermark Round: {DescriptionBlocks.Guard("+50%")} скорости рывков {DescriptionBlocks.Muted("(вместо +30%)")}, {DescriptionBlocks.Accent("×2 Burn")} и лимит Burn {DescriptionBlocks.Accent($"+{LeiHengTalents.TiantuiStarBurnMaxStacksBonus}")} {DescriptionBlocks.Muted($"(20 → {20 + LeiHengTalents.TiantuiStarBurnMaxStacksBonus})")}.",
                         $"Tanglecleaver (R) тратит только {DescriptionBlocks.Val("1")} патрон вместо всего барабана ({DescriptionBlocks.Accent("+0.9 × сила атаки")} и {DescriptionBlocks.Accent("+6 Burn")} с Savage), сохраняя оставшиеся патроны.",
                         $"С патронами уровни способностей {DescriptionBlocks.Guard($"+{LeiHengTalents.LoadedLevelBonus} LVL")}, без патронов — {DescriptionBlocks.Ctrl($"−{Mathf.Abs(LeiHengTalents.EmptyLevelPenalty)} LVL")} {DescriptionBlocks.Muted("(не влияет на предметы и уровни защит)")}.")
                     .TalentPoints(

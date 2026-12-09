@@ -184,7 +184,7 @@ namespace Fbt.Core
         }
     }
 
-    /// <summary>Vespa Mang (望) self-buff: glowing rings of light on the active weapon granting +1 attack LVL per stack (and Agility with Mang mastery).</summary>
+    /// <summary>Vespa Mang (望) self-buff: glowing rings of light on the active weapon granting +1 attack LVL per stack on abilities (not shields or items; and Agility with Mang mastery).</summary>
     public sealed class MangModifier : Modifier
     {
         public int Stacks { get; internal set; } = 1;
@@ -194,6 +194,7 @@ namespace Fbt.Core
         public override float AgilityBonus => Parent != null && Parent.ArePassivesDisabled ? 0f : AgilityBonusAmount;
         public override int CombatLevelBonus => Parent != null && Parent.ArePassivesDisabled ? 0 : Stacks;
         public override int DefenseLevelBonus => 0;
+        public override bool CombatLevelAppliesToItems => false;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
 
         public static MangModifier Of(Unit unit)

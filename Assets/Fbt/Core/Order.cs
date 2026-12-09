@@ -13,6 +13,7 @@ namespace Fbt.Core
         Aim,
         Interact,
         ReleaseCast,
+        WeaponSwitch,
     }
 
     // One player command, as data: it can be sent over the network and replayed.
@@ -46,6 +47,9 @@ namespace Fbt.Core
 
         public static Order None => default;
         public static Order Move(Vector2 point) => new Order(OrderKind.Move, point, -1);
+        /// <summary>First-person direct movement carrying camera yaw in <see cref="Angle"/> (marked via <see cref="AbilityIndex"/> = 1, or 2 when jumping).</summary>
+        public static Order MoveFacing(Vector2 point, float yawRad, bool jump = false) =>
+            new Order(OrderKind.Move, point, jump ? 2 : 1, -1, yawRad);
         public static Order AttackMove(Vector2 point) => new Order(OrderKind.AttackMove, point, -1);
         public static Order AttackUnit(int unitId, Vector2 point) => new Order(OrderKind.AttackMove, point, -1, unitId);
         public static Order Cast(int abilityIndex, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex);
@@ -59,6 +63,8 @@ namespace Fbt.Core
         public static Order Aim(Vector2 point) => new Order(OrderKind.Aim, point, -1);
         public static Order Interact(Vector2 point) => new Order(OrderKind.Interact, point, -1);
         public static Order ReleaseCast(int abilityIndex, Vector2 point) => new Order(OrderKind.ReleaseCast, point, abilityIndex);
+        /// <summary>Switches first-person weapon (mode: 0 = toggle, 1 = primary/revolver, 2 = secondary/knife).</summary>
+        public static Order WeaponSwitch(int mode = 0) => new Order(OrderKind.WeaponSwitch, default, mode);
         public Order WithMaster(bool forMaster = true) =>
             Kind == OrderKind.None ? this : new Order(Kind, Point, AbilityIndex, TargetUnitId, Angle, forMaster, NoCancel, IsVector);
         public Order WithNoCancel(bool noCancel = true) =>
@@ -109,8 +115,11 @@ namespace Fbt.Core
                             || order.Kind == OrderKind.Cast
                             || order.Kind == OrderKind.AttackMove
                             || order.Kind == OrderKind.UseItem
-                            || order.Kind == OrderKind.ReleaseCast))
+                            || order.Kind == OrderKind.ReleaseCast
+                            || order.Kind == OrderKind.WeaponSwitch))
                     {
+                        if (last.AbilityIndex == 2 && order.Kind == OrderKind.Move && order.AbilityIndex == 1)
+                            order = new Order(OrderKind.Move, order.Point, 2, order.TargetUnitId, order.Angle, order.ForMaster, order.NoCancel, order.IsVector);
                         discrete[lastIdx] = order;
                         return;
                     }

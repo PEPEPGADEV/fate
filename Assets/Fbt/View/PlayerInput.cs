@@ -415,6 +415,57 @@ namespace Fbt.View
                 if (hudAlive) hud.ClearDashRoute();
             }
 
+            if (combatActive && !forMaster && TryFindFirstPersonAim(commandHero, out var fpAim))
+            {
+                ClearAimAndHoverState();
+                ClearHoldChargeState();
+                if (fpAim.IsFirstPersonAimReady(commandHero))
+                {
+                    Vector3 fwd = followCam != null && followCam.IsFirstPersonActive
+                        ? followCam.FirstPersonForward
+                        : new Vector3(commandHero.Facing.X, 0f, commandHero.Facing.Y);
+                    var dir2 = new System.Numerics.Vector2(fwd.x, fwd.z);
+                    if (dir2.LengthSquared() < 1e-5f) dir2 = MasterCore.SafeForward(commandHero);
+                    else dir2 = System.Numerics.Vector2.Normalize(dir2);
+                    var fpPoint = commandHero.Position + dir2 * 4000f;
+                    float fpPitch = Mathf.Asin(Mathf.Clamp(fwd.y, -0.60f, 0.60f));
+                    QueueCommandOrder(Order.Aim(fpPoint), continuous: true);
+
+                    int fireSlot = fpAim.FirstPersonFireSlot;
+                    bool fireKeyPressed = fireSlot >= 0 && fireSlot < GameSettings.SlotCount
+                        && settings.GetSlotBind(fireSlot).WasPressedThisFrame(keyboard, mouse);
+                    bool fpFirePressed = Simulation.HasFirstPersonMode(commandHero)
+                        && settings.GetFirstPersonBind(FirstPersonBinding.Fire).WasPressedRaw(keyboard, mouse);
+                    bool fireClickPressed = mouse != null && mouse.leftButton.wasPressedThisFrame && Application.isFocused;
+                    if ((fireKeyPressed || fpFirePressed || fireClickPressed) && fireSlot >= 0 && fireSlot < slots.Count && slots[fireSlot] >= 0)
+                    {
+                        QueueCommandOrder(Order.CastLine(slots[fireSlot], fpPoint, fpPitch));
+                        return;
+                    }
+
+                    var stopActionBind = settings.GetActionBind(ActionBinding.Stop);
+                    bool stopPressed = (!Simulation.HasFirstPersonMode(commandHero) || !IsBoundInFirstPerson(settings, stopActionBind))
+                        && stopActionBind.WasPressedThisFrame(keyboard, mouse);
+                    bool rmbPressed = mouse != null && mouse.rightButton.wasPressedThisFrame;
+                    bool comboRePress = slots.Count > 7 && slots[7] >= 0
+                        && (settings.GetSlotBind(7).WasPressedThisFrame(keyboard, mouse)
+                            || (Simulation.HasFirstPersonMode(commandHero)
+                                && settings.GetFirstPersonBind(FirstPersonBinding.Combo).WasPressedRaw(keyboard, mouse)));
+                    if (stopPressed || rmbPressed || comboRePress)
+                        QueueCommandOrder(Order.Stop());
+                }
+                return;
+            }
+
+            if (combatActive && !forMaster && !CanCommandInspected && TryFindFirstPersonMode(commandHero, out _))
+            {
+                for (int s = 0; s < fpItemSlotMap.Length; s++)
+                    fpItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
+                HandleFirstPersonModeInput(world, commandHero, slots, settings, keyboard, mouse, fpItemSlotMap);
+                return;
+            }
+            fpWasMoving = false;
+
             bool hasAimPoint = worldInput || (!cursorSampled && combatActive && CursorOnGround(mouse, out point));
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : commandHero;
             var castPoint = hasAimPoint ? point : (originUnit != null ? originUnit.Position + MasterCore.SafeForward(originUnit) * 200f : default);
@@ -807,6 +858,23 @@ namespace Fbt.View
                     }
                 }
             }
+        }
+
+        static bool TryFindFirstPersonAim(Unit unit, out IFirstPersonAimAbility fpAim)
+        {
+            if (unit != null)
+            {
+                for (int i = 0; i < unit.Abilities.Count; i++)
+                {
+                    if (unit.Abilities[i] is IFirstPersonAimAbility fp && fp.IsFirstPersonActive(unit))
+                    {
+                        fpAim = fp;
+                        return true;
+                    }
+                }
+            }
+            fpAim = null;
+            return false;
         }
 
         Unit ResolveCommandHero(Simulation world)

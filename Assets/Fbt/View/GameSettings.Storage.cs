@@ -74,6 +74,15 @@ namespace Fbt.View
                 itemCastModes[i] = ClampRawCastMode((CastMode)getInt(KeyItemCastPrefix + i, (int)CastMode.Inherit));
             }
 
+            for (int i = 0; i < firstPersonBinds.Length; i++)
+            {
+                string raw = getString(KeyFirstPersonBindStrPrefix + (FirstPersonBinding)i, null);
+                if (raw != null && InputBind.TryParseFirstPerson(raw, out var parsed))
+                    firstPersonBinds[i] = parsed;
+                else
+                    firstPersonBinds[i] = DefaultFirstPersonBinds[i];
+            }
+
             attackMoveBind = LoadActionBind(KeyAttackMoveStr, KeyAttackMove, Key.A, DefaultAttackMoveBind);
             attackMoveCastMode = ClampRawCastMode((CastMode)getInt(KeyAttackMoveCastMode, (int)CastMode.Normal));
             stopBind = LoadActionBind(KeyStopStr, null, Key.None, DefaultStopBind);
@@ -108,6 +117,13 @@ namespace Fbt.View
             cameraDistancePercent = Mathf.Clamp(getInt(KeyCameraDistance, 100), MinCameraDistance, MaxCameraDistance);
             cameraSmoothPercent = Mathf.Clamp(getInt(KeyCameraSmooth, 40), 0, 100);
             cameraShake = getInt(KeyCameraShake, 1) != 0;
+            firstPersonSensitivityPercent = SnapStep(
+                Mathf.Clamp(getInt(KeyFirstPersonSensitivity, DefaultFirstPersonSensitivity), MinFirstPersonSensitivity, MaxFirstPersonSensitivity), 5);
+            firstPersonReticle = ClampFirstPersonReticle((FirstPersonReticleStyle)getInt(KeyFirstPersonReticle, (int)FirstPersonReticleStyle.Dot));
+            firstPersonKnife = ClampFirstPersonKnife((FirstPersonKnifeStyle)getInt(KeyFirstPersonKnife, (int)FirstPersonKnifeStyle.Butterfly));
+            firstPersonKnifeSkin = ClampFirstPersonKnifeSkin((FirstPersonKnifeSkin)getInt(KeyFirstPersonKnifeSkin, (int)FirstPersonKnifeSkin.Vanilla));
+            firstPersonGloveSkin = ClampFirstPersonGloveSkin((FirstPersonGloveSkin)getInt(KeyFirstPersonGloveSkin, (int)FirstPersonGloveSkin.CrimsonWeave));
+            firstPersonJumpSound = getInt(KeyFirstPersonJumpSound, 1) != 0;
 
             hoverHighlight = getInt(KeyHoverHighlight, 1) != 0;
             rangeOnHover = getInt(KeyRangeOnHover, 1) != 0;
@@ -178,8 +194,8 @@ namespace Fbt.View
 
         public void ResetTab(string tabId)
         {
-            if (! new HashSet<string>(StringComparer.Ordinal)
-                { "control", "keys", "camera", "selection", "graphics", "sound", "music", "interface" }.Contains(tabId))
+            if (!new HashSet<string>(StringComparer.Ordinal)
+                { "control", "keys", "firstperson", "camera", "selection", "graphics", "sound", "music", "interface" }.Contains(tabId))
                 return;
 
             ResetTabSilent(tabId);
@@ -190,7 +206,7 @@ namespace Fbt.View
 
         public void ResetToDefaults()
         {
-            foreach (var tab in new[] { "control", "keys", "camera", "selection", "graphics", "sound", "music", "interface" })
+            foreach (var tab in new[] { "control", "keys", "firstperson", "camera", "selection", "graphics", "sound", "music", "interface" })
                 ResetTabSilent(tab);
             ApplyAudio(lastFocused);
             saveStore();
@@ -236,6 +252,19 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.Scoreboard, DefaultScoreboardBind);
                     WriteActionBind(ActionBinding.PauseMatch, DefaultPauseMatchBind);
                     SyncLegacyKeyFields();
+                    break;
+                case "firstperson":
+                    for (int i = 0; i < firstPersonBinds.Length; i++)
+                    {
+                        firstPersonBinds[i] = DefaultFirstPersonBinds[i];
+                        setString(KeyFirstPersonBindStrPrefix + (FirstPersonBinding)i, firstPersonBinds[i].ToString());
+                    }
+                    firstPersonSensitivityPercent = DefaultFirstPersonSensitivity; setInt(KeyFirstPersonSensitivity, DefaultFirstPersonSensitivity);
+                    firstPersonReticle = FirstPersonReticleStyle.Dot; setInt(KeyFirstPersonReticle, (int)FirstPersonReticleStyle.Dot);
+                    firstPersonKnife = FirstPersonKnifeStyle.Butterfly; setInt(KeyFirstPersonKnife, (int)FirstPersonKnifeStyle.Butterfly);
+                    firstPersonKnifeSkin = FirstPersonKnifeSkin.Vanilla; setInt(KeyFirstPersonKnifeSkin, (int)FirstPersonKnifeSkin.Vanilla);
+                    firstPersonGloveSkin = FirstPersonGloveSkin.CrimsonWeave; setInt(KeyFirstPersonGloveSkin, (int)FirstPersonGloveSkin.CrimsonWeave);
+                    firstPersonJumpSound = true; setInt(KeyFirstPersonJumpSound, 1);
                     break;
                 case "camera":
                     cameraDistancePercent = 100; setInt(KeyCameraDistance, 100);

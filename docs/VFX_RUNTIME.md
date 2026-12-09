@@ -15,7 +15,8 @@ are indexed in docs/API_INDEX.md.
   `SpriteCard` layers (including omitted renderer defaults) and `m_hMaterial` entries from
   `RenderProjected`, while `VmdlModel.ParticleEvents` feeds model-embedded particle dependencies.
 - Stock VPK particles, override `.vmat` materials, and converted glTF meshes
-  (`Assets/Art/Vfx/Models`, via `VfxImporter.ImportStockModelsAndTable`) populate `VfxModelTable`
+  (`Assets/Art/Vfx/Models`, via `VfxImporter.ImportStockModelsAndTable`, applying glTF node
+  transforms and optional per-mesh splitting) populate `VfxModelTable`
   (`Assets/Art/Vfx/Resources/vfx/models.asset`) without deleting or overwriting customized hero VFX
   assets.
 - Output goes under `Assets/Art/Vfx/Resources/vfx` by Source path (`.vpcf.txt`, `.png`,
@@ -47,8 +48,11 @@ Source space uses game units (100 = 1 m), Z up, X forward.
   trace the flat arena floor (`z = 0`, unless `ParticleSystem.SetGroundHeight` binds terrain
   elevation). `KvAudit` records which KV fields the port reads for the importer's coverage report.
 - **Function Files (organized by Source 2 role in `Assets/Fbt/Vfx`)**:
-  - Registry, shared math & pre-emission/emission: `Functions.cs` (`Functions` registry),
-    `PMath.cs`, `PreEmissionOperators.cs`, and `Emitters.cs` (`Function.ScaleControlPoint`
+  - Registry, shared math & pre-emission/emission: `Functions.cs` (`Functions` registry, including
+    `HSVShiftToCP`, `RepeatedTriggerChildGroup`, `SetControlPointToVectorExpression`,
+    `VelocityFromCP`, `InitialRepulsionVelocity`, `PercentageBetweenTransformLerpCPs`,
+    `RemapCPVelocityToVector`, `SetCPOrientationToGroundNormal`, `ParentVortices`,
+    `TurbulenceForce`, `ConstrainDistance`, and `RenderBlobs`), `PMath.cs`, `PreEmissionOperators.cs`, and `Emitters.cs` (`Function.ScaleControlPoint`
     initializes scale CPs to `(1, 1, 1)` automatically).
   - Initializers: `Initializers.cs`, `InitializersSequence.cs`, `InitializersRemap.cs`,
     `SnapshotFunctions.cs` (`InitSkinnedPositionFromCPSnapshot`,
@@ -70,8 +74,10 @@ Source space uses game units (100 = 1 m), Z up, X forward.
     data; `IParticleModelObject.GetBonePose` supplies live poses (`UnityParticleModelGeometry.cs`
     converts skeletons/meshes to Source space, sanitizes FBX punctuation in bone names, and
     reverses reflected triangle winding).
-- **Renderers (`SpriteCard.cs`, `Renderers.cs`, `RenderTrails.cs`, `Ribbons.cs`, `SpriteSheet.cs`, `RenderModels.cs`, `RenderProjected.cs`, `ParticleLights.cs`, `RenderSound.cs`)**:
+- **Renderers (`SpriteCard.cs`, `Renderers.cs`, `RenderTrails.cs`, `RenderBlobs.cs`, `Ribbons.cs`, `SpriteSheet.cs`, `RenderModels.cs`, `RenderProjected.cs`, `ParticleLights.cs`, `RenderSound.cs`)**:
   - `SpriteCard` holds shared settings and up to 5 `TextureLayer` entries (baked gradients);
+    `RenderBlobs` (`RenderBlobs.cs`) draws camera-facing tinted droplet cards sized by `m_renderRadius`
+    (a card stand-in rather than marching-cubes metaball tessellation);
     `SpriteCard.Uniforms` fills `SpritecardUniforms` matching VRF's shader uniforms, and
     `SpriteCard.IsSimpleFastPath` flags single-layer unrefracted/unfeathered/unfogged cards for the
     fast shader variant. `SheetCache` resamples sprite sheets parsed by `SpriteSheet`; Dota
@@ -155,9 +161,10 @@ Source space uses game units (100 = 1 m), Z up, X forward.
 - **Model Renderer & Preview**: `VfxModelDrawer` pools scene model copies cross-renderer by `UnityParticleModel`
   (prewarming `UnityParticleModel.PrewarmSampler` on precache),
   converts Source space via `UnityParticleModel.ToSourceLocal`, poses legacy clips and applies
-  `Bodygroups` (`Bodygroups.ApplyAt`), binds CPs emitted by `SetControlPointsToModelParticles`
-  (`IParticleModel.TryAttachment` via `SceneModelObject`), and renders with `Fbt/ParticleModel` and
-  `VfxLibrary` `.vmat` overrides (`Fbt/ParticleModel` is used for C_OP_RenderModels only; live hero
+  `Bodygroups` (`Bodygroups.ApplyAt`) or stock per-renderer bodygroup choices
+  (`ParticleModelSkins.RenderersAsBodyGroup` driven by `ModelInstance.MeshGroupMask`), binds CPs emitted by `SetControlPointsToModelParticles`
+  (`IParticleModel.TryAttachment` via `SceneModelObject`), and renders with `Fbt/ParticleModel` (`ParticleModel.shader`, supporting self-illuminated tint and additive alpha-test dissolve) and
+  `VfxLibrary` `.vmat` overrides or per-renderer stock `.vmat` defaults (`ParticleModelSkins.RendererMaterials`; `Fbt/ParticleModel` is used for C_OP_RenderModels only; live hero
   translucency & stealth use `Assets/Fbt/View/Resources/HeroTranslucent.shader` rendered by
   `HoverOutlineRenderFeature` after transparents and before `VfxRenderFeature`). `VfxPreview` + `VfxPreviewEditor` (`Fbt.Tools`) + `PreviewOrbitCamera` inspect single
   effects with scene CP handles and step/pause controls.
@@ -264,7 +271,7 @@ Source space uses game units (100 = 1 m), Z up, X forward.
 - Binary `.vsnap` point-cloud snapshot files (and per-vertex snapshot radius / snapshot-count
   emission; CP-bound skinned model sampling IS implemented in `SnapshotFunctions.cs`), screen-shake
   operators, motion-vector sprite sheets, general hero skin/bodygroup remaps (outside
-  `ParticleModelSkins` stock single-material skins), `RenderDeferredLight` cookie textures,
+  `ParticleModelSkins` stock skin/bodygroup/per-renderer `.vmat` maps), `RenderDeferredLight` cookie textures,
   `ControlpointLight` scene light probes, `RenderProjected` per-layer character/water filtering and
   animated sprite sheets, `RenderSound` Source 2 channel/dB attenuation overrides, and WC3 classic
   dynamic lights, replaceable team-color textures, model-spawning emitters, and Reforged PopcornFX

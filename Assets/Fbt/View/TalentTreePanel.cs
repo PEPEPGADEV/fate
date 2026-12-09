@@ -371,7 +371,8 @@ namespace Fbt.View
                 var nv = nodeViews[i];
                 var def = nv.Def;
                 bool unlocked = hero.HasTalent(def.Index);
-                bool excluded = !unlocked && TalentCatalog.IsExcluded(hero.Loadout, mask, def.Index);
+                bool disabled = def.Disabled;
+                bool excluded = !unlocked && (disabled || TalentCatalog.IsExcluded(hero.Loadout, mask, def.Index));
                 bool prereqs = !unlocked && !excluded && TalentCatalog.ArePrerequisitesMet(hero.Loadout, mask, def.Index);
                 bool available = prereqs && TalentCatalog.CanUnlock(hero, def.Index);
 
@@ -400,14 +401,15 @@ namespace Fbt.View
             for (int i = 0; i < nodeViews.Count; i++)
             {
                 var nv = nodeViews[i];
+                bool disabled = nv.Def.Disabled;
                 nv.RejectUntil = 0f;
                 nv.Root.EnableInClassList("rejected", false);
                 nv.Root.EnableInClassList("state-unlocked", false);
-                nv.Root.EnableInClassList("state-excluded", false);
-                nv.Root.EnableInClassList("state-available", true);
+                nv.Root.EnableInClassList("state-excluded", disabled);
+                nv.Root.EnableInClassList("state-available", !disabled);
                 nv.Root.EnableInClassList("state-no-currency", false);
                 nv.Root.EnableInClassList("state-locked", false);
-                nv.Badge.text = nv.Def.Cost.ToString();
+                nv.Badge.text = disabled ? "✕" : nv.Def.Cost.ToString();
             }
 
             edgeCanvas.MarkDirtyRepaint();
@@ -525,6 +527,7 @@ namespace Fbt.View
             }
 
             feedbackMessage = currentHero.HasTalent(def.Index) ? "Талант уже изучен"
+                : def.Disabled ? "Талант недоступен для выбора"
                 : TalentCatalog.TryGetExcludedBy(currentHero.Loadout, currentHero.TalentMask, def.Index, out int chosenIdx)
                     ? $"Недоступно: уже выбран талант {GlyphAt(chosenIdx, currentHero.Loadout)}"
                 : !TalentCatalog.ArePrerequisitesMet(currentHero.Loadout, currentHero.TalentMask, def.Index)

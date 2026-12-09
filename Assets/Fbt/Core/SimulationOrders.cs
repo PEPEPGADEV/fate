@@ -48,6 +48,17 @@ namespace Fbt.Core
             return false;
         }
 
+        public bool SelectBountyTarget(Unit unit, int targetUnitId)
+        {
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero) return false;
+            var target = GetUnit(targetUnitId);
+            if (target == null || target.Kind != UnitKind.Hero) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IBountyHunterAbility bounty && bounty.TryPickBountyTarget(this, unit, target))
+                    return true;
+            return false;
+        }
+
         public bool Apply(Unit unit, Order order)
         {
             if (Paused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
@@ -61,10 +72,26 @@ namespace Fbt.Core
                 unit = master;
                 order = order.WithMaster(false);
             }
-            if (order.Kind == OrderKind.Stop)
-                return IssueStop(unit);
             if (order.Kind == OrderKind.Aim)
                 return IssueCastAim(unit, order.Point);
+            if (order.Kind == OrderKind.WeaponSwitch)
+            {
+                if (IsMasterWithDeadHero(unit)) return false;
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.TrySwitchFirstPersonWeapon(this, unit, order.AbilityIndex))
+                        return true;
+                return false;
+            }
+            bool isInstantToggleCast = order.Kind == OrderKind.Cast
+                && order.AbilityIndex >= 0 && order.AbilityIndex < unit.abilities.Count
+                && ActiveForm(unit, order.AbilityIndex).IsInstantToggle;
+            if (!isInstantToggleCast && (order.Kind == OrderKind.Stop || order.Kind == OrderKind.Move || order.Kind == OrderKind.AttackMove || order.Kind == OrderKind.Cast))
+            {
+                for (int i = 0; i < unit.abilities.Count; i++)
+                    if (unit.abilities[i].OnOwnerOrder(this, unit, order)) return true;
+            }
+            if (order.Kind == OrderKind.Stop)
+                return IssueStop(unit);
             if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
                 && unit.MasterState == MasterState.Active && unit.MasterIsLenCat)
             {
@@ -85,7 +112,10 @@ namespace Fbt.Core
                         unit.BufferOrder(order);
                         return true;
                     }
-                    return IssueMove(unit, order.Point, allowCancel);
+                    return IssueMove(unit, order.Point, allowCancel,
+                        hasFacingAngle: (order.AbilityIndex == 1 || order.AbilityIndex == 2) && float.IsFinite(order.Angle),
+                        facingAngle: order.Angle,
+                        jumpRequested: order.AbilityIndex == 2);
                 case OrderKind.AttackMove:
                     if (IsMasterWithDeadHero(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
@@ -131,10 +161,14 @@ namespace Fbt.Core
 
         bool IssueCastAim(Unit unit, Vector2 point)
         {
-            if (Paused || unit == null || !unit.IsAlive || IsEffectivelyStunned(unit)
-                || unit.Casting == null || !unit.Casting.CanSteerCast)
+            if (Paused || unit == null || !unit.IsAlive || IsEffectivelyStunned(unit))
                 return false;
-            return unit.Casting.OnCastAim(this, unit, point);
+            if (unit.Casting != null && unit.Casting.CanSteerCast)
+                return unit.Casting.OnCastAim(this, unit, point);
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i].CanSteerActive(unit))
+                    return unit.abilities[i].OnActiveAim(this, unit, point);
+            return false;
         }
 
         public bool IssueStop(Unit unit)
@@ -258,7 +292,43 @@ namespace Fbt.Core
             return unit.Casting != null && unit.Casting.CastFrom == slot ? unit.Casting : slot.ActiveForm(this, unit);
         }
 
-        public bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true)
+        public static bool HasFirstPersonMode(Unit unit)
+        {
+            if (unit == null) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit))
+                    return true;
+            return false;
+        }
+
+        public static bool IsFirstPersonSecondaryWeapon(Unit unit)
+        {
+            if (unit == null) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit) && fp.IsSecondaryWeaponActive(unit))
+                    return true;
+            return false;
+        }
+
+        public static float FirstPersonSecondaryCooldown(Unit unit)
+        {
+            if (unit == null) return 0f;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit))
+                    return fp.SecondaryWeaponCooldownRemaining(unit);
+            return 0f;
+        }
+
+        static bool UsesDirectFirstPersonMovement(Unit unit)
+        {
+            if (unit == null) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.UsesDirectFirstPersonMovement(unit))
+                    return true;
+            return false;
+        }
+
+        public bool IssueMove(Unit unit, Vector2 point, bool allowCancel = true, bool hasFacingAngle = false, float facingAngle = 0f, bool jumpRequested = false)
         {
             if (Paused) return false;
             if (unit.Kind == UnitKind.Master
@@ -292,6 +362,26 @@ namespace Fbt.Core
                     point = spawn + buyDir * maxRadius;
                 if (Nav != null && Nav.IsLoaded)
                     point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
+            }
+            bool directFpsMove = UsesDirectFirstPersonMovement(unit);
+            if (directFpsMove)
+            {
+                unit.moveWaypoints.Clear();
+                if (Vector2.DistanceSquared(unit.Position, point) <= 1f)
+                    unit.MoveTarget = null;
+                else
+                    unit.MoveTarget = point;
+                if (hasFacingAngle)
+                    Face(unit, new Vector2(MathF.Cos(facingAngle), MathF.Sin(facingAngle)), instant: true);
+                else if (unit.MoveTarget.HasValue)
+                    Face(unit, point - unit.Position, instant: false);
+                if (jumpRequested)
+                {
+                    for (int i = 0; i < unit.abilities.Count; i++)
+                        if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit))
+                            fp.RequestFirstPersonJump(this, unit);
+                }
+                return true;
             }
             if (Nav != null && Nav.IsLoaded && unit.HasFreePathing)
             {
@@ -454,7 +544,7 @@ namespace Fbt.Core
             unit.AttackSwingRemaining = 0f;
             unit.ClearPendingItem();
             unit.ClearPendingCast();
-            if (!ability.PreservesMoveOnCast)
+            if (!ability.PreservesMoveOnCastFor(unit))
             {
                 unit.MoveTarget = null;
                 // WC3 staging: the facing freezes at cast start (SetUnitFacing to itself). Dota's Stop() keeps an
@@ -612,6 +702,30 @@ namespace Fbt.Core
             if (!IsAuthority || unit == null || !unit.IsAlive) return;
             for (int i = unit.modifiers.Count - 1; i >= 0 && unit.IsAlive; i--)
                 if (i < unit.modifiers.Count) unit.modifiers[i].OnParentSkillCast(this, unit);
+        }
+
+        internal void NotifyCastStarted(Unit caster)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == caster || !u.IsAlive) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IEnemyCastReactionAbility reaction)
+                        reaction.OnEnemyCastStarted(this, u, caster, isItem: false);
+            }
+        }
+
+        internal void NotifyItemUsed(Unit caster)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == caster || !u.IsAlive) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is IEnemyCastReactionAbility reaction)
+                        reaction.OnEnemyCastStarted(this, u, caster, isItem: true);
+            }
         }
 
         /// <summary>Lua CustomCast.Complete: finishes the unit's running cast now.</summary>

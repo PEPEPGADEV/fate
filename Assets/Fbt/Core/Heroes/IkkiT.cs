@@ -7,7 +7,7 @@ namespace Fbt.Core
 {
     public enum HeavySlashStage : byte { None, Preparing, Windup, Swing, Recovery, Tail }
 
-    public sealed class IkkiT : Ability, IRightClickToggleAbility
+    public sealed class IkkiT : Ability, IRightClickToggleAbility, IEnemyCastReactionAbility
     {
         public const string Name = "ikki_t";
         public const float Windup = 0.5f, BoostedWindup = 0.2f, HitDelay = 0.16f;
@@ -131,6 +131,9 @@ namespace Fbt.Core
             if (reacting || IkkiTalents.HasPhantomStrike(caster)) { StartSwing(sim, caster); Strike(sim, caster); }
             SetLock(caster);
         }
+
+        void IEnemyCastReactionAbility.OnEnemyCastStarted(Simulation sim, Unit owner, Unit enemy, bool isItem) =>
+            React(sim, owner, enemy, isItem);
 
         internal void React(Simulation sim, Unit caster, Unit enemy, bool isItem = false)
         {
@@ -408,14 +411,6 @@ namespace Fbt.Core
                     if (mods[i] is HeavySlashSlowModifier slow && slow.Caster == caster && slow.CastId == castId)
                         mods.RemoveAt(i);
             }
-        }
-        internal void NotifyCastStarted(Unit caster)
-        {
-            foreach (var u in units) if (u != caster) IkkiT.Of(u)?.React(this, u, caster);
-        }
-        internal void NotifyItemUsed(Unit caster)
-        {
-            foreach (var u in units) if (u != caster) IkkiT.Of(u)?.React(this, u, caster, isItem: true);
         }
     }
 }

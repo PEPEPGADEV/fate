@@ -27,6 +27,9 @@ namespace Fbt.Core
         public const string MetalBat = "metal_bat";
         public const string MetalBatHero = "npc_dota_hero_metal_bat_template";
 
+        public const string Billy = "billy";
+        public const string BillyHero = "npc_dota_hero_billy_template";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -39,7 +42,7 @@ namespace Fbt.Core
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsMaster(string loadout) =>
@@ -59,8 +62,145 @@ namespace Fbt.Core
             LiShuwen => LiShuwenHero,
             LeiHeng => LeiHengHero,
             MetalBat => MetalBatHero,
+            Billy => BillyHero,
             _ => null,
         };
+
+        /// <summary>Approximate standing head-center height above ground (game units, 100 = 1 m) matched to animated unit rigs.</summary>
+        public static float HeadHeight(string loadout) => loadout switch
+        {
+            Ikki => 181f,
+            Zenitsu => 120f,
+            Vespa => 196f,
+            LiShuwen => 188f,
+            LeiHeng => 202f,
+            MetalBat => 190f,
+            Billy => 161f,
+            Kiritsugu => 180f,
+            Rin => 179f,
+            Ilyasviel => 153f,
+            Len => 148f,
+            Shiro => 168f,
+            _ => 175f,
+        };
+
+        /// <summary>
+        /// Animated pose-aware head center offset (forward lean along <see cref="Unit.Facing"/> and height above feet,
+        /// in game units) matched to each rig's real idle/walk/combat animations.
+        /// </summary>
+        public static void HeadOffset(Simulation sim, Unit unit, out float forwardOffset, out float headHeight)
+        {
+            if (unit == null)
+            {
+                forwardOffset = 0f;
+                headHeight = 175f;
+                return;
+            }
+            bool moving = unit.MoveTarget.HasValue && unit.Dash == null && unit.Casting == null;
+            switch (unit.Loadout)
+            {
+                case Ikki:
+                    forwardOffset = moving ? 35f : -6f;
+                    headHeight = moving ? 154f : 181f;
+                    return;
+                case Zenitsu:
+                    forwardOffset = moving ? 40f : 24f;
+                    headHeight = moving ? 121f : 120f;
+                    return;
+                case Vespa:
+                    if (moving)
+                    {
+                        bool fast = unit.CurrentMoveSpeed >= 500f;
+                        forwardOffset = fast ? 60f : 44f;
+                        headHeight = fast ? 154f : 163f;
+                    }
+                    else if (IsVespaCombatCrouch(sim, unit))
+                    {
+                        forwardOffset = -16f;
+                        headHeight = 148f;
+                    }
+                    else
+                    {
+                        forwardOffset = -8f;
+                        headHeight = 196f;
+                    }
+                    return;
+                case LiShuwen:
+                    forwardOffset = moving ? 26f : -8f;
+                    headHeight = moving ? 174f : 188f;
+                    return;
+                case LeiHeng:
+                    if (moving && unit.CurrentMoveSpeed >= 420f)
+                    {
+                        forwardOffset = 40f;
+                        headHeight = 179f;
+                    }
+                    else
+                    {
+                        forwardOffset = moving ? 2f : -6f;
+                        headHeight = 202f;
+                    }
+                    return;
+                case MetalBat:
+                    forwardOffset = moving ? 50f : -10f;
+                    headHeight = moving ? 172f : 190f;
+                    return;
+                case Billy:
+                    forwardOffset = moving ? 3f : -2f;
+                    headHeight = 161f;
+                    return;
+                case Kiritsugu:
+                    forwardOffset = moving ? 52f : -2f;
+                    headHeight = moving ? 141f : 180f;
+                    return;
+                case Rin:
+                    forwardOffset = -2f;
+                    headHeight = 179f;
+                    return;
+                case Ilyasviel:
+                    forwardOffset = -6f;
+                    headHeight = 153f;
+                    return;
+                case Len:
+                    forwardOffset = 4f;
+                    headHeight = 148f;
+                    return;
+                case Shiro:
+                    forwardOffset = 12f;
+                    headHeight = 168f;
+                    return;
+                default:
+                    forwardOffset = 0f;
+                    headHeight = HeadHeight(unit.Loadout);
+                    return;
+            }
+        }
+
+        static bool IsVespaCombatCrouch(Simulation sim, Unit unit)
+        {
+            if (sim == null || unit == null) return false;
+            if (unit.Casting != null || unit.Dash != null) return true;
+            var t = VespaT.Of(unit);
+            if (t != null && t.State != VespaHarpoonState.InHand) return true;
+            var f = VespaF.Of(unit);
+            if (f != null && (f.BuffActive || f.FlurryActive)) return true;
+            var vc = VespaCombo.Of(unit);
+            if (vc != null && vc.Active) return true;
+            var vg = VespaGuard.Of(unit);
+            if (vg != null && vg.StanceActive) return true;
+            var vhd = VespaHwandoD.Of(unit);
+            if (vhd != null && vhd.SpinActive) return true;
+            var w = VespaW.Of(unit);
+            if (w != null && w.FlurryActive) return true;
+            long last = Math.Max(
+                Math.Max(unit.LastDamagedTick, unit.LastAttackTick),
+                Math.Max(Math.Max(unit.LastCastTick, unit.LastExecuteTick), Math.Max(unit.LastDashEndTick, unit.LastParriedTick)));
+            if (w != null && w.LastPokeHitTick > last) last = w.LastPokeHitTick;
+            if (w != null && w.LastSlashTick > last) last = w.LastSlashTick;
+            var d = VespaD.Of(unit);
+            if (d != null && d.LastBurstTick > last) last = d.LastBurstTick;
+            return last >= 0 && sim.Tick - last <= Simulation.TickRate * 4;
+        }
 
         static readonly int[] NoSlots = new int[0];
         static readonly int[] ProtoSlots = { 0 };
@@ -76,6 +216,8 @@ namespace Fbt.Core
         static readonly int[] LeiHengSlots = { 0, 2, 5, 4, 7, 6, 9, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(5), T(7), G(6); active forms at 8 (D Heavy Ball) and 9 (T Catch).
         static readonly int[] MetalBatSlots = { 0, 1, 2, 3, 4, 5, 7, 6 };
+        // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7); hidden G shot trigger at 8 (cast from Q).
+        static readonly int[] BillySlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -91,6 +233,7 @@ namespace Fbt.Core
             LiShuwen => LiShuwenSlots,
             LeiHeng => LeiHengSlots,
             MetalBat => MetalBatSlots,
+            Billy => BillySlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
@@ -106,6 +249,7 @@ namespace Fbt.Core
                 unit.BaseAgility = Kv1.Float(hero, "AttributeBaseAgility");
                 unit.BaseIntelligence = Kv1.Float(hero, "AttributeBaseIntelligence", 0f);
                 unit.MagicResistance = Kv1.Float(hero, "MagicalResistance", 0f) / 100f;
+                unit.TurnRate = Kv1.Float(hero, "MovementTurnRate", unit.TurnRate);
             }
 
             switch (unit.Loadout)
@@ -233,6 +377,18 @@ namespace Fbt.Core
                     var mbCatch = unit.AddAbility(MetalBatTCatch.FromData());
                     mbCatch.CastFrom = mbt;
                     mbt.CatchForm = mbCatch;
+                    return;
+                case Billy:
+                    var billyQ = unit.AddAbility(BillyQ.FromData());
+                    unit.AddAbility(BillyW.FromData());
+                    unit.AddAbility(BillyE.FromData());
+                    unit.AddAbility(BillyD.FromData());
+                    unit.AddAbility(BillyF.FromData());
+                    unit.AddAbility(BillyR.FromData());
+                    unit.AddAbility(BillyT.FromData());
+                    var billyG = unit.AddAbility(BillyCombo.FromData());
+                    billyG.ShotAbility = unit.AddAbility(new BillyComboShot(billyG));
+                    billyG.ShotAbility.CastFrom = billyQ;
                     return;
                 case Kiritsugu:
                 case Rin:
