@@ -923,9 +923,9 @@ namespace Fbt.View
                 var dir = basis * new Vector3(Mathf.Sin(ang), 0f, Mathf.Cos(ang));
                 float env = Mathf.Sin(frac * Mathf.PI), a = Mathf.Pow(env, 0.5f) * fade;
                 float rIn = Mathf.Lerp(outerR, innerR, Mathf.Pow(env, 0.55f) * Mathf.Lerp(0.35f, 1.0f, frac));
-                AddBilly3pVert(center + dir * rIn, new Color(0.45f, 0.78f, 1.00f, 0f), ref bMin, ref bMax);
-                AddBilly3pVert(center + dir * Mathf.Lerp(rIn, outerR, 0.72f), new Color(0.76f, 0.92f, 1.00f, 0.62f * a), ref bMin, ref bMax);
-                AddBilly3pVert(center + dir * outerR, new Color(0.98f, 0.99f, 1.00f, 0.96f * a), ref bMin, ref bMax);
+                AddBilly3pVert(center + dir * rIn, new Color(0.45f, 0.72f, 0.92f, 0f), ref bMin, ref bMax);
+                AddBilly3pVert(center + dir * Mathf.Lerp(rIn, outerR, 0.72f), new Color(0.70f, 0.84f, 0.94f, 0.36f * a), ref bMin, ref bMax);
+                AddBilly3pVert(center + dir * outerR, new Color(0.88f, 0.92f, 0.96f, 0.58f * a), ref bMin, ref bMax);
                 if (k > 0) { int p = baseVert + (k - 1) * 3, c = baseVert + k * 3; AddBilly3pQuad(p, c, c + 1, p + 1); AddBilly3pQuad(p + 1, c + 1, c + 2, p + 2); }
             }
         }
@@ -937,9 +937,9 @@ namespace Fbt.View
             Vector3 fwd = fx.FacingWorld, right = Vector3.Cross(Vector3.up, fwd).normalized;
             var origin = fx.OriginWorld + Vector3.up * 1.12f + fwd * 0.22f;
             float zTail = Mathf.Lerp(0.0f, 0.42f, u), zPeak = Mathf.Lerp(0.50f, 1.06f, lunge), zTip = Mathf.Lerp(0.86f, 1.54f, lunge);
-            var colOuter = new Color(1.00f, 0.24f, 0.10f, 0.88f * fade);
-            var colCore = new Color(1.00f, 0.92f, 0.64f, 0.98f * fade);
-            var colEdge = new Color(1.00f, 0.16f, 0.06f, 0f);
+            var colOuter = new Color(0.84f, 0.16f, 0.12f, 0.46f * fade);
+            var colCore = new Color(0.94f, 0.68f, 0.54f, 0.54f * fade);
+            var colEdge = new Color(0.76f, 0.12f, 0.08f, 0f);
             EmitStabFin(origin, fwd, right, zTail, zPeak, zTip, 0.20f * shrink, colOuter, colEdge, ref bMin, ref bMax);
             EmitStabFin(origin, fwd, Vector3.up, zTail, zPeak, zTip, 0.17f * shrink, colOuter, colEdge, ref bMin, ref bMax);
             EmitStabFin(origin, fwd, right, zTail + 0.06f, zPeak, zTip, 0.070f * shrink, colCore, colOuter, ref bMin, ref bMax);
@@ -953,8 +953,8 @@ namespace Fbt.View
             {
                 float frac = (float)k / arcSegs, ang = Mathf.Lerp(-42f, 42f, frac) * Mathf.Deg2Rad;
                 var dir = fwd * Mathf.Cos(ang) + right * Mathf.Sin(ang);
-                AddBilly3pVert(arcCenter + dir * rInner, new Color(1.00f, 0.30f, 0.10f, 0f), ref bMin, ref bMax);
-                AddBilly3pVert(arcCenter + dir * rOuter, new Color(1.00f, 0.78f, 0.36f, 0.85f * Mathf.Sin(frac * Mathf.PI) * fade), ref bMin, ref bMax);
+                AddBilly3pVert(arcCenter + dir * rInner, new Color(0.84f, 0.18f, 0.12f, 0f), ref bMin, ref bMax);
+                AddBilly3pVert(arcCenter + dir * rOuter, new Color(0.92f, 0.56f, 0.36f, 0.48f * Mathf.Sin(frac * Mathf.PI) * fade), ref bMin, ref bMax);
                 if (k > 0) AddBilly3pQuad(baseVert + (k - 1) * 2, baseVert + k * 2, baseVert + k * 2 + 1, baseVert + (k - 1) * 2 + 1);
             }
         }

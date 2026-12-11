@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-09.
+Snapshot of the project; history is in git. Last update: 2026-12-11.
 
 ## Where we are
 
@@ -24,31 +24,29 @@ server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolati
 `VfxPlayer`, `MdxInstance`, `UnitViews.Bisection.cs`), Windows delta launcher (`ReleasePublisherWindow`), and
 EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-09)
+## Last session (2026-12-11)
 
-- **Merged Billy the Kid (`origin/codex/billy-fps-gameplay`) into `main`** (`Loadouts.Billy`, `Billy*.cs`,
-  `UnitViews.Billy*.cs`, `FirstPersonAimOverlay*.cs`, `BillyFpsImporter.cs`, `SettingsMenu.FirstPerson.cs`,
-  `TalentVisuals.Billy.cs`, `AbilityVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyTests.cs`, `BillyFirstPersonTests.cs`):
-  full 7th playable Servant (`Q W E D F R T G` + `ItemId.BillyRelic` + Red 1 permanent FPS mode, CS2 rigged
-  knives/gloved hands + 46 skins, 3P knife visuals, vertical left-wall `.fp-mode-hud`, FPS item targeting/raycast,
-  custom URP 3D bullets & trails, and Lei Heng/Vespa/Metal Bat balance updates), preserving `main` item balance.
-- **Polygon-only prototype hero Hei (`Loadouts.Hei`)** (`hei.fbtmodel.json`, `hei.kv.txt`, `hei_abilities.kv.txt`,
-  `Loadouts.SandboxHeroes`, `HeiD.cs`, `HeiQ.cs`, `HeiW.cs`, `MapWorld.Obstacles.cs`, `PlayerInput.Grapple.cs`,
-  `UnitViews.Hei.cs`, `UnitViews.HeiPose.cs`, `UnitViews.HeiWire.cs`, `HeiTests.cs`): sandbox-only hero gating,
-  1.99 m model scale, electric dagger `HeiQ`, 3D Newtonian snap-pull grapple `HeiW` with mid-air re-grapple chaining,
-  gliding & crouch-slide landing, matte steel wire & pose rig, and mystery `?` enemy HP bar (`HeiD`).
-- **Pure offline Polygon & balance sweep** (`GameNet.cs`, `GameNet.Lobby.cs`, `Items.cs`, `SimulationItems.cs`,
-  `PatchNotesPanel.cs`): offline `GameNet.IsSoloSandbox`, verified lobby bind, VanishStep 1s fade, CraftBeer
-  2000g/30s CD, DanteClock Purple tier 10000g/90s CD basic-dispellable, and targeted PigBrick dispel.
-
-- **Billy FPS fixes & balance** (`UnitViews.BillyKnifeRigs.cs`, `HoverOutlineRenderFeature.NoirAim.cs`, `BillyTalents.cs`,
-  `BillyQ.cs`, `AbilityVisuals.Billy.cs`, `TalentVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyFirstPersonTests.cs`):
-  normalized `cs2_gloves_pack.fbx` non-Driver glove bindposes, matched MSAA sample count on `_FbtNoirGunDepth`, and
-  halved Red 1 FPS Q damage (`BillyTalents.FirstPersonQDamageMult = 0.5f`).
+- **Billy knife hit VFX rework** (`billy_knife_hit.vpcf.txt`, `billy_knife_backstab.vpcf.txt`, `AbilityVisuals.Billy.cs`,
+  `HeroVisuals.cs`, `UnitViews.BillyVfx.cs`, `UnitViews.Billy3pKnife.cs`): replaced blinding gunshot-impact flash
+  (`AbilityVisual.BillyHitsparksFx` / `AbilityVisual.BillyBurstDFx`) on knife strikes with alpha-blended steel/crimson
+  crescent slash + compact spark trails (`AbilityVisual.BillyKnifeHitFx`, `AbilityVisual.BillyKnifeBackstabFx`, no
+  deferred light) and softened 3P additive knife slash/stab glare; revolver bullet impacts unchanged.
+- **Billy 3P jump animations (`jump` & `jump_gun`)** (`Billy_model.fbtmodel.json`, `VmdlModel.cs`,
+  `VmdlModelImporter.cs`, `UnitViews.Billy.cs`, `BillyModelTests.cs`): imported `Billy_jump.fbx` &
+  `Billy_jump_gun.fbx` (normalized armature scale `35 -> 100`), added `VmdlModel.Clip.BakeStaticBones` to preserve
+  unkeyed wrist/finger/body poses, retimed frames `5..26` to match Core `0.667` s airtime + `0.20` s landing
+  recovery, and wired gun-vs-knife/holstered jump playback with `BillyD.JumpVelocity` phase sync.
+- **Merged Billy the Kid + FPS fixes (`56240ef8`)**: full 7th playable Servant (`Loadouts.Billy`), Red 1 FPS
+  mode + CS2 knives/gloves (`UnitViews.BillyKnifeRigs.cs` non-Driver bindpose normalization, MSAA viewmodel depth
+  fix in `HoverOutlineRenderFeature.NoirAim.cs`, halved FPS Q damage `BillyTalents.FirstPersonQDamageMult = 0.5f`).
+- **Polygon-only prototype hero Hei (`Loadouts.Hei`)** (`hei.fbtmodel.json`, `HeiD.cs`, `HeiQ.cs`, `HeiW.cs`,
+  `MapWorld.Obstacles.cs`, `PlayerInput.Grapple.cs`, `UnitViews.Hei.cs`, `UnitViews.HeiPose.cs`,
+  `UnitViews.HeiWire.cs`, `HeiTests.cs`): sandbox-only hero with electric dagger, 3D snap-pull grapple, and `?` HP.
 
 ## Not committed
 
-- Pre-existing local `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`, `Assets/Settings/PC_RPAsset.asset`, `Packages/packages-lock.json`, and `ProjectSettings/`.
+- Local HUD font assets, `Assets/Settings/PC_RPAsset.asset`, Unity project settings, Metal Bat audio source files,
+  and the exception log.
 
 ## Open threads, in order
 

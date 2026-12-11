@@ -1,0 +1,57 @@
+<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:vpcf64:version{c95f3434-dfef-4a35-9913-024beddb416a} -->
+{
+	_class = "CParticleSystemDefinition"
+	m_nMaxParticles = 18
+	m_nBehaviorVersion = 12
+	m_Emitters =
+	[
+		{ _class = "C_OP_InstantaneousEmitter" m_nParticlesToEmit = 12 },
+	]
+	m_Initializers =
+	[
+		{
+			_class = "C_INIT_CreateWithinSphereTransform"
+			m_TransformInput = { m_nControlPoint = 3 }
+			m_bLocalCoords = true
+			m_fRadiusMax = 6.0
+			m_fSpeedMin = 100.0
+			m_fSpeedMax = 280.0
+			m_LocalCoordinateSystemSpeedMin = [ 70.0, -320.0, -140.0 ]
+			m_LocalCoordinateSystemSpeedMax = [ 300.0, 320.0, 300.0 ]
+		},
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 1 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 0.14 m_flRandomMax = 0.26 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 3 m_InputValue = { m_nType = "PF_TYPE_RANDOM_UNIFORM" m_flRandomMin = 3.0 m_flRandomMax = 5.2 } },
+		{ _class = "C_INIT_InitFloat" m_nOutputField = 7 m_InputValue = 0.84 },
+		{ _class = "C_INIT_RandomSequence" m_nSequenceMin = 6 m_nSequenceMax = 8 },
+		{ _class = "C_INIT_RandomColor" m_ColorMin = [ 236, 178, 172 ] m_ColorMax = [ 212, 66, 62 ] },
+	]
+	m_Operators =
+	[
+		{ _class = "C_OP_Decay" },
+		{ _class = "C_OP_BasicMovement" m_Gravity = [ 0.0, 0.0, -740.0 ] m_fDrag = 0.07 },
+		{ _class = "C_OP_InterpolateRadius" m_flStartScale = 1.0 m_flEndScale = 0.18 m_flBias = 0.35 },
+		{ _class = "C_OP_FadeOutSimple" m_flFadeOutTime = 0.62 },
+		{ _class = "C_OP_ColorInterpolate" m_ColorFade = [ 128, 14, 18 ] m_flFadeStartTime = 0.22 m_flFadeEndTime = 0.90 },
+	]
+	m_Renderers =
+	[
+		{
+			_class = "C_OP_RenderTrails"
+			m_nOutputBlendMode = "PARTICLE_OUTPUT_BLEND_MODE_ALPHA"
+			m_flOverbrightFactor = 1.35
+			m_flLengthScale = 0.50
+			m_flMaxLength = 46.0
+			m_flMinLength = 8.0
+			m_flRadiusHeadTaper = 1.0
+			m_flRadiusTaper = 0.10
+			m_flTailAlphaScale = 0.0
+			m_flForwardShift = 0.38
+			m_vecTexturesInput =
+			[
+				{
+					m_hTexture = resource:"materials/particle/sparks/sparks.vtex"
+				},
+			]
+		},
+	]
+}

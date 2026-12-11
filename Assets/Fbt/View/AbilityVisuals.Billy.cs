@@ -22,6 +22,8 @@ namespace Fbt.View
         internal const string BillyCasingFx = "war3mapimported/azusa_bullet.mdx";
         internal const string BillyRicochetDustFx = "particles/billy/billy_ricochet_dust.vpcf";
         internal const string BillyHitsparksFx = "particles/billy/billy_hitsparks.vpcf";
+        internal const string BillyKnifeHitFx = "particles/billy/billy_knife_hit.vpcf";
+        internal const string BillyKnifeBackstabFx = "particles/billy/billy_knife_backstab.vpcf";
         internal const string BillyBloodSFx = "particles/billy/billy_blood_s.vpcf";
         internal const string BillyBloodMFx = "particles/billy/billy_blood_m.vpcf";
         internal const string BillyBloodLFx = "particles/units/heroes/hero_phantom_assassin_persona/pa_persona_crit_impact.vpcf";

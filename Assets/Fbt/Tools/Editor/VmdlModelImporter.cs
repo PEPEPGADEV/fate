@@ -65,6 +65,7 @@ namespace Fbt.Tools
             public float framerate = -1f;
             public bool looping;
             public bool smoothLoop;
+            public bool bakeStaticBones;
             public float fadeIn = 0.2f;
             public float fadeOut = 0.2f;
             public UnityBodygroupDto[] bodygroups;
@@ -202,6 +203,7 @@ namespace Fbt.Tools
                         Framerate = c.framerate > 0f ? c.framerate : -1f,
                         Looping = c.looping,
                         SmoothLoop = c.smoothLoop,
+                        BakeStaticBones = c.bakeStaticBones,
                         FadeIn = c.fadeIn >= 0f ? c.fadeIn : 0.2f,
                         FadeOut = c.fadeOut >= 0f ? c.fadeOut : 0.2f,
                     };
@@ -322,6 +324,8 @@ namespace Fbt.Tools
                     AnimationUtility.SetEditorCurve(clip, binding, null);
             if (!string.IsNullOrEmpty(model.AnimRootPrefix) && !IsPrimaryMesh(model, assetPath))
                 RemapAnimRootPrefix(clip, model.AnimRootPrefix);
+            if (c.BakeStaticBones)
+                BakeStaticBonePoses(root, clip, IsPrimaryMesh(model, assetPath) ? null : model.AnimRootPrefix);
             // Piecewise non-linear retiming (timeMap) or uniform framerate stretch to ModelDoc timing.
             bool hasTimeMap = c.TimeMap.Count >= 2 && c.TimeMap[c.TimeMap.Count - 1].Time > 1e-4f;
             if (hasTimeMap)
@@ -598,6 +602,63 @@ namespace Fbt.Tools
             }
             AnimationUtility.SetEditorCurves(clip, oldBindings, nulls);
             AnimationUtility.SetEditorCurves(clip, newBindings, newCurves);
+        }
+
+        // Animation-only FBXs exported without "Force Start/End Keying" omit curves on static posed bones
+        // (e.g. gun-grip wrist/fingers or unmoved torso/head), leaving Unity Legacy Animation stuck in the
+        // previous clip's pose. Bake constant rest curves from the FBX's own bone hierarchy (never root scale).
+        static void BakeStaticBonePoses(GameObject root, AnimationClip clip, string animRootPrefix)
+        {
+            if (root == null || clip == null) return;
+            float dur = Mathf.Max(clip.length, 1f / 60f);
+            var bindings = AnimationUtility.GetCurveBindings(clip);
+            var hasPos = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+            var hasRot = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+            for (int i = 0; i < bindings.Length; i++)
+            {
+                var b = bindings[i];
+                if (b.type != typeof(Transform)) continue;
+                if (b.propertyName.StartsWith("m_LocalPosition.", System.StringComparison.Ordinal))
+                    hasPos.Add(b.path);
+                else if (b.propertyName.StartsWith("m_LocalRotation.", System.StringComparison.Ordinal))
+                    hasRot.Add(b.path);
+            }
+
+            string prefix = string.IsNullOrEmpty(animRootPrefix) ? null : animRootPrefix;
+            string prefixSlash = prefix != null ? prefix + "/" : null;
+            var outB = new System.Collections.Generic.List<EditorCurveBinding>(128);
+            var outC = new System.Collections.Generic.List<AnimationCurve>(128);
+            static AnimationCurve ConstCurve(float v, float len) =>
+                new AnimationCurve(new Keyframe(0f, v, 0f, 0f), new Keyframe(len, v, 0f, 0f));
+
+            foreach (var tr in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (tr == null || tr == root.transform) continue;
+                string rel = AnimationUtility.CalculateTransformPath(tr, root.transform);
+                if (string.IsNullOrEmpty(rel)) continue;
+                if (prefix != null && rel == prefix) continue;
+                string path = prefix != null && !rel.StartsWith(prefixSlash, System.StringComparison.Ordinal)
+                    ? prefixSlash + rel : rel;
+
+                if (!hasRot.Contains(path))
+                {
+                    var q = tr.localRotation;
+                    outB.Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.x")); outC.Add(ConstCurve(q.x, dur));
+                    outB.Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.y")); outC.Add(ConstCurve(q.y, dur));
+                    outB.Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.z")); outC.Add(ConstCurve(q.z, dur));
+                    outB.Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalRotation.w")); outC.Add(ConstCurve(q.w, dur));
+                }
+                if (!hasPos.Contains(path))
+                {
+                    var p = tr.localPosition;
+                    outB.Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalPosition.x")); outC.Add(ConstCurve(p.x, dur));
+                    outB.Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalPosition.y")); outC.Add(ConstCurve(p.y, dur));
+                    outB.Add(EditorCurveBinding.FloatCurve(path, typeof(Transform), "m_LocalPosition.z")); outC.Add(ConstCurve(p.z, dur));
+                }
+            }
+
+            if (outB.Count > 0)
+                AnimationUtility.SetEditorCurves(clip, outB.ToArray(), outC.ToArray());
         }
 
         static void ApplyAnimOffset(GameObject root, AnimationClip clip, VmdlModel.Clip c, float scale)

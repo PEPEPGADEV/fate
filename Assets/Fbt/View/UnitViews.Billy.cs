@@ -22,6 +22,9 @@ namespace Fbt.View
             public VfxPlayer.Effect TAura1, TAura2, TWind, TDust;
             public ThundererStage PrevTStage;
             public bool WasSkedaddleShootDash;
+            public bool WasJumping;
+            public float PrevJumpVelocity;
+            public float JumpLandRemaining;
 
             public VfxPlayer.Effect WantedMarkFx, WantedLineFx, WantedShieldFx;
             public System.Numerics.Vector2 WantedPingSimPos;
@@ -68,6 +71,9 @@ namespace Fbt.View
                     PrevRStage = BillyR.Of(unit)?.Stage ?? HighnoonStage.None;
                     PrevTStage = BillyT.Of(unit)?.Stage ?? ThundererStage.None;
                     WasSkedaddleShootDash = false;
+                    WasJumping = false;
+                    PrevJumpVelocity = 0f;
+                    JumpLandRemaining = 0f;
                     Knife3p.ResetPoseAndRibbon();
                 }
             }
@@ -81,6 +87,9 @@ namespace Fbt.View
                 StopWantedPing(immediate: true);
                 TFlashRemaining = 0f;
                 WasSkedaddleShootDash = false;
+                WasJumping = false;
+                PrevJumpVelocity = 0f;
+                JumpLandRemaining = 0f;
                 CleanupBilly3pKnife(this);
                 GunAttach = null;
                 HeadAttach = null;
@@ -353,14 +362,80 @@ namespace Fbt.View
             if (ShowBillyCombo(e, bv, world, unit, hidden, ownHeroUnit))
                 acting = true;
 
-            // Third-person airborne jump pose when Billy hops in Red 1 FPS mode (visible to all observers).
-            if (!acting && alive && !ownHeroUnit && unit.Dash == null && unit.Casting == null
-                && BillyD.Of(unit) is BillyD jumpD && jumpD.JumpHeight > 8f
-                && e.Animation != null && e.Animation["skedaddle"] != null)
+            // Third-person jump animations when Billy hops in Red 1 FPS mode:
+            // "jump_gun" while wielding loaded revolver (matches bullet_idle/walk/run), "jump" with knife or holstered.
+            var jumpD = BillyD.Of(unit);
+            float curJumpVel = jumpD != null ? jumpD.JumpVelocity : 0f;
+            bool canJumpAnim = !acting && alive && unit.Dash == null && unit.Casting == null
+                && !unit.IsStunned && e.ActionRemaining <= 0f && jumpD != null && e.Animation != null;
+            bool airborne = canJumpAnim && (jumpD.JumpHeight > 0.005f || curJumpVel > 0f);
+            if (airborne)
             {
-                Play(e, "skedaddle", 0.75f * unit.TimeScale, unit.TimeScale);
-                acting = true;
+                bool gunOut = !Simulation.IsFirstPersonSecondaryWeapon(unit) && jumpD.Armed && jumpD.Bullets > 0;
+                string preferred = gunOut ? "jump_gun" : "jump";
+                string fallback = gunOut ? "jump" : "jump_gun";
+                string jumpClip = e.Animation[preferred] != null ? preferred
+                    : (e.Animation[fallback] != null ? fallback
+                    : (e.Animation["skedaddle"] != null ? "skedaddle" : null));
+                if (jumpClip != null)
+                {
+                    bool freshTakeoff = !bv.WasJumping || (curJumpVel > 300f && bv.PrevJumpVelocity <= 100f);
+                    bool needSyncClip = freshTakeoff || e.Clip != jumpClip || !e.Animation.IsPlaying(jumpClip);
+                    if (needSyncClip)
+                    {
+                        float fade = freshTakeoff ? 0.04f : 0.06f;
+                        if (PlayFromStart(e, jumpClip, 1.0f * unit.TimeScale, unit.TimeScale, fadeOverride: fade))
+                        {
+                            float airElapsed = Mathf.Clamp(
+                                (BillyTalents.FirstPersonJumpVelocity - curJumpVel) / BillyTalents.FirstPersonJumpGravity,
+                                0f, 0.667f);
+                            if (e.Animation[jumpClip] is AnimationState jst)
+                                jst.time = Mathf.Clamp(airElapsed, 0f, jst.length);
+                        }
+                    }
+                    else if (e.Animation[jumpClip] is AnimationState jst)
+                    {
+                        jst.speed = 1.0f * unit.TimeScale;
+                    }
+                    acting = true;
+                }
+                bv.WasJumping = true;
+                bv.JumpLandRemaining = 0.20f;
             }
+            else
+            {
+                if (!canJumpAnim)
+                {
+                    bv.WasJumping = false;
+                    bv.JumpLandRemaining = 0f;
+                }
+                else
+                {
+                    bool justLanded = bv.WasJumping;
+                    bv.WasJumping = false;
+                    // On landing while standing still, let frames 20..26 finish the squash/stand-up recovery;
+                    // while moving, yield right away to walk/run so bhopping and strafing stay snappy.
+                    if (bv.JumpLandRemaining > 0f && !unit.MoveTarget.HasValue
+                        && (e.Clip == "jump" || e.Clip == "jump_gun"))
+                    {
+                        if (!justLanded) bv.JumpLandRemaining = Mathf.Max(0f, bv.JumpLandRemaining - frameDt * unit.TimeScale);
+                        if (bv.JumpLandRemaining > 0f && e.Animation[e.Clip] is AnimationState lst && lst.time < lst.length - 0.01f)
+                        {
+                            lst.speed = 1.0f * unit.TimeScale;
+                            acting = true;
+                        }
+                        else
+                        {
+                            bv.JumpLandRemaining = 0f;
+                        }
+                    }
+                    else
+                    {
+                        bv.JumpLandRemaining = 0f;
+                    }
+                }
+            }
+            bv.PrevJumpVelocity = curJumpVel;
 
             bv.Knife3p.BlockedByActing = acting;
             return acting;

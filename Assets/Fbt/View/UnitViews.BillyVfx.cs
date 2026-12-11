@@ -685,14 +685,13 @@ namespace Fbt.View
             var back = attackerWorld - hitPos;
             back.y = 0f;
             var backRot = back.sqrMagnitude > 1e-5f ? Quaternion.LookRotation(back.normalized) : Quaternion.identity;
-            var spark = SpawnTimed(AbilityVisual.BillyHitsparksFx, owner, -1, null, heavy ? 0.9f : 0.65f, hitPos, backRot);
-            if (spark != null)
+            string slashPath = backstab ? AbilityVisual.BillyKnifeBackstabFx : AbilityVisual.BillyKnifeHitFx;
+            var slash = SpawnTimed(slashPath, owner, -1, null, backstab ? 0.55f : (heavy ? 0.45f : 0.40f), hitPos, backRot);
+            if (slash != null)
             {
-                spark.SetControlPoint(0, hitPos, backRot);
-                spark.SetControlPoint(3, hitPos, backRot);
+                slash.SetControlPoint(0, hitPos, backRot);
+                slash.SetControlPoint(3, hitPos, backRot);
             }
-            if (backstab)
-                SpawnBillyBurstD(owner, hitPos, back);
             string bloodPath = backstab ? AbilityVisual.BillyBloodLFx
                 : (heavy ? AbilityVisual.BillyBloodMFx : AbilityVisual.BillyBloodSFx);
             var blood = SpawnTimed(bloodPath, owner, -1, null, backstab ? 1.8f : 1.3f, hitPos, backRot);

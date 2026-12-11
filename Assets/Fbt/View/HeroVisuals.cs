@@ -386,6 +386,8 @@ namespace Fbt.View
                 AbilityVisual.BillyCasingFx,
                 AbilityVisual.BillyRicochetDustFx,
                 AbilityVisual.BillyHitsparksFx,
+                AbilityVisual.BillyKnifeHitFx,
+                AbilityVisual.BillyKnifeBackstabFx,
                 AbilityVisual.BillyBloodSFx,
                 AbilityVisual.BillyBloodMFx,
                 AbilityVisual.BillyBloodLFx,
