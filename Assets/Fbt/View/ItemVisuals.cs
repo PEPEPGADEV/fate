@@ -54,6 +54,7 @@ namespace Fbt.View
             ItemId.LeiHengRelic => LoadIcon("Hud/item_lei_heng_relic"),
             ItemId.MetalBatRelic => LoadIcon("Hud/item_metal_bat_relic"),
             ItemId.BillyRelic => LoadIcon("Hud/item_billy_relic"),
+            ItemId.RicardoRelic => LoadIcon("Hud/item_ricardo_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -86,6 +87,7 @@ namespace Fbt.View
             ItemId.LeiHengRelic => "Tributary Cigars",
             ItemId.MetalBatRelic => "Несокрушимая Стальная Бита",
             ItemId.BillyRelic => "THE THUNDERER",
+            ItemId.RicardoRelic => "Книга мести",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -127,6 +129,8 @@ namespace Fbt.View
                     return DescribeRelic("Гранд-Слэм: Свирепое Избиение Дракона (G)");
                 case ItemId.BillyRelic:
                     return DescribeRelic("Шесть выстрелов (G)");
+                case ItemId.RicardoRelic:
+                    return DescribeRelic("COMPLETE AND TOTAL EXTERMINATION (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);

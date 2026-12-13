@@ -453,8 +453,19 @@ namespace Fbt.Core
             for (int i = 0; i < TimeChannelCount; i++) channelScales[i] = 1f;
         }
 
-        public float TimeScaleFor(TimeChannel channel) =>
-            Math.Max(0.0001f, effectiveTimeScale * GetChannelMultiplier(channel));
+        public float TimeScaleFor(TimeChannel channel)
+        {
+            float scale = effectiveTimeScale * GetChannelMultiplier(channel);
+            if (channel == TimeChannel.Cooldown)
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                {
+                    float m = modifiers[i].CooldownTickRateMultiplier;
+                    if (m != 1f) scale *= Math.Max(0.01f, m);
+                }
+            }
+            return Math.Max(0.0001f, scale);
+        }
 
         /// <summary>Two-slot FIFO order buffer (Lua AbilityOrderBuffer) replayed when casts, dashes, or soft locks finish.</summary>
         public IReadOnlyList<Order> BufferedOrders => bufferedOrders;

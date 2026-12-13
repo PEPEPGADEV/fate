@@ -190,7 +190,7 @@ namespace Fbt.Core
                 default:
                     return false;
             }
-            if (executed) NotifyItemUsed(unit);
+            if (executed) NotifyItemUsed(unit, id);
             return executed;
         }
 
@@ -233,7 +233,7 @@ namespace Fbt.Core
                 default:
                     return false;
             }
-            if (executed) NotifyItemUsed(unit);
+            if (executed) NotifyItemUsed(unit, id);
             return executed;
         }
 
@@ -382,7 +382,7 @@ namespace Fbt.Core
             if (target.Team == hero.Team || target.IsComboProtected || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored) return false;
             hero.modifiers.Remove(recast);
             BreakInvisForItem(hero);
-            NotifyItemUsed(hero);
+            NotifyItemUsed(hero, ItemId.Bat);
             if (!hero.IsAlive) return true;
             var behind = target.Position - MasterCore.SafeForward(target) * ItemCatalog.BatBehindDistance;
             if (!MasterCore.TryTeleportHero(this, hero, behind)) return true;
@@ -586,7 +586,7 @@ namespace Fbt.Core
 
             StartItemCooldown(hero, slot, ItemId.VanishStep, ItemCatalog.VanishStepCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.VanishStep);
-            NotifyItemUsed(hero);
+            NotifyItemUsed(hero, ItemId.VanishStep);
             if (!hero.IsAlive) return;
 
             if (hero.Casting != null) CancelCast(hero, startCooldown: true);
@@ -842,7 +842,7 @@ namespace Fbt.Core
             var dest = MasterCore.ClampTeleportLocation(hero, point, ItemCatalog.BlinkDaggerRange);
             ConsumeItemCharge(hero, slot, ItemId.BlinkDagger, ItemCatalog.BlinkDaggerCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BlinkDagger);
-            NotifyItemUsed(hero);
+            NotifyItemUsed(hero, ItemId.BlinkDagger);
             if (!hero.IsAlive || !MasterCore.TryTeleportHero(this, hero, dest)) return true;
             if (TryDirection(oldPos, dest, out var dir, out _))
                 Face(hero, dir, instant: true);

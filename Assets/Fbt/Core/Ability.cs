@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance }
 
     public readonly struct ResourceBarState
     {
@@ -103,6 +103,10 @@ namespace Fbt.Core
         public virtual bool AllowsOptionalUnitTarget(Unit caster) => false;
         /// <summary>True when a unit-targeted ability can also be cast at a ground point (no unit target) for this caster.</summary>
         public virtual bool AllowsPointTarget(Unit caster) => false;
+        /// <summary>True when cursor unit picking should prefer allied units over overlapping enemies (e.g. ally-protect casts).</summary>
+        public virtual bool PrefersAllyTarget(Unit caster) => false;
+        /// <summary>True when cursor unit picking may target the caster itself.</summary>
+        public virtual bool AllowsSelfTarget(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
         public virtual float UnitCastRangeFor(Unit caster) => UnitCastRange;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTargetFor(caster) || target.Unit != null;
@@ -328,9 +332,12 @@ namespace Fbt.Core
         internal virtual bool StepPostTurn(Simulation sim, Unit caster, float dt) => false;
         internal virtual void FollowAfterDashes(Simulation sim, Unit caster) { }
         internal virtual void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) { }
+        internal virtual void OnOwnerStunnedBy(Simulation sim, Unit owner, Unit attacker, Modifier stun) { }
+        internal virtual void OnOwnerCastInterruptedBy(Simulation sim, Unit owner, Unit attacker) { }
         internal virtual void CancelActive(Simulation sim, Unit caster) { }
         internal virtual void OnRoundReset(Simulation sim, Unit caster) => CancelActive(sim, caster);
         internal virtual void OnRoundStarted(Simulation sim, Unit caster) { }
+        internal virtual void OnRoundEnded(Simulation sim, Unit caster, int winnerTeam) { }
         internal virtual void ResetRoundUsage() { }
         internal virtual float ResetRoundUsageCooldown() { ResetRoundUsage(); return 0f; }
         internal virtual void OnOwnerKilled(Simulation sim, Unit caster) { }
@@ -448,8 +455,9 @@ namespace Fbt.Core
         bool TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point);
     }
 
-    internal interface IAttackMoveBlinkAbility
+    public interface IAttackMoveBlinkAbility
     {
+        bool HasAttackMoveBlinkReady(Simulation sim, Unit caster, out float range) { range = 0f; return false; }
         bool TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point);
     }
 
@@ -584,5 +592,80 @@ namespace Fbt.Core
     internal interface IHeroKillListener
     {
         void OnAnyHeroKilled(Simulation sim, Unit owner, Unit victim, Unit killer, System.Collections.Generic.IReadOnlyList<int> assisterIds);
+    }
+
+    /// <summary>Role interface for abilities that react when an allied hero takes damage from an enemy.</summary>
+    internal interface IAllyDamageListener
+    {
+        void OnAllyHeroDamaged(Simulation sim, Unit owner, Unit allyVictim, Unit attacker, float damage);
+    }
+
+    /// <summary>Role interface for abilities that intercept or partially redirect incoming damage aimed at an allied hero before HP/barrier loss.</summary>
+    internal interface IAllyDamageInterceptor
+    {
+        /// <summary>Return true when the hit is completely intercepted (ally takes 0); otherwise adjust <paramref name="amount"/> in place.</summary>
+        bool InterceptAllyHeroDamage(Simulation sim, Unit owner, Unit allyVictim, Unit attacker, ref float amount, bool isDoT);
+    }
+
+    /// <summary>Role interface for abilities that observe every skill cast (including Master seals) and every active item use across all units.</summary>
+    internal interface ICastAndItemObserver
+    {
+        void OnAnyAbilityCastStarted(Simulation sim, Unit owner, Unit caster, Ability ability);
+        void OnAnyItemUsed(Simulation sim, Unit owner, Unit user, ItemId itemId);
+    }
+
+    /// <summary>Snapshot of a round-rule talent/ability exposed hero-agnostically to HUD panels.</summary>
+    public readonly struct RoundRuleViewState
+    {
+        public readonly bool TalentUnlocked;
+        public readonly bool CanPickNow;
+        public readonly int OwnerUnitId;
+        public readonly int OwnerTeam;
+        public readonly int SelectedRule;
+        public readonly int ActivationSeconds;
+        public readonly float ActiveDuration;
+        public readonly float RoundElapsed;
+        public readonly bool IsActive;
+        public readonly float ActiveRemaining;
+        public readonly bool Violated;
+        public readonly bool Expired;
+        public readonly int ViolatorUnitId;
+        public readonly int ViolatorTeam;
+        public readonly bool ViolatorIsOwner;
+        public readonly float BannerRemaining;
+        public readonly bool InBuyPhase;
+        public readonly float PickWindowRemaining;
+
+        public RoundRuleViewState(bool talentUnlocked, bool canPickNow, int ownerUnitId, int ownerTeam,
+            int selectedRule, int activationSeconds, float activeDuration, float roundElapsed,
+            bool isActive, float activeRemaining, bool violated, bool expired, int violatorUnitId, int violatorTeam,
+            bool violatorIsOwner, float bannerRemaining, bool inBuyPhase, float pickWindowRemaining = -1f)
+        {
+            TalentUnlocked = talentUnlocked;
+            CanPickNow = canPickNow;
+            OwnerUnitId = ownerUnitId;
+            OwnerTeam = ownerTeam;
+            SelectedRule = selectedRule;
+            ActivationSeconds = activationSeconds;
+            ActiveDuration = activeDuration;
+            RoundElapsed = roundElapsed;
+            IsActive = isActive;
+            ActiveRemaining = activeRemaining;
+            Violated = violated;
+            Expired = expired;
+            ViolatorUnitId = violatorUnitId;
+            ViolatorTeam = violatorTeam;
+            ViolatorIsOwner = violatorIsOwner;
+            BannerRemaining = bannerRemaining;
+            InBuyPhase = inBuyPhase;
+            PickWindowRemaining = pickWindowRemaining;
+        }
+    }
+
+    /// <summary>Role interface for abilities that let their owner choose a timed per-round rule via reliable MatchAction.</summary>
+    public interface IRoundRuleAbility
+    {
+        bool TryGetRoundRuleState(Simulation sim, Unit owner, out RoundRuleViewState state);
+        bool TrySelectRoundRule(Simulation sim, Unit owner, int ruleId, int activationSeconds);
     }
 }

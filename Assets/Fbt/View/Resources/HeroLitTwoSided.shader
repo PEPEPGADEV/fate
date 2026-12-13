@@ -12,6 +12,7 @@ Shader "Fbt/HeroLitTwoSided"
         [HideInInspector] _AlphaClip ("Alpha Clip", Float) = 0
         [HideInInspector] _Cull ("Cull", Float) = 0
         [HideInInspector] _EmissionColor ("Emission Color", Color) = (0, 0, 0, 0)
+        [HideInInspector] _EmissionUVRect ("Emission UV Rect", Vector) = (0, 0, 0, 0)
         [HideInInspector] _EmissionMap ("Emission Map", 2D) = "black" {}
     }
     SubShader
@@ -51,6 +52,7 @@ Shader "Fbt/HeroLitTwoSided"
                 float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
+                float4 _EmissionUVRect;
             CBUFFER_END
 
             struct Attributes
@@ -105,7 +107,11 @@ Shader "Fbt/HeroLitTwoSided"
                 surfaceData.specular = half3(0.0h, 0.0h, 0.0h);
                 surfaceData.smoothness = _Smoothness;
                 surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
-                surfaceData.emission = half3(0.0h, 0.0h, 0.0h);
+                #ifdef _ALPHATEST_ON
+                    // The alpha test already cut out the decal. Limit emission to its selected atlas region.
+                    bool inRect = all(input.uv >= _EmissionUVRect.xy) && all(input.uv < _EmissionUVRect.zw);
+                    surfaceData.emission = inRect ? _EmissionColor.rgb : half3(0, 0, 0);
+                #endif
                 surfaceData.occlusion = 1.0h;
                 surfaceData.alpha = 1.0h;
 
@@ -157,6 +163,7 @@ Shader "Fbt/HeroLitTwoSided"
                 float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
+                float4 _EmissionUVRect;
             CBUFFER_END
 
             float3 _LightDirection;
@@ -237,6 +244,7 @@ Shader "Fbt/HeroLitTwoSided"
                 float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
+                float4 _EmissionUVRect;
             CBUFFER_END
 
             struct AttributesDepth
@@ -299,6 +307,7 @@ Shader "Fbt/HeroLitTwoSided"
                 float _AlphaClip;
                 float _Cull;
                 half4 _EmissionColor;
+                float4 _EmissionUVRect;
             CBUFFER_END
 
             struct AttributesDN

@@ -276,6 +276,36 @@ namespace Fbt.Core
             new TalentNodeDef(BillyTalents.Quickdraw, "billy_quickdraw", TalentTier.Red, 1, Array.Empty<int>(), 0.2750f, 0.7320f, RedGroup),
         };
 
+        /// <summary>
+        /// Ricardo's fiery Middle Big Brother silhouette talent tree (normalized 1:1 emblem space):
+        /// 8 White nodes across the 4 outer violet flames (0..3) and 4 top spiky-hair crown blades (4..7),
+        /// 4 Yellow nodes on the 4 sharp lower cloak collar spikes (8..11, all learnable),
+        /// and 2 mutually exclusive Red capstones on the twin glowing eyes &amp; glare flares (12 left The Family, 13 right The Middle).
+        /// </summary>
+        public static readonly TalentNodeDef[] RicardoTree =
+        {
+            // Outer violet flames Whites (0..3): left flame, top-left flame, top-crown wave flame, right flame wing
+            new TalentNodeDef(RicardoTalents.ThickSkin, "ricardo_thick_skin", TalentTier.White, 1, Array.Empty<int>(), 0.154f, 0.348f),
+            new TalentNodeDef(RicardoTalents.HeavyKnuckles, "ricardo_heavy_knuckles", TalentTier.White, 1, Array.Empty<int>(), 0.354f, 0.184f),
+            new TalentNodeDef(RicardoTalents.StreetStride, "ricardo_street_stride", TalentTier.White, 1, Array.Empty<int>(), 0.614f, 0.098f),
+            new TalentNodeDef(RicardoTalents.JaggedStrikes, "ricardo_jagged_strikes", TalentTier.White, 1, Array.Empty<int>(), 0.822f, 0.542f),
+            // Top spiky hair crown Whites (4..7): left to right across the pompadour spikes
+            new TalentNodeDef(RicardoTalents.IronGuard, "ricardo_iron_guard", TalentTier.White, 1, Array.Empty<int>(), 0.398f, 0.282f),
+            new TalentNodeDef(RicardoTalents.RelentlessBrawler, "ricardo_relentless_brawler", TalentTier.White, 1, Array.Empty<int>(), 0.538f, 0.256f),
+            new TalentNodeDef(RicardoTalents.LongGrudge, "ricardo_long_grudge", TalentTier.White, 1, Array.Empty<int>(), 0.638f, 0.250f),
+            new TalentNodeDef(RicardoTalents.CrushingImpact, "ricardo_crushing_impact", TalentTier.White, 1, Array.Empty<int>(), 0.736f, 0.334f),
+
+            // Lower cloak collar spikes Yellows (8..11, all learnable): left upper/lower, right upper/lower
+            new TalentNodeDef(RicardoTalents.Vengeance, "ricardo_vengeance", TalentTier.Yellow, 1, Array.Empty<int>(), 0.236f, 0.774f, NoExclusiveGroup),
+            new TalentNodeDef(RicardoTalents.DontResist, "ricardo_dont_resist", TalentTier.Yellow, 1, Array.Empty<int>(), 0.256f, 0.868f, NoExclusiveGroup),
+            new TalentNodeDef(RicardoTalents.BrushItOff, "ricardo_brush_it_off", TalentTier.Yellow, 1, Array.Empty<int>(), 0.742f, 0.774f, NoExclusiveGroup),
+            new TalentNodeDef(RicardoTalents.StrictRules, "ricardo_strict_rules", TalentTier.Yellow, 1, Array.Empty<int>(), 0.720f, 0.868f, NoExclusiveGroup),
+
+            // Twin glowing eyes Reds (12..13, pick 1): left eye The Family / right eye The Middle
+            new TalentNodeDef(RicardoTalents.TheFamily, "ricardo_the_family", TalentTier.Red, 1, Array.Empty<int>(), 0.370f, 0.698f, RedGroup),
+            new TalentNodeDef(RicardoTalents.TheMiddle, "ricardo_the_middle", TalentTier.Red, 1, Array.Empty<int>(), 0.606f, 0.698f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -284,6 +314,7 @@ namespace Fbt.Core
             : loadout == Loadouts.LeiHeng ? LeiHengTree
             : loadout == Loadouts.MetalBat ? MetalBatTree
             : loadout == Loadouts.Billy ? BillyTree
+            : loadout == Loadouts.Ricardo ? RicardoTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -334,23 +365,44 @@ namespace Fbt.Core
         public static bool IsDisabled(string loadout, int nodeIndex) =>
             TryGetNode(loadout, nodeIndex, out var node) && node.Disabled;
 
-        public static bool CanUnlock(Unit hero, int nodeIndex)
+        public static bool TryGetUnavailableReason(Simulation sim, Unit hero, int nodeIndex, out string reason)
+        {
+            reason = null;
+            if (hero == null || !TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
+            if (node.Disabled)
+            {
+                reason = "Выбор отключён";
+                return true;
+            }
+            if (hero.Loadout == Loadouts.Ricardo && nodeIndex == RicardoTalents.TheFamily && !RicardoTalents.CanUnlockTheFamily(sim, hero))
+            {
+                reason = "Нельзя выбрать, если Рикардо единственный герой в команде";
+                return true;
+            }
+            return false;
+        }
+
+        public static bool CanUnlock(Unit hero, int nodeIndex) => CanUnlock(null, hero, nodeIndex);
+
+        public static bool CanUnlock(Simulation sim, Unit hero, int nodeIndex)
         {
             if (hero == null || hero.Kind != UnitKind.Hero) return false;
             if (!TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
-            return !node.Disabled
-                && !hero.HasTalent(nodeIndex)
+            if (TryGetUnavailableReason(sim, hero, nodeIndex, out _)) return false;
+            return !hero.HasTalent(nodeIndex)
                 && !IsExcluded(hero.Loadout, hero.TalentMask, nodeIndex)
                 && ArePrerequisitesMet(hero.Loadout, hero.TalentMask, nodeIndex)
                 && hero.GetTalentCurrency(node.Tier) >= node.Cost;
         }
 
-        public static bool HasAnyUnlockable(Unit hero)
+        public static bool HasAnyUnlockable(Unit hero) => HasAnyUnlockable(null, hero);
+
+        public static bool HasAnyUnlockable(Simulation sim, Unit hero)
         {
             if (hero == null || hero.Kind != UnitKind.Hero) return false;
             var tree = TreeForHero(hero.Loadout);
             for (int i = 0; i < tree.Count; i++)
-                if (CanUnlock(hero, i)) return true;
+                if (CanUnlock(sim, hero, i)) return true;
             return false;
         }
 
@@ -389,7 +441,7 @@ namespace Fbt.Core
 
         public bool UnlockTalent(Unit hero, int nodeIndex)
         {
-            if (!IsAuthority || !TalentCatalog.CanUnlock(hero, nodeIndex)) return false;
+            if (!IsAuthority || !TalentCatalog.CanUnlock(this, hero, nodeIndex)) return false;
             if (!TalentCatalog.TryGetNode(hero.Loadout, nodeIndex, out var node)) return false;
             float oldMax = hero.MaxHealth;
             hero.SetTalentCurrency(node.Tier, hero.GetTalentCurrency(node.Tier) - node.Cost);
@@ -402,6 +454,7 @@ namespace Fbt.Core
             LeiHengTalents.OnTalentsChanged(this, hero, nodeIndex);
             MetalBatTalents.OnTalentsChanged(this, hero, nodeIndex);
             BillyTalents.OnTalentsChanged(this, hero, nodeIndex);
+            RicardoTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -433,6 +486,7 @@ namespace Fbt.Core
             LeiHengTalents.OnTalentsChanged(this, hero, -1);
             MetalBatTalents.OnTalentsChanged(this, hero, -1);
             BillyTalents.OnTalentsChanged(this, hero, -1);
+            RicardoTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

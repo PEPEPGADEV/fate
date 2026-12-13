@@ -149,9 +149,9 @@ namespace Fbt.View
                     hud.ShowRangeCircle(casterPos, boost.TeleportRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
                 }
-                else if (caster.Kind == UnitKind.Hero && LiShuwenD.Of(caster) is LiShuwenD liD && liD.HasBlinkReady(caster))
+                else if (caster.Kind == UnitKind.Hero && TryGetAbilityAttackMoveBlinkRange(world, caster, out float blinkRange))
                 {
-                    hud.ShowRangeCircle(casterPos, liD.RedBlinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
+                    hud.ShowRangeCircle(casterPos, blinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
                 }
                 else if (caster.Kind == UnitKind.Master && caster.Loadout == Loadouts.Len
@@ -348,6 +348,26 @@ namespace Fbt.View
 
         int TargetUnderCursor(Simulation world, Unit commandHero, Vector2 cursor, int excludeUnitId) =>
             PickUnitByRay(world, commandHero, cursor, excludeUnitId: excludeUnitId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
+
+        int TargetUnderCursorForAbility(Simulation world, Unit commandHero, Unit caster, Ability active, Vector2 cursor)
+        {
+            if (active == null) return TargetUnderCursor(world, commandHero, cursor, caster?.Id ?? -1);
+            int exclude = active.AllowsSelfTarget(caster) ? -1 : (caster?.Id ?? -1);
+            bool preferEnemy = !active.PrefersAllyTarget(caster);
+            int picked = PickUnitByRay(world, commandHero, cursor, excludeUnitId: exclude, includeTargetable: true,
+                includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: false, preferEnemy: preferEnemy);
+            if (picked >= 0)
+            {
+                var u = world.GetUnit(picked);
+                if (u != null && active.IsValidTarget(world, caster, CastTarget.On(u))) return picked;
+            }
+            if (active.PrefersAllyTarget(caster))
+            {
+                return PickUnitByRay(world, commandHero, cursor, excludeUnitId: exclude, includeTargetable: true,
+                    includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: true, preferEnemy: false);
+            }
+            return picked;
+        }
 
         int PickUnitByRay(Simulation world, Unit own, Vector2 cursor, int excludeUnitId,
             bool includeTargetable, bool includeEnemyWardsOnly, bool includeAllWards,

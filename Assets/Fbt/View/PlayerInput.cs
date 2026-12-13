@@ -757,8 +757,15 @@ namespace Fbt.View
                 && Time.unscaledTime < remoteCastGraceUntil
                 && remoteCastGraceForMaster == forMaster;
 
+            bool steeringActive = false;
+            if (combatActive && hasAimPoint && controlled != null)
+                for (int i = 0; i < controlled.Abilities.Count; i++)
+                    if (controlled.Abilities[i].CanSteerActive(controlled) && !(controlled.Abilities[i] is IFirstPersonModeAbility))
+                    { steeringActive = true; break; }
+
             bool steeringCast = combatActive && hasAimPoint
                 && ((controlled.Casting != null && controlled.Casting.CanSteerCast)
+                    || steeringActive
                     || (inRemoteCastGrace && remoteCastGraceSteerable));
             if (steeringCast)
                 QueueCommandOrder(Order.Aim(point).WithMaster(forMaster), continuous: true);
@@ -909,12 +916,25 @@ namespace Fbt.View
             return controllingMaster ? world.GetMaster(commandHero) ?? commandHero : commandHero;
         }
 
+        static bool TryGetAbilityAttackMoveBlinkRange(Simulation world, Unit unit, out float range)
+        {
+            if (world != null && unit != null)
+            {
+                var abilities = unit.Abilities;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IAttackMoveBlinkAbility blink && blink.HasAttackMoveBlinkReady(world, unit, out range))
+                        return true;
+            }
+            range = 0f;
+            return false;
+        }
+
         void ExecuteAttackMove(Simulation world, Unit commandHero, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
             if (!forMaster && TryInteractGroundZone(commandHero, point, fromAttackMove: true))
                 return;
             bool boostBlinkReady = !forMaster && (CombatBoostModifier.Of(commandHero)?.BlinkReady == true
-                || LiShuwenD.Of(commandHero)?.HasBlinkReady(commandHero) == true);
+                || TryGetAbilityAttackMoveBlinkRange(world, commandHero, out _));
             int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
             if (targetId >= 0)
             {
@@ -1092,7 +1112,7 @@ namespace Fbt.View
 
             if (active.RequiresUnitTargetFor(caster) && caster.Casting != active)
             {
-                int target = TargetUnderCursor(world, commandHero, mousePos, caster.Id);
+                int target = TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
                 var unitTarget = target >= 0 ? world.GetUnit(target) : null;
                 if (unitTarget != null && active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
                 {

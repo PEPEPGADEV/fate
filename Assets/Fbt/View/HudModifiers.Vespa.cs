@@ -264,7 +264,9 @@ namespace Fbt.View
 
         static HudBuffInfo MakeVespaBleedDebuff(VespaBleedModifier bleed, bool includeTooltipText)
         {
-            int procDmg = Mathf.RoundToInt((bleed.Caster?.Agility ?? 0f) * bleed.AgiMultiplier * bleed.Stacks);
+            float stat = bleed.ScaleWithStrength ? (bleed.Caster?.Strength ?? 0f) : (bleed.Caster?.Agility ?? 0f);
+            string statTag = bleed.ScaleWithStrength ? "СИЛ" : "ЛОВ";
+            int procDmg = Mathf.RoundToInt(stat * bleed.AgiMultiplier * bleed.Stacks);
             return new HudBuffInfo
             {
                 Key = "vespa-bleed",
@@ -276,7 +278,7 @@ namespace Fbt.View
                 Fraction = bleed.TotalDuration > 0f ? Mathf.Clamp01(bleed.Remaining / bleed.TotalDuration) : -1f,
                 Title = "Кровотечение",
                 Description = !includeTooltipText ? null
-                    : $"Стаки: {bleed.Stacks}/{bleed.MaxStacks}. Каждый нажатый навык наносит {bleed.AgiMultiplier:0.##} × ЛОВ × стаки ({procDmg} маг. урона до резиста) и снижает счётчик на {bleed.StackDecay}.",
+                    : $"Стаки: {bleed.Stacks}/{bleed.MaxStacks}. Каждый нажатый навык наносит {bleed.AgiMultiplier:0.##} × {statTag} × стаки ({procDmg} маг. урона до резиста) и снижает счётчик на {bleed.StackDecay}.",
             };
         }
     }

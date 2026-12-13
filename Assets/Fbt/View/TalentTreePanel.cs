@@ -46,7 +46,7 @@ namespace Fbt.View
         int shownDetailNodeIndex = -2, handledWheelFrame = -1;
         string shownDetailLoadout;
         int shownHeroId = -1, shownWhite = -1, shownYellow = -1, shownRed = -1;
-        ushort shownMask;
+        ushort shownMask, shownUnavailableMask;
         bool forceRefresh = true;
 
         public bool IsOpen { get; private set; }
@@ -333,14 +333,20 @@ namespace Fbt.View
             int wCurr = hero.WhiteTalentCurrency;
             int yCurr = hero.YellowTalentCurrency;
             int rCurr = hero.RedTalentCurrency;
+            ushort unavailableMask = 0;
+            for (int i = 0; i < activeTree.Count; i++)
+                if (TalentCatalog.TryGetUnavailableReason(currentWorld, hero, activeTree[i].Index, out _))
+                    unavailableMask |= (ushort)(1 << activeTree[i].Index);
 
-            if (!forceRefresh && hero.Id == shownHeroId && mask == shownMask && wCurr == shownWhite && yCurr == shownYellow
+            if (!forceRefresh && hero.Id == shownHeroId && mask == shownMask && unavailableMask == shownUnavailableMask
+                && wCurr == shownWhite && yCurr == shownYellow
                 && rCurr == shownRed && hero.Loadout == shownHeroLoadout)
                 return;
 
             forceRefresh = false;
             shownHeroId = hero.Id;
             shownMask = mask;
+            shownUnavailableMask = unavailableMask;
             shownWhite = wCurr;
             shownYellow = yCurr;
             shownRed = rCurr;
@@ -371,10 +377,10 @@ namespace Fbt.View
                 var nv = nodeViews[i];
                 var def = nv.Def;
                 bool unlocked = hero.HasTalent(def.Index);
-                bool disabled = def.Disabled;
+                bool disabled = def.Disabled || (unavailableMask & (1 << def.Index)) != 0;
                 bool excluded = !unlocked && (disabled || TalentCatalog.IsExcluded(hero.Loadout, mask, def.Index));
                 bool prereqs = !unlocked && !excluded && TalentCatalog.ArePrerequisitesMet(hero.Loadout, mask, def.Index);
-                bool available = prereqs && TalentCatalog.CanUnlock(hero, def.Index);
+                bool available = prereqs && TalentCatalog.CanUnlock(currentWorld, hero, def.Index);
 
                 nv.Root.EnableInClassList("state-unlocked", unlocked);
                 nv.Root.EnableInClassList("state-excluded", excluded);
@@ -517,7 +523,7 @@ namespace Fbt.View
             }
             if (currentHero == null) return;
             var def = nv.Def;
-            if (TalentCatalog.CanUnlock(currentHero, def.Index))
+            if (TalentCatalog.CanUnlock(currentWorld, currentHero, def.Index))
             {
                 GameAudioManager.PlayUiClick();
                 ClearFeedback();
@@ -527,7 +533,8 @@ namespace Fbt.View
             }
 
             feedbackMessage = currentHero.HasTalent(def.Index) ? "Талант уже изучен"
-                : def.Disabled ? "Талант недоступен для выбора"
+                : TalentCatalog.TryGetUnavailableReason(currentWorld, currentHero, def.Index, out string unavailReason)
+                    ? unavailReason
                 : TalentCatalog.TryGetExcludedBy(currentHero.Loadout, currentHero.TalentMask, def.Index, out int chosenIdx)
                     ? $"Недоступно: уже выбран талант {GlyphAt(chosenIdx, currentHero.Loadout)}"
                 : !TalentCatalog.ArePrerequisitesMet(currentHero.Loadout, currentHero.TalentMask, def.Index)
@@ -582,7 +589,7 @@ namespace Fbt.View
                 for (int i = 0; i < nodeViews.Count; i++)
                 {
                     var nv = nodeViews[i];
-                    if (currentHero != null && TalentCatalog.CanUnlock(currentHero, nv.Def.Index))
+                    if (currentHero != null && TalentCatalog.CanUnlock(currentWorld, currentHero, nv.Def.Index))
                         availMask |= (ushort)(1 << nv.Def.Index);
                     if (nv.RejectUntil > now)
                         rejectedDefIdx = nv.Def.Index;

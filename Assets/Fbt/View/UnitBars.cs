@@ -197,11 +197,15 @@ namespace Fbt.View
             {
                 CollectMarkSources(world, remote, own);
                 markSourcesPrepared = true;
+                CollectActiveRoundRule(world, remote, own);
+                roundRulePrepared = true;
             }
             else
             {
                 markSources.Clear();
                 markSourcesPrepared = false;
+                ClearActiveRoundRule();
+                roundRulePrepared = false;
             }
 
             for (int i = 0; i < bars.Count; i++)
@@ -277,6 +281,7 @@ namespace Fbt.View
                 SyncUnitBarCore(i, world, remote, own, controlled, predicted, localPt, showBars: true, showNumbers, dt, inFirstPerson);
             }
             markSourcesPrepared = false;
+            roundRulePrepared = false;
 
             if (showPopups && cam != null && panel != null)
                 UpdatePopups(panel, cam, dt);
@@ -311,6 +316,7 @@ namespace Fbt.View
             bar.ShredPill.Reset();
             bar.ShownPos = new Vector2(float.NaN, float.NaN);
             HideAmmoDrum(bar);
+            HideRoundRuleMark(bar);
             HideFirstPersonEffects(bar);
             SetDisplay(bar.Anchor, DisplayStyle.None);
         }
@@ -374,6 +380,7 @@ namespace Fbt.View
             }
 
             UpdateFirstPersonEffects(bar, drawnSim, own, unit, inFirstPerson);
+            UpdateRoundRuleMark(bar, world, remote, own, unit, dt);
             UpdateBadges(bar, world, remote, own, unit);
             UpdateHeaderAndHealth(bar, drawnSim, unit, dt, showNumbers, isWardEnemy);
             UpdateStunBar(bar, unit);
@@ -728,7 +735,8 @@ namespace Fbt.View
             else if (localOwned && sim != null && sim.TryGetResourceBar(unit, out var res) && res.Max > 0f && res.Style != ResourceBarStyle.Seals)
             {
                 subFrac = Mathf.Clamp01(res.Value / res.Max);
-                subStyle = res.Style == ResourceBarStyle.FightingSpirit ? 5
+                subStyle = res.Style == ResourceBarStyle.Vengeance ? 6
+                    : res.Style == ResourceBarStyle.FightingSpirit ? 5
                     : res.Style == ResourceBarStyle.Charge || res.Style == ResourceBarStyle.Harmony ? 2 : 3;
             }
 
@@ -748,6 +756,7 @@ namespace Fbt.View
                 HudChrome.SetClass(bar.SubFill, "sub-overcharge", subStyle == 3);
                 HudChrome.SetClass(bar.SubFill, "sub-ward", subStyle == 4);
                 HudChrome.SetClass(bar.SubFill, "sub-spirit", subStyle == 5);
+                HudChrome.SetClass(bar.SubFill, "sub-vengeance", subStyle == 6);
             }
             if (Mathf.Abs(subFrac - bar.ShownSubFraction) > 0.002f)
             {
@@ -1020,6 +1029,7 @@ namespace Fbt.View
                 SubTrack = subTrack,
                 SubFill = subFill,
             };
+            InitRoundRuleMark(created);
             InitCounterBadge(created);
             InitAmmoDrum(created);
             return created;

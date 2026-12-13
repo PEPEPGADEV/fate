@@ -641,6 +641,7 @@ namespace Fbt.View
                     PrewarmMetalBatAudio();
                     EnsureMetalBatDemonAuraAssets();
                 }
+                if (loadout == Loadouts.Ricardo) PrewarmRicardoAudio();
                 if (loadout == Loadouts.Shiro) EnsureShiroWeaponAssets();
             }
             if (anim != null) anim.cullingType = AnimationCullingType.AlwaysAnimate;

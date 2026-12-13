@@ -33,6 +33,8 @@ namespace Fbt.Core
         public virtual float AllStatsPercent => 0f;
         /// <summary>Additive percentage modifier on ability cooldowns (+20 = 20% longer, -15 = 15% CDR).</summary>
         public virtual float CooldownPercent => 0f;
+        /// <summary>Multiplicative factor on active cooldown tick speed (e.g. 2 = cooldowns recover twice as fast).</summary>
+        public virtual float CooldownTickRateMultiplier => 1f;
         /// <summary>Additive magic resistance modifier (0.005 = +0.5% MR; negative reduces MR).</summary>
         public virtual float MagicResistanceBonus => 0f;
         /// <summary>Dota MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE; negative: none.</summary>
@@ -795,6 +797,16 @@ namespace Fbt.Core
             Register<BillyEscapeBlindModifier>();
             Register<BillyWantedRewardModifier>();
             Register<BillyStashHasteModifier>();
+            Register<RicardoVendettaModifier>();
+            Register<RicardoBleedModifier>();
+            Register<RicardoSoundtrackModifier>();
+            Register<RicardoBarrierModifier>();
+            Register<RicardoSlowModifier>();
+            Register<RicardoGrabHoldModifier>();
+            Register<RicardoFamilyGuardModifier>();
+            Register<RicardoTattooOverloadModifier>();
+            Register<RicardoTattooCrashModifier>();
+            Register<RicardoStrictRulePenaltyModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

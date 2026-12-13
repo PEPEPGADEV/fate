@@ -206,6 +206,8 @@ namespace Fbt.View.Tests
             Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"), "Vespa emblem layout should render minimal marker pins with direct shape hit-testing.");
             Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Vespa));
             Assert.IsFalse(TalentVisual.UsesEmblemHitTest(Loadouts.Proto));
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Ricardo));
+            Assert.IsTrue(TalentVisual.UsesCompactNodes(Loadouts.Ricardo));
 
             // Verify all 14 Vespa emblem marker pins sit cleanly inside stage bounds with zero overlap,
             // and direct shape hit-testing hits every object (including wing tips & stinger tips away from pins).

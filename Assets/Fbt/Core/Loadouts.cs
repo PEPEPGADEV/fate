@@ -34,6 +34,9 @@ namespace Fbt.Core
         public const string Billy = "billy";
         public const string BillyHero = "npc_dota_hero_billy_template";
 
+        public const string Ricardo = "ricardo";
+        public const string RicardoHero = "npc_dota_hero_ricardo";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -46,8 +49,8 @@ namespace Fbt.Core
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Hei };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsSandboxOnly(string loadout) => loadout == Hei;
@@ -71,6 +74,7 @@ namespace Fbt.Core
             MetalBat => MetalBatHero,
             Hei => HeiHero,
             Billy => BillyHero,
+            Ricardo => RicardoHero,
             _ => null,
         };
 
@@ -84,6 +88,7 @@ namespace Fbt.Core
             LeiHeng => 202f,
             MetalBat => 190f,
             Billy => 161f,
+            Ricardo => 198f,
             Hei => 185f,
             Kiritsugu => 180f,
             Rin => 179f,
@@ -229,6 +234,8 @@ namespace Fbt.Core
         static readonly int[] HeiSlots = { 0, 1, -1, 2, -1, -1, -1, -1 };
         // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7); hidden G shot trigger at 8 (cast from Q).
         static readonly int[] BillySlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
+        // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7); hidden T2 form at 8 (active form of T).
+        static readonly int[] RicardoSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -246,6 +253,7 @@ namespace Fbt.Core
             MetalBat => MetalBatSlots,
             Hei => HeiSlots,
             Billy => BillySlots,
+            Ricardo => RicardoSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
@@ -406,6 +414,22 @@ namespace Fbt.Core
                     var billyG = unit.AddAbility(BillyCombo.FromData());
                     billyG.ShotAbility = unit.AddAbility(new BillyComboShot(billyG));
                     billyG.ShotAbility.CastFrom = billyQ;
+                    return;
+                case Ricardo:
+                    unit.AddAbility(RicardoQ.FromData());
+                    unit.AddAbility(RicardoW.FromData());
+                    unit.AddAbility(RicardoE.FromData());
+                    var ricD = unit.AddAbility(RicardoD.FromData());
+                    unit.AddAbility(RicardoF.FromData());
+                    unit.AddAbility(RicardoR.FromData());
+                    unit.AddAbility(RicardoT.FromData());
+                    unit.AddAbility(RicardoCombo.FromData());
+                    var ricDFamily = unit.AddAbility(RicardoDFamily.FromData());
+                    ricDFamily.CastFrom = ricD;
+                    var ricDMiddle = unit.AddAbility(RicardoDMiddle.FromData());
+                    ricDMiddle.CastFrom = ricD;
+                    ricD.FamilyForm = ricDFamily;
+                    ricD.MiddleForm = ricDMiddle;
                     return;
                 case Kiritsugu:
                 case Rin:

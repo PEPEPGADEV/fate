@@ -1,0 +1,989 @@
+using System;
+using System.Numerics;
+using NUnit.Framework;
+
+namespace Fbt.Core.Tests
+{
+    public sealed partial class RicardoTests
+    {
+        [Test]
+        public void WhiteTalents_ApplyStatBarrierAndDamageBonuses_WithoutCooldownOrMagicResistCuts()
+        {
+            // 1. Flat stat, bleed, mark/decay duration, CrushingImpact constants, and IronGuard barrier (no MR / ally-radius / F CD cuts).
+            {
+                var (sim, ric, enemy) = Pair(200f, 5000f);
+                var farAlly = SpawnIkki(sim, new Vector2(680f, 0f), team: 0, hp: 2000f);
+                var d = RicardoD.Of(ric);
+                var f = RicardoF.Of(ric);
+
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.ThickSkin);
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.HeavyKnuckles);
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.StreetStride);
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.JaggedStrikes);
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.IronGuard);
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.LongGrudge);
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.CrushingImpact);
+
+                Assert.AreEqual(2300f, ric.MaxHealth, 0.1f, "ThickSkin grants +200 Max HP only.");
+                Assert.AreEqual(0.25f, ric.MagicResistance, 0.001f, "ThickSkin must not boost Magic Resistance.");
+                Assert.AreEqual(82f, ric.Strength, 0.1f, "HeavyKnuckles grants +10 STR.");
+                Assert.AreEqual(350f, ric.CurrentMoveSpeed, 0.1f, "StreetStride grants +30 Move Speed.");
+                Assert.AreEqual(600f, d.RangeHintFor(ric), 0.1f, "StreetStride must not expand ally radius.");
+                sim.ApplyDamage(enemy, farAlly, 400f, isDirect: true);
+                Assert.AreEqual(0, d.Stacks, "Ally at 680 u remains outside 600 u D radius.");
+
+                d.ApplyBleed(sim, ric, enemy, baseStacks: 2);
+                Assert.AreEqual(3, VespaBleedModifier.Of(enemy).Stacks, "JaggedStrikes adds +1 Bleed stack.");
+                Assert.AreEqual(33f, d.EffectiveMarkDuration(ric), 0.01f);
+                Assert.AreEqual(13f, d.EffectiveMaxStackDecayDuration(ric), 0.01f);
+                Assert.AreEqual(35f, RicardoTalents.CrushingImpactWallDamagePct, 0.01f);
+                Assert.AreEqual(0.25f, RicardoTalents.CrushingImpactWallStunBonus, 0.001f);
+
+                Assert.AreEqual(15f, f.EffectiveCooldown(ric), 0.01f, "IronGuard must not cut F cooldown.");
+                ric.Health = ric.MaxHealth;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.10);
+                Assert.AreEqual(220f, RicardoBarrierModifier.Of(ric).CurrentAmount, 0.5f, "IronGuard min barrier: 140 + 80.");
+                Assert.IsTrue(sim.Apply(ric, Order.Stop()));
+                ric.modifiers.RemoveAll(m => m is RicardoBarrierModifier);
+                f.CooldownRemaining = 0f;
+                ric.Health = ric.MaxHealth - 1000f;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.10);
+                Assert.AreEqual(260f, RicardoBarrierModifier.Of(ric).CurrentAmount, 0.5f, "IronGuard barrier: 26% of 1000 missing HP.");
+            }
+
+            // 2. RelentlessBrawler adds +0.15 * STR to every Q punch/kick and W strike, leaving Q/W cooldowns unchanged.
+            {
+                var (sim, ric, enemy) = Pair(90f, 5000f);
+                Unlock(sim, ric, TalentTier.White, RicardoTalents.RelentlessBrawler);
+                var q = RicardoQ.Of(ric);
+                var w = RicardoW.Of(ric);
+                Assert.AreEqual(7.5f, q.EffectiveCooldown(ric), 0.01f, "RelentlessBrawler must not cut Q cooldown.");
+                Assert.AreEqual(11.0f, w.EffectiveCooldown(ric), 0.01f, "RelentlessBrawler must not cut W cooldown.");
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(0, enemy.Position)));
+                Run(sim, 0.34);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(0, enemy.Position)));
+                Run(sim, 0.34);
+                float expectedQ = (q.PunchDamageMultiplier + q.KickDamageMultiplier + 2f * RicardoTalents.RelentlessBrawlerStrMult)
+                    * 72f * (1f - enemy.MagicResistance);
+                Assert.AreEqual(5000f - expectedQ, enemy.Health, 1.0f);
+                Assert.Greater(q.CooldownRemaining, 6.8f);
+
+                enemy.Health = 5000f;
+                ric.Position = Vector2.Zero;
+                enemy.Position = new Vector2(260f, 0f);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(1, new Vector2(600f, 0f))));
+                Run(sim, 1.50);
+                float expectedW = ((w.Hit12DamageMultiplier + RicardoTalents.RelentlessBrawlerStrMult) * 2f
+                    + (w.Hit3DamageMultiplier + RicardoTalents.RelentlessBrawlerStrMult)) * 72f * (1f - enemy.MagicResistance);
+                Assert.AreEqual(5000f - expectedW, enemy.Health, 1.0f);
+                Assert.Greater(w.CooldownRemaining, 9.2f);
+            }
+        }
+
+        [Test]
+        public void ComboG_RelicLocked_UnbreakableHold_RecastThrowIntoEnemy_AndAutoThrowOnExpiry()
+        {
+            // 1. Relic-locked 1x/round, unbreakable 2 s Holding, recast G throws victim into enemy2 -> SkyLeap -> crater slam.
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var victim = SpawnIkki(sim, new Vector2(200f, 0f), hp: 6000f);
+                var enemy2 = SpawnIkki(sim, new Vector2(200f, 360f), hp: 6000f);
+                var g = RicardoCombo.Of(ric);
+
+                Assert.IsTrue(g.IsLocked(sim, ric));
+                Assert.IsFalse(sim.Apply(ric, Order.Cast(7, victim.Position)));
+                Assert.IsTrue(sim.GiveHeroRelic(ric));
+                Assert.IsFalse(g.IsLocked(sim, ric));
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(7, victim.Position)));
+                Run(sim, 0.25);
+                Assert.AreEqual(10, RicardoD.Of(ric).Stacks, "G first cast grants max Vengeance stacks for OST + empowered state.");
+                Assert.IsTrue(RicardoD.Of(ric).IsFullStacks);
+                Assert.AreEqual(RicardoComboStage.Holding, g.Stage);
+                Assert.AreEqual(victim.Id, g.VictimId);
+                Assert.Greater(sim.UnitHeight(victim), 20f, "Held victim is lifted in Ricardo's outstretched grip.");
+                Assert.IsTrue(ric.IsComboProtected);
+
+                sim.ApplyModifier<StunModifier>(ric, enemy2, 1.0f, isDirect: true);
+                sim.Dispel(victim, strong: true, buffs: true, debuffs: true);
+                Assert.AreEqual(RicardoComboStage.Holding, g.Stage);
+                Assert.IsNotNull(RicardoGrabHoldModifier.Of(victim, ric));
+
+                Assert.IsTrue(sim.Apply(ric, Order.Aim(enemy2.Position)));
+                sim.Step();
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(7, enemy2.Position)));
+                Assert.AreEqual(RicardoComboStage.ThrowFollow, g.Stage);
+
+                bool sawThrowHit = false, sawCharging = false, sawSkyLeap = false;
+                float enemy2Stun = 0f, peakRicH = 0f;
+                for (int i = 0; i < TestTime.Ticks(3.60); i++)
+                {
+                    sim.Step();
+                    peakRicH = Math.Max(peakRicH, sim.UnitHeight(ric));
+                    if (g.Stage == RicardoComboStage.Charging) sawCharging = true;
+                    if (g.Stage == RicardoComboStage.SkyLeap) sawSkyLeap = true;
+                    if (!sawThrowHit && g.ThrowHitEnemyDone) { sawThrowHit = true; enemy2Stun = MaxStunRemaining(enemy2); }
+                }
+
+                Assert.IsTrue(sawThrowHit);
+                Assert.GreaterOrEqual(enemy2Stun, g.ThrowHitStun - 0.10f);
+                Assert.IsTrue(sawCharging, "G charges energy on the ground after throw before leaping.");
+                Assert.IsTrue(sawSkyLeap);
+                Assert.Greater(peakRicH, 400f);
+                Assert.AreEqual(RicardoComboStage.None, g.Stage);
+                float expectedPrimary = ric.Strength * (g.LandingPrimaryDamageMultiplier + g.MarkedBonusDamageMultiplier) * (1f - victim.MagicResistance);
+                Assert.LessOrEqual(victim.Health, 6000f - expectedPrimary + 1.5f);
+                Assert.Less(enemy2.Health, 5500f);
+                Assert.IsTrue(g.UsedThisRound);
+                Assert.IsTrue(g.IsExhausted(sim, ric));
+                Assert.IsFalse(sim.Apply(ric, Order.Cast(7, victim.Position)));
+            }
+
+            // 2. Auto-throws forward if 2 s Holding expires without recast.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var victim = SpawnIkki(sim, new Vector2(200f, 0f), hp: 6000f);
+                var g = RicardoCombo.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(7, victim.Position)));
+                Run(sim, 0.25);
+                Assert.AreEqual(RicardoComboStage.Holding, g.Stage);
+                Assert.AreEqual(10, RicardoD.Of(ric).Stacks);
+
+                float preThrowX = victim.Position.X;
+                Run(sim, 2.05);
+                Assert.AreNotEqual(RicardoComboStage.Holding, g.Stage);
+                Assert.AreNotEqual(RicardoComboStage.None, g.Stage);
+
+                bool sawCharging = false, pinnedAfterLanding = false;
+                for (int i = 0; i < TestTime.Ticks(3.60); i++)
+                {
+                    sim.Step();
+                    if (g.Stage == RicardoComboStage.Charging) sawCharging = true;
+                    if (g.Stage == RicardoComboStage.SkyLeap && g.VictimStopped && victim.IsStunned)
+                        pinnedAfterLanding = true;
+                }
+                Assert.IsTrue(sawCharging, "Auto-throw enters ground Charging before SkyLeap.");
+                Assert.IsTrue(pinnedAfterLanding, "Unobstructed thrown victim should be pinned on landing until dive impact.");
+                Assert.AreEqual(RicardoComboStage.None, g.Stage);
+                Assert.Greater(victim.Position.X - preThrowX, 900f);
+                Assert.Less(victim.Health, 5650f);
+            }
+        }
+
+        [TestCase(Loadouts.Len, false, 1f)]
+        [TestCase(Loadouts.Ilyasviel, true, 3f)]
+        public void ComboG_BlocksMovementAndSealWUntilImpact_ThenLeavesDispellableStun(
+            string masterLoadout, bool empowered, float victimSpeed)
+        {
+            var (sim, ric, victim) = Pair();
+            var otherAttacker = SpawnIkki(sim, new Vector2(400f, -300f), team: ric.Team);
+            var master = sim.SpawnMaster(victim, masterLoadout);
+            master.MasterEmpowered = empowered;
+            int mana = master.MasterMana;
+            var seal = SealShortTeleport.Of(master);
+            victim.BaseTimeScale = victimSpeed;
+            var g = RicardoCombo.Of(ric);
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(7, victim.Position)));
+            for (int i = 0; i < TestTime.Ticks(0.5) && g.Stage != RicardoComboStage.Holding; i++)
+                sim.Step();
+            Assert.AreEqual(RicardoComboStage.Holding, g.Stage);
+
+            bool flew = false, landed = false, charged = false, jumped = false, dived = false;
+            for (int i = 0; i < TestTime.Ticks(4.0) && g.Stage != RicardoComboStage.Recovery; i++)
+            {
+                Assert.AreEqual(victimSpeed, victim.TimeScale, 0.001f);
+                Assert.IsTrue(ric.IsComboProtected);
+                Assert.IsNull(sim.ApplyModifier<StunModifier>(ric, victim, 1f));
+                Assert.IsFalse(ric.IsStunned);
+                Assert.IsTrue(victim.IsStunned);
+                Assert.IsTrue(victim.IsTeleportLocked);
+                var escape = victim.Position + Vector2.UnitY * 400f;
+                Assert.IsFalse(sim.Apply(victim, Order.Move(escape)));
+                Assert.IsFalse(sim.Apply(victim, Order.Cast(1, escape).WithMaster()));
+                Assert.IsNull(victim.MoveTarget);
+                if (g.Stage == RicardoComboStage.Holding)
+                {
+                    Assert.IsTrue(sim.Apply(ric, Order.Cast(7, ric.Position + Vector2.UnitX * 1500f)));
+                    Assert.AreEqual(RicardoComboStage.ThrowFollow, g.Stage);
+                    continue;
+                }
+                if (victim.Knockback is KnockbackState flight)
+                {
+                    flew = true;
+                    Assert.AreEqual(ric.Id, flight.ClockOwnerId);
+                    sim.ApplyKnockback(victim, otherAttacker, Vector2.UnitY, 500f, 0.25f);
+                    Assert.AreSame(flight, victim.Knockback, "A second knockback must not replace the G throw.");
+                }
+                landed |= g.VictimStopped && victim.IsAnchored;
+                charged |= g.Stage == RicardoComboStage.Charging;
+                jumped |= g.Stage == RicardoComboStage.SkyLeap;
+                dived |= g.Stage == RicardoComboStage.Dive;
+                sim.Step();
+            }
+
+            Assert.IsTrue(flew && landed && charged && jumped && dived);
+            Assert.AreEqual(RicardoComboStage.Recovery, g.Stage);
+            Assert.IsFalse(ric.IsComboProtected);
+            Assert.AreEqual(mana, master.MasterMana);
+            Assert.AreEqual(0, seal.TeleportEvent);
+            Assert.AreEqual(0f, seal.CooldownRemaining);
+            Assert.IsNull(RicardoGrabHoldModifier.Of(victim, ric));
+            Assert.IsFalse(victim.IsTeleportLocked);
+            Assert.GreaterOrEqual(MaxStunRemaining(victim), g.LandingPrimaryStun - Simulation.TickDt * victimSpeed - 0.001f);
+            var destination = victim.Position + Vector2.UnitY * 400f;
+            Assert.IsTrue(sim.Apply(victim, Order.Cast(1, destination).WithMaster()));
+            Assert.AreEqual(1, seal.TeleportEvent);
+            Assert.AreEqual(mana - seal.ManaCost(master), master.MasterMana);
+            Assert.Less(Vector2.Distance(destination, victim.Position), 0.1f);
+            Assert.IsFalse(victim.IsStunned);
+            Assert.IsTrue(sim.Apply(victim, Order.Move(Vector2.Zero)));
+        }
+
+        [TestCase(false, 160f)]
+        [TestCase(true, 150f)]
+        public void Ilyasviel_BoostsBothVengeancePools_AndUpgradedGBeatsLevelFourDefense(bool upgraded, float hit)
+        {
+            var (sim, ric, enemy) = Pair();
+            var ally = SpawnIkki(sim, new Vector2(0f, 300f), team: 0);
+            var ilya = sim.SpawnMaster(ric, Loadouts.Ilyasviel);
+            ilya.MasterUpgraded = upgraded;
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Run(sim, IlyasvielBlessing.Of(ilya).CastTime + 0.05);
+
+            var d = RicardoD.Of(ric);
+            sim.ApplyDamage(enemy, ric, hit, isDirect: true);
+            Assert.AreEqual(1, d.Stacks);
+            sim.ApplyDamage(enemy, ally, hit, isDirect: true);
+            Assert.AreEqual(2, d.Stacks);
+
+            sim.ApplyDefense(enemy, enemy, 4, 2f, 360f, ParryKind.None);
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(7, enemy.Position)));
+            Run(sim, 0.30);
+            Assert.AreEqual(upgraded ? RicardoComboStage.Holding : RicardoComboStage.None, RicardoCombo.Of(ric).Stage);
+            Assert.AreEqual(upgraded, RicardoGrabHoldModifier.Of(enemy, ric) != null);
+        }
+
+        [TestCase(Loadouts.Len, MasterState.LenLastStand)]
+        [TestCase(Loadouts.Ilyasviel, MasterState.Downed)]
+        public void ComboG_ReleasesMasterWhoFallsDuringGrab(string loadout, MasterState fallenState)
+        {
+            var (sim, ric, hero) = Pair(1800f);
+            var master = sim.SpawnMaster(hero, loadout);
+            Assert.IsTrue(MasterCore.Activate(sim, master, 10f, new Vector2(200f, 0f)));
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(7, master.Position)));
+            Run(sim, 0.25);
+            var g = RicardoCombo.Of(ric);
+            Assert.AreEqual(RicardoComboStage.Holding, g.Stage);
+            Assert.AreEqual(master.Id, g.VictimId);
+
+            sim.ApplyDamage(ric, master, master.MaxHealth * 2f, isDirect: true);
+            Assert.AreEqual(fallenState, master.MasterState);
+            var fallPosition = master.Position;
+            sim.Step();
+            Assert.AreEqual(RicardoComboStage.None, g.Stage);
+            Assert.IsNull(RicardoGrabHoldModifier.Of(master, ric));
+            Assert.IsFalse(ric.IsComboProtected);
+            Assert.AreEqual(fallPosition, master.Position);
+            if (fallenState == MasterState.LenLastStand)
+                Assert.IsTrue(sim.Apply(hero, Order.Cast(3, Vector2.Zero).WithMaster()));
+        }
+
+        [Test]
+        public void Len_CancelsQWithoutCooldown_ButCannotCancelG()
+        {
+            var (sim, ric, enemy) = Pair();
+            sim.SpawnMaster(ric, Loadouts.Len);
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(0, enemy.Position)));
+            Assert.AreSame(RicardoQ.Of(ric), ric.Casting);
+            Assert.IsTrue(sim.Apply(ric, Order.Move(Vector2.UnitY * 400f)));
+            Assert.IsNull(ric.Casting);
+            Assert.AreEqual(0f, RicardoQ.Of(ric).CooldownRemaining);
+
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(7, enemy.Position)));
+            sim.Apply(ric, Order.Stop());
+            Assert.AreSame(RicardoCombo.Of(ric), ric.Casting);
+            Run(sim, 0.30);
+            Assert.AreEqual(RicardoComboStage.Holding, RicardoCombo.Of(ric).Stage);
+        }
+
+        [Test]
+        public void RedTalent_TheFamily_TeamGate_PassiveRedirectAndAlliesStr_AndActiveGuardIntercept()
+        {
+            var sim = new Simulation();
+            var ric = SpawnRic(sim, Vector2.Zero);
+            var enemy = SpawnIkki(sim, new Vector2(450f, 0f));
+            var d = RicardoD.Of(ric);
+
+            Assert.IsTrue(sim.AddTalentCurrency(ric, TalentTier.Red, 1));
+            Assert.IsFalse(TalentCatalog.CanUnlock(sim, ric, RicardoTalents.TheFamily));
+            Assert.IsFalse(sim.UnlockTalent(ric, RicardoTalents.TheFamily));
+
+            var ally = SpawnIkki(sim, new Vector2(300f, 0f), team: 0, hp: 2000f);
+            Assert.IsTrue(TalentCatalog.CanUnlock(sim, ric, RicardoTalents.TheFamily));
+            Assert.IsTrue(sim.UnlockTalent(ric, RicardoTalents.TheFamily));
+            Assert.AreSame(RicardoDFamily.Of(ric), sim.ActiveForm(ric, 3));
+
+            // 1. +20 STR when all allies are inside radius.
+            sim.Step();
+            Assert.IsTrue(d.AllAlliesInRange);
+            Assert.AreEqual(72f + RicardoTalents.TheFamilyAllAlliesStrBonus, ric.Strength, 0.01f);
+            ally.Position = new Vector2(900f, 0f);
+            sim.Step();
+            Assert.IsFalse(d.AllAlliesInRange);
+            Assert.AreEqual(72f, ric.Strength, 0.01f);
+
+            // 2. Passive 10% ally damage redirect preserves pre-redirect stack threshold and grants 2x ally stacks.
+            ally.Position = new Vector2(300f, 0f);
+            sim.Step();
+            float ricHp0 = ric.Health, allyHp0 = ally.Health;
+            sim.ApplyDamage(enemy, ally, 200f, isDirect: true);
+            Assert.AreEqual(180f, allyHp0 - ally.Health, 0.5f);
+            Assert.AreEqual(20f, ricHp0 - ric.Health, 0.5f);
+            Assert.AreEqual(2, d.Stacks);
+
+            // 3. Active D ("БРАТАААН!", 1.0 s guard) intercepts hit within 1.0 s: ally takes 0, Ricardo teleports in, pushes ally back, takes damage.
+            ric.Position = Vector2.Zero;
+            ally.Position = new Vector2(700f, 0f);
+            enemy.Position = new Vector2(820f, 0f);
+            Assert.IsTrue(sim.Apply(ric, Order.CastOn(3, ally.Id, ally.Position)));
+            Run(sim, 0.10);
+            var guard = RicardoFamilyGuardModifier.Of(ally, ric);
+            Assert.IsNotNull(guard);
+            Assert.AreEqual(1.0f, guard.TotalDuration, 0.01f);
+            Assert.LessOrEqual(guard.Remaining, 1.0f);
+
+            float allyHp1 = ally.Health, ricHp1 = ric.Health;
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ally, 300f, isDirect: true), 0.01f);
+            Assert.AreEqual(allyHp1, ally.Health, 0.01f);
+            Assert.AreEqual(300f, ricHp1 - ric.Health, 0.5f);
+            Assert.Less(Vector2.Distance(ric.Position, new Vector2(700f, 0f)), 120f);
+            Run(sim, 0.40);
+            Assert.Less(ally.Position.X, 300f, "Ally is pushed far toward Ricardo's old position.");
+
+            // 4. At 10 stacks, Family intercept also triggers free F counter (T slam).
+            RicardoDFamily.Of(ric).CooldownRemaining = 0f;
+            d.GrantStacks(sim, ric, 10);
+            ric.Position = Vector2.Zero;
+            ally.Position = new Vector2(700f, 0f);
+            enemy.Position = new Vector2(820f, 0f);
+            Assert.IsTrue(sim.Apply(ric, Order.CastOn(3, ally.Id, ally.Position)));
+            Run(sim, 0.10);
+            float enemyHp0 = enemy.Health;
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ally, 200f, isDirect: true), 0.01f);
+            Assert.IsTrue(RicardoT.Of(ric).CounterSlamActive);
+            Run(sim, 0.40);
+            Assert.Less(enemy.Health, enemyHp0 - 300f);
+            Assert.AreEqual(0f, RicardoT.Of(ric).CooldownRemaining, 0.01f);
+
+            // 5. Guard expires cleanly after 1.1 s without taking a hit.
+            RicardoDFamily.Of(ric).CooldownRemaining = 0f;
+            Run(sim, 0.50);
+            Assert.IsTrue(sim.Apply(ric, Order.CastOn(3, ally.Id, ally.Position)));
+            Run(sim, 0.10);
+            Assert.IsNotNull(RicardoFamilyGuardModifier.Of(ally, ric));
+            Run(sim, 1.10);
+            Assert.IsNull(RicardoFamilyGuardModifier.Of(ally, ric), "1.0 s Family guard must expire after 1.1 s.");
+        }
+
+        [Test]
+        public void RedTalent_TheMiddle_TattooOverloadAndCrash_ThreeStackMarks_AndNextRoundNemesis()
+        {
+            var sim = new Simulation();
+            var ric = SpawnRic(sim, new Vector2(-400f, 0f));
+            var enemyLow = SpawnIkki(sim, new Vector2(400f, 0f));
+            var enemyHigh = SpawnIkki(sim, new Vector2(400f, 120f));
+            sim.StartMatch(new Vector2(-400f, 0f), new Vector2(400f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+            ric.modifiers.RemoveAll(m => m is RoundStartHasteModifier);
+
+            Unlock(sim, ric, TalentTier.Red, RicardoTalents.TheMiddle);
+            var d = RicardoD.Of(ric);
+            var q = RicardoQ.Of(ric);
+            Assert.AreSame(RicardoDMiddle.Of(ric), sim.ActiveForm(ric, 3));
+
+            // Overload raises magic resistance only for its active duration.
+            float baseMr = ric.MagicResistance;
+            Assert.AreEqual(0.25f, baseMr, 0.001f);
+            Assert.AreEqual(0.15f, HeroData.Value(RicardoDMiddle.Name, "magic_resist_bonus"), 0.001f);
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(3, Vector2.Zero)));
+            Run(sim, 0.10);
+            Assert.AreEqual(10, d.Stacks);
+            Assert.IsNotNull(RicardoTattooOverloadModifier.Of(ric));
+            Assert.AreEqual(0.40f, ric.MagicResistance, 0.001f);
+
+            q.CooldownRemaining = 6.0f;
+            Run(sim, 2.0);
+            Assert.AreEqual(2.0f, q.CooldownRemaining, 0.12f);
+
+            Run(sim, 6.2);
+            Assert.IsNull(RicardoTattooOverloadModifier.Of(ric));
+            Assert.IsNotNull(RicardoTattooCrashModifier.Of(ric));
+            Assert.AreEqual(72f + 20f + RicardoTalents.TheMiddleCrashAllStats, ric.Strength, 0.01f);
+            Assert.AreEqual(42f + RicardoTalents.TheMiddleCrashAllStats, ric.Agility, 0.01f);
+            Assert.AreEqual(0f, ric.Intelligence, 0.01f);
+            Assert.AreEqual(baseMr + RicardoTalents.TheMiddleCrashMr, ric.MagicResistance, 0.001f);
+            Assert.AreEqual(320f + RicardoTalents.TheMiddleCrashMs, ric.CurrentMoveSpeed, 0.5f);
+            Run(sim, RicardoTalents.TheMiddleCrashDuration);
+            Assert.IsNull(RicardoTattooCrashModifier.Of(ric));
+            Assert.AreEqual(baseMr, ric.MagicResistance, 0.001f);
+
+            // 2. Marks stack to 3 under The Middle.
+            for (int i = 0; i < 4; i++) d.ApplyVendettaMark(sim, ric, enemyLow, 1);
+            var lowMark = RicardoVendettaModifier.Of(enemyLow, ric);
+            Assert.AreEqual(3, lowMark.MaxStacks);
+            Assert.AreEqual(3, lowMark.Stacks);
+
+            // 3. Top damage dealer from previous round starts next round with 3 permanent marks until consumed.
+            sim.ApplyDamage(enemyLow, ric, 250f, isDirect: true);
+            sim.ApplyDamage(enemyHigh, ric, 600f, isDirect: true);
+            sim.EndRound(1);
+            sim.StartRound();
+
+            Assert.IsNull(RicardoVendettaModifier.Of(enemyLow, ric));
+            var nemesis = RicardoVendettaModifier.Of(enemyHigh, ric);
+            Assert.IsNotNull(nemesis);
+            Assert.AreEqual(3, nemesis.Stacks);
+            Assert.IsTrue(nemesis.PermanentUntilConsumed && nemesis.InfiniteDuration);
+
+            Run(sim, 27.0);
+            Assert.AreSame(nemesis, RicardoVendettaModifier.Of(enemyHigh, ric));
+            Assert.AreEqual(3, nemesis.Stacks);
+            Assert.IsTrue(d.TryConsumeEmpowered(sim, ric, enemyHigh, out bool hadMark) && hadMark);
+            Assert.AreEqual(2, nemesis.Stacks);
+            Assert.IsTrue(d.TryConsumeEmpowered(sim, ric, enemyHigh, out _));
+            Assert.IsTrue(d.TryConsumeEmpowered(sim, ric, enemyHigh, out _));
+            Assert.IsNull(RicardoVendettaModifier.Of(enemyHigh, ric));
+        }
+
+        [Test]
+        public void YellowTalent_Vengeance_StunProcWithIcd_AndMarkedDamageAndDoubleBleed()
+        {
+            // 1. Enemy stun grants +2 stacks + Mark on attacker with 6 s ICD.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var enemy = SpawnIkki(sim, new Vector2(200f, 0f), hp: 4000f);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.Vengeance);
+                var d = RicardoD.Of(ric);
+
+                sim.ApplyModifier<StunModifier>(ric, enemy, 0.30f, isDirect: true);
+                Assert.AreEqual(2, d.Stacks);
+                Assert.IsNotNull(RicardoVendettaModifier.Of(enemy, ric));
+
+                Run(sim, 1.0);
+                sim.ApplyModifier<StunModifier>(ric, enemy, 0.30f, isDirect: true);
+                Assert.AreEqual(2, d.Stacks, "6 s ICD blocks repeat Vengeance trigger.");
+
+                Run(sim, 5.3);
+                sim.ApplyModifier<StunModifier>(ric, enemy, 0.30f, isDirect: true);
+                Assert.AreEqual(4, d.Stacks);
+            }
+
+            // 2. Skills vs marked targets deal +20% damage and 2x bleed stacks.
+            (float dmg, int bleed) HitMarkedWithT(bool hasVengeance)
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var enemy = SpawnIkki(sim, new Vector2(200f, 0f));
+                if (hasVengeance) Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.Vengeance);
+                RicardoD.Of(ric).ApplyVendettaMark(sim, ric, enemy);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(6, Vector2.Zero)));
+                Run(sim, 0.85);
+                return (5000f - enemy.Health, VespaBleedModifier.Of(enemy).Stacks);
+            }
+
+            var (baseDmg, baseBleed) = HitMarkedWithT(false);
+            var (vengDmg, vengBleed) = HitMarkedWithT(true);
+            Assert.AreEqual(baseDmg * 1.20f, vengDmg, 1.5f);
+            Assert.AreEqual(baseBleed * 2, vengBleed);
+        }
+
+        [Test]
+        public void YellowTalent_StrictRules_AllFiveRules_EnemyAllySelfPenalties_AndOncePerRoundCap()
+        {
+            static (Simulation sim, Unit ric, Unit ally, Unit enemy, Unit enemy2) SetupStrictMatch(int ruleId)
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var ally = SpawnIkki(sim, new Vector2(-200f, 0f), team: 0, hp: 2000f);
+                var enemy = SpawnRic(sim, new Vector2(300f, 0f), team: 1);
+                var enemy2 = SpawnRic(sim, new Vector2(500f, 0f), team: 1);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                Assert.IsTrue(sim.SelectRoundRule(ric, ruleId, activationSeconds: 0));
+                sim.Step();
+                Assert.IsTrue(GetRuleState(sim, ric).IsActive);
+                return (sim, ric, ally, enemy, enemy2);
+            }
+
+            // 1. RuleNoMaster (enemy in fog on Fuyuki nav): non-removable Mark + fog reveal + -15 stats/-15% MR + once/round cap.
+            {
+                var origin = FindOpenArenaOrigin(fuyukiNav);
+                var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
+                sim.StartMatch(origin, origin + new Vector2(400f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, origin);
+                var enemy = SpawnRic(sim, fuyukiNav.NearestFree(origin + new Vector2(3600f, 0f), MapNavGrid.ZoneArena), team: 1);
+                var enemy2 = SpawnRic(sim, fuyukiNav.NearestFree(origin + new Vector2(3800f, 0f), MapNavGrid.ZoneArena), team: 1);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoMaster, activationSeconds: 0));
+                sim.Step();
+                Assert.IsTrue(GetRuleState(sim, ric).IsActive);
+                Assert.IsFalse(sim.IsVisibleToTeam(enemy, ric.Team));
+                sim.SpawnMaster(enemy, Loadouts.Rin);
+                sim.SpawnMaster(enemy2, Loadouts.Rin);
+
+                float bStr = enemy.Strength, bAgi = enemy.Agility, bInt = enemy.Intelligence, bMr = enemy.MagicResistance;
+                Assert.IsTrue(sim.Apply(enemy, Order.Cast(3, Vector2.Zero).WithMaster()));
+
+                var pen = RicardoStrictRulePenaltyModifier.Of(enemy);
+                Assert.IsNotNull(pen);
+                Assert.IsTrue(pen.HasStrictMark && pen.RevealsToEnemies);
+                Assert.IsFalse(pen.CanDispel(true, true, true));
+                Assert.IsTrue(sim.IsVisibleToTeam(enemy, ric.Team));
+                Assert.AreEqual(bStr - 15f, enemy.Strength, 0.01f);
+                Assert.AreEqual(bAgi - 15f, enemy.Agility, 0.01f);
+                Assert.AreEqual(bInt - 15f, enemy.Intelligence, 0.01f);
+                Assert.AreEqual(bMr - 0.15f, enemy.MagicResistance, 0.001f);
+
+                sim.Dispel(enemy, strong: true, buffs: true, debuffs: true);
+                Assert.IsTrue(RicardoD.Of(ric).TryConsumeEmpowered(sim, ric, enemy, out bool hadMark, forceConsumeMark: true) && hadMark);
+                Assert.IsTrue(RicardoD.Of(ric).HasMark(ric, enemy), "StrictRules enemy mark is non-removable.");
+
+                Assert.IsTrue(sim.Apply(enemy2, Order.Cast(3, Vector2.Zero).WithMaster()));
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy2));
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, 0));
+            }
+
+            // 2. RuleNoCombo: G combo cast violates rule.
+            {
+                var (sim, _, _, enemy, _) = SetupStrictMatch(RicardoTalents.RuleNoCombo);
+                Assert.IsTrue(sim.GiveHeroRelic(enemy));
+                Assert.IsTrue(sim.Apply(enemy, Order.Cast(7, Vector2.Zero)));
+                Assert.IsNotNull(RicardoStrictRulePenaltyModifier.Of(enemy));
+            }
+
+            // 3. RuleNoBeer: CraftBeer (ally: no Mark!) + TeterivBeer (enemy) + self-violation (0 stacks + 3 s stun + debuff).
+            {
+                var (sim, ric, ally, _, _) = SetupStrictMatch(RicardoTalents.RuleNoBeer);
+                RicardoD.Of(ric).GrantStacks(sim, ric, 5);
+                Assert.IsTrue(sim.TryAddItem(ally, ItemId.CraftBeer) && sim.Apply(ally, Order.UseItem(0)));
+                var pen = RicardoStrictRulePenaltyModifier.Of(ally);
+                Assert.IsNotNull(pen);
+                Assert.IsFalse(pen.HasStrictMark);
+                Assert.IsFalse(RicardoD.Of(ric).HasMark(ric, ally));
+                Assert.AreEqual(5, RicardoD.Of(ric).Stacks);
+            }
+            {
+                var (sim, _, _, enemy, _) = SetupStrictMatch(RicardoTalents.RuleNoBeer);
+                Assert.IsTrue(sim.TryAddItem(enemy, ItemId.TeterivBeer) && sim.Apply(enemy, Order.UseItem(0)));
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy).HasStrictMark);
+            }
+            {
+                var (sim, ric, _, _, _) = SetupStrictMatch(RicardoTalents.RuleNoBeer);
+                RicardoD.Of(ric).GrantStacks(sim, ric, 7);
+                Assert.IsTrue(sim.TryAddItem(ric, ItemId.CraftBeer) && sim.Apply(ric, Order.UseItem(0)));
+                Assert.AreEqual(0, RicardoD.Of(ric).Stacks);
+                Assert.IsTrue(ric.IsStunned);
+                Assert.AreEqual(RicardoTalents.StrictRuleSelfStunDuration, MaxStunRemaining(ric), 0.10f);
+                Assert.IsNotNull(RicardoStrictRulePenaltyModifier.Of(ric));
+            }
+
+            // 4. RuleNoSlacking: 3 s still excluding stun.
+            {
+                var (sim, ric, ally, enemy, enemy2) = SetupStrictMatch(RicardoTalents.RuleNoSlacking);
+                sim.Apply(ric, Order.Move(new Vector2(0f, 10000f)));
+                sim.Apply(ally, Order.Move(new Vector2(-200f, 10000f)));
+                sim.Apply(enemy2, Order.Move(new Vector2(500f, 10000f)));
+
+                sim.ApplyModifier<StunModifier>(enemy, ric, 3.4f, isDirect: true);
+                Run(sim, 3.2);
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy));
+                Run(sim, 2.7); // stun ends at 3.4 s -> ~2.5 s unstunned still (< 3.0 s)
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy));
+                Run(sim, 0.8);
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy).HasStrictMark);
+            }
+
+            // 5. RuleHaram: PigBrick, PigBrickPoint, and FatePig.
+            foreach (var pigItem in new[] { ItemId.PigBrick, ItemId.PigBrickPoint, ItemId.FatePig })
+            {
+                var (sim, ric, _, enemy, _) = SetupStrictMatch(RicardoTalents.RuleHaram);
+                enemy.Facing = enemy.FacingGoal = new Vector2(-1f, 0f);
+                Assert.IsTrue(sim.TryAddItem(enemy, pigItem));
+                var order = pigItem == ItemId.PigBrick ? Order.UseItem(0, ric.Position, ric.Id) : Order.UseItem(0, ric.Position);
+                Assert.IsTrue(sim.Apply(enemy, order));
+                Run(sim, 0.25);
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy).HasStrictMark, $"RuleHaram failed on {pigItem}.");
+            }
+        }
+
+        [Test]
+        public void YellowTalent_StrictRules_PickWindowFirstTenSeconds_RoundTiming_Expiry_AndDeadOwnerEnforcement()
+        {
+            // 1. Buy phase + first 10 s of round combat; activation time is measured from round start; expires cleanly.
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 5f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                SpawnIkki(sim, new Vector2(400f, 0f), team: 1);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+
+                Run(sim, 2.0);
+                var buyState = GetRuleState(sim, ric);
+                Assert.IsTrue(buyState.InBuyPhase);
+                Assert.IsTrue(buyState.CanPickNow);
+                Assert.Less(buyState.PickWindowRemaining, 0f);
+
+                Run(sim, 3.05); // finish buy phase
+                Assert.IsFalse(sim.Rounds.InBuyPhase);
+
+                Run(sim, 4.0);
+                var openState = GetRuleState(sim, ric);
+                Assert.IsTrue(openState.CanPickNow);
+                Assert.AreEqual(6.0f, openState.PickWindowRemaining, 0.2f);
+
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 10));
+                Run(sim, 0.2);
+                var waitState = GetRuleState(sim, ric);
+                Assert.IsFalse(waitState.CanPickNow);
+                Assert.IsFalse(waitState.IsActive);
+                Assert.IsFalse(waitState.Expired);
+
+                // Must activate at t = 10 s from round start (~5.8 s later), not 10 s after selection.
+                Run(sim, 5.2);
+                Assert.IsFalse(GetRuleState(sim, ric).IsActive, "Should not activate before 10 s of round combat.");
+                Run(sim, 0.8);
+                var activeState = GetRuleState(sim, ric);
+                Assert.IsTrue(activeState.IsActive);
+                Assert.IsFalse(activeState.Expired);
+
+                // After 15 s active duration without violation, rule must be marked Expired (so HUD hides banner).
+                Run(sim, RicardoTalents.StrictRuleActiveDuration + 0.2);
+                var expiredState = GetRuleState(sim, ric);
+                Assert.IsFalse(expiredState.IsActive);
+                Assert.IsFalse(expiredState.Violated);
+                Assert.IsTrue(expiredState.Expired);
+            }
+
+            // 2. Pick window closes after 10 s; unlocking mid-round cannot bypass it; next round reopens window.
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                SpawnIkki(sim, new Vector2(400f, 0f), team: 1);
+
+                Run(sim, RicardoTalents.StrictRulePickWindow + 0.25);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+
+                var closed = GetRuleState(sim, ric);
+                Assert.IsFalse(closed.CanPickNow);
+                Assert.AreEqual(0f, closed.PickWindowRemaining, 0.01f);
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 15));
+
+                sim.EndRound(1);
+                sim.StartRound();
+                var nextRound = GetRuleState(sim, ric);
+                Assert.IsTrue(nextRound.CanPickNow);
+                Assert.AreEqual(RicardoTalents.StrictRulePickWindow, nextRound.PickWindowRemaining, 0.15f);
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+            }
+
+            // 3. Dead Ricardo still enforces an active round rule on cast & item usage (e.g. 2v2 after Ricardo falls).
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var ally = SpawnIkki(sim, new Vector2(-200f, 0f), team: 0);
+                var enemy = SpawnIkki(sim, new Vector2(300f, 0f), team: 1);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+                sim.Step();
+                Assert.IsTrue(GetRuleState(sim, ric).IsActive);
+
+                sim.ApplyDamage(enemy, ric, 99999f, isDirect: true);
+                Assert.IsFalse(ric.IsAlive);
+                Assert.IsTrue(ally.IsAlive);
+
+                Assert.IsTrue(sim.TryAddItem(enemy, ItemId.CraftBeer) && sim.Apply(enemy, Order.UseItem(0)));
+                var pen = RicardoStrictRulePenaltyModifier.Of(enemy);
+                Assert.IsNotNull(pen, "Active StrictRules must still punish item violation after Ricardo dies.");
+                Assert.IsTrue(pen.HasStrictMark);
+            }
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                SpawnIkki(sim, new Vector2(-200f, 0f), team: 0);
+                var enemy = SpawnIkki(sim, new Vector2(300f, 0f), team: 1);
+                sim.SpawnMaster(enemy, Loadouts.Rin);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoMaster, activationSeconds: 0));
+                sim.Step();
+                sim.ApplyDamage(enemy, ric, 99999f, isDirect: true);
+                Assert.IsFalse(ric.IsAlive);
+
+                Assert.IsTrue(sim.Apply(enemy, Order.Cast(3, Vector2.Zero).WithMaster()));
+                Assert.IsNotNull(RicardoStrictRulePenaltyModifier.Of(enemy),
+                    "Active StrictRules must still punish Master cast violation after Ricardo dies.");
+            }
+
+            // 4. Sandbox mode (!Rounds.Enabled) remains unrestricted for testing.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                Run(sim, 15.0);
+                var sandboxState = GetRuleState(sim, ric);
+                Assert.IsTrue(sandboxState.CanPickNow);
+                Assert.Less(sandboxState.PickWindowRemaining, 0f);
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+            }
+        }
+
+        [Test]
+        public void YellowTalent_StrictRules_AttackMoveBlinkOnceUpTo700_GatedByDistanceAllyAndTeleportLock()
+        {
+            // 1. Enemy violator grants 1-time A-blink up to 700 u; blocked past 700 u, blocked while teleport-locked, consumed on first use.
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var enemy = SpawnIkki(sim, new Vector2(820f, 0f), team: 1);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+                sim.Step();
+
+                Assert.IsTrue(sim.TryAddItem(enemy, ItemId.CraftBeer) && sim.Apply(enemy, Order.UseItem(0)));
+                var pen = RicardoStrictRulePenaltyModifier.Of(enemy);
+                Assert.IsNotNull(pen);
+                Assert.IsTrue(pen.BlinkAvailable);
+                Assert.IsTrue(((IAttackMoveBlinkAbility)RicardoD.Of(ric)).HasAttackMoveBlinkReady(sim, ric, out float blinkRange));
+                Assert.AreEqual(700f, blinkRange, 0.01f);
+
+                // Past 700 u: A-move does not blink and keeps charge intact.
+                long tpBefore = ric.LastTeleportTick;
+                Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
+                Assert.AreEqual(tpBefore, ric.LastTeleportTick);
+                Assert.IsTrue(pen.BlinkAvailable);
+
+                // Within 700 u while teleport-locked: does not blink.
+                ric.Position = new Vector2(180f, 0f); // 640 u away
+                ric.MoveTarget = null;
+                ric.AttackWardId = -1;
+                var seal = sim.ApplyModifier<BillyDimensionalLockModifier>(ric, enemy, 2.0f, isDirect: true);
+                Assert.IsNotNull(seal);
+                Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
+                Assert.AreEqual(tpBefore, ric.LastTeleportTick);
+                Assert.IsTrue(pen.BlinkAvailable);
+                ric.modifiers.Remove(seal);
+
+                // Clear and within 700 u: A-move blinks right beside the violator and consumes the single charge.
+                Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
+                Assert.AreEqual(sim.Tick, ric.LastTeleportTick);
+                Assert.Less(Vector2.Distance(ric.Position, enemy.Position), 115f);
+                Assert.IsFalse(pen.BlinkAvailable);
+                Assert.IsFalse(((IAttackMoveBlinkAbility)RicardoD.Of(ric)).HasAttackMoveBlinkReady(sim, ric, out _));
+
+                // Second attempt from 500 u away cannot blink again.
+                ric.Position = new Vector2(320f, 0f);
+                long tpUsed = ric.LastTeleportTick;
+                Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
+                Assert.AreEqual(tpUsed, ric.LastTeleportTick);
+                Assert.Greater(Vector2.Distance(ric.Position, enemy.Position), 400f);
+            }
+
+            // 2. Ally violation does not grant an A-blink.
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var ally = SpawnIkki(sim, new Vector2(300f, 0f), team: 0);
+                SpawnIkki(sim, new Vector2(900f, 0f), team: 1);
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+                sim.Step();
+
+                Assert.IsTrue(sim.TryAddItem(ally, ItemId.CraftBeer) && sim.Apply(ally, Order.UseItem(0)));
+                var pen = RicardoStrictRulePenaltyModifier.Of(ally);
+                Assert.IsNotNull(pen);
+                Assert.IsFalse(pen.BlinkAvailable);
+                Assert.IsFalse(((IAttackMoveBlinkAbility)RicardoD.Of(ric)).HasAttackMoveBlinkReady(sim, ric, out _));
+            }
+        }
+
+        [Test]
+        public void R_VictimCanEscapeWithMasterWSeal_AndRicardoLandsAloneDealingGroundAoe()
+        {
+            var (sim, ric, victim) = Pair(200f, 5000f);
+            var bystander = SpawnIkki(sim, new Vector2(460f, 0f), team: 1, hp: 5000f);
+            sim.SpawnMaster(victim, Loadouts.Rin);
+            var r = RicardoR.Of(ric);
+
+            // Grab victim with R and lift into SkyCarry toward bystander's ground position.
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(5, bystander.Position)));
+            Run(sim, 0.20);
+            Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+            Assert.AreEqual(victim.Id, r.VictimId);
+            var hold = RicardoGrabHoldModifier.Of(victim, ric);
+            Assert.IsNotNull(hold);
+            Assert.IsTrue(hold.AllowSupportTeleport);
+            Assert.IsTrue(victim.IsStunned);
+            Assert.IsFalse(victim.IsAnchored);
+            Assert.IsFalse(victim.IsTeleportLocked);
+
+            // Victim uses Master W (SealShortTeleport) to escape far away from landing spot.
+            var escapeDest = new Vector2(-450f, 450f);
+            Assert.IsTrue(sim.Apply(victim, Order.Cast(1, escapeDest).WithMaster()),
+                "Victim must be able to escape Ricardo R using Master W seal.");
+
+            Assert.AreEqual(-1, r.VictimId, "Ricardo drops victim when victim escapes via Master W.");
+            Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage, "Ricardo stays in SkyCarry after victim escapes.");
+            Assert.IsNull(RicardoGrabHoldModifier.Of(victim, ric));
+            Assert.IsNull(ProtectionModifier.Of(victim));
+            Assert.IsFalse(victim.IsStunned);
+            Assert.Greater(Vector2.Distance(victim.Position, bystander.Position), r.SplashRadius + 200f);
+            Assert.IsTrue(sim.Apply(victim, Order.Move(escapeDest + new Vector2(-200f, 0f))));
+
+            // Steer Ricardo onto bystander and finish dive + ground AoE impact alone.
+            Assert.IsTrue(sim.Apply(ric, Order.Aim(bystander.Position)));
+            float victimHpBeforeImpact = victim.Health;
+            float bystanderHpBeforeImpact = bystander.Health;
+            float bystanderPeakStun = SamplePeakStun(sim, bystander, r.CarryDuration + r.DiveDuration + 0.25);
+
+            Assert.AreEqual(victimHpBeforeImpact, victim.Health, 0.01f, "Escaped victim outside AoE takes 0 damage.");
+            float expectedSplash = ric.Strength * r.SplashDamageMultiplier * (1f - bystander.MagicResistance);
+            Assert.AreEqual(expectedSplash, bystanderHpBeforeImpact - bystander.Health, 1.5f,
+                "Ricardo landing alone must still deal AoE ground splash damage.");
+            Assert.AreEqual(r.SplashStun, bystanderPeakStun, 0.08f,
+                "Ricardo landing alone must still apply splash stun on ground AoE.");
+            Assert.AreEqual(2, VespaBleedModifier.Of(bystander).Stacks);
+        }
+
+        [TestCase(0)]
+        [TestCase(6)]
+        [TestCase(10)]
+        public void CounterF_HaltsZenitsuDashAtContact_BlocksOwnSkills_AndGuaranteesFollowUpHit(int stacks)
+        {
+            var sim = new Simulation();
+            var ric = SpawnRic(sim, Vector2.Zero);
+            var zen = sim.Spawn(1, new Vector2(-320f, 0f), 4000f, 340f, Loadouts.Zenitsu);
+            sim.SpawnMaster(zen, Loadouts.Rin);
+            if (stacks > 0) RicardoD.Of(ric).GrantStacks(sim, ric, stacks);
+            if (stacks == 6) RicardoD.Of(ric).ApplyVendettaMark(sim, ric, zen);
+
+            // Zenitsu starts charging Q (3.0 s full charge) toward +900 (straight through Ricardo at 0);
+            // Ricardo pops F Guard (1.5 s) shortly before release so full-charge 3800 u/s Q slams right into Guard.
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(900f, 0f))));
+            Run(sim, 2.20);
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+            Run(sim, 0.08);
+            Assert.IsTrue(RicardoF.Of(ric).Guarding);
+
+            // Step until Zenitsu finishes full Q charge, dashes into Ricardo, and triggers F counter.
+            bool countered = false;
+            for (int tick = 0; tick < 180; tick++)
+            {
+                sim.Step();
+                if (!RicardoF.Of(ric).Guarding && (RicardoF.Of(ric).Active || RicardoE.Of(ric).Active || RicardoT.Of(ric).CounterSlamActive))
+                {
+                    countered = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(countered, "Full-charge Zenitsu Q dash must trigger Ricardo F counter.");
+
+            // On the counter tick itself: Zenitsu's dash is halted dead at contact (cannot fly through past Ricardo),
+            // locked against movement/own skills, while still allowing Master W escape.
+            Assert.IsNull(zen.Dash, "Zenitsu's dash must stop immediately on F counter.");
+            Assert.Less(zen.Position.X, 40f, "Zenitsu must be halted in front of Ricardo instead of flying through.");
+            var hold = RicardoGrabHoldModifier.Of(zen, ric);
+            Assert.IsNotNull(hold);
+            Assert.IsTrue(hold.AllowSupportTeleport, "Counter F lock must keep Master W escape allowed.");
+            Assert.IsTrue(zen.IsStunned);
+            Assert.IsFalse(zen.IsAnchored);
+            Assert.IsFalse(zen.IsTeleportLocked);
+            Assert.IsFalse(sim.Apply(zen, Order.Cast(0, new Vector2(-800f, 0f))),
+                "Countered attacker must not cast own dashes during Ricardo F counter.");
+
+            float hpBeforeFollowUp = zen.Health;
+            Run(sim, 0.90);
+
+            Assert.IsNull(RicardoGrabHoldModifier.Of(zen, ric), "Counter lock must release cleanly after impact.");
+            if (stacks >= 10)
+            {
+                var t = RicardoT.Of(ric);
+                float expectedT = ric.Strength * (t.DamageMultiplier + t.MarkedBonusDamageMultiplier) * (1f - zen.MagicResistance);
+                Assert.AreEqual(expectedT, hpBeforeFollowUp - zen.Health, 1.5f, "10-stack counter T must land full damage on Zenitsu.");
+            }
+            else if (stacks >= 5)
+            {
+                var e = RicardoE.Of(ric);
+                float expectedE = ric.Strength * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier) * (1f - zen.MagicResistance);
+                Assert.AreEqual(expectedE, hpBeforeFollowUp - zen.Health, 1.5f, "5-stack marked counter E must land both strikes.");
+            }
+            else
+            {
+                var f = RicardoF.Of(ric);
+                float expectedF = ric.Strength * f.CounterDamageMultiplier * (1f - zen.MagicResistance);
+                Assert.AreEqual(expectedF, hpBeforeFollowUp - zen.Health, 1.5f, "0-stack counter F must land full counter punch on Zenitsu.");
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(6)]
+        [TestCase(10)]
+        public void CounterF_AllowsMasterW_EscapeAndCleanlyReleasesCounterLock(int stacks)
+        {
+            var sim = new Simulation();
+            var ric = SpawnRic(sim, Vector2.Zero);
+            var zen = sim.Spawn(1, new Vector2(-320f, 0f), 4000f, 340f, Loadouts.Zenitsu);
+            var bystander = SpawnIkki(sim, new Vector2(220f, 0f), hp: 4000f);
+            sim.SpawnMaster(zen, Loadouts.Rin);
+            if (stacks > 0) RicardoD.Of(ric).GrantStacks(sim, ric, stacks);
+            if (stacks == 6) RicardoD.Of(ric).ApplyVendettaMark(sim, ric, zen);
+
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(900f, 0f))));
+            Run(sim, 2.20);
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+            Run(sim, 0.08);
+
+            bool countered = false;
+            for (int tick = 0; tick < 180; tick++)
+            {
+                sim.Step();
+                if (!RicardoF.Of(ric).Guarding && (RicardoF.Of(ric).Active || RicardoE.Of(ric).Active || RicardoT.Of(ric).CounterSlamActive))
+                {
+                    countered = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(countered);
+
+            // Victim spends Master W (SealShortTeleport) to escape outside counter reach.
+            var escapeDest = new Vector2(-700f, 500f);
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(1, escapeDest).WithMaster()),
+                $"Master W must be allowed to escape Ricardo F counter at {stacks} stacks.");
+            Assert.IsNull(RicardoGrabHoldModifier.Of(zen, ric), "Master W escape must release counter lock immediately.");
+            Assert.IsFalse(zen.IsStunned, "Escaped attacker must not remain stunned after Master W.");
+            Assert.Greater(Vector2.Distance(zen.Position, ric.Position), 480f);
+            Assert.IsTrue(sim.Apply(zen, Order.Move(zen.Position + new Vector2(-200f, 0f))));
+
+            float zenHpAfterEscape = zen.Health;
+            float bystanderHpBefore = bystander.Health;
+            Run(sim, 0.90);
+
+            Assert.AreEqual(zenHpAfterEscape, zen.Health, 0.01f, "Escaped attacker outside AoE must avoid counter follow-up damage.");
+            if (stacks >= 10)
+            {
+                Assert.Less(bystander.Health, bystanderHpBefore - 200f,
+                    "10-stack counter T must still slam the ground in place and hit bystanders.");
+            }
+        }
+    }
+}

@@ -580,7 +580,20 @@ namespace Fbt.Core
                     return null;
                 existing.Remaining = Math.Max(existing.Remaining, duration);
                 if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
-                if (existing.Stuns) RemoveVisibleVanishStep(target);
+                if (existing.Stuns)
+                {
+                    RemoveVisibleVanishStep(target);
+                    if (caster != null && caster.Team != target.Team)
+                    {
+                        for (int i = 0; i < target.abilities.Count; i++)
+                            target.abilities[i].OnOwnerStunnedBy(this, target, caster, existing);
+                    }
+                }
+                if (existing.Silences && target.Casting != null && caster != null && caster.Team != target.Team)
+                {
+                    for (int i = 0; i < target.abilities.Count; i++)
+                        target.abilities[i].OnOwnerCastInterruptedBy(this, target, caster);
+                }
                 return existing;
             }
             var modifier = new T { Parent = target, Caster = caster, Remaining = duration };
@@ -593,8 +606,58 @@ namespace Fbt.Core
                 RemoveVisibleVanishStep(target);
                 for (int i = 0; i < target.abilities.Count; i++)
                     target.abilities[i].OnOwnerStunned(this, target, subTick: true);
+                if (caster != null && caster.Team != target.Team)
+                {
+                    for (int i = 0; i < target.abilities.Count; i++)
+                        target.abilities[i].OnOwnerStunnedBy(this, target, caster, modifier);
+                }
+            }
+            if (modifier.Silences && target.Casting != null && caster != null && caster.Team != target.Team)
+            {
+                for (int i = 0; i < target.abilities.Count; i++)
+                    target.abilities[i].OnOwnerCastInterruptedBy(this, target, caster);
             }
             return modifier;
+        }
+
+        /// <summary>Applies shared skill-triggered Bleed stacks (Vespa / Ricardo) onto <paramref name="target"/>.</summary>
+        public VespaBleedModifier ApplySkillBleed(Unit caster, Unit target, int stacks,
+            float duration = 9f, int maxStacks = 10, float statMultiplier = 0.15f,
+            int stackDecay = 2, bool scaleWithStrength = false, bool allowFriendly = false)
+        {
+            if (!IsAuthority || caster == null || target == null || stacks <= 0 || !target.IsAlive) return null;
+            if (target.Kind != UnitKind.Hero || target == caster) return null;
+            if (!allowFriendly && target.Team == caster.Team) return null;
+            if (!CanAffect(caster, target, isDirect: true)) return null;
+            if (target.Team != caster.Team && IsCounterBlocked(caster, target)) return null;
+
+            var existing = VespaBleedModifier.Of(target);
+            if (existing != null)
+            {
+                existing.Caster = caster;
+                existing.MaxStacks = Math.Max(existing.MaxStacks, maxStacks);
+                existing.TotalDuration = Math.Max(existing.TotalDuration, duration);
+                existing.AgiMultiplier = statMultiplier;
+                existing.StackDecay = stackDecay;
+                existing.ScaleWithStrength = scaleWithStrength;
+                existing.Stacks = Math.Min(existing.MaxStacks, existing.Stacks + stacks);
+                existing.Remaining = Math.Max(existing.Remaining, duration);
+                return existing;
+            }
+            var bleed = new VespaBleedModifier
+            {
+                Parent = target,
+                Caster = caster,
+                Remaining = duration,
+                Stacks = Math.Min(maxStacks, stacks),
+                MaxStacks = maxStacks,
+                TotalDuration = duration,
+                AgiMultiplier = statMultiplier,
+                StackDecay = stackDecay,
+                ScaleWithStrength = scaleWithStrength,
+            };
+            target.modifiers.Add(bleed);
+            return bleed;
         }
 
         public static bool HasUndispellableStun(Unit unit)
@@ -610,10 +673,22 @@ namespace Fbt.Core
         }
 
         bool inContractMirrorDamage;
+        bool inAllyRedirectDamage;
+        internal bool IsInRedirectedDamage => inAllyRedirectDamage;
         int lastPredictedDamageSourceId = -1;
         int lastPredictedDamageTargetId = -1;
         long lastPredictedDamageTick = -1;
         float lastPredictedDamageAmount;
+
+        /// <summary>Applies redirected ally-intercept damage without re-triggering ally redirection.</summary>
+        public float ApplyRedirectedDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false)
+        {
+            if (!IsAuthority || !(amount > 0f) || target == null || !target.IsAlive) return 0f;
+            bool prev = inAllyRedirectDamage;
+            inAllyRedirectDamage = true;
+            try { return ApplyDamage(source, target, amount, bypassInvulnerability, preResistanceAmount: 0f, isDirect: false, breaksInvisibility: false); }
+            finally { inAllyRedirectDamage = prev; }
+        }
 
         /// <summary>Applies magical damage (reduced by target <see cref="Unit.MagicResistance"/>) while passing raw pre-resistance damage to reaction charms.</summary>
         public float ApplyMagicalDamage(Unit source, Unit target, float rawAmount, bool bypassInvulnerability = false, bool isDirect = true, bool breaksInvisibility = true) =>
@@ -650,6 +725,21 @@ namespace Fbt.Core
                 if (IsCounterBlocked(source, target)) return 0f;
                 for (int i = 0; i < target.abilities.Count; i++)
                     if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
+                if (!inAllyRedirectDamage && target.Kind == UnitKind.Hero)
+                {
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var ally = units[i];
+                        if (ally == target || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
+                        for (int a = 0; a < ally.abilities.Count; a++)
+                        {
+                            if (ally.abilities[a] is IAllyDamageInterceptor interceptor
+                                && interceptor.InterceptAllyHeroDamage(this, ally, target, source, ref amount, isDoT))
+                                return 0f;
+                        }
+                        if (amount <= 1e-4f) return 0f;
+                    }
+                }
             }
             // Lua modifier_custom_invisible: dealing damage breaks invisibility (except independent clone hits).
             if (breaksInvisibility && source != null)
@@ -726,6 +816,17 @@ namespace Fbt.Core
                             target.modifiers.RemoveAt(i);
                     for (int i = 0; i < target.abilities.Count; i++)
                         target.abilities[i].OnOwnerTookDamage(this, target, source, dealt);
+                }
+                if (target.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != target.Team)
+                {
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var ally = units[i];
+                        if (ally == target || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
+                        for (int a = 0; a < ally.abilities.Count; a++)
+                            if (ally.abilities[a] is IAllyDamageListener listener)
+                                listener.OnAllyHeroDamaged(this, ally, target, attackerHero, dealt);
+                    }
                 }
                 if (target.Kind == UnitKind.Hero) BreakFragileItemsOnDamage(target);
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);

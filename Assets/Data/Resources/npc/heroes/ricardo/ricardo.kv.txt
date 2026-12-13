@@ -1,0 +1,22 @@
+"DOTAHeroes"
+{
+	"npc_dota_hero_ricardo"
+	{
+		"StatusHealth" "2100"
+		"StatusHealthRegen" "5.0"
+		"MagicalResistance" "25"
+		"AttributeBaseStrength" "72"
+		"AttributeBaseAgility" "42"
+		"AttributeBaseIntelligence" "30"
+		"MovementSpeed" "320"
+		"MovementTurnRate" "1.0"
+		"AttackDamageMin" "72"
+		"AttackDamageMax" "72"
+		"AttackRange" "150"
+		"AttackRate" "1.2"
+		"AttackAnimationPoint" "0.35"
+		"AttackAcquisitionRange" "600"
+		"VisionDaytimeRange" "1200"
+		"VisionNighttimeRange" "1000"
+	}
+}

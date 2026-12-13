@@ -590,6 +590,13 @@ namespace Fbt.Core
             }
         }
 
+        bool IAttackMoveBlinkAbility.HasAttackMoveBlinkReady(Simulation sim, Unit caster, out float range)
+        {
+            if (HasBlinkReady(caster)) { range = RedBlinkRange; return true; }
+            range = 0f;
+            return false;
+        }
+
         bool IAttackMoveBlinkAbility.TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point) =>
             TryRedBlink(sim, caster, point);
 

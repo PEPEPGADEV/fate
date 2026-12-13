@@ -225,6 +225,10 @@ namespace Fbt.View
                         bleedStacks = bleed.Stacks;
                         bleedIcon = AbilityVisual.VespaBleedIcon;
                         break;
+                    case RicardoBleedModifier ricBleed when ricBleed.Charges > 0 && bleedStacks == 0:
+                        bleedStacks = ricBleed.Charges;
+                        bleedIcon = AbilityVisual.RicardoBleedIcon;
+                        break;
                     case LeiHengBurnModifier burn when burn.Stacks > 0:
                         burnStacks = burn.Stacks;
                         burnIcon = AbilityVisual.LeiHengBurnIcon;
@@ -952,6 +956,7 @@ namespace Fbt.View
 
             CollectIkkiAbilityBuffs(unit, results, includeTooltipText);
             CollectBillyAbilityBuffs(unit, results, includeTooltipText);
+            CollectRicardoModifiers(unit, results, includeTooltipText);
             CollectMasterModifiers(world, unit, results, includeTooltipText);
             for (int u = 0; u < world.Units.Count; u++)
             {

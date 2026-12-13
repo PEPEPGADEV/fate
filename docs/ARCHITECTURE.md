@@ -26,7 +26,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
   SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
   `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
-  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`, `Loadouts.Billy`, plus Polygon-only `Loadouts.Hei` in `Loadouts.SandboxHeroes`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`, `Loadouts.Billy`, `Loadouts.Ricardo`, plus Polygon-only `Loadouts.Hei` in `Loadouts.SandboxHeroes`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -41,8 +41,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Unit.BufferedOrders` across casts/dashes/soft locks, and routing `Order.ForMaster` bits);
   `Ability.ActiveForm` resolves swapped Q/W/E/F forms, while basic melee swings and ranged basic attacks
   (`IRangedBasicAttackAbility`) run through `Order.AttackUnit`, `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`.
-  `IAmmoDrumAbility`, `IEnemyCastReactionAbility`, `IFirstPersonAimAbility`, `IFirstPersonModeAbility`, `IBountyHunterAbility`, `IHeroKillListener`, `Ability.IsInstantToggle`, `Ability.CanSteerActive`, `Ability.OnOwnerOrder`, `OrderKind.WeaponSwitch`,
-  `Modifier.DisablesTeleport` (`Unit.IsTeleportLocked`), `Modifier.VisionRadiusBonus`, `Modifier.VisionRadiusCap`, `Modifier.IgnoresMoveSpeedSlows`, `IPassiveStatsAbility.VisionRadiusBonus`, `ProjectileParams.CanHitWards`,
+  `IAmmoDrumAbility`, `IEnemyCastReactionAbility`, `IFirstPersonAimAbility`, `IFirstPersonModeAbility`, `IBountyHunterAbility`, `IHeroKillListener`, `IAllyDamageListener`, `IAllyDamageInterceptor`, `ICastAndItemObserver`, `IRoundRuleAbility`, `Ability.IsInstantToggle`, `Ability.CanSteerActive`, `Ability.PrefersAllyTarget`, `Ability.OnOwnerOrder`, `OrderKind.WeaponSwitch`,
+  `Modifier.CooldownTickRateMultiplier`, `Modifier.DisablesTeleport` (`Unit.IsTeleportLocked`), `Modifier.VisionRadiusBonus`, `Modifier.VisionRadiusCap`, `Modifier.IgnoresMoveSpeedSlows`, `IPassiveStatsAbility.VisionRadiusBonus`, `ProjectileParams.CanHitWards`,
   `ProjectileParams.StopOnProps`, and `Simulation.TryFindPropSegmentHit` provide hero-agnostic hooks. Casts precede completion hooks
   (`Ability.OnCastStart` → cooldown → `Ability.Execute`); walking, dashes (`DashState` with
   `DashTerrainMode`: Stop/Slide/PassThrough/PassThroughAndSettle), knockbacks, and teleports
@@ -71,16 +71,14 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   6+6 item slots (no player-to-player transfer), pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging,
   `Simulation.IsInOwnBase` (stash access/overflow) vs `Simulation.IsInBaseShop` (own or enemy base `1×` shop & main-slot sales; `RoundState.RemoteShopPriceMultiplier` `1.5×` remote consumables into main slots only),
   `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
-  `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
-  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `TalentCatalog.LiShuwenTree`, `TalentCatalog.IkkiTree`,
-  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `TalentCatalog.MetalBatTree`, `TalentCatalog.BillyTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
-  `ZenitsuTalents`, `LeiHengTalents`, `MetalBatTalents`, `BillyTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
-  `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
-  14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
-  (`TalentNodeDef.ExclusiveGroup`) and three tier currencies (+1 White per lost round up to `8`;
-  +1 Yellow once on first Holy Grail shard via `Simulation.AddHolyGrailShards`, total `2` Yellow with personal relic). `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
+  `BlackMarketState` runs Kiritsugu's auction/exclusives, and `TalentCatalog` (`Talents.cs`,
+  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`..`TalentCatalog.RicardoTree`, `TalentCatalog.TryGetUnavailableReason`, `Unit.TalentMask`,
+  `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
+  `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines
+  14-node (8 White / 4 Yellow / 2 Red) trees (`TalentNodeDef.ExclusiveGroup`, +1 White/lost round up to `8`, +1 Yellow on first Grail shard
+  via `Simulation.AddHolyGrailShards`, total `2` Yellow with relic). `Unit.Barrier`, `Unit.IncomingDamageMultiplier`,
   `Unit.OutgoingDamageMultiplier`, `Unit.PreventsMasterReturn`, `ITremorBurstListener`,
-  and `Simulation.HasTeamTargetReveal` provide generic shield-absorption, damage-amp, Master-escape lock, Tremor entanglement, and true-sight reveal hooks.
+  and `Simulation.HasTeamTargetReveal` provide shield, damage-amp, Master-lock, Tremor, and reveal hooks.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
@@ -133,7 +131,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `UnitViews.VespaHwandoSpinPose.cs`, `UnitViews.LiShuwen.cs`, `UnitViews.LiShuwenW.cs`,
   `UnitViews.LiShuwenE.cs`, `UnitViews.LiShuwenF.cs`, `UnitViews.LiShuwenCombo.cs`,
   `UnitViews.LiShuwenGCombo.cs`, `UnitViews.LiShuwenGComboFx.cs`, `UnitViews.LiShuwenGlasses.cs`,
-  `UnitViews.LeiHeng.cs`, `UnitViews.MetalBat.cs`, `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`, `UnitViews.Hei.cs`, `UnitViews.Billy.cs`, `Assets/Fbt/View/Vfx/BillyBulletTrail.shader`, `Assets/Fbt/View/Vfx/BillyBullet.shader`, `MapPropViews.cs`,
+  `UnitViews.LeiHeng.cs`, `UnitViews.MetalBat.cs`, `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`, `UnitViews.Hei.cs`, `UnitViews.Billy.cs`, `Assets/Fbt/View/Vfx/BillyBulletTrail.shader`, `Assets/Fbt/View/Vfx/BillyBullet.shader`, `UnitViews.Ricardo.cs`, `UnitViews.RicardoVfx.cs`, `UnitViews.RicardoAudio.cs`, `MapPropViews.cs`,
   `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`,
   `Assets/Fbt/View/Resources/BisectionCut.shader`, UnitViews.Masters.cs, UnitViews.Items.cs), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
@@ -175,7 +173,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   live 3-style switcher, pre-match room & draft with live `KitInspectorView` skill reader, F10 smart dummy & hitbox toggles),
   `CodexPanel` (`CodexPanel.cs`, `CodexPanel.Items.cs`,
   `CodexCatalog`: Main Menu encyclopedia for Servant/Master skill & recast trees, Base Shop, Black Market, and Relics/Grail),
-  `PatchNotesPanel` (`PatchNotesPanel.cs`: Main Menu balance changelog tab),
+  `PatchNotesPanel` (`PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`: Main Menu balance changelog tab), `StrictRulesPanel`,
   `ScoreboardPanel` (buy/fight/round-end
   banners, deduplicated kill feed, pause overlay, fog-safe scoreboard modal with K/D/A & zone time, dummy DPS card),
   3D end-of-match championship podium (`MatchPodiumStage`, `MatchPodiumMeshes`, `MatchPodiumOverlay`: Fuyuki bridge
@@ -185,7 +183,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
   `BlackMarketPanel`, fullscreen `TalentTreePanel` (right-column inspector;
-  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`, `TalentVisuals.Billy.cs`), and `UnitBars` (`UnitBars.AmmoDrum.cs` overhead revolver drum via `IAmmoDrumAbility`), projects
+  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`, `TalentVisuals.Billy.cs`, `TalentVisuals.Ricardo.cs`), and `UnitBars` (`UnitBars.AmmoDrum.cs` via `IAmmoDrumAbility`, `UnitBars.RoundRule.cs` via `IRoundRuleAbility`), projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).
@@ -202,6 +200,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `VmdlModel.KeepNodes`, `VmdlModel.AnimRootPrefix`, piecewise `VmdlModel.TimeKey` curve retiming, two-sided & alpha-clipped materials) or `.vmdl`,
   flips attachment X axis, hides non-default meshes, and maps URP Lit / `HeroLitTwoSided.shader` materials. Hero models live
   under `Assets/Art/Heroes`, Masters under `Assets/Art/Masters`.
+  Alpha-clipped decals support emission in a UV rectangle (`UnitViews.Ricardo.cs`).
 
 ## VFX (`Assets/Fbt/Vfx`, `Assets/Fbt/View/Vfx`)
 

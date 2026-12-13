@@ -1674,6 +1674,14 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
     background-color: rgba(6, 8, 14, 0.86); border-top-left-radius: 2px;
     -unity-text-align: lower-right;
 }
+.world-rule-mark-row { flex-direction: row; justify-content: center; align-items: center; margin-bottom: 3px; }
+.world-rule-mark {
+    width: 42px; height: 54px;
+    border-radius: 5px; border-width: 2px; border-color: rgb(184, 85, 255);
+    background-color: rgb(10, 5, 18); overflow: hidden;
+    transform-origin: center bottom;
+}
+.world-rule-mark-icon { width: 100%; height: 100%; background-size: cover; background-position: center; }
 .world-badges { flex-direction: row; justify-content: center; align-items: center; margin-bottom: 2px; }
 .world-pill { padding: 1px 6px; margin-left: 2px; margin-right: 2px; border-radius: 2px; border-width: 1px; font-size: 9px; -unity-font-style: bold; letter-spacing: 0.5px; -unity-text-align: middle-center; text-shadow: 0 1px 2px black; background-color: rgba(10, 13, 20, 0.94); }
 .world-mark { border-color: rgb(216, 128, 255); color: rgb(244, 198, 255); background-color: rgba(46, 18, 62, 0.94); }
@@ -1734,6 +1742,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .world-sub-fill.sub-overcharge { background-color: rgb(255, 134, 68); }
 .world-sub-fill.sub-ward { background-color: rgb(244, 214, 118); }
 .world-sub-fill.sub-spirit { background-color: rgb(200, 216, 236); }
+.world-sub-fill.sub-vengeance { background-color: rgb(174, 86, 255); }
 
 .combat-pop {
     position: absolute; left: 0; top: 0; translate: -50% -50%;

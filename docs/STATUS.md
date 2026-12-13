@@ -4,9 +4,9 @@ Snapshot of the project; history is in git. Last update: 2026-12-13.
 
 ## Where we are
 
-Steps 1–7 done: all 7 Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, and **Billy the Kid**
-`Loadouts.Billy` with full `Q W E D F R T G` kits, `ItemId.BillyRelic` unlocking first-person `BillyCombo`, and
-14-node talent trees via `TalentCatalog`/`TalentTreePanel` incl. `TalentCatalog.BillyTree`/`TalentVisuals.Billy.cs`)
+Steps 1–7 done: all 8 Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid, and **Ricardo**
+`Loadouts.Ricardo` with reworked `Q W E D F R T G` kit, `ItemId.RicardoRelic` unlocking `RicardoCombo`, and custom
+14-node `TalentCatalog.RicardoTree`; all 8 Servants have custom 14-node talent trees via `TalentCatalog`/`TalentTreePanel`)
 plus Polygon-only prototype `Loadouts.Hei` (`HeiQ`, `HeiW`, `HeiD`), batch-optimized Fuyuki
 (`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapPropViews`,
 `CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`, incl. Emiya Shirou stages 1–6),
@@ -15,10 +15,10 @@ Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 
 ward stock pools, `BlackMarketState` incl. `ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified
 server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft +
 3D stage & podium (`MatchMenu`, `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`,
-`PatchNotesPanel`, `DescriptionBlocks`), fog of war (`FogOfWarView`), 3-style HUD (`HudStyleEngine`, `HeroPanel`,
-`DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `UnitBars.AmmoDrum.cs`, `FirstPersonAimOverlay`,
-`PlayerInput`, `ContractTargetPanel`), outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`,
-`HoverOutlineRenderFeature.NoirAim.cs`, `Assets/Fbt/View/Resources/NoirAim.shader`,
+`PatchNotesPanel`, `PatchNotesPanel.Archive.cs`, `DescriptionBlocks`), fog of war (`FogOfWarView`), 3-style HUD
+(`HudStyleEngine`, `HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `UnitBars.AmmoDrum.cs`,
+`UnitBars.RoundRule.cs`, `FirstPersonAimOverlay`, `PlayerInput`, `ContractTargetPanel`, `StrictRulesPanel`), outline/decals/Sumi-E/NoirAim
+(`HoverOutlineRenderFeature`, `HoverOutlineRenderFeature.NoirAim.cs`, `Assets/Fbt/View/Resources/NoirAim.shader`,
 `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`), F10 dummy (`TrainingDummyState`,
 `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines (`VmdlModelImporter`, `BillyFpsImporter`,
 `VfxPlayer`, `MdxInstance`, `UnitViews.Bisection.cs`), Windows delta launcher (`ReleasePublisherWindow`), and
@@ -26,32 +26,30 @@ EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-12-13)
 
-- **FPS Master/Len-cat controls, Alt HUD fix & bottom-left minimap** (`Ability.cs`, `Unit.cs`, `SimulationOrders.cs`,
-  `Simulation.cs`, `SimulationState.Units.cs`, `GameSettings.cs`, `SettingsMenu.FirstPerson.cs`, `HudChrome.cs`,
-  `GameHud.cs`, `GameHud.uss`, `PlayerInput.FirstPersonMaster.cs`, `UnitViews.BillyCombo.cs`, `FirstPersonAimOverlay.ReticleHud.cs`,
-  `MasterFirstPersonTests.cs`): added `GameSettings.FirstPersonMaster` (crosshair-aimed Q/W/Kiritsugu/Heracles/Rin/Shiro,
-  Alt + key self-cast & close `RinBarrage.StonesMode`, 1P Len cat WASD + LMB pounce via `Unit.MasterDirectFacingMove`),
-  `GameSettings.FirstPersonMinimapBottom` (bottom-left minimap lifting left rail up), and `HudChrome.AllowModifierClicks`
-  fixing Alt-held clicks on Talents/Grail/Shop/HUD buttons.
-- **Billy Red 2 — Quickdraw («Быстрая рука»)** (`BillyTalents.cs`, `BillyQ.cs`, `BillyW.cs`, `BillyE.cs`, `BillyR.cs`,
-  `PlayerInput.Overlays.cs`, `UnitViews.Billy.cs`, `TalentVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyTests.Red2.cs`):
-  enabled node 13 (`BillyTalents.Quickdraw`) with `0` s Q/W casts (W `+75%` bullet speed, `0.80×` dmg & `0.20` s/pellet
-  stun), unit-targeted E (`750` u ambient ring + gold/crosshair target lock) 6-shot/4 s rapid-Q stance (`0` s CD, `0.70×`
-  dmg, normal Q CD on exit), and unstunnable R against regular stuns.
-- **`BillyCombo` close-range nerf & sniper scaling** (`BillyCombo.cs`, `billy_abilities.kv.txt`, `FirstPersonAimOverlay.ReticleHud.cs`,
-  `BillyTests.Combo.cs`): scaled G damage `50% → 100%` over `600 → 1800` u (`3.80 → 3.40 × AGI`, live rangefinder),
-  `0.42 → 0.55` s shot delay, `0` s body stun, `0.35` s headshot stun only at `>= 1000` u with `1.5` s per-target lockout.
-- **Billy Red 1 3D jump rework & balance pass** (`FuyukiNavBaker.Jump.cs`, `MapNavGrid.Jump.cs`, `BillyD.FirstPerson.cs`,
-  `MapNavigationTests.Jump.cs`, `FirstPersonAimOverlay.ReticleHud.cs`): prop-standing/mantle/anti-stuck 3D jumps,
-  bhop caps `−100` (`500`/`750`), R/W nerf, faster/lighter FPS W, FPS Q `0.60×`, under-reticle ammo+speed HUD.
+- **Ricardo combat and HUD follow-up** (`RicardoCombo.cs`, `RicardoQ.cs`, `RicardoT.cs`, `RicardoD.cs`, `RicardoDForms.cs`, `StrictRulesPanel.cs`, `UnitViews.RicardoAudio.cs`, `RicardoInteractionTests.cs`).
+  G protects Ricardo and blocks victim movement/Master W through impact (`AbilityVisual.RicardoT1Mdx` restored on G & T).
+  Q stuns only on the final kick; E stuns only on empowered hit 2 (`1.65 × STR` hit 1); F counter halts dashing attackers at contact, holds them until F/E/T lands (allowing Master W escape), and scales strictly upward (`0–4`: `1.15×`/`0.25` s, `5–9`: free E with `0.40` s base counter stun, `10`: free T); T stuns `0.3` s (`1.0` s marked); R allows Master W (`SealShortTeleport`) escape while Ricardo lands alone for ground AoE; Family D pushes allies `520` u with a cast voice line.
+  Strict Rules pick window is Buy Phase + first `10` s, stays active after death, hides expired banners, and grants `1×` A-blink (`<= 700` u) onto enemy violators (`IAttackMoveBlinkAbility`).
+  Overhead Vendetta Mark is ~3× larger and anchored cleanly above heads; active Strict Rules display the looming-Ricardo meme overhead mark (`UnitBars.RoundRule.cs`, `Assets/Fbt/View/Resources/Hud/ricardo_strict_active.png`) above living heroes; Ricardo SFX/Voice are leveled and `Hero_Ricardo_Music1.mp3` boosted.
+- **Ricardo talents and art** (`TalentVisuals.Ricardo.cs`, `StrictRulesPanel.cs`). The 14 nodes form
+  Ricardo's silhouette. Added violation artwork, ability and relic icons, top bar and pick portraits.
+- **Ricardo kit** (`RicardoD.cs`, `RicardoTalents.cs`, `RicardoTests.cs`). D grants +2 STR per stack,
+  shared strength-scaled Bleed, glow and looping music. Q and E slam into walls, W carries a target,
+  F counters at 0/5/10 stacks, R carries into the air, T slams the ground and G throws then dives.
+- **Ricardo GGST 3D model, intersection fixes & 17-clip retargeting** (`ricardo.fbx`, `ricardo.fbtmodel.json`,
+  `ricardo_base.png`, `ricardo_decal.png`) + **mastered Limbus audio** (`Assets/Art/Audio/Resources/Audio/Ricardo`).
+- **FPS Master/Len-cat controls, Alt HUD fix & bottom-left minimap** (`GameSettings.FirstPersonMaster`,
+  `GameSettings.FirstPersonMinimapBottom`, `HudChrome.AllowModifierClicks`, `PlayerInput.FirstPersonMaster.cs`).
 
 ## Not committed
 
 - Local HUD font assets, `Assets/Settings/PC_RPAsset.asset`, Unity project settings, Metal Bat audio source files,
-  and the exception log.
+  the exception log, and Billy animation metadata.
 
 ## Open threads, in order
 
-1. Play-mode feel check of **Billy the Kid** (Red 2 Quickdraw instant Q/W, targeted E rapid-Q stance & unstunnable R; Red 1 FPS 3D jumps onto cars/benches, highground railing drops, reticle HUD, 3P knife/jump anims) & **Hei**.
-2. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectile smoothness).
-3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX; expand Hei's kit when requested.
+1. Play-mode feel check of **Ricardo** (W hit timing, T and G impact scale vs R, top-right rule banner,
+   G grab/throw/leap camera and OST). Full Core has 55 known failures matching the pre-Ricardo run.
+2. Play-mode feel check of **Billy the Kid** (Red 2 Quickdraw, Red 1 FPS 3D jumps & FPS Master/Len controls) & **Hei**.
+3. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectile smoothness).
+4. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX; expand Hei's kit when requested.
