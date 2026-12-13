@@ -22,8 +22,11 @@ namespace Fbt.View
 
         enum BannerMode : byte { None = 0, Waiting = 1, Active = 2, Violated = 3 }
 
-        const int MinActivationSeconds = 0, MaxActivationSeconds = 90, DefaultActivationSeconds = 10;
+        const int MinActivationSeconds = 10, MaxActivationSeconds = 90, DefaultActivationSeconds = 10;
         const string DefaultModalSubtitle = "Выберите запрет на этот раунд и момент его активации";
+        const string NextRoundModalSubtitle = "Вы мертвы — выберите запрет на следующий раунд и момент его активации";
+        const string ConfirmCurrentText = "УТВЕРДИТЬ ПРАВИЛО";
+        const string ConfirmNextRoundText = "НАЗНАЧИТЬ НА СЛЕД. РАУНД";
         const float DefaultSafeTop = 46f, TopClearanceGap = 8f, TopRightMargin = 16f, MinBannerButtonOffset = 78f;
         const float CompactFaceW = 84f, CompactFaceH = 26f, ExpandedFaceW = 108f, ExpandedFaceH = 52f;
         const float ViolatedFaceW = 104f, ViolatedFaceH = 74f;
@@ -38,7 +41,7 @@ namespace Fbt.View
             new RuleOption(5, "Харам", "Запрещено применять все варианты свиней."),
         };
 
-        static readonly int[] TimePresets = { 0, 5, 10, 15, 20, 30, 45, 60 };
+        static readonly int[] TimePresets = { 10, 15, 20, 25, 30, 45, 60, 75 };
 
         static readonly Color PurpleBorder = HudTheme.Hex(0xB855FF), PurpleBright = HudTheme.Hex(0xE0A8FF), PurpleAccent = HudTheme.Hex(0xC84DFF);
         static readonly Color PurpleDeep = new Color(0.055f, 0.027f, 0.094f, 0.94f);
@@ -64,13 +67,14 @@ namespace Fbt.View
         readonly VisualElement[] ruleRadioDots = new VisualElement[Rules.Length];
         readonly Button[] presetButtons = new Button[TimePresets.Length];
         Label timeLabel, modalSubtitle;
-        string shownModalSubtitle;
+        Button confirmBtn;
+        string shownModalSubtitle, shownConfirmBtnText;
 
         VisualElement bannerRoot, bannerStack, faceFrame, goldTrimBar, placard, bannerBadge, progressTrack, progressFill;
         Image faceImage;
         Label bannerHeader, bannerBadgeLabel, bannerDesc;
 
-        int selectedRule = 1, selectedSeconds = DefaultActivationSeconds;
+        int selectedRule = 1, selectedSeconds = DefaultActivationSeconds, activeMinSeconds = MinActivationSeconds;
         int lastAutoOpenRound = -1, lastAutoOpenMatchSeq = -1, lastAutoOpenOwnerId = -1;
         RoundRuleViewState lastPickerState;
 
@@ -134,7 +138,7 @@ namespace Fbt.View
             if (hasPicker) lastPickerState = pickerState;
             bool hasBannerState = TryFindPrimaryBannerState(world, out var bannerState);
 
-            if (hasPicker && pickerState.InBuyPhase)
+            if (hasPicker && pickerState.InBuyPhase && !pickerState.PickingForNextRound)
             {
                 int roundNum = world.Rounds != null ? world.Rounds.RoundNumber : 0;
                 int matchSeq = world.Rounds != null ? world.Rounds.FreshMatchSeq : 0;
@@ -187,12 +191,18 @@ namespace Fbt.View
             }
         }
 
+        static int ResolveMinSeconds(in RoundRuleViewState state) =>
+            Mathf.Clamp(state.MinActivationSeconds > 0 ? state.MinActivationSeconds : MinActivationSeconds,
+                MinActivationSeconds, MaxActivationSeconds);
+
         void OpenModal(in RoundRuleViewState state)
         {
-            if (state.SelectedRule >= 1 && state.SelectedRule <= Rules.Length) selectedRule = state.SelectedRule;
+            activeMinSeconds = ResolveMinSeconds(state);
+            int existingRule = state.PickingForNextRound ? state.PendingNextRule : state.SelectedRule;
+            int existingSec = state.PickingForNextRound ? state.PendingNextActivationSeconds : state.ActivationSeconds;
+            if (existingRule >= 1 && existingRule <= Rules.Length) selectedRule = existingRule;
             else if (selectedRule < 1 || selectedRule > Rules.Length) selectedRule = 1;
-            if (state.SelectedRule > 0)
-                selectedSeconds = Mathf.Clamp(state.ActivationSeconds, MinActivationSeconds, MaxActivationSeconds);
+            selectedSeconds = Mathf.Clamp(existingRule > 0 ? existingSec : selectedSeconds, activeMinSeconds, MaxActivationSeconds);
 
             ApplySelectionVisuals();
             UpdateModalSubtitle(state);
@@ -202,14 +212,36 @@ namespace Fbt.View
 
         void UpdateModalSubtitle(in RoundRuleViewState state)
         {
-            if (modalSubtitle == null) return;
-            string text = state.PickWindowRemaining >= 0f
-                ? $"{DefaultModalSubtitle} · осталось {Mathf.CeilToInt(state.PickWindowRemaining)} с"
-                : DefaultModalSubtitle;
-            if (!string.Equals(shownModalSubtitle, text, StringComparison.Ordinal))
+            int minSec = ResolveMinSeconds(state);
+            if (minSec != activeMinSeconds || selectedSeconds < minSec)
             {
-                shownModalSubtitle = text;
-                modalSubtitle.text = text;
+                activeMinSeconds = minSec;
+                selectedSeconds = Mathf.Clamp(selectedSeconds, activeMinSeconds, MaxActivationSeconds);
+                ApplySelectionVisuals();
+            }
+
+            if (modalSubtitle != null)
+            {
+                string text = state.PickingForNextRound
+                    ? NextRoundModalSubtitle
+                    : state.PickWindowRemaining >= 0f
+                        ? $"{DefaultModalSubtitle} · осталось {Mathf.CeilToInt(state.PickWindowRemaining)} с"
+                        : DefaultModalSubtitle;
+                if (!string.Equals(shownModalSubtitle, text, StringComparison.Ordinal))
+                {
+                    shownModalSubtitle = text;
+                    modalSubtitle.text = text;
+                }
+            }
+
+            if (confirmBtn != null)
+            {
+                string btnText = state.PickingForNextRound ? ConfirmNextRoundText : ConfirmCurrentText;
+                if (!string.Equals(shownConfirmBtnText, btnText, StringComparison.Ordinal))
+                {
+                    shownConfirmBtnText = btnText;
+                    confirmBtn.text = btnText;
+                }
             }
         }
 
@@ -229,10 +261,26 @@ namespace Fbt.View
                 pickerBtnWrap.style.top = targetTop;
             }
 
-            string baseText = state.SelectedRule > 0 ? "ИЗМЕНИТЬ ПРАВИЛО СРЕДНЕГО" : "ВЫБРАТЬ ПРАВИЛО СРЕДНЕГО";
-            string text = state.PickWindowRemaining >= 0f
-                ? $"{baseText} ({Mathf.CeilToInt(state.PickWindowRemaining)} с)"
-                : baseText;
+            string text;
+            if (state.PickingForNextRound)
+            {
+                if (state.PendingNextRule >= 1 && state.PendingNextRule <= Rules.Length)
+                {
+                    var opt = GetRuleOption(state.PendingNextRule);
+                    text = $"СЛЕД. РАУНД: {opt.Title.ToUpperInvariant()} ({state.PendingNextActivationSeconds} с)";
+                }
+                else
+                {
+                    text = "ПРАВИЛО НА СЛЕД. РАУНД";
+                }
+            }
+            else
+            {
+                string baseText = state.SelectedRule > 0 ? "ИЗМЕНИТЬ ПРАВИЛО СРЕДНЕГО" : "ВЫБРАТЬ ПРАВИЛО СРЕДНЕГО";
+                text = state.PickWindowRemaining >= 0f
+                    ? $"{baseText} ({Mathf.CeilToInt(state.PickWindowRemaining)} с)"
+                    : baseText;
+            }
             if (!string.Equals(shownPickerBtnText, text, StringComparison.Ordinal))
             {
                 shownPickerBtnText = text;
@@ -475,7 +523,7 @@ namespace Fbt.View
 
         void SelectRule(int ruleId) { selectedRule = ruleId; ApplySelectionVisuals(); }
 
-        void SetActivationSeconds(int seconds) { selectedSeconds = Mathf.Clamp(seconds, MinActivationSeconds, MaxActivationSeconds); ApplySelectionVisuals(); }
+        void SetActivationSeconds(int seconds) { selectedSeconds = Mathf.Clamp(seconds, activeMinSeconds, MaxActivationSeconds); ApplySelectionVisuals(); }
 
         void ApplySelectionVisuals()
         {
@@ -488,10 +536,18 @@ namespace Fbt.View
                 ruleRadioDots[i].style.backgroundColor = sel ? PurpleBright : new Color(0.18f, 0.12f, 0.28f, 0.8f);
                 HudChrome.BorderColor(ruleRadioDots[i], sel ? GoldTrim : CardIdleBorder);
             }
-            if (timeLabel != null) timeLabel.text = $"Активация (с от начала раунда): {selectedSeconds} с";
+            if (timeLabel != null)
+            {
+                timeLabel.text = activeMinSeconds > MinActivationSeconds
+                    ? $"Активация (с от начала раунда): {selectedSeconds} с (мин. {activeMinSeconds} с)"
+                    : $"Активация (с от начала раунда): {selectedSeconds} с";
+            }
             for (int i = 0; i < TimePresets.Length; i++)
             {
-                bool active = TimePresets[i] == selectedSeconds;
+                bool allowed = TimePresets[i] >= activeMinSeconds;
+                bool active = allowed && TimePresets[i] == selectedSeconds;
+                presetButtons[i].SetEnabled(allowed);
+                presetButtons[i].style.opacity = allowed ? 1f : 0.35f;
                 presetButtons[i].style.backgroundColor = active ? ChipSelBg : ChipIdleBg;
                 HudChrome.BorderColor(presetButtons[i], active ? GoldTrim : CardIdleBorder);
                 presetButtons[i].style.color = active ? GoldSoft : HudTheme.Steel;
@@ -605,12 +661,14 @@ namespace Fbt.View
                 10.5f, HudTheme.Muted, center: true);
             note.style.whiteSpace = WhiteSpace.Normal; note.style.marginBottom = 10f;
 
-            window.Add(MakeStyledButton("УТВЕРДИТЬ ПРАВИЛО", "strict-rules-confirm-btn", 38f, 16f, 13f, 1.2f,
+            confirmBtn = MakeStyledButton(ConfirmCurrentText, "strict-rules-confirm-btn", 38f, 16f, 13f, 1.2f,
                 new Color(0.42f, 0.14f, 0.68f, 0.96f), GoldTrim, 1.5f, 4f, HudTheme.Hex(0xFFF6D6), () =>
                 {
                     net?.RequestSelectRoundRule(selectedRule, selectedSeconds);
                     Close();
-                }));
+                });
+            shownConfirmBtnText = ConfirmCurrentText;
+            window.Add(confirmBtn);
 
             modalOverlay.Add(window);
         }

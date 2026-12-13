@@ -676,6 +676,7 @@ namespace Fbt.Core
         internal override void OnRoundStarted(Simulation sim, Unit caster)
         {
             if (!sim.IsAuthority || caster == null) return;
+            strictRules.PromoteNextRoundRule(caster);
             int nemesisId = pendingNemesisUnitId;
             pendingNemesisUnitId = -1;
             roundDamageToRicardo.Clear();
@@ -748,6 +749,7 @@ namespace Fbt.Core
         internal override void ResetSnapshotState()
         {
             pendingNemesisUnitId = -1;
+            strictRules.ResetAll();
             OnRoundReset(null, null);
         }
 

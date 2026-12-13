@@ -504,6 +504,13 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseBleed * 2, vengBleed);
         }
 
+        static void ActivateStrictRule(Simulation sim, Unit ric, int ruleId)
+        {
+            Assert.IsTrue(sim.SelectRoundRule(ric, ruleId, activationSeconds: RicardoTalents.StrictRuleMinActivationSeconds));
+            Run(sim, RicardoTalents.StrictRuleMinActivationSeconds + 0.1);
+            Assert.IsTrue(GetRuleState(sim, ric).IsActive);
+        }
+
         [Test]
         public void YellowTalent_StrictRules_AllFiveRules_EnemyAllySelfPenalties_AndOncePerRoundCap()
         {
@@ -516,9 +523,7 @@ namespace Fbt.Core.Tests
                 var enemy = SpawnRic(sim, new Vector2(300f, 0f), team: 1);
                 var enemy2 = SpawnRic(sim, new Vector2(500f, 0f), team: 1);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
-                Assert.IsTrue(sim.SelectRoundRule(ric, ruleId, activationSeconds: 0));
-                sim.Step();
-                Assert.IsTrue(GetRuleState(sim, ric).IsActive);
+                ActivateStrictRule(sim, ric, ruleId);
                 return (sim, ric, ally, enemy, enemy2);
             }
 
@@ -531,9 +536,7 @@ namespace Fbt.Core.Tests
                 var enemy = SpawnRic(sim, fuyukiNav.NearestFree(origin + new Vector2(3600f, 0f), MapNavGrid.ZoneArena), team: 1);
                 var enemy2 = SpawnRic(sim, fuyukiNav.NearestFree(origin + new Vector2(3800f, 0f), MapNavGrid.ZoneArena), team: 1);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoMaster, activationSeconds: 0));
-                sim.Step();
-                Assert.IsTrue(GetRuleState(sim, ric).IsActive);
+                ActivateStrictRule(sim, ric, RicardoTalents.RuleNoMaster);
                 Assert.IsFalse(sim.IsVisibleToTeam(enemy, ric.Team));
                 sim.SpawnMaster(enemy, Loadouts.Rin);
                 sim.SpawnMaster(enemy2, Loadouts.Rin);
@@ -557,7 +560,7 @@ namespace Fbt.Core.Tests
 
                 Assert.IsTrue(sim.Apply(enemy2, Order.Cast(3, Vector2.Zero).WithMaster()));
                 Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy2));
-                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, 0));
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, 25));
             }
 
             // 2. RuleNoCombo: G combo cast violates rule.
@@ -624,9 +627,9 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void YellowTalent_StrictRules_PickWindowFirstTenSeconds_RoundTiming_Expiry_AndDeadOwnerEnforcement()
+        public void YellowTalent_StrictRules_PickWindowFirstFifteenSeconds_MinTenSecDelay_Expiry_AndDeadOwnerEnforcement()
         {
-            // 1. Buy phase + first 10 s of round combat; activation time is measured from round start; expires cleanly.
+            // 1. Buy phase + first 15 s of round combat; minimum 10 s activation delay (never instant); expires cleanly.
             {
                 var sim = new Simulation();
                 sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 5f, zoneActivationDelay: 120f);
@@ -639,6 +642,9 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(buyState.InBuyPhase);
                 Assert.IsTrue(buyState.CanPickNow);
                 Assert.Less(buyState.PickWindowRemaining, 0f);
+                Assert.AreEqual(10, buyState.MinActivationSeconds);
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 9));
 
                 Run(sim, 3.05); // finish buy phase
                 Assert.IsFalse(sim.Rounds.InBuyPhase);
@@ -646,18 +652,22 @@ namespace Fbt.Core.Tests
                 Run(sim, 4.0);
                 var openState = GetRuleState(sim, ric);
                 Assert.IsTrue(openState.CanPickNow);
-                Assert.AreEqual(6.0f, openState.PickWindowRemaining, 0.2f);
+                Assert.AreEqual(11.0f, openState.PickWindowRemaining, 0.25f);
+                Assert.AreEqual(15, openState.MinActivationSeconds); // roundElapsed ~4.05 s -> ceil(4.05) + 10 = 15 s
+                // At t ~4.05 s, selecting 10 s or 13 s (< floor(4.05) + 10) must be rejected so rules can never trigger in under 10 s.
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 10));
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 13));
 
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 10));
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 15));
                 Run(sim, 0.2);
                 var waitState = GetRuleState(sim, ric);
                 Assert.IsFalse(waitState.CanPickNow);
                 Assert.IsFalse(waitState.IsActive);
                 Assert.IsFalse(waitState.Expired);
 
-                // Must activate at t = 10 s from round start (~5.8 s later), not 10 s after selection.
-                Run(sim, 5.2);
-                Assert.IsFalse(GetRuleState(sim, ric).IsActive, "Should not activate before 10 s of round combat.");
+                // Must activate at t = 15 s from round start (~10.8 s later), not earlier.
+                Run(sim, 10.2);
+                Assert.IsFalse(GetRuleState(sim, ric).IsActive, "Should not activate before 15 s of round combat.");
                 Run(sim, 0.8);
                 var activeState = GetRuleState(sim, ric);
                 Assert.IsTrue(activeState.IsActive);
@@ -671,27 +681,33 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(expiredState.Expired);
             }
 
-            // 2. Pick window closes after 10 s; unlocking mid-round cannot bypass it; next round reopens window.
+            // 2. Pick window stays open past 10 s up to 15 s, closes after 15 s; unlocking mid-round cannot bypass it; next round reopens window.
             {
                 var sim = new Simulation();
                 sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
                 var ric = SpawnRic(sim, Vector2.Zero);
                 SpawnIkki(sim, new Vector2(400f, 0f), team: 1);
 
-                Run(sim, RicardoTalents.StrictRulePickWindow + 0.25);
+                Run(sim, 12.0);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                var stillOpen = GetRuleState(sim, ric);
+                Assert.IsTrue(stillOpen.CanPickNow, "15 s pick window must still be open at t = 12 s.");
+                Assert.AreEqual(3.0f, stillOpen.PickWindowRemaining, 0.25f);
+                Assert.AreEqual(22, stillOpen.MinActivationSeconds);
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 12), "Cannot activate immediately at t = 12 s.");
 
+                Run(sim, 3.25); // past 15 s
                 var closed = GetRuleState(sim, ric);
                 Assert.IsFalse(closed.CanPickNow);
                 Assert.AreEqual(0f, closed.PickWindowRemaining, 0.01f);
-                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 15));
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 30));
 
                 sim.EndRound(1);
                 sim.StartRound();
                 var nextRound = GetRuleState(sim, ric);
                 Assert.IsTrue(nextRound.CanPickNow);
                 Assert.AreEqual(RicardoTalents.StrictRulePickWindow, nextRound.PickWindowRemaining, 0.15f);
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 10));
             }
 
             // 3. Dead Ricardo still enforces an active round rule on cast & item usage (e.g. 2v2 after Ricardo falls).
@@ -702,9 +718,7 @@ namespace Fbt.Core.Tests
                 var ally = SpawnIkki(sim, new Vector2(-200f, 0f), team: 0);
                 var enemy = SpawnIkki(sim, new Vector2(300f, 0f), team: 1);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
-                sim.Step();
-                Assert.IsTrue(GetRuleState(sim, ric).IsActive);
+                ActivateStrictRule(sim, ric, RicardoTalents.RuleNoBeer);
 
                 sim.ApplyDamage(enemy, ric, 99999f, isDirect: true);
                 Assert.IsFalse(ric.IsAlive);
@@ -723,8 +737,7 @@ namespace Fbt.Core.Tests
                 var enemy = SpawnIkki(sim, new Vector2(300f, 0f), team: 1);
                 sim.SpawnMaster(enemy, Loadouts.Rin);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoMaster, activationSeconds: 0));
-                sim.Step();
+                ActivateStrictRule(sim, ric, RicardoTalents.RuleNoMaster);
                 sim.ApplyDamage(enemy, ric, 99999f, isDirect: true);
                 Assert.IsFalse(ric.IsAlive);
 
@@ -733,16 +746,18 @@ namespace Fbt.Core.Tests
                     "Active StrictRules must still punish Master cast violation after Ricardo dies.");
             }
 
-            // 4. Sandbox mode (!Rounds.Enabled) remains unrestricted for testing.
+            // 4. Sandbox mode (!Rounds.Enabled) keeps unrestricted pick window while still requiring >= 10 s activation delay.
             {
                 var sim = new Simulation();
                 var ric = SpawnRic(sim, Vector2.Zero);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
-                Run(sim, 15.0);
+                Run(sim, 20.0);
                 var sandboxState = GetRuleState(sim, ric);
                 Assert.IsTrue(sandboxState.CanPickNow);
                 Assert.Less(sandboxState.PickWindowRemaining, 0f);
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+                Assert.AreEqual(10, sandboxState.MinActivationSeconds);
+                Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
+                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 10));
             }
         }
 
@@ -756,8 +771,7 @@ namespace Fbt.Core.Tests
                 var ric = SpawnRic(sim, Vector2.Zero);
                 var enemy = SpawnIkki(sim, new Vector2(820f, 0f), team: 1);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
-                sim.Step();
+                ActivateStrictRule(sim, ric, RicardoTalents.RuleNoBeer);
 
                 Assert.IsTrue(sim.TryAddItem(enemy, ItemId.CraftBeer) && sim.Apply(enemy, Order.UseItem(0)));
                 var pen = RicardoStrictRulePenaltyModifier.Of(enemy);
@@ -806,8 +820,7 @@ namespace Fbt.Core.Tests
                 var ally = SpawnIkki(sim, new Vector2(300f, 0f), team: 0);
                 SpawnIkki(sim, new Vector2(900f, 0f), team: 1);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
-                Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, activationSeconds: 0));
-                sim.Step();
+                ActivateStrictRule(sim, ric, RicardoTalents.RuleNoBeer);
 
                 Assert.IsTrue(sim.TryAddItem(ally, ItemId.CraftBeer) && sim.Apply(ally, Order.UseItem(0)));
                 var pen = RicardoStrictRulePenaltyModifier.Of(ally);
@@ -984,6 +997,81 @@ namespace Fbt.Core.Tests
                 Assert.Less(bystander.Health, bystanderHpBefore - 200f,
                     "10-stack counter T must still slam the ground in place and hit bystanders.");
             }
+        }
+
+        [Test]
+        public void YellowTalent_StrictRules_DeadRicardoCanQueueAndChangeNextRoundRule_PromotedOnNextRoundStart()
+        {
+            var sim = new Simulation();
+            sim.StartMatch(new Vector2(-1000f, 0f), new Vector2(1000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+            var ric = SpawnRic(sim, Vector2.Zero);
+            var ally = SpawnIkki(sim, new Vector2(-200f, 0f), team: 0);
+            var enemy = SpawnIkki(sim, new Vector2(300f, 0f), team: 1);
+
+            Assert.AreEqual(11.0f, RicardoE.Of(ric).Cooldown, 0.01f);
+            Assert.AreEqual(22.0f, RicardoR.Of(ric).Cooldown, 0.01f);
+            Assert.AreEqual(8.0f, RicardoR.Of(ric).MissCooldown, 0.01f);
+
+            // Dead Ricardo without StrictRules talent still cannot queue a next-round rule.
+            sim.ApplyDamage(enemy, ric, 99999f, isDirect: true);
+            Assert.IsFalse(ric.IsAlive);
+            Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleHaram, activationSeconds: 10));
+
+            // Unlocking StrictRules while dead immediately opens next-round pre-selection.
+            Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+            var deadState = GetRuleState(sim, ric);
+            Assert.IsTrue(deadState.CanPickNow);
+            Assert.IsTrue(deadState.PickingForNextRound);
+            Assert.AreEqual(0, deadState.PendingNextRule);
+
+            // Start a fresh round where Ricardo sets a current-round rule, dies, and pre-selects next round's rule.
+            sim.StartRound();
+            Assert.IsTrue(ric.IsAlive);
+            ActivateStrictRule(sim, ric, RicardoTalents.RuleNoBeer);
+
+            sim.ApplyDamage(enemy, ric, 99999f, isDirect: true);
+            Assert.IsFalse(ric.IsAlive);
+            Assert.IsTrue(ally.IsAlive);
+
+            // Dead Ricardo still cannot queue < 10 s activation delay for next round.
+            Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleHaram, activationSeconds: 0));
+            Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleHaram, activationSeconds: 9));
+
+            // Queue rule for next round, then change it — current round's active RuleNoBeer stays untouched.
+            Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleHaram, activationSeconds: 15));
+            var queued = GetRuleState(sim, ric);
+            Assert.IsTrue(queued.CanPickNow && queued.PickingForNextRound);
+            Assert.IsTrue(queued.IsActive && queued.SelectedRule == RicardoTalents.RuleNoBeer);
+            Assert.AreEqual(RicardoTalents.RuleHaram, queued.PendingNextRule);
+            Assert.AreEqual(15, queued.PendingNextActivationSeconds);
+
+            Assert.IsTrue(sim.SelectRoundRule(ric, RicardoTalents.RuleNoCombo, activationSeconds: 10));
+            queued = GetRuleState(sim, ric);
+            Assert.AreEqual(RicardoTalents.RuleNoCombo, queued.PendingNextRule);
+            Assert.AreEqual(10, queued.PendingNextActivationSeconds);
+
+            // Snapshot round-trips the queued next-round rule cleanly.
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, Snapshot(sim));
+            var mRic = mirror.GetUnit(ric.Id);
+            var mirrorState = GetRuleState(mirror, mRic);
+            Assert.AreEqual(RicardoTalents.RuleNoCombo, mirrorState.PendingNextRule);
+            Assert.AreEqual(10, mirrorState.PendingNextActivationSeconds);
+            Assert.IsTrue(mirrorState.PickingForNextRound);
+
+            // Starting the next round revives Ricardo and automatically promotes the queued rule (activating after 10 s).
+            sim.StartRound();
+            Assert.IsTrue(ric.IsAlive);
+            var promoted = GetRuleState(sim, ric);
+            Assert.IsFalse(promoted.PickingForNextRound);
+            Assert.IsFalse(promoted.CanPickNow);
+            Assert.AreEqual(RicardoTalents.RuleNoCombo, promoted.SelectedRule);
+            Assert.AreEqual(10, promoted.ActivationSeconds);
+            Assert.AreEqual(0, promoted.PendingNextRule);
+            Run(sim, 9.5);
+            Assert.IsFalse(GetRuleState(sim, ric).IsActive, "Promoted rule must wait full 10 s before activating.");
+            Run(sim, 0.7);
+            Assert.IsTrue(GetRuleState(sim, ric).IsActive, "Promoted next-round rule must activate at its scheduled time.");
         }
     }
 }

@@ -101,7 +101,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time" "0.06"
-			"custom_cooldown" "13.0"
+			"custom_cooldown" "11.0"
 			"cast_range" "620"
 			"behind_offset" "95"
 			"dash_speed" "2400"
@@ -148,8 +148,8 @@
 		"AbilityValues"
 		{
 			"custom_cast_time" "0.08"
-			"custom_cooldown" "26.0"
-			"miss_cooldown" "10.0"
+			"custom_cooldown" "22.0"
+			"miss_cooldown" "8.0"
 			"dash_distance" "720"
 			"dash_speed" "2200"
 			"catch_radius" "130"
