@@ -1,0 +1,225 @@
+{
+  "primaryMeshSource": "ricardo.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_RicardoBase",
+      "texture": "ricardo_base.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_RicardoDecal",
+      "texture": "ricardo_decal.png",
+      "twoSided": true,
+      "alphaClip": true
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand_ready",
+      "source": "ricardo.fbx",
+      "startFrame": 0,
+      "endFrame": 30,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_1",
+      "source": "ricardo.fbx",
+      "startFrame": 42,
+      "endFrame": 73,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "attack_2",
+      "source": "ricardo.fbx",
+      "startFrame": 85,
+      "endFrame": 116,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_one",
+      "source": "ricardo.fbx",
+      "startFrame": 128,
+      "endFrame": 175,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_two",
+      "source": "ricardo.fbx",
+      "startFrame": 187,
+      "endFrame": 242,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_three",
+      "source": "ricardo.fbx",
+      "startFrame": 254,
+      "endFrame": 294,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_four_two",
+      "source": "ricardo.fbx",
+      "startFrame": 306,
+      "endFrame": 357,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_four_one",
+      "source": "ricardo.fbx",
+      "startFrame": 369,
+      "endFrame": 420,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_five",
+      "source": "ricardo.fbx",
+      "startFrame": 432,
+      "endFrame": 464,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_one",
+      "source": "ricardo.fbx",
+      "startFrame": 476,
+      "endFrame": 516,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_two",
+      "source": "ricardo.fbx",
+      "startFrame": 528,
+      "endFrame": 679,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "ricardo.fbx",
+      "startFrame": 691,
+      "endFrame": 708,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "death",
+      "source": "ricardo.fbx",
+      "startFrame": 720,
+      "endFrame": 745,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_slam_three",
+      "source": "ricardo.fbx",
+      "startFrame": 757,
+      "endFrame": 771,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "spell_throw",
+      "source": "ricardo.fbx",
+      "startFrame": 783,
+      "endFrame": 822,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "stand",
+      "source": "ricardo.fbx",
+      "startFrame": 834,
+      "endFrame": 869,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.16,
+      "fadeOut": 0.16,
+      "bodygroups": []
+    },
+    {
+      "name": "spell",
+      "source": "ricardo.fbx",
+      "startFrame": 881,
+      "endFrame": 900,
+      "framerate": 30.0,
+      "looping": false,
+      "smoothLoop": false,
+      "fadeIn": 0.12,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    }
+  ]
+}

@@ -11,6 +11,10 @@ namespace Fbt.View
         const float BillyFreeFpTargetFov = 74f;
         const float BillyFreeFpMinPitch = -65f;
         const float BillyFreeFpMaxPitch = 75f;
+        const float BillyLenCatFpEyeHeight = 0.72f;
+        const float BillyLenCatFpTargetFov = 78f;
+        const float BillyLenCatFpMinPitch = -45f;
+        const float BillyLenCatFpMaxPitch = 65f;
         const int BillyFpRangeRingSegments = 96;
         const float BillyFpGunFov = 50f;
         const float BillyFpGunScale = 0.96f;
@@ -61,10 +65,11 @@ namespace Fbt.View
             public float WalkBobAmp;
             public Vector3 PrevOwnWorldPos;
             public bool HasPrevOwnPos;
-            public float PrevJumpHeightM;
+            public bool PrevAirborne;
             public float JumpVelMps;
             public float LandingDip;
             public float SmoothedRangeRadiusM;
+            public bool WasControllingCat;
 
             public void Reset()
             {
@@ -84,15 +89,16 @@ namespace Fbt.View
                 WalkBobPhase = 0f;
                 WalkBobAmp = 0f;
                 HasPrevOwnPos = false;
-                PrevJumpHeightM = 0f;
+                PrevAirborne = false;
                 JumpVelMps = 0f;
                 LandingDip = 0f;
                 SmoothedRangeRadiusM = 0f;
+                WasControllingCat = false;
             }
 
             public void ResetJump()
             {
-                PrevJumpHeightM = 0f;
+                PrevAirborne = false;
                 JumpVelMps = 0f;
                 LandingDip = 0f;
             }
@@ -262,9 +268,84 @@ namespace Fbt.View
             return raw;
         }
 
-        bool IsOwnBillyPermanentFirstPerson(Unit unit) =>
-            unit != null && unit.IsAlive && BillyTalents.HasFirstPerson(unit)
-            && (playerInput == null || (!playerInput.ControllingMaster && !playerInput.CanCommandInspected));
+        bool IsOwnBillyPermanentFirstPerson(Unit unit)
+        {
+            if (unit == null || !unit.IsAlive || !BillyTalents.HasFirstPerson(unit)) return false;
+            bool masterBlocks = playerInput != null
+                && (playerInput.CanCommandInspected || (playerInput.ControllingMaster && !GameSettings.Current.FirstPersonMaster));
+            return !masterBlocks;
+        }
+
+        bool TryGetOwnFirstPersonMasterCat(Simulation world, Unit ownHero, out Unit lenCat, out Entry catEntry)
+        {
+            lenCat = null;
+            catEntry = null;
+            if (world == null || ownHero == null || playerInput == null
+                || !playerInput.ControllingMaster || playerInput.CanCommandInspected
+                || !GameSettings.Current.FirstPersonMaster)
+                return false;
+            var master = world.GetMaster(ownHero);
+            if (master == null || master.MasterState != MasterState.Active || !master.MasterIsLenCat)
+                return false;
+            if ((uint)master.Id >= (uint)entries.Count || entries[master.Id]?.Transform == null)
+                return false;
+            lenCat = master;
+            catEntry = entries[master.Id];
+            return true;
+        }
+
+        void ApplyLenCatFirstPersonCamera(Unit lenCat, Entry catEntry, float dt, bool stepBob)
+        {
+            var st = billyComboState;
+            if (!st.WasControllingCat)
+            {
+                st.WasControllingCat = true;
+                st.HasPrevOwnPos = false;
+                st.WalkBobAmp = 0f;
+                st.ResetJump();
+            }
+            st.FreeFpBlend = 1f;
+
+            Vector3 catPos = catEntry.Transform.position;
+            if (stepBob)
+            {
+                if (st.HasPrevOwnPos && dt > 1e-4f)
+                {
+                    Vector3 d = catPos - st.PrevOwnWorldPos;
+                    d.y = 0f;
+                    float speedMps = d.magnitude / dt;
+                    float targetAmp = Mathf.Clamp01(speedMps / 4.2f);
+                    st.WalkBobAmp = Mathf.MoveTowards(st.WalkBobAmp, targetAmp, dt * 6.5f);
+                    if (st.WalkBobAmp > 0.02f)
+                        st.WalkBobPhase += dt * (7.5f + speedMps * 0.65f);
+                }
+                else
+                {
+                    st.WalkBobAmp = 0f;
+                }
+                st.PrevOwnWorldPos = catPos;
+                st.HasPrevOwnPos = true;
+            }
+
+            var aimFwd = catEntry.Transform.forward;
+            aimFwd.y = 0f;
+            if (aimFwd.sqrMagnitude < 1e-5f) aimFwd = Vector3.forward;
+            else aimFwd.Normalize();
+
+            ActiveFirstPersonCamera = new FirstPersonCameraState
+            {
+                Active = true,
+                IsFreeMode = true,
+                EyePosition = catPos + Vector3.up * BillyLenCatFpEyeHeight,
+                InitialForward = aimFwd,
+                Blend = 1f,
+                TargetFov = BillyLenCatFpTargetFov,
+                MinPitch = BillyLenCatFpMinPitch,
+                MaxPitch = BillyLenCatFpMaxPitch,
+                AimReady = true,
+            };
+            FirstPersonHiddenUnitId = lenCat.Id;
+        }
 
         internal void TriggerBillyFpRecoil(Unit unit, float strength, bool spinCylinder, bool spawnMuzzleFlash = true)
         {
@@ -336,69 +417,83 @@ namespace Fbt.View
                 {
                     var st = billyComboState;
                     float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-                    st.FreeFpBlend = Mathf.MoveTowards(st.FreeFpBlend, 1f, dt * 4.5f);
-
-                    Vector3 worldPos = e.Transform.position;
-                    var bd = BillyD.Of(unit);
-                    float curJumpHeightM = bd != null ? bd.JumpHeight * WorldScale.MetersPerUnit : 0f;
-                    float curJumpVelMps = bd != null ? bd.JumpVelocity * WorldScale.MetersPerUnit : 0f;
-                    bool airborne = curJumpHeightM > 0.02f;
-                    if (st.HasPrevOwnPos && dt > 1e-4f)
+                    if (TryGetOwnFirstPersonMasterCat(world, unit, out var lenCat, out var catEntry))
                     {
-                        Vector3 d = worldPos - st.PrevOwnWorldPos;
-                        d.y = 0f;
-                        float speedMps = d.magnitude / dt;
-                        float targetAmp = airborne ? 0f : Mathf.Clamp01(speedMps / 4.2f);
-                        st.WalkBobAmp = Mathf.MoveTowards(st.WalkBobAmp, targetAmp, dt * 6.5f);
-                        if (st.WalkBobAmp > 0.02f)
-                            st.WalkBobPhase += dt * (7.5f + speedMps * 0.65f);
+                        ApplyLenCatFirstPersonCamera(lenCat, catEntry, dt, stepBob: false);
                     }
                     else
                     {
-                        st.WalkBobAmp = 0f;
+                        if (st.WasControllingCat)
+                        {
+                            st.WasControllingCat = false;
+                            st.HasPrevOwnPos = false;
+                            st.WalkBobAmp = 0f;
+                            st.ResetJump();
+                        }
+                        st.FreeFpBlend = Mathf.MoveTowards(st.FreeFpBlend, 1f, dt * 4.5f);
+
+                        Vector3 worldPos = e.Transform.position;
+                        var bd = BillyD.Of(unit);
+                        float curJumpVelMps = bd != null ? bd.JumpVelocity * WorldScale.MetersPerUnit : 0f;
+                        bool airborne = bd != null && bd.IsAirborne;
+                        if (st.HasPrevOwnPos && dt > 1e-4f)
+                        {
+                            Vector3 d = worldPos - st.PrevOwnWorldPos;
+                            d.y = 0f;
+                            float speedMps = d.magnitude / dt;
+                            float targetAmp = airborne ? 0f : Mathf.Clamp01(speedMps / 4.2f);
+                            st.WalkBobAmp = Mathf.MoveTowards(st.WalkBobAmp, targetAmp, dt * 6.5f);
+                            if (st.WalkBobAmp > 0.02f)
+                                st.WalkBobPhase += dt * (7.5f + speedMps * 0.65f);
+                        }
+                        else
+                        {
+                            st.WalkBobAmp = 0f;
+                        }
+                        st.PrevOwnWorldPos = worldPos;
+                        st.HasPrevOwnPos = true;
+
+                        // Subtle camera/viewmodel landing dip driven by Core's network-synced jump arc (both ground and prop landings).
+                        if (dt > 0f && !VfxPlayer.Paused)
+                        {
+                            if (st.PrevAirborne && !airborne)
+                                st.LandingDip = Mathf.Max(st.LandingDip, 0.075f);
+                            if (st.LandingDip > 0f)
+                                st.LandingDip = Mathf.MoveTowards(st.LandingDip, 0f, (0.36f + st.LandingDip * 4.5f) * dt);
+                        }
+                        st.PrevAirborne = airborne;
+                        st.JumpVelMps = curJumpVelMps;
+
+                        var aimFwd = e.Transform.forward;
+                        aimFwd.y = 0f;
+                        if (aimFwd.sqrMagnitude < 1e-5f) aimFwd = Vector3.forward;
+                        else aimFwd.Normalize();
+
+                        Vector3 eyePos = worldPos + Vector3.up * (BillyFpEyeHeight - st.LandingDip);
+                        ActiveFirstPersonCamera = new FirstPersonCameraState
+                        {
+                            Active = true,
+                            IsFreeMode = true,
+                            EyePosition = eyePos,
+                            InitialForward = aimFwd,
+                            Blend = st.FreeFpBlend,
+                            TargetFov = BillyFreeFpTargetFov,
+                            MinPitch = BillyFreeFpMinPitch,
+                            MaxPitch = BillyFreeFpMaxPitch,
+                            AimReady = true,
+                            RecoilPitch = st.RecoilKick * 2.5f,
+                            RecoilYaw = st.RecoilYawKick * 0.9f,
+                            RecoilRoll = st.RecoilRollKick * 1.3f,
+                        };
+                        if (st.FreeFpBlend > 0.35f)
+                            FirstPersonHiddenUnitId = unit.Id;
                     }
-                    st.PrevOwnWorldPos = worldPos;
-                    st.HasPrevOwnPos = true;
-
-                    // Subtle camera/viewmodel landing dip driven by Core's network-synced jump arc.
-                    if (dt > 0f && !VfxPlayer.Paused)
-                    {
-                        if (st.PrevJumpHeightM > 0.04f && curJumpHeightM <= 0.01f)
-                            st.LandingDip = Mathf.Max(st.LandingDip, 0.075f);
-                        if (st.LandingDip > 0f)
-                            st.LandingDip = Mathf.MoveTowards(st.LandingDip, 0f, (0.36f + st.LandingDip * 4.5f) * dt);
-                    }
-                    st.PrevJumpHeightM = curJumpHeightM;
-                    st.JumpVelMps = curJumpVelMps;
-
-                    var aimFwd = e.Transform.forward;
-                    aimFwd.y = 0f;
-                    if (aimFwd.sqrMagnitude < 1e-5f) aimFwd = Vector3.forward;
-                    else aimFwd.Normalize();
-
-                    Vector3 eyePos = worldPos + Vector3.up * (BillyFpEyeHeight - st.LandingDip);
-                    ActiveFirstPersonCamera = new FirstPersonCameraState
-                    {
-                        Active = true,
-                        IsFreeMode = true,
-                        EyePosition = eyePos,
-                        InitialForward = aimFwd,
-                        Blend = st.FreeFpBlend,
-                        TargetFov = BillyFreeFpTargetFov,
-                        MinPitch = BillyFreeFpMinPitch,
-                        MaxPitch = BillyFreeFpMaxPitch,
-                        AimReady = true,
-                        RecoilPitch = st.RecoilKick * 2.5f,
-                        RecoilYaw = st.RecoilYawKick * 0.9f,
-                        RecoilRoll = st.RecoilRollKick * 1.3f,
-                    };
-                    if (st.FreeFpBlend > 0.35f)
-                        FirstPersonHiddenUnitId = unit.Id;
                 }
                 else if (ownHeroUnit)
                 {
                     billyComboState.FreeFpBlend = 0f;
                     billyComboState.HasPrevOwnPos = false;
+                    billyComboState.WasControllingCat = false;
                     billyComboState.ResetJump();
                     billyKnifeState.Reset();
                     DeactivateAllBillyViewmodelRigs();
@@ -408,6 +503,7 @@ namespace Fbt.View
 
             if (ownHeroUnit)
             {
+                billyComboState.WasControllingCat = false;
                 billyComboState.ResetJump();
                 billyKnifeState.Reset();
                 DeactivateAllBillyViewmodelRigs();
@@ -656,6 +752,22 @@ namespace Fbt.View
             {
                 if (IsOwnBillyPermanentFirstPerson(ownUnit))
                 {
+                    if (TryGetOwnFirstPersonMasterCat(world, ownUnit, out var lenCat, out var catEntry))
+                    {
+                        st.ExitFade = 0f;
+                        ApplyLenCatFirstPersonCamera(lenCat, catEntry, dt, stepBob: true);
+                        DeactivateAllBillyViewmodelRigs();
+                        HideBillyFpRangeRing();
+                        HoverOutlineRenderFeature.ClearNoirAim();
+                        FirstPersonKnifeEquipped = false;
+                        FirstPersonTargetLock = FirstPersonLockKind.None;
+                        FirstPersonLockedTargetDistance = -1f;
+                        return;
+                    }
+
+                    bool controllingNonCatMaster = playerInput != null
+                        && playerInput.ControllingMaster
+                        && GameSettings.Current.FirstPersonMaster;
                     SyncAndStepBillyViewmodels(ownUnit, dt, worldPaused);
                     FirstPersonKnifeEquipped = billyKnifeState.Equipped;
                     st.ExitFade = 0f;
@@ -681,7 +793,7 @@ namespace Fbt.View
                     var freeLock = FirstPersonLockKind.None;
                     var fCam = Camera.main;
                     var billyQ = BillyQ.Of(ownUnit);
-                    if (world != null && fCam != null && billyQ != null && freeBlend > 0.4f)
+                    if (!controllingNonCatMaster && world != null && fCam != null && billyQ != null && freeBlend > 0.4f)
                     {
                         Vector3 rayD = cachedFollowCam != null && cachedFollowCam.IsFirstPersonActive
                             ? cachedFollowCam.FirstPersonForward
@@ -722,6 +834,7 @@ namespace Fbt.View
                         }
                     }
                     FirstPersonTargetLock = freeLock;
+                    FirstPersonLockedTargetDistance = -1f;
 
                     billyNoirGunParts.Clear();
                     Texture viewmodelTex;
@@ -751,7 +864,10 @@ namespace Fbt.View
                         alpha: freeBlend,
                         muzzleGlow: billyKnifeState.Equipped ? 0f : st.MuzzleGlow,
                         phase: st.Phase);
-                    UpdateBillyFpRangeRing(ownUnit, freeBlend, dt);
+                    if (controllingNonCatMaster)
+                        HideBillyFpRangeRing();
+                    else
+                        UpdateBillyFpRangeRing(ownUnit, freeBlend, dt);
                     return;
                 }
 
@@ -771,6 +887,7 @@ namespace Fbt.View
                     HoverOutlineRenderFeature.ClearNoirAim();
                 }
                 FirstPersonTargetLock = FirstPersonLockKind.None;
+                FirstPersonLockedTargetDistance = -1f;
                 return;
             }
 
@@ -803,6 +920,7 @@ namespace Fbt.View
             // Gather all living visible enemies for X-ray & vivid color pop, and test exact 3D model/head crosshair alignment.
             billyNoirEnemies.Clear();
             var targetLock = FirstPersonLockKind.None;
+            float lockedDist = -1f;
             Vector3 camFwd = cachedFollowCam != null && cachedFollowCam.IsFirstPersonActive
                 ? cachedFollowCam.FirstPersonForward
                 : (Camera.main != null ? Camera.main.transform.forward : Vector3.forward);
@@ -837,17 +955,32 @@ namespace Fbt.View
                     }
 
                     // Exact same 3D model / head silhouette evaluation as BillyCombo in Core!
-                    if (hasRayDir && targetLock != FirstPersonLockKind.Head)
+                    if (hasRayDir)
                     {
                         var zone = gc.EvaluateShotZone(world, ownUnit.Position, rayOriginZ, rayDir2, rayPitch, u);
                         if (zone == BillyShotZone.Head)
-                            targetLock = FirstPersonLockKind.Head;
-                        else if (zone == BillyShotZone.Body && targetLock == FirstPersonLockKind.None)
-                            targetLock = FirstPersonLockKind.Body;
+                        {
+                            float d = System.Numerics.Vector2.Distance(ownUnit.Position, u.Position);
+                            if (targetLock != FirstPersonLockKind.Head || lockedDist < 0f || d < lockedDist)
+                            {
+                                targetLock = FirstPersonLockKind.Head;
+                                lockedDist = d;
+                            }
+                        }
+                        else if (zone == BillyShotZone.Body && targetLock != FirstPersonLockKind.Head)
+                        {
+                            float d = System.Numerics.Vector2.Distance(ownUnit.Position, u.Position);
+                            if (targetLock != FirstPersonLockKind.Body || lockedDist < 0f || d < lockedDist)
+                            {
+                                targetLock = FirstPersonLockKind.Body;
+                                lockedDist = d;
+                            }
+                        }
                     }
                 }
             }
             FirstPersonTargetLock = targetLock;
+            FirstPersonLockedTargetDistance = lockedDist;
 
             // Assemble 1st-person revolver viewmodel matrices in camera-local space!
             bool stayInFp = BillyTalents.HasFirstPerson(ownUnit);

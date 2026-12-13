@@ -113,6 +113,7 @@ namespace Fbt.View
                 inMaster ? new Color(HudTheme.Crimson.r, HudTheme.Crimson.g, HudTheme.Crimson.b, 0.55f) : Color.clear);
 
             var cardUnit = inMaster ? ownHero : master;
+            masterCardUnit = cardUnit;
             var look = HeroVisual.For(cardUnit.Loadout);
             var tex = look.PortraitTexture;
             if (tex != shownCardPortrait && masterCardArt != null)
@@ -141,13 +142,17 @@ namespace Fbt.View
                 HudChrome.SetClass(masterCardState, "live", st == "В БОЮ" || st == "СЛУГА");
             }
 
-            masterSealPips?.SetSeals(master.MasterMana, master.MasterMaxMana);
-
-            if ((master.MasterMana != shownSealsCur || master.MasterMaxMana != shownSealsMax) && masterCardSeals != null)
+            HudChrome.SetDisplay(masterSealPips, !inMaster);
+            HudChrome.SetDisplay(masterCardSeals, !inMaster);
+            if (!inMaster)
             {
-                shownSealsCur = master.MasterMana;
-                shownSealsMax = master.MasterMaxMana;
-                masterCardSeals.text = $"{shownSealsCur} / {shownSealsMax}";
+                masterSealPips?.SetSeals(master.MasterMana, master.MasterMaxMana);
+                if ((master.MasterMana != shownSealsCur || master.MasterMaxMana != shownSealsMax) && masterCardSeals != null)
+                {
+                    shownSealsCur = master.MasterMana;
+                    shownSealsMax = master.MasterMaxMana;
+                    masterCardSeals.text = $"{shownSealsCur} / {shownSealsMax}";
+                }
             }
 
             float hpFrac = cardUnit.MaxHealth > 0f ? Mathf.Clamp01(cardUnit.Health / cardUnit.MaxHealth) : 0f;
@@ -155,8 +160,8 @@ namespace Fbt.View
             masterHpBar?.SetColor(downed || hpFrac <= 0.3f ? HudTheme.LowHealthFill : HudTheme.HealthFill);
             masterHpBar?.SetFill(hpFrac);
 
-            var restore = ManaRestoreAbility.Of(master);
-            int regenSec = (master.MasterMana < master.MasterMaxMana && restore != null && restore.CooldownRemaining > 0f)
+            var restore = !inMaster ? ManaRestoreAbility.Of(master) : null;
+            int regenSec = (!inMaster && master.MasterMana < master.MasterMaxMana && restore != null && restore.CooldownRemaining > 0f)
                 ? Mathf.CeilToInt(restore.CooldownRemaining) : 0;
             int cardHpInt = regenSec > 0 ? -1 : Mathf.CeilToInt(cardUnit.Health);
             if ((regenSec != shownMasterRegenVal || cardHpInt != shownMasterHpVal) && masterHpLabel != null)
@@ -168,28 +173,51 @@ namespace Fbt.View
                     : $"{cardHpInt} HP";
             }
 
-            UpdateMasterQuickSlots(world, master);
+            UpdateMasterQuickSlots(world, cardUnit, inMaster);
         }
 
-        void UpdateMasterQuickSlots(Simulation world, Unit master)
+        string FormatQuickSlotKey(Unit cardUnit, int slotIndex, Ability ab)
         {
-            if (masterAbilitiesRow == null || master == null) return;
-            if (master.Loadout != masterSlotsLoadout)
+            var settings = GameSettings.Current;
+            if (cardUnit != null && cardUnit.Kind == UnitKind.Hero && Simulation.HasFirstPersonMode(cardUnit))
             {
-                masterSlotsLoadout = master.Loadout;
+                var bind = ab != null && ab.IsCombo
+                    ? settings.GetFirstPersonBind(FirstPersonBinding.Combo)
+                    : settings.GetFirstPersonBindForAbilitySlot(slotIndex);
+                return FormatKeyFromBind(bind);
+            }
+            return FormatKeyFromBind(settings.GetSlotBind(slotIndex));
+        }
+
+        void UpdateMasterQuickSlots(Simulation world, Unit cardUnit, bool showingHero)
+        {
+            if (masterAbilitiesRow == null || cardUnit == null) return;
+            bool fpHero = showingHero && Simulation.HasFirstPersonMode(cardUnit);
+            int sig = 17;
+            sig = unchecked(sig * 31 + (showingHero ? 1 : 0));
+            sig = unchecked(sig * 31 + (fpHero ? 1 : 0));
+            sig = unchecked(sig * 31 + cardUnit.TalentMask);
+            if (cardUnit.Loadout != masterSlotsLoadout || sig != masterSlotsSig)
+            {
+                masterSlotsLoadout = cardUnit.Loadout;
+                masterSlotsSig = sig;
                 masterAbilitiesRow.Clear();
                 masterSlots.Clear();
-                var idxs = Loadouts.Slots(master.Loadout);
+                var idxs = Loadouts.Slots(cardUnit.Loadout);
                 for (int i = 0; i < idxs.Count && masterSlots.Count < 6; i++)
                 {
                     int abIdx = idxs[i];
-                    if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
+                    if (abIdx < 0 || abIdx >= cardUnit.Abilities.Count) continue;
+                    var initAb = world != null ? world.ActiveForm(cardUnit, abIdx) : cardUnit.Abilities[abIdx];
+                    if (showingHero && (initAb == null || (world != null && !world.IsSlotVisible(cardUnit, abIdx)))) continue;
+                    if (fpHero && initAb.IsPassiveFor(cardUnit)) continue;
+
                     var slotRoot = new VisualElement();
                     slotRoot.AddToClassList("master-mini-slot");
                     var progress = new AbilityProgress();
                     var cd = new Label { pickingMode = PickingMode.Ignore };
                     cd.AddToClassList("cooldown");
-                    var key = new Label(FormatSlotKey(i)) { pickingMode = PickingMode.Ignore };
+                    var key = new Label(FormatQuickSlotKey(cardUnit, i, initAb)) { pickingMode = PickingMode.Ignore };
                     key.AddToClassList("keycap");
                     slotRoot.Add(progress);
                     HudChrome.AttachSocketOverlay(slotRoot);
@@ -211,6 +239,15 @@ namespace Fbt.View
                         if (e.button != 0) return;
                         e.StopPropagation();
                         var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
+                        if (masterCardUnit != null && masterCardUnit.Kind == UnitKind.Hero)
+                        {
+                            GameAudioManager.PlayUiClick();
+                            if (isCommandingInspected && cardHero != null)
+                                playerInput?.InspectUnit(cardHero.Id);
+                            else
+                                playerInput?.SetControllingMaster(false);
+                            return;
+                        }
                         var curMaster = this.world != null && cardHero != null ? this.world.GetMaster(cardHero) : null;
                         if (curMaster != null && ms.AbilityIndex < curMaster.Abilities.Count
                             && curMaster.Abilities[ms.AbilityIndex] is MasterProvisionPassive prov
@@ -260,8 +297,8 @@ namespace Fbt.View
             for (int i = 0; i < masterSlots.Count; i++)
             {
                 var ms = masterSlots[i];
-                if (ms.AbilityIndex >= master.Abilities.Count) continue;
-                var look = AbilityVisual.ForSlot(world, master, ms.AbilityIndex, out var ab);
+                if (ms.AbilityIndex >= cardUnit.Abilities.Count) continue;
+                var look = AbilityVisual.ForSlot(world, cardUnit, ms.AbilityIndex, out var ab);
                 if (look?.IconTexture != ms.ShownIcon)
                 {
                     ms.ShownIcon = look?.IconTexture;
@@ -269,15 +306,15 @@ namespace Fbt.View
                         ? new StyleBackground(ms.ShownIcon)
                         : new StyleBackground(StyleKeyword.None);
                 }
-                bool passive = ab.IsPassiveFor(master);
+                bool passive = ab.IsPassiveFor(cardUnit);
                 bool passiveDisabled = ab is MasterProvisionPassive rProv && rProv.MasterType == Loadouts.Rin
-                    && master.MasterUpgraded && rProv.DisableZelretchComboRefresh;
+                    && cardUnit.MasterUpgraded && rProv.DisableZelretchComboRefresh;
                 HudChrome.SetClass(ms.Root, "passive", passive);
                 HudChrome.SetClass(ms.Root, "passive-off", passiveDisabled);
                 HudChrome.SetDisplay(ms.Keycap, !passive);
 
                 float rem = ab.CooldownRemaining;
-                float cdTotal = ab.EffectiveCooldown(master);
+                float cdTotal = ab.EffectiveCooldown(cardUnit);
                 float cdFrac = cdTotal > 0f && rem > 0f ? rem / cdTotal : 0f;
                 ms.Progress.SetProgress(cdFrac, -1f, -1f);
                 HudChrome.SetClass(ms.Root, "cooling", rem > 0f);
@@ -338,7 +375,10 @@ namespace Fbt.View
             for (int i = 0; i < masterSlots.Count; i++)
             {
                 var ms = masterSlots[i];
-                ms.Keycap.text = FormatKeyFromBind(settings.GetSlotBind(ms.SlotIndex));
+                var ab = masterCardUnit != null && ms.AbilityIndex < masterCardUnit.Abilities.Count
+                    ? (world != null ? world.ActiveForm(masterCardUnit, ms.AbilityIndex) : masterCardUnit.Abilities[ms.AbilityIndex])
+                    : null;
+                ms.Keycap.text = FormatQuickSlotKey(masterCardUnit, ms.SlotIndex, ab);
             }
             if (comboSlot != null)
             {
@@ -399,9 +439,8 @@ namespace Fbt.View
 
         void OpenMasterSlotTooltip(MasterSlotView ms)
         {
-            var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
-            var master = world != null && cardHero != null ? world.GetMaster(cardHero) : null;
-            if (master == null || ms.AbilityIndex >= master.Abilities.Count) return;
+            var target = masterCardUnit;
+            if (target == null || ms.AbilityIndex >= target.Abilities.Count) return;
             bool sameAnchor = ms.Root == positionedTooltipAnchor && hoveredMasterSlot == ms;
             ClearTooltipHoverState();
             if (!sameAnchor) ResetTooltipPosition();
@@ -414,10 +453,10 @@ namespace Fbt.View
 
         void RefreshMasterSlotTooltipContent(MasterSlotView ms)
         {
-            var cardHero = isCommandingInspected ? (economyHero ?? ownHero) : ownHero;
-            var master = world != null && cardHero != null ? world.GetMaster(cardHero) : null;
-            if (master == null || ms.AbilityIndex >= master.Abilities.Count) return;
-            FillAbilityTooltip(master, ms.AbilityIndex, FormatSlotKey(ms.SlotIndex));
+            var target = masterCardUnit;
+            if (target == null || ms.AbilityIndex >= target.Abilities.Count) return;
+            var ab = world != null ? world.ActiveForm(target, ms.AbilityIndex) : target.Abilities[ms.AbilityIndex];
+            FillAbilityTooltip(target, ms.AbilityIndex, FormatQuickSlotKey(target, ms.SlotIndex, ab));
         }
 
         void RefreshSlotTooltipContent(Slot slot)

@@ -650,7 +650,7 @@ namespace Fbt.View
                     break;
                 case HeiR hr:
                     node.Tags.Add(new CodexTag($"Неуязвимость · {hr.StrikeCount} ударов + финал (оглушение {hr.FinisherStun:0.##} с)", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag("Ж3: 0.8 с, антистан, в цель · К1: вход в тень врага", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Ж3: 0.8 с, антистан, в цель · К1: вход в тень врага (развеиваются при ударах)", CodexTagKind.Upgrade));
                     break;
                 case HeiT ht:
                     node.Tags.Add(new CodexTag("Снимает барьеры · урон от недостающего HP · +1 заряд W при убийстве", CodexTagKind.Combo));
@@ -661,7 +661,64 @@ namespace Fbt.View
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
                     node.Tags.Add(new CodexTag($"Ночь · личный обзор врагов ≤ {hg.EnemyVisionCap:0} (без союзников и вардов)", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag($"Бесконечные заряды W · разряды от проводящих объектов (оглушение {hg.PropShockStun:0.##} с)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Бесконечные заряды W · разряды от проводящих объектов (замедление {hg.PropShockSlowPercent:0}% на {hg.PropShockSlowDuration:0.##} с)", CodexTagKind.Synergy));
+                    break;
+                case RicardoD rd:
+                    node.Tags.Add(new CodexTag($"Пассивно · до {rd.MaxStacks} зарядов Мести (+{rd.StrengthPerStack:0} СИЛ / заряд)", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag($"Метка мести ({rd.MarkDuration:0} с) или {rd.MaxStacks} зарядов усиливают Q / W / E / R / T / G", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Кровотечение (до {rd.BleedMaxStacks} зарядов) · урон при применении способностей врагом", CodexTagKind.Synergy));
+                    if (rd.FamilyForm != null)
+                    {
+                        var fam = CreateNode(rd.FamilyForm, unit, -1, "D", "ЗАМЕНА D · Красный талант «The Family»", CodexLinkKind.StanceForm);
+                        fam.Tags.Add(new CodexTag("Талант: The Family", CodexTagKind.Upgrade));
+                        fam.Tags.Add(new CodexTag($"Охрана союзника ({rd.FamilyForm.GuardDuration:0} с) · телепорт и перехват урона", CodexTagKind.Synergy));
+                        fam.Tags.Add(new CodexTag("На 10 зарядах: бесплатная контратака F", CodexTagKind.Combo));
+                        node.Children.Add(fam);
+                    }
+                    if (rd.MiddleForm != null)
+                    {
+                        var mid = CreateNode(rd.MiddleForm, unit, -1, "D", "ЗАМЕНА D · Красный талант «The Middle»", CodexLinkKind.StanceForm);
+                        mid.Tags.Add(new CodexTag("Талант: The Middle", CodexTagKind.Upgrade));
+                        mid.Tags.Add(new CodexTag($"Сразу {rd.MaxStacks} зарядов · перегрузка на {rd.MiddleForm.OverloadDuration:0.#} с", CodexTagKind.Combo));
+                        mid.Tags.Add(new CodexTag($"Во время перегрузки +{Mathf.RoundToInt(rd.MiddleForm.MagicResistBonus * 100f)}% магического сопротивления · скорость перезарядки ×{rd.MiddleForm.CooldownRate:0.#}", CodexTagKind.Synergy));
+                        mid.Tags.Add(new CodexTag($"До {RicardoTalents.TheMiddleMaxMarks} Меток мести · истощение {RicardoTalents.TheMiddleCrashDuration:0} с после окончания", CodexTagKind.Synergy));
+                        node.Children.Add(mid);
+                    }
+                    break;
+                case RicardoQ rq:
+                    node.Tags.Add(new CodexTag($"Серия рекастов ({rq.RecastWindow:0.#} с): 2 удара (3 при 5+ зарядах)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Финальный пинок: отбрасывание + урон и оглушение о стену", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Талант Don't Resist: 3 / 4 / 5 ударов", CodexTagKind.Upgrade));
+                    break;
+                case RicardoW rw:
+                    node.Tags.Add(new CodexTag($"Управляемый рывок-захват ({rw.DashDistance:0}) · 3 удара", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Метка или 10 зарядов: усиленный финал и оглушение", CodexTagKind.Synergy));
+                    break;
+                case RicardoE:
+                    node.Tags.Add(new CodexTag("Направленный в цель рывок за спину сквозь препятствия", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Метка или 10 зарядов: второй удар с отбрасыванием и ударом о стену", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Талант Brush it Off: рывок в точку сквозь стены (перезарядка {RicardoTalents.BrushItOffPointDashCooldown:0} с)", CodexTagKind.Upgrade));
+                    break;
+                case RicardoF rf:
+                    node.Tags.Add(new CodexTag($"Барьер {rf.BarrierMissingHpPct:0}% недостающего здоровья · очищение при срабатывании", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Контратака: 0–4 удар · 5–9 бесплатная E · 10 бесплатная T", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Метка на атакующем: доп. оглушение и полный сброс перезарядки F", CodexTagKind.Combo));
+                    break;
+                case RicardoR rr:
+                    node.Tags.Add(new CodexTag("Управляемый рывок-захват · полёт в небе с выбором точки падения", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Промах: сокращённая перезарядка {rr.MissCooldown:0} с", CodexTagKind.Neutral));
+                    break;
+                case RicardoT rt:
+                    node.Tags.Add(new CodexTag($"Круговая защита LVL {rt.EffectiveDefenseLevel(unit)} и стойкость к оглушению во время подготовки", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Метка или 10 зарядов: бонус урона и оглушение {rt.MarkedStunDuration:0.##} с", CodexTagKind.Combo));
+                    break;
+                case RicardoCombo rc:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Удержание до {rc.HoldDuration:0.#} с · повторное нажатие G бросает цель", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("От захвата до приземления Рикардо защищён от оглушения, жертве недоступны движение и W Мастера", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Прыжок в небо и удар по площади (радиус {rc.LandingRadius:0})", CodexTagKind.Combo));
                     break;
             }
         }
@@ -729,7 +786,7 @@ namespace Fbt.View
                     }
                     break;
                 case SealShortTeleport:
-                    node.Tags.Add(new CodexTag("Работает в оглушении героя", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Работает при оглушении, если перенос разрешён", CodexTagKind.Synergy));
                     break;
                 case SealRecoveryBurst:
                     node.Tags.Add(new CodexTag("Работает в оглушении героя", CodexTagKind.Synergy));

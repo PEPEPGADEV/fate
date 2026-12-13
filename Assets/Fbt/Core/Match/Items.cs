@@ -32,9 +32,10 @@ namespace Fbt.Core
         DoomShroom = 26,
         CraftBeer = 27,
         BillyRelic = 28,
-        HeiRelic = 29,
-        Kaleidoscope = 30,
-        Squash = 31,
+        RicardoRelic = 29,
+        HeiRelic = 30,
+        Kaleidoscope = 31,
+        Squash = 32,
     }
 
     public enum ItemTargetKind : byte
@@ -87,6 +88,7 @@ namespace Fbt.Core
         public const string LeiHengRelicKey = "item_lei_heng_relic";
         public const string MetalBatRelicKey = "item_metal_bat_relic";
         public const string BillyRelicKey = "item_billy_relic";
+        public const string RicardoRelicKey = "item_ricardo_relic";
         public const string HeiRelicKey = "item_hei_relic";
         public const string ZelretchSwordKey = "item_zelretch_sword";
         public const string PigBrickKey = "item_pig_brick";
@@ -345,6 +347,7 @@ namespace Fbt.Core
             costs[(int)ItemId.LeiHengRelic] = relicCost;
             costs[(int)ItemId.MetalBatRelic] = relicCost;
             costs[(int)ItemId.BillyRelic] = relicCost;
+            costs[(int)ItemId.RicardoRelic] = relicCost;
             costs[(int)ItemId.HeiRelic] = relicCost;
 
             Array.Clear(castRanges, 0, castRanges.Length);
@@ -393,6 +396,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.LeiHengRelic, LeiHengRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.MetalBatRelic, MetalBatRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BillyRelic, BillyRelicKey, defaultDroppable: false);
+            CacheItemFlags(ItemId.RicardoRelic, RicardoRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.HeiRelic, HeiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
@@ -465,7 +469,8 @@ namespace Fbt.Core
 
         public static bool IsRelic(ItemId id) =>
             id == ItemId.IkkiRelic || id == ItemId.ZenitsuRelic || id == ItemId.VespaRelic || id == ItemId.LiShuwenRelic
-            || id == ItemId.LeiHengRelic || id == ItemId.MetalBatRelic || id == ItemId.BillyRelic || id == ItemId.HeiRelic;
+            || id == ItemId.LeiHengRelic || id == ItemId.MetalBatRelic || id == ItemId.BillyRelic
+            || id == ItemId.RicardoRelic || id == ItemId.HeiRelic;
 
         public static bool GrantsTalentCurrencyOnAcquire(ItemId id) => IsRelic(id);
 
@@ -513,6 +518,7 @@ namespace Fbt.Core
             Loadouts.LeiHeng => ItemId.LeiHengRelic,
             Loadouts.MetalBat => ItemId.MetalBatRelic,
             Loadouts.Billy => ItemId.BillyRelic,
+            Loadouts.Ricardo => ItemId.RicardoRelic,
             Loadouts.Hei => ItemId.HeiRelic,
             _ => ItemId.None,
         };

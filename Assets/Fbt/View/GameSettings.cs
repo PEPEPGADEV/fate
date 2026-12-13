@@ -206,6 +206,9 @@ namespace Fbt.View
         const string KeyFirstPersonKnifeSkin = "Fbt.Camera.FirstPersonKnifeSkin";
         const string KeyFirstPersonGloveSkin = "Fbt.Camera.FirstPersonGloveSkin";
         const string KeyFirstPersonJumpSound = "Fbt.Camera.FirstPersonJumpSound";
+        const string KeyFirstPersonReticleTelemetry = "Fbt.Camera.FirstPersonReticleTelemetry";
+        const string KeyFirstPersonMaster = "Fbt.Camera.FirstPersonMaster";
+        const string KeyFirstPersonMinimapBottom = "Fbt.Camera.FirstPersonMinimapBottom";
 
         const string KeyHoverHighlight = "Fbt.Sel.HoverHighlight";
         const string KeyRangeOnHover = "Fbt.Sel.RangeOnHover";
@@ -471,6 +474,27 @@ namespace Fbt.View
         {
             get => firstPersonJumpSound;
             set => SetBool(ref firstPersonJumpSound, value, KeyFirstPersonJumpSound);
+        }
+
+        bool firstPersonReticleTelemetry;
+        public bool FirstPersonReticleTelemetry
+        {
+            get => firstPersonReticleTelemetry;
+            set => SetBool(ref firstPersonReticleTelemetry, value, KeyFirstPersonReticleTelemetry);
+        }
+
+        bool firstPersonMaster;
+        public bool FirstPersonMaster
+        {
+            get => firstPersonMaster;
+            set => SetBool(ref firstPersonMaster, value, KeyFirstPersonMaster);
+        }
+
+        bool firstPersonMinimapBottom;
+        public bool FirstPersonMinimapBottom
+        {
+            get => firstPersonMinimapBottom;
+            set => SetBool(ref firstPersonMinimapBottom, value, KeyFirstPersonMinimapBottom);
         }
 
         bool hoverHighlight;

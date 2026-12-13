@@ -436,16 +436,62 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void BillyRed2_IsDisabledAndCannotBeUnlocked()
+        public void RicardoTree_HasDedicatedUnrestrictedYellows_PersonalRelic_AndTheFamilyTeamGate()
+        {
+            var tree = TalentCatalog.RicardoTree;
+            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.Ricardo));
+            Assert.AreNotSame(TalentCatalog.DefaultTree, tree);
+            Assert.AreEqual(TalentCatalog.TotalCount, tree.Length);
+            Assert.AreEqual(ItemId.RicardoRelic, ItemCatalog.RelicForHero(Loadouts.Ricardo));
+            Assert.IsTrue(ItemCatalog.GrantsTalentCurrencyOnAcquire(ItemId.RicardoRelic));
+
+            var sim = new Simulation();
+            var ric = sim.Spawn(0, Vector2.Zero, 2100f, 320f, Loadouts.Ricardo);
+            Assert.IsTrue(sim.GiveHeroRelic(ric));
+            Assert.AreEqual(1, ric.YellowTalentCurrency);
+            Assert.AreEqual(1, ric.RedTalentCurrency);
+
+            // All 4 Yellow talents are unrestricted.
+            Assert.IsTrue(sim.AddTalentCurrency(ric, TalentTier.Yellow, 3));
+            Assert.IsTrue(sim.AddTalentCurrency(ric, TalentTier.Red, 1));
+            for (int y = 8; y < 12; y++)
+                Assert.IsTrue(sim.UnlockTalent(ric, y), $"Ricardo yellow node {y} should be unrestricted.");
+
+            // Solo Ricardo cannot unlock The Family (requires at least one allied hero on the same team).
+            Assert.IsFalse(TalentCatalog.CanUnlock(sim, ric, RicardoTalents.TheFamily));
+            Assert.IsTrue(TalentCatalog.TryGetUnavailableReason(sim, ric, RicardoTalents.TheFamily, out string reason));
+            Assert.IsFalse(string.IsNullOrEmpty(reason));
+            Assert.IsFalse(sim.UnlockTalent(ric, RicardoTalents.TheFamily));
+
+            // Solo Ricardo can unlock The Middle, which excludes The Family.
+            Assert.IsTrue(TalentCatalog.CanUnlock(sim, ric, RicardoTalents.TheMiddle));
+            Assert.IsTrue(sim.UnlockTalent(ric, RicardoTalents.TheMiddle));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Ricardo, ric.TalentMask, RicardoTalents.TheFamily));
+            Assert.IsFalse(sim.UnlockTalent(ric, RicardoTalents.TheFamily));
+
+            // Once an allied hero joins Ricardo's team, Reset + unlocking The Family succeeds and excludes The Middle.
+            Assert.IsTrue(sim.ResetTalents(ric, refundCurrency: true));
+            sim.Spawn(0, new Vector2(200f, 0f), 2000f, 320f, Loadouts.Ikki);
+            Assert.IsFalse(TalentCatalog.TryGetUnavailableReason(sim, ric, RicardoTalents.TheFamily, out _));
+            Assert.IsTrue(TalentCatalog.CanUnlock(sim, ric, RicardoTalents.TheFamily));
+            Assert.IsTrue(sim.UnlockTalent(ric, RicardoTalents.TheFamily));
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Ricardo, ric.TalentMask, RicardoTalents.TheMiddle));
+            Assert.IsFalse(sim.UnlockTalent(ric, RicardoTalents.TheMiddle));
+        }
+
+        [Test]
+        public void BillyRed2_Quickdraw_IsUnlockableAndMutuallyExclusiveWithFirstPerson()
         {
             var sim = new Simulation();
             var billy = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Billy);
             Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Red, 2));
-            Assert.IsTrue(TalentCatalog.IsDisabled(Loadouts.Billy, 13));
-            Assert.IsFalse(TalentCatalog.CanUnlock(billy, 13));
-            Assert.IsFalse(sim.UnlockTalent(billy, 13));
-            Assert.IsFalse(billy.HasTalent(13));
-            Assert.AreEqual(2, billy.RedTalentCurrency);
+            Assert.IsFalse(TalentCatalog.IsDisabled(Loadouts.Billy, BillyTalents.Quickdraw));
+            Assert.IsTrue(TalentCatalog.CanUnlock(billy, BillyTalents.Quickdraw));
+            Assert.IsTrue(sim.UnlockTalent(billy, BillyTalents.Quickdraw));
+            Assert.IsTrue(BillyTalents.HasQuickdraw(billy));
+            Assert.AreEqual(1, billy.RedTalentCurrency);
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Billy, billy.TalentMask, BillyTalents.FirstPerson));
+            Assert.IsFalse(sim.UnlockTalent(billy, BillyTalents.FirstPerson));
         }
 
         [TestCase(Loadouts.Proto)]

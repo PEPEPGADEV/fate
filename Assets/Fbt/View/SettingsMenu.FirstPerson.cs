@@ -162,6 +162,24 @@ namespace Fbt.View
                 settings.FirstPersonJumpSound,
                 v => settings.FirstPersonJumpSound = v);
 
+            AddToggleRow(
+                "Патроны и скорость у прицела",
+                "Показывать запас патронов и текущую скорость прямо под прицелом вместо отдельной карточки справа.",
+                settings.FirstPersonReticleTelemetry,
+                v => settings.FirstPersonReticleTelemetry = v);
+
+            AddToggleRow(
+                "Управление Мастером от 1-го лица",
+                "Оставляет камеру от первого лица при переключении на Мастера: Q/W, выстрел Кирицугу и Геракл Иллии бьют по прицелу, Alt + клавиша применяет на себя, а кошка Лен управляется через WASD и ЛКМ.",
+                settings.FirstPersonMaster,
+                v => settings.FirstPersonMaster = v);
+
+            AddToggleRow(
+                "Миникарта в левом нижнем углу",
+                "Переносит миникарту в привычный левый нижний угол и сдвигает вертикальную панель героя и Мастера вверх.",
+                settings.FirstPersonMinimapBottom,
+                v => settings.FirstPersonMinimapBottom = v);
+
             AddFirstPersonReticleRow();
             var knifePreview = AddFirstPersonKnifeRow();
             AddFirstPersonKnifeSkinRow(knifePreview);

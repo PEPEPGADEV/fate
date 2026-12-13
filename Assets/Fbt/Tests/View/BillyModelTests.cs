@@ -16,6 +16,7 @@ namespace Fbt.View.Tests
             "idle", "idle_rare", "run", "walk", "attack", "death", "stun",
             "bullet_idle", "bullet_run", "bullet_walk",
             "trickshot", "triple_shot", "thunderer_fire", "skedaddle", "skedaddle_shoot",
+            "jump", "jump_gun",
             "highnoon_draw", "highnoon_aim", "combo_hold", "combo",
         };
 
@@ -95,13 +96,19 @@ namespace Fbt.View.Tests
         }
 
         [Test]
-        public void BillyModel_All19ClipsAnimateBonesWithoutDistortingRootScaleOrOrientation()
+        public void BillyModel_AllClipsAnimateBonesWithoutDistortingRootScaleOrOrientation()
         {
             Assert.IsNotNull(billyAnim);
-            var head = billyInstance.GetComponentsInChildren<Transform>(true).First(t => t.name == "Head");
-            var gun = billyInstance.GetComponentsInChildren<Transform>(true).First(t => t.name == "attach_attack1");
+            var nodes = billyInstance.GetComponentsInChildren<Transform>(true);
+            var head = nodes.First(t => t.name == "Head");
+            var gun = nodes.First(t => t.name == "attach_attack1");
+            var wristL = nodes.First(t => t.name == "Wrist.L");
+            var arm = nodes.First(t => t.name == "billy the kid_arm");
+            Vector3 initialArmScale = arm.localScale;
 
             Vector3 idleGun = default, bulletIdleGun = default, tripleShotGun = default;
+            Vector3 jumpGun = default, jumpGunRaised = default;
+            Quaternion jumpWristL = default, jumpGunWristL = default;
             foreach (string name in RequiredClips)
             {
                 var st = billyAnim[name];
@@ -112,6 +119,7 @@ namespace Fbt.View.Tests
                 billyAnim.Sample();
 
                 Assert.AreEqual(1f, billyInstance.transform.localScale.x, 1e-3f, $"Clip '{name}' corrupted root scale.");
+                Assert.AreEqual(initialArmScale.x, arm.localScale.x, 1e-2f, $"Clip '{name}' corrupted armature scale.");
                 Assert.Less(Quaternion.Angle(Quaternion.identity, billyInstance.transform.localRotation), 0.5f,
                     $"Clip '{name}' rotated root transform.");
                 Assert.That(head.position.y, Is.InRange(0.2f, 2.5f), $"Head Y out of range in '{name}': {head.position}");
@@ -119,13 +127,19 @@ namespace Fbt.View.Tests
                 if (name == "idle") idleGun = gun.position;
                 else if (name == "bullet_idle") bulletIdleGun = gun.position;
                 else if (name == "triple_shot") tripleShotGun = gun.position;
+                else if (name == "jump") { jumpGun = gun.position; jumpWristL = wristL.localRotation; }
+                else if (name == "jump_gun") { jumpGunRaised = gun.position; jumpGunWristL = wristL.localRotation; }
             }
 
             Assert.AreEqual(0.72f, billyAnim["trickshot"].length, 0.02f, "trickshot must use retimed 0.72s choreography.");
             Assert.AreEqual(0.90f, billyAnim["triple_shot"].length, 0.02f, "triple_shot must use retimed 0.90s heavy-shot choreography.");
             Assert.AreEqual(0.78f, billyAnim["thunderer_fire"].length, 0.02f, "thunderer_fire must use retimed 0.78s 3-shot burst.");
+            Assert.AreEqual(0.87f, billyAnim["jump"].length, 0.02f, "jump must use retimed 0.87s jump+landing arc.");
+            Assert.AreEqual(0.87f, billyAnim["jump_gun"].length, 0.02f, "jump_gun must use retimed 0.87s jump+landing arc.");
             Assert.Greater(Vector3.Distance(idleGun, bulletIdleGun), 0.25f, "bullet_idle must raise the revolver relative to idle.");
             Assert.Greater(tripleShotGun.z, 0.5f, "triple_shot must aim the revolver forward along +Z.");
+            Assert.Greater(jumpGunRaised.z - jumpGun.z, 0.35f, "jump_gun must hold the revolver forward compared to holstered jump.");
+            Assert.Greater(Quaternion.Angle(jumpWristL, jumpGunWristL), 10f, "BakeStaticBones must preserve distinct Wrist.L poses between jump and jump_gun.");
         }
 
         [Test]

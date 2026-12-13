@@ -55,7 +55,24 @@ namespace Fbt.Tools
             Bake(map, DefaultOutPath);
         }
 
-        public static bool Bake(MapWorld map, string outPath = DefaultOutPath)
+        [MenuItem("Fbt/Map/Bake Jump Clearance from Scene")]
+        public static void BakeJumpFromActiveScene()
+        {
+            var map = UnityEngine.Object.FindFirstObjectByType<MapWorld>();
+            if (map == null) throw new InvalidOperationException("Open the Fuyuki scene before baking jump clearance.");
+            Bake(map, DefaultOutPath, jumpOnly: true);
+        }
+
+        public static void BakeJumpBatch()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/Fuyuki.unity",
+                UnityEditor.SceneManagement.OpenSceneMode.Single);
+            BakeJumpFromActiveScene();
+        }
+
+        public static bool Bake(MapWorld map, string outPath = DefaultOutPath) => Bake(map, outPath, jumpOnly: false);
+
+        static bool Bake(MapWorld map, string outPath, bool jumpOnly)
         {
             var sw = Stopwatch.StartNew();
             var meta = map.Metadata;
@@ -65,7 +82,7 @@ namespace Fbt.Tools
                 return false;
             }
 
-            SyncSpawnsMetadata(map, meta);
+            if (!jumpOnly) SyncSpawnsMetadata(map, meta);
 
             var hdr = meta.NavHeader;
             int navW = hdr.Width > 0 ? hdr.Width : 305;
@@ -111,6 +128,25 @@ namespace Fbt.Tools
                 RasterizeHeightsMesh(e.Filter, e.OnlySurface, ox, oy, hw, hh, hcell, e.MinNy, e.MaxSrcZ, hgrid, hhit,
                     e.IsPassage ? passageH : null, e.IsStair ? stairH : null);
             StampAddedStairPassageSubcells(ox, oy, hw, hh, hcell, passageH, nativeRiverStairs);
+
+            if (jumpOnly)
+            {
+                var existing = new MapNavGrid();
+                if (!existing.TryLoadBytes(File.ReadAllBytes(outPath), out string error))
+                    throw new InvalidDataException(error);
+                if (existing.Width != navW || existing.Height != navH || existing.HeightWidth != hw
+                    || existing.HeightHeight != hh || existing.Cell != cell || existing.HeightCell != hcell
+                    || existing.OriginX != ox || existing.OriginY != oy)
+                    throw new InvalidDataException("Map metadata and baked nav dimensions differ.");
+                var jumpStairCorridor = BuildAddedStairCorridorMask(ox, oy, navW, navH, cell, nativeRiverStairs);
+                BakeJumpClearance(existing, map, arenaWalk, arenaBlockMeshes, arenaWaterMeshes, hhit, jumpStairCorridor);
+                using (var fs = File.Create(outPath))
+                using (var bw = new BinaryWriter(fs))
+                    existing.WriteBytes(bw);
+                AssetDatabase.ImportAsset(outPath, ImportAssetOptions.ForceUpdate);
+                map.ReloadNav();
+                return true;
+            }
 
             var aotkBlock = new List<MeshEntry>();
             var ubwBlock = new List<MeshEntry>();
@@ -258,6 +294,7 @@ namespace Fbt.Tools
             }
 
             var grid = MapNavGrid.Create(navW, navH, cell, ox, oy, hw, hh, hcell, flags, zones, hgrid);
+            BakeJumpClearance(grid, map, arenaWalk, arenaBlockMeshes, arenaWaterMeshes, rawHhit, addedStairCorridor);
             var interactiveProps = ExtractInteractiveProps(map, arenaWalk, grid);
             grid.SetProps(interactiveProps);
             Directory.CreateDirectory(Path.GetDirectoryName(outPath));

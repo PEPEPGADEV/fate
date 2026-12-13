@@ -208,5 +208,29 @@ namespace Fbt.View
                     return false;
             }
         }
+
+        static void CollectBillyAbilityBuffs(Unit unit, List<HudBuffInfo> results, bool includeTooltipText)
+        {
+            if (BillyE.Of(unit) is BillyE be && be.InStance)
+            {
+                int pct = Mathf.RoundToInt(BillyTalents.QuickdrawStanceQDamageMult * 100f);
+                results.Add(new HudBuffInfo
+                {
+                    Key = "billy-quickdraw-stance",
+                    Kind = HudBuffKind.Ready,
+                    Icon = AbilityVisual.BillyQIcon,
+                    Glyph = AbilityVisual.BillyQIcon == null ? "СТОЙКА" : null,
+                    Badge = FormatStackRatio(be.StanceShotsRemaining, BillyTalents.QuickdrawStanceMaxShots),
+                    Remaining = be.StanceRemaining,
+                    Fraction = BillyTalents.QuickdrawStanceMaxDuration > 0.001f
+                        ? Mathf.Clamp01(be.StanceRemaining / BillyTalents.QuickdrawStanceMaxDuration)
+                        : -1f,
+                    Title = "Огневая стойка",
+                    Description = includeTooltipText
+                        ? $"Осталось выстрелов: {be.StanceShotsRemaining}/{BillyTalents.QuickdrawStanceMaxShots}. Q без перезарядки, летит прямо без рикошета, не тратит патроны (D) и наносит {pct}% основного урона. Выход — движением."
+                        : null,
+                });
+            }
+        }
     }
 }

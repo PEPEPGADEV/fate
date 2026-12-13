@@ -30,6 +30,32 @@ namespace Fbt.View
         public float FirstPersonLockedTargetMaxRange =>
             fpLockUpdateFrame == Time.frameCount ? fpLockedTargetMaxRange : 0f;
 
+        void ResetFirstPersonMoveState()
+        {
+            fpWasMoving = false;
+            fpMasterWasMoving = false;
+            ClearFirstPersonLockedTarget();
+        }
+
+        void StopFirstPersonMovesOnExit(Simulation world, Unit commandHero, bool combatActive)
+        {
+            ClearFirstPersonLockedTarget();
+            bool canStop = world != null && !world.Paused && commandHero != null && commandHero.IsAlive && !CanCommandInspected;
+            if (fpWasMoving)
+            {
+                fpWasMoving = false;
+                if (canStop && (combatActive || hud != null) && Simulation.HasFirstPersonMode(commandHero))
+                {
+                    var heroFwd = MasterCore.SafeForward(commandHero);
+                    QueueCommandOrder(Order.StandFacing(Mathf.Atan2(heroFwd.Y, heroFwd.X)).WithNoCancel());
+                }
+            }
+            if (canStop)
+                StopFirstPersonMasterMoveIfNeeded(world, commandHero);
+            else
+                fpMasterWasMoving = false;
+        }
+
         void ClearFirstPersonLockedTarget()
         {
             fpLockedTargetId = -1;
@@ -71,6 +97,7 @@ namespace Fbt.View
         {
             ClearAimAndHoverState();
             ClearHoldChargeState();
+            StopFirstPersonMasterMoveIfNeeded(world, commandHero);
 
             if (!commandHero.IsAlive)
             {
@@ -79,18 +106,7 @@ namespace Fbt.View
                 return;
             }
 
-            Vector3 camPos = followCam != null && followCam.IsFirstPersonActive
-                ? followCam.FirstPersonCameraPos
-                : (cam != null ? cam.transform.position : WorldScale.ToWorld(commandHero.Position) + Vector3.up * 1.5f);
-            Vector3 camFwd = followCam != null && followCam.IsFirstPersonActive
-                ? followCam.FirstPersonForward
-                : (cam != null ? cam.transform.forward : new Vector3(commandHero.Facing.X, 0f, commandHero.Facing.Y));
-
-            var dir2 = new System.Numerics.Vector2(camFwd.x, camFwd.z);
-            if (dir2.LengthSquared() < 1e-5f) dir2 = MasterCore.SafeForward(commandHero);
-            else dir2 = System.Numerics.Vector2.Normalize(dir2);
-            var right2 = new System.Numerics.Vector2(dir2.Y, -dir2.X);
-            float lookYaw = Mathf.Atan2(dir2.Y, dir2.X);
+            ResolveFirstPersonCameraBasis(commandHero, out var camPos, out var camFwd, out var dir2, out var right2, out float lookYaw);
             var fpLookFarPoint = commandHero.Position + dir2 * 2500f;
 
             bool freeCursor = hud != null && hud.FreeCursorActive;
@@ -101,7 +117,7 @@ namespace Fbt.View
                 if (fpWasMoving)
                 {
                     fpWasMoving = false;
-                    QueueCommandOrder(Order.MoveFacing(commandHero.Position, lookYaw).WithNoCancel());
+                    QueueCommandOrder(Order.StandFacing(lookYaw).WithNoCancel());
                 }
                 return;
             }
@@ -376,94 +392,8 @@ namespace Fbt.View
             }
 
             // 8. Items (1..6, normal item binds; targeted items require a locked in-range enemy, point items fire where you look)
-            for (int keySlot = 0; keySlot < GameSettings.ItemSlotCount; keySlot++)
-            {
-                var itemBind = settings.GetItemBind(keySlot);
-                if (!itemBind.WasPressedRaw(keyboard, mouse)) continue;
-                if (itemBind.UsesWheel) ConsumedWheelThisFrame = true;
-
-                int actualSlot = itemSlotMap != null && keySlot < itemSlotMap.Length ? itemSlotMap[keySlot] : keySlot;
-                if (actualSlot < 0 || actualSlot >= ItemCatalog.MainSlotCount) continue;
-                var slotData = commandHero.Inventory[actualSlot];
-                if (slotData.IsEmpty || !ItemCatalog.IsActive(slotData.Id)) continue;
-                if (world.Rounds.InBuyPhase && !ItemCatalog.UsableInBuyPhase(slotData.Id))
-                {
-                    NotifyRejected(-1, "ФАЗА ПОКУПКИ");
-                    return;
-                }
-
-                float inputLead = RemoteInputLeadSeconds();
-                var targetKind = ItemCatalog.TargetKindOf(slotData.Id);
-                if (targetKind == ItemTargetKind.NoTarget)
-                {
-                    if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return; }
-                    if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return; }
-                    bool batRecastReady = slotData.Id == ItemId.Bat && BatRecastModifier.Of(commandHero)?.CanRecastNow == true;
-                    if (!slotData.IsReady && !batRecastReady && (inputLead <= 0f || slotData.CooldownRemaining > inputLead))
-                    {
-                        NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
-                        return;
-                    }
-                    QueueCommandOrder(Order.UseItem(actualSlot));
-                    return;
-                }
-                if (targetKind == ItemTargetKind.EnemyHeroPicker)
-                {
-                    hud?.ToggleContractPicker(commandHero, actualSlot);
-                    return;
-                }
-                if (targetKind == ItemTargetKind.Point)
-                {
-                    if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return; }
-                    if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return; }
-                    if (!slotData.IsReady && (inputLead <= 0f || slotData.CooldownRemaining > inputLead))
-                    {
-                        NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
-                        return;
-                    }
-                    float maxRange = ItemCatalog.CastRange(slotData.Id);
-                    System.Numerics.Vector2 itemPoint;
-                    if (slotData.Id == ItemId.PigBrickPoint || slotData.Id == ItemId.FatePig)
-                    {
-                        if (maxRange <= 0f) maxRange = Mathf.Max(ItemCatalog.PigBrickPointDistance, 1200f);
-                        itemPoint = commandHero.Position + dir2 * maxRange;
-                    }
-                    else
-                    {
-                        if (maxRange <= 0f) maxRange = 1200f;
-                        itemPoint = ResolveFirstPersonPointItemPoint(commandHero, camPos, camFwd, dir2, maxRange);
-                    }
-                    QueueCommandOrder(Order.UseItem(actualSlot, itemPoint));
-                    return;
-                }
-                if (targetKind == ItemTargetKind.UnitEnemy)
-                {
-                    int targetId = FirstPersonLockedTargetId;
-                    var target = targetId >= 0 ? world.GetUnit(targetId) : null;
-                    if (!IsValidFirstPersonEnemyTarget(world, commandHero, target))
-                    {
-                        NotifyRejected(-1, "НЕТ ЦЕЛИ");
-                        return;
-                    }
-                    float range = ItemCatalog.CastRange(slotData.Id);
-                    var seenPos = world.SeenPosition(commandHero, target);
-                    if (range > 0f && System.Numerics.Vector2.DistanceSquared(commandHero.Position, seenPos) > range * range)
-                    {
-                        NotifyRejected(-1, "ЦЕЛЬ ВНЕ ДАЛЬНОСТИ");
-                        return;
-                    }
-                    if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return; }
-                    if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return; }
-                    if (!slotData.IsReady && (inputLead <= 0f || slotData.CooldownRemaining > inputLead))
-                    {
-                        NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
-                        return;
-                    }
-                    QueueCommandOrder(Order.UseItem(actualSlot, seenPos, targetId));
-                    views?.FlashOrderRing(targetId, isEnemy: true);
-                    return;
-                }
-            }
+            if (TryHandleFirstPersonItems(world, commandHero, settings, keyboard, mouse, itemSlotMap, camPos, camFwd, dir2))
+                return;
 
             // 9. Apply continuous WASD movement or standing look-aim.
             if (inBlockedStance)
@@ -486,17 +416,131 @@ namespace Fbt.View
             else if (wantJump)
             {
                 fpWasMoving = false;
-                QueueCommandOrder(Order.MoveFacing(commandHero.Position, lookYaw, jump: true), continuous: !jumpPressed);
+                QueueCommandOrder(Order.StandFacing(lookYaw, jump: true), continuous: !jumpPressed);
             }
             else if (fpWasMoving)
             {
                 fpWasMoving = false;
-                QueueCommandOrder(Order.MoveFacing(commandHero.Position, lookYaw).WithNoCancel());
+                QueueCommandOrder(Order.StandFacing(lookYaw).WithNoCancel());
             }
             else
             {
                 QueueCommandOrder(Order.Aim(fpLookFarPoint), continuous: true);
             }
+        }
+
+        void ResolveFirstPersonCameraBasis(
+            Unit fallbackUnit, out Vector3 camPos, out Vector3 camFwd,
+            out System.Numerics.Vector2 dir2, out System.Numerics.Vector2 right2, out float lookYaw)
+        {
+            camPos = followCam != null && followCam.IsFirstPersonActive
+                ? followCam.FirstPersonCameraPos
+                : (cam != null ? cam.transform.position : WorldScale.ToWorld(fallbackUnit.Position) + Vector3.up * 1.5f);
+            camFwd = followCam != null && followCam.IsFirstPersonActive
+                ? followCam.FirstPersonForward
+                : (cam != null ? cam.transform.forward : new Vector3(fallbackUnit.Facing.X, 0f, fallbackUnit.Facing.Y));
+
+            dir2 = new System.Numerics.Vector2(camFwd.x, camFwd.z);
+            if (dir2.LengthSquared() < 1e-5f) dir2 = MasterCore.SafeForward(fallbackUnit);
+            else dir2 = System.Numerics.Vector2.Normalize(dir2);
+            right2 = new System.Numerics.Vector2(dir2.Y, -dir2.X);
+            lookYaw = Mathf.Atan2(dir2.Y, dir2.X);
+        }
+
+        bool TryHandleFirstPersonItems(
+            Simulation world, Unit commandHero, GameSettings settings,
+            Keyboard keyboard, Mouse mouse, int[] itemSlotMap,
+            Vector3 camPos, Vector3 camFwd, System.Numerics.Vector2 dir2)
+        {
+            for (int keySlot = 0; keySlot < GameSettings.ItemSlotCount; keySlot++)
+            {
+                var itemBind = settings.GetItemBind(keySlot);
+                if (!itemBind.WasPressedRaw(keyboard, mouse)) continue;
+                if (itemBind.UsesWheel) ConsumedWheelThisFrame = true;
+
+                int actualSlot = itemSlotMap != null && keySlot < itemSlotMap.Length ? itemSlotMap[keySlot] : keySlot;
+                if (actualSlot < 0 || actualSlot >= ItemCatalog.MainSlotCount) continue;
+                var slotData = commandHero.Inventory[actualSlot];
+                if (slotData.IsEmpty || !ItemCatalog.IsActive(slotData.Id)) continue;
+                if (world.Rounds.InBuyPhase && !ItemCatalog.UsableInBuyPhase(slotData.Id))
+                {
+                    NotifyRejected(-1, "ФАЗА ПОКУПКИ");
+                    return true;
+                }
+
+                float inputLead = RemoteInputLeadSeconds();
+                var targetKind = ItemCatalog.TargetKindOf(slotData.Id);
+                if (targetKind == ItemTargetKind.NoTarget)
+                {
+                    if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return true; }
+                    if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return true; }
+                    bool batRecastReady = slotData.Id == ItemId.Bat && BatRecastModifier.Of(commandHero)?.CanRecastNow == true;
+                    if (!slotData.IsReady && !batRecastReady && (inputLead <= 0f || slotData.CooldownRemaining > inputLead))
+                    {
+                        NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
+                        return true;
+                    }
+                    QueueCommandOrder(Order.UseItem(actualSlot));
+                    return true;
+                }
+                if (targetKind == ItemTargetKind.EnemyHeroPicker)
+                {
+                    hud?.ToggleContractPicker(commandHero, actualSlot);
+                    return true;
+                }
+                if (targetKind == ItemTargetKind.Point)
+                {
+                    if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return true; }
+                    if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return true; }
+                    if (!slotData.IsReady && (inputLead <= 0f || slotData.CooldownRemaining > inputLead))
+                    {
+                        NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
+                        return true;
+                    }
+                    float maxRange = ItemCatalog.CastRange(slotData.Id);
+                    System.Numerics.Vector2 itemPoint;
+                    if (slotData.Id == ItemId.PigBrickPoint || slotData.Id == ItemId.FatePig)
+                    {
+                        if (maxRange <= 0f) maxRange = Mathf.Max(ItemCatalog.PigBrickPointDistance, 1200f);
+                        itemPoint = commandHero.Position + dir2 * maxRange;
+                    }
+                    else
+                    {
+                        if (maxRange <= 0f) maxRange = 1200f;
+                        itemPoint = ResolveFirstPersonPointItemPoint(commandHero, camPos, camFwd, dir2, maxRange);
+                    }
+                    QueueCommandOrder(Order.UseItem(actualSlot, itemPoint));
+                    return true;
+                }
+                if (targetKind == ItemTargetKind.UnitEnemy)
+                {
+                    int targetId = FirstPersonLockedTargetId;
+                    var target = targetId >= 0 ? world.GetUnit(targetId) : null;
+                    if (!IsValidFirstPersonEnemyTarget(world, commandHero, target))
+                    {
+                        NotifyRejected(-1, "НЕТ ЦЕЛИ");
+                        return true;
+                    }
+                    float range = ItemCatalog.CastRange(slotData.Id);
+                    var seenPos = world.SeenPosition(commandHero, target);
+                    if (range > 0f && System.Numerics.Vector2.DistanceSquared(commandHero.Position, seenPos) > range * range)
+                    {
+                        NotifyRejected(-1, "ЦЕЛЬ ВНЕ ДАЛЬНОСТИ");
+                        return true;
+                    }
+                    if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return true; }
+                    if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return true; }
+                    if (!slotData.IsReady && (inputLead <= 0f || slotData.CooldownRemaining > inputLead))
+                    {
+                        NotifyRejected(-1, "ПЕРЕЗАРЯДКА");
+                        return true;
+                    }
+                    QueueCommandOrder(Order.UseItem(actualSlot, seenPos, targetId));
+                    views?.FlashOrderRing(targetId, isEnemy: true);
+                    return true;
+                }
+            }
+            return false;
         }
 
         static float ResolveFirstPersonShotPitch(Vector3 camFwd) =>
@@ -594,7 +638,8 @@ namespace Fbt.View
 
         void PickFirstPersonLookTarget(
             Simulation world, Unit commandHero,
-            out int lockedId, out bool inItemRange, out float itemRange)
+            out int lockedId, out bool inItemRange, out float itemRange,
+            Unit master = null)
         {
             lockedId = -1;
             inItemRange = false;
@@ -602,15 +647,32 @@ namespace Fbt.View
 
             if (world == null || commandHero == null) return;
 
+            float activeItemRange = 0f;
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
             {
                 var slot = commandHero.Inventory[s];
                 if (slot.IsEmpty || !ItemCatalog.IsActive(slot.Id)) continue;
                 if (ItemCatalog.TargetKindOf(slot.Id) != ItemTargetKind.UnitEnemy) continue;
                 float r = ItemCatalog.CastRange(slot.Id);
-                if (r > itemRange) itemRange = r;
+                if (r > activeItemRange) activeItemRange = r;
             }
-            if (itemRange <= 0f)
+            itemRange = activeItemRange;
+
+            bool hasMasterTargetAbility = false;
+            if (master != null)
+            {
+                var masterSlots = Loadouts.Slots(master.Loadout);
+                for (int s = 0; s < masterSlots.Count; s++)
+                {
+                    if (!TryGetFpSlotAbility(world, master, masterSlots, s, out _, out var ab)) continue;
+                    if (!ab.AllowsOptionalUnitTarget(master) && !ab.SnapsToLockedEnemyMaster(master)) continue;
+                    hasMasterTargetAbility = true;
+                    float r = ab.UnitCastRangeFor(master);
+                    if (r <= 0f) r = ab.RangeHintFor(master);
+                    if (r > itemRange) itemRange = r;
+                }
+            }
+            else if (itemRange <= 0f)
             {
                 for (int i = 0; i < commandHero.Abilities.Count; i++)
                 {
@@ -632,6 +694,9 @@ namespace Fbt.View
                 maxAcquireDist: FirstPersonLockMaxAcquireDist,
                 preferredRange: itemRange,
                 out inItemRange);
+
+            if (master != null && hasMasterTargetAbility && lockedId >= 0 && world.GetUnit(lockedId) is Unit lockedUnit)
+                inItemRange = IsFirstPersonMasterLockedTargetInRange(world, commandHero, master, lockedUnit, activeItemRange);
         }
 
         int PickFirstPersonEnemyNearCrosshair(

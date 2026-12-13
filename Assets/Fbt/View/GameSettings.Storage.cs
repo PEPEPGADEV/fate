@@ -124,6 +124,9 @@ namespace Fbt.View
             firstPersonKnifeSkin = ClampFirstPersonKnifeSkin((FirstPersonKnifeSkin)getInt(KeyFirstPersonKnifeSkin, (int)FirstPersonKnifeSkin.Vanilla));
             firstPersonGloveSkin = ClampFirstPersonGloveSkin((FirstPersonGloveSkin)getInt(KeyFirstPersonGloveSkin, (int)FirstPersonGloveSkin.CrimsonWeave));
             firstPersonJumpSound = getInt(KeyFirstPersonJumpSound, 1) != 0;
+            firstPersonReticleTelemetry = getInt(KeyFirstPersonReticleTelemetry, 1) != 0;
+            firstPersonMaster = getInt(KeyFirstPersonMaster, 0) != 0;
+            firstPersonMinimapBottom = getInt(KeyFirstPersonMinimapBottom, 0) != 0;
 
             hoverHighlight = getInt(KeyHoverHighlight, 1) != 0;
             rangeOnHover = getInt(KeyRangeOnHover, 1) != 0;
@@ -265,6 +268,9 @@ namespace Fbt.View
                     firstPersonKnifeSkin = FirstPersonKnifeSkin.Vanilla; setInt(KeyFirstPersonKnifeSkin, (int)FirstPersonKnifeSkin.Vanilla);
                     firstPersonGloveSkin = FirstPersonGloveSkin.CrimsonWeave; setInt(KeyFirstPersonGloveSkin, (int)FirstPersonGloveSkin.CrimsonWeave);
                     firstPersonJumpSound = true; setInt(KeyFirstPersonJumpSound, 1);
+                    firstPersonReticleTelemetry = true; setInt(KeyFirstPersonReticleTelemetry, 1);
+                    firstPersonMaster = false; setInt(KeyFirstPersonMaster, 0);
+                    firstPersonMinimapBottom = false; setInt(KeyFirstPersonMinimapBottom, 0);
                     break;
                 case "camera":
                     cameraDistancePercent = 100; setInt(KeyCameraDistance, 100);

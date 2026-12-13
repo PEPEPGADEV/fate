@@ -15,6 +15,8 @@ namespace Fbt.Core
         public const short CueDashPlain = 1;
         public const short CueDashShoot = 2;
         public const short CueBulletHit = 3;
+        public const short CueStanceEnter = 4;
+        public const short CueStanceExit = 5;
         public const byte VariantFanBullet = 1;
 
         public int CombatLevel { get; set; } = 1;
@@ -32,6 +34,11 @@ namespace Fbt.Core
         public float BulletAgiMult { get; set; } = 1.20f;
 
         public bool LastDashUsedD { get; private set; }
+        public bool StancePending { get; private set; }
+        public bool InStance { get; private set; }
+        public int StanceShotsRemaining { get; private set; }
+        public float StanceRemaining { get; private set; }
+        public float SavedNormalQCooldown { get; private set; }
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
@@ -43,7 +50,39 @@ namespace Fbt.Core
             BonusAgi + (BillyTalents.HasSteadyAim(caster) ? BillyTalents.SteadyAimBonusAgi : 0f);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => DashDistance;
+        public override float RangeHintFor(Unit caster) =>
+            BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawETargetRange : DashDistance;
+        public override float InnerRangeHintFor(Unit caster) =>
+            BillyTalents.HasQuickdraw(caster) ? DashDistance : 0f;
+        public override float AmbientRangeHintFor(Unit caster) =>
+            BillyTalents.HasQuickdraw(caster) && IsReady && !InStance && !StancePending
+                ? BillyTalents.QuickdrawETargetRange
+                : 0f;
         public override bool AimOnHudClick => true;
+        public override bool AllowsOptionalUnitTarget(Unit caster) => BillyTalents.HasQuickdraw(caster);
+
+        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
+        {
+            if (target.Unit == null) return true;
+            return sim != null && caster != null && BillyTalents.HasQuickdraw(caster)
+                && target.Unit.Kind != UnitKind.Ward
+                && target.Unit.Team != caster.Team
+                && sim.CanHitEnemy(caster, target.Unit, isDirect: true);
+        }
+
+        public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
+        {
+            if (InStance && BillyTalents.QuickdrawStanceMaxDuration > 1e-4f)
+            {
+                remainingSeconds = Math.Max(0f, StanceRemaining);
+                return Math.Clamp(remainingSeconds / BillyTalents.QuickdrawStanceMaxDuration, 0f, 1f);
+            }
+            remainingSeconds = 0f;
+            return -1f;
+        }
+
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            InStance ? (StanceShotsRemaining, BillyTalents.QuickdrawStanceMaxShots) : (0, 0);
 
         public static BillyE FromData() => new BillyE
         {
@@ -77,13 +116,31 @@ namespace Fbt.Core
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
-            var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
+            var aimPoint = caster.CastTarget.Unit != null && caster.CastTarget.Unit.IsAlive
+                ? sim.SeenPosition(caster, caster.CastTarget.Unit)
+                : caster.CastTarget.Point;
+            var dir = Simulation.SafeDirection(caster.Position, aimPoint, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
         }
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            var forward = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
+            if (InStance) ExitStance(sim, caster, emitCue: false);
+            StancePending = false;
+
+            bool targetedStance = false;
+            Vector2 aimPoint = target.Point;
+            if (BillyTalents.HasQuickdraw(caster) && target.Unit != null && target.Unit.IsAlive
+                && target.Unit.Kind != UnitKind.Ward && target.Unit.Team != caster.Team
+                && sim.CanHitEnemy(caster, target.Unit, isDirect: true))
+            {
+                aimPoint = sim.SeenPosition(caster, target.Unit);
+                float maxLeash = BillyTalents.QuickdrawETargetRange + 150f;
+                if (Vector2.DistanceSquared(caster.Position, aimPoint) <= maxLeash * maxLeash)
+                    targetedStance = true;
+            }
+
+            var forward = Simulation.SafeDirection(caster.Position, aimPoint, caster.Facing, out _);
             Simulation.Face(caster, forward, instant: true);
             var dashDir = BillyTalents.HasFirstPerson(caster) && target.IsVector && float.IsFinite(target.Angle)
                 ? new Vector2(MathF.Cos(target.Angle), MathF.Sin(target.Angle))
@@ -105,9 +162,13 @@ namespace Fbt.Core
             if (shieldLevel > 0)
                 sim.ApplyDefense(caster, caster, shieldLevel, dash.Duration, BillyTalents.SlipGuardShieldAngle, ParryKind.None, source: this);
             caster.Knockback = null;
+            StancePending = targetedStance;
             sim.StartDash(caster, this, caster.Position + dashDir * DashDistance, DashSpeed, dash);
-            if (caster.Dash == null && shieldLevel > 0)
-                sim.RemoveDefense(caster, this);
+            if (caster.Dash == null)
+            {
+                if (shieldLevel > 0) sim.RemoveDefense(caster, this);
+                if (StancePending) EnterStance(sim, caster);
+            }
 
             float buffDur = EffectiveBuffDuration(caster);
             var buff = sim.ApplyModifier<BillySkedaddleBuffModifier>(caster, caster, buffDur);
@@ -142,9 +203,137 @@ namespace Fbt.Core
             }
         }
 
+        void EnterStance(Simulation sim, Unit caster)
+        {
+            StancePending = false;
+            if (caster == null || !caster.IsAlive || !BillyTalents.HasQuickdraw(caster)) return;
+            InStance = true;
+            StanceShotsRemaining = BillyTalents.QuickdrawStanceMaxShots;
+            StanceRemaining = BillyTalents.QuickdrawStanceMaxDuration;
+            caster.MoveTarget = null;
+            if (BillyQ.Of(caster) is BillyQ q)
+            {
+                SavedNormalQCooldown = q.CooldownRemaining;
+                q.CooldownRemaining = 0f;
+            }
+            int idx = caster.abilities.IndexOf(this);
+            sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueStanceEnter);
+        }
+
+        internal void ConsumeStanceShot(Simulation sim, Unit caster)
+        {
+            if (!InStance) return;
+            StanceShotsRemaining = Math.Max(0, StanceShotsRemaining - 1);
+            if (StanceShotsRemaining <= 0)
+                ExitStance(sim, caster, emitCue: true);
+        }
+
+        void ExitStance(Simulation sim, Unit caster, bool emitCue)
+        {
+            if (!InStance)
+            {
+                StanceShotsRemaining = 0;
+                SavedNormalQCooldown = 0f;
+                return;
+            }
+            bool firedInStance = StanceShotsRemaining < BillyTalents.QuickdrawStanceMaxShots;
+            InStance = false;
+            StanceShotsRemaining = 0;
+            StanceRemaining = 0f;
+            if (caster != null && BillyQ.Of(caster) is BillyQ q)
+            {
+                float restoreCd = SavedNormalQCooldown;
+                if (firedInStance && !(sim != null && sim.Wtf))
+                    restoreCd = Math.Max(restoreCd, q.Cooldown * caster.CooldownMultiplier);
+                if (restoreCd > q.CooldownRemaining)
+                    q.CooldownRemaining = restoreCd;
+            }
+            SavedNormalQCooldown = 0f;
+            if (emitCue && sim != null && caster != null)
+            {
+                int idx = caster.abilities.IndexOf(this);
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueStanceExit);
+            }
+        }
+
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
         {
             sim.RemoveDefense(caster, this);
+            if (!StancePending) return;
+            StancePending = false;
+            if (caster != null && caster.IsAlive && !Simulation.IsEffectivelyStunned(caster)
+                && BillyTalents.HasQuickdraw(caster)
+                && (reason == DashEnd.Completed || reason == DashEnd.Blocked))
+            {
+                EnterStance(sim, caster);
+            }
+        }
+
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
+        {
+            if (SavedNormalQCooldown > 0f)
+                SavedNormalQCooldown = SavedNormalQCooldown - cdDt <= 1e-4f ? 0f : SavedNormalQCooldown - cdDt;
+            if (!InStance)
+            {
+                SavedNormalQCooldown = 0f;
+                return;
+            }
+            if (!caster.IsAlive || !BillyTalents.HasQuickdraw(caster) || Simulation.IsEffectivelyStunned(caster)
+                || caster.Knockback != null || caster.MoveTarget.HasValue)
+            {
+                ExitStance(sim, caster, emitCue: true);
+                return;
+            }
+            StanceRemaining = StanceRemaining - dt <= 1e-4f ? 0f : StanceRemaining - dt;
+            if (StanceRemaining <= 0f)
+                ExitStance(sim, caster, emitCue: true);
+        }
+
+        internal override bool OnOwnerOrder(Simulation sim, Unit caster, Order order)
+        {
+            if (!InStance) return false;
+            if (order.Kind == OrderKind.Move || order.Kind == OrderKind.AttackMove || order.Kind == OrderKind.Stop)
+                ExitStance(sim, caster, emitCue: true);
+            return false;
+        }
+
+        internal override void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other)
+        {
+            if (InStance && !(other is BillyQ || other is BillyW || other is BillyD || other is BillyF))
+                ExitStance(sim, caster, emitCue: true);
+        }
+
+        internal override void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed)
+        {
+            if (executed is BillyF && BillyTalents.HasStash(caster) && SavedNormalQCooldown > 0f)
+                SavedNormalQCooldown = Math.Max(0f, SavedNormalQCooldown - BillyTalents.StashCooldownReduction);
+        }
+
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            StancePending = false;
+            ExitStance(sim, caster, emitCue: true);
+        }
+
+        internal override void OnOwnerKilled(Simulation sim, Unit caster)
+        {
+            StancePending = false;
+            ExitStance(sim, caster, emitCue: false);
+        }
+
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+        {
+            if (owner != null && owner == displaced && source != this)
+            {
+                StancePending = false;
+                ExitStance(sim, owner, emitCue: true);
+            }
+        }
+
+        internal override void CancelActive(Simulation sim, Unit caster)
+        {
+            StancePending = false;
+            ExitStance(sim, caster, emitCue: false);
         }
 
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
@@ -172,10 +361,66 @@ namespace Fbt.Core
             sim.EmitEvent(source.Id, SimEventKind.AbilityCue, idx, position: target.Position, secondaryId: CueBulletHit);
         }
 
-        internal override void OnRoundReset(Simulation sim, Unit caster) => LastDashUsedD = false;
-        internal override bool HasSnapshotState => LastDashUsedD;
-        internal override void ResetSnapshotState() => LastDashUsedD = false;
-        internal override void WriteState(BinaryWriter w) => w.Write(LastDashUsedD);
-        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster) => LastDashUsedD = r.ReadBoolean();
+        internal override void OnRoundReset(Simulation sim, Unit caster)
+        {
+            LastDashUsedD = false;
+            StancePending = false;
+            InStance = false;
+            StanceShotsRemaining = 0;
+            StanceRemaining = 0f;
+            SavedNormalQCooldown = 0f;
+        }
+
+        internal override bool HasSnapshotState =>
+            LastDashUsedD || StancePending || InStance || StanceShotsRemaining != 0
+            || StanceRemaining > 0f || SavedNormalQCooldown > 0f;
+
+        internal override void ResetSnapshotState()
+        {
+            LastDashUsedD = false;
+            StancePending = false;
+            InStance = false;
+            StanceShotsRemaining = 0;
+            StanceRemaining = 0f;
+            SavedNormalQCooldown = 0f;
+        }
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            byte flags = (byte)((LastDashUsedD ? 1 : 0)
+                | (StancePending ? 2 : 0)
+                | (InStance ? 4 : 0)
+                | (SavedNormalQCooldown > 0f ? 8 : 0));
+            w.Write(flags);
+            if (InStance)
+            {
+                w.Write(StanceRemaining);
+                w.Write((byte)Math.Clamp(StanceShotsRemaining, 0, 255));
+            }
+            if (SavedNormalQCooldown > 0f) w.Write(SavedNormalQCooldown);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            byte flags = r.ReadByte();
+            if ((flags & ~0x0F) != 0) throw new InvalidDataException("Bad BillyE flags.");
+            bool usedD = (flags & 1) != 0;
+            bool pending = (flags & 2) != 0;
+            bool inStance = (flags & 4) != 0;
+            bool hasSavedQ = (flags & 8) != 0;
+            float stanceRem = inStance ? r.ReadSingle() : 0f;
+            int stanceShots = inStance ? r.ReadByte() : 0;
+            float savedQ = hasSavedQ ? r.ReadSingle() : 0f;
+            if (inStance && (!(stanceRem >= 0f && stanceRem <= 30f) || stanceShots > 32))
+                throw new InvalidDataException("Bad BillyE stance state.");
+            if (hasSavedQ && !(savedQ >= 0f && savedQ <= 60f))
+                throw new InvalidDataException("Bad BillyE saved Q cooldown.");
+            LastDashUsedD = usedD;
+            StancePending = pending;
+            InStance = inStance;
+            StanceShotsRemaining = stanceShots;
+            StanceRemaining = stanceRem;
+            SavedNormalQCooldown = savedQ;
+        }
     }
 }

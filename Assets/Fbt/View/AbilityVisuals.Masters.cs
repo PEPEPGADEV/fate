@@ -85,7 +85,8 @@ namespace Fbt.View
         {
             Icon = "Hud/cmd_seal_2",
             Title = "Короткий перенос",
-            RejectReason = (_, own, _, _) => (own.IsAnchored || own.IsComboProtected) ? "ГЕРОЙ ЗАКРЕПЛЁН" : null,
+            RejectReason = (_, own, _, _) => own.IsTeleportLocked ? "ПЕРЕНОС ЗАПРЕЩЁН"
+                : own.IsAnchored || own.IsComboProtected ? "ГЕРОЙ ЗАКРЕПЛЁН" : null,
             DescribeWithUnit = DescribeSealW,
         };
 
@@ -102,7 +103,7 @@ namespace Fbt.View
                 .Stat("Дальность", $"до {(empowered ? DescriptionBlocks.Guard(DescriptionBlocks.Num(dist, "0")) : DescriptionBlocks.Val(DescriptionBlocks.Num(dist, "0")))}");
             if (empowered)
                 b.Stat("Стоимость", $"{DescriptionBlocks.Guard("бесплатно")} {DescriptionBlocks.Muted("(Осколок наполнения)")}");
-            return b.Note("Можно применять, пока герой оглушён · недоступно, если герой закреплён.").ToString();
+            return b.Note("Работает при оглушении героя. Недоступно, если герой закреплён, защищён комбо или перенос запрещён.").ToString();
         }
 
         static readonly AbilityVisual SealE = new AbilityVisual

@@ -40,12 +40,12 @@ namespace Fbt.Core
         public float PelletSpeed { get; set; } = 2800f;
         public float SpreadAngle { get; set; } = 65f;
         public int MaxHits { get; set; } = 3;
-        public float AgiMult { get; set; } = 2.25f;
-        public float PelletAgiMult { get; set; } = 1.60f;
+        public float AgiMult { get; set; } = 1.85f;
+        public float PelletAgiMult { get; set; } = 1.30f;
         public float SlowPct { get; set; } = 8f;
         public int SlowMaxStacks { get; set; } = 6;
         public float SlowDuration { get; set; } = 2f;
-        public float DMaxHpPct { get; set; } = 3f;
+        public float DMaxHpPct { get; set; } = 2.5f;
         public float DStunPerPellet { get; set; } = 0.30f;
         public float QuickTurnDuration { get; set; } = 1.5f;
         public float QuickTurnPct { get; set; } = 300f;
@@ -79,6 +79,46 @@ namespace Fbt.Core
 
         public bool AlwaysEngagesVector => true;
         public bool CanVectorCast(Unit caster) => !BillyTalents.HasFirstPerson(caster);
+
+        public override float CastTimeFor(Unit caster) =>
+            BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonWCastTime
+            : BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawWCastTime
+            : CastTime;
+
+        protected override float MinCastTime =>
+            MathF.Min(CastTime, MathF.Min(BillyTalents.FirstPersonWCastTime, BillyTalents.QuickdrawWCastTime));
+
+        public override float CastAnimationRateScale(Unit caster) =>
+            CastTime > 0f && BillyTalents.HasFirstPerson(caster) && BillyTalents.FirstPersonWCastTime > 0f
+                ? CastTime / BillyTalents.FirstPersonWCastTime
+                : 1f;
+
+        static float TalentDamageMult(Unit caster) =>
+            BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonWDamageMult
+            : BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawWDamageMult
+            : 1f;
+
+        static float TalentDamageMult(Unit attacker, Unit source) =>
+            BillyTalents.HasFirstPerson(attacker) || (attacker != source && BillyTalents.HasFirstPerson(source))
+                ? BillyTalents.FirstPersonWDamageMult
+            : BillyTalents.HasQuickdraw(attacker) || (attacker != source && BillyTalents.HasQuickdraw(source))
+                ? BillyTalents.QuickdrawWDamageMult
+            : 1f;
+
+        public float EffectiveAgiMult(Unit caster) =>
+            AgiMult * TalentDamageMult(caster);
+
+        public float EffectivePelletAgiMult(Unit caster) =>
+            PelletAgiMult * TalentDamageMult(caster);
+
+        public float EffectiveDMaxHpPct(Unit caster) =>
+            DMaxHpPct * TalentDamageMult(caster);
+
+        public float EffectiveDStunPerPellet(Unit caster) =>
+            BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawWDStunPerPellet : DStunPerPellet;
+
+        public float EffectiveSpeed(Unit caster) =>
+            Speed * (BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawWSpeedMult : 1f);
 
         public float EffectiveRange(Unit caster)
         {
@@ -228,11 +268,12 @@ namespace Fbt.Core
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position,
                 secondaryId: dUsed ? CueShootD : CueShoot);
 
-            float dur = Speed > 1f ? dist / Speed + 0.1f : 0.6f;
+            float speed = EffectiveSpeed(caster);
+            float dur = speed > 1f ? dist / speed + 0.1f : 0.6f;
             var pp = ProjectileParams.Linear(radius: Width * 0.5f, level: EffectiveCombatLevel(caster), destroyOnHit: false);
             pp.StopOnTerrain = true;
             pp.StopOnProps = true;
-            var proj = sim.LaunchProjectile(caster, this, dir1, Speed, dist, dur, pp);
+            var proj = sim.LaunchProjectile(caster, this, dir1, speed, dist, dur, pp);
             if (proj == null) return;
             proj.Variant = dUsed ? VariantPrimaryD : VariantPrimary;
 
@@ -364,9 +405,10 @@ namespace Fbt.Core
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
             bool isPellet = projectile.Variant == VariantPellet || projectile.Variant == VariantPelletD;
             bool empowered = projectile.Variant == VariantPrimaryD || projectile.Variant == VariantPelletD;
+            float dmgMult = TalentDamageMult(attacker, source);
             float raw = isPellet
-                ? attacker.Agility * PelletAgiMult + (empowered ? target.MaxHealth * (DMaxHpPct / 100f) : 0f)
-                : attacker.Agility * AgiMult;
+                ? attacker.Agility * PelletAgiMult * dmgMult + (empowered ? target.MaxHealth * (DMaxHpPct * dmgMult / 100f) : 0f)
+                : attacker.Agility * AgiMult * dmgMult;
             return sim.EstimateHitDamage(attacker, target, raw, magical: true);
         }
 
@@ -376,10 +418,11 @@ namespace Fbt.Core
             int abIdx = source.abilities.IndexOf(this);
             bool isPellet = projectile.Variant == VariantPellet || projectile.Variant == VariantPelletD;
             bool empowered = projectile.Variant == VariantPrimaryD || projectile.Variant == VariantPelletD;
+            float dmgMult = TalentDamageMult(attacker, source);
 
             if (!isPellet)
             {
-                float primaryRaw = attacker.Agility * AgiMult;
+                float primaryRaw = attacker.Agility * AgiMult * dmgMult;
                 float primaryDealt = sim.ApplyMagicalDamage(attacker, target, primaryRaw);
                 if (sim.WasHitCountered(attacker, target, primaryDealt)) return;
                 sim.EmitEvent(source.Id, SimEventKind.AbilityCue, abIdx, position: target.Position, secondaryId: CuePrimaryHit);
@@ -399,9 +442,9 @@ namespace Fbt.Core
             int slot = burst != null ? burst.HitUnitIds.IndexOf(target.Id) : -1;
             if (slot >= 0 && burst.HitCounts[slot] >= MaxHits) return;
 
-            float raw = attacker.Agility * PelletAgiMult;
+            float raw = attacker.Agility * PelletAgiMult * dmgMult;
             if (empowered && DMaxHpPct > 0f)
-                raw += target.MaxHealth * (DMaxHpPct / 100f);
+                raw += target.MaxHealth * (DMaxHpPct * dmgMult / 100f);
             float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
             if (sim.WasHitCountered(attacker, target, dealt)) return;
 
@@ -431,12 +474,15 @@ namespace Fbt.Core
                 slow.Stacks = hadSlow ? Math.Min(SlowMaxStacks, slow.Stacks + 1) : 1;
             }
 
-            if (empowered && DStunPerPellet > 0f && target.IsAlive)
+            float stunPerPellet = BillyTalents.HasQuickdraw(attacker) || (attacker != source && BillyTalents.HasQuickdraw(source))
+                ? BillyTalents.QuickdrawWDStunPerPellet
+                : DStunPerPellet;
+            if (empowered && stunPerPellet > 0f && target.IsAlive)
             {
                 float prevRem = 0f;
                 for (int i = 0; i < target.modifiers.Count; i++)
                     if (target.modifiers[i] is StunModifier sm && sm.Caster == attacker) { prevRem = sm.Remaining; break; }
-                float stunDur = hitCount > 1 && prevRem > 0f ? prevRem + DStunPerPellet : DStunPerPellet;
+                float stunDur = hitCount > 1 && prevRem > 0f ? prevRem + stunPerPellet : stunPerPellet;
                 sim.ApplyModifier<StunModifier>(target, attacker, stunDur, isDirect: true);
             }
 

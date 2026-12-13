@@ -22,6 +22,8 @@ namespace Fbt.View
         internal const string BillyCasingFx = "war3mapimported/azusa_bullet.mdx";
         internal const string BillyRicochetDustFx = "particles/billy/billy_ricochet_dust.vpcf";
         internal const string BillyHitsparksFx = "particles/billy/billy_hitsparks.vpcf";
+        internal const string BillyKnifeHitFx = "particles/billy/billy_knife_hit.vpcf";
+        internal const string BillyKnifeBackstabFx = "particles/billy/billy_knife_backstab.vpcf";
         internal const string BillyBloodSFx = "particles/billy/billy_blood_s.vpcf";
         internal const string BillyBloodMFx = "particles/billy/billy_blood_m.vpcf";
         internal const string BillyBloodLFx = "particles/units/heroes/hero_phantom_assassin_persona/pa_persona_crit_impact.vpcf";
@@ -156,28 +158,36 @@ namespace Fbt.View
         {
             if (!(a is Core.BillyQ q)) return null;
             float range = q.EffectiveRange(u);
-            float primaryMult = q.EffectiveAgiMult(u);
+            float primaryMult = q.EffectivePrimaryAgiMult(u);
             float ricochetMult = q.EffectiveRicochetAgiMult(u);
             if (BillyTalents.HasFirstPerson(u))
             {
+                float fpMult = q.EffectiveAgiMult(u);
                 return DescriptionBlocks.Create()
                     .Summary("Мгновенный прямой пробивающий 3D-выстрел из револьвера точно по перекрестию без рикошета (попадает и по воздушным целям). Расходует 1 патрон и требует хотя бы 1 патрон в барабане.")
-                    .Stat("Урон (корпус)", BillyDamageStr(u, primaryMult))
-                    .Stat("Урон (в голову)", BillyDamageStr(u, primaryMult * BillyTalents.FirstPersonHeadshotMult))
+                    .Stat("Урон (корпус)", BillyDamageStr(u, fpMult))
+                    .Stat("Урон (в голову)", BillyDamageStr(u, fpMult * BillyTalents.FirstPersonHeadshotMult))
                     .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0")))
                     .Stat("Расход", $"{DescriptionBlocks.Val("1")} патрон {DescriptionBlocks.Muted("· без рикошета · повреждает варды")}")
                     .Talent("red", "ГЛАЗАМИ СТРЕЛКА",
-                        $"Мгновенный выстрел без задержки и без остановки движения, перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonQCooldown, "0.##"))}, урон снижен на {DescriptionBlocks.Ctrl("50%")}, попадание в голову наносит {DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(BillyTalents.FirstPersonHeadshotMult, "0.##")}")} урона. Общая дальность с W отмечена кругом на земле.")
+                        $"Мгновенный выстрел без задержки и без остановки движения, перезарядка {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonQCooldown, "0.##"))}, урон снижен на {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt((1f - BillyTalents.FirstPersonQDamageMult) * 100f)}%")}, попадание в голову наносит {DescriptionBlocks.Accent($"×{DescriptionBlocks.Num(BillyTalents.FirstPersonHeadshotMult, "0.##")}")} урона. Общая дальность с W отмечена кругом на земле.")
                     .ToString();
             }
-            return DescriptionBlocks.Create()
+            var b = DescriptionBlocks.Create()
                 .Summary("Векторный пробивающий выстрел в выбранную точку с управляемым первым рикошетом по заданному направлению. Ускоряет разворот Билли после выстрела.")
                 .Stat("Урон (основной)", BillyDamageStr(u, primaryMult))
                 .Stat("Урон (рикошет)", BillyDamageStr(u, ricochetMult))
                 .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} {DescriptionBlocks.Muted($"· первый рикошет {DescriptionBlocks.Num(q.RicochetRange, "0")}")}")
                 .Stat("Быстрый разворот", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(q.QuickTurnPct, "0")}%")} скорости поворота на {DescriptionBlocks.Val(DescriptionBlocks.Sec(q.QuickTurnDuration, "0.#"))}")
-                .Stat("Усиление (D)", $"тратит {DescriptionBlocks.Val("1")} патрон · при попадании первого рикошета пуля автоматически отскакивает ещё до {DescriptionBlocks.Val(q.DExtraRicochets.ToString())} раз по ближайшим видимым врагам в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(q.AutoRicochetRange, "0"))}")
-                .ToString();
+                .Stat("Усиление (D)", $"тратит {DescriptionBlocks.Val("1")} патрон · при попадании первого рикошета пуля автоматически отскакивает ещё до {DescriptionBlocks.Val(q.DExtraRicochets.ToString())} раз по ближайшим видимым врагам в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(q.AutoRicochetRange, "0"))}");
+            if (BillyTalents.HasQuickdraw(u))
+            {
+                float stanceMult = primaryMult * BillyTalents.QuickdrawStanceQDamageMult;
+                int stancePct = Mathf.RoundToInt(BillyTalents.QuickdrawStanceQDamageMult * 100f);
+                b.Talent("red", "БЫСТРАЯ РУКА",
+                    $"Подготовка полностью убрана {DescriptionBlocks.Guard("(0\u00A0с)")}. В огневой стойке от направленного E (до {DescriptionBlocks.Val($"{BillyTalents.QuickdrawStanceMaxShots} выстрелов")}) стреляет {DescriptionBlocks.Guard("без перезарядки")}, летит прямо без рикошета, не тратит патроны (D) и наносит {DescriptionBlocks.Ctrl($"{stancePct}%")} от основного урона ({BillyDamageStr(u, stanceMult)}).");
+            }
+            return b.ToString();
         }
 
         static readonly AbilityVisual BillyW = new AbilityVisual
@@ -199,20 +209,28 @@ namespace Fbt.View
         {
             if (!(a is Core.BillyW w)) return null;
             float range = w.EffectiveRange(u);
+            float primaryMult = w.EffectiveAgiMult(u);
+            float pelletMult = w.EffectivePelletAgiMult(u);
+            float dMaxHpPct = w.EffectiveDMaxHpPct(u);
+            float dStun = w.EffectiveDStunPerPellet(u);
             bool fp = BillyTalents.HasFirstPerson(u);
+            bool qd = BillyTalents.HasQuickdraw(u);
             var b = DescriptionBlocks.Create()
                 .Summary(fp
-                    ? "Выстрел крупной пулей по прицелу: раскалывается при попадании во врага, стену, объект или в выбранную точку на веер из 6 усиленных дробинок."
+                    ? "Быстрый выстрел крупной пулей по прицелу: раскалывается при попадании во врага, стену, объект или в выбранную точку на веер из 6 усиленных дробинок."
                     : "Векторный выстрел крупной пулей, которая раскалывается в выбранной точке на земле либо при столкновении со зданием, стеной или объектом на веер из 6 видимых дробинок.")
-                .Stat("Основная пуля", BillyDamageStr(u, w.AgiMult))
-                .Stat("Дробинки", $"{DescriptionBlocks.Val($"{w.PelletCount} шт.")} в конусе {DescriptionBlocks.Val($"{DescriptionBlocks.Num(w.SpreadAngle, "0")}°")} · {BillyDamageStr(u, w.PelletAgiMult)} за дробинку {DescriptionBlocks.Muted($"(до {w.MaxHits} попаданий по одной цели)")}")
+                .Stat("Основная пуля", BillyDamageStr(u, primaryMult))
+                .Stat("Дробинки", $"{DescriptionBlocks.Val($"{w.PelletCount} шт.")} в конусе {DescriptionBlocks.Val($"{DescriptionBlocks.Num(w.SpreadAngle, "0")}°")} · {BillyDamageStr(u, pelletMult)} за дробинку {DescriptionBlocks.Muted($"(до {w.MaxHits} попаданий по одной цели)")}")
                 .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} {DescriptionBlocks.Muted($"· полёт дробинок {DescriptionBlocks.Num(w.PelletRange, "0")}")}")
                 .Stat("Замедление", $"{DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(w.SlowPct, "0")}%")} скорости передвижения за дробинку {DescriptionBlocks.Muted($"(до {w.SlowMaxStacks} зарядов · {DescriptionBlocks.Sec(w.SlowDuration, "0.#")})")}")
                 .Stat(fp ? "Усиление (всегда бесплатно)" : "Усиление (D)",
-                    $"{(fp ? "не тратит патрон" : $"тратит {DescriptionBlocks.Val("1")} патрон")} · каждая попавшая дробинка добавляет {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(w.DMaxHpPct, "0.#")}%")} от макс. здоровья цели маг. уроном и оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(w.DStunPerPellet, "0.##"))} {DescriptionBlocks.Muted($"(суммируется до {DescriptionBlocks.Sec(w.DStunPerPellet * w.MaxHits, "0.##")})")}");
+                    $"{(fp ? "не тратит патрон" : $"тратит {DescriptionBlocks.Val("1")} патрон")} · каждая попавшая дробинка добавляет {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(dMaxHpPct, "0.##")}%")} от макс. здоровья цели маг. уроном и оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(dStun, "0.##"))} {DescriptionBlocks.Muted($"(суммируется до {DescriptionBlocks.Sec(dStun * w.MaxHits, "0.##")})")}");
             if (fp)
                 b.Talent("red", "ГЛАЗАМИ СТРЕЛКА",
-                    "Не расходует патрон, имеет общую с Q дальность (круг на земле) и мгновенно раскалывается при прямом попадании во врага.");
+                    $"Подготовка ускорена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(BillyTalents.FirstPersonWCastTime, "0.##"))}, урон дополнительно снижен на {DescriptionBlocks.Ctrl("20%")}; не расходует патрон, имеет общую с Q дальность (круг на земле) и мгновенно раскалывается при прямом попадании во врага.");
+            if (qd)
+                b.Talent("red", "БЫСТРАЯ РУКА",
+                    $"Подготовка полностью убрана {DescriptionBlocks.Guard("(0\u00A0с)")}, скорость основной пули повышена на {DescriptionBlocks.Guard($"+{Mathf.RoundToInt((BillyTalents.QuickdrawWSpeedMult - 1f) * 100f)}%")} {DescriptionBlocks.Muted($"({DescriptionBlocks.Num(w.Speed, "0")} → {DescriptionBlocks.Num(w.EffectiveSpeed(u), "0")})")}, урон снижен на {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt((1f - BillyTalents.QuickdrawWDamageMult) * 100f)}%")}, а оглушение усиленных дробинок (D) — до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(BillyTalents.QuickdrawWDStunPerPellet, "0.##"))} за попадание {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Sec(BillyTalents.QuickdrawWDStunPerPellet * w.MaxHits, "0.##")})")}.");
             return b.ToString();
         }
 
@@ -260,6 +278,9 @@ namespace Fbt.View
             if (BillyTalents.HasFirstPerson(u))
                 b.Talent("red", "ГЛАЗАМИ СТРЕЛКА",
                     "Рывок направлен по зажатым клавишам WASD (либо назад, если стоите на месте), а веер из 3 пуль всегда летит в противоположную от рывка сторону.");
+            if (BillyTalents.HasQuickdraw(u))
+                b.Talent("red", "БЫСТРАЯ РУКА",
+                    $"Можно применить прямо на врага в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(BillyTalents.QuickdrawETargetRange, "0"))} {DescriptionBlocks.Muted("(область видна кругом, цель под курсором подсвечивается золотом и прицелом)")}: Билли отскакивает от цели и встаёт в огневую стойку на {DescriptionBlocks.Val($"{BillyTalents.QuickdrawStanceMaxShots} выстрелов")} {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Sec(BillyTalents.QuickdrawStanceMaxDuration, "0.#")})")}. В стойке Q стреляет {DescriptionBlocks.Guard("без перезарядки")}, летит прямо без рикошета, не тратит патроны (D) и наносит {DescriptionBlocks.Ctrl($"{Mathf.RoundToInt(BillyTalents.QuickdrawStanceQDamageMult * 100f)}%")} от основного урона (выход — после {BillyTalents.QuickdrawStanceMaxShots}-го выстрела, движением, остановкой, контролем или R / T / G). Применение в землю работает как обычный отскок без стойки.");
             return b.ToString();
         }
 
@@ -283,13 +304,19 @@ namespace Fbt.View
             float purePct = r.EffectiveDPurePct(u);
             float minDmg = BillyScaled(u, agiMult);
             float maxDmg = minDmg * r.MaxDamageMult;
-            return DescriptionBlocks.Create()
+            bool qd = BillyTalents.HasQuickdraw(u);
+            var b = DescriptionBlocks.Create()
                 .Summary("Удерживает прицел до 2 с в сужающемся конусе с беспрепятственным обзором, отмечая видимых врагов. В момент завершения или раннего спуска (любым приказом после 0.3 с) фиксирует цели внутри текущего конуса и даёт по ним мгновенный залп слева направо.")
                 .Stat("Конус прицела", $"длина {DescriptionBlocks.Val(DescriptionBlocks.Num(r.Radius, "0"))} · угол {DescriptionBlocks.Val($"{DescriptionBlocks.Num(r.StartAngle, "0")}° → {DescriptionBlocks.Num(r.EndAngle, "0")}°")} · залп достаёт до {DescriptionBlocks.Val(DescriptionBlocks.Num(r.MaxRange, "0"))}")
                 .Stat("Урон (1 → макс. метки)", $"{DescriptionBlocks.Damage(minDmg, $"{DescriptionBlocks.Num(agiMult, "0.##")} × ЛОВ", isPure: false)} → {DescriptionBlocks.Damage(maxDmg, $"×{DescriptionBlocks.Num(r.MaxDamageMult, "0.#")}", isPure: false)}")
                 .Stat("Усиление (D)", $"тратит {DescriptionBlocks.Val("1")} патрон за цель: переводит {DescriptionBlocks.Val($"{DescriptionBlocks.Num(purePct, "0")}%")} урона в чистый и замедляет на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(r.DSlowPct, "0")}%")} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.DSlowDuration, "0.#"))}")
-                .Note("Оглушение, безмолвие или гибель прерывают подготовку без залпа.")
-                .ToString();
+                .Note(qd
+                    ? "Сильное оглушение, безмолвие или гибель прерывают подготовку без залпа."
+                    : "Оглушение, безмолвие или гибель прерывают подготовку без залпа.");
+            if (qd)
+                b.Talent("red", "БЫСТРАЯ РУКА",
+                    "Подготовка и удержание «Полдня» не сбиваются обычным оглушением (во время оглушения залп нельзя спустить досрочно, но он выстрелит по завершении).");
+            return b.ToString();
         }
 
         static readonly AbilityVisual BillyT = new AbilityVisual
@@ -332,17 +359,28 @@ namespace Fbt.View
         static string DescribeBillyCombo(Ability a, Unit u)
         {
             if (!(a is Core.BillyCombo g)) return null;
+            float closeMult = g.CloseRangeDamageMult;
+            int closePct = Mathf.RoundToInt(closeMult * 100f);
             float baseRaw = BillyScaled(u, g.AgiMult);
+            float closeBodyRaw = baseRaw * closeMult;
             float headRaw = baseRaw * g.HeadshotMult;
+            float closeHeadRaw = headRaw * closeMult;
             float finalRaw = baseRaw * g.FinalShotMult;
+            float closeFinalRaw = finalRaw * closeMult;
             float finalHeadRaw = finalRaw * g.HeadshotMult;
+            float closeFinalHeadRaw = finalHeadRaw * closeMult;
+            string bodyFormula = $"{DescriptionBlocks.Num(g.AgiMult * closeMult, "0.##")}–{DescriptionBlocks.Num(g.AgiMult, "0.##")} × ЛОВ";
+            string headFormula = $"{DescriptionBlocks.Num(g.AgiMult * g.HeadshotMult * closeMult, "0.##")}–{DescriptionBlocks.Num(g.AgiMult * g.HeadshotMult, "0.##")} × ЛОВ";
+            string finalBodyFormula = $"×{DescriptionBlocks.Num(g.FinalShotMult, "0.#")}";
+            string finalHeadFormula = $"×{DescriptionBlocks.Num(g.FinalShotMult * g.HeadshotMult, "0.##")}";
             return DescriptionBlocks.Create()
-                .Summary("Отпрыгивает назад, полностью перезаряжает револьвер и переводит камеру в прицел от первого лица, раскрывая всех врагов сквозь стены и туман войны. Позволяет сделать до 6 сквозных выстрелов через всю карту с учётом высоты — попадания засчитываются строго в модель цели, а выстрелы в голову наносят критический урон.")
+                .Summary("Отпрыгивает назад, полностью перезаряжает револьвер и переводит камеру в прицел от первого лица, раскрывая всех врагов сквозь стены и туман войны. Позволяет сделать до 6 сквозных выстрелов через всю карту с учётом высоты — урон растёт с расстоянием от ближнего боя до снайперской дистанции, попадания в голову наносят критический урон и оглушают только издалека.")
                 .Stat("Отскок и стойка", $"отскок назад {DescriptionBlocks.Val(DescriptionBlocks.Num(g.LeapDistance, "0"))} · до {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.AimDuration, "0.#"))} в прицеле {DescriptionBlocks.Muted("(перезаряжает барабан на 6 патронов)")}")
                 .Stat("Выстрелы (Q / ЛКМ)", $"до {DescriptionBlocks.Val($"{g.MaxShots} выстрелов")} · задержка {DescriptionBlocks.Val(DescriptionBlocks.Sec(g.ShotCooldown, "0.##"))} · дальность {DescriptionBlocks.Val("глобальная")} {DescriptionBlocks.Muted("(пробивают стены и цели)")}")
-                .Stat("В корпус (1–5-й)", $"{BillyDamageStr(u, g.AgiMult)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.HitStun, "0.##"))}")
-                .Stat("В голову (1–5-й)", $"{DescriptionBlocks.Damage(headRaw, $"×{DescriptionBlocks.Num(g.HeadshotMult, "0.##")}", isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.HeadshotStun, "0.##"))}")
-                .Stat("6-й выстрел", $"{DescriptionBlocks.Damage(finalRaw, $"×{DescriptionBlocks.Num(g.FinalShotMult, "0.#")}", isPure: false)} в корпус · {DescriptionBlocks.Damage(finalHeadRaw, $"×{DescriptionBlocks.Num(g.FinalShotMult * g.HeadshotMult, "0.##")}", isPure: false)} в голову")
+                .Stat("Разгон с дистанцией", $"урон {DescriptionBlocks.Val($"{closePct}% → 100%")} на расстоянии {DescriptionBlocks.Val($"{DescriptionBlocks.Num(g.CloseRangeDist, "0")} → {DescriptionBlocks.Num(g.FullRangeDist, "0")}")}")
+                .Stat("В корпус (1–5-й)", $"{DescriptionBlocks.DamageRange(closeBodyRaw, baseRaw, bodyFormula, isPure: false)} {DescriptionBlocks.Muted("· без оглушения")}")
+                .Stat("В голову (1–5-й)", $"{DescriptionBlocks.DamageRange(closeHeadRaw, headRaw, headFormula, isPure: false)} · оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(g.HeadshotStun, "0.##"))} только с расстояния {DescriptionBlocks.Val($"≥ {DescriptionBlocks.Num(g.StunMinRange, "0")}")} {DescriptionBlocks.Muted($"(не чаще раза в {DescriptionBlocks.Sec(g.StunTargetCooldown, "0.#")} по одной цели)")}")
+                .Stat("6-й выстрел", $"{DescriptionBlocks.DamageRange(closeFinalRaw, finalRaw, finalBodyFormula, isPure: false)} в корпус · {DescriptionBlocks.DamageRange(closeFinalHeadRaw, finalHeadRaw, finalHeadFormula, isPure: false)} в голову")
                 .Note("В раундовом режиме требуется реликвия THE THUNDERER (1 раз за раунд). Не сбивается обычным оглушением и отбрасыванием — прерывается только сильным оглушением (например, комбо), гибелью или отменой (ПКМ / S) после 0.35 с.")
                 .ToString();
         }

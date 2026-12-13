@@ -59,6 +59,15 @@ namespace Fbt.Core
             return false;
         }
 
+        public bool SelectRoundRule(Unit unit, int ruleId, int activationSeconds)
+        {
+            if (!IsAuthority || unit == null || unit.Kind != UnitKind.Hero) return false;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IRoundRuleAbility picker && picker.TrySelectRoundRule(this, unit, ruleId, activationSeconds))
+                    return true;
+            return false;
+        }
+
         public bool Apply(Unit unit, Order order)
         {
             if (Paused || unit == null || !IsFinite(order.Point) || !float.IsFinite(order.Angle)) return false;
@@ -118,10 +127,10 @@ namespace Fbt.Core
                         unit.BufferOrder(order);
                         return true;
                     }
-                    return IssueMove(unit, order.Point, allowCancel,
-                        hasFacingAngle: (order.AbilityIndex == 1 || order.AbilityIndex == 2) && float.IsFinite(order.Angle),
+                    return IssueMove(unit, order.IsStandFacing ? unit.Position : order.Point, allowCancel,
+                        hasFacingAngle: order.AbilityIndex == 1 || order.AbilityIndex == 2 || order.IsStandFacing,
                         facingAngle: order.Angle,
-                        jumpRequested: order.AbilityIndex == 2);
+                        jumpRequested: order.RequestsJump);
                 case OrderKind.AttackMove:
                     if (IsMasterWithDeadHero(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
@@ -298,13 +307,15 @@ namespace Fbt.Core
             return unit.Casting != null && unit.Casting.CastFrom == slot ? unit.Casting : slot.ActiveForm(this, unit);
         }
 
-        public static bool HasFirstPersonMode(Unit unit)
+        public static bool HasFirstPersonMode(Unit unit) => ActiveFirstPersonMode(unit) != null;
+
+        static IFirstPersonModeAbility ActiveFirstPersonMode(Unit unit)
         {
-            if (unit == null) return false;
+            if (unit == null) return null;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit))
-                    return true;
-            return false;
+                    return fp;
+            return null;
         }
 
         public static bool IsFirstPersonSecondaryWeapon(Unit unit)
@@ -369,7 +380,13 @@ namespace Fbt.Core
                 if (Nav != null && Nav.IsLoaded)
                     point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
             }
-            bool directFpsMove = UsesDirectFirstPersonMovement(unit);
+            bool directMasterFpsMove = hasFacingAngle
+                && unit.Kind == UnitKind.Master
+                && unit.MasterState == MasterState.Active
+                && UsesDirectFirstPersonMovement(GetHero(unit));
+            bool directFpsMove = UsesDirectFirstPersonMovement(unit) || directMasterFpsMove;
+            if (unit.Kind == UnitKind.Master)
+                unit.MasterDirectFacingMove = directMasterFpsMove;
             if (directFpsMove)
             {
                 unit.moveWaypoints.Clear();
@@ -493,6 +510,7 @@ namespace Fbt.Core
                 }
                 int idx = unit.abilities.IndexOf(ability);
                 RecordCastStart(unit, idx);
+                NotifyCastObservers(unit, ability);
                 TriggerBleedOnSkillCast(unit);
                 if (!unit.IsAlive) return true;
                 RecordCastExecute(unit, idx);
@@ -580,6 +598,7 @@ namespace Fbt.Core
             unit.Casting = ability;
             unit.CastRemaining = castTime;
             if (!ability.SuppressStartReaction(unit, castTime)) NotifyCastStarted(unit);
+            NotifyCastObservers(unit, ability);
             TriggerBleedOnSkillCast(unit);
             // Ordinary instant casts still execute after start listeners, as CustomCastAbility does.
             if (!unit.IsAlive || (castTime > 0f && IsEffectivelyStunned(unit)) || unit.Casting != ability)
@@ -747,15 +766,36 @@ namespace Fbt.Core
             }
         }
 
-        internal void NotifyItemUsed(Unit caster)
+        internal void NotifyCastObservers(Unit caster, Ability ability)
+        {
+            if (!IsAuthority || caster == null || ability == null) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.Kind != UnitKind.Hero) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    if (u.abilities[a] is ICastAndItemObserver observer)
+                        observer.OnAnyAbilityCastStarted(this, u, caster, ability);
+            }
+        }
+
+        internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
         {
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == caster || !u.IsAlive) continue;
-                for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a] is IEnemyCastReactionAbility reaction)
-                        reaction.OnEnemyCastStarted(this, u, caster, isItem: true);
+                if (u.IsAlive && u != caster)
+                {
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a] is IEnemyCastReactionAbility reaction)
+                            reaction.OnEnemyCastStarted(this, u, caster, isItem: true);
+                }
+                if (IsAuthority && itemId != ItemId.None && u.Kind == UnitKind.Hero)
+                {
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a] is ICastAndItemObserver observer)
+                            observer.OnAnyItemUsed(this, u, caster, itemId);
+                }
             }
         }
 

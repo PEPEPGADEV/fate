@@ -210,6 +210,14 @@ namespace Fbt.Core
             Rounds.OvertimeElapsed = 0f;
             Rounds.OvertimeGraceRemaining = 0f;
 
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!IsRoundHero(u)) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                    u.abilities[a].OnRoundEnded(this, u, winner);
+            }
+
             ReturnRoundHeroes();
 
             bool matchEnded = false;

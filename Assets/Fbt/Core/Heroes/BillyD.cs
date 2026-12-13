@@ -65,11 +65,17 @@ namespace Fbt.Core
             BillyTalents.HasLuckyCoin(owner) ? BillyTalents.LuckyCoinMaxHealthBonus : 0f;
         float IPassiveStatsAbility.AgilityBonus(Unit owner) =>
             BillyTalents.HasQuickHands(owner) ? BillyTalents.QuickHandsAgilityBonus : 0f;
-        float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
-            (BillyTalents.HasLuckyCoin(owner) ? BillyTalents.LuckyCoinMoveSpeedBonus : 0f)
-            + (BillyTalents.HasFirstPerson(owner)
-                ? (KnifeEquipped ? BillyTalents.FirstPersonKnifeMoveSpeedBonus : 0f) + BhopSpeedBonus
-                : 0f);
+        float IPassiveStatsAbility.MoveSpeedBonus(Unit owner)
+        {
+            float lucky = BillyTalents.HasLuckyCoin(owner) ? BillyTalents.LuckyCoinMoveSpeedBonus : 0f;
+            if (!BillyTalents.HasFirstPerson(owner)) return lucky;
+            float knife = KnifeEquipped ? BillyTalents.FirstPersonKnifeMoveSpeedBonus : 0f;
+            float bhopCap = KnifeEquipped
+                ? BillyTalents.FirstPersonKnifeBhopMaxMoveSpeed
+                : BillyTalents.FirstPersonBhopMaxMoveSpeed;
+            float maxBhopForOwner = MathF.Max(0f, bhopCap - owner.MoveSpeed - lucky - knife);
+            return lucky + knife + MathF.Min(BhopSpeedBonus, maxBhopForOwner);
+        }
         float IPassiveStatsAbility.MoveSpeedCap(Unit owner) =>
             !BillyTalents.HasFirstPerson(owner) ? 0f
             : KnifeEquipped ? BillyTalents.FirstPersonKnifeBhopMaxMoveSpeed
@@ -527,13 +533,19 @@ namespace Fbt.Core
             ClearKnifeState();
         }
 
+        const byte AirborneStateBit = 1 << 7;
+        const byte SafeAnchorStateBit = 1 << 6;
+
         internal override void WriteState(BinaryWriter w)
         {
             w.Write((byte)Math.Clamp(Bullets, 0, MaxBullets));
             w.Write(Armed);
             w.Write(SpentSeq);
             w.Write(ReloadSeq);
-            w.Write((byte)Math.Clamp(SpentStep, 0, MaxBullets));
+            bool hasAnchor = HasElevatedNavState;
+            w.Write((byte)(Math.Clamp(SpentStep, 0, MaxBullets)
+                | (IsAirborne ? AirborneStateBit : 0)
+                | (hasAnchor ? SafeAnchorStateBit : 0)));
             bool hasWanted = HasWantedSnapshotState;
             bool hasJumpBhop = HasJumpBhopSnapshotState;
             bool hasKnifeCd = KnifeAttackCooldown > 0f;
@@ -568,6 +580,13 @@ namespace Fbt.Core
                 w.Write(JumpStrafeAccum);
                 w.Write(PrevAirFacing.X);
                 w.Write(PrevAirFacing.Y);
+                if (hasAnchor)
+                {
+                    w.Write(safeGroundPos.X);
+                    w.Write(safeGroundPos.Y);
+                    w.Write(airCarryVel.X);
+                    w.Write(airCarryVel.Y);
+                }
             }
             if (hasKnifeCd)
                 w.Write(KnifeAttackCooldown);
@@ -579,7 +598,10 @@ namespace Fbt.Core
             bool armed = r.ReadBoolean();
             int spentSeq = r.ReadInt32();
             int reloadSeq = r.ReadInt32();
-            int spentStep = r.ReadByte();
+            byte spentFlags = r.ReadByte();
+            bool isAirborne = (spentFlags & AirborneStateBit) != 0;
+            bool hasAnchor = (spentFlags & SafeAnchorStateBit) != 0;
+            int spentStep = spentFlags & ~(AirborneStateBit | SafeAnchorStateBit);
             byte flags = r.ReadByte();
             if (b > MaxBullets || spentSeq < 0 || reloadSeq < 0 || spentStep > MaxBullets)
                 throw new InvalidDataException("Bad BillyD state.");
@@ -617,6 +639,8 @@ namespace Fbt.Core
 
             float jumpHeight = 0f, jumpVel = 0f, jumpBuf = 0f, bhopBonus = 0f, bhopGrace = 0f, strafeAccum = 0f;
             Vector2 prevAirFacing = Vector2.UnitX;
+            Vector2 savedAnchor = default;
+            Vector2 savedCarry = Vector2.Zero;
             if (hasJumpBhop)
             {
                 jumpHeight = r.ReadSingle();
@@ -626,8 +650,16 @@ namespace Fbt.Core
                 bhopGrace = r.ReadSingle();
                 strafeAccum = r.ReadSingle();
                 prevAirFacing = new Vector2(r.ReadSingle(), r.ReadSingle());
-                if (!(jumpHeight >= 0f && jumpHeight <= 500f)
-                    || !(jumpVel >= -3000f && jumpVel <= 3000f)
+                if (hasAnchor)
+                {
+                    savedAnchor = new Vector2(r.ReadSingle(), r.ReadSingle());
+                    savedCarry = new Vector2(r.ReadSingle(), r.ReadSingle());
+                }
+                if (!(jumpHeight >= 0f && jumpHeight <= 10000f)
+                    || !(MathF.Abs(jumpVel) <= 5000f)
+                    || (isAirborne && !hasAnchor)
+                    || !Simulation.IsFinite(savedAnchor)
+                    || !Simulation.IsFinite(savedCarry) || savedCarry.LengthSquared() > 2500f * 2500f
                     || !(jumpBuf >= 0f && jumpBuf <= 2f)
                     || !(bhopBonus >= 0f && bhopBonus <= 500f)
                     || !(bhopGrace >= 0f && bhopGrace <= 2f)
@@ -635,7 +667,7 @@ namespace Fbt.Core
                     || !Simulation.IsFinite(prevAirFacing))
                     throw new InvalidDataException("Bad BillyD jump/bhop state.");
             }
-            else if (jumpWasMoving)
+            else if (jumpWasMoving || isAirborne || hasAnchor)
             {
                 throw new InvalidDataException("Bad BillyD jump flags.");
             }
@@ -661,6 +693,7 @@ namespace Fbt.Core
             WantedPingActive = wantedPingActive;
             WantedPingPos = pingPos;
             WantedPingRemaining = pingRem;
+            IsAirborne = isAirborne;
             JumpHeight = jumpHeight;
             JumpVelocity = jumpVel;
             JumpBuffer = jumpBuf;
@@ -669,6 +702,8 @@ namespace Fbt.Core
             JumpWasMoving = jumpWasMoving;
             JumpStrafeAccum = strafeAccum;
             PrevAirFacing = prevAirFacing;
+            safeGroundPos = savedAnchor;
+            airCarryVel = savedCarry;
             KnifeEquipped = knifeEquipped;
             KnifeAttackCooldown = knifeCd;
         }

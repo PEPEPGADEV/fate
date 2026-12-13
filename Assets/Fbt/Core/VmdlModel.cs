@@ -21,6 +21,8 @@ namespace Fbt.Core
             public float Framerate = -1f;
             public bool Looping;
             public bool SmoothLoop;
+            /// <summary>When true, writes constant pose curves from the source FBX rest hierarchy for any bone lacking rotation/position curves.</summary>
+            public bool BakeStaticBones;
             /// <summary>Seconds of blend into and out of the clip (vmdl fade_in_time, fade_out_time; default 0.2).</summary>
             public float FadeIn, FadeOut;
             // Active AnimOffset turns/shifts clips authored in a different root orientation.

@@ -58,11 +58,13 @@ namespace Fbt.View
             FirstPersonHitmarkerHeadshot = false;
             FirstPersonHeadshotBannerAlpha = 0f;
             FirstPersonTargetLock = FirstPersonLockKind.None;
+            FirstPersonLockedTargetDistance = -1f;
             ClearRendSpaceWorldFx();
             ClearLeiHengWorldFx();
             ClearLeiHengTargetStatusFx();
             ClearHeiWorldFx();
             ClearBillyWorldFx();
+            ClearRicardoWorldFx();
             ClearDecapitations();
             ClearBisections();
             ClearTeterivBeerFx();
@@ -194,6 +196,7 @@ namespace Fbt.View
             Loadouts.MetalBat => new MetalBatLoadoutView(),
             Loadouts.Hei => new HeiLoadoutView(),
             Loadouts.Billy => new BillyLoadoutView(),
+            Loadouts.Ricardo => new RicardoLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -209,6 +212,7 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.MetalBat || MetalBatD.Of(unit) != null) return new MetalBatLoadoutView();
             if (unit.Loadout == Loadouts.Hei || HeiD.Of(unit) != null) return new HeiLoadoutView();
             if (unit.Loadout == Loadouts.Billy || BillyD.Of(unit) != null) return new BillyLoadoutView();
+            if (unit.Loadout == Loadouts.Ricardo || RicardoD.Of(unit) != null) return new RicardoLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -217,7 +221,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,

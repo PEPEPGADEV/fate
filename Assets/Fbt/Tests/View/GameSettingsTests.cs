@@ -9,6 +9,7 @@ using Fbt.View;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UIElements;
 
 namespace Fbt.View.Tests
 {
@@ -598,6 +599,9 @@ namespace Fbt.View.Tests
             Assert.AreEqual(FirstPersonKnifeSkin.Vanilla, s.FirstPersonKnifeSkin);
             Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, s.FirstPersonGloveSkin);
             Assert.IsTrue(s.FirstPersonJumpSound);
+            Assert.IsTrue(s.FirstPersonReticleTelemetry);
+            Assert.IsFalse(s.FirstPersonMaster);
+            Assert.IsFalse(s.FirstPersonMinimapBottom);
 
             Assert.AreEqual("ЛКМ", s.GetFirstPersonBind(FirstPersonBinding.Fire).FormatShort());
             Assert.AreEqual("ПКМ", s.GetFirstPersonBind(FirstPersonBinding.AltFire).FormatShort());
@@ -630,6 +634,9 @@ namespace Fbt.View.Tests
             s.FirstPersonKnifeSkin = FirstPersonKnifeSkin.GammaDoppler;
             s.FirstPersonGloveSkin = FirstPersonGloveSkin.KingSnake;
             s.FirstPersonJumpSound = false;
+            s.FirstPersonReticleTelemetry = false;
+            s.FirstPersonMaster = true;
+            s.FirstPersonMinimapBottom = true;
 
             var (reloaded, _) = CreateSettings(store.Data, store.Strings);
             Assert.AreEqual(InputBind.FromMouse(BindMouseButton.Left), reloaded.GetFirstPersonBind(FirstPersonBinding.Highnoon));
@@ -641,6 +648,9 @@ namespace Fbt.View.Tests
             Assert.AreEqual(FirstPersonKnifeSkin.GammaDoppler, reloaded.FirstPersonKnifeSkin);
             Assert.AreEqual(FirstPersonGloveSkin.KingSnake, reloaded.FirstPersonGloveSkin);
             Assert.IsFalse(reloaded.FirstPersonJumpSound);
+            Assert.IsFalse(reloaded.FirstPersonReticleTelemetry);
+            Assert.IsTrue(reloaded.FirstPersonMaster);
+            Assert.IsTrue(reloaded.FirstPersonMinimapBottom);
 
             reloaded.FirstPersonKnife = (FirstPersonKnifeStyle)99;
             Assert.AreEqual(FirstPersonKnifeStyle.Butterfly, reloaded.FirstPersonKnife);
@@ -714,7 +724,61 @@ namespace Fbt.View.Tests
             Assert.AreEqual(FirstPersonKnifeSkin.Vanilla, s.FirstPersonKnifeSkin);
             Assert.AreEqual(FirstPersonGloveSkin.CrimsonWeave, s.FirstPersonGloveSkin);
             Assert.IsTrue(s.FirstPersonJumpSound);
+            Assert.IsTrue(s.FirstPersonReticleTelemetry);
+            Assert.IsFalse(s.FirstPersonMaster);
+            Assert.IsFalse(s.FirstPersonMinimapBottom);
             Assert.AreEqual(InputBind.FromKey(Key.Z), s.GetSlotBind(0));
+        }
+
+        [Test]
+        public void HudChrome_AllowModifierClicks_EnablesAltCtrlShiftActivatorsOnButtons()
+        {
+            static int CountActivator(Button button, EventModifiers modifiers)
+            {
+                int count = 0;
+                var activators = button.clickable.activators;
+                for (int i = 0; i < activators.Count; i++)
+                    if (activators[i].button == MouseButton.LeftMouse && activators[i].modifiers == modifiers)
+                        count++;
+                return count;
+            }
+
+            var root = new VisualElement();
+            var btn = new Button();
+            var childLabel = new Label("Таланты");
+            btn.Add(childLabel);
+            root.Add(btn);
+
+            Assert.AreEqual(0, CountActivator(btn, EventModifiers.Alt),
+                "Default UI Toolkit Button must not include EventModifiers.Alt activator.");
+
+            HudChrome.AllowModifierClicks(root);
+            Assert.AreEqual(1, CountActivator(btn, EventModifiers.Alt));
+            Assert.AreEqual(1, CountActivator(btn, EventModifiers.Control));
+            Assert.AreEqual(1, CountActivator(btn, EventModifiers.Shift));
+
+            int countAfterFirst = btn.clickable.activators.Count;
+            HudChrome.AllowModifierClicks(root);
+            Assert.AreEqual(countAfterFirst, btn.clickable.activators.Count,
+                "Calling AllowModifierClicks twice must not duplicate activators.");
+            Assert.AreEqual(1, CountActivator(btn, EventModifiers.Alt));
+            Assert.AreEqual(1, CountActivator(btn, EventModifiers.Control));
+            Assert.AreEqual(1, CountActivator(btn, EventModifiers.Shift));
+
+            var freshBtn = new Button();
+            var freshLabel = new Label("Грааль");
+            freshBtn.Add(freshLabel);
+
+            Assert.AreEqual(0, CountActivator(freshBtn, EventModifiers.Alt));
+            HudChrome.AllowModifierClicksOnAncestorButton(freshLabel);
+            Assert.AreEqual(1, CountActivator(freshBtn, EventModifiers.Alt));
+            Assert.AreEqual(1, CountActivator(freshBtn, EventModifiers.Control));
+            Assert.AreEqual(1, CountActivator(freshBtn, EventModifiers.Shift));
+
+            int freshCount = freshBtn.clickable.activators.Count;
+            HudChrome.AllowModifierClicksOnAncestorButton(freshLabel);
+            Assert.AreEqual(freshCount, freshBtn.clickable.activators.Count,
+                "Calling AllowModifierClicksOnAncestorButton twice must not duplicate activators.");
         }
     }
 }

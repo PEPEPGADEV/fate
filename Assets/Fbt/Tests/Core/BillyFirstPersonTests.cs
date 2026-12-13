@@ -22,6 +22,25 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void ReleasedMovementKeyAfterJumpPress_StopsAtServerPositionAndKeepsJump()
+        {
+            var sim = new Simulation();
+            var billy = sim.Spawn(0, new Vector2(400f, 50f), 1900f, 330f, Loadouts.Billy);
+            UnlockRed1(sim, billy);
+            var goal = billy.Position + Vector2.UnitX * 180f;
+            Assert.IsTrue(sim.Apply(billy, Order.MoveFacing(goal, 0f)));
+            var queue = new ClientOrderQueue();
+            queue.Enqueue(Order.MoveFacing(goal, 0f, jump: true));
+            queue.Enqueue(Order.StandFacing(0f).WithNoCancel());
+            Run(sim, 0.1);
+            var atDelivery = billy.Position;
+            Assert.IsTrue(sim.Apply(billy, queue.DequeueTick()));
+            sim.Step();
+            Assert.AreEqual(atDelivery, billy.Position);
+            Assert.Greater(sim.UnitHeight(billy), 0f);
+        }
+
+        [Test]
         public void Red1_RemovesDToggleAndKeepsAlwaysArmedAcrossRounds()
         {
             var sim = new Simulation();
@@ -111,6 +130,9 @@ namespace Fbt.Core.Tests
             var w = BillyW.Of(billy);
 
             UnlockRed1(sim, billy);
+            Assert.AreEqual(BillyTalents.FirstPersonWCastTime, w.CastTimeFor(billy), 1e-4f,
+                "FPS W must use faster FirstPersonWCastTime.");
+            Assert.Less(w.CastTimeFor(billy), w.CastTime, "FPS W must cast faster than MOBA W.");
             // Empty cylinder completely to prove W does NOT require or spend bullets.
             for (int i = 0; i < 6; i++)
                 Assert.IsTrue(d.TrySpend(sim, billy, 1, requireArmed: false));
@@ -128,6 +150,25 @@ namespace Fbt.Core.Tests
             Assert.Less(enemy.Health, enemyHpBefore);
             Assert.Less(behind.Health, behindHpBefore, "Shattered pellets from enemy hit must fan out and hit enemies behind.");
             Assert.IsTrue(enemy.IsStunned || enemy.Modifiers.Count > 0, "FPS W must apply D-empowered stun/slow effects.");
+
+            // Compare FPS W vs MOBA D-empowered W direct damage: FPS W must deal exact FirstPersonWDamageMult (0.80x).
+            var simMoba = new Simulation();
+            var bMoba = simMoba.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var eMoba = simMoba.Spawn(1, new Vector2(450f, 0f), 4000f, 300f, Loadouts.Proto);
+            Assert.IsTrue(simMoba.Apply(bMoba, Order.Cast(3, Vector2.Zero)));
+            Assert.IsTrue(simMoba.Apply(bMoba, Order.CastVector(1, new Vector2(450f, 0f), 0f)));
+            Run(simMoba, 0.85);
+            float mobaDmg = 4000f - eMoba.Health;
+
+            var simFp = new Simulation();
+            var bFp = simFp.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
+            var eFp = simFp.Spawn(1, new Vector2(450f, 0f), 4000f, 300f, Loadouts.Proto);
+            UnlockRed1(simFp, bFp);
+            Assert.IsTrue(simFp.Apply(bFp, Order.Cast(1, new Vector2(1000f, 0f))));
+            Run(simFp, 0.85);
+            float fpDmg = 4000f - eFp.Health;
+            Assert.AreEqual(mobaDmg * BillyTalents.FirstPersonWDamageMult, fpDmg, 2.0f,
+                "FPS W must deal reduced damage matching FirstPersonWDamageMult.");
         }
 
         [Test]
@@ -323,7 +364,7 @@ namespace Fbt.Core.Tests
             float bodyDmg = bodyHpBefore - bodyTarget.Health;
             float expectedBodyRaw = billy.Agility * q.AgiMult * BillyTalents.FirstPersonQDamageMult;
             float expectedBodyDmg = sim.EstimateHitDamage(billy, bodyTarget, expectedBodyRaw, magical: true);
-            Assert.AreEqual(expectedBodyDmg, bodyDmg, 0.5f, "Body-pitched FPS Q must deal exact halved (50%) Q damage.");
+            Assert.AreEqual(expectedBodyDmg, bodyDmg, 0.5f, "Body-pitched FPS Q must deal exact FirstPersonQDamageMult Q damage.");
 
             Run(sim, 0.50);
             float headPitch = BillyCombo.HeadshotPitchTo(sim, billy, headTarget, BillyTalents.FirstPersonQMaxPitchRad);
@@ -440,10 +481,10 @@ namespace Fbt.Core.Tests
             }
             Assert.Greater(msAfterTwoHops, 360f, "Second chained hop must build some bunny-hop speed.");
             Assert.Less(msAfterTwoHops, 460f,
-                "Slower bunny-hop accumulation must stay well below the 600 MS cap after 2 hops.");
+                "Slower bunny-hop accumulation must stay well below the 500 MS cap after 2 hops.");
             Assert.AreEqual(BillyTalents.FirstPersonBhopMaxMoveSpeed, maxSeenMs, 1e-3f,
-                "Chained FPS bunny-hops must ramp speed up to the exact 600 MS cap and never exceed it.");
-            Assert.Greater(d.BhopSpeedBonus, 200f);
+                "Chained FPS bunny-hops must ramp speed up to the exact 500 MS cap and never exceed it.");
+            Assert.Greater(d.BhopSpeedBonus, 140f);
 
             // 3. Snapshot roundtrip while airborne with active bhop bonus preserves exact jump height, velocity, and bhop MS.
             float yawSnap = yaw;
@@ -648,18 +689,18 @@ namespace Fbt.Core.Tests
             }
             Assert.Greater(msAfterTwoHops, 430f, "Second chained knife hop must build some bunny-hop speed.");
             Assert.Less(msAfterTwoHops, 560f,
-                "Slower knife bunny-hop accumulation must stay well below the 850 MS cap after 2 hops.");
+                "Slower knife bunny-hop accumulation must stay well below the 750 MS cap after 2 hops.");
             Assert.AreEqual(BillyTalents.FirstPersonKnifeBhopMaxMoveSpeed, maxSeenMs, 1e-3f,
-                "Chained knife bunny-hops must ramp speed to exact 850 MS cap and never exceed it.");
+                "Chained knife bunny-hops must ramp speed to exact 750 MS cap and never exceed it.");
             Assert.Greater(d.BhopSpeedBonus, BillyTalents.FirstPersonBhopMaxBonus + 100f);
 
-            // Switching back to Revolver immediately clamps BhopSpeedBonus to 270 and CurrentMoveSpeed to 600 MS.
+            // Switching back to Revolver immediately clamps BhopSpeedBonus to 170 and CurrentMoveSpeed to 500 MS.
             Assert.IsTrue(sim.Apply(billy, Order.WeaponSwitch(1)));
             Assert.IsFalse(d.KnifeEquipped);
             Assert.AreEqual(BillyTalents.FirstPersonBhopMaxBonus, d.BhopSpeedBonus, 1e-3f,
                 "Switching off knife must clamp bhop bonus to the revolver max bonus.");
             Assert.AreEqual(BillyTalents.FirstPersonBhopMaxMoveSpeed, billy.CurrentMoveSpeed, 1e-3f,
-                "Switching off knife must drop move speed cleanly back to the 600 MS revolver bhop cap.");
+                "Switching off knife must drop move speed cleanly back to the 500 MS revolver bhop cap.");
         }
 
         [Test]

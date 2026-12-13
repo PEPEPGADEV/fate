@@ -329,6 +329,7 @@ namespace Fbt.View
             freeSwitchHintLabel.style.paddingTop = 3f;
 
             root.Add(freeTelemetryCard);
+            InitReticleHud();
             parent?.Add(root);
         }
 
@@ -340,7 +341,7 @@ namespace Fbt.View
         }
 
         public void Update(Simulation world, Unit own, UnitViews views, bool suppress, bool freeCursor = false,
-            int lockedTargetId = -1, bool lockedTargetInRange = false)
+            int lockedTargetId = -1, bool lockedTargetInRange = false, Unit controlledMaster = null)
         {
             IFirstPersonAimAbility fp = null;
             IFirstPersonModeAbility fpMode = null;
@@ -362,6 +363,8 @@ namespace Fbt.View
             if (fp == null && fpMode == null)
             {
                 ClearTargetLockCircle(markDirty: false);
+                ClearReticleTelemetry(markDirty: false);
+                ClearComboRangefinder();
                 rejectPromptText = null;
                 rejectPromptUntil = 0f;
                 if (visible)
@@ -407,10 +410,12 @@ namespace Fbt.View
                 {
                     headshotBanner.style.display = DisplayStyle.None;
                     headshotBannerAlpha = 0f;
+                    ClearComboRangefinder();
                 }
                 else
                 {
                     ClearTargetLockCircle(markDirty: true);
+                    ClearReticleTelemetry(markDirty: true);
                     rejectPromptText = null;
                     rejectPromptUntil = 0f;
                     shownFreePrompt = null;
@@ -442,11 +447,16 @@ namespace Fbt.View
                 }
 
                 var settings = GameSettings.Current;
-                var freeLock = views != null ? views.FirstPersonTargetLock : FirstPersonLockKind.None;
-                bool knifeEquipped = Simulation.IsFirstPersonSecondaryWeapon(own)
-                    || (views != null && views.FirstPersonKnifeEquipped);
+                bool controllingMaster = controlledMaster != null;
+                bool isMasterCat = controllingMaster && controlledMaster.MasterState == MasterState.Active && controlledMaster.MasterIsLenCat;
+                var freeLock = !controllingMaster && views != null ? views.FirstPersonTargetLock : FirstPersonLockKind.None;
+                bool knifeEquipped = !controllingMaster
+                    && (Simulation.IsFirstPersonSecondaryWeapon(own)
+                        || (views != null && views.FirstPersonKnifeEquipped));
 
-                UpdateFreeTelemetry(own, ammoDrum, settings, knifeEquipped, show: !freeCursor);
+                UpdateMasterReticleBadge(controlledMaster, isMasterCat);
+                UpdateFreeTelemetry(own, controllingMaster ? null : ammoDrum, settings, knifeEquipped,
+                    show: !freeCursor, controlledMaster: controlledMaster, isMasterCat: isMasterCat);
 
                 float rejectRem = !string.IsNullOrEmpty(rejectPromptText) ? rejectPromptUntil - Time.unscaledTime : 0f;
                 if (rejectRem <= 0f) rejectPromptText = null;
@@ -460,13 +470,13 @@ namespace Fbt.View
                     promptColor = PromptRejectCol;
                     promptOpacity = Mathf.Clamp01(rejectRem / 0.35f);
                 }
-                else if (!freeCursor && !knifeEquipped && ammoDrum != null && ammoDrum.Ammo <= 0)
+                else if (!freeCursor && !controllingMaster && !knifeEquipped && ammoDrum != null && ammoDrum.Ammo <= 0)
                 {
                     string reloadKey = settings.GetFirstPersonBind(FirstPersonBinding.Reload).FormatShort();
                     if (string.IsNullOrEmpty(reloadKey)) reloadKey = "R";
                     prompt = $"ПЕРЕЗАРЯДКА [{reloadKey}]";
                 }
-                else if (!freeCursor && !knifeEquipped && freeLock == FirstPersonLockKind.OutOfRange)
+                else if (!freeCursor && !controllingMaster && !knifeEquipped && freeLock == FirstPersonLockKind.OutOfRange)
                 {
                     prompt = "ВНЕ ДАЛЬНОСТИ";
                     promptColor = PromptOutOfRangeCol;
@@ -486,7 +496,9 @@ namespace Fbt.View
                 }
 
                 string cursorHint = settings.ShowControlsHint
-                    ? BuildFreeHint(settings, freeCursor, knifeEquipped)
+                    ? (controllingMaster
+                        ? BuildMasterFreeHint(settings, freeCursor, isMasterCat)
+                        : BuildFreeHint(settings, freeCursor, knifeEquipped))
                     : "";
                 if (cursorHint != shownFreeHint)
                 {
@@ -634,6 +646,7 @@ namespace Fbt.View
             }
 
             var nextLock = views != null ? views.FirstPersonTargetLock : FirstPersonLockKind.None;
+            UpdateComboRangefinder(fp, views != null ? views.FirstPersonLockedTargetDistance : -1f);
             var nextReticle = GameSettings.Current.FirstPersonReticle;
             float nextHit = views != null ? views.FirstPersonHitmarkerAlpha : 0f;
             bool nextHitHead = views != null && views.FirstPersonHitmarkerHeadshot;
@@ -791,6 +804,8 @@ namespace Fbt.View
                 }
             }
 
+            DrawReticleAmmoArc(p, c);
+
             // Crisp FPS X hitmarker flash when a bullet connects (double-layered gold+crimson on headshot).
             if (hitmarkerAlpha > 0.01f)
             {
@@ -916,114 +931,6 @@ namespace Fbt.View
                 p.MoveTo(c + new Vector2(sx * inner, sy * inner));
                 p.LineTo(c + new Vector2(sx * outer, sy * outer));
                 p.Stroke();
-            }
-        }
-
-        void UpdateFreeTelemetry(Unit own, IAmmoDrumAbility ammoDrum, GameSettings settings, bool knifeEquipped, bool show)
-        {
-            if (show != shownFreeTelemetryVisible)
-            {
-                shownFreeTelemetryVisible = show;
-                freeTelemetryCard.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
-            }
-            if (!show || own == null) return;
-
-            sbyte knifeFlag = knifeEquipped ? (sbyte)1 : (sbyte)0;
-            if (knifeFlag != shownFreeKnife)
-            {
-                shownFreeKnife = knifeFlag;
-                freeWeaponLabel.text = knifeEquipped ? "НОЖ" : "РЕВОЛЬВЕР";
-                freeWeaponLabel.style.color = knifeEquipped ? TelKnifeAccent : RibbonText;
-                var borderCol = knifeEquipped ? TelKnifeBorder : TelGunBorder;
-                freeTelemetryCard.style.borderLeftColor = freeTelemetryCard.style.borderTopColor =
-                    freeTelemetryCard.style.borderBottomColor = borderCol;
-                freeTelemetryCard.style.borderRightColor = knifeEquipped ? TelKnifeAccent : TelGunAccent;
-                freeKnifeAttacksLabel.style.display = knifeEquipped ? DisplayStyle.Flex : DisplayStyle.None;
-            }
-            HudChrome.SetDisplay(freeAmmoRow, !knifeEquipped && ammoDrum != null);
-
-            if (knifeEquipped)
-            {
-                string fireKey = settings.GetFirstPersonBind(FirstPersonBinding.Fire).FormatShort();
-                string altKey = settings.GetFirstPersonBind(FirstPersonBinding.AltFire).FormatShort();
-                if (string.IsNullOrEmpty(fireKey)) fireKey = "ЛКМ";
-                if (string.IsNullOrEmpty(altKey)) altKey = "ПКМ";
-                string atkLine = $"{fireKey} — взмах · {altKey} — удар в спину";
-                if (atkLine != shownFreeKnifeAttacks)
-                {
-                    shownFreeKnifeAttacks = atkLine;
-                    freeKnifeAttacksLabel.text = atkLine;
-                }
-            }
-            else if (ammoDrum != null)
-            {
-                int maxAmmo = Mathf.Clamp(ammoDrum.MaxAmmo, 1, MaxFreePips);
-                int ammo = Mathf.Clamp(ammoDrum.Ammo, 0, maxAmmo);
-                if (ammo != shownFreeAmmo || maxAmmo != shownFreeMaxAmmo)
-                {
-                    shownFreeAmmo = ammo;
-                    shownFreeMaxAmmo = maxAmmo;
-                    freeAmmoLabel.text = $"{ammo} / {maxAmmo}";
-                    freeAmmoLabel.style.color = ammo <= 1 ? PipFinal : Color.white;
-                    for (int i = 0; i < MaxFreePips; i++)
-                    {
-                        if (i >= maxAmmo)
-                        {
-                            freeAmmoPips[i].style.display = DisplayStyle.None;
-                            continue;
-                        }
-                        freeAmmoPips[i].style.display = DisplayStyle.Flex;
-                        bool loaded = i < ammo;
-                        freeAmmoPips[i].style.backgroundColor = !loaded ? PipEmpty : (ammo == 1 ? PipFinal : PipLoaded);
-                    }
-                }
-            }
-
-            string switchKey = settings.GetFirstPersonBind(FirstPersonBinding.SwitchWeapon).FormatShort();
-            if (string.IsNullOrEmpty(switchKey)) switchKey = "Q";
-            string switchHint;
-            if (knifeEquipped)
-            {
-                string inspectKey = settings.GetFirstPersonBind(FirstPersonBinding.InspectWeapon).FormatShort();
-                switchHint = string.IsNullOrEmpty(inspectKey)
-                    ? $"{switchKey} — Револьвер"
-                    : $"{switchKey} — Револьвер   ·   {inspectKey} — Осмотр";
-            }
-            else
-            {
-                switchHint = $"{switchKey} — Нож";
-            }
-            if (switchHint != shownFreeSwitchHint)
-            {
-                shownFreeSwitchHint = switchHint;
-                freeSwitchHintLabel.text = switchHint;
-            }
-
-            int speed = Mathf.Max(0, Mathf.RoundToInt(own.CurrentMoveSpeed));
-            if (speed != shownFreeSpeed)
-            {
-                shownFreeSpeed = speed;
-                freeSpeedLabel.text = $"СКР {speed}";
-            }
-            int speedTier = speed >= 750 ? 3 : speed > 600 ? 2 : speed >= 430 ? 1 : 0;
-            if (speedTier != shownFreeSpeedTier)
-            {
-                shownFreeSpeedTier = speedTier;
-                Color textCol = speedTier == 3 ? SpeedMaxText
-                    : speedTier == 2 ? SpeedCyanText
-                    : speedTier == 1 ? SpeedAmberText
-                    : SpeedSlateText;
-                Color borderCol = speedTier == 3 ? SpeedMaxBorder
-                    : speedTier == 2 ? SpeedCyanBorder
-                    : speedTier == 1 ? SpeedAmberBorder
-                    : SpeedSlateBorder;
-                Color bgCol = speedTier == 3 ? SpeedMaxBg
-                    : speedTier == 2 ? SpeedCyanBg
-                    : speedTier == 1 ? SpeedAmberBg
-                    : SpeedSlateBg;
-                freeSpeedLabel.style.color = textCol;
-                freeSpeedPill.style.backgroundColor = bgCol;
-                HudChrome.BorderColor(freeSpeedPill, borderCol);
             }
         }
 

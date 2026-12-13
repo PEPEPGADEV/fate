@@ -118,10 +118,12 @@ namespace Fbt.View
             }
 
             bool unlocked = currentHero != null && currentHero.HasTalent(def.Index);
+            string unavailableReason = null;
+            bool unavailable = currentHero != null && !unlocked && TalentCatalog.TryGetUnavailableReason(currentWorld, currentHero, def.Index, out unavailableReason);
             int chosenIdx = -1;
             bool excluded = currentHero != null && TalentCatalog.TryGetExcludedBy(loadout, currentHero.TalentMask, def.Index, out chosenIdx);
             bool prereqs = currentHero != null && TalentCatalog.ArePrerequisitesMet(loadout, currentHero.TalentMask, def.Index);
-            bool canUnlock = currentHero != null && TalentCatalog.CanUnlock(currentHero, def.Index);
+            bool canUnlock = currentHero != null && TalentCatalog.CanUnlock(currentWorld, currentHero, def.Index);
             bool nodeFeedback = showFeedback && feedbackNodeIndex == def.Index;
 
             detailStatus.style.display = DisplayStyle.Flex;
@@ -131,16 +133,16 @@ namespace Fbt.View
             detailStatus.EnableInClassList("status-error", nodeFeedback || (!unlocked && !canUnlock));
             detailStatus.text = nodeFeedback ? feedbackMessage
                 : unlocked ? "✓ ИЗУЧЕНО"
-                : def.Disabled ? "✕ НЕДОСТУПНО"
+                : unavailable ? "✕ НЕДОСТУПНО"
                 : excluded ? "✕ ВЫБРАН ДРУГОЙ"
                 : canUnlock ? $"ЛКМ · {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})"
                 : !prereqs ? "ЗАБЛОКИРОВАНО"
                 : $"НУЖНО: {def.Cost} ({TalentVisual.CurrencyShort(def.Tier)})";
 
             var parents = def.Parents;
-            if (def.Disabled)
+            if (unavailable)
             {
-                detailReq.text = "Выбор отключён";
+                detailReq.text = unavailableReason ?? "Выбор отключён";
                 detailReq.EnableInClassList("req-missing", true);
                 detailReq.style.display = DisplayStyle.Flex;
             }

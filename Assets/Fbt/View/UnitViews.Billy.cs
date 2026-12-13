@@ -22,11 +22,17 @@ namespace Fbt.View
             public VfxPlayer.Effect TAura1, TAura2, TWind, TDust;
             public ThundererStage PrevTStage;
             public bool WasSkedaddleShootDash;
+            public bool WasJumping;
+            public float PrevJumpVelocity;
+            public float JumpLandRemaining;
 
             public VfxPlayer.Effect WantedMarkFx, WantedLineFx, WantedShieldFx;
             public System.Numerics.Vector2 WantedPingSimPos;
             public float WantedPingLastRemaining;
             public bool WantedPingRestartPending;
+
+            public VfxPlayer.Effect ETargetLockFx;
+            public int ETargetLockUnitId = -1;
 
             public readonly BillyThirdPersonKnifeState Knife3p = new BillyThirdPersonKnifeState();
 
@@ -64,10 +70,14 @@ namespace Fbt.View
                     DestroyTCone(immediate: true);
                     StopTAura(immediate: true);
                     StopWantedPing(immediate: true);
+                    StopETargetLock(immediate: true);
                     TFlashRemaining = 0f;
                     PrevRStage = BillyR.Of(unit)?.Stage ?? HighnoonStage.None;
                     PrevTStage = BillyT.Of(unit)?.Stage ?? ThundererStage.None;
                     WasSkedaddleShootDash = false;
+                    WasJumping = false;
+                    PrevJumpVelocity = 0f;
+                    JumpLandRemaining = 0f;
                     Knife3p.ResetPoseAndRibbon();
                 }
             }
@@ -79,8 +89,12 @@ namespace Fbt.View
                 DestroyTCone(immediate: true);
                 StopTAura(immediate: true);
                 StopWantedPing(immediate: true);
+                StopETargetLock(immediate: true);
                 TFlashRemaining = 0f;
                 WasSkedaddleShootDash = false;
+                WasJumping = false;
+                PrevJumpVelocity = 0f;
+                JumpLandRemaining = 0f;
                 CleanupBilly3pKnife(this);
                 GunAttach = null;
                 HeadAttach = null;
@@ -139,10 +153,18 @@ namespace Fbt.View
                 }
             }
 
+            public void StopETargetLock(bool immediate)
+            {
+                StopAndClearFx(ref ETargetLockFx, immediate);
+                ETargetLockUnitId = -1;
+            }
+
             public string ResolveIdleClip(Simulation world, Unit unit, Animation anim)
             {
                 if (anim == null) return "idle";
                 if (unit != null && unit.IsStunned && anim["stun"] != null) return "stun";
+                if (BillyE.Of(unit)?.InStance == true && anim["bullet_idle"] != null)
+                    return "bullet_idle";
                 if (!Simulation.IsFirstPersonSecondaryWeapon(unit))
                 {
                     var d = BillyD.Of(unit);
@@ -173,7 +195,8 @@ namespace Fbt.View
             }
 
             public bool SnapsTurn(Unit unit) =>
-                (BillyR.Of(unit) is BillyR r && r.Stage != HighnoonStage.None)
+                (BillyE.Of(unit) is BillyE e && e.InStance)
+                || (BillyR.Of(unit) is BillyR r && r.Stage != HighnoonStage.None)
                 || (BillyT.Of(unit) is BillyT t && t.Stage != ThundererStage.None)
                 || (BillyCombo.Of(unit) is BillyCombo g && g.Active);
 
@@ -349,18 +372,91 @@ namespace Fbt.View
             }
 
             SyncBillyWantedPing(bv, e, unit, ownHeroUnit);
+            SyncBillyQuickdrawTargetLock(bv, world, unit, br, ownHeroUnit);
 
             if (ShowBillyCombo(e, bv, world, unit, hidden, ownHeroUnit))
                 acting = true;
 
-            // Third-person airborne jump pose when Billy hops in Red 1 FPS mode (visible to all observers).
-            if (!acting && alive && !ownHeroUnit && unit.Dash == null && unit.Casting == null
-                && BillyD.Of(unit) is BillyD jumpD && jumpD.JumpHeight > 8f
-                && e.Animation != null && e.Animation["skedaddle"] != null)
+            // Third-person jump animations when Billy hops in Red 1 FPS mode:
+            // "jump_gun" while wielding loaded revolver (matches bullet_idle/walk/run), "jump" with knife or holstered.
+            var jumpD = BillyD.Of(unit);
+            float curJumpVel = jumpD != null ? jumpD.JumpVelocity : 0f;
+            bool canJumpAnim = !acting && alive && unit.Dash == null && unit.Casting == null
+                && !unit.IsStunned && e.ActionRemaining <= 0f && jumpD != null && e.Animation != null;
+            bool airborne = canJumpAnim && jumpD.IsAirborne;
+            if (airborne)
             {
-                Play(e, "skedaddle", 0.75f * unit.TimeScale, unit.TimeScale);
-                acting = true;
+                bool gunOut = !Simulation.IsFirstPersonSecondaryWeapon(unit) && jumpD.Armed && jumpD.Bullets > 0;
+                string preferred = gunOut ? "jump_gun" : "jump";
+                string fallback = gunOut ? "jump" : "jump_gun";
+                string jumpClip = e.Animation[preferred] != null ? preferred
+                    : (e.Animation[fallback] != null ? fallback
+                    : (e.Animation["skedaddle"] != null ? "skedaddle" : null));
+                if (jumpClip != null)
+                {
+                    bool freshTakeoff = !bv.WasJumping || (curJumpVel > 300f && bv.PrevJumpVelocity <= 100f);
+                    bool needSyncClip = freshTakeoff || e.Clip != jumpClip || !e.Animation.IsPlaying(jumpClip);
+                    if (needSyncClip)
+                    {
+                        float fade = freshTakeoff ? 0.04f : 0.06f;
+                        PlayFromStart(e, jumpClip, unit.TimeScale, unit.TimeScale, fadeOverride: fade);
+                    }
+                    if (e.Animation[jumpClip] is AnimationState jst)
+                    {
+                        // Frame 18 precedes the final extension. Hold it while the ground is still far below.
+                        const float lastAirPose = 0.56f;
+                        bool longFall = curJumpVel < 0f && jumpD.JumpHeight > -curJumpVel * (0.667f - lastAirPose);
+                        if (needSyncClip)
+                            jst.time = Mathf.Clamp((BillyTalents.FirstPersonJumpVelocity - curJumpVel)
+                                / BillyTalents.FirstPersonJumpGravity, 0f, longFall ? lastAirPose : 0.667f);
+                        if (longFall && jst.time >= lastAirPose)
+                        {
+                            jst.time = lastAirPose;
+                            jst.speed = 0f;
+                        }
+                        else jst.speed = unit.TimeScale;
+                    }
+                    acting = true;
+                }
+                bv.WasJumping = true;
+                bv.JumpLandRemaining = 0.20f;
             }
+            else
+            {
+                if (!canJumpAnim)
+                {
+                    bv.WasJumping = false;
+                    bv.JumpLandRemaining = 0f;
+                }
+                else
+                {
+                    bool justLanded = bv.WasJumping;
+                    bv.WasJumping = false;
+                    // On landing while standing still, let frames 20..26 finish the squash/stand-up recovery;
+                    // while moving, yield right away to walk/run so bhopping and strafing stay snappy.
+                    if (bv.JumpLandRemaining > 0f && !unit.MoveTarget.HasValue
+                        && (e.Clip == "jump" || e.Clip == "jump_gun"))
+                    {
+                        if (justLanded && e.Animation[e.Clip] is AnimationState landing)
+                            landing.time = 0.667f;
+                        if (!justLanded) bv.JumpLandRemaining = Mathf.Max(0f, bv.JumpLandRemaining - frameDt * unit.TimeScale);
+                        if (bv.JumpLandRemaining > 0f && e.Animation[e.Clip] is AnimationState lst && lst.time < lst.length - 0.01f)
+                        {
+                            lst.speed = 1.0f * unit.TimeScale;
+                            acting = true;
+                        }
+                        else
+                        {
+                            bv.JumpLandRemaining = 0f;
+                        }
+                    }
+                    else
+                    {
+                        bv.JumpLandRemaining = 0f;
+                    }
+                }
+            }
+            bv.PrevJumpVelocity = curJumpVel;
 
             bv.Knife3p.BlockedByActing = acting;
             return acting;
@@ -437,6 +533,46 @@ namespace Fbt.View
                 bv.WantedLineFx.SetControlPoint(1, billyPos, Quaternion.identity);
                 bv.WantedLineFx.SetControlPoint(2, spotWorld, Quaternion.identity);
             }
+        }
+
+        void SyncBillyQuickdrawTargetLock(BillyLoadoutView bv, Simulation world, Unit unit, BillyR br, bool ownHeroUnit)
+        {
+            var be = BillyE.Of(unit);
+            int lockId = -1;
+            Entry targetEntry = null;
+            if (ownHeroUnit && unit.IsAlive && BillyTalents.HasQuickdraw(unit) && be != null
+                && be.IsReady && !be.InStance && !be.StancePending && be.CanUseInCurrentState(world, unit)
+                && (br == null || br.Stage == HighnoonStage.None)
+                && (uint)hoveredUnitId < (uint)entries.Count)
+            {
+                var te = entries[hoveredUnitId];
+                var targetUnit = world.GetUnit(hoveredUnitId);
+                if (te != null && te.Transform != null && !te.HiddenByFog
+                    && targetUnit != null && targetUnit.IsAlive && !targetUnit.IsProtected && !targetUnit.IsComboProtected
+                    && be.IsValidTarget(world, unit, CastTarget.On(targetUnit))
+                    && System.Numerics.Vector2.Distance(unit.Position, targetUnit.Position) <= be.RangeHintFor(unit))
+                {
+                    lockId = hoveredUnitId;
+                    targetEntry = te;
+                }
+            }
+
+            if (lockId < 0 || targetEntry == null)
+            {
+                bv.StopETargetLock(immediate: false);
+                return;
+            }
+
+            var headPos = targetEntry.Transform.position + Vector3.up * (targetEntry.HeadHeight + 0.35f);
+            if (bv.ETargetLockUnitId != lockId || bv.ETargetLockFx == null || !bv.ETargetLockFx.IsAlive)
+            {
+                bv.StopETargetLock(immediate: true);
+                bv.ETargetLockUnitId = lockId;
+                bv.ETargetLockFx = VfxPlayer.Play(AbilityVisual.BillyCrosshairFx, headPos, Quaternion.identity);
+                bv.ETargetLockFx?.BindClock(unit.Id);
+            }
+            if (bv.ETargetLockFx != null && bv.ETargetLockFx.IsAlive)
+                bv.ETargetLockFx.SetControlPoint(0, headPos, Quaternion.identity);
         }
 
         void SyncBillyHighnoonCrosshairs(BillyLoadoutView bv, Simulation world, Unit caster, BillyR br, Unit ownUnit)

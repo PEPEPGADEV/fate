@@ -50,6 +50,11 @@ namespace Fbt.Core
         /// <summary>First-person direct movement carrying camera yaw in <see cref="Angle"/> (marked via <see cref="AbilityIndex"/> = 1, or 2 when jumping).</summary>
         public static Order MoveFacing(Vector2 point, float yawRad, bool jump = false) =>
             new Order(OrderKind.Move, point, jump ? 2 : 1, -1, yawRad);
+        // Resolve a released movement key at the server's current position, including after buffering.
+        public static Order StandFacing(float yawRad, bool jump = false) =>
+            new Order(OrderKind.Move, default, jump ? 4 : 3, -1, yawRad);
+        internal bool IsStandFacing => Kind == OrderKind.Move && (AbilityIndex == 3 || AbilityIndex == 4);
+        internal bool RequestsJump => Kind == OrderKind.Move && (AbilityIndex == 2 || AbilityIndex == 4);
         public static Order AttackMove(Vector2 point) => new Order(OrderKind.AttackMove, point, -1);
         public static Order AttackUnit(int unitId, Vector2 point) => new Order(OrderKind.AttackMove, point, -1, unitId);
         public static Order Cast(int abilityIndex, Vector2 point) => new Order(OrderKind.Cast, point, abilityIndex);
@@ -118,8 +123,9 @@ namespace Fbt.Core
                             || order.Kind == OrderKind.ReleaseCast
                             || order.Kind == OrderKind.WeaponSwitch))
                     {
-                        if (last.AbilityIndex == 2 && order.Kind == OrderKind.Move && order.AbilityIndex == 1)
-                            order = new Order(OrderKind.Move, order.Point, 2, order.TargetUnitId, order.Angle, order.ForMaster, order.NoCancel, order.IsVector);
+                        if (last.RequestsJump && order.Kind == OrderKind.Move && (order.AbilityIndex == 1 || order.IsStandFacing))
+                            order = new Order(OrderKind.Move, order.Point, order.IsStandFacing ? 4 : 2,
+                                order.TargetUnitId, order.Angle, order.ForMaster, order.NoCancel);
                         discrete[lastIdx] = order;
                         return;
                     }

@@ -11,6 +11,7 @@ namespace Fbt.View
     {
         /// <summary>HUD: icon texture under Resources, slot name, and the tooltip text from the ability's own numbers.</summary>
         public string Icon;
+        internal string RoundRuleActiveMarkIcon;
         public string Title;
         public string UnavailableStatus;
         public System.Func<Simulation, Unit, Unit, Ability, string> RejectReason;
@@ -20,6 +21,8 @@ namespace Fbt.View
 
         Texture2D cachedIcon;
         bool iconLoaded;
+        Texture2D cachedRoundRuleActiveMarkIcon;
+        bool roundRuleActiveMarkIconLoaded;
 
         public Texture2D IconTexture
         {
@@ -31,6 +34,20 @@ namespace Fbt.View
                     if (!string.IsNullOrEmpty(Icon)) cachedIcon = Resources.Load<Texture2D>(Icon);
                 }
                 return cachedIcon;
+            }
+        }
+
+        internal Texture2D RoundRuleActiveMarkIconTexture
+        {
+            get
+            {
+                if (!roundRuleActiveMarkIconLoaded)
+                {
+                    roundRuleActiveMarkIconLoaded = true;
+                    if (!string.IsNullOrEmpty(RoundRuleActiveMarkIcon))
+                        cachedRoundRuleActiveMarkIcon = Resources.Load<Texture2D>(RoundRuleActiveMarkIcon);
+                }
+                return cachedRoundRuleActiveMarkIcon;
             }
         }
 
@@ -105,6 +122,8 @@ namespace Fbt.View
             v.Boosted = null;
             v.iconLoaded = false;
             v.cachedIcon = null;
+            v.roundRuleActiveMarkIconLoaded = false;
+            v.cachedRoundRuleActiveMarkIcon = null;
             change(v);
             return v;
         }
@@ -237,6 +256,16 @@ namespace Fbt.View
                 Core.IkkiD _ => IkkiD,
                 Core.IkkiT _ => IkkiT,
                 Core.IkkiR _ => IkkiR,
+                Core.RicardoD _ => RicardoD,
+                Core.RicardoDFamily _ => RicardoDFamily,
+                Core.RicardoDMiddle _ => RicardoDMiddle,
+                Core.RicardoQ _ => RicardoQ,
+                Core.RicardoW _ => RicardoW,
+                Core.RicardoE _ => RicardoE,
+                Core.RicardoF _ => RicardoF,
+                Core.RicardoR _ => RicardoR,
+                Core.RicardoT _ => RicardoT,
+                Core.RicardoCombo _ => RicardoCombo,
                 IkkiBookDash b => b.Name == IkkiBookDash.Q ? IkkiRQ : b.Name == IkkiBookDash.W ? IkkiRW : IkkiRE,
                 SealDelayedTeleport _ => SealQ,
                 SealShortTeleport _ => SealW,

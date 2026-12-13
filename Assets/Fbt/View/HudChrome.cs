@@ -156,6 +156,61 @@ namespace Fbt.View
         public static void SetDisplay(VisualElement el, bool visible) =>
             SetDisplay(el, visible ? DisplayStyle.Flex : DisplayStyle.None);
 
+        static readonly EventModifiers[] ButtonClickModifierCombos =
+        {
+            EventModifiers.Alt,
+            EventModifiers.Control,
+            EventModifiers.Shift,
+            EventModifiers.Alt | EventModifiers.Shift,
+            EventModifiers.Control | EventModifiers.Shift,
+            EventModifiers.Alt | EventModifiers.Control,
+        };
+
+        /// <summary>
+        /// Allows a UI Toolkit <see cref="Button"/> to fire <see cref="Button.clicked"/> even while Alt, Ctrl, or Shift
+        /// is held (e.g. holding Alt for free cursor in Billy's first-person mode when opening Talents, Grail, or Shop).
+        /// </summary>
+        public static void AllowModifierClicks(Button button)
+        {
+            var activators = button?.clickable?.activators;
+            if (activators == null) return;
+            for (int i = 0; i < ButtonClickModifierCombos.Length; i++)
+            {
+                var mods = ButtonClickModifierCombos[i];
+                bool exists = false;
+                for (int j = 0; j < activators.Count; j++)
+                {
+                    if (activators[j].button == MouseButton.LeftMouse && activators[j].modifiers == mods)
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists)
+                    activators.Add(new ManipulatorActivationFilter { button = MouseButton.LeftMouse, modifiers = mods });
+            }
+        }
+
+        /// <summary>Applies <see cref="AllowModifierClicks(Button)"/> to every <see cref="Button"/> under <paramref name="root"/>.</summary>
+        public static void AllowModifierClicks(VisualElement root)
+        {
+            if (root == null) return;
+            root.Query<Button>().ForEach(AllowModifierClicks);
+        }
+
+        /// <summary>Walks up from an event target to its enclosing <see cref="Button"/> and enables modifier-held LMB clicks.</summary>
+        public static void AllowModifierClicksOnAncestorButton(VisualElement target)
+        {
+            for (var el = target; el != null; el = el.parent)
+            {
+                if (el is Button btn)
+                {
+                    AllowModifierClicks(btn);
+                    return;
+                }
+            }
+        }
+
         public static void SetVisibility(VisualElement el, Visibility next)
         {
             if (el != null && el.style.visibility != next)
@@ -229,6 +284,7 @@ namespace Fbt.View
         public static readonly Color HarmonyFill = Hex(0x2EB89A);
         public static readonly Color DestructionFill = Hex(0xD94238);
         public static readonly Color FightingSpiritFill = Hex(0xC8D8EC);
+        public static readonly Color VengeanceFill = Hex(0xA64DFF);
         public static readonly Color LowHealthFill = Hex(0xCF3836);
         public static readonly Color MysteryHealthFill = Hex(0x0B0C10);
 

@@ -246,6 +246,7 @@ namespace Fbt.View
             inspectedUnitId = -1;
             controllingMaster = false;
             ClearAimAndHoverState();
+            ResetFirstPersonMoveState();
             SyncCommandSelectionState();
             if (views != null && CommandHeroId >= 0)
                 views.FlashOrderRing(CommandHeroId, isEnemy: false);
@@ -336,12 +337,14 @@ namespace Fbt.View
                 controllingMaster = false;
                 inspectedUnitId = -1;
                 ClearAimAndHoverState();
+                ResetFirstPersonMoveState();
             }
             else if (roundReset)
             {
                 controllingMaster = false;
                 inspectedUnitId = -1;
                 ClearAimAndHoverState();
+                ResetFirstPersonMoveState();
             }
 
             var master = own != null && world != null ? world.GetMaster(own) : null;
@@ -423,6 +426,7 @@ namespace Fbt.View
             {
                 ClearAimAndHoverState();
                 ClearHoldChargeState();
+                ResetFirstPersonMoveState();
                 if (fpAim.IsFirstPersonAimReady(commandHero))
                 {
                     Vector3 fwd = followCam != null && followCam.IsFirstPersonActive
@@ -461,14 +465,24 @@ namespace Fbt.View
                 return;
             }
 
-            if (combatActive && !forMaster && !CanCommandInspected && TryFindFirstPersonMode(commandHero, out _))
+            if (combatActive && !CanCommandInspected && TryFindFirstPersonMode(commandHero, out _))
             {
-                for (int s = 0; s < fpItemSlotMap.Length; s++)
-                    fpItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
-                HandleFirstPersonModeInput(world, commandHero, slots, settings, keyboard, mouse, fpItemSlotMap);
-                return;
+                if (!forMaster)
+                {
+                    for (int s = 0; s < fpItemSlotMap.Length; s++)
+                        fpItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
+                    HandleFirstPersonModeInput(world, commandHero, slots, settings, keyboard, mouse, fpItemSlotMap);
+                    return;
+                }
+                if (settings.FirstPersonMaster)
+                {
+                    for (int s = 0; s < fpItemSlotMap.Length; s++)
+                        fpItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
+                    HandleFirstPersonMasterInput(world, commandHero, controlled, slots, settings, keyboard, mouse, fpItemSlotMap);
+                    return;
+                }
             }
-            fpWasMoving = false;
+            StopFirstPersonMovesOnExit(world, commandHero, combatActive);
 
             bool hasAimPoint = worldInput || (!cursorSampled && combatActive && CursorOnGround(mouse, out point));
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : commandHero;
@@ -748,8 +762,15 @@ namespace Fbt.View
                 && Time.unscaledTime < remoteCastGraceUntil
                 && remoteCastGraceForMaster == forMaster;
 
+            bool steeringActive = false;
+            if (combatActive && hasAimPoint && controlled != null)
+                for (int i = 0; i < controlled.Abilities.Count; i++)
+                    if (controlled.Abilities[i].CanSteerActive(controlled) && !(controlled.Abilities[i] is IFirstPersonModeAbility))
+                    { steeringActive = true; break; }
+
             bool steeringCast = combatActive && hasAimPoint
                 && ((controlled.Casting != null && controlled.Casting.CanSteerCast)
+                    || steeringActive
                     || (inRemoteCastGrace && remoteCastGraceSteerable));
             if (steeringCast)
                 QueueCommandOrder(Order.Aim(point).WithMaster(forMaster), continuous: true);
@@ -900,12 +921,25 @@ namespace Fbt.View
             return controllingMaster ? world.GetMaster(commandHero) ?? commandHero : commandHero;
         }
 
+        static bool TryGetAbilityAttackMoveBlinkRange(Simulation world, Unit unit, out float range)
+        {
+            if (world != null && unit != null)
+            {
+                var abilities = unit.Abilities;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i] is IAttackMoveBlinkAbility blink && blink.HasAttackMoveBlinkReady(world, unit, out range))
+                        return true;
+            }
+            range = 0f;
+            return false;
+        }
+
         void ExecuteAttackMove(Simulation world, Unit commandHero, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
             if (!forMaster && TryInteractGroundZone(commandHero, point, fromAttackMove: true))
                 return;
             bool boostBlinkReady = !forMaster && (CombatBoostModifier.Of(commandHero)?.BlinkReady == true
-                || LiShuwenD.Of(commandHero)?.HasBlinkReady(commandHero) == true
+                || TryGetAbilityAttackMoveBlinkRange(world, commandHero, out _)
                 || TryFindGroundAttackAbility(world, commandHero, out _));
             int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
             if (targetId >= 0)
@@ -1086,7 +1120,7 @@ namespace Fbt.View
 
             if (active.RequiresUnitTargetFor(caster) && caster.Casting != active)
             {
-                int target = TargetUnderCursor(world, commandHero, mousePos, caster.Id);
+                int target = TargetUnderCursorForAbility(world, commandHero, caster, active, mousePos);
                 var unitTarget = target >= 0 ? world.GetUnit(target) : null;
                 if (unitTarget != null && active.IsValidTarget(world, caster, CastTarget.On(unitTarget)))
                 {
@@ -1134,46 +1168,12 @@ namespace Fbt.View
             return true;
         }
 
-        void RefreshHoverAndAimOverlays()
-        {
-            var world = net != null ? net.Client?.World : null;
-            var own = net != null ? net.Client?.OwnUnit : null;
-            var master = own != null && world != null ? world.GetMaster(own) : null;
-            SyncCommandSelectionState(world, own, master, out var commandHero, out var controlled);
-            var slots = Loadouts.Slots(controlled?.Loadout);
-            var mouse = Mouse.current;
-            var mousePos = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
-            var point = default(System.Numerics.Vector2);
-            bool overWorld = net != null && net.Client != null && mouse != null && (hud == null || !hud.BlocksWorldInput(mousePos));
-            bool worldInput = overWorld && CursorOnGround(mouse, out point);
-            HasGroundCursor = worldInput;
-            if (worldInput) GroundCursor = point;
-            UpdateOverlays(world, commandHero, controlled, slots, GameSettings.Current, mousePos, overWorld, worldInput, point);
-        }
-
         void OnDisable()
         {
             if (net != null) net.BeforeNetworkTick -= OnBeforeNetworkTick;
             lastInputSampleFrame = -1;
+            ResetFirstPersonMoveState();
             ClearTransientStateOnDisable();
-        }
-
-        bool TryInteractGroundZone(Unit unit, System.Numerics.Vector2 point, bool fromAttackMove)
-        {
-            if (unit == null) return false;
-            for (int i = 0; i < unit.Abilities.Count; i++)
-            {
-                if (unit.Abilities[i] is IGroundZoneInteractAbility zone
-                    && zone.UsesAttackMoveInteract(unit) == fromAttackMove
-                    && zone.TryGetInteractiveZone(unit, out var center, out float radius, out float maxClickRange)
-                    && System.Numerics.Vector2.DistanceSquared(point, center) <= radius * radius
-                    && (maxClickRange <= 0f || System.Numerics.Vector2.DistanceSquared(unit.Position, point) <= maxClickRange * maxClickRange))
-                {
-                    QueueCommandOrder(Order.Interact(point));
-                    return true;
-                }
-            }
-            return false;
         }
     }
 }

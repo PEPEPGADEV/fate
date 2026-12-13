@@ -57,6 +57,7 @@ namespace Fbt.View
             bool SuppressBasicAttackClip(Unit unit, float unitSpeed) => false;
             bool IsComboMusicActive => false;
             bool SuppressesMatchMusic => false;
+            bool IsPassiveHeroMusic => false;
         }
 
         sealed class Entry
@@ -132,6 +133,7 @@ namespace Fbt.View
         [SerializeField] GameObject metalBatModel;
         [SerializeField] GameObject heiModel;
         [SerializeField] GameObject billyModel;
+        [SerializeField] GameObject ricardoModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -175,6 +177,9 @@ namespace Fbt.View
         bool wasWorldPaused;
         float pausedTickFrac;
         float frameDt;
+        bool otherNonPassiveComboMusicActive;
+        bool nextNonPassiveComboMusicActive;
+        internal bool IsOtherComboMusicActive => otherNonPassiveComboMusicActive;
         float frameInterpT;
 
         internal struct DisorientCameraState
@@ -217,6 +222,7 @@ namespace Fbt.View
         internal bool FirstPersonHitmarkerHeadshot { get; private set; }
         internal float FirstPersonHeadshotBannerAlpha { get; private set; }
         internal FirstPersonLockKind FirstPersonTargetLock { get; private set; }
+        internal float FirstPersonLockedTargetDistance { get; private set; } = -1f;
         internal bool FirstPersonKnifeEquipped { get; private set; }
 
         internal void SetHoveredUnit(int unitId, Color outlineColor)
@@ -346,6 +352,7 @@ namespace Fbt.View
                 Loadouts.LeiHeng => leiHengModel != null ? leiHengModel : unitModel,
                 Loadouts.MetalBat => metalBatModel != null ? metalBatModel : unitModel,
                 Loadouts.Billy => billyModel != null ? billyModel : unitModel,
+                Loadouts.Ricardo => ricardoModel != null ? ricardoModel : unitModel,
                 _ => unitModel,
             };
         }
@@ -359,7 +366,7 @@ namespace Fbt.View
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -515,6 +522,7 @@ namespace Fbt.View
             ActiveFirstPersonCamera = default;
             FirstPersonHiddenUnitId = -1;
             FirstPersonTargetLock = FirstPersonLockKind.None;
+            FirstPersonLockedTargetDistance = -1f;
             FirstPersonKnifeEquipped = false;
             BeginStatusFxFrame();
             if (client == null)
@@ -540,6 +548,7 @@ namespace Fbt.View
             SyncWorldPause(worldPaused);
             frameDt = worldPaused ? 0f : Time.deltaTime;
             bool ownComboMusicPlaying = false;
+            nextNonPassiveComboMusicActive = false;
 
             bool localHost = client.IsLocalHost;
             if (!worldPaused && localHost) smoothing.Decay(frameDt);
@@ -783,8 +792,12 @@ namespace Fbt.View
                     case Loadouts.Billy:
                         heroActing = ShowBilly(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
                         break;
+                    case Loadouts.Ricardo:
+                        heroActing = ShowRicardo(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
+                        break;
                 }
                 SyncBillyThundererMarkFx(e, unit, hidden);
+                SyncRicardoVendettaMarkFx(e, unit, hidden);
                 UpdateLiShuwenEKnockbackTrail(e, drawnWorld, unit, hidden, worldPaused);
 
                 bool interrupted = unit.Casting == null && unit.LastExecuteTick < unit.LastCastTick && unit.LastAttackTick <= unit.LastCastTick;
@@ -842,10 +855,15 @@ namespace Fbt.View
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
                 bool nonSpatialComboMusic = e.ComboMusic == null || e.ComboMusic.spatialBlend < 0.5f;
-                if ((e.ComboMusic != null && e.ComboMusic.isPlaying && nonSpatialComboMusic)
+                bool unitComboMusic = (e.ComboMusic != null && e.ComboMusic.isPlaying && nonSpatialComboMusic)
                     || (e.LoadoutView?.IsComboMusicActive == true && nonSpatialComboMusic)
-                    || e.LoadoutView?.SuppressesMatchMusic == true)
+                    || e.LoadoutView?.SuppressesMatchMusic == true;
+                if (unitComboMusic)
+                {
                     ownComboMusicPlaying = true;
+                    if (e.LoadoutView?.IsPassiveHeroMusic != true)
+                        nextNonPassiveComboMusicActive = true;
+                }
                 if (e.Ring.enabled)
                 {
                     HudChrome.ResolveTeamRelation(unit, ownUnit, out bool ringAlly, out bool ringTeamColor);
@@ -898,6 +916,7 @@ namespace Fbt.View
             bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
             FogOfWarView.Update(world, ownUnit, this, inMatchWorld);
             BaseZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+            otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 
             for (int i = timedEffects.Count - 1; i >= 0; i--)
