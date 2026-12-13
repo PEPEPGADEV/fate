@@ -17,9 +17,9 @@ float4 _FbtFowTexelSize;
 half4 _FbtFowColor;
 float _FbtFowEnabled;
 
-half3 FbtApplyFogOfWar(half3 rgb, float3 positionWS)
+float FbtFogVisibility(float3 positionWS)
 {
-    if (_FbtFowEnabled < 0.5) return rgb;
+    if (_FbtFowEnabled < 0.5) return 1.0;
     float2 fowUV = saturate((positionWS.xz * 100.0 - _FbtFowBounds.xy) * _FbtFowBounds.zw);
     float2 d = _FbtFowTexelSize.xy * 0.85;
     float vis = SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, fowUV, 0).r * 4.0
@@ -28,7 +28,13 @@ half3 FbtApplyFogOfWar(half3 rgb, float3 positionWS)
         + SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, saturate(fowUV + float2( d.x, -d.y)), 0).r
         + SAMPLE_TEXTURE2D_LOD(_FbtFowTex, sampler_FbtFowTex, saturate(fowUV + float2(-d.x, -d.y)), 0).r;
     vis *= 0.125;
-    float shroud = (1.0 - smoothstep(0.08, 0.92, vis)) * _FbtFowColor.a;
+    return smoothstep(0.08, 0.92, vis);
+}
+
+half3 FbtApplyFogOfWar(half3 rgb, float3 positionWS)
+{
+    if (_FbtFowEnabled < 0.5) return rgb;
+    float shroud = (1.0 - FbtFogVisibility(positionWS)) * _FbtFowColor.a;
     return lerp(rgb, _FbtFowColor.rgb, (half)shroud);
 }
 
@@ -73,13 +79,15 @@ half4 FbtLitPBR(
     half alpha,
     float fogFactor)
 {
+    float fowVis = FbtFogVisibility(positionWS);
+
     SurfaceData surfaceData = (SurfaceData)0;
     surfaceData.albedo = albedo;
     surfaceData.metallic = metallic;
     surfaceData.specular = half3(0.5h, 0.5h, 0.5h);
     surfaceData.smoothness = smoothness;
     surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
-    surfaceData.emission = emission;
+    surfaceData.emission = emission * (half)fowVis;
     surfaceData.occlusion = 1.0h;
     surfaceData.alpha = alpha;
 
@@ -98,6 +106,16 @@ half4 FbtLitPBR(
     inputData.shadowMask = half4(1.0h, 1.0h, 1.0h, 1.0h);
 
     half4 col = UniversalFragmentPBR(inputData, surfaceData);
+    if (fowVis < 0.999)
+    {
+        // Suppress local point-light pools (streetlamps/lanterns) inside Fog of War so unseen lights never bleed through shroud.
+        Light mainLight = GetMainLight(inputData.shadowCoord);
+        half3 baseLit = albedo * (inputData.bakedGI + LightingLambert(
+            mainLight.color * (mainLight.distanceAttenuation * mainLight.shadowAttenuation),
+            mainLight.direction,
+            inputData.normalWS));
+        col.rgb = lerp(baseLit, col.rgb, (half)fowVis);
+    }
     col.rgb = MixFog(col.rgb, inputData.fogCoord);
 #if defined(_SURFACE_TYPE_TRANSPARENT)
     col.rgb = FbtApplyFogOfWar(col.rgb, positionWS);
@@ -121,6 +139,7 @@ half4 FbtLitMatte(
     float4 shadowCoord = TransformWorldToShadowCoord(posWS);
 #endif
 
+    float fowVis = FbtFogVisibility(posWS);
     half3 lighting = SampleSH(nWS);
     Light mainLight = GetMainLight(shadowCoord);
     lighting += LightingLambert(
@@ -129,39 +148,44 @@ half4 FbtLitMatte(
         nWS);
 
 #if defined(_ADDITIONAL_LIGHTS)
-    InputData inputData = (InputData)0;
-    inputData.positionWS = posWS;
-    inputData.normalizedScreenSpaceUV = screenUV;
-
-    uint pixelLightCount = GetAdditionalLightsCount();
-#if USE_CLUSTER_LIGHT_LOOP
-    [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
+    if (fowVis > 0.001)
     {
-        CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
+        InputData inputData = (InputData)0;
+        inputData.positionWS = posWS;
+        inputData.normalizedScreenSpaceUV = screenUV;
+
+        half3 addLighting = half3(0.0h, 0.0h, 0.0h);
+        uint pixelLightCount = GetAdditionalLightsCount();
+#if USE_CLUSTER_LIGHT_LOOP
+        [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
+        {
+            CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
 #if defined(_ADDITIONAL_LIGHT_SHADOWS)
-        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
-        half3 lightColor = light.color * (light.distanceAttenuation * light.shadowAttenuation);
+            Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+            half3 lightColor = light.color * (light.distanceAttenuation * light.shadowAttenuation);
 #else
-        Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
-        half3 lightColor = light.color * light.distanceAttenuation;
+            Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
+            half3 lightColor = light.color * light.distanceAttenuation;
 #endif
-        lighting += LightingLambert(lightColor, light.direction, nWS);
+            addLighting += LightingLambert(lightColor, light.direction, nWS);
+        }
+#endif
+
+        LIGHT_LOOP_BEGIN(pixelLightCount)
+#if defined(_ADDITIONAL_LIGHT_SHADOWS)
+            Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+            half3 lightColor = light.color * (light.distanceAttenuation * light.shadowAttenuation);
+#else
+            Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
+            half3 lightColor = light.color * light.distanceAttenuation;
+#endif
+            addLighting += LightingLambert(lightColor, light.direction, nWS);
+        LIGHT_LOOP_END
+        lighting += addLighting * (half)fowVis;
     }
 #endif
 
-    LIGHT_LOOP_BEGIN(pixelLightCount)
-#if defined(_ADDITIONAL_LIGHT_SHADOWS)
-        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
-        half3 lightColor = light.color * (light.distanceAttenuation * light.shadowAttenuation);
-#else
-        Light light = GetAdditionalLight(lightIndex, inputData.positionWS);
-        half3 lightColor = light.color * light.distanceAttenuation;
-#endif
-        lighting += LightingLambert(lightColor, light.direction, nWS);
-    LIGHT_LOOP_END
-#endif
-
-    half3 rgb = albedo * lighting + emission;
+    half3 rgb = albedo * lighting + emission * (half)fowVis;
     float fogCoord = InitializeInputDataFog(float4(posWS, 1.0), fogFactor);
     rgb = MixFog(rgb, fogCoord);
 #if defined(_SURFACE_TYPE_TRANSPARENT)

@@ -1,0 +1,267 @@
+using System;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    public enum SquashStage : byte
+    {
+        Idle = 0,
+        Armed = 1,
+        Looking = 2,
+        PreLaunch = 3,
+        Rising = 4,
+        Falling = 5,
+        Slammed = 6,
+    }
+
+    /// <summary>
+    /// PvZ Squash deployable ("Кабачок"), matching Plants vs. Zombies Plant::UpdateSquash and Squash.reanim:
+    /// Armed (idle scan within 320 u) -> Looking (0.80 s "Hm?!" stare without jumping) ->
+    /// PreLaunch (0.45 s deep coil crouch) -> Rising (0.50 s high arc over target) ->
+    /// Falling (0.20 s vertical drop) -> Slammed (1.00 s flattened sit after LVL 2 AoE crush &amp; pancake flatten).
+    /// </summary>
+    public sealed class SquashAbility : Ability
+    {
+        public const float ScanInterval = 0.05f;
+
+        public override bool IsPassive => true;
+
+        public SquashStage Stage { get; private set; }
+        public float StageElapsed { get; private set; }
+        public float StageDuration { get; private set; }
+        public float LifetimeRemaining { get; private set; }
+        public float ScanTimer { get; private set; }
+        public int TargetUnitId { get; private set; } = -1;
+        public Vector2 StartPosition { get; private set; }
+        public Vector2 LandPosition { get; private set; }
+
+        public float StageProgress =>
+            StageDuration > 1e-4f ? Math.Clamp(StageElapsed / StageDuration, 0f, 1f) : 1f;
+
+        public static float ComputeRiseHorizontalLerp(float riseProgress)
+        {
+            float t = Math.Clamp(riseProgress, 0f, 1f);
+            // Smooth ease-out so Squash finishes horizontal travel right at the apex before falling straight down.
+            return 1f - (1f - t) * (1f - t);
+        }
+
+        public static SquashAbility Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.Abilities.Count; i++)
+                    if (unit.Abilities[i] is SquashAbility s) return s;
+            return null;
+        }
+
+        internal void Arm(Unit squash)
+        {
+            Stage = SquashStage.Armed;
+            StageElapsed = 0f;
+            StageDuration = 0f;
+            LifetimeRemaining = ItemCatalog.SquashLifetime;
+            ScanTimer = 0.12f;
+            TargetUnitId = -1;
+            StartPosition = squash.Position;
+            LandPosition = squash.Position;
+        }
+
+        internal void RemoveNow(Unit squash)
+        {
+            Stage = SquashStage.Idle;
+            StageElapsed = 0f;
+            StageDuration = 0f;
+            LifetimeRemaining = 0f;
+            ScanTimer = 0f;
+            TargetUnitId = -1;
+            squash.Health = 0f;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+        internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) => Step(sim, caster, dt);
+
+        internal void Step(Simulation sim, Unit squash, float dt)
+        {
+            if (!sim.IsAuthority || Stage == SquashStage.Idle || !squash.IsAlive) return;
+
+            switch (Stage)
+            {
+                case SquashStage.Armed:
+                {
+                    LifetimeRemaining -= dt;
+                    if (LifetimeRemaining <= 1e-4f)
+                    {
+                        RemoveNow(squash);
+                        return;
+                    }
+                    ScanTimer -= dt;
+                    if (ScanTimer > 1e-4f) return;
+                    ScanTimer = ScanInterval;
+
+                    float detR = ItemCatalog.SquashDetectionRadius;
+                    float detR2 = detR * detR;
+                    Unit closest = null;
+                    float bestD2 = float.MaxValue;
+                    for (int i = 0; i < sim.Units.Count; i++)
+                    {
+                        var u = sim.Units[i];
+                        if (u.Kind != UnitKind.Hero && u.Kind != UnitKind.Decoy) continue;
+                        if (!sim.CanHitEnemy(squash, u, isDirect: false)) continue;
+                        if (!sim.IsVisibleToTeam(u, squash.Team)) continue;
+                        float d2 = Vector2.DistanceSquared(u.Position, squash.Position);
+                        if (d2 <= detR2 && d2 < bestD2)
+                        {
+                            bestD2 = d2;
+                            closest = u;
+                        }
+                    }
+
+                    if (closest == null) return;
+
+                    Stage = SquashStage.Looking;
+                    StageElapsed = 0f;
+                    StageDuration = Math.Max(0.05f, ItemCatalog.SquashLookDuration);
+                    TargetUnitId = closest.Id;
+                    StartPosition = squash.Position;
+                    LandPosition = ClampJumpDestination(sim, StartPosition, closest.Position);
+                    if (Simulation.TryDirection(squash.Position, closest.Position, out var dir, out _))
+                        Simulation.Face(squash, dir, instant: true);
+                    sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
+                    return;
+                }
+
+                case SquashStage.Looking:
+                {
+                    StageElapsed += dt;
+                    TrackTarget(sim, squash);
+                    if (StageElapsed + 1e-4f < StageDuration) return;
+
+                    Stage = SquashStage.PreLaunch;
+                    StageElapsed = 0f;
+                    StageDuration = Math.Max(0.05f, ItemCatalog.SquashPreLaunchDuration);
+                    return;
+                }
+
+                case SquashStage.PreLaunch:
+                {
+                    StageElapsed += dt;
+                    TrackTarget(sim, squash);
+                    if (StageElapsed + 1e-4f < StageDuration) return;
+
+                    LandPosition = sim.ClampBlink(StartPosition, LandPosition);
+                    Stage = SquashStage.Rising;
+                    StageElapsed = 0f;
+                    StageDuration = Math.Max(0.05f, ItemCatalog.SquashRiseDuration);
+                    sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 1, position: StartPosition);
+                    return;
+                }
+
+                case SquashStage.Rising:
+                {
+                    StageElapsed += dt;
+                    float progress = StageDuration > 1e-4f ? Math.Clamp(StageElapsed / StageDuration, 0f, 1f) : 1f;
+                    float moveT = ComputeRiseHorizontalLerp(progress);
+                    squash.Position = Vector2.Lerp(StartPosition, LandPosition, moveT);
+                    if (StageElapsed + 1e-4f < StageDuration) return;
+
+                    squash.Position = LandPosition;
+                    Stage = SquashStage.Falling;
+                    StageElapsed = 0f;
+                    StageDuration = Math.Max(0.05f, ItemCatalog.SquashFallDuration);
+                    return;
+                }
+
+                case SquashStage.Falling:
+                {
+                    StageElapsed += dt;
+                    squash.Position = LandPosition;
+                    if (StageElapsed + 1e-4f < StageDuration) return;
+
+                    Stage = SquashStage.Slammed;
+                    StageElapsed = 0f;
+                    StageDuration = Math.Max(0.1f, ItemCatalog.SquashSlamHoldDuration);
+                    sim.DetonateSquashImpact(squash, LandPosition);
+                    return;
+                }
+
+                case SquashStage.Slammed:
+                {
+                    StageElapsed += dt;
+                    if (StageElapsed + 1e-4f < StageDuration) return;
+                    RemoveNow(squash);
+                    return;
+                }
+            }
+        }
+
+        void TrackTarget(Simulation sim, Unit squash)
+        {
+            var target = TargetUnitId >= 0 ? sim.GetUnit(TargetUnitId) : null;
+            if (target == null || !target.IsAlive || target.IsHiddenFromMap || !sim.IsVisibleToTeam(target, squash.Team))
+                return;
+            LandPosition = ClampJumpDestination(sim, StartPosition, target.Position);
+            if (Simulation.TryDirection(StartPosition, LandPosition, out var dir, out _))
+                Simulation.Face(squash, dir, instant: true);
+        }
+
+        static Vector2 ClampJumpDestination(Simulation sim, Vector2 origin, Vector2 desired)
+        {
+            float maxRange = ItemCatalog.SquashMaxJumpRange;
+            var delta = desired - origin;
+            float len = delta.Length();
+            if (len > maxRange && len > 1e-4f)
+                desired = origin + delta / len * maxRange;
+            return sim.ClampBlink(origin, desired);
+        }
+
+        internal override bool HasSnapshotState =>
+            Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f || TargetUnitId >= 0;
+
+        internal override void WriteState(BinaryWriter w)
+        {
+            w.Write((byte)Stage);
+            w.Write(StageElapsed);
+            w.Write(StageDuration);
+            w.Write(LifetimeRemaining);
+            w.Write(ScanTimer);
+            w.Write(TargetUnitId);
+            w.Write(StartPosition.X);
+            w.Write(StartPosition.Y);
+            w.Write(LandPosition.X);
+            w.Write(LandPosition.Y);
+        }
+
+        internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
+        {
+            byte st = r.ReadByte();
+            StageElapsed = r.ReadSingle();
+            StageDuration = r.ReadSingle();
+            LifetimeRemaining = r.ReadSingle();
+            ScanTimer = r.ReadSingle();
+            TargetUnitId = r.ReadInt32();
+            StartPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
+            LandPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
+            if (st > (byte)SquashStage.Slammed
+                || !float.IsFinite(StageElapsed) || StageElapsed < 0f || StageElapsed > 60f
+                || !float.IsFinite(StageDuration) || StageDuration < 0f || StageDuration > 60f
+                || !float.IsFinite(LifetimeRemaining) || LifetimeRemaining < -1f || LifetimeRemaining > 600f
+                || !float.IsFinite(ScanTimer) || ScanTimer < -1f || ScanTimer > 10f
+                || TargetUnitId < -1
+                || !Simulation.IsFinite(StartPosition) || !Simulation.IsFinite(LandPosition))
+                throw new InvalidDataException("Bad squash state.");
+            Stage = (SquashStage)st;
+        }
+
+        internal override void ResetSnapshotState()
+        {
+            Stage = SquashStage.Idle;
+            StageElapsed = 0f;
+            StageDuration = 0f;
+            LifetimeRemaining = 0f;
+            ScanTimer = 0f;
+            TargetUnitId = -1;
+            StartPosition = default;
+            LandPosition = default;
+        }
+    }
+}

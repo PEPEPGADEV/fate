@@ -6,30 +6,248 @@ namespace Fbt.Core
 {
     public sealed partial class HeiW
     {
-        bool IsDirectObstacleTarget(Simulation sim, Vector2 point)
+        public int AnchorUnitId { get; internal set; } = -1;
+
+        public bool CanGrappleUnits(Unit caster) => HeiTalents.HasSkyReaper(caster);
+
+        public bool ResolveUnitAnchor(Simulation sim, Unit caster, Vector2 groundPoint, int hoveredUnitId,
+            out int targetUnitId, out Vector2 anchorXY, out float anchorZ)
         {
-            var nav = sim?.Nav;
-            if (nav == null || !nav.IsLoaded) return false;
-            return IsNearObstacleOrProp(nav, point, cellRing: 1, propRadius: 120f);
+            targetUnitId = -1;
+            anchorXY = default;
+            anchorZ = 0f;
+            if (sim == null || caster == null || !HeiTalents.HasSkyReaper(caster))
+                return false;
+
+            Unit picked = null;
+            if (hoveredUnitId >= 0)
+            {
+                var hovered = sim.GetUnit(hoveredUnitId);
+                if (IsValidUnitAnchor(sim, caster, hovered))
+                    picked = hovered;
+            }
+
+            if (picked == null && Simulation.IsFinite(groundPoint))
+            {
+                float bestSq = 150f * 150f;
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!IsValidUnitAnchor(sim, caster, u)) continue;
+                    float dSq = Vector2.DistanceSquared(groundPoint, u.Position);
+                    if (dSq <= bestSq)
+                    {
+                        bestSq = dSq;
+                        picked = u;
+                    }
+                }
+            }
+
+            if (picked == null) return false;
+            targetUnitId = picked.Id;
+            anchorXY = picked.Position;
+            anchorZ = GroundAt(sim, anchorXY) + sim.UnitHeight(picked) + 105f;
+            return true;
         }
 
-        bool TryResolveAnchor(Simulation sim, Unit caster, CastTarget target, out Vector2 anchorXY, out float anchorZ)
+        bool IsValidUnitAnchor(Simulation sim, Unit caster, Unit u, float minRangeMult = 0.45f, float maxRangeBonus = 0f)
+        {
+            if (caster == null || u == null || u == caster || !u.IsAlive || u.IsHiddenFromMap) return false;
+            if (u.Team != caster.Team || u.Kind != UnitKind.Hero) return false;
+            float dist = Vector2.Distance(caster.Position, u.Position);
+            return dist >= MinRange * minRangeMult && dist <= MaxRange + maxRangeBonus;
+        }
+
+        bool RefreshUnitAnchor(Simulation sim, Unit caster)
+        {
+            if (AnchorUnitId < 0) return true;
+            var target = sim?.GetUnit(AnchorUnitId);
+            if (target != null && target.IsAlive && !target.IsHiddenFromMap
+                && target.Team == caster.Team && target.Kind == UnitKind.Hero)
+            {
+                AnchorXY = target.Position;
+                AnchorZ = GroundAt(sim, AnchorXY) + sim.UnitHeight(target) + 105f;
+                return true;
+            }
+            AnchorUnitId = -1;
+            return false;
+        }
+
+        public int GetPriorityAirAnchors(Simulation sim, Unit caster, Span<Vector3> anchors)
+        {
+            if (sim == null || caster == null || anchors.Length == 0)
+                return 0;
+            var daggers = HeiDaggerNetwork.Of(caster)?.Daggers;
+            if (daggers == null || daggers.Count == 0)
+                return 0;
+
+            float minDist = MinRange * 0.35f;
+            float maxDist = MaxRange + 85f;
+            int count = 0;
+            for (int i = 0; i < daggers.Count && count < anchors.Length; i++)
+            {
+                var d = daggers[i];
+                if (!d.IsAirborneAnchor) continue;
+                Vector2 pos = d.LaunchDuration > 1e-4f ? d.LaunchEnd : d.Position;
+                float dist = Vector2.Distance(caster.Position, pos);
+                if (dist < minDist || dist > maxDist) continue;
+                float worldZ = GroundAt(sim, pos) + MathF.Max(d.Height, HeiTalents.DaggerAirHoverHeight);
+                anchors[count++] = new Vector3(pos.X, pos.Y, worldZ);
+            }
+            return count;
+        }
+
+        bool HasAnyAirDaggerAnchor(Simulation sim, Unit caster)
+        {
+            Span<Vector3> a = stackalloc Vector3[4];
+            return GetPriorityAirAnchors(sim, caster, a) > 0;
+        }
+
+        bool HasChargeOrFreeAirDagger(Simulation sim, Unit caster) =>
+            Charges > 0 || HasUnlimitedCharges(sim, caster) || HasAnyAirDaggerAnchor(sim, caster);
+
+        public bool OnlyPriorityAirAnchors(Simulation sim, Unit caster) =>
+            Charges <= 0 && !HasUnlimitedCharges(sim, caster)
+            && State != HeiGrappleState.Pulling && State != HeiGrappleState.Shooting;
+
+        void CompleteWireChargeSpend(Simulation sim, Unit caster, bool isAirDaggerAnchor)
+        {
+            if (isAirDaggerAnchor)
+                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+            else
+                SpendCharge(sim, caster);
+        }
+
+        void SpendCharge(Simulation sim, Unit caster)
+        {
+            int cap = EffectiveMaxCharges(caster);
+            lastMaxCharges = cap;
+            if (HasUnlimitedCharges(sim, caster))
+            {
+                Charges = cap;
+                ChargeRestoreRemaining = 0f;
+                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+                return;
+            }
+            if (Charges > 0) Charges--;
+            if (Charges < cap && ChargeRestoreRemaining <= 0f)
+                ChargeRestoreRemaining = ChargeRestoreTime * caster.CooldownMultiplier;
+            CooldownRemaining = EffectiveCooldown(caster);
+        }
+
+        bool ResolveAirDaggerAnchor(Simulation sim, Unit caster, Vector2 groundPoint, out Vector2 anchorXY, out float anchorZ, float snapRadius = 225f)
         {
             anchorXY = default;
             anchorZ = 0f;
-            if (caster == null || !Simulation.IsFinite(target.Point)) return false;
+            if (sim == null || caster == null || !Simulation.IsFinite(groundPoint))
+                return false;
+
+            Span<Vector3> airAnchors = stackalloc Vector3[16];
+            int count = GetPriorityAirAnchors(sim, caster, airAnchors);
+            if (count == 0)
+                return false;
+
+            float bestSq = snapRadius * snapRadius;
+            bool found = false;
+            for (int i = 0; i < count; i++)
+            {
+                var a = airAnchors[i];
+                var xy = new Vector2(a.X, a.Y);
+                float dSq = Vector2.DistanceSquared(groundPoint, xy);
+                if (dSq <= bestSq)
+                {
+                    bestSq = dSq;
+                    anchorXY = xy;
+                    anchorZ = a.Z;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        bool IsDirectObstacleTarget(Simulation sim, Vector2 point)
+        {
+            if (sim != null && Simulation.IsFinite(point))
+            {
+                var units = sim.Units;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u != null && HeiW.Of(u) == this)
+                    {
+                        if (ResolveAirDaggerAnchor(sim, u, point, out _, out _))
+                            return true;
+                        break;
+                    }
+                }
+            }
+            var nav = sim?.Nav;
+            if ((nav == null || !nav.IsLoaded) && (sim == null || sim.DynamicProps.Count == 0))
+                return false;
+            return IsNearObstacleOrProp(sim, nav, point, cellRing: 1, propRadius: 120f);
+        }
+
+        bool TryResolveAnchor(Simulation sim, Unit caster, CastTarget target, out Vector2 anchorXY, out float anchorZ, out int anchorUnitId) =>
+            TryResolveAnchor(sim, caster, target, out anchorXY, out anchorZ, out anchorUnitId, out _);
+
+        bool TryResolveAnchor(Simulation sim, Unit caster, CastTarget target, out Vector2 anchorXY, out float anchorZ, out int anchorUnitId, out bool isAirDaggerAnchor)
+        {
+            anchorXY = default;
+            anchorZ = 0f;
+            anchorUnitId = -1;
+            isAirDaggerAnchor = false;
+            if (caster == null) return false;
+
+            bool onlyAirDaggers = OnlyPriorityAirAnchors(sim, caster);
+            bool wantsAllyUnit = !onlyAirDaggers && target.Unit != null && HeiTalents.HasSkyReaper(caster)
+                && IsValidUnitAnchor(sim, caster, target.Unit, minRangeMult: 0.40f, maxRangeBonus: 85f);
+
+            if (!wantsAllyUnit && Simulation.IsFinite(target.Point)
+                && ResolveAirDaggerAnchor(sim, caster, target.Point, out var airXY, out float airZ, snapRadius: target.IsVector ? 125f : 225f)
+                && (!target.IsVector || !float.IsFinite(target.Angle)
+                    || MathF.Abs(target.Angle - airZ) <= 135f
+                    || Vector2.DistanceSquared(target.Point, airXY) <= 95f * 95f))
+            {
+                anchorXY = airXY;
+                anchorZ = airZ;
+                isAirDaggerAnchor = true;
+                return true;
+            }
+
+            if (onlyAirDaggers) return false;
+
+            if (wantsAllyUnit)
+            {
+                anchorUnitId = target.Unit.Id;
+                anchorXY = target.Unit.Position;
+                anchorZ = GroundAt(sim, anchorXY) + sim.UnitHeight(target.Unit) + 105f;
+                return true;
+            }
+
+            if (!Simulation.IsFinite(target.Point)) return false;
 
             if (target.IsVector && float.IsFinite(target.Angle))
             {
                 float dist = Vector2.Distance(caster.Position, target.Point);
                 if (dist > MaxRange + 85f || dist < MinRange * 0.45f)
-                    return ResolveFallbackAnchor(sim, caster, target.Point, out anchorXY, out anchorZ);
+                {
+                    if (ResolveAirDaggerAnchor(sim, caster, target.Point, out anchorXY, out anchorZ))
+                    {
+                        isAirDaggerAnchor = true;
+                        return true;
+                    }
+                    if (ResolveFallbackAnchor(sim, caster, target.Point, out anchorXY, out anchorZ))
+                        return true;
+                    return HeiTalents.HasSkyReaper(caster)
+                        && ResolveUnitAnchor(sim, caster, target.Point, hoveredUnitId: -1, out anchorUnitId, out anchorXY, out anchorZ);
+                }
 
                 float groundZ = GroundAt(sim, target.Point);
                 float clampedZ = Math.Clamp(target.Angle, groundZ + MinAnchorHeightAboveGround, groundZ + MaxAnchorHeightAboveGround);
 
                 if (sim.Nav == null || !sim.Nav.IsLoaded
-                    || IsNearObstacleOrProp(sim.Nav, target.Point, cellRing: 2, propRadius: 180f)
+                    || IsNearObstacleOrProp(sim, sim.Nav, target.Point, cellRing: 2, propRadius: 180f)
                     || clampedZ >= groundZ + 80f)
                 {
                     anchorXY = target.Point;
@@ -38,7 +256,15 @@ namespace Fbt.Core
                 }
             }
 
-            return ResolveFallbackAnchor(sim, caster, target.Point, out anchorXY, out anchorZ);
+            if (ResolveAirDaggerAnchor(sim, caster, target.Point, out anchorXY, out anchorZ))
+            {
+                isAirDaggerAnchor = true;
+                return true;
+            }
+            if (ResolveFallbackAnchor(sim, caster, target.Point, out anchorXY, out anchorZ))
+                return true;
+            return HeiTalents.HasSkyReaper(caster)
+                && ResolveUnitAnchor(sim, caster, target.Point, hoveredUnitId: -1, out anchorUnitId, out anchorXY, out anchorZ);
         }
 
         public bool ResolveFallbackAnchor(Simulation sim, Unit caster, Vector2 groundPoint, out Vector2 anchorXY, out float anchorZ)
@@ -47,10 +273,43 @@ namespace Fbt.Core
             anchorZ = 0f;
             if (caster == null || !Simulation.IsFinite(groundPoint)) return false;
 
+            if (ResolveAirDaggerAnchor(sim, caster, groundPoint, out anchorXY, out anchorZ))
+                return true;
+            if (OnlyPriorityAirAnchors(sim, caster))
+                return false;
+
             var nav = sim?.Nav;
             float casterGround = GroundAt(sim, caster.Position);
+
+            // 1. Check nearby dynamic & static street props right around the click.
+            float bestPropDistSq = ObstacleSearchRadius * ObstacleSearchRadius;
+            bool foundProp = false;
+            if (sim != null)
+            {
+                var dynProps = sim.DynamicProps;
+                for (int i = 0; i < dynProps.Count; i++)
+                {
+                    var dp = dynProps[i];
+                    if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
+                    float dToCaster = Vector2.Distance(caster.Position, dp.Position);
+                    if (dToCaster < MinRange * 0.5f || dToCaster > MaxRange) continue;
+                    float dClickSq = Vector2.DistanceSquared(groundPoint, dp.Position);
+                    if (dClickSq < bestPropDistSq)
+                    {
+                        bestPropDistSq = dClickSq;
+                        anchorXY = dp.Position;
+                        float h = nav != null && nav.IsLoaded && dp.Id >= 0 && dp.Id < nav.PropCount
+                            ? nav.Props[dp.Id].Height
+                            : MapPropDef.DefaultHeight(dp.Kind);
+                        anchorZ = GroundAt(sim, dp.Position) + dp.CurrentHeight + MathF.Max(MinAnchorHeightAboveGround, h);
+                        foundProp = true;
+                    }
+                }
+            }
+
             if (nav == null || !nav.IsLoaded)
             {
+                if (foundProp) return true;
                 if (!Simulation.TryDirection(caster.Position, groundPoint, out var dir, out double dist))
                     return false;
                 float clamped = Math.Clamp((float)dist, MinRange, MaxRange);
@@ -59,13 +318,12 @@ namespace Fbt.Core
                 return true;
             }
 
-            // 1. Check nearby street props right around the click.
-            float bestPropDistSq = ObstacleSearchRadius * ObstacleSearchRadius;
-            bool foundProp = false;
             var props = nav.Props;
             for (int i = 0; i < props.Length; i++)
             {
                 var prop = props[i];
+                if (sim != null && (sim.FindDynamicProp(prop.Id) != null || !sim.IsMapPropAvailable(prop.Id)))
+                    continue;
                 float dToCaster = Vector2.Distance(caster.Position, prop.Position);
                 if (dToCaster < MinRange * 0.5f || dToCaster > MaxRange) continue;
                 float dClickSq = Vector2.DistanceSquared(groundPoint, prop.Position);
@@ -73,7 +331,7 @@ namespace Fbt.Core
                 {
                     bestPropDistSq = dClickSq;
                     anchorXY = prop.Position;
-                    anchorZ = prop.GroundZ + MathF.Max(160f, prop.Height);
+                    anchorZ = prop.GroundZ + MathF.Max(MinAnchorHeightAboveGround, prop.Height);
                     foundProp = true;
                 }
             }
@@ -146,8 +404,20 @@ namespace Fbt.Core
             return idx >= 0 && IsObstacleCellFlag(nav, idx);
         }
 
-        static bool IsNearObstacleOrProp(MapNavGrid nav, Vector2 pt, int cellRing, float propRadius)
+        static bool IsNearObstacleOrProp(Simulation sim, MapNavGrid nav, Vector2 pt, int cellRing, float propRadius)
         {
+            if (sim != null)
+            {
+                var dynProps = sim.DynamicProps;
+                for (int i = 0; i < dynProps.Count; i++)
+                {
+                    var dp = dynProps[i];
+                    if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
+                    float r = MathF.Max(propRadius, dp.Radius + 60f);
+                    if (Vector2.DistanceSquared(pt, dp.Position) <= r * r) return true;
+                }
+            }
+            if (nav == null || !nav.IsLoaded) return false;
             if (IsObstaclePoint(nav, pt)) return true;
             nav.CellOf(pt.X, pt.Y, out int c0, out int r0);
             for (int dr = -cellRing; dr <= cellRing; dr++)
@@ -162,8 +432,26 @@ namespace Fbt.Core
             float propSq = propRadius * propRadius;
             var props = nav.Props;
             for (int i = 0; i < props.Length; i++)
-                if (Vector2.DistanceSquared(pt, props[i].Position) <= propSq) return true;
+            {
+                var p = props[i];
+                if (sim != null && (sim.FindDynamicProp(p.Id) != null || !sim.IsMapPropAvailable(p.Id)))
+                    continue;
+                if (Vector2.DistanceSquared(pt, p.Position) <= propSq) return true;
+            }
             return false;
+        }
+
+        static Vector2 RotateDirectionToward(Vector2 current, Vector2 target, float maxRadians)
+        {
+            float dot = Math.Clamp(Vector2.Dot(current, target), -1f, 1f);
+            float cross = current.X * target.Y - current.Y * target.X;
+            float angle = MathF.Atan2(cross, dot);
+            if (MathF.Abs(angle) <= maxRadians)
+                return target;
+            float step = angle >= 0f ? maxRadians : -maxRadians;
+            float cos = MathF.Cos(step);
+            float sin = MathF.Sin(step);
+            return Vector2.Normalize(new Vector2(current.X * cos - current.Y * sin, current.X * sin + current.Y * cos));
         }
 
         static float GroundAt(Simulation sim, Vector2 pos) =>
@@ -213,6 +501,28 @@ namespace Fbt.Core
             w.Write((byte)State);
             w.Write((byte)Math.Clamp(Charges, 0, byte.MaxValue));
             w.Write(ChargeRestoreRemaining);
+            bool hasThrown = ThrownUnitId >= 0;
+            w.Write(hasThrown);
+            if (hasThrown)
+            {
+                w.Write(ThrownUnitId);
+                w.Write(ThrownDir.X);
+                w.Write(ThrownDir.Y);
+                w.Write(ThrownExpectedEnd.X);
+                w.Write(ThrownExpectedEnd.Y);
+                w.Write(ThrownRemaining);
+                w.Write(ThrownStartHeight);
+                w.Write(ThrownHitMask);
+                byte thrownFlags = (byte)((ThrownHitWall ? 1 : 0) | (ThrownFromGround ? 2 : 0));
+                w.Write(thrownFlags);
+            }
+            int cdCount = Math.Min(airComboTargetCooldowns.Count, 64);
+            w.Write((byte)cdCount);
+            for (int i = 0; i < cdCount; i++)
+            {
+                w.Write(airComboTargetCooldowns[i].UnitId);
+                w.Write(airComboTargetCooldowns[i].Remaining);
+            }
             if (State == HeiGrappleState.Idle) return;
             w.Write(AnchorXY.X);
             w.Write(AnchorXY.Y);
@@ -226,15 +536,30 @@ namespace Fbt.Core
             w.Write(ActiveShootDuration);
             w.Write(StartZone);
             w.Write(StartComponent);
-            byte flags = (byte)(
+            bool hasTow = IsTowing;
+            bool hasStopTap = stopTapRemaining > 0f;
+            bool hasAnchorUnit = AnchorUnitId >= 0;
+            bool hasAirCombo = AirComboTargetId >= 0 || IsAirComboActive;
+            bool hasTowSpin = TowSpinActive;
+            ushort flags = (ushort)(
                 (fromAirChainShoot ? 1 : 0)
                 | (hasPostLandMove ? 2 : 0)
                 | (hasGlideSteer ? 4 : 0)
-                | (hasApproachedAnchor ? 8 : 0));
+                | (hasApproachedAnchor ? 8 : 0)
+                | (hasBitten ? 16 : 0)
+                | (hasTow ? 32 : 0)
+                | (hasStopTap ? 64 : 0)
+                | (hasAnchorUnit ? 128 : 0)
+                | (AirComboUsedThisFlight ? 256 : 0)
+                | (hasAirCombo ? 512 : 0)
+                | (hasTowSpin ? 1024 : 0)
+                | (isGroundPull ? 2048 : 0));
             w.Write(flags);
             w.Write(reverseWhipSign);
             w.Write(preCastVelXY.X);
             w.Write(preCastVelXY.Y);
+            if (hasStopTap)
+                w.Write(stopTapRemaining);
             if (hasPostLandMove)
             {
                 w.Write(postLandMovePoint.X);
@@ -245,13 +570,115 @@ namespace Fbt.Core
                 w.Write(glideSteerPoint.X);
                 w.Write(glideSteerPoint.Y);
             }
+            if (hasTow)
+            {
+                w.Write(TowTargetId);
+                w.Write(TowPropId);
+                w.Write(TowLength);
+                w.Write(TowZ);
+                w.Write(TowVelXY.X);
+                w.Write(TowVelXY.Y);
+                w.Write(TowStartZone);
+                w.Write(TowStartComponent);
+            }
+            if (hasTowSpin)
+            {
+                w.Write(TowSpinElapsed);
+                w.Write(TowSpinDuration);
+                w.Write(TowSpinStartAngle);
+                w.Write(TowSpinTotalArc);
+                w.Write(TowSpinStartRadius);
+                w.Write(TowSpinAngle);
+                w.Write(TowSpinSign);
+                w.Write(TowSpinAimDir.X);
+                w.Write(TowSpinAimDir.Y);
+                w.Write(TowSpinAimPoint.X);
+                w.Write(TowSpinAimPoint.Y);
+                w.Write(TowSpinReelElapsed);
+                w.Write(TowSpinReelDuration);
+                w.Write(TowSpinReelStartPos.X);
+                w.Write(TowSpinReelStartPos.Y);
+                w.Write(TowSpinFromGround);
+                w.Write(TowSpinHitWall);
+            }
+            if (hasAnchorUnit)
+                w.Write(AnchorUnitId);
+            if (hasAirCombo)
+            {
+                w.Write(AirComboTargetId);
+                w.Write(AirComboTargetXY.X);
+                w.Write(AirComboTargetXY.Y);
+                w.Write(AirComboTargetZ);
+                w.Write(AirComboCarryDir.X);
+                w.Write(AirComboCarryDir.Y);
+                w.Write(AirComboStartZ);
+                w.Write((byte)Math.Clamp(AirComboSlashesDone, 0, byte.MaxValue));
+                w.Write(AirComboSlashTimer);
+            }
+            byte daggerCount = (byte)Math.Clamp(DaggerDiveCount, 0, 12);
+            w.Write(daggerCount);
+            if (daggerCount > 0)
+            {
+                w.Write(DaggerDiveWaitRemaining);
+                w.Write(DaggerDiveCenter.X);
+                w.Write(DaggerDiveCenter.Y);
+                w.Write((byte)Math.Clamp(DaggerVolleyThrown, 0, 12));
+                w.Write(DaggerVolleyNextIn);
+                w.Write(DaggerVolleyBaseAngle);
+            }
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            State = (HeiGrappleState)r.ReadByte();
-            Charges = Math.Clamp((int)r.ReadByte(), 0, MaxCharges);
-            ChargeRestoreRemaining = MathF.Max(0f, r.ReadSingle());
+            byte rawState = r.ReadByte();
+            if (rawState > (byte)HeiGrappleState.StunFall)
+                throw new InvalidDataException("Bad HeiW state.");
+            State = (HeiGrappleState)rawState;
+            int maxAllowedCharges = MaxCharges + HeiTalents.ExtraWireBonusWCharges + HeiTalents.SkyReaperBonusWCharges + 4;
+            int rawCharges = r.ReadByte();
+            if (rawCharges > maxAllowedCharges)
+                throw new InvalidDataException("Bad HeiW charges.");
+            Charges = rawCharges;
+            lastMaxCharges = EffectiveMaxCharges(caster);
+            ChargeRestoreRemaining = r.ReadSingle();
+            if (!(ChargeRestoreRemaining >= 0f && ChargeRestoreRemaining <= 60f))
+                throw new InvalidDataException("Bad HeiW charge restore.");
+            bool hasThrown = r.ReadBoolean();
+            if (hasThrown)
+            {
+                ThrownUnitId = r.ReadInt32();
+                ThrownDir = new Vector2(r.ReadSingle(), r.ReadSingle());
+                ThrownExpectedEnd = new Vector2(r.ReadSingle(), r.ReadSingle());
+                ThrownRemaining = r.ReadSingle();
+                ThrownStartHeight = r.ReadSingle();
+                ThrownHitMask = r.ReadUInt64();
+                byte thrownFlags = r.ReadByte();
+                if ((thrownFlags & ~0x03) != 0)
+                    throw new InvalidDataException("Bad HeiW thrown flags.");
+                ThrownHitWall = (thrownFlags & 1) != 0;
+                ThrownFromGround = (thrownFlags & 2) != 0;
+                if (ThrownUnitId < 0 || (sim != null && sim.GetUnit(ThrownUnitId) == null)
+                    || !Simulation.IsFinite(ThrownDir) || !Simulation.IsFinite(ThrownExpectedEnd)
+                    || !(ThrownRemaining >= -1f && ThrownRemaining <= 10f)
+                    || !(ThrownStartHeight >= 0f && ThrownStartHeight <= 3000f))
+                    throw new InvalidDataException("Bad HeiW thrown state.");
+            }
+            else
+            {
+                ClearThrownFields();
+            }
+            int cdCount = r.ReadByte();
+            if (cdCount > 64)
+                throw new InvalidDataException("Bad HeiW air combo target cooldown count.");
+            airComboTargetCooldowns.Clear();
+            for (int i = 0; i < cdCount; i++)
+            {
+                int uid = r.ReadInt32();
+                float rem = r.ReadSingle();
+                if (uid < 0 || !float.IsFinite(rem) || rem < 0f || rem > 30f)
+                    throw new InvalidDataException("Bad HeiW air combo target cooldown entry.");
+                airComboTargetCooldowns.Add(new AirComboTargetCooldown { UnitId = uid, Remaining = rem });
+            }
             if (State == HeiGrappleState.Idle)
             {
                 ResetTransientFields();
@@ -267,22 +694,170 @@ namespace Fbt.Core
             ActiveShootDuration = r.ReadSingle();
             StartZone = r.ReadByte();
             StartComponent = r.ReadUInt16();
-            byte flags = r.ReadByte();
+            ushort flags = r.ReadUInt16();
+            if ((flags & ~0x0FFF) != 0)
+                throw new InvalidDataException("Bad HeiW flags.");
             fromAirChainShoot = (flags & 1) != 0;
             hasPostLandMove = (flags & 2) != 0;
             hasGlideSteer = (flags & 4) != 0;
             hasApproachedAnchor = (flags & 8) != 0;
+            hasBitten = (flags & 16) != 0;
+            bool hasTow = (flags & 32) != 0;
+            bool hasStopTap = (flags & 64) != 0;
+            bool hasAnchorUnit = (flags & 128) != 0;
+            AirComboUsedThisFlight = (flags & 256) != 0;
+            bool hasAirCombo = (flags & 512) != 0;
+            bool hasTowSpin = (flags & 1024) != 0;
+            isGroundPull = (flags & 2048) != 0;
             reverseWhipSign = r.ReadSByte();
             preCastVelXY = new Vector2(r.ReadSingle(), r.ReadSingle());
+            stopTapRemaining = hasStopTap ? r.ReadSingle() : 0f;
             postLandMovePoint = hasPostLandMove ? new Vector2(r.ReadSingle(), r.ReadSingle()) : default;
             glideSteerPoint = hasGlideSteer ? new Vector2(r.ReadSingle(), r.ReadSingle()) : default;
+
+            if (!Simulation.IsFinite(AnchorXY) || !float.IsFinite(AnchorZ)
+                || !Simulation.IsFinite(VelXY) || !float.IsFinite(VelZ) || !float.IsFinite(CurZ)
+                || !(WireTension >= 0f && WireTension <= 2f)
+                || !(PhaseTime >= 0f && PhaseTime <= 60f)
+                || !(ActiveShootDuration >= 0f && ActiveShootDuration <= 10f)
+                || StartZone > MapNavGrid.ZoneUbw
+                || reverseWhipSign < -1 || reverseWhipSign > 1
+                || !Simulation.IsFinite(preCastVelXY)
+                || !(stopTapRemaining >= 0f && stopTapRemaining <= 10f)
+                || !Simulation.IsFinite(postLandMovePoint)
+                || !Simulation.IsFinite(glideSteerPoint))
+                throw new InvalidDataException("Bad HeiW physics state.");
+
+            if (hasTow)
+            {
+                TowTargetId = r.ReadInt32();
+                TowPropId = r.ReadInt32();
+                TowLength = r.ReadSingle();
+                TowZ = r.ReadSingle();
+                TowVelXY = new Vector2(r.ReadSingle(), r.ReadSingle());
+                TowStartZone = r.ReadByte();
+                TowStartComponent = r.ReadUInt16();
+                if (TowTargetId < -1 || TowPropId < -1 || (TowTargetId < 0 && TowPropId < 0)
+                    || (TowTargetId >= 0 && sim != null && sim.GetUnit(TowTargetId) == null)
+                    || !(TowLength >= 0f && TowLength <= 10000f)
+                    || !float.IsFinite(TowZ) || !Simulation.IsFinite(TowVelXY)
+                    || TowStartZone > MapNavGrid.ZoneUbw)
+                    throw new InvalidDataException("Bad HeiW tow state.");
+            }
+            else
+            {
+                ClearTowFields();
+            }
+
+            if (hasTowSpin)
+            {
+                TowSpinActive = true;
+                TowSpinElapsed = r.ReadSingle();
+                TowSpinDuration = r.ReadSingle();
+                TowSpinStartAngle = r.ReadSingle();
+                TowSpinTotalArc = r.ReadSingle();
+                TowSpinStartRadius = r.ReadSingle();
+                TowSpinAngle = r.ReadSingle();
+                TowSpinSign = r.ReadSByte();
+                TowSpinAimDir = new Vector2(r.ReadSingle(), r.ReadSingle());
+                TowSpinAimPoint = new Vector2(r.ReadSingle(), r.ReadSingle());
+                TowSpinReelElapsed = r.ReadSingle();
+                TowSpinReelDuration = r.ReadSingle();
+                TowSpinReelStartPos = new Vector2(r.ReadSingle(), r.ReadSingle());
+                TowSpinFromGround = r.ReadBoolean();
+                TowSpinHitWall = r.ReadBoolean();
+                if (!(TowSpinElapsed >= 0f && TowSpinElapsed <= 10f)
+                    || !(TowSpinDuration > 0f && TowSpinDuration <= 10f)
+                    || !float.IsFinite(TowSpinStartAngle) || !float.IsFinite(TowSpinTotalArc)
+                    || !(TowSpinStartRadius >= 0f && TowSpinStartRadius <= 2000f)
+                    || !float.IsFinite(TowSpinAngle)
+                    || (TowSpinSign != -1 && TowSpinSign != 1)
+                    || !Simulation.IsFinite(TowSpinAimDir)
+                    || !Simulation.IsFinite(TowSpinAimPoint)
+                    || !(TowSpinReelElapsed >= 0f && TowSpinReelElapsed <= 10f)
+                    || !(TowSpinReelDuration >= 0f && TowSpinReelDuration <= 10f)
+                    || !Simulation.IsFinite(TowSpinReelStartPos))
+                    throw new InvalidDataException("Bad HeiW tow spin state.");
+            }
+            else
+            {
+                ClearTowSpinFields();
+            }
+
+            if (hasAnchorUnit)
+            {
+                AnchorUnitId = r.ReadInt32();
+                if (AnchorUnitId < 0 || (sim != null && sim.GetUnit(AnchorUnitId) == null))
+                    throw new InvalidDataException("Bad HeiW anchor unit.");
+            }
+            else
+            {
+                AnchorUnitId = -1;
+            }
+
+            if (hasAirCombo)
+            {
+                AirComboTargetId = r.ReadInt32();
+                AirComboTargetXY = new Vector2(r.ReadSingle(), r.ReadSingle());
+                AirComboTargetZ = r.ReadSingle();
+                AirComboCarryDir = new Vector2(r.ReadSingle(), r.ReadSingle());
+                AirComboStartZ = r.ReadSingle();
+                AirComboSlashesDone = r.ReadByte();
+                AirComboSlashTimer = r.ReadSingle();
+                if (AirComboTargetId < -1 || (AirComboTargetId >= 0 && sim != null && sim.GetUnit(AirComboTargetId) == null)
+                    || !Simulation.IsFinite(AirComboTargetXY) || !float.IsFinite(AirComboTargetZ)
+                    || !Simulation.IsFinite(AirComboCarryDir) || !float.IsFinite(AirComboStartZ)
+                    || AirComboSlashesDone > HeiTalents.SkyReaperSlashCount + 4
+                    || !(AirComboSlashTimer >= -5f && AirComboSlashTimer <= 10f))
+                    throw new InvalidDataException("Bad HeiW air combo state.");
+            }
+            else
+            {
+                AirComboTargetId = -1;
+                AirComboTargetXY = default;
+                AirComboTargetZ = 0f;
+                AirComboCarryDir = default;
+                AirComboStartZ = 0f;
+                AirComboSlashesDone = 0;
+                AirComboSlashTimer = 0f;
+            }
+            int daggerCount = r.ReadByte();
+            if (daggerCount > 12)
+                throw new InvalidDataException("Bad HeiW dagger dive count.");
+            if (daggerCount > 0)
+            {
+                float waitRem = r.ReadSingle();
+                var center = new Vector2(r.ReadSingle(), r.ReadSingle());
+                int thrown = r.ReadByte();
+                float nextIn = r.ReadSingle();
+                float baseAngle = r.ReadSingle();
+                if (!(waitRem >= 0f && waitRem <= 5f)
+                    || !Simulation.IsFinite(center)
+                    || thrown > daggerCount
+                    || !(nextIn >= -1f && nextIn <= 5f)
+                    || !float.IsFinite(baseAngle))
+                    throw new InvalidDataException("Bad HeiW dagger dive state.");
+                DaggerDiveCount = daggerCount;
+                DaggerDiveWaitRemaining = waitRem;
+                DaggerDiveCenter = center;
+                DaggerVolleyThrown = thrown;
+                DaggerVolleyNextIn = nextIn;
+                DaggerVolleyBaseAngle = baseAngle;
+            }
+            else
+            {
+                ClearDaggerDiveFields();
+            }
         }
 
         internal override void ResetSnapshotState()
         {
             State = HeiGrappleState.Idle;
             Charges = MaxCharges;
+            lastMaxCharges = MaxCharges;
             ChargeRestoreRemaining = 0f;
+            airComboTargetCooldowns.Clear();
+            ClearThrownFields();
             ResetTransientFields();
         }
 
@@ -290,6 +865,7 @@ namespace Fbt.Core
         {
             AnchorXY = default;
             AnchorZ = 0f;
+            AnchorUnitId = -1;
             VelXY = default;
             VelZ = 0f;
             CurZ = 0f;
@@ -299,13 +875,107 @@ namespace Fbt.Core
             StartZone = 0;
             StartComponent = 0;
             fromAirChainShoot = false;
+            isGroundPull = false;
             hasApproachedAnchor = false;
+            hasBitten = false;
             reverseWhipSign = 0;
             hasGlideSteer = false;
             glideSteerPoint = default;
             hasPostLandMove = false;
             postLandMovePoint = default;
             preCastVelXY = default;
+            stopTapRemaining = 0f;
+            ClearTowFields();
+            ClearTowSpinFields();
+            ResetAirComboFields();
+        }
+
+        internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
+        {
+            if (sim == null || !sim.IsAuthority || owner == null || !owner.IsAlive) return;
+            if (!(damage > 0f) || source == null || source == owner || source.Team == owner.Team) return;
+            if (State == HeiGrappleState.Idle || State == HeiGrappleState.Sliding
+                || State == HeiGrappleState.GroundSpin || State == HeiGrappleState.StunFall)
+                return;
+
+            InterruptWithStunFall(sim, owner, source);
+        }
+
+        void InterruptWithStunFall(Simulation sim, Unit caster, Unit source)
+        {
+            float preZ = CurZ;
+            byte savedZone = StartZone;
+            ushort savedComp = StartComponent;
+            Vector2 savedVel = VelXY;
+            float savedVelZ = VelZ;
+            bool wasAir = !isGroundPull;
+            bool wasWireAttached = IsWireAttached;
+
+            if (IsAirComboActive || AirComboTargetId >= 0)
+                AbortAirCombo(sim, caster, toGlide: false);
+            ReleaseTow(sim, caster, launchBallistic: false);
+            ClearDaggerDiveFields();
+            ClearTowSpinFields();
+
+            AnchorUnitId = -1;
+            WireTension = 0f;
+            fromAirChainShoot = false;
+            hasPostLandMove = false;
+            hasGlideSteer = false;
+            stopTapRemaining = 0f;
+
+            if (wasWireAttached)
+            {
+                int idx = caster.abilities.IndexOf(this);
+                if (idx >= 0)
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueRelease);
+            }
+
+            float groundZ = GroundAt(sim, caster.Position);
+            float height = wasAir ? MathF.Max(0f, preZ - groundZ) : 0f;
+            if (height > 18f)
+            {
+                State = HeiGrappleState.StunFall;
+                isGroundPull = false;
+                StartZone = savedZone;
+                StartComponent = savedComp;
+                CurZ = preZ;
+                VelXY = savedVel * 0.40f;
+                VelZ = MathF.Min(savedVelZ, -180f);
+                PhaseTime = 0f;
+                sim.ApplyModifier<StunModifier>(caster, source, HeiTalents.WInterruptAirStunDuration, isDirect: false);
+            }
+            else
+            {
+                State = HeiGrappleState.Idle;
+                ResetTransientFields();
+                SettleUnitToWalkable(sim, caster, caster.Position, savedZone, savedComp);
+                CurZ = GroundAt(sim, caster.Position);
+                sim.ApplyModifier<StunModifier>(caster, source, HeiTalents.WInterruptGroundStunDuration, isDirect: false);
+            }
+        }
+
+        void StepStunFall(Simulation sim, Unit caster, float dt)
+        {
+            const float fallGravity = 2600f;
+            VelXY *= MathF.Exp(-3.4f * dt);
+            VelZ = MathF.Max(-2800f, VelZ - fallGravity * dt);
+            Vector2 nextPos = ClampInsideZone(sim, caster.Position, caster.Position + VelXY * dt);
+            caster.Position = nextPos;
+            float gZ = GroundAt(sim, nextPos);
+            CurZ += VelZ * dt;
+            if (CurZ <= gZ + 1f || PhaseTime >= 1.5f)
+            {
+                byte savedZone = StartZone;
+                ushort savedComp = StartComponent;
+                State = HeiGrappleState.Idle;
+                ResetTransientFields();
+                SettleUnitToWalkable(sim, caster, caster.Position, savedZone, savedComp);
+                CurZ = GroundAt(sim, caster.Position);
+                int idx = caster.abilities.IndexOf(this);
+                if (idx >= 0)
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueLand);
+            }
         }
     }
 }

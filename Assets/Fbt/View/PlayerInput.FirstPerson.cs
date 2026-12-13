@@ -555,7 +555,7 @@ namespace Fbt.View
             if (target.Team == commandHero.Team || target.Kind == UnitKind.Ward) return false;
             if (target.Kind == UnitKind.Master && target.MasterState == MasterState.Parked) return false;
             if (!world.CanHitEnemy(commandHero, target, isDirect: true)) return false;
-            if (!world.IsVisibleToTeam(target, commandHero.Team) || world.IsCamouflagedFrom(target, commandHero.Team)) return false;
+            if (!world.IsVisibleTo(target, commandHero) || world.IsCamouflagedFrom(target, commandHero)) return false;
             return true;
         }
 

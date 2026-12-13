@@ -718,6 +718,108 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void TalentTreePanel_HeiMaskEmblemLayoutHasNonOverlappingNodesAndHitTesting()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panel = new TalentTreePanel(root, null);
+            var sim = new Simulation();
+            var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
+
+            panel.Open();
+            panel.Update(sim, hei);
+
+            var nodesLayer = root.Q("talent-nodes-layer");
+            Assert.IsNotNull(nodesLayer);
+            Assert.IsTrue(nodesLayer.ClassListContains("compact-nodes"), "Hei mask layout should enable compact node styling.");
+            Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"), "Hei mask layout should render minimal marker pins with direct shape hit-testing.");
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Hei));
+
+            const float stageW = 778f, stageH = 450f;
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.HeiTree;
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = root.Q($"talent-node-{i}");
+                Assert.IsNotNull(node, $"Missing Hei talent node #{i}");
+                Assert.AreEqual(PickingMode.Ignore, node.pickingMode, $"Emblem marker pin {i} should pass pointer events to stage hit-test.");
+                var pos = TalentVisual.MapNodePosition(Loadouts.Hei, tree[i], stageW, stageH);
+                Assert.AreEqual(i, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, pos), $"HitTest should resolve anchor of Hei node #{i}.");
+                float size = TalentVisual.NodeSize(Loadouts.Hei, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.GreaterOrEqual(rects[i].xMin, 0f, $"Hei node {i} overflows left edge.");
+                Assert.LessOrEqual(rects[i].xMax, stageW, $"Hei node {i} overflows right edge.");
+                Assert.GreaterOrEqual(rects[i].yMin, 0f, $"Hei node {i} overflows top edge.");
+                Assert.LessOrEqual(rects[i].yMax, stageH, $"Hei node {i} overflows bottom edge.");
+            }
+            for (int a = 0; a < rects.Length; a++)
+            {
+                for (int b = a + 1; b < rects.Length; b++)
+                    Assert.IsFalse(rects[a].Overlaps(rects[b]), $"Hei talent nodes {a} and {b} overlap ({rects[a]} vs {rects[b]}).");
+            }
+
+            // Mirror symmetry around x = 0.5 across all 7 porcelain/eye pairs.
+            int[,] mirrorPairs = { { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }, { 8, 10 }, { 9, 11 }, { 12, 13 } };
+            for (int r = 0; r < mirrorPairs.GetLength(0); r++)
+            {
+                var l = tree[mirrorPairs[r, 0]];
+                var ri = tree[mirrorPairs[r, 1]];
+                Assert.AreEqual(1f, l.LayoutX + ri.LayoutX, 1e-4f, $"Hei mask pair {l.Index}/{ri.Index} should mirror X.");
+                Assert.AreEqual(l.LayoutY, ri.LayoutY, 1e-4f, $"Hei mask pair {l.Index}/{ri.Index} should share Y.");
+            }
+
+            // Direct shape hit-testing away from gem pins: temples, cheeks, jawlines, chin, cobalt bolt stem/Z-peak/fang, eyes, and empty stage corners.
+            static UnityEngine.Vector2 MaskPos(float dx, float dy) =>
+                TalentVisual.MapNodePosition(Loadouts.Hei, new TalentNodeDef(0, "", TalentTier.White, 1, null, 0.500f + dx * 0.890f, 0.055f + dy * 0.890f), stageW, stageH);
+
+            Assert.AreEqual(HeiTalents.ExtraWireCharge, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.34f, 0.28f)));
+            Assert.AreEqual(HeiTalents.ShadowStep, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.34f, 0.28f)));
+            Assert.AreEqual(HeiTalents.ContractorAgility, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.32f, 0.49f)));
+            Assert.AreEqual(HeiTalents.ConductiveOverload, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.32f, 0.49f)));
+            Assert.AreEqual(HeiTalents.BulletproofCoat, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.26f, 0.72f)));
+            Assert.AreEqual(HeiTalents.SteelThreadMastery, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.26f, 0.72f)));
+            Assert.AreEqual(HeiTalents.HighVoltageWire, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.04f, 0.94f)));
+            Assert.AreEqual(HeiTalents.NightEyes, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.04f, 0.94f)));
+            Assert.AreEqual(HeiTalents.ShadowDouble, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.105f, 0.08f)));
+            Assert.AreEqual(HeiTalents.ShadowDouble, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.26f, 0.23f)));
+            Assert.AreEqual(HeiTalents.FakeDeath, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.22f, 0.50f)));
+            Assert.AreEqual(HeiTalents.PhantomStorm, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.105f, 0.08f)));
+            Assert.AreEqual(HeiTalents.DaggerNetwork, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.14f, 0.56f)));
+            Assert.AreEqual(HeiTalents.ShadowInfiltration, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(-0.31f, 0.37f)));
+            Assert.AreEqual(HeiTalents.SkyReaper, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, MaskPos(0.31f, 0.37f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, new UnityEngine.Vector2(8f, 8f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Hei, stageRect, new UnityEngine.Vector2(stageW - 8f, stageH - 8f)));
+
+            // Verify Yellow non-exclusion and Red eye mutual exclusion in UI classes.
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowDouble));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));
+            panel.Update(sim, hei);
+
+            foreach (int availYellowIdx in new[] { HeiTalents.FakeDeath, HeiTalents.PhantomStorm, HeiTalents.DaggerNetwork })
+            {
+                var el = root.Q($"talent-node-{availYellowIdx}");
+                Assert.IsFalse(el.ClassListContains("state-excluded"), $"Hei yellow {availYellowIdx} must NOT be excluded.");
+                Assert.IsTrue(el.ClassListContains("state-available"), $"Hei yellow {availYellowIdx} should remain state-available.");
+            }
+            var excludedRed = root.Q($"talent-node-{HeiTalents.SkyReaper}");
+            Assert.IsTrue(excludedRed.ClassListContains("state-excluded"), "Hei right Red eye should show state-excluded.");
+            Assert.IsFalse(excludedRed.ClassListContains("state-available"));
+            Assert.AreEqual("✕", excludedRed.Q<Label>(className: "talent-node-badge").text);
+
+            // Verify all 14 Hei titles and descriptions resolve cleanly.
+            for (int i = 0; i < tree.Length; i++)
+            {
+                Assert.IsFalse(string.IsNullOrWhiteSpace(TalentVisual.TitleOf(tree[i], Loadouts.Hei)), $"Hei talent {i} missing title.");
+                StringAssert.DoesNotContain("Заготовка", TalentVisual.DescriptionOf(tree[i], Loadouts.Hei));
+            }
+        }
+
+        [Test]
         public void TalentTreePanel_StaysHeroAgnostic()
         {
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
@@ -729,6 +831,7 @@ namespace Fbt.View.Tests
             Assert.IsFalse(code.Contains("LeiHeng"), "TalentTreePanel.cs must stay hero-agnostic (no LeiHeng references).");
             Assert.IsFalse(code.Contains("MetalBat"), "TalentTreePanel.cs must stay hero-agnostic (no MetalBat references).");
             Assert.IsFalse(code.Contains("Billy"), "TalentTreePanel.cs must stay hero-agnostic (no Billy references).");
+            Assert.IsFalse(Regex.IsMatch(code, @"\bHei\b") || code.Contains("HeiTalents"), "TalentTreePanel.cs must stay hero-agnostic (no Hei references).");
         }
     }
 }

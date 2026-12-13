@@ -60,6 +60,8 @@ namespace Fbt.View
         public int HoveredSlot { get; internal set; } = -1;
         public int HoveredItemSlot { get; internal set; } = -1;
         public bool ConsumedWheelThisFrame { get; private set; }
+        internal bool HasGroundCursor { get; private set; }
+        internal System.Numerics.Vector2 GroundCursor { get; private set; }
 
         void ClearReadOnlyInspect()
         {
@@ -407,6 +409,8 @@ namespace Fbt.View
             bool overWorld = net != null && net.Client != null && mouse != null && (hud == null || !hud.BlocksWorldInput(mousePos));
             bool cursorSampled = overWorld;
             bool worldInput = overWorld && CursorOnGround(mouse, out point);
+            HasGroundCursor = worldInput;
+            if (worldInput) GroundCursor = point;
 
             bool combatActive = commandHero != null && controlled != null && world != null && !(hudAlive && hud.LobbyBlocking) && !(hudAlive && hud.SuppressCombatInput);
             if (!combatActive)
@@ -632,6 +636,7 @@ namespace Fbt.View
 
                     var active = world.ActiveForm(controlled, index);
                     if (active.IsPassiveFor(controlled)) continue;
+                    if (TryOpenEnemyHeroPicker(world, commandHero, controlled, i, index, active)) continue;
                     bool needsAim = (active.AimOnHudClickFor(controlled) || active.RequiresUnitTargetFor(controlled))
                         && controlled.Casting != active
                         && !(active is IGrappleAnchorAbility activeGrapple && activeGrapple.IsGrappleActive(controlled));
@@ -900,7 +905,8 @@ namespace Fbt.View
             if (!forMaster && TryInteractGroundZone(commandHero, point, fromAttackMove: true))
                 return;
             bool boostBlinkReady = !forMaster && (CombatBoostModifier.Of(commandHero)?.BlinkReady == true
-                || LiShuwenD.Of(commandHero)?.HasBlinkReady(commandHero) == true);
+                || LiShuwenD.Of(commandHero)?.HasBlinkReady(commandHero) == true
+                || TryFindGroundAttackAbility(world, commandHero, out _));
             int targetId = !forMaster && !boostBlinkReady ? EnemyAttackTargetUnderCursor(world, commandHero, mousePos) : -1;
             if (targetId >= 0)
             {
@@ -999,7 +1005,7 @@ namespace Fbt.View
             {
                 int target = TargetUnderCursor(world, commandHero, mousePos, commandHero.Id);
                 var unitTarget = target >= 0 ? world.GetUnit(target) : null;
-                if (unitTarget == null || !world.CanHitEnemy(commandHero, unitTarget, isDirect: true) || !world.IsVisibleToTeam(unitTarget, commandHero.Team))
+                if (unitTarget == null || !world.CanHitEnemy(commandHero, unitTarget, isDirect: true) || !world.IsVisibleTo(unitTarget, commandHero))
                 {
                     NotifyRejected(-1, "НЕТ ЦЕЛИ");
                     return;
@@ -1023,7 +1029,8 @@ namespace Fbt.View
             int index = slots[slot];
             if (!world.IsSlotVisible(controlled, index)) return;
             var active = world.ActiveForm(controlled, index);
-            if (active.IsPassiveFor(controlled) || TryOpenProjectionPicker(commandHero, controlled, index, active)) return;
+            if (active.IsPassiveFor(controlled) || TryOpenProjectionPicker(commandHero, controlled, index, active)
+                || TryOpenEnemyHeroPicker(world, commandHero, controlled, slot, index, active)) return;
 
             if (ValidateSlotBeforeAim(world, commandHero, controlled, index, active, slot))
             {
@@ -1057,7 +1064,8 @@ namespace Fbt.View
             if (!world.IsSlotVisible(caster, index)) return false;
 
             var active = world.ActiveForm(caster, index);
-            if (active.IsPassiveFor(caster) || TryOpenProjectionPicker(commandHero, caster, index, active)) return false;
+            if (active.IsPassiveFor(caster) || TryOpenProjectionPicker(commandHero, caster, index, active)
+                || TryOpenEnemyHeroPicker(world, commandHero, caster, slot, index, active)) return false;
 
             armedSlot = -1;
             releaseAimSlot = -1;
@@ -1099,11 +1107,17 @@ namespace Fbt.View
             {
                 int target = TargetUnderCursor(world, commandHero, mousePos, forMaster ? -1 : caster.Id);
                 var unitTarget = target >= 0 ? world.GetUnit(target) : null;
-                float range = active.RangeHintFor(caster);
+                float range = active.OptionalUnitTargetRangeFor(caster);
                 var origin = active.CenterRangeOnOwnerHero || (forMaster && caster.MasterState == MasterState.Parked) ? commandHero.Position : caster.Position;
                 if (unitTarget != null && active.IsValidTarget(world, caster, CastTarget.On(unitTarget))
                     && (unitTarget.Team == caster.Team || range <= 0f || System.Numerics.Vector2.Distance(origin, unitTarget.Position) <= range))
                 {
+                    string targetReason = AbilityVisual.For(active)?.TargetRejectReason?.Invoke(world, commandHero, caster, active, unitTarget);
+                    if (targetReason != null)
+                    {
+                        NotifyRejected(slot, targetReason);
+                        return false;
+                    }
                     QueueCommandOrder(Order.CastOn(index, target, point).WithMaster(forMaster));
                     if (views != null) views.FlashOrderRing(target, isEnemy: unitTarget.Team != commandHero.Team);
                     return true;
@@ -1112,6 +1126,9 @@ namespace Fbt.View
 
             if (active is IGrappleAnchorAbility grapple)
                 return TryCastGrappleAbility(world, caster, slot, index, grapple, point, mousePos, forMaster);
+
+            if (active is IPriorityAirPointAbility airPoint && airPoint.IsAirPointTargetEnabled(caster))
+                point = ResolvePriorityAirPointAim(world, caster, airPoint, mousePos, point);
 
             QueueCommandOrder(Order.Cast(index, point).WithMaster(forMaster));
             return true;
@@ -1129,6 +1146,8 @@ namespace Fbt.View
             var point = default(System.Numerics.Vector2);
             bool overWorld = net != null && net.Client != null && mouse != null && (hud == null || !hud.BlocksWorldInput(mousePos));
             bool worldInput = overWorld && CursorOnGround(mouse, out point);
+            HasGroundCursor = worldInput;
+            if (worldInput) GroundCursor = point;
             UpdateOverlays(world, commandHero, controlled, slots, GameSettings.Current, mousePos, overWorld, worldInput, point);
         }
 

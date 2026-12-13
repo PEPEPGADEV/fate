@@ -143,7 +143,7 @@ namespace Fbt.Core
         {
             if (target.Unit == null) return true;
             return sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && sim.IsVisibleToTeam(target.Unit, caster.Team);
+                && sim.IsVisibleTo(target.Unit, caster);
         }
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => Stage == LiShuwenTStage.None;
@@ -157,7 +157,7 @@ namespace Fbt.Core
         {
             Unit snap = null;
             if (target.Unit != null && target.Unit.IsAlive && sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && sim.IsVisibleToTeam(target.Unit, caster.Team)
+                && sim.IsVisibleTo(target.Unit, caster)
                 && Vector2.Distance(caster.Position, sim.SeenPosition(caster, target.Unit)) <= ManualSnapRadius + Simulation.HullRadius)
             {
                 snap = target.Unit;
@@ -461,7 +461,7 @@ namespace Fbt.Core
             {
                 var enemy = units[i];
                 if (!enemy.IsAlive || enemy.Knockback == null) continue;
-                if (!sim.CanHitEnemy(caster, enemy, isDirect: true) || !sim.IsVisibleToTeam(enemy, caster.Team)) continue;
+                if (!sim.CanHitEnemy(caster, enemy, isDirect: true) || !sim.IsVisibleTo(enemy, caster)) continue;
                 if (!IsInCone(sim, caster, enemy, dir, right, out float along, useLivePos: true) || along > maxAlong) continue;
                 float dSq = Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, enemy));
                 if (dSq < bestDistSq)
@@ -610,7 +610,7 @@ namespace Fbt.Core
             {
                 var enemy = units[i];
                 if (!enemy.IsAlive || !sim.CanHitEnemy(caster, enemy, isDirect: true)) continue;
-                if (!sim.IsVisibleToTeam(enemy, caster.Team)) continue;
+                if (!sim.IsVisibleTo(enemy, caster)) continue;
                 float dSq = Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, enemy));
                 if (dSq <= bestSq)
                 {

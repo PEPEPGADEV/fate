@@ -346,13 +346,22 @@ namespace Fbt.Core
                     }
 
                     bool hitProp = false;
+                    int propHitId = -1;
                     Vector2 propHit = nextPos, propNormal = -p.Direction;
                     float propDistSq = float.PositiveInfinity;
-                    if (p.Params.StopOnProps
-                        && TryFindPropSegmentHit(p.Position, nextPos, Math.Max(16f, p.Params.Radius * 0.5f), out _, out propHit, out propNormal))
+                    if (p.Params.StopOnProps)
                     {
-                        hitProp = true;
-                        propDistSq = Vector2.DistanceSquared(p.Position, propHit);
+                        var srcAb = p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
+                            ? source.abilities[p.AbilityIndex]
+                            : null;
+                        Func<int, MapPropKind, bool> propFilter = srcAb != null
+                            ? (pid, kind) => srcAb.ShouldStopProjectileOnProp(this, source, p, pid, kind)
+                            : null;
+                        if (TryFindPropSegmentHit(p.Position, nextPos, Math.Max(16f, p.Params.Radius * 0.5f), propFilter, out propHitId, out propHit, out propNormal))
+                        {
+                            hitProp = true;
+                            propDistSq = Vector2.DistanceSquared(p.Position, propHit);
+                        }
                     }
 
                     if (hitTerrain || hitProp)
@@ -362,7 +371,11 @@ namespace Fbt.Core
                         var stopNormal = useProp ? propNormal : terrainNormal;
                         if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                         {
-                            if (source.abilities[p.AbilityIndex].OnProjectileTerrainHit(this, source, p, stopPos, stopNormal))
+                            var srcAb = source.abilities[p.AbilityIndex];
+                            bool handled = useProp
+                                ? srcAb.OnProjectilePropHit(this, source, p, propHitId, stopPos, stopNormal)
+                                : srcAb.OnProjectileTerrainHit(this, source, p, stopPos, stopNormal);
+                            if (handled)
                                 continue;
                         }
                         p.Traveled += Vector2.Distance(p.Position, stopPos);
@@ -373,6 +386,11 @@ namespace Fbt.Core
                 }
                 p.Position = nextPos;
                 p.Traveled += step;
+                if (p.PendingEnd == null && p.SourceItem == ItemId.None && source != null
+                    && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
+                {
+                    source.abilities[p.AbilityIndex].OnProjectileStep(this, source, p, p.From, p.Position);
+                }
             }
         }
 
@@ -686,7 +704,7 @@ namespace Fbt.Core
                 // Lag-compensated projectile hits (SeenPosition) can contact an active clashing dash that missed live ResolveAttackClashes; enforce LVL clash rules before unit damage/stun.
                 if (p.Params.CollideWithAttacks && p.Params.Level >= 0
                     && target.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
-                    && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenByItem
+                    && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenFromMap
                     && !deflectedDashUnitIds.Contains(target.Id))
                 {
                     var attacker = EffectiveProjectileAttacker(p, source);

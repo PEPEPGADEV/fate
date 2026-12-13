@@ -49,3 +49,4 @@ globs: "**/Assets/Fbt/Vfx/**, **/Assets/Fbt/View/Vfx/**, **/Assets/Fbt/Tools/Edi
   `GraphicsBuffer.UsageFlags.LockBufferForWrite` — project runs on Direct3D 12 with async queued frames) and defer old buffer release on resize/teardown.
 - Pipeline verification: after changing VFX GPU upload, rendering, threading, or shaders (`VfxPlayer.Collect.cs`,
   `VfxPlayer.Workers.cs`, `VfxPlayer.Wc3.cs`, `VfxRenderFeature.cs`, `MdxInstance.Fill`, VFX shaders), run an async multi-frame `Camera.Render` check (no per-frame `Texture2D.ReadPixels` flushes; editor idle) on WC3 `.mdx` + Dota `.vpcf` (`EditMode` tests miss GPU sync/shader bugs).
+- Effect selection catalog: check `docs/VFX_CATALOG.md` and inspect contact sheets in `docs/vfx_catalog` before choosing existing `.mdx`/`.vpcf` assets; regenerate via `Fbt/VFX/Generate VFX Catalog` (`VfxCatalogGenerator`) after importing new effects.

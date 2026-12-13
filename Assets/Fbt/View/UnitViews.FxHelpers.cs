@@ -159,6 +159,8 @@ namespace Fbt.View
             {
                 string path = defaultIkkiFolder && !name.Contains("/") ? "Audio/Ikki/" + name : "Audio/" + name;
                 clip = Resources.Load<AudioClip>(path);
+                if (clip != null && clip.loadState == AudioDataLoadState.Unloaded)
+                    clip.LoadAudioData();
                 soundClips[name] = clip;
                 if (clip == null && defaultIkkiFolder) Debug.LogWarning($"Missing ability audio: {name}");
             }

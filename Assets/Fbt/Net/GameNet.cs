@@ -483,9 +483,9 @@ namespace Fbt.Net
             foreach (var file in new[]
             {
                 "hero_relics", "zelretch_sword", "pig_brick", "fate_pig",
-                "guard_charm", "vanish_step", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
+                "guard_charm", "vanish_step", "kaleidoscope", "tohsaka_tokiomi", "bat", "kawarimi", "wards",
                 "dante_clock", "strashilka", "black_market_guard", "blink_dagger", "teteriv_beer",
-                "contract", "dust_of_appearance", "doom_shroom",
+                "contract", "dust_of_appearance", "doom_shroom", "squash", "craft_beer",
             })
             {
                 string path = $"npc/items/{file}.kv";

@@ -84,6 +84,31 @@ namespace Fbt.Core
         bool IsGrappleActive(Unit caster);
         bool TryGetGrappleAnchor(Unit caster, out Vector2 anchorXY, out float anchorZ);
         bool ResolveFallbackAnchor(Simulation sim, Unit caster, Vector2 groundPoint, out Vector2 anchorXY, out float anchorZ);
+        bool CanGrappleUnits(Unit caster) => false;
+        bool ResolveUnitAnchor(Simulation sim, Unit caster, Vector2 groundPoint, int hoveredUnitId, out int targetUnitId, out Vector2 anchorXY, out float anchorZ)
+        {
+            targetUnitId = -1;
+            anchorXY = default;
+            anchorZ = 0f;
+            return false;
+        }
+        /// <summary>Populates elevated priority 3D anchor points (X, Y in sim XY; Z in sim world height) such as hovering airborne daggers.</summary>
+        int GetPriorityAirAnchors(Simulation sim, Unit caster, Span<Vector3> anchors) => 0;
+        bool OnlyPriorityAirAnchors(Simulation sim, Unit caster) => false;
+    }
+
+    /// <summary>Role interface for point-target abilities that can 3D-snap clicks onto elevated air points (e.g. hovering airborne daggers).</summary>
+    public interface IPriorityAirPointAbility
+    {
+        int GetPriorityAirPoints(Simulation sim, Unit caster, Span<Vector3> points);
+        bool IsAirPointTargetEnabled(Unit caster) => true;
+    }
+
+    /// <summary>Role interface for abilities that open an enemy-hero picker modal (e.g. Buy Phase target selection across Fog of War).</summary>
+    public interface IEnemyHeroPickerAbility
+    {
+        bool UsesEnemyHeroPicker(Simulation sim, Unit caster);
+        bool CanPickEnemyHero(Simulation sim, Unit caster, Unit target);
     }
 
     public abstract class Ability
@@ -101,6 +126,8 @@ namespace Fbt.Core
         public virtual bool RequiresUnitTarget => false;
         public virtual bool RequiresUnitTargetFor(Unit caster) => RequiresUnitTarget;
         public virtual bool AllowsOptionalUnitTarget(Unit caster) => false;
+        /// <summary>Maximum distance for optional unit targeting (0 = unlimited; defaults to RangeHintFor).</summary>
+        public virtual float OptionalUnitTargetRangeFor(Unit caster) => RangeHintFor(caster);
         /// <summary>True when a unit-targeted ability can also be cast at a ground point (no unit target) for this caster.</summary>
         public virtual bool AllowsPointTarget(Unit caster) => false;
         public virtual float UnitCastRange => 0f;
@@ -240,11 +267,28 @@ namespace Fbt.Core
         /// </summary>
         protected internal virtual bool OnProjectileTerrainHit(Simulation sim, Unit source, Projectile projectile, Vector2 hitPos, Vector2 hitNormal) => false;
 
+        /// <summary>Filters whether a <see cref="ProjectileParams.StopOnProps"/> projectile collides with a specific map prop.</summary>
+        internal virtual bool ShouldStopProjectileOnProp(Simulation sim, Unit source, Projectile projectile, int propId, MapPropKind kind) =>
+            kind != MapPropKind.Manhole;
+
+        /// <summary>
+        /// A <see cref="ProjectileParams.StopOnProps"/> projectile hit map prop <paramref name="propId"/> at <paramref name="hitPos"/>.
+        /// Return true if handled to keep the projectile alive; default delegates to <see cref="OnProjectileTerrainHit"/>.
+        /// </summary>
+        protected internal virtual bool OnProjectilePropHit(Simulation sim, Unit source, Projectile projectile, int propId, Vector2 hitPos, Vector2 hitNormal) =>
+            OnProjectileTerrainHit(sim, source, projectile, hitPos, hitNormal);
+
+        /// <summary>Called after a projectile advances from <paramref name="fromPos"/> to <paramref name="toPos"/>, before distance/duration expiry.</summary>
+        protected internal virtual void OnProjectileStep(Simulation sim, Unit source, Projectile projectile, Vector2 fromPos, Vector2 toPos) { }
+
         /// <summary>Optional speed multiplier applied to a moving projectile each tick (e.g. frontal slow aura).</summary>
         internal virtual float ModifyProjectileSpeedScale(Simulation sim, Unit owner, Projectile projectile) => 1f;
 
         /// <summary>Reach (game units) within which this ability bats/kicks interactive street props (&gt; 0 enables proximity prop indicators).</summary>
         public virtual float InteractivePropReach(Unit caster) => 0f;
+
+        /// <summary>True when this ability enables non-blocking procedural street clutter props on the map (without forcing melee bat highlight rings).</summary>
+        public virtual bool EnablesProceduralMapClutter(Unit caster) => InteractivePropReach(caster) > 0f;
 
         /// <summary>A defense this ability gave its caster was pierced and broken by a higher-LVL attack.</summary>
         protected internal virtual void OnDefensePierced(Simulation sim, Unit caster) { }
@@ -283,6 +327,10 @@ namespace Fbt.Core
         internal virtual bool CancelsOnMoveOrOtherCastFor(Unit caster) => CancelsOnMoveOrOtherCast;
         internal virtual bool PreservesMoveOnCast => false;
         internal virtual bool PreservesMoveOnCastFor(Unit caster) => PreservesMoveOnCast;
+        public virtual bool SuppressesDefaultCastClip(Unit caster) => false;
+        internal virtual bool BreaksInvisibilityOnCast => true;
+        internal virtual bool CanAbsorbElectrifiedPropShock(Unit owner) => false;
+        internal virtual void OnElectrifiedPropShock(Simulation sim, Unit owner, int propId, Vector2 propPos) { }
         internal virtual void OnOwnerOtherCastStart(Simulation sim, Unit caster, Ability other) { }
         internal virtual void OnOwnerOtherCastExecute(Simulation sim, Unit caster, Ability executed) { }
         internal virtual bool CancelsDashOnOrder(Unit caster) => false;
@@ -298,7 +346,7 @@ namespace Fbt.Core
         internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash) => false;
         internal virtual bool IsDirectDashHitFor(DashState dash, int targetId) => false;
         internal virtual bool BlocksTargetKnockback(Unit owner, Unit target) => false;
-        internal virtual void OnEnemyDispelled(Unit owner, Unit dispelledTarget, bool strong)
+        internal virtual void OnEnemyDispelled(Simulation sim, Unit owner, Unit dispelledTarget, bool strong)
         {
             if (strong) OnEnemyStrongDispelled(dispelledTarget);
         }
@@ -309,6 +357,7 @@ namespace Fbt.Core
         internal virtual bool AffectsUnitHeight => false;
         internal virtual int VisualSnapCount => 0;
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
+        internal virtual bool IsHiddenFromMapActive(Unit caster) => false;
         internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool PausesDefeatTimer(Unit caster) => IsComboProtectedActive(caster);
@@ -318,6 +367,20 @@ namespace Fbt.Core
         internal virtual bool RevealsTargetWithTrueSight(Unit owner, Unit target) => false;
         /// <summary>True when <paramref name="owner"/> grants True Sight across its current vision profile (respecting line of sight).</summary>
         internal virtual bool GrantsTrueSightInVision(Unit owner) => false;
+        /// <summary>True when this ability may be cast during the pre-round Buy Phase.</summary>
+        public virtual bool UsableInBuyPhase => false;
+        /// <summary>Owner-aware variant of <see cref="UsableInBuyPhase"/> (e.g. talent-unlocked Buy Phase casts).</summary>
+        public virtual bool UsableInBuyPhaseFor(Unit caster) => UsableInBuyPhase;
+        /// <summary>True while this ability forces night lighting across the arena.</summary>
+        public virtual bool ForcesNightSkyActive(Unit owner) => false;
+        /// <summary>True while this ability electrifies conductive map props against opposing units.</summary>
+        public virtual bool ElectrifiesConductivePropsActive(Unit owner) => false;
+        /// <summary>True while this ability strips shared ally vision from opposing teams and caps their personal vision radius.</summary>
+        public virtual bool IsolatesEnemyVisionActive(Unit owner, out float visionCap)
+        {
+            visionCap = -1f;
+            return false;
+        }
         internal virtual void StepAlways(Simulation sim, Unit caster) { }
         internal virtual void StepWhileDead(Simulation sim, Unit caster, float dt) { }
         internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt) { }
@@ -449,6 +512,14 @@ namespace Fbt.Core
         bool TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point);
     }
 
+    /// <summary>Role interface for abilities that turn ground Attack-Move orders into a targeted ground throw/attack.</summary>
+    public interface IAttackMoveGroundAbility
+    {
+        bool HasGroundAttackReady(Simulation sim, Unit caster);
+        float GroundAttackRange(Unit caster);
+        bool TryExecuteAttackMoveGround(Simulation sim, Unit caster, Vector2 point);
+    }
+
     /// <summary>Role interface for abilities that intercept an attack-unit order to shadow/stalk a target instead of attacking.</summary>
     internal interface IAttackUnitShadowAbility
     {
@@ -509,6 +580,7 @@ namespace Fbt.Core
     /// <summary>Role interface for abilities that replace melee basic attacks with ranged projectile attacks.</summary>
     public interface IRangedBasicAttackAbility
     {
+        bool IsRangedBasicAttackActive(Unit caster) => true;
         float BasicAttackRange(Unit caster);
         float BasicAttackInterval(Unit caster);
         float BasicAttackPoint(Unit caster);

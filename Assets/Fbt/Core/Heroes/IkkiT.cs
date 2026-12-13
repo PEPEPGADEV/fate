@@ -206,7 +206,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleTo(u, caster)) continue;
                 float d2 = Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, u));
                 if (d2 <= r2 && d2 < bestDistSq)
                 {

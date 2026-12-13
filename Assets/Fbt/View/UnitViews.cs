@@ -54,7 +54,9 @@ namespace Fbt.View
             string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) { speedMult = 1f; return null; }
             bool SnapsTurn(Unit unit) => false;
             float TurnDegreesPerSecondOverride(Unit unit) => -1f;
+            bool SuppressBasicAttackClip(Unit unit, float unitSpeed) => false;
             bool IsComboMusicActive => false;
+            bool SuppressesMatchMusic => false;
         }
 
         sealed class Entry
@@ -89,7 +91,7 @@ namespace Fbt.View
             public uint SeenEventId;
             public int SeenCastSeq, SeenExecuteSeq, SeenDashEndSeq, SeenBleedStacks;
             public readonly PredictedEventFilter PredictedEvents = new PredictedEventFilter();
-            public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown;
+            public float HitFlashRemaining, KnockbackTrailTimer = -1f, BleedBurstRemaining, BleedApplyCooldown, SquashFlattenHold, SquashFlattenElapsed;
             public VfxPlayer.Effect StunFx, BoostFx, KiritsuguMark, BleedLoopFx, BleedBurstFx;
             public VfxPlayer.Effect GuardCharmFx, DanteClockFx, StrashilkaBaitFx;
             public int SeenStrashilkaOpen, SeenStrashilkaSpawn, SeenStrashilkaStep, SeenStrashilkaThrow;
@@ -315,7 +317,7 @@ namespace Fbt.View
             if (ownUnit == null) return true;
             return FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis, ownUnit.Team)
                 ? vis
-                : world.HasTeamSight(simPos, ownUnit.Team);
+                : world.HasSightFor(ownUnit, simPos);
         }
 
         GameObject FindTableModel(string sourcePath)
@@ -348,6 +350,10 @@ namespace Fbt.View
             };
         }
 
+        static GameObject cachedSquashPrefab;
+        static GameObject ResolveSquashPrefab() =>
+            cachedSquashPrefab != null ? cachedSquashPrefab : (cachedSquashPrefab = Resources.Load<GameObject>("Items/Squash"));
+
         GameObject ResolveModelPrefab(Simulation world, Unit unit)
         {
             if (unit == null) return unitModel;
@@ -364,6 +370,7 @@ namespace Fbt.View
                 Loadouts.WardObserver or Loadouts.WardSentry => FindTableModel("models/props_gameplay/default_ward.vmdl"),
                 Loadouts.StrashilkaMine => FindTableModel("models/props_gameplay/neutral_stash.vmdl"),
                 Loadouts.StrashilkaHunter => FindTableModel("models/items/strashilka/bashenan_hei.vmdl"),
+                Loadouts.Squash => ResolveSquashPrefab() ?? unitModel,
                 _ => unitModel,
             };
         }
@@ -701,12 +708,12 @@ namespace Fbt.View
                 }
                 bool parkedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Parked;
                 bool despawnedCompanion = (unit.Kind == UnitKind.Summon || unit.Kind == UnitKind.Decoy || unit.Kind == UnitKind.Ward) && !unit.IsAlive;
-                bool hidden = podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenByItem
+                bool hidden = podiumActive || parkedMaster || despawnedCompanion || unit.IsHiddenFromMap
                     || !IsUnitVisibleInView(drawnWorld, unit, ownUnit);
                 bool downedMaster = unit.Kind == UnitKind.Master && unit.MasterState == MasterState.Downed;
                 bool sameTeam = ownUnit != null && unit.Team == ownUnit.Team;
-                bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team));
-                bool hideCamoChrome = unit.IsCamouflaged && (ownUnit == null || (!sameTeam && drawnWorld.IsCamouflagedFrom(unit, ownUnit.Team)));
+                bool camoShader = unit.IsCamouflaged && (ownUnit == null || sameTeam || drawnWorld.IsCamouflagedFrom(unit, ownUnit));
+                bool hideCamoChrome = unit.IsCamouflaged && (ownUnit == null || (!sameTeam && drawnWorld.IsCamouflagedFrom(unit, ownUnit)));
                 e.HiddenByFog = hidden;
                 e.HiddenInSky = loadout == Loadouts.Zenitsu && ZenitsuCombo.Of(unit)?.Hidden == true;
                 e.UntargetableForHud = hidden || !unit.IsAlive || unit.IsComboProtected || hideCamoChrome || unit.Kind == UnitKind.Summon || downedMaster;
@@ -718,7 +725,8 @@ namespace Fbt.View
                 {
                     bool shifted = rollbackEvents && e.SeenAttackTick >= 0 && unit.LastAttackTick - e.SeenAttackTick < 6;
                     e.SeenAttackTick = unit.LastAttackTick;
-                    if (!shifted && !hidden && unit.IsAlive && unit.Casting == null && unit.Dash == null && e.Animation != null)
+                    if (!shifted && !hidden && unit.IsAlive && unit.Casting == null && unit.Dash == null && e.Animation != null
+                        && !(e.LoadoutView?.SuppressBasicAttackClip(unit, unitSpeed) ?? false))
                     {
                         e.AttackAnimToggle = !e.AttackAnimToggle;
                         string rawAttackClip = e.AttackAnimToggle ? "attack_1" : "attack_2";
@@ -739,6 +747,8 @@ namespace Fbt.View
                 ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camoShader);
                 bool strashilkaActing = (loadout == Loadouts.StrashilkaMine || loadout == Loadouts.StrashilkaHunter)
                     && ShowStrashilka(e, drawnWorld, unit, hidden);
+                if (loadout == Loadouts.Squash)
+                    ShowSquash(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam);
                 bool lenStealthEnemy = !sameTeam && drawnWorld.HasLenStealth(unit);
                 bool masterActing = ShowMasterAndCompanions(e, drawnWorld, unit, localOwned, hidden, ownUnit, unitSpeed);
                 ShowKiritsuguMark(e, unit, hidden);
@@ -768,7 +778,7 @@ namespace Fbt.View
                         heroActing = ShowMetalBat(e, i, drawnWorld, unit, rollbackEvents, localOwned, hidden, ownUnit);
                         break;
                     case Loadouts.Hei:
-                        heroActing = ShowHei(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit);
+                        heroActing = ShowHei(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, unitSpeed);
                         break;
                     case Loadouts.Billy:
                         heroActing = ShowBilly(e, i, drawnWorld, unit, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
@@ -833,7 +843,8 @@ namespace Fbt.View
                 e.Ring.enabled = steadyRing || flashingRing;
                 bool nonSpatialComboMusic = e.ComboMusic == null || e.ComboMusic.spatialBlend < 0.5f;
                 if ((e.ComboMusic != null && e.ComboMusic.isPlaying && nonSpatialComboMusic)
-                    || (e.LoadoutView?.IsComboMusicActive == true && nonSpatialComboMusic))
+                    || (e.LoadoutView?.IsComboMusicActive == true && nonSpatialComboMusic)
+                    || e.LoadoutView?.SuppressesMatchMusic == true)
                     ownComboMusicPlaying = true;
                 if (e.Ring.enabled)
                 {
@@ -876,10 +887,10 @@ namespace Fbt.View
             StepPendingIkkiFFHits();
             StepRendSpaceWorldFx(worldPaused);
             StepLeiHengWorldFx(worldPaused);
-            StepHeiWorldFx(worldPaused);
             StepBillyWorldFx(worldPaused);
             StepTimedGroundDecals(worldPaused);
             DrawAllProjectiles(world, interpT, world, interpT, client.OwnUnitId, worldPaused);
+            StepHeiWorldFx(worldPaused);
             CommitRendSpaceScreenFx();
             CommitBillyNoirAimFrame(world, ownUnit, worldPaused);
             SyncHoverOutline();

@@ -14,6 +14,7 @@ namespace Fbt.View
         public string Title;
         public string UnavailableStatus;
         public System.Func<Simulation, Unit, Unit, Ability, string> RejectReason;
+        public System.Func<Simulation, Unit, Unit, Ability, Unit, string> TargetRejectReason;
         public System.Func<Ability, string> Describe;
         public System.Func<Ability, Unit, string> DescribeWithUnit;
 
@@ -211,7 +212,13 @@ namespace Fbt.View
                 Core.MetalBatCombo _ => MetalBatCombo,
                 Core.HeiD _ => HeiD,
                 Core.HeiQ _ => HeiQ,
+                Core.HeiQRecast _ => HeiQRecast,
                 Core.HeiW _ => HeiW,
+                Core.HeiE _ => HeiE,
+                Core.HeiF _ => HeiF,
+                Core.HeiR _ => HeiR,
+                Core.HeiT _ => HeiT,
+                Core.HeiCombo _ => HeiCombo,
                 Core.BillyQ _ => BillyQ,
                 Core.BillyW _ => BillyW,
                 Core.BillyE _ => BillyE,
@@ -278,6 +285,10 @@ namespace Fbt.View
                 return LeiHengDSavage;
             if (ability is Core.BillyD bd && bd.Armed)
                 return BillyDActive;
+            if (ability is Core.HeiD && Core.HeiTalents.HasFakeDeath(caster))
+                return HeiDActive;
+            if (ability is Core.HeiR hr && hr.ShadowActive)
+                return HeiRShadowExit;
             return For(ability, caster != null && CombatBoostModifier.Of(caster) != null);
         }
 

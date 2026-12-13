@@ -31,6 +31,75 @@ namespace Fbt.View
 
             UpdateTeterivBeerFx(e, unit, hidden, wasWorldPaused);
 
+            if (unit.Loadout != Loadouts.Squash && unit.Loadout != Loadouts.StrashilkaMine)
+            {
+                var flat = unit.IsAlive ? SquashFlattenedModifier.Of(unit) : null;
+                if (flat != null)
+                {
+                    e.SquashFlattenHold = 0f;
+                    e.SquashFlattenElapsed = 0f;
+                    float subTickDt = frameInterpT * Simulation.TickDt * unit.TimeScale;
+                    float smoothRem = Mathf.Max(0f, flat.Remaining - subTickDt);
+                    float smoothElapsed = Mathf.Max(0f, flat.TotalDuration - smoothRem);
+                    float squishT = Mathf.Clamp01(smoothElapsed / 0.10f);
+                    float squishEase = 1f - (1f - squishT) * (1f - squishT);
+                    if (smoothRem >= 0.20f)
+                    {
+                        float xz = Mathf.Lerp(1f, 1.58f, squishEase);
+                        float y = Mathf.Lerp(1f, 0.08f, squishEase);
+                        e.Transform.localScale = new Vector3(xz, y, xz);
+                    }
+                    else
+                    {
+                        float pop = Mathf.Clamp01(1f - smoothRem / 0.20f);
+                        float bounce = Mathf.Sin(pop * Mathf.PI) * 0.14f;
+                        float xz = Mathf.Lerp(1.58f, 1f, pop) - bounce * 0.5f;
+                        float y = Mathf.Lerp(0.08f, 1f, pop) + bounce;
+                        e.Transform.localScale = new Vector3(xz, y, xz);
+                    }
+                }
+                else if (!unit.IsAlive && e.SquashFlattenHold > 0f)
+                {
+                    if (!wasWorldPaused)
+                    {
+                        float dtScaled = frameDt * unit.TimeScale;
+                        e.SquashFlattenHold = Mathf.Max(0f, e.SquashFlattenHold - dtScaled);
+                        e.SquashFlattenElapsed += dtScaled;
+                    }
+                    float squishT = Mathf.Clamp01(e.SquashFlattenElapsed / 0.10f);
+                    float squishEase = 1f - (1f - squishT) * (1f - squishT);
+                    e.Transform.localScale = new Vector3(
+                        Mathf.Lerp(1f, 1.58f, squishEase),
+                        Mathf.Lerp(1f, 0.08f, squishEase),
+                        Mathf.Lerp(1f, 1.58f, squishEase));
+                }
+                else
+                {
+                    if (unit.IsAlive) { e.SquashFlattenHold = 0f; e.SquashFlattenElapsed = 0f; }
+                    if (e.Transform.localScale != Vector3.one)
+                        e.Transform.localScale = Vector3.one;
+                }
+            }
+
+            var kaleidoscope = unit.IsAlive ? KaleidoscopeModifier.Of(unit) : null;
+            if (kaleidoscope != null && (friendly || IsPointVisible(kaleidoscope.MarkedPosition)))
+            {
+                var markWorld = WorldScale.ToWorld(kaleidoscope.MarkedPosition);
+                float progress = kaleidoscope.TotalDuration > 1e-4f
+                    ? Mathf.Clamp01(1f - kaleidoscope.Remaining / kaleidoscope.TotalDuration)
+                    : 1f;
+                float spinDeg = progress * 240f;
+                var baseCol = friendly
+                    ? new Color(0.28f, 0.78f, 1.00f, 0.44f)
+                    : new Color(0.95f, 0.34f, 0.72f, 0.44f);
+                var glowCol = friendly
+                    ? new Color(0.56f, 0.90f, 1.00f, 0.85f)
+                    : new Color(1.00f, 0.48f, 0.82f, 0.85f);
+                PushAoeZoneDecal(markWorld, 92f, baseCol, glowCol, yawDeg: spinDeg, dashed: true);
+                PushAoeZoneDecal(markWorld, 64f, baseCol * new Color(1f, 1f, 1f, 0.65f), glowCol * new Color(1f, 1f, 1f, 0.85f), yawDeg: -spinDeg * 0.75f, dashed: false);
+                PushAoeFillPulseDecal(markWorld, 92f, progress, glowCol * new Color(1f, 1f, 1f, 0.55f), yawDeg: spinDeg);
+            }
+
             var vanish = !hidden && unit.IsAlive ? VanishStepModifier.Of(unit) : null;
             float vanishAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
             bool camouflaged = !hidden && unit.IsAlive && unit.IsCamouflaged;
@@ -194,6 +263,162 @@ namespace Fbt.View
             }
 
             return false;
+        }
+
+        const float SquashJumpPeakMeters = 4.8f;
+        const float SquashLaunchLiftMeters = 0.35f;
+
+        void ShowSquash(Entry e, Simulation world, Unit unit, bool hidden, bool friendly)
+        {
+            var squash = SquashAbility.Of(unit);
+            if (squash == null || !unit.IsAlive || squash.Stage == SquashStage.Idle)
+            {
+                e.Transform.localScale = Vector3.one;
+                return;
+            }
+
+            // Sub-tick continuous progress so high-FPS and 0.1x slow-mo stay 100% smooth without tick stepping.
+            float smoothElapsed = squash.StageElapsed + frameInterpT * Simulation.TickDt * unit.TimeScale;
+            float p = squash.StageDuration > 1e-4f ? Mathf.Clamp01(smoothElapsed / squash.StageDuration) : 1f;
+            float jumpY = 0f;
+            float tiltZDeg = 0f;
+            Vector3 scale = Vector3.one;
+
+            switch (squash.Stage)
+            {
+                case SquashStage.Armed:
+                {
+                    // PvZ Squash.reanim anim_idle breathing (sx: 0.95..1.05, sy: 0.92..1.08)
+                    float phase = (wasWorldPaused ? 0f : Time.time) * 3.8f + unit.Id * 1.17f;
+                    float breath = Mathf.Sin(phase);
+                    scale = new Vector3(1f - breath * 0.05f, 1f + breath * 0.08f, 1f - breath * 0.05f);
+                    if (!hidden && friendly)
+                    {
+                        var baseCol = new Color(0.36f, 0.86f, 0.22f, 0.24f);
+                        var glowCol = new Color(0.58f, 0.98f, 0.34f, 0.42f);
+                        PushAoeZoneDecal(e.Transform.position, ItemCatalog.SquashDetectionRadius, baseCol, glowCol,
+                            yawDeg: phase * 8f, dashed: true);
+                    }
+                    break;
+                }
+                case SquashStage.Looking:
+                {
+                    // PvZ STATE_SQUASH_LOOK (0.80 s): "Hm?!" reaction — stays firmly on ground, cocks head and glares.
+                    float cock = p < 0.22f ? (p / 0.22f)
+                        : p < 0.82f ? 1f
+                        : 1f - (p - 0.82f) / 0.18f;
+                    float ease = cock * cock * (3f - 2f * cock);
+                    tiltZDeg = ((unit.Id & 1) == 0 ? 1f : -1f) * 11f * ease;
+                    scale = new Vector3(1f + 0.04f * ease, 1f - 0.04f * ease, 1f + 0.04f * ease);
+                    DrawSquashLandingDecal(squash, friendly, hidden, 0f);
+                    break;
+                }
+                case SquashStage.PreLaunch:
+                {
+                    // PvZ STATE_SQUASH_PRE_LAUNCH (0.45 s, anim_jumpup): deep coil crouch -> spring release (matches Rising start).
+                    if (p < 0.60f)
+                    {
+                        float coilT = p / 0.60f;
+                        float ease = coilT * coilT * (3f - 2f * coilT);
+                        scale = new Vector3(Mathf.Lerp(1f, 1.26f, ease), Mathf.Lerp(1f, 0.62f, ease), Mathf.Lerp(1f, 1.26f, ease));
+                    }
+                    else
+                    {
+                        float springT = (p - 0.60f) / 0.40f;
+                        float ease = springT * springT * (3f - 2f * springT);
+                        scale = new Vector3(Mathf.Lerp(1.26f, 0.86f, ease), Mathf.Lerp(0.62f, 1.24f, ease), Mathf.Lerp(1.26f, 0.86f, ease));
+                        jumpY = SquashLaunchLiftMeters * (springT * springT);
+                    }
+                    DrawSquashLandingDecal(squash, friendly, hidden, p * 0.15f);
+                    break;
+                }
+                case SquashStage.Rising:
+                {
+                    // PvZ STATE_SQUASH_RISING (0.50 s): seamless rise from 0.35 m -> 4.80 m peak over LandPosition.
+                    float inv = 1f - p;
+                    float ease = 1f - inv * inv * inv;
+                    jumpY = Mathf.Lerp(SquashLaunchLiftMeters, SquashJumpPeakMeters, ease);
+                    float sEase = 1f - inv * inv;
+                    scale = new Vector3(Mathf.Lerp(0.86f, 1.06f, sEase), Mathf.Lerp(1.24f, 1.04f, sEase), Mathf.Lerp(0.86f, 1.06f, sEase));
+                    DrawSquashLandingDecal(squash, friendly, hidden, 0.15f + p * 0.55f);
+                    break;
+                }
+                case SquashStage.Falling:
+                {
+                    // PvZ STATE_SQUASH_FALLING (0.28 s): true constant-gravity parabola 4.80 * (1 - p^2) to exact 0.00 m touchdown.
+                    jumpY = SquashJumpPeakMeters * (1f - p * p);
+                    if (p < 0.80f)
+                    {
+                        float t = p / 0.80f;
+                        float ease = t * t * (3f - 2f * t);
+                        scale = new Vector3(Mathf.Lerp(1.06f, 0.88f, ease), Mathf.Lerp(1.04f, 1.22f, ease), Mathf.Lerp(1.06f, 0.88f, ease));
+                    }
+                    else
+                    {
+                        float t = (p - 0.80f) / 0.20f;
+                        scale = new Vector3(Mathf.Lerp(0.88f, 1f, t), Mathf.Lerp(1.22f, 1f, t), Mathf.Lerp(0.88f, 1f, t));
+                    }
+                    DrawSquashLandingDecal(squash, friendly, hidden, 0.70f + p * 0.30f);
+                    break;
+                }
+                case SquashStage.Slammed:
+                {
+                    // Quick 0.38 s impact squish -> brief hold -> pop-vanish so the pancaked enemy stays clearly visible.
+                    if (p < 0.28f)
+                    {
+                        float t = p / 0.28f;
+                        float ease = 1f - (1f - t) * (1f - t);
+                        scale = new Vector3(Mathf.Lerp(1f, 1.56f, ease), Mathf.Lerp(1f, 0.38f, ease), Mathf.Lerp(1f, 1.56f, ease));
+                    }
+                    else if (p < 0.62f)
+                    {
+                        float t = (p - 0.28f) / 0.34f;
+                        float ease = t * t * (3f - 2f * t);
+                        scale = new Vector3(Mathf.Lerp(1.56f, 1.38f, ease), Mathf.Lerp(0.38f, 0.50f, ease), Mathf.Lerp(1.56f, 1.38f, ease));
+                    }
+                    else
+                    {
+                        float shrinkT = (p - 0.62f) / 0.38f;
+                        float s = Mathf.Max(0.01f, 1f - shrinkT * shrinkT);
+                        scale = new Vector3(1.38f * s, 0.50f * s, 1.38f * s);
+                    }
+                    break;
+                }
+            }
+
+            if (jumpY > 1e-4f)
+            {
+                var pos = e.Transform.position;
+                pos.y += jumpY;
+                e.Transform.position = pos;
+            }
+            if (Mathf.Abs(tiltZDeg) > 0.01f)
+            {
+                var flatFacing = unit.Facing.LengthSquared() > 1e-4f
+                    ? Quaternion.LookRotation(new Vector3(unit.Facing.X, 0f, unit.Facing.Y))
+                    : Quaternion.Euler(0f, e.Transform.eulerAngles.y, 0f);
+                e.Transform.rotation = flatFacing * Quaternion.Euler(0f, 0f, tiltZDeg);
+            }
+            e.Transform.localScale = scale;
+        }
+
+        void DrawSquashLandingDecal(SquashAbility squash, bool friendly, bool hidden, float fillProgress)
+        {
+            if (hidden && !friendly && !IsPointVisible(squash.LandPosition)) return;
+            var landWorld = WorldScale.ToWorld(squash.LandPosition);
+            float directR = ItemCatalog.SquashDirectRadius;
+            float outerR = ItemCatalog.SquashImpactRadius;
+            var baseCol = friendly
+                ? new Color(0.45f, 0.92f, 0.22f, 0.40f)
+                : new Color(0.98f, 0.32f, 0.16f, 0.44f);
+            var glowCol = friendly
+                ? new Color(0.72f, 1.00f, 0.38f, 0.85f)
+                : new Color(1.00f, 0.52f, 0.24f, 0.92f);
+            PushAoeZoneDecal(landWorld, directR, baseCol, glowCol, yawDeg: fillProgress * 120f, dashed: false);
+            PushAoeZoneDecal(landWorld, outerR, baseCol * new Color(1f, 1f, 1f, 0.55f), glowCol * new Color(1f, 1f, 1f, 0.55f),
+                yawDeg: -fillProgress * 70f, dashed: true);
+            if (fillProgress > 0.01f)
+                PushAoeFillPulseDecal(landWorld, directR, fillProgress, glowCol * new Color(1f, 1f, 1f, 0.65f));
         }
     }
 }

@@ -26,6 +26,8 @@ namespace Fbt.View
         struct VisionHeader
         {
             public int OwnTeam;
+            public int OwnUnitId;
+            public bool IsolatedVision;
             public bool RoundsEnabled;
             public bool HasCaptureZone;
             public int ZoneX, ZoneY, ZoneR;
@@ -34,6 +36,8 @@ namespace Fbt.View
 
             public bool Equals(in VisionHeader other) =>
                 OwnTeam == other.OwnTeam
+                && OwnUnitId == other.OwnUnitId
+                && IsolatedVision == other.IsolatedVision
                 && RoundsEnabled == other.RoundsEnabled
                 && HasCaptureZone == other.HasCaptureZone
                 && ZoneX == other.ZoneX
@@ -55,6 +59,7 @@ namespace Fbt.View
         }
 
         static readonly Color FogColor = new Color(0.008f, 0.014f, 0.030f, 0.78f);
+        static readonly Color BlackoutFogColor = new Color(0.004f, 0.007f, 0.018f, 0.90f);
 
         static readonly int IdFowTex = Shader.PropertyToID("_FbtFowTex");
         static readonly int IdFowBounds = Shader.PropertyToID("_FbtFowBounds");
@@ -76,6 +81,8 @@ namespace Fbt.View
         static Simulation boundWorld;
         static MapNavGrid boundNav;
         static int boundTeam = -1;
+        static int boundOwnUnitId = -1;
+        static bool boundIsolated;
         static int boundRound = -1;
         static bool hasSnapped;
         static bool uploaded;
@@ -119,6 +126,12 @@ namespace Fbt.View
                 visible = false;
                 return false;
             }
+            var boundViewer = boundOwnUnitId >= 0 ? boundWorld.GetUnit(boundOwnUnitId) : null;
+            if (boundIsolated != boundWorld.IsVisionIsolated(boundViewer))
+            {
+                visible = false;
+                return false;
+            }
             boundNav.CellOf(simPos.X, simPos.Y, out int c, out int r);
             int w = boundNav.Width;
             int h = boundNav.Height;
@@ -134,6 +147,18 @@ namespace Fbt.View
             return true;
         }
 
+        /// <summary>Returns smoothed [0..1] Fog of War visibility at <paramref name="simPos"/>, or 1 when FoW is inactive.</summary>
+        internal static float SampleSmoothVisibility(Num.Vector2 simPos)
+        {
+            if (!IsActive || boundNav == null || smoothMask == null) return 1f;
+            boundNav.CellOf(simPos.X, simPos.Y, out int c, out int r);
+            int w = boundNav.Width;
+            int h = boundNav.Height;
+            if ((uint)c >= (uint)w || (uint)r >= (uint)h) return 0f;
+            int idx = r * w + c;
+            return (uint)idx < (uint)smoothMask.Length ? Mathf.Clamp01(smoothMask[idx]) : 0f;
+        }
+
         internal static void Clear()
         {
             IsActive = false;
@@ -142,6 +167,8 @@ namespace Fbt.View
             boundWorld = null;
             boundNav = null;
             boundTeam = -1;
+            boundOwnUnitId = -1;
+            boundIsolated = false;
             boundRound = -1;
             lastStampTime = -100.0;
             lastMinimapBumpTime = -100.0;
@@ -256,24 +283,29 @@ namespace Fbt.View
             }
 
             int ownTeam = ownUnit.Team;
+            int ownUnitId = ownUnit.Id;
+            bool isolated = world.IsVisionIsolated(ownUnit);
             int roundNumber = world.Rounds.Enabled ? world.Rounds.RoundNumber : 0;
             bool contextChanged = world != boundWorld || nav != boundNav || ownTeam != boundTeam || roundNumber != boundRound;
+            bool viewerChanged = ownUnitId != boundOwnUnitId || isolated != boundIsolated;
             bool snap = !Application.isPlaying || !hasSnapped || contextChanged;
 
             boundWorld = world;
             boundNav = nav;
             boundTeam = ownTeam;
+            boundOwnUnitId = ownUnitId;
+            boundIsolated = isolated;
             boundRound = roundNumber;
 
             double now = Time.unscaledTimeAsDouble;
-            if (snap || Math.Abs(now - lastStampTime) >= StampInterval)
+            if (snap || viewerChanged || Math.Abs(now - lastStampTime) >= StampInterval)
             {
                 lastStampTime = now;
-                GatherVisionInputs(world, ownTeam, views, out var curHeader);
+                GatherVisionInputs(world, ownUnit, isolated, views, out var curHeader);
                 if (snap || !hasPrevVisionSig || !VisionInputsMatch(in curHeader))
                 {
                     SaveVisionInputs(in curHeader);
-                    StampTeamVision(world, nav, ownTeam, ncells, snap);
+                    StampTeamVision(world, nav, ownUnit, isolated, ncells, snap);
                 }
             }
 
@@ -421,30 +453,35 @@ namespace Fbt.View
 
             bool becameActive = !IsActive;
             IsActive = true;
-            if (anyByteChanged || becameActive || fowBounds != lastFowBounds || fowTexelSize != lastFowTexelSize || !HoverOutlineRenderFeature.HasFogOfWar)
+            var fogColor = isolated ? BlackoutFogColor : FogColor;
+            if (anyByteChanged || becameActive || viewerChanged || fowBounds != lastFowBounds || fowTexelSize != lastFowTexelSize || !HoverOutlineRenderFeature.HasFogOfWar)
             {
                 lastFowBounds = fowBounds;
                 lastFowTexelSize = fowTexelSize;
                 Shader.SetGlobalTexture(IdFowTex, fowTex);
                 Shader.SetGlobalVector(IdFowBounds, fowBounds);
                 Shader.SetGlobalVector(IdFowTexelSize, fowTexelSize);
-                Shader.SetGlobalColor(IdFowColor, FogColor);
+                Shader.SetGlobalColor(IdFowColor, fogColor);
                 Shader.SetGlobalFloat(IdFowEnabled, 1f);
-                HoverOutlineRenderFeature.SetFogOfWar(fowTex, fowBounds, fowTexelSize, FogColor);
+                HoverOutlineRenderFeature.SetFogOfWar(fowTex, fowBounds, fowTexelSize, fogColor);
             }
             EnemyVisionConeView.Update(world, ownUnit, views, active: true);
         }
 
-        static void GatherVisionInputs(Simulation world, int ownTeam, UnitViews views, out VisionHeader header)
+        static void GatherVisionInputs(Simulation world, Unit ownUnit, bool isolated, UnitViews views, out VisionHeader header)
         {
+            int ownTeam = ownUnit.Team;
+            int ownUnitId = ownUnit.Id;
             bool roundsEnabled = world.Rounds.Enabled;
-            bool hasZone = world.Rounds.IsCaptureZoneActive;
-            bool hasSpawn = roundsEnabled && (ownTeam == 0 || ownTeam == 1);
+            bool hasZone = !isolated && world.Rounds.IsCaptureZoneActive;
+            bool hasSpawn = !isolated && roundsEnabled && (ownTeam == 0 || ownTeam == 1);
             var spawnPos = hasSpawn ? world.Rounds.SpawnOf(ownTeam) : default;
 
             header = new VisionHeader
             {
                 OwnTeam = ownTeam,
+                OwnUnitId = ownUnitId,
+                IsolatedVision = isolated,
                 RoundsEnabled = roundsEnabled,
                 HasCaptureZone = hasZone,
                 ZoneX = hasZone ? Mathf.RoundToInt(world.Rounds.ZoneCenter.X * 0.5f) : 0,
@@ -455,7 +492,9 @@ namespace Fbt.View
                 SpawnY = hasSpawn ? Mathf.RoundToInt(spawnPos.Y * 0.5f) : 0,
             };
 
-            bool enemyFogVision = world.HasTeamEnemyFogVision(ownTeam);
+            bool enemyFogVision = isolated
+                ? ownUnit.IsAlive && ownUnit.GrantsEnemyFogVision
+                : world.HasTeamEnemyFogVision(ownTeam);
             curSources.Clear();
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
@@ -467,6 +506,7 @@ namespace Fbt.View
                 bool isAllied = u.Team == ownTeam;
                 if (isAllied)
                 {
+                    if (isolated && u.Id != ownUnitId) continue;
                     vision = world.GetUnitVision(u);
                     unobstructed = vision.Unobstructed;
                 }
@@ -474,12 +514,20 @@ namespace Fbt.View
                 {
                     if (u.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(u)?.Stage != StrashilkaMineStage.Opening)
                         continue;
-                    bool selfRevealed = (u.RevealsOwnerToEnemies && !world.HasLenStealth(u)) || world.HasTeamTargetReveal(u, ownTeam);
-                    bool modRevealed = world.HasModifierFogReveal(u, ownTeam) && (!u.IsInvisible || world.HasTrueSight(u, ownTeam));
+                    bool hasTrueSight = isolated ? world.HasTrueSightFor(u, ownUnit) : world.HasTrueSight(u, ownTeam);
+                    bool selfRevealed = (u.RevealsOwnerToEnemies && !world.HasLenStealth(u))
+                        || (!isolated && world.HasTeamTargetReveal(u, ownTeam));
+                    bool modRevealed = world.HasModifierFogReveal(u, ownTeam) && (!u.IsInvisible || hasTrueSight);
+                    if (isolated && !selfRevealed && !modRevealed && !enemyFogVision
+                        && !world.HasSightFor(ownUnit, u.Position, ignoreWardsAndZone: world.HasUpgradedLenStealth(u))
+                        && world.IsVisibleTo(u, ownUnit))
+                    {
+                        selfRevealed = true;
+                    }
                     if (!selfRevealed && !modRevealed && (!enemyFogVision
                         || u.Kind == UnitKind.Ward
                         || (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand)
-                        || (u.IsInvisible && !world.HasTrueSight(u, ownTeam))))
+                        || (u.IsInvisible && !hasTrueSight)))
                         continue;
                     vision = VisionProfile.Circle(selfRevealed ? 360f : modRevealed ? 140f : EnemyFogRevealRadius);
                     unobstructed = true;
@@ -528,8 +576,9 @@ namespace Fbt.View
                 prevSources.Add(curSources[i]);
         }
 
-        static void StampTeamVision(Simulation world, MapNavGrid nav, int ownTeam, int ncells, bool fullClear)
+        static void StampTeamVision(Simulation world, MapNavGrid nav, Unit ownUnit, bool isolated, int ncells, bool fullClear)
         {
+            int ownTeam = ownUnit.Team;
             int w = nav.Width;
             if (fullClear)
             {
@@ -547,12 +596,12 @@ namespace Fbt.View
             bool hasCurRect = false;
             int curC0 = 0, curR0 = 0, curC1 = -1, curR1 = -1;
 
-            if (world.Rounds.IsCaptureZoneActive)
+            if (!isolated && world.Rounds.IsCaptureZoneActive)
             {
                 nav.StampCircleMask(world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, targetMask, FeatherUnits);
                 ExpandStampBounds(nav, world.Rounds.ZoneCenter, world.Rounds.ZoneRadius, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
             }
-            if (world.Rounds.Enabled && (ownTeam == 0 || ownTeam == 1))
+            if (!isolated && world.Rounds.Enabled && (ownTeam == 0 || ownTeam == 1))
             {
                 var spawn = world.Rounds.SpawnOf(ownTeam);
                 nav.StampCircleMask(spawn, RoundState.BaseShopRadius, targetMask, FeatherUnits);
@@ -574,7 +623,7 @@ namespace Fbt.View
                     ExpandStampBounds(nav, src.Pos, in src.Vision, ref hasCurRect, ref curC0, ref curR0, ref curC1, ref curR1);
                 }
             }
-            // Snapshot allied-only team sight before stamping enemy-reveal circles so gameplay VFX/projectile queries match Simulation.HasTeamSight.
+            // Snapshot allied/personal sight before stamping enemy-reveal circles so gameplay VFX/projectile queries match Simulation.HasSightFor.
             Buffer.BlockCopy(targetMask, 0, teamSightMask, 0, ncells);
             for (int i = 0; i < curSources.Count; i++)
             {

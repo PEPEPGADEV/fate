@@ -23,6 +23,7 @@ namespace Fbt.Tools
             Environment.GetEnvironmentVariable(name) is string v && v.Length > 0 ? v : fallback;
 
         static string MapDir => Env("FBT_WC3_MAP", @"H:\jo_fbt");
+        static string PacksDir => Env("FBT_WC3_PACKS", @"H:\check\all_unzipped");
         static string CascDir => Env("FBT_WC3_CASC", @"H:\reforge");
         static string BlpCli => Env("FBT_BLP_CLI", @"H:\mcp\wc3\blpr2\blp-cli-windows.exe");
 
@@ -60,20 +61,27 @@ namespace Fbt.Tools
         [MenuItem("Fbt/VFX/Reimport WC3 Effects (Overwrite All)")]
         public static void ReimportAllOverwrite() => RunImport(overwriteExisting: true);
 
-        public static void RunImport(bool overwriteExisting)
+        public static void RunImport(bool overwriteExisting, IReadOnlyList<string> explicitPaths = null)
         {
             bool hasMap = Directory.Exists(MapDir);
+            bool hasPacks = Directory.Exists(PacksDir);
             bool hasCasc = Directory.Exists(CascDir);
-            if (!hasMap && !hasCasc && !Directory.Exists(OutRoot))
+            if (!hasMap && !hasPacks && !hasCasc && !Directory.Exists(OutRoot))
             {
-                Debug.LogError($"WC3 VFX import: neither FBT_WC3_MAP ('{MapDir}') nor FBT_WC3_CASC ('{CascDir}') exists.");
+                Debug.LogError($"WC3 VFX import: neither FBT_WC3_MAP ('{MapDir}'), FBT_WC3_PACKS ('{PacksDir}'), nor FBT_WC3_CASC ('{CascDir}') exists.");
                 return;
             }
 
             try
             {
-                EditorUtility.DisplayProgressBar("WC3 VFX import", "Indexing WC3 map and CASC", 0.1f);
-                var mapIndex = hasMap ? BuildMapIndex(MapDir) : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                EditorUtility.DisplayProgressBar("WC3 VFX import", "Indexing WC3 map, packs, and CASC", 0.1f);
+                var mapIndex = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (hasMap) IndexDirectoryInto(MapDir, mapIndex);
+                if (hasPacks)
+                {
+                    foreach (string packSub in Directory.GetDirectories(PacksDir))
+                        IndexDirectoryInto(packSub, mapIndex);
+                }
                 Wc3CascReader casc = null;
                 if (hasCasc)
                 {
@@ -81,7 +89,9 @@ namespace Fbt.Tools
                     if (casc == null) Debug.LogWarning($"WC3 VFX import: CASC unavailable ({cascErr})");
                 }
 
-                var mdxPaths = DiscoverEffects();
+                var mdxPaths = explicitPaths != null
+                    ? explicitPaths.Select(MdxPath.Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                    : DiscoverEffects();
                 var records = new List<EffectRecord>(mdxPaths.Count);
                 var missingEffects = new List<string>();
                 var decodedTextures = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -198,8 +208,11 @@ namespace Fbt.Tools
                 EnsureTextureImporterSettings(writtenPngPaths);
                 EnsureShaderReferenceMaterial();
 
-                EditorUtility.DisplayProgressBar("WC3 VFX import", "Writing wc3_coverage.txt", 0.95f);
-                WriteCoverageReport(records, missingEffects, decodedTextures, missingTextures);
+                if (explicitPaths == null)
+                {
+                    EditorUtility.DisplayProgressBar("WC3 VFX import", "Writing wc3_coverage.txt", 0.95f);
+                    WriteCoverageReport(records, missingEffects, decodedTextures, missingTextures);
+                }
                 AssetDatabase.Refresh();
 
                 int resolvedTexCount = decodedTextures.Values.Count(v => !v.StartsWith("MISSING", StringComparison.Ordinal));
@@ -265,10 +278,9 @@ namespace Fbt.Tools
             ScanSingleType(rootType);
         }
 
-        static Dictionary<string, string> BuildMapIndex(string mapDir)
+        static void IndexDirectoryInto(string rootDir, Dictionary<string, string> index)
         {
-            var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            string fullRoot = Path.GetFullPath(mapDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string fullRoot = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             int prefixLen = fullRoot.Length + 1;
 
             var dirs = new Stack<string>();
@@ -290,7 +302,6 @@ namespace Fbt.Tools
                     dirs.Push(sub);
                 }
             }
-            return index;
         }
 
         static bool TryResolveMdx(string normMdxPath, Dictionary<string, string> mapIndex, Wc3CascReader casc,

@@ -368,7 +368,7 @@ namespace Fbt.Core
             {
                 var victim = sim.GetUnit(TargetId);
                 if (victim != null && victim.IsAlive && victim.IsTargetable && !victim.IsHiddenByItem
-                    && sim.IsVisibleToTeam(victim, caster.Team))
+                    && sim.IsVisibleTo(victim, caster))
                 {
                     var trackDir = Simulation.SafeDirection(caster.Position, victim.Position, StrikeDir, out _);
                     StrikeDir = trackDir;
@@ -726,7 +726,7 @@ namespace Fbt.Core
             if (TargetKind == MetalBatCatchTargetKind.Hero)
             {
                 var u = sim.GetUnit(TrackedId);
-                if (u == null || !u.IsAlive || !sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleToTeam(u, caster.Team))
+                if (u == null || !u.IsAlive || !sim.CanHitEnemy(caster, u, isDirect: false) || !sim.IsVisibleTo(u, caster))
                     return false;
                 if (u.Knockback != null || GraceRemaining > 1e-4f)
                 {

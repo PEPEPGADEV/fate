@@ -634,7 +634,7 @@ namespace Fbt.Core
             ResetRoundUsage();
             return rem;
         }
-        internal override void OnEnemyDispelled(Unit owner, Unit dispelledTarget, bool strong) =>
+        internal override void OnEnemyDispelled(Simulation sim, Unit owner, Unit dispelledTarget, bool strong) =>
             RemoveMark(owner, dispelledTarget.Id);
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {

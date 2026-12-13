@@ -6,9 +6,16 @@
 	"hei_d"
 	{
 		"BaseClass"						"ability_lua"
-		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
 		"AbilityValues"
 		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"150.0"
+			"arm_duration"				"4.0"
+			"invis_duration"			"3.5"
+			"leap_distance"				"360"
+			"leap_speed"				"1350"
+			"move_speed_bonus_pct"		"25"
 		}
 	}
 
@@ -20,11 +27,45 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.22"
-			"custom_cooldown"			"4.0"
+			"custom_cooldown"			"12.0"
 			"range"						"1150"
-			"speed"						"2200"
+			"speed"						"4400"
 			"radius"					"65"
 			"collision_radius"			"55"
+			"hit_damage_agi_mult"		"1.35"
+			"shock_duration"			"0.70"
+			"shock_ticks"				"3"
+			"shock_slow_pct"			"35"
+			"shock_slow_duration"		"0.45"
+			"shock_tick_agi_mult"		"0.38"
+			"tether_duration"			"3.0"
+			"tether_break_range"		"1450"
+			"min_leash_radius"			"240"
+			"prop_electrify_duration"	"6.0"
+			"prop_shock_range"			"155"
+			"prop_shock_agi_mult"		"0.64"
+			"prop_shock_stun"			"0.22"
+		}
+	}
+
+	"hei_q_recast"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.10"
+			"custom_cooldown"			"0.0"
+			"pull_speed"				"4800"
+			"pull_stop_distance"		"125"
+			"max_pull_distance"			"1100"
+			"pull_damage_agi_mult"		"0.42"
+			"prop_pull_speed"			"3700"
+			"prop_heavy_agi_mult"		"1.06"
+			"prop_light_agi_mult"		"0.80"
+			"prop_heavy_stun"			"0.55"
+			"prop_light_stun"			"0.35"
 		}
 	}
 
@@ -37,14 +78,14 @@
 		{
 			"custom_cast_time"			"0.2"
 			"custom_cooldown"			"0.25"
-			"max_charges"				"3"
-			"charge_restore_time"		"4.0"
-			"max_range"					"1450"
+			"max_charges"				"1"
+			"charge_restore_time"		"12.0"
+			"max_range"					"1700"
 			"min_range"					"140"
-			"shoot_duration"			"0.055"
-			"chain_shoot_duration"		"0.042"
-			"start_pull_speed"			"960"
-			"pull_accel"				"5800"
+			"shoot_duration"			"0.095"
+			"chain_shoot_duration"		"0.045"
+			"start_pull_speed"			"540"
+			"pull_accel"				"7200"
 			"max_pull_speed"			"2050"
 			"max_pull_duration"			"1.15"
 			"release_radius"			"175"
@@ -52,6 +93,155 @@
 			"glide_gravity"				"1380"
 			"release_up_boost"			"260"
 			"slide_drag"				"4.2"
+			"slam_combat_level"			"1"
+			"slam_radius"				"260"
+			"slam_stun_duration"		"0.65"
+			"slam_damage_agi_mult"		"1.15"
+		}
+	}
+
+	"hei_e"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.08"
+			"custom_cooldown"			"15.0"
+			"dash_distance"				"520"
+			"dash_speed"				"2100"
+			"ambush_window"				"3.5"
+			"ambush_radius"				"450"
+			"ambush_move_speed_bonus"	"200"
+			"strike_agi_mult"			"1.90"
+			"backstab_windup"			"0.14"
+			"backstab_hit_range"		"320"
+			"strike_lock"				"0.10"
+			"back_offset"				"135"
+		}
+	}
+
+	"hei_r"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"1.0"
+			"custom_cooldown"			"36.0"
+			"radius"					"350"
+			"target_cast_range"			"450"
+			"storm_duration"			"1.65"
+			"first_strike_delay"		"0.10"
+			"strike_count"				"7"
+			"strike_interval"			"0.20"
+			"strike_agi_mult"			"0.55"
+			"finisher_delay"			"0.22"
+			"finisher_agi_mult"			"1.23"
+			"finisher_stun"				"0.35"
+			"reappear_lock"				"0.12"
+		}
+	}
+
+	"hei_f"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.20"
+			"custom_cooldown"			"25.0"
+			"range"						"760"
+			"speed"						"1950"
+			"radius"					"72"
+			"collision_radius"			"55"
+			"hit_damage_agi_mult"		"0.30"
+			"anchor_radius"				"235"
+			"wall_search_radius"		"380"
+			"blink_interval"			"0.085"
+			"final_snap_delay"			"0.095"
+			"root_duration"				"1.25"
+			"stake_agi_mult"			"0.19"
+			"lock_agi_mult"				"1.15"
+			"finish_lock"				"0.08"
+		}
+	}
+
+	"hei_t"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.08"
+			"custom_cooldown"			"40.0"
+			"lunge_distance"			"420"
+			"lunge_speed"				"2200"
+			"hit_radius"				"105"
+			"forward_radius"			"85"
+			"collision_radius"			"90"
+			"contact_offset"			"130"
+			"contact_agi_mult"			"0.38"
+			"hold_duration"				"0.38"
+			"conductive_hold_duration"	"0.26"
+			"break_range"				"340"
+			"base_agi_mult"				"2.00"
+			"max_execute_agi_mult"		"2.55"
+			"execute_cap_missing_hp"	"0.75"
+			"conductive_bonus_agi_mult"	"0.55"
+			"detonation_stun"			"0.45"
+			"knockback_distance"		"240"
+			"knockback_duration"		"0.22"
+			"finish_lock"				"0.10"
+		}
+	}
+
+	"hei_combo"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
+		"CombatLevel"					"0"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.35"
+			"custom_cooldown"			"500.0"
+			"enemy_vision_cap"			"650"
+			"prop_shock_range"			"155"
+			"prop_shock_agi_mult"		"0.64"
+			"prop_shock_stun"			"0.0"
+			"prop_shock_slow_pct"		"80"
+			"prop_shock_slow_duration"	"0.85"
+			"prop_shock_prop_cooldown"	"2.5"
+			"prop_shock_target_cooldown" "1.4"
+			"sandbox_duration"			"30.0"
+		}
+	}
+
+	"hei_dagger_network"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_PASSIVE"
+		"CombatLevel"					"1"
+		"AbilityValues"
+		{
+			"max_charges"				"3"
+			"charge_restore_time"		"7.0"
+			"range"						"760"
+			"speed"						"2800"
+			"lifetime"					"16.0"
+			"max_link_range"			"560"
+			"node_radius"				"110"
+			"wire_touch_radius"			"56"
+			"wire_slow_pct"				"72"
+			"wire_slow_duration"		"0.55"
+			"wire_shock_interval"		"0.40"
+			"wire_shock_agi_mult"		"0.38"
+			"attack_interval"			"0.42"
+			"attack_point"				"0.14"
 		}
 	}
 }

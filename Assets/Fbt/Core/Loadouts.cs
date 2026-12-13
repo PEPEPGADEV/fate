@@ -27,7 +27,7 @@ namespace Fbt.Core
         public const string MetalBat = "metal_bat";
         public const string MetalBatHero = "npc_dota_hero_metal_bat_template";
 
-        /// <summary>Hei (BK-201): prototype hero available only in Polygon (solo sandbox).</summary>
+        /// <summary>Hei (BK-201): Black Reaper playable Servant.</summary>
         public const string Hei = "hei";
         public const string HeiHero = "npc_dota_hero_hei_template";
 
@@ -45,12 +45,13 @@ namespace Fbt.Core
         public const string WardSentry = "ward_sentry";
         public const string StrashilkaMine = "strashilka_mine";
         public const string StrashilkaHunter = "strashilka_hunter";
+        public const string Squash = "squash";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Hei };
         public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Hei };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
-        public static bool IsSandboxOnly(string loadout) => loadout == Hei;
+        public static bool IsSandboxOnly(string loadout) => false;
 
         public static bool IsMaster(string loadout) =>
             loadout == Kiritsugu || loadout == Rin || loadout == Ilyasviel || loadout == Len || loadout == Shiro;
@@ -59,7 +60,7 @@ namespace Fbt.Core
             HeroKey(loadout) != null || IsMaster(loadout)
             || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy
             || loadout == WardObserver || loadout == WardSentry
-            || loadout == StrashilkaMine || loadout == StrashilkaHunter;
+            || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash;
 
         public static string HeroKey(string loadout) => loadout switch
         {
@@ -225,8 +226,8 @@ namespace Fbt.Core
         static readonly int[] LeiHengSlots = { 0, 2, 5, 4, 7, 6, 9, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(5), T(7), G(6); active forms at 8 (D Heavy Ball) and 9 (T Catch).
         static readonly int[] MetalBatSlots = { 0, 1, 2, 3, 4, 5, 7, 6 };
-        // Q(0), W(1), [skip E], D(2) passive, [skip F R T G].
-        static readonly int[] HeiSlots = { 0, 1, -1, 2, -1, -1, -1, -1 };
+        // Q(0), W(1), E(2), D(3) passive, F(6), R(5), T(7), G(8); hidden Q recast at 4.
+        static readonly int[] HeiSlots = { 0, 1, 2, 3, 6, 5, 7, 8 };
         // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7); hidden G shot trigger at 8 (cast from Q).
         static readonly int[] BillySlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
@@ -391,9 +392,18 @@ namespace Fbt.Core
                     mbt.CatchForm = mbCatch;
                     return;
                 case Hei:
-                    unit.AddAbility(HeiQ.FromData());
+                    var hq = unit.AddAbility(HeiQ.FromData());
                     unit.AddAbility(HeiW.FromData());
+                    unit.AddAbility(HeiE.FromData());
                     unit.AddAbility(HeiD.FromData());
+                    hq.Recast = unit.AddAbility(HeiQRecast.FromData());
+                    hq.Recast.Primary = hq;
+                    hq.Recast.CastFrom = hq;
+                    unit.AddAbility(HeiR.FromData());
+                    unit.AddAbility(HeiF.FromData());
+                    unit.AddAbility(HeiT.FromData());
+                    unit.AddAbility(HeiCombo.FromData());
+                    unit.AddAbility(HeiDaggerNetwork.FromData());
                     return;
                 case Billy:
                     var billyQ = unit.AddAbility(BillyQ.FromData());
@@ -459,6 +469,9 @@ namespace Fbt.Core
                     return;
                 case StrashilkaHunter:
                     unit.AddAbility(new StrashilkaHunterAbility());
+                    return;
+                case Squash:
+                    unit.AddAbility(new SquashAbility());
                     return;
                 default:
                     throw new ArgumentException($"Unknown loadout '{unit.Loadout}'.");

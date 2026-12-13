@@ -271,6 +271,7 @@ namespace Fbt.Core
             for (int i = 0; i < activeCount; i++)
                 if (units[i].IsAlive) StepUnit(units[i]);
             StepDynamicProps();
+            StepElectrifiedProps();
             StepProjectiles();
             ResolveAirbornePropShields();
             CheckMovingAttacks();
@@ -668,13 +669,20 @@ namespace Fbt.Core
             var prevPos = unit.Position;
             if (k.PassThroughTerrain)
             {
-                if (Nav != null && Nav.IsLoaded && k.StartZone != MapNavGrid.ZoneOutside
-                    && Nav.IsExterior(desired.X, desired.Y, k.StartZone))
+                if (Nav != null && Nav.IsLoaded && k.StartZone != MapNavGrid.ZoneOutside)
                 {
-                    unit.Position = SettleOnNav(unit.Position, k.StartZone, k.StartComponent);
-                    unit.Knockback = null;
-                    SettleUnit(unit);
-                    return;
+                    bool endInZone = Nav.IsWalkablePoint(k.End.X, k.End.Y) && Nav.ZoneId(k.End.X, k.End.Y) == k.StartZone;
+                    bool outOfBounds = endInZone
+                        ? (Nav.TryGetZoneWalkBounds(k.StartZone, out var zMin, out var zMax)
+                            && (desired.X < zMin.X || desired.X > zMax.X || desired.Y < zMin.Y || desired.Y > zMax.Y))
+                        : Nav.IsExterior(desired.X, desired.Y, k.StartZone);
+                    if (outOfBounds)
+                    {
+                        unit.Position = SettleOnNav(unit.Position, k.StartZone, k.StartComponent);
+                        unit.Knockback = null;
+                        SettleUnit(unit);
+                        return;
+                    }
                 }
             }
             else if (Vector2.DistanceSquared(prevPos, desired) > 1e-6f && Nav != null && Nav.IsLoaded && !Nav.TraceDashSegment(prevPos, desired, out var safe))

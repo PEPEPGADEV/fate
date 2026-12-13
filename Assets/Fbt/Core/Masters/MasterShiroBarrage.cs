@@ -133,7 +133,7 @@ namespace Fbt.Core
             return hero != null && hero.IsAlive
                 && enemy != null && enemy.IsAlive && enemy.Team != hero.Team
                 && sim.CanHitEnemy(hero, enemy, isDirect: true)
-                && sim.IsVisibleToTeam(enemy, hero.Team);
+                && sim.IsVisibleTo(enemy, hero);
         }
 
         public override int BaseCombatLevel => 1;
@@ -181,7 +181,7 @@ namespace Fbt.Core
             if (ShiroEvolution.HasStage(caster, 7)
                 && target.Unit.Team != hero.Team
                 && sim.CanHitEnemy(hero, target.Unit, isDirect: true)
-                && sim.IsVisibleToTeam(target.Unit, hero.Team)
+                && sim.IsVisibleTo(target.Unit, hero)
                 && Vector2.Distance(hero.Position, sim.SeenPosition(hero, target.Unit)) <= EnemyCastRange)
             {
                 resolvedTarget = target.Unit;
@@ -302,7 +302,7 @@ namespace Fbt.Core
                 var enemy = sim.GetUnit(targetId);
                 if (enemy == null || !enemy.IsAlive || enemy.Team == hero.Team
                     || !sim.CanHitEnemy(hero, enemy, isDirect: true)
-                    || !sim.IsVisibleToTeam(enemy, hero.Team))
+                    || !sim.IsVisibleTo(enemy, hero))
                     return;
 
                 PendingHomingTargetId = enemy.Id;

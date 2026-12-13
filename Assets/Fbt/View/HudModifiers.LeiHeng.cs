@@ -25,6 +25,8 @@ namespace Fbt.View
                 return;
             if (TryCollectBillyModifier(unit, m, results, includeTooltipText))
                 return;
+            if (TryCollectHeiModifier(unit, m, results, includeTooltipText))
+                return;
 
             switch (m)
             {

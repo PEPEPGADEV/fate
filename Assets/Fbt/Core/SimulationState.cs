@@ -53,12 +53,19 @@ namespace Fbt.Core
                 w.Write((ushort)System.Math.Clamp(Tick - ev.Tick, 0, ushort.MaxValue));
                 w.Write((ushort)ev.UnitId);
                 w.Write((byte)ev.Kind);
+                if (ev.Kind == SimEventKind.PropShocked)
+                {
+                    w.Write(ev.AbilityIndex);
+                    w.Write((short)ev.SecondaryId);
+                    Write(w, ev.Position);
+                    continue;
+                }
                 w.Write((sbyte)ev.AbilityIndex);
                 if (ev.Kind == SimEventKind.DashEnd) { w.Write((byte)ev.DashEnd); w.Write(ev.SecondaryId); }
-                else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemEffect
+                else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemUse
                     || ev.Kind == SimEventKind.DefensePierced || ev.Kind == SimEventKind.AttackClash) Write(w, ev.Position);
-                else if (ev.Kind == SimEventKind.HeroKilled || ev.Kind == SimEventKind.DashHit) w.Write((short)ev.SecondaryId);
-                else if (ev.Kind == SimEventKind.AbilityCue) { w.Write((short)ev.SecondaryId); Write(w, ev.Position); }
+                else if (ev.Kind == SimEventKind.HeroKilled || ev.Kind == SimEventKind.FakeHeroKilled || ev.Kind == SimEventKind.DashHit) w.Write((short)ev.SecondaryId);
+                else if (ev.Kind == SimEventKind.AbilityCue || ev.Kind == SimEventKind.ItemEffect) { w.Write((short)ev.SecondaryId); Write(w, ev.Position); }
                 else if (ev.Kind == SimEventKind.CastStart || ev.Kind == SimEventKind.CastExecute) w.Write(ev.SecondaryId);
             }
 
@@ -228,9 +235,21 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.AbilityCue)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.PropShocked)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
+                if (kind == SimEventKind.PropShocked)
+                {
+                    int propId = r.ReadInt32();
+                    if (propId < -1 || propId > 65535)
+                        throw new InvalidDataException("Bad event prop id.");
+                    int victimId = r.ReadInt16();
+                    if (victimId != -1 && (victimId < 0 || victimId >= units.Count))
+                        throw new InvalidDataException("Bad event prop shock target.");
+                    var propPos = ReadFiniteVector(r, "event prop shock position");
+                    events.Add(new SimEvent(id, evTick, unitId, kind, propId, default, propPos, victimId));
+                    continue;
+                }
                 int ability;
                 if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired || kind == SimEventKind.ItemEffect)
                 {
@@ -238,7 +257,7 @@ namespace Fbt.Core
                     if (itemVal < 1 || itemVal > (int)ItemCatalog.MaxItemId) throw new InvalidDataException("Bad item event.");
                     ability = itemVal;
                 }
-                else if (kind == SimEventKind.HeroKilled)
+                else if (kind == SimEventKind.HeroKilled || kind == SimEventKind.FakeHeroKilled)
                 {
                     ability = r.ReadSByte();
                 }
@@ -257,12 +276,12 @@ namespace Fbt.Core
                     secondaryId = r.ReadInt32();
                     if (secondaryId < 0) throw new InvalidDataException("Bad event dash seq.");
                 }
-                else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemEffect
+                else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemUse
                     || kind == SimEventKind.DefensePierced || kind == SimEventKind.AttackClash)
                 {
                     pos = ReadFiniteVector(r, "event position");
                 }
-                else if (kind == SimEventKind.HeroKilled)
+                else if (kind == SimEventKind.HeroKilled || kind == SimEventKind.FakeHeroKilled)
                 {
                     secondaryId = r.ReadInt16();
                     if (secondaryId != -1 && (secondaryId < 0 || secondaryId >= units.Count))
@@ -274,7 +293,7 @@ namespace Fbt.Core
                     if (secondaryId < 0 || secondaryId >= units.Count)
                         throw new InvalidDataException("Bad event dash hit target.");
                 }
-                else if (kind == SimEventKind.AbilityCue)
+                else if (kind == SimEventKind.AbilityCue || kind == SimEventKind.ItemEffect)
                 {
                     secondaryId = r.ReadInt16();
                     pos = ReadFiniteVector(r, "event cue position");

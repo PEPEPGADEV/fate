@@ -542,12 +542,12 @@ namespace Fbt.View
         public void Dispose()
         {
             foreach (var list in copiesByModel.Values)
-                foreach (var c in list) if (c.Root != null) Object.Destroy(c.Root);
+                foreach (var c in list) VfxPlayer.DestroySafe(c.Root);
             copiesByModel.Clear();
             usedByModel.Clear();
-            foreach (var o in overrides.Values) if (o.Material != null) Object.Destroy(o.Material);
+            foreach (var o in overrides.Values) VfxPlayer.DestroySafe(o.Material);
             overrides.Clear();
-            foreach (var m in own.Values) if (m != null) Object.Destroy(m);
+            foreach (var m in own.Values) VfxPlayer.DestroySafe(m);
             own.Clear();
             hasBindings.Clear();
         }

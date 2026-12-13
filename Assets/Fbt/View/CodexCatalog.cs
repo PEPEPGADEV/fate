@@ -628,6 +628,41 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"От первого лица · {bg.MaxShots} сквозных выстрелов · обзор сквозь стены", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"6-й выстрел ×{bg.FinalShotMult:0.#} · 1 раз за раунд", CodexTagKind.OncePerRound));
                     break;
+                case HeiD:
+                    node.Tags.Add(new CodexTag("Скрывает здоровье от врагов · базовые кинжалы (A + ЛКМ)", CodexTagKind.Passive));
+                    node.Tags.Add(new CodexTag("Ж2: Притворная смерть (хамелеон) · импульс от тока 700 СКР +1 с к E", CodexTagKind.Synergy));
+                    break;
+                case HeiQ hq:
+                    node.Tags.Add(new CodexTag($"Привязь {hq.TetherDuration:0.#} с (запрет отхода и телепортов) · бросок Q2 в точку", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Поднимает свои кинжалы в воздух · электризует объекты · ПКМ: фильтр объектов", CodexTagKind.Neutral));
+                    break;
+                case HeiW hw:
+                    node.Tags.Add(new CodexTag($"3D-полёт до {hw.MaxRange:0} · SS падение LVL {hw.SlamCombatLevel} · урон сбивает со станом", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Бесплатный зацеп за парящий кинжал · не снимает невидимость E", CodexTagKind.Synergy));
+                    break;
+                case HeiE he:
+                    node.Tags.Add(new CodexTag($"Рывок сквозь здания · невидимость {he.AmbushWindow:0.#} с · выпад за спину ({he.AmbushRadius:0})", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Ток по Хэю продлевает E и невидимость (+1 с, до +4 с)", CodexTagKind.Combo));
+                    break;
+                case HeiF hf:
+                    node.Tags.Add(new CodexTag($"Обездвиживание {hf.RootDuration:0.##} с (2 с с Ж4) · в полёте W (Ж4): залп кинжалов и SS", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Поглощает свои кинжалы на пути: +25% дальности/длительности и +25% урона", CodexTagKind.Synergy));
+                    break;
+                case HeiR hr:
+                    node.Tags.Add(new CodexTag($"Неуязвимость · {hr.StrikeCount} ударов + финал (оглушение {hr.FinisherStun:0.##} с)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("Ж3: 0.8 с, антистан, в цель · К1: вход в тень врага", CodexTagKind.Upgrade));
+                    break;
+                case HeiT ht:
+                    node.Tags.Add(new CodexTag("Снимает барьеры · урон от недостающего HP · +1 заряд W при убийстве", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"По тросу/сети: LVL {ht.CombatLevel + 1} · разрыв паутины F (+50% урона) · кинжал: +50% выпада", CodexTagKind.Synergy));
+                    break;
+                case HeiCombo hg:
+                    node.RequiresRelic = true;
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
+                    node.Tags.Add(new CodexTag($"Ночь · личный обзор врагов ≤ {hg.EnemyVisionCap:0} (без союзников и вардов)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Бесконечные заряды W · разряды от проводящих объектов (оглушение {hg.PropShockStun:0.##} с)", CodexTagKind.Synergy));
+                    break;
             }
         }
 
@@ -730,7 +765,9 @@ namespace Fbt.View
                     {
                         CreateItemEntry(ItemId.GuardCharm),
                         CreateItemEntry(ItemId.VanishStep),
+                        CreateItemEntry(ItemId.Kaleidoscope),
                         CreateItemEntry(ItemId.DoomShroom, extraTag: new CodexTag("Расходуемый · взрыв при смерти", CodexTagKind.Neutral)),
+                        CreateItemEntry(ItemId.Squash, extraTag: new CodexTag("Расходуемый · ловушка", CodexTagKind.Neutral)),
                     },
                 },
                 new CodexItemGroup

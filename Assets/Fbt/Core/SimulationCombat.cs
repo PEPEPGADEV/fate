@@ -77,7 +77,7 @@ namespace Fbt.Core
                 {
                     if (units[i].Team == target.Team) continue;
                     for (int a = 0; a < units[i].abilities.Count; a++)
-                        units[i].abilities[a].OnEnemyDispelled(units[i], target, strong);
+                        units[i].abilities[a].OnEnemyDispelled(this, units[i], target, strong);
                 }
             }
         }
@@ -153,7 +153,7 @@ namespace Fbt.Core
             return false;
         }
 
-        bool IsKnockbackBlocked(Unit target, Unit attacker = null)
+        internal bool IsKnockbackBlocked(Unit target, Unit attacker = null)
         {
             if (IsCounterBlocked(attacker, target)) return true;
             for (int i = 0; i < units.Count; i++)
@@ -664,6 +664,9 @@ namespace Fbt.Core
                 if (target.Health < before) target.LastDamagedTick = Tick;
                 if (masterDealt > 0f && source != null && source != target && source.Team != target.Team)
                 {
+                    for (int i = source.modifiers.Count - 1; i >= 0; i--)
+                        if (source.modifiers[i].RemovedOnDealDamage)
+                            source.modifiers.RemoveAt(i);
                     for (int i = 0; i < source.abilities.Count; i++)
                         source.abilities[i].OnOwnerDealtDamage(this, source, target, masterDealt);
                 }
@@ -714,6 +717,9 @@ namespace Fbt.Core
                 }
                 if (source != null && source != target && source.Team != target.Team)
                 {
+                    for (int i = source.modifiers.Count - 1; i >= 0; i--)
+                        if (source.modifiers[i].RemovedOnDealDamage)
+                            source.modifiers.RemoveAt(i);
                     for (int i = 0; i < source.abilities.Count; i++)
                         source.abilities[i].OnOwnerDealtDamage(this, source, target, dealt);
                 }

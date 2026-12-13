@@ -1,0 +1,329 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+
+namespace Fbt.Core
+{
+    /// <summary>
+    /// Temporarily electrified interactive map prop that periodically shocks nearby opposing units
+    /// and drives high-voltage View VFX independently of global blackout combos.
+    /// </summary>
+    public struct ElectrifiedMapProp
+    {
+        public int PropId;
+        public int CasterId;
+        public int Team;
+        public float Remaining;
+        public float ShockRange;
+        public float ShockDamage;
+        public float ShockStun;
+        public float ShockCooldown;
+        public float ShockIcd;
+        public float TargetIcd;
+    }
+
+    public sealed partial class Simulation
+    {
+        const int MaxElectrifiedProps = 48;
+        const int MaxElectrifiedTargetCooldowns = 64;
+
+        struct ElectrifiedTargetCooldown
+        {
+            public int UnitId;
+            public float Remaining;
+        }
+
+        readonly List<ElectrifiedMapProp> electrifiedProps = new List<ElectrifiedMapProp>(8);
+        readonly List<ElectrifiedTargetCooldown> electrifiedTargetCooldowns = new List<ElectrifiedTargetCooldown>(8);
+
+        public IReadOnlyList<ElectrifiedMapProp> ElectrifiedProps => electrifiedProps;
+
+        public bool IsPropElectrified(int propId)
+        {
+            for (int i = 0; i < electrifiedProps.Count; i++)
+                if (electrifiedProps[i].PropId == propId && electrifiedProps[i].Remaining > 1e-4f)
+                    return true;
+            return false;
+        }
+
+        public bool TryGetElectrifiedProp(int propId, out ElectrifiedMapProp entry)
+        {
+            for (int i = 0; i < electrifiedProps.Count; i++)
+            {
+                if (electrifiedProps[i].PropId == propId && electrifiedProps[i].Remaining > 1e-4f)
+                {
+                    entry = electrifiedProps[i];
+                    return true;
+                }
+            }
+            entry = default;
+            return false;
+        }
+
+        /// <summary>
+        /// Electrifies map prop <paramref name="propId"/> for <paramref name="duration"/> seconds so it shocks
+        /// nearby opposing units and renders live electrical arcs even outside round-wide blackouts.
+        /// </summary>
+        public void ElectrifyMapProp(
+            int propId,
+            Unit caster,
+            float duration,
+            float shockRange,
+            float shockDamage,
+            float shockStun,
+            float shockIcd = 2.0f,
+            float targetIcd = 1.4f)
+        {
+            if (propId < 0 || caster == null || duration <= 0f) return;
+
+            for (int i = 0; i < electrifiedProps.Count; i++)
+            {
+                if (electrifiedProps[i].PropId != propId) continue;
+                var existing = electrifiedProps[i];
+                existing.CasterId = caster.Id;
+                existing.Team = caster.Team;
+                existing.Remaining = MathF.Max(existing.Remaining, duration);
+                existing.ShockRange = MathF.Max(existing.ShockRange, shockRange);
+                existing.ShockDamage = MathF.Max(existing.ShockDamage, shockDamage);
+                existing.ShockStun = MathF.Max(existing.ShockStun, shockStun);
+                existing.ShockIcd = MathF.Max(0.25f, shockIcd);
+                existing.TargetIcd = MathF.Max(0.20f, targetIcd);
+                electrifiedProps[i] = existing;
+                return;
+            }
+
+            if (electrifiedProps.Count >= MaxElectrifiedProps)
+                electrifiedProps.RemoveAt(0);
+
+            electrifiedProps.Add(new ElectrifiedMapProp
+            {
+                PropId = propId,
+                CasterId = caster.Id,
+                Team = caster.Team,
+                Remaining = duration,
+                ShockRange = MathF.Max(0f, shockRange),
+                ShockDamage = MathF.Max(0f, shockDamage),
+                ShockStun = MathF.Max(0f, shockStun),
+                ShockCooldown = 0f,
+                ShockIcd = MathF.Max(0.25f, shockIcd),
+                TargetIcd = MathF.Max(0.20f, targetIcd),
+            });
+        }
+
+        void ResetElectrifiedProps()
+        {
+            electrifiedProps.Clear();
+            electrifiedTargetCooldowns.Clear();
+        }
+
+        void StepElectrifiedProps()
+        {
+            if (electrifiedProps.Count == 0 && electrifiedTargetCooldowns.Count == 0) return;
+            float dt = TickDt * GlobalTimeScale;
+
+            for (int i = electrifiedTargetCooldowns.Count - 1; i >= 0; i--)
+            {
+                float rem = electrifiedTargetCooldowns[i].Remaining - dt;
+                if (rem <= 1e-4f) electrifiedTargetCooldowns.RemoveAt(i);
+                else electrifiedTargetCooldowns[i] = new ElectrifiedTargetCooldown { UnitId = electrifiedTargetCooldowns[i].UnitId, Remaining = rem };
+            }
+
+            for (int i = electrifiedProps.Count - 1; i >= 0; i--)
+            {
+                var entry = electrifiedProps[i];
+                entry.Remaining -= dt;
+                if (entry.ShockCooldown > 0f) entry.ShockCooldown = MathF.Max(0f, entry.ShockCooldown - dt);
+
+                var dp = FindDynamicProp(entry.PropId);
+                bool broken = dp != null && dp.State == DynamicPropState.Broken;
+                if (entry.Remaining <= 1e-4f || broken)
+                {
+                    electrifiedProps.RemoveAt(i);
+                    continue;
+                }
+
+                bool propLive = IsAuthority && !Rounds.InBuyPhase
+                    && entry.ShockRange > 0f && (dp == null || dp.State == DynamicPropState.Resting || dp.State == DynamicPropState.Airborne);
+
+                if (propLive && TryGetMapPropInfo(entry.PropId, out _, out var propPos, out float propRadius, out _))
+                {
+                    var caster = GetUnit(entry.CasterId);
+                    if (caster != null)
+                    {
+                        float reach = propRadius + entry.ShockRange;
+                        float reachSq = reach * reach;
+
+                        if (entry.ShockCooldown <= 1e-4f)
+                        {
+                            Unit bestEnemy = null;
+                            float bestDistSq = float.MaxValue;
+
+                            for (int u = 0; u < units.Count; u++)
+                            {
+                                var enemy = units[u];
+                                if (enemy == null || !enemy.IsAlive || enemy.Team == entry.Team || enemy.Kind == UnitKind.Ward) continue;
+                                if (enemy.Kind != UnitKind.Hero && enemy.Kind != UnitKind.Master) continue;
+                                if (enemy.Kind == UnitKind.Master && enemy.MasterState != MasterState.Active) continue;
+                                if (enemy.IsHiddenFromMap || enemy.IsProtected || enemy.IsComboProtected) continue;
+                                if (IsCamouflagedFrom(enemy, entry.Team)) continue;
+                                if (!CanAffect(caster, enemy)) continue;
+                                if (IsElectrifiedTargetOnCooldown(enemy.Id)) continue;
+
+                                float dSq = Vector2.DistanceSquared(enemy.Position, propPos);
+                                if (dSq <= reachSq && dSq < bestDistSq)
+                                {
+                                    bestDistSq = dSq;
+                                    bestEnemy = enemy;
+                                }
+                            }
+
+                            if (bestEnemy != null)
+                            {
+                                entry.ShockCooldown = entry.ShockIcd;
+                                SetElectrifiedTargetCooldown(bestEnemy.Id, entry.TargetIcd);
+                                float dealt = 0f;
+                                if (entry.ShockDamage > 0f)
+                                {
+                                    var prevSource = activeDamageSource;
+                                    activeDamageSource = DamageSourceKind.Ability;
+                                    try { dealt = ApplyMagicalDamage(caster, bestEnemy, entry.ShockDamage, isDirect: false); }
+                                    finally { activeDamageSource = prevSource; }
+                                }
+                                bool countered = entry.ShockDamage > 0f
+                                    ? WasHitCountered(caster, bestEnemy, dealt)
+                                    : IsCounterBlocked(caster, bestEnemy);
+                                if (!countered && entry.ShockStun > 0f && bestEnemy.IsAlive && bestEnemy.IsTargetable && !bestEnemy.IsAnchored)
+                                    ApplyModifier<StunModifier>(bestEnemy, caster, entry.ShockStun, isDirect: false);
+                                EmitEvent(caster.Id, SimEventKind.PropShocked, abilityIndex: entry.PropId, position: propPos, secondaryId: bestEnemy.Id);
+                            }
+                        }
+
+                        // Friendly/self electric absorbers (e.g. Hei surge haste) can also harvest arcs without consuming the enemy shock ICD.
+                        for (int u = 0; u < units.Count; u++)
+                        {
+                            var unit = units[u];
+                            if (unit == null || !unit.IsAlive || unit.Team != entry.Team || unit.Kind != UnitKind.Hero) continue;
+                            if (unit.IsHiddenFromMap || IsElectrifiedTargetOnCooldown(unit.Id)) continue;
+                            if (Vector2.DistanceSquared(unit.Position, propPos) > reachSq) continue;
+
+                            Ability absorber = null;
+                            for (int a = 0; a < unit.abilities.Count; a++)
+                            {
+                                if (unit.abilities[a].CanAbsorbElectrifiedPropShock(unit))
+                                {
+                                    absorber = unit.abilities[a];
+                                    break;
+                                }
+                            }
+                            if (absorber == null) continue;
+
+                            SetElectrifiedTargetCooldown(unit.Id, 1.15f);
+                            absorber.OnElectrifiedPropShock(this, unit, entry.PropId, propPos);
+                            EmitEvent(caster.Id, SimEventKind.PropShocked, abilityIndex: entry.PropId, position: propPos, secondaryId: unit.Id);
+                        }
+                    }
+                }
+
+                electrifiedProps[i] = entry;
+            }
+        }
+
+        bool IsElectrifiedTargetOnCooldown(int unitId)
+        {
+            for (int i = 0; i < electrifiedTargetCooldowns.Count; i++)
+                if (electrifiedTargetCooldowns[i].UnitId == unitId && electrifiedTargetCooldowns[i].Remaining > 1e-4f)
+                    return true;
+            return false;
+        }
+
+        void SetElectrifiedTargetCooldown(int unitId, float duration)
+        {
+            for (int i = 0; i < electrifiedTargetCooldowns.Count; i++)
+            {
+                if (electrifiedTargetCooldowns[i].UnitId == unitId)
+                {
+                    electrifiedTargetCooldowns[i] = new ElectrifiedTargetCooldown { UnitId = unitId, Remaining = duration };
+                    return;
+                }
+            }
+            if (electrifiedTargetCooldowns.Count >= MaxElectrifiedTargetCooldowns)
+                electrifiedTargetCooldowns.RemoveAt(0);
+            electrifiedTargetCooldowns.Add(new ElectrifiedTargetCooldown { UnitId = unitId, Remaining = duration });
+        }
+
+        void WriteElectrifiedProps(BinaryWriter w)
+        {
+            w.Write((byte)electrifiedProps.Count);
+            for (int i = 0; i < electrifiedProps.Count; i++)
+            {
+                var e = electrifiedProps[i];
+                w.Write(e.PropId);
+                w.Write(e.CasterId);
+                w.Write((sbyte)e.Team);
+                w.Write(e.Remaining);
+                w.Write(e.ShockRange);
+                w.Write(e.ShockDamage);
+                w.Write(e.ShockStun);
+                w.Write(e.ShockCooldown);
+                w.Write(e.ShockIcd);
+                w.Write(e.TargetIcd);
+            }
+
+            w.Write((byte)electrifiedTargetCooldowns.Count);
+            for (int i = 0; i < electrifiedTargetCooldowns.Count; i++)
+            {
+                w.Write(electrifiedTargetCooldowns[i].UnitId);
+                w.Write(electrifiedTargetCooldowns[i].Remaining);
+            }
+        }
+
+        void ReadElectrifiedProps(BinaryReader r)
+        {
+            int count = r.ReadByte();
+            if (count > MaxElectrifiedProps)
+                throw new InvalidDataException("Bad electrified prop count.");
+            electrifiedProps.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                int propId = r.ReadInt32();
+                int casterId = r.ReadInt32();
+                int team = r.ReadSByte();
+                float remaining = ReadFiniteNonNegative(r, "electrified prop remaining");
+                float shockRange = ReadFiniteNonNegative(r, "electrified prop range");
+                float shockDamage = ReadFiniteNonNegative(r, "electrified prop damage");
+                float shockStun = ReadFiniteNonNegative(r, "electrified prop stun");
+                float shockCd = ReadFiniteNonNegative(r, "electrified prop cooldown");
+                float shockIcd = ReadFiniteNonNegative(r, "electrified prop icd");
+                float targetIcd = ReadFiniteNonNegative(r, "electrified prop target icd");
+                if (propId < 0 || remaining > 120f || shockRange > 2000f || shockStun > 10f)
+                    throw new InvalidDataException("Bad electrified prop entry.");
+                electrifiedProps.Add(new ElectrifiedMapProp
+                {
+                    PropId = propId,
+                    CasterId = casterId,
+                    Team = team,
+                    Remaining = remaining,
+                    ShockRange = shockRange,
+                    ShockDamage = shockDamage,
+                    ShockStun = shockStun,
+                    ShockCooldown = shockCd,
+                    ShockIcd = shockIcd,
+                    TargetIcd = targetIcd,
+                });
+            }
+
+            int cdCount = r.ReadByte();
+            if (cdCount > MaxElectrifiedTargetCooldowns)
+                throw new InvalidDataException("Bad electrified target cooldown count.");
+            electrifiedTargetCooldowns.Clear();
+            for (int i = 0; i < cdCount; i++)
+            {
+                int unitId = r.ReadInt32();
+                float rem = ReadFiniteNonNegative(r, "electrified target cd");
+                if (rem > 30f) throw new InvalidDataException("Bad electrified target cooldown.");
+                electrifiedTargetCooldowns.Add(new ElectrifiedTargetCooldown { UnitId = unitId, Remaining = rem });
+            }
+        }
+    }
+}

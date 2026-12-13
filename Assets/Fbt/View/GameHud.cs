@@ -88,6 +88,7 @@ namespace Fbt.View
         long shownSeconds = -1;
         int shownConnectionState = -1, shownClientCount = -1, shownSpeedHundredths = -1;
         int lastSkyRound, shownRoundNumber = -1, shownPhaseKind = -1, shownZonePctAlly = -1, shownZonePctEnemy = -1;
+        bool lastForcedNight;
         int shownDefeatSec = -1, shownDefeatTeam = -1, shownOvertimePct = -1, shownOvertimeGraceTenths = -1, shownZoneOwnTeam = -1, shownZoneActSec = -1, shownZoneMode = -1;
         bool shownNoTimeLimit, shownOvertimeActive, shownZoneContested, victoryShown, realMatchEnded, shownMatchMode, shownMinimalHud, shownFpModeHud;
         float shownDockLeft = float.NaN, shownDockWidth = float.NaN, shownDockHudWidth = float.NaN, shownDockMinLeft = float.NaN;
@@ -241,7 +242,10 @@ namespace Fbt.View
             if (bmSfxSource == null) { bmSfxSource = gameObject.AddComponent<AudioSource>(); bmSfxSource.spatialBlend = 0f; bmSfxSource.playOnAwake = false; }
             blackMarket = new BlackMarketPanel(root, net, bmThemeSource, bmSfxSource);
             shiroProjection = new ShiroProjectionPanel(root, net, (abilityIndex, item) => playerInput?.QueueMasterProjectionCast(abilityIndex, item));
-            contractPicker = new ContractTargetPanel(root, (slot, targetUnitId) => playerInput?.QueueContractTarget(slot, targetUnitId));
+            contractPicker = new ContractTargetPanel(
+                root,
+                (slot, targetUnitId) => playerInput?.QueueContractTarget(slot, targetUnitId),
+                (abilityIndex, targetUnitId) => playerInput?.QueueEnemyPickerAbilityTarget(abilityIndex, targetUnitId));
             hero = new HeroPanel(
                 root,
                 playerInput,
@@ -379,6 +383,8 @@ namespace Fbt.View
             podiumOverlay?.Dispose(HudChrome.MainCamera);
             menu?.DisposeStage(HudChrome.MainCamera);
             if (activeHud == this) activeHud = null;
+            lastForcedNight = false;
+            lastSkyRound = 0;
             flashDuration = 0f;
             GameSettings.Current.Changed -= OnSettingsChanged;
             if (root != null)
@@ -452,6 +458,13 @@ namespace Fbt.View
             if (contractPicker == null) return;
             if (!contractPicker.IsOpen) { blackMarket?.Close(); shiroProjection?.Close(); talentTree?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
             contractPicker.Toggle(heroUnit, slot);
+        }
+
+        internal void ToggleAbilityEnemyPicker(Unit heroUnit, int abilityIndex, AbilityVisual vis)
+        {
+            if (contractPicker == null) return;
+            if (!contractPicker.IsOpen) { blackMarket?.Close(); shiroProjection?.Close(); talentTree?.Close(); hero?.ClosePopovers(); hero?.HideTooltip(); }
+            contractPicker.ToggleForAbility(heroUnit, abilityIndex, vis);
         }
 
         internal void ShowDashRoute(System.Numerics.Vector2 origin, System.ReadOnlySpan<System.Numerics.Vector2> route)
@@ -777,7 +790,7 @@ namespace Fbt.View
                 if (cand != null)
                 {
                     inspected = cand;
-                    inspectedVisible = own == null || cand.Team == own.Team || inspectedSim.IsVisibleToTeam(cand, own.Team) || net.CanPreview;
+                    inspectedVisible = own == null || cand.Team == own.Team || inspectedSim.IsVisibleTo(cand, own) || net.CanPreview;
                 }
             }
             bool inspecting = inspected != null;
@@ -913,8 +926,43 @@ namespace Fbt.View
             }
         }
 
+        void UpdateMapSky(Simulation world)
+        {
+            bool roundsEnabled = world != null && world.Rounds.Enabled;
+            int roundNumber = roundsEnabled ? world.Rounds.RoundNumber : 0;
+            if (!roundsEnabled) lastSkyRound = 0;
+
+            bool forcedNight = world != null && world.IsNightForced;
+            bool roundChanged = roundsEnabled && roundNumber > 0 && roundNumber != lastSkyRound;
+            if (forcedNight != lastForcedNight || roundChanged)
+            {
+                lastForcedNight = forcedNight;
+                if (roundNumber > 0) lastSkyRound = roundNumber;
+                if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
+                if (mapSky != null)
+                {
+                    if (forcedNight)
+                    {
+                        mapSky.SetNightLampScale(0.28f, 1.5f);
+                        mapSky.Apply("night", 1.5f);
+                    }
+                    else if (roundsEnabled && lastSkyRound > 0)
+                    {
+                        mapSky.SetNightLampScale(1f, 2f);
+                        mapSky.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
+                    }
+                    else
+                    {
+                        mapSky.SetNightLampScale(1f, 1.5f);
+                        mapSky.Apply("day", 1.5f);
+                    }
+                }
+            }
+        }
+
         void UpdateRoundHud(Simulation world, Unit own)
         {
+            UpdateMapSky(world);
             if (world == null || !world.Rounds.Enabled)
             {
                 long seconds = world != null ? (long)(world.Tick * (double)Simulation.TickDt) : 0;
@@ -936,7 +984,6 @@ namespace Fbt.View
                 shownOvertimeActive = false;
                 shownOvertimePct = -1;
                 shownOvertimeGraceTenths = -1;
-                lastSkyRound = 0;
                 return;
             }
 
@@ -963,13 +1010,6 @@ namespace Fbt.View
                     goalLabel.text = $"победа — {RoundState.RoundWinTarget} очков";
                     HudChrome.SetDisplay(goalLabel, DisplayStyle.Flex);
                 }
-            }
-
-            if (rounds.RoundNumber > 0 && rounds.RoundNumber != lastSkyRound)
-            {
-                lastSkyRound = rounds.RoundNumber;
-                if (mapSky == null) mapSky = FindFirstObjectByType<MapSky>();
-                if (mapSky != null) mapSky.Apply(MapSky.PresetForRound(lastSkyRound), 2f);
             }
 
             bool inOvertime = !rounds.InBuyPhase && !rounds.NoTimeLimit && rounds.OvertimeActive;

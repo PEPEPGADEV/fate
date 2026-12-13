@@ -41,20 +41,24 @@ namespace Fbt.View
         static readonly Color ContractAccent = HudTheme.Hex(0xE0B0FF);
 
         readonly Action<int, int> onSelectTarget;
-        readonly VisualElement overlay, cardsHost;
-        readonly Label emptyLabel;
+        readonly Action<int, int> onSelectAbilityTarget;
+        readonly VisualElement overlay, cardsHost, headerIcon, termsHost;
+        readonly Label tierChipLabel, titleLabel, subtitleLabel, footerHintLabel, emptyLabel;
         readonly List<CandidateKey> shownCandidates = new List<CandidateKey>(8);
         readonly List<CandidateKey> scratchCandidates = new List<CandidateKey>(8);
 
         Simulation currentWorld;
         Unit currentHero;
         int boundSlot = -1;
+        int boundAbilityIndex = -1;
+        string cardCtaText = "ПОДПИСАТЬ";
 
         public bool IsOpen { get; private set; }
 
-        public ContractTargetPanel(VisualElement root, Action<int, int> onSelectTarget)
+        public ContractTargetPanel(VisualElement root, Action<int, int> onSelectTarget, Action<int, int> onSelectAbilityTarget = null)
         {
             this.onSelectTarget = onSelectTarget;
+            this.onSelectAbilityTarget = onSelectAbilityTarget;
 
             overlay = El("overlay", "contract-picker-overlay", ignorePick: false, extraClass: "contract-overlay");
             overlay.style.display = DisplayStyle.None;
@@ -81,17 +85,20 @@ namespace Fbt.View
             var header = El("contract-header", ignorePick: false);
             var headerLeft = El("contract-header-left");
 
-            var iconEl = El("contract-header-icon");
+            headerIcon = El("contract-header-icon");
             var iconTex = ItemVisual.IconOf(ItemId.Contract) ?? Resources.Load<Texture2D>("Hud/item_contract");
-            if (iconTex != null) iconEl.style.backgroundImage = new StyleBackground(iconTex);
-            headerLeft.Add(iconEl);
+            if (iconTex != null) headerIcon.style.backgroundImage = new StyleBackground(iconTex);
+            headerLeft.Add(headerIcon);
 
             var titleCol = El("contract-title-col");
             var titleRow = El("contract-title-row");
-            titleRow.Add(Lbl("ЧЁРНЫЙ РЫНОК", "contract-tier-chip"));
-            titleRow.Add(Lbl("КОНТРАКТ (НЕ СВО)", "contract-title"));
+            tierChipLabel = Lbl("ЧЁРНЫЙ РЫНОК", "contract-tier-chip");
+            titleLabel = Lbl("КОНТРАКТ (НЕ СВО)", "contract-title");
+            titleRow.Add(tierChipLabel);
+            titleRow.Add(titleLabel);
             titleCol.Add(titleRow);
-            titleCol.Add(Lbl("Выберите вражеского героя — эффект активируется в следующем раунде", "contract-subtitle"));
+            subtitleLabel = Lbl("Выберите вражеского героя — эффект активируется в следующем раунде", "contract-subtitle");
+            titleCol.Add(subtitleLabel);
             headerLeft.Add(titleCol);
 
             var closeBtn = new Button(() =>
@@ -110,11 +117,9 @@ namespace Fbt.View
             header.Add(closeBtn);
             window.Add(header);
 
-            var terms = El("contract-terms");
-            terms.Add(Lbl("• Взаимный обзор самой цели в тумане войны (без обзора вокруг неё)", "contract-term-item"));
-            terms.Add(Lbl("• ×2 урона от союзников цели контракта", "contract-term-item"));
-            terms.Add(Lbl($"• {ItemCatalog.ContractMirrorDamagePercent:0}% зеркального летального урона при атаке друг друга", "contract-term-item"));
-            window.Add(terms);
+            termsHost = El("contract-terms");
+            PopulateContractTerms();
+            window.Add(termsHost);
 
             var scroll = new ScrollView(ScrollViewMode.Vertical) { horizontalScrollerVisibility = ScrollerVisibility.Hidden };
             scroll.AddToClassList("contract-list-scroll");
@@ -126,7 +131,8 @@ namespace Fbt.View
             emptyLabel.style.display = DisplayStyle.None;
             window.Add(emptyLabel);
 
-            window.Add(Lbl("ЛКМ по карточке — подписать контракт на следующий раунд · Esc — закрыть", "contract-footer-hint"));
+            footerHintLabel = Lbl("ЛКМ по карточке — подписать контракт на следующий раунд · Esc — закрыть", "contract-footer-hint");
+            window.Add(footerHintLabel);
             overlay.Add(window);
 
             // Insert before #menu so the F10 sandbox drawer stays accessible beside the modal.
@@ -140,10 +146,28 @@ namespace Fbt.View
             }
         }
 
+        void PopulateContractTerms()
+        {
+            termsHost.Clear();
+            termsHost.style.display = DisplayStyle.Flex;
+            termsHost.Add(Lbl("• Взаимный обзор самой цели в тумане войны (без обзора вокруг неё)", "contract-term-item"));
+            termsHost.Add(Lbl("• ×2 урона от союзников цели контракта", "contract-term-item"));
+            termsHost.Add(Lbl($"• {ItemCatalog.ContractMirrorDamagePercent:0}% зеркального летального урона при атаке друг друга", "contract-term-item"));
+        }
+
         public void Open(Unit hero, int slot)
         {
             boundSlot = slot;
+            boundAbilityIndex = -1;
             currentHero = hero;
+            cardCtaText = "ПОДПИСАТЬ";
+            var iconTex = ItemVisual.IconOf(ItemId.Contract) ?? Resources.Load<Texture2D>("Hud/item_contract");
+            headerIcon.style.backgroundImage = iconTex != null ? new StyleBackground(iconTex) : StyleKeyword.None;
+            tierChipLabel.text = "ЧЁРНЫЙ РЫНОК";
+            titleLabel.text = "КОНТРАКТ (НЕ СВО)";
+            subtitleLabel.text = "Выберите вражеского героя — эффект активируется в следующем раунде";
+            footerHintLabel.text = "ЛКМ по карточке — подписать контракт на следующий раунд · Esc — закрыть";
+            PopulateContractTerms();
             shownCandidates.Clear();
             IsOpen = true;
             overlay.style.display = DisplayStyle.Flex;
@@ -153,8 +177,35 @@ namespace Fbt.View
 
         public void Toggle(Unit hero, int slot)
         {
-            if (IsOpen && boundSlot == slot && currentHero == hero) Close();
+            if (IsOpen && boundSlot == slot && boundAbilityIndex < 0 && currentHero == hero) Close();
             else Open(hero, slot);
+        }
+
+        public void OpenForAbility(Unit hero, int abilityIndex, AbilityVisual vis)
+        {
+            boundSlot = -1;
+            boundAbilityIndex = abilityIndex;
+            currentHero = hero;
+            cardCtaText = "ВЫБРАТЬ";
+            var iconTex = vis?.IconTexture;
+            headerIcon.style.backgroundImage = iconTex != null ? new StyleBackground(iconTex) : StyleKeyword.None;
+            tierChipLabel.text = "ВЫБОР ЦЕЛИ";
+            titleLabel.text = !string.IsNullOrEmpty(vis?.Title) ? vis.Title.ToUpperInvariant() : "ВЫБОР ПРОТИВНИКА";
+            subtitleLabel.text = "Выберите вражеского героя — способность применится через туман войны";
+            footerHintLabel.text = "ЛКМ по карточке — применить на выбранного врага · Esc — закрыть";
+            termsHost.Clear();
+            termsHost.style.display = DisplayStyle.None;
+            shownCandidates.Clear();
+            IsOpen = true;
+            overlay.style.display = DisplayStyle.Flex;
+            if (currentWorld != null && hero != null)
+                Refresh(currentWorld, hero, force: true);
+        }
+
+        public void ToggleForAbility(Unit hero, int abilityIndex, AbilityVisual vis)
+        {
+            if (IsOpen && boundAbilityIndex == abilityIndex && boundSlot < 0 && currentHero == hero) Close();
+            else OpenForAbility(hero, abilityIndex, vis);
         }
 
         public void Close()
@@ -162,6 +213,7 @@ namespace Fbt.View
             if (!IsOpen) return;
             IsOpen = false;
             boundSlot = -1;
+            boundAbilityIndex = -1;
             overlay.style.display = DisplayStyle.None;
             shownCandidates.Clear();
         }
@@ -171,8 +223,23 @@ namespace Fbt.View
             currentWorld = world;
             currentHero = hero;
             if (!IsOpen) return;
-            if (world == null || hero == null || !hero.IsAlive
-                || boundSlot < 0 || boundSlot >= ItemCatalog.MainSlotCount
+            if (world == null || hero == null || !hero.IsAlive)
+            {
+                Close();
+                return;
+            }
+            if (boundAbilityIndex >= 0)
+            {
+                var active = (uint)boundAbilityIndex < (uint)hero.Abilities.Count
+                    ? world.ActiveForm(hero, boundAbilityIndex)
+                    : null;
+                if (!(active is IEnemyHeroPickerAbility picker) || !picker.UsesEnemyHeroPicker(world, hero))
+                {
+                    Close();
+                    return;
+                }
+            }
+            else if (boundSlot < 0 || boundSlot >= ItemCatalog.MainSlotCount
                 || hero.Inventory[boundSlot].Id != ItemId.Contract
                 || hero.Inventory[boundSlot].CooldownRemaining > 0f)
             {
@@ -185,15 +252,20 @@ namespace Fbt.View
         void Refresh(Simulation world, Unit ownHero, bool force)
         {
             scratchCandidates.Clear();
+            IEnemyHeroPickerAbility abilityPicker = boundAbilityIndex >= 0 && (uint)boundAbilityIndex < (uint)ownHero.Abilities.Count
+                ? world.ActiveForm(ownHero, boundAbilityIndex) as IEnemyHeroPickerAbility
+                : null;
             var units = world.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (u.Kind != UnitKind.Hero || string.IsNullOrEmpty(u.Loadout) || u.Team == ownHero.Team)
                     continue;
+                if (abilityPicker != null && !abilityPicker.CanPickEnemyHero(world, ownHero, u))
+                    continue;
                 var master = world.GetMaster(u);
                 string masterLoadout = master != null ? master.Loadout : "";
-                bool activeNow = ContractModifier.FindPartnerLink(ownHero, u.Id) != null;
+                bool activeNow = abilityPicker == null && ContractModifier.FindPartnerLink(ownHero, u.Id) != null;
                 scratchCandidates.Add(new CandidateKey(u.Id, u.Loadout, masterLoadout, activeNow));
             }
 
@@ -243,7 +315,7 @@ namespace Fbt.View
             info.Add(Lbl(masterText, "contract-hero-master"));
             card.Add(info);
 
-            var action = Lbl("ПОДПИСАТЬ", "contract-card-cta");
+            var action = Lbl(cardCtaText, "contract-card-cta");
             card.Add(action);
 
             int targetId = cand.UnitId;
@@ -252,10 +324,12 @@ namespace Fbt.View
                 if (e.button != 0) return;
                 e.StopPropagation();
                 int slot = boundSlot;
-                if (slot < 0) return;
+                int abilityIdx = boundAbilityIndex;
+                if (slot < 0 && abilityIdx < 0) return;
                 GameAudioManager.PlayUiClick();
                 Close();
-                onSelectTarget?.Invoke(slot, targetId);
+                if (abilityIdx >= 0) onSelectAbilityTarget?.Invoke(abilityIdx, targetId);
+                else onSelectTarget?.Invoke(slot, targetId);
             });
             return card;
         }

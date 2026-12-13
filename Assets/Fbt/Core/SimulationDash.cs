@@ -211,7 +211,7 @@ namespace Fbt.Core
             if (dash.TargetUnitId >= 0)
             {
                 var target = GetUnit(dash.TargetUnitId);
-                if (target != null && target.IsAlive && !target.IsHiddenByItem && !target.IsComboProtected
+                if (target != null && target.IsAlive && !target.IsHiddenFromMap && !target.IsComboProtected
                     && Vector2.DistanceSquared(unit.Position, target.Position) <= MaxTrackDashDistanceSq)
                 {
                     var toTarget = target.Position - unit.Position;
@@ -311,7 +311,7 @@ namespace Fbt.Core
                 var u = units[i];
                 var d = u.Dash;
                 if (d != null && (d.Params.Level > 0 || d.Params.ClashesAtZeroLevel) && d.PendingEnd == null
-                    && u.IsAlive && !IsEffectivelyStunned(u) && !u.IsHiddenByItem
+                    && u.IsAlive && !IsEffectivelyStunned(u) && !u.IsHiddenFromMap
                     && (!u.IsComboProtected || AllowsComboDash(u, d)))
                     clashAttacks.Add(new MovingAttack(false, i, null, d.Clock.Id, u.Team, d.Params.Level, d.Params.CollisionRadius));
             }
@@ -641,7 +641,7 @@ namespace Fbt.Core
                 // Lag-compensated dash hits (SeenPosition) can contact an active clashing dash that missed live ResolveAttackClashes; enforce LVL clash rules before unit damage/stun.
                 if ((p.Level > 0 || p.ClashesAtZeroLevel)
                     && target.Dash is DashState td && (td.Params.Level > 0 || td.Params.ClashesAtZeroLevel)
-                    && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenByItem
+                    && td.PendingEnd == null && target.IsAlive && !IsEffectivelyStunned(target) && !target.IsHiddenFromMap
                     && !deflectedDashUnitIds.Contains(target.Id))
                 {
                     int atkLvl = BoostLevelAgainst(unit, target, p.Level, p.LevelClampDelta, minLevel: p.ClashesAtZeroLevel ? 0 : 1);

@@ -45,6 +45,11 @@ namespace Fbt.View
                 bodyHeight = 0.85f;
                 radius = 0.45f;
             }
+            else if (unit != null && unit.Loadout == Loadouts.Squash)
+            {
+                bodyHeight = 1.45f;
+                radius = 0.65f;
+            }
             else if (unit != null && unit.Kind == UnitKind.Master && unit.MasterIsLenCat)
             {
                 bodyHeight = 0.90f;
@@ -160,6 +165,7 @@ namespace Fbt.View
                         case SimEventKind.ItemEffect:
                         case SimEventKind.DashHit:
                         case SimEventKind.AbilityCue:
+                        case SimEventKind.PropShocked:
                             if (e.PredictedEvents.TryConsume(in ev))
                                 DispatchSimEvent(e, unit, ev, own: ownShake, hidden, boostLook);
                             break;
@@ -196,7 +202,8 @@ namespace Fbt.View
                     if (!hidden) { PlaySound(e, visual?.CastSound); e.LoadoutView?.OnCastStart(this, e, unit, ev.AbilityIndex, hidden); }
                     if (!hidden && visual != null && castAbility is Core.IkkiF)
                         ShowIkkiFCastStart(e, unit);
-                    bool skipCastClip = castAbility is Core.LiShuwenW lwStart && lwStart.Active;
+                    bool skipCastClip = (castAbility is Core.LiShuwenW lwStart && lwStart.Active)
+                        || (castAbility != null && castAbility.SuppressesDefaultCastClip(unit));
                     float castRate = visual != null && castAbility != null ? visual.Rate * castAbility.CastAnimationRateScale(unit) : 1f;
                     if (!skipCastClip && unit.IsAlive && visual?.Clip != null && castAbility != null && PlayFromStart(e, visual.Clip, castRate * unit.TimeScale, unit.TimeScale, visual.CastFadeIn))
                     {
@@ -362,6 +369,26 @@ namespace Fbt.View
                         {
                             PlaySound(e, "Items/contract");
                         }
+                        else if (itemId == ItemId.Kaleidoscope)
+                        {
+                            var markPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, markPos, 86f, 0.42f,
+                                new Color(0.32f, 0.82f, 1.00f, 0.60f),
+                                new Color(0.68f, 0.94f, 1.00f, 0.88f),
+                                dashed: true, endScale: 1.65f);
+                        }
+                        else if (itemId == ItemId.Squash)
+                        {
+                            var plantPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, plantPos, 70f, 0.36f,
+                                new Color(0.38f, 0.88f, 0.24f, 0.58f),
+                                new Color(0.68f, 1.00f, 0.36f, 0.86f),
+                                dashed: false, endScale: 1.55f);
+                            string plantClip = (ev.Id & 1u) == 0u ? "Items/Squash/plant" : "Items/Squash/plant2";
+                            PlayPositionalSound(plantClip, plantPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 28f, maxDist: 110f);
+                        }
                     }
                     break;
                 }
@@ -423,6 +450,87 @@ namespace Fbt.View
                         case ItemId.DanteClock:
                             if (!hidden) PlaySound(e, "Items/dante_finish");
                             break;
+                        case ItemId.Kaleidoscope:
+                        {
+                            bool isArrive = ev.SecondaryId == 1;
+                            if (posVisible)
+                            {
+                                var fx = SpawnTimed(
+                                    isArrive ? ItemVisual.KaleidoscopeArriveMdx : ItemVisual.KaleidoscopeDepartMdx,
+                                    unit, -1, null, 1.5f, worldPos, Quaternion.identity);
+                                if (fx != null)
+                                {
+                                    fx.SetUniformScale(1.5f);
+                                    fx.Stop();
+                                }
+                                if (isArrive || hidden)
+                                    PlayPositionalSound("Items/kaleidoscope_return", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.85f);
+                            }
+                            break;
+                        }
+                        case ItemId.Squash:
+                        {
+                            if (ev.SecondaryId == 3)
+                            {
+                                // Stamp any enemy killed by a direct Squash crush flat into a pancake corpse.
+                                var slamSimPos = hasWorldPos ? ev.Position : unit.Position;
+                                float dr = ItemCatalog.SquashDirectRadius + 20f;
+                                float dr2 = dr * dr;
+                                for (int ei = 0; ei < entries.Count; ei++)
+                                {
+                                    var ve = entries[ei];
+                                    var vu = ve.CurrentUnit;
+                                    if (vu == null || vu.IsAlive || vu.Team == unit.Team || vu.Kind != UnitKind.Hero) continue;
+                                    if (System.Numerics.Vector2.DistanceSquared(vu.Position, slamSimPos) <= dr2)
+                                    {
+                                        ve.SquashFlattenHold = 2.5f;
+                                        ve.SquashFlattenElapsed = 0f;
+                                    }
+                                }
+                            }
+                            if (!posVisible && hidden) break;
+                            if (ev.SecondaryId == 0)
+                            {
+                                SpawnTimedAoeRingFlash(
+                                    unit.Id, worldPos, 72f, 0.35f,
+                                    new Color(0.86f, 0.96f, 0.22f, 0.55f),
+                                    new Color(1.00f, 1.00f, 0.45f, 0.90f),
+                                    dashed: false, endScale: 1.75f);
+                                string hmmClip = (ev.Id & 1u) == 0u ? "Items/Squash/squash_hmm" : "Items/Squash/squash_hmm2";
+                                PlayPositionalSound(hmmClip, worldPos, unit.TimeScale, unit.Id, volumeScale: 1.85f, minDist: 32f, maxDist: 125f);
+                            }
+                            else if (ev.SecondaryId == 1)
+                            {
+                                var dust = SpawnTimed(ItemVisual.SquashDustMdx, unit, -1, null, 0.70f, worldPos, Quaternion.identity);
+                                if (dust != null) { dust.SetUniformScale(0.65f); dust.Stop(); }
+                            }
+                            else if (ev.SecondaryId == 2)
+                            {
+                                // Miss / outer-splash impact: clean flat ground crater + crisp shockwave rings.
+                                var crack = SpawnTimed(ItemVisual.SquashCrackMdx, unit, -1, null, 1.8f, worldPos, Quaternion.identity);
+                                if (crack != null) { crack.SetUniformScale(0.85f); crack.Stop(); }
+                                float r = ItemCatalog.SquashImpactRadius;
+                                SpawnTimedAoeRingFlash(
+                                    unit.Id, worldPos, 95f, 0.28f,
+                                    new Color(0.56f, 0.94f, 0.24f, 0.55f),
+                                    new Color(0.88f, 1.00f, 0.44f, 0.88f),
+                                    dashed: false, endScale: r / 95f);
+                                SpawnTimedAoeRingFlash(
+                                    unit.Id, worldPos, r, 0.42f,
+                                    new Color(0.95f, 0.62f, 0.20f, 0.42f),
+                                    new Color(1.00f, 0.82f, 0.36f, 0.72f),
+                                    dashed: true, endScale: 1.10f);
+                                PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.40f, minDist: 34f, maxDist: 135f);
+                                FollowCamera.Shake(14f, 0.32f);
+                            }
+                            else if (ev.SecondaryId == 3)
+                            {
+                                // Direct hit pancake crush: no ground impact VFX at all — pure clean pancakes + thump + shake.
+                                PlayPositionalSound("Items/Squash/gargantuar_thump", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.45f, minDist: 34f, maxDist: 135f);
+                                FollowCamera.Shake(18f, 0.40f);
+                            }
+                            break;
+                        }
                         case ItemId.BlinkDagger:
                             if (posVisible)
                             {
@@ -483,6 +591,9 @@ namespace Fbt.View
                 case SimEventKind.AbilityCue:
                     EnsureLoadoutViewForUnit(e, unit);
                     e.LoadoutView?.OnAbilityCue(this, e, unit, in ev, own, hidden);
+                    break;
+                case SimEventKind.PropShocked:
+                    HandlePropShockedEvent(e, unit, in ev, own);
                     break;
             }
             e.LoadoutView?.OnSimEvent(this, e, unit, in ev, own, hidden);
@@ -615,7 +726,8 @@ namespace Fbt.View
         void DrawProjectiles(Simulation world, float t, Dictionary<int, ProjectileView> projectileViews, int ownUnitId, bool own)
         {
             var visionWorld = boundClient?.World;
-            int ownTeam = ownUnitId >= 0 && visionWorld != null ? (visionWorld.GetUnit(ownUnitId)?.Team ?? -1) : -1;
+            var ownUnit = ownUnitId >= 0 && visionWorld != null ? visionWorld.GetUnit(ownUnitId) : null;
+            int ownTeam = ownUnit?.Team ?? -1;
             foreach (var v in projectileViews.Values) v.Seen = false;
             var projectiles = world.Projectiles;
             bool hasMapProps = MapWorld.Current != null && MapWorld.Current.Nav.IsLoaded;
@@ -696,7 +808,7 @@ namespace Fbt.View
                     bool spawnHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
                         && !(FogOfWarView.TrySampleSimPointVisible(p.Position, out bool spawnVis, ownTeam)
                             ? spawnVis
-                            : visionWorld.HasTeamSight(p.Position, ownTeam));
+                            : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, p.Position) : visionWorld.HasTeamSight(p.Position, ownTeam)));
                     if (isBillyBullet)
                     {
                         ApplyBillyBulletControlPoints(fx, spawnPos, billyInitVel, billyInitLife, syncParticle: false);
@@ -723,7 +835,7 @@ namespace Fbt.View
                 bool projHidden = ownTeam >= 0 && p.Team != ownTeam && visionWorld != null
                     && !(FogOfWarView.TrySampleSimPointVisible(simPos, out bool projVis, ownTeam)
                         ? projVis
-                        : visionWorld.HasTeamSight(simPos, ownTeam));
+                        : (ownUnit != null ? visionWorld.HasSightFor(ownUnit, simPos) : visionWorld.HasTeamSight(simPos, ownTeam)));
                 if (fxAlive)
                 {
                     view.Effect.ClockMultiplier = clockMult;

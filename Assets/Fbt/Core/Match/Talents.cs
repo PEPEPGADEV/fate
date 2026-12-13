@@ -276,6 +276,37 @@ namespace Fbt.Core
             new TalentNodeDef(13, "billy_red_2", TalentTier.Red, 1, Array.Empty<int>(), 0.2750f, 0.7320f, RedGroup, disabled: true),
         };
 
+        /// <summary>
+        /// Hei's porcelain-mask emblem talent tree (coordinates in normalized 0..1 square emblem space, mirrored across x = 0.5):
+        /// 8 White nodes forming the outer sculpted porcelain shell (0..3 left temple, cheekbone, jawline, chin; 4..7 mirror),
+        /// 4 Yellow nodes on the inner facial plates (8 upper-left cobalt lightning bolt, 9 inner-left cheek &amp; bolt fang,
+        /// 10..11 symmetric right brow &amp; inner cheek; all 4 learnable), and 2 mutually exclusive Red capstones in the twin
+        /// slanted black almond eyes (12 left eye, 13 right eye; pick 1).
+        /// </summary>
+        public static readonly TalentNodeDef[] HeiTree =
+        {
+            // Outer left porcelain shell Whites (0..3): upper temple, outer cheekbone, jawline, left chin
+            new TalentNodeDef(HeiTalents.ExtraWireCharge, "hei_extra_wire_charge", TalentTier.White, 1, Array.Empty<int>(), 0.2401f, 0.1796f),
+            new TalentNodeDef(HeiTalents.ContractorAgility, "hei_contractor_agility", TalentTier.White, 1, Array.Empty<int>(), 0.2205f, 0.5312f),
+            new TalentNodeDef(HeiTalents.BulletproofCoat, "hei_bulletproof_coat", TalentTier.White, 1, Array.Empty<int>(), 0.2642f, 0.6780f),
+            new TalentNodeDef(HeiTalents.HighVoltageWire, "hei_high_voltage_wire", TalentTier.White, 1, Array.Empty<int>(), 0.4288f, 0.8364f),
+            // Outer right porcelain shell Whites (4..7): exact symmetric mirror
+            new TalentNodeDef(HeiTalents.ShadowStep, "hei_shadow_step", TalentTier.White, 1, Array.Empty<int>(), 0.7599f, 0.1796f),
+            new TalentNodeDef(HeiTalents.ConductiveOverload, "hei_conductive_overload", TalentTier.White, 1, Array.Empty<int>(), 0.7795f, 0.5312f),
+            new TalentNodeDef(HeiTalents.SteelThreadMastery, "hei_steel_thread_mastery", TalentTier.White, 1, Array.Empty<int>(), 0.7358f, 0.6780f),
+            new TalentNodeDef(HeiTalents.NightEyes, "hei_night_eyes", TalentTier.White, 1, Array.Empty<int>(), 0.5712f, 0.8364f),
+
+            // Inner facial plates & cobalt lightning bolt Yellows (8..11, all learnable)
+            new TalentNodeDef(HeiTalents.ShadowDouble, "hei_shadow_double", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3888f, 0.3095f, NoExclusiveGroup),
+            new TalentNodeDef(HeiTalents.FakeDeath, "hei_fake_death", TalentTier.Yellow, 1, Array.Empty<int>(), 0.3888f, 0.5961f, NoExclusiveGroup),
+            new TalentNodeDef(HeiTalents.PhantomStorm, "hei_phantom_storm", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6112f, 0.3095f, NoExclusiveGroup),
+            new TalentNodeDef(HeiTalents.DaggerNetwork, "hei_dagger_network", TalentTier.Yellow, 1, Array.Empty<int>(), 0.6112f, 0.5961f, NoExclusiveGroup),
+
+            // Twin slanted obsidian eyes Reds (12..13, pick 1): left Contractor eye, right Contractor eye
+            new TalentNodeDef(HeiTalents.ShadowInfiltration, "hei_shadow_infiltration", TalentTier.Red, 1, Array.Empty<int>(), 0.3060f, 0.4181f, RedGroup),
+            new TalentNodeDef(HeiTalents.SkyReaper, "hei_sky_reaper", TalentTier.Red, 1, Array.Empty<int>(), 0.6940f, 0.4181f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -284,6 +315,7 @@ namespace Fbt.Core
             : loadout == Loadouts.LeiHeng ? LeiHengTree
             : loadout == Loadouts.MetalBat ? MetalBatTree
             : loadout == Loadouts.Billy ? BillyTree
+            : loadout == Loadouts.Hei ? HeiTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -402,6 +434,7 @@ namespace Fbt.Core
             LeiHengTalents.OnTalentsChanged(this, hero, nodeIndex);
             MetalBatTalents.OnTalentsChanged(this, hero, nodeIndex);
             BillyTalents.OnTalentsChanged(this, hero, nodeIndex);
+            HeiTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -433,6 +466,7 @@ namespace Fbt.Core
             LeiHengTalents.OnTalentsChanged(this, hero, -1);
             MetalBatTalents.OnTalentsChanged(this, hero, -1);
             BillyTalents.OnTalentsChanged(this, hero, -1);
+            HeiTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

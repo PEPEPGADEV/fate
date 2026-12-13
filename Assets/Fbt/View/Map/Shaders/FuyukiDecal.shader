@@ -77,6 +77,7 @@ Shader "Fbt/Map/FuyukiDecal"
                 half3 nWS = (half3)NormalizeNormalPerPixel(i.normalWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
 
+                float fowVis = FbtFogVisibility(i.positionWS);
                 half3 lighting = SampleSH(nWS);
                 Light mainLight = GetMainLight(shadowCoord);
                 lighting += LightingLambert(
@@ -85,34 +86,39 @@ Shader "Fbt/Map/FuyukiDecal"
                     nWS);
 
                 #if defined(_ADDITIONAL_LIGHTS)
-                InputData inputData = (InputData)0;
-                inputData.positionWS = i.positionWS;
-                inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
-
-                uint pixelLightCount = GetAdditionalLightsCount();
-                #if USE_CLUSTER_LIGHT_LOOP
-                [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
+                if (fowVis > 0.001)
                 {
-                    CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
-                    Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
-                    lighting += LightingLambert(
-                        light.color * (light.distanceAttenuation * light.shadowAttenuation),
-                        light.direction,
-                        nWS);
+                    InputData inputData = (InputData)0;
+                    inputData.positionWS = i.positionWS;
+                    inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
+
+                    half3 addLighting = half3(0.0h, 0.0h, 0.0h);
+                    uint pixelLightCount = GetAdditionalLightsCount();
+                    #if USE_CLUSTER_LIGHT_LOOP
+                    [loop] for (uint lightIndex = 0; lightIndex < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); lightIndex++)
+                    {
+                        CLUSTER_LIGHT_LOOP_SUBTRACTIVE_LIGHT_CHECK
+                        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+                        addLighting += LightingLambert(
+                            light.color * (light.distanceAttenuation * light.shadowAttenuation),
+                            light.direction,
+                            nWS);
+                    }
+                    #endif
+
+                    LIGHT_LOOP_BEGIN(pixelLightCount)
+                        Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
+                        addLighting += LightingLambert(
+                            light.color * (light.distanceAttenuation * light.shadowAttenuation),
+                            light.direction,
+                            nWS);
+                    LIGHT_LOOP_END
+                    lighting += addLighting * (half)fowVis;
                 }
                 #endif
 
-                LIGHT_LOOP_BEGIN(pixelLightCount)
-                    Light light = GetAdditionalLight(lightIndex, inputData.positionWS, half4(1.0h, 1.0h, 1.0h, 1.0h));
-                    lighting += LightingLambert(
-                        light.color * (light.distanceAttenuation * light.shadowAttenuation),
-                        light.direction,
-                        nWS);
-                LIGHT_LOOP_END
-                #endif
-
                 #if defined(_ADDITIONAL_LIGHTS_VERTEX)
-                lighting += i.vertexLighting;
+                lighting += i.vertexLighting * (half)fowVis;
                 #endif
 
                 half3 col = tex.rgb * lighting;

@@ -354,12 +354,26 @@ namespace Fbt.View
         {
             Name = "ХЭЙ",
             ShortName = "ХЭЙ",
-            RoleSubtitle = "Чёрный Жнец · Электрический кинжал и трос (полигон)",
+            RoleSubtitle = "Чёрный Жнец · Стальной трос, тень и ток",
             AccentColor = new Color(0.28f, 0.78f, 1.00f, 1f),
+            Portrait = "Hud/hei_portrait",
+            TopBanner = "Hud/hei_top",
             Effects = new[]
             {
                 AbilityVisual.ParryEffect,
                 AbilityVisual.StunEffect,
+                AbilityVisual.HeiQHitBurstFx,
+                AbilityVisual.HeiQShockJoltFx,
+                AbilityVisual.HeiQDischargeRingFx,
+                AbilityVisual.HeiEShadowBlinkFx,
+                AbilityVisual.HeiEShadowCutFx,
+                AbilityVisual.HeiERazorCutFx,
+                AbilityVisual.HeiEImpactFx,
+                AbilityVisual.HeiWSlamCrackFx,
+                AbilityVisual.HeiWSlamRingFx,
+                AbilityVisual.HeiTPalmOrbFx,
+                AbilityVisual.HeiTBlueBurstFx,
+                AbilityVisual.HeiTBarrierShatterFx,
             },
         };
         static readonly HeroVisual Billy = new HeroVisual

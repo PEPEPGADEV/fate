@@ -28,6 +28,7 @@ namespace Fbt.View
             public string ShownOverlay;
             public long LastVisTick = -1;
             public int LastOwnTeam = -1;
+            public int LastOwnUnitId = -1;
             public bool LastFogged;
             public int ShownTeamPalette = -1;
             public int ShownPaletteVersion = -1;
@@ -146,8 +147,11 @@ namespace Fbt.View
 
                 bool isLeftSide = unit.Team == leftTeam;
                 bool isFriendly = own == null || unit.Team == ownTeam;
-                if (isLeftSide && unit.IsAlive) allyAliveCount++;
-                else if (!isLeftSide && unit.IsAlive) enemyAliveCount++;
+                bool fakeDead = !isFriendly && unit.IsAlive && unit.AppearsDeadToEnemies
+                    && (own == null || !drawnSim.HasTrueSightFor(unit, own));
+                bool dead = !unit.IsAlive || fakeDead;
+                if (isLeftSide && !dead) allyAliveCount++;
+                else if (!isLeftSide && !dead) enemyAliveCount++;
 
                 if (card.Root.parent == null || card.InAllies != isLeftSide)
                 {
@@ -155,26 +159,26 @@ namespace Fbt.View
                     (isLeftSide ? alliesContainer : enemiesContainer).Add(card.Root);
                 }
 
-                bool dead = !unit.IsAlive;
                 bool disconnected = !dead && net != null && net.IsUnitDisconnected(unit.Id);
                 bool fogged = false;
                 if (!isFriendly && !dead)
                 {
-                    if (unit.IsHiddenByItem)
+                    if (unit.IsHiddenFromMap)
                     {
                         fogged = true;
                     }
                     else if (own != null)
                     {
-                        if (drawnSim.Tick == card.LastVisTick && card.LastOwnTeam == own.Team)
+                        if (drawnSim.Tick == card.LastVisTick && card.LastOwnTeam == own.Team && card.LastOwnUnitId == own.Id)
                         {
                             fogged = card.LastFogged;
                         }
                         else
                         {
-                            fogged = !drawnSim.IsVisibleToTeam(unit, own.Team);
+                            fogged = !drawnSim.IsVisibleTo(unit, own);
                             card.LastVisTick = drawnSim.Tick;
                             card.LastOwnTeam = own.Team;
+                            card.LastOwnUnitId = own.Id;
                             card.LastFogged = fogged;
                         }
                     }
@@ -233,9 +237,10 @@ namespace Fbt.View
                 HudChrome.SetDisplay(card.BountyPickMark, canPickBounty);
 
                 var hpSettings = GameSettings.Current;
+                bool hideEnemyHp = !isFriendly && !dead && unit.HidesHealthFromEnemies;
                 bool isSpectatorAlly = own == null && HudChrome.SpectatorTeam >= 0 && isLeftSide;
                 var hpTeam = (isOwn || isSpectatorAlly) ? HealthBarTeam.Own : isLeftSide ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
-                int hpPaletteKey = ((int)hpTeam << 1) | (fogged ? 1 : 0);
+                int hpPaletteKey = ((int)hpTeam << 2) | (fogged ? 2 : 0) | (hideEnemyHp ? 1 : 0);
                 var activeUiStyle = HudStyleEngine.ActiveStyle;
                 if (card.ShownTeamPalette != hpPaletteKey
                     || card.ShownPaletteVersion != hpSettings.HealthBarPaletteVersion
@@ -244,22 +249,29 @@ namespace Fbt.View
                     card.ShownTeamPalette = hpPaletteKey;
                     card.ShownPaletteVersion = hpSettings.HealthBarPaletteVersion;
                     card.ShownUiStyle = activeUiStyle;
-                    Color resolved = hpSettings.ResolveHealthBarColor(hpTeam, in HudStyleEngine.Current, out bool isCustom);
-                    bool allyUsesOwn = hpTeam == HealthBarTeam.Ally && hpSettings.AllyHealthBarMatchesOwn;
-                    if (isCustom || allyUsesOwn)
+                    if (hideEnemyHp)
                     {
-                        Color fill = fogged ? Color.Lerp(resolved, new Color(0.36f, 0.36f, 0.40f, 1f), 0.58f) : resolved;
-                        fill.a = 1f;
-                        card.HpFill.style.backgroundColor = fill;
+                        card.HpFill.style.backgroundColor = new Color(0.08f, 0.09f, 0.12f, 1f);
                     }
                     else
                     {
-                        card.HpFill.style.backgroundColor = StyleKeyword.Null;
+                        Color resolved = hpSettings.ResolveHealthBarColor(hpTeam, in HudStyleEngine.Current, out bool isCustom);
+                        bool allyUsesOwn = hpTeam == HealthBarTeam.Ally && hpSettings.AllyHealthBarMatchesOwn;
+                        if (isCustom || allyUsesOwn)
+                        {
+                            Color fill = fogged ? Color.Lerp(resolved, new Color(0.36f, 0.36f, 0.40f, 1f), 0.58f) : resolved;
+                            fill.a = 1f;
+                            card.HpFill.style.backgroundColor = fill;
+                        }
+                        else
+                        {
+                            card.HpFill.style.backgroundColor = StyleKeyword.Null;
+                        }
                     }
                 }
 
-                bool hideEnemyHp = !isFriendly && !dead && unit.HidesHealthFromEnemies;
-                float hpFrac = dead || hideEnemyHp ? 0f
+                float hpFrac = dead ? 0f
+                    : hideEnemyHp ? 1f
                     : fogged ? card.LastVisibleHp
                     : unit.MaxHealth > 0f ? Mathf.Clamp01(unit.Health / unit.MaxHealth) : 0f;
                 if (!fogged && !dead && !hideEnemyHp) card.LastVisibleHp = hpFrac;

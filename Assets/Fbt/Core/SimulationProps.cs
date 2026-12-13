@@ -29,7 +29,7 @@ namespace Fbt.Core
                 var u = units[i];
                 if (u == null || u.Kind != UnitKind.Hero) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
-                    if (u.abilities[a].InteractivePropReach(u) > 0f) return true;
+                    if (u.abilities[a].EnablesProceduralMapClutter(u)) return true;
             }
             return false;
         }
@@ -91,6 +91,56 @@ namespace Fbt.Core
             return MapPropKind.TrashBin;
         }
 
+        /// <summary>Begins continuous ability-driven airborne carry of a static or resting map prop (AirDuration = 0).</summary>
+        public DynamicMapProp BeginPropCarry(int propId, Unit owner)
+        {
+            if (propId < 0) return null;
+            var dp = FindDynamicProp(propId);
+            if (dp != null)
+            {
+                if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) return null;
+                dp.State = DynamicPropState.Airborne;
+                dp.AirElapsed = 0f;
+                dp.AirDuration = 0f;
+                dp.PeakHeight = 0f;
+                dp.ShieldLevel = 0;
+                dp.OwnerId = owner?.Id ?? -1;
+                dp.Team = owner?.Team ?? -1;
+                return dp;
+            }
+            if (Nav == null || propId >= Nav.PropCount) return null;
+            var def = Nav.Props[propId];
+            dp = new DynamicMapProp
+            {
+                Id = def.Id,
+                Kind = def.Kind,
+                State = DynamicPropState.Airborne,
+                Position = def.Position,
+                YawRad = def.YawRad,
+                Radius = def.Radius,
+                AirElapsed = 0f,
+                AirDuration = 0f,
+                PeakHeight = 0f,
+                ShieldLevel = 0,
+                OwnerId = owner?.Id ?? -1,
+                Team = owner?.Team ?? -1,
+            };
+            dynamicProps.Add(dp);
+            return dp;
+        }
+
+        /// <summary>Updates live position, height above ground, and yaw of a carried airborne map prop.</summary>
+        public void UpdateCarriedProp(int propId, Vector2 pos, float aboveGround, float yawRad)
+        {
+            var dp = FindDynamicProp(propId);
+            if (dp == null || dp.State != DynamicPropState.Airborne) return;
+            if (IsFinite(pos)) dp.Position = pos;
+            if (float.IsFinite(aboveGround)) dp.PeakHeight = Math.Clamp(aboveGround, 0f, 2500f);
+            if (float.IsFinite(yawRad)) dp.YawRad = yawRad;
+            dp.AirDuration = 0f;
+            dp.AirElapsed = 0f;
+        }
+
         /// <summary>Marks a static or dynamic prop as currently in flight, returning its live record (or null if unavailable).</summary>
         public DynamicMapProp TakeMapPropForLaunch(int propId, out bool wasAirborne)
         {
@@ -100,7 +150,9 @@ namespace Fbt.Core
             {
                 if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) return null;
                 wasAirborne = dp.State == DynamicPropState.Airborne;
+                float launchHeight = wasAirborne ? Math.Clamp(dp.CurrentHeight, 0f, 2500f) : 0f;
                 dp.State = DynamicPropState.InFlight;
+                dp.PeakHeight = launchHeight;
                 dp.ShieldLevel = 0;
                 dp.AirElapsed = dp.AirDuration;
                 return dp;
@@ -234,6 +286,7 @@ namespace Fbt.Core
         {
             dynamicProps.Clear();
             nextTempPropId = DynamicMapProp.TempIdBase;
+            ResetElectrifiedProps();
         }
 
         void StepDynamicProps()
@@ -242,7 +295,7 @@ namespace Fbt.Core
             for (int i = 0; i < dynamicProps.Count; i++)
             {
                 var dp = dynamicProps[i];
-                if (dp.State != DynamicPropState.Airborne) continue;
+                if (dp.State != DynamicPropState.Airborne || dp.AirDuration <= 1e-4f) continue;
                 var owner = dp.OwnerId >= 0 ? GetUnit(dp.OwnerId) : null;
                 float dt = TickDt * (owner != null ? owner.TimeScale : GlobalTimeScale);
                 dp.AirElapsed += dt;
@@ -404,7 +457,17 @@ namespace Fbt.Core
         /// Traces segment [<paramref name="from"/>, <paramref name="to"/>] against intact static and resting/airborne dynamic map props,
         /// returning the earliest intersection point and outward normal.
         /// </summary>
-        public bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
+        public bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal) =>
+            TryFindPropSegmentHit(from, to, radius, filter: null, out hitPropId, out hitPoint, out hitNormal);
+
+        public bool TryFindPropSegmentHit(
+            Vector2 from,
+            Vector2 to,
+            float radius,
+            Func<int, MapPropKind, bool> filter,
+            out int hitPropId,
+            out Vector2 hitPoint,
+            out Vector2 hitNormal)
         {
             hitPropId = -1;
             hitPoint = to;
@@ -420,9 +483,17 @@ namespace Fbt.Core
             Vector2 bestNormal = default;
             float extraR = MathF.Max(0f, radius);
 
-            void TestCircle(int id, Vector2 center, float propRadius)
+            void TestCircle(int id, MapPropKind kind, Vector2 center, float propRadius)
             {
                 if (propRadius < 18f) return;
+                if (filter != null)
+                {
+                    if (!filter(id, kind)) return;
+                }
+                else if (kind == MapPropKind.Manhole)
+                {
+                    return;
+                }
                 float r = propRadius + extraR;
                 var oc = from - center;
                 float b = Vector2.Dot(oc, dir);
@@ -455,16 +526,18 @@ namespace Fbt.Core
             {
                 var dp = dynamicProps[i];
                 if (dp.State == DynamicPropState.InFlight || dp.State == DynamicPropState.Broken) continue;
-                TestCircle(dp.Id, dp.Position, dp.Radius);
+                TestCircle(dp.Id, dp.Kind, dp.Position, dp.Radius);
             }
             if (Nav != null && Nav.PropCount > 0)
             {
+                bool allowClutter = HasInteractivePropBatter();
                 var props = Nav.Props;
                 for (int i = 0; i < props.Length; i++)
                 {
                     var pr = props[i];
                     if (FindDynamicProp(pr.Id) != null) continue;
-                    TestCircle(pr.Id, pr.Position, pr.Radius);
+                    if (MapPropDef.IsProceduralClutterKind(pr.Kind) && !allowClutter) continue;
+                    TestCircle(pr.Id, pr.Kind, pr.Position, pr.Radius);
                 }
             }
             hitPropId = bestPropId;
@@ -554,7 +627,12 @@ namespace Fbt.Core
                     w.Write(dp.OwnerId);
                     w.Write((sbyte)dp.Team);
                 }
+                else if (dp.State == DynamicPropState.InFlight)
+                {
+                    w.Write(dp.PeakHeight);
+                }
             }
+            WriteElectrifiedProps(w);
         }
 
         internal void ReadDynamicProps(BinaryReader r)
@@ -600,8 +678,15 @@ namespace Fbt.Core
                     if (dp.AirDuration > 30f || dp.ShieldLevel > 6 || (dp.OwnerId != -1 && GetUnit(dp.OwnerId) == null))
                         throw new InvalidDataException("Bad airborne prop state.");
                 }
+                else if (dp.State == DynamicPropState.InFlight)
+                {
+                    dp.PeakHeight = ReadFiniteNonNegative(r, "in-flight prop start height");
+                    if (dp.PeakHeight > 3000f)
+                        throw new InvalidDataException("Bad in-flight prop start height.");
+                }
                 dynamicProps.Add(dp);
             }
+            ReadElectrifiedProps(r);
         }
     }
 }

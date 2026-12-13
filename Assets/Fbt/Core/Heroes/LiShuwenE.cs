@@ -296,7 +296,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster)) continue;
                 if (!TryPredictCorridorTarget(sim, caster, u, dir, castLeadRemaining, baseReach, combined, combinedSq, forward,
                         out _, out float along, out _))
                     continue;
@@ -318,7 +318,7 @@ namespace Fbt.Core
                     var u = units[i];
                     if (!sim.CanHitEnemy(caster, u, isDirect: true)) continue;
                     TryPushPast(u.Position);
-                    if (u.Knockback != null && castLeadSeconds > 1e-4f && sim.IsVisibleToTeam(u, caster.Team))
+                    if (u.Knockback != null && castLeadSeconds > 1e-4f && sim.IsVisibleTo(u, caster))
                         TryPushPast(PredictKnockbackPosition(sim, caster, u, castLeadSeconds));
                 }
                 if (bestNeeded <= reach + 1e-3f) break;
@@ -390,7 +390,7 @@ namespace Fbt.Core
                 for (int i = 0; i < units.Count; i++)
                 {
                     var u = units[i];
-                    if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                    if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster)) continue;
                     if (!TryPredictCorridorTarget(sim, caster, u, dir, 0f, baseReach, combined, combinedSq, forward,
                             out var targetPos, out float along, out float entry))
                         continue;

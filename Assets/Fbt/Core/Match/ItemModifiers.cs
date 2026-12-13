@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Numerics;
 
 namespace Fbt.Core
 {
@@ -219,6 +220,83 @@ namespace Fbt.Core
             ViewerTeam = r.ReadSByte();
             if (ViewerTeam < 0 || ViewerTeam > 1)
                 throw new InvalidDataException("Bad Dust reveal modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Kaleidoscope (WC3 jo_fbt I02Z / A0CM): marks caster's current position, increases incoming damage
+    /// by +15% for 3 s, and on expiry removes stun and teleports the hero back to the marked location.
+    /// </summary>
+    public sealed class KaleidoscopeModifier : Modifier
+    {
+        public Vector2 MarkedPosition { get; internal set; }
+        public float TotalDuration { get; internal set; } = 3f;
+        public float DamageAmpPercent { get; internal set; } = 15f;
+
+        public override float IncomingDamageAmpPercent => DamageAmpPercent;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            Remaining -= dt;
+            if (Remaining > 1e-4f) return false;
+            unit.modifiers.Remove(this);
+            sim.FinishKaleidoscope(unit, this);
+            return false;
+        }
+
+        public static KaleidoscopeModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is KaleidoscopeModifier k) return k;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w)
+        {
+            w.Write(MarkedPosition.X);
+            w.Write(MarkedPosition.Y);
+            w.Write(TotalDuration);
+            w.Write(DamageAmpPercent);
+        }
+
+        internal override void Read(BinaryReader r)
+        {
+            MarkedPosition = new Vector2(r.ReadSingle(), r.ReadSingle());
+            TotalDuration = r.ReadSingle();
+            DamageAmpPercent = r.ReadSingle();
+            if (!Simulation.IsFinite(MarkedPosition)
+                || !(TotalDuration > 0f && TotalDuration <= 60f) || float.IsNaN(TotalDuration)
+                || !(DamageAmpPercent >= 0f && DamageAmpPercent <= 300f) || float.IsNaN(DamageAmpPercent))
+                throw new InvalidDataException("Bad Kaleidoscope modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Victim crushed flat into a pancake by PvZ Squash ("Кабачок"): stuns and visually squashes
+    /// the victim flat into the ground for the stun duration (dispellable debuff).
+    /// </summary>
+    public sealed class SquashFlattenedModifier : Modifier
+    {
+        public float TotalDuration { get; internal set; } = 1.5f;
+        public override bool Stuns => true;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+
+        public static SquashFlattenedModifier Of(Unit unit)
+        {
+            if (unit != null)
+                for (int i = 0; i < unit.modifiers.Count; i++)
+                    if (unit.modifiers[i] is SquashFlattenedModifier s) return s;
+            return null;
+        }
+
+        internal override void Write(BinaryWriter w) => w.Write(TotalDuration);
+
+        internal override void Read(BinaryReader r)
+        {
+            TotalDuration = r.ReadSingle();
+            if (!(TotalDuration > 0f && TotalDuration <= 30f) || float.IsNaN(TotalDuration))
+                throw new InvalidDataException("Bad Squash flattened modifier.");
         }
     }
 }

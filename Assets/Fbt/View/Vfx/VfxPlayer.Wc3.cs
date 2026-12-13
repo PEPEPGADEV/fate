@@ -44,6 +44,13 @@ namespace Fbt.View
                 if (!Destroyed && Mdx != null)
                     Mdx.HueShift = hueShift;
             }
+
+            /// <summary>Forces PRE2 particles to simulate in local model space so moving blade/hand attachments never lag behind.</summary>
+            public void SetForceModelSpace(bool value)
+            {
+                if (!Destroyed && Mdx != null)
+                    Mdx.ForceModelSpace = value;
+            }
         }
 
         /// <summary>Live WC3 weapon ribbon trail bound to two animated transforms (blade hilt and tip).</summary>
@@ -97,7 +104,7 @@ namespace Fbt.View
 
         void DisposeWc3()
         {
-            foreach (var mat in wc3Materials.Values) if (mat != null) Destroy(mat);
+            foreach (var mat in wc3Materials.Values) DestroySafe(mat);
             wc3Materials.Clear();
             mdxPool.Clear();
             precachedMdxDefs.Clear();

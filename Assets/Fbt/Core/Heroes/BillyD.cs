@@ -392,7 +392,7 @@ namespace Fbt.Core
             if (WantedPingActive)
             {
                 WantedPingRemaining = Math.Max(0f, WantedPingRemaining - globalDt);
-                if (!validActive || WantedPingRemaining <= 1e-4f || sim.IsVisibleToTeam(target, caster.Team))
+                if (!validActive || WantedPingRemaining <= 1e-4f || sim.IsVisibleTo(target, caster))
                     ClearWantedPing();
             }
 
@@ -404,7 +404,7 @@ namespace Fbt.Core
             {
                 float maxDistSq = BillyTalents.WantedSenseRadius * BillyTalents.WantedSenseRadius;
                 if (Vector2.DistanceSquared(caster.Position, target.Position) <= maxDistSq
-                    && !sim.IsVisibleToTeam(target, caster.Team))
+                    && !sim.IsVisibleTo(target, caster))
                 {
                     WantedPingActive = true;
                     WantedPingPos = target.Position;

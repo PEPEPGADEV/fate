@@ -176,7 +176,7 @@ namespace Fbt.Core
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             !RequiresUnitTarget || (target.Unit != null && target.Unit != caster && target.Unit.IsTargetable
-                && sim.IsVisibleToTeam(target.Unit, caster.Team));
+                && sim.IsVisibleTo(target.Unit, caster));
 
         internal bool Recast(Simulation sim, Unit caster, CastTarget target = default)
         {

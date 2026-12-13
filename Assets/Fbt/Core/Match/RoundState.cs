@@ -92,6 +92,8 @@ namespace Fbt.Core
         public float BuyTimeDuration { get; set; }
         public float BuyTimeRemaining { get; internal set; }
         public bool InBuyPhase => Enabled && Active && BuyTimeRemaining > 0f;
+        /// <summary>True in sandbox/solo modes where matches have no Buy Phase (either rounds disabled, zero buy time, or no-time-limit training).</summary>
+        public bool HasNoBuyPhase => !Enabled || BuyTimeDuration <= 1e-4f || NoTimeLimit;
         public RoundEndReason LastEndReason { get; internal set; }
         public sbyte LastRoundWinner { get; internal set; } = -1;
         public int Team0Score { get; internal set; }
@@ -447,7 +449,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!Simulation.IsRoundHero(u) || !u.IsAlive || u.IsHiddenByItem
+                if (!Simulation.IsRoundHero(u) || !u.IsAlive || u.IsHiddenFromMap
                     || (u.IsComboProtected && sim.UnitHeight(u) > ZoneMaxHeight)
                     || IsExcludedByAbility(u))
                     continue;

@@ -1062,9 +1062,9 @@ namespace Fbt.View
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || !u.IsAlive || u.Team == own.Team || u.IsHiddenByItem) continue;
+                if (u == null || !u.IsAlive || u.Team == own.Team || u.IsHiddenFromMap) continue;
                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active && u.MasterState != MasterState.LenLastStand) continue;
-                if (world.IsCamouflagedFrom(u, own.Team) || !world.IsVisibleToTeam(u, own.Team)) continue;
+                if (world.IsCamouflagedFrom(u, own) || !world.IsVisibleTo(u, own)) continue;
 
                 float dx = u.Position.X - own.Position.X;
                 float dy = u.Position.Y - own.Position.Y;

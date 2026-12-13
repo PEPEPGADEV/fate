@@ -158,6 +158,11 @@ namespace Fbt.Core
                     ExecuteGuardCharm(unit, slot);
                     executed = true;
                     break;
+                case ItemId.Kaleidoscope:
+                    BreakInvisForItem(unit);
+                    ExecuteKaleidoscope(unit, slot);
+                    executed = true;
+                    break;
                 case ItemId.TohsakaTokiomi:
                 case ItemId.Bat:
                 case ItemId.Kawarimi:
@@ -226,6 +231,11 @@ namespace Fbt.Core
                 case ItemId.Strashilka:
                     BreakInvisForItem(unit);
                     ExecuteStrashilka(unit, slot, point);
+                    executed = true;
+                    break;
+                case ItemId.Squash:
+                    BreakInvisForItem(unit);
+                    ExecutePlantSquash(unit, slot, point);
                     executed = true;
                     break;
                 case ItemId.BlinkDagger:
@@ -396,7 +406,7 @@ namespace Fbt.Core
         bool ExecutePigBrick(Unit hero, int slot, int targetUnitId)
         {
             var target = GetUnit(targetUnitId);
-            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero.Team) || !IsVisibleToTeam(target, hero.Team))
+            if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                 return false;
             float range = ItemCatalog.CastRange(ItemId.PigBrick);
             if (Vector2.DistanceSquared(hero.Position, SeenPosition(hero, target)) > range * range)
@@ -576,6 +586,50 @@ namespace Fbt.Core
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.GuardCharm);
         }
 
+        // ── Kaleidoscope (WC3 jo_fbt I02Z / A0CM) ────────────────────────────
+
+        void ExecuteKaleidoscope(Unit hero, int slot)
+        {
+            float duration = ItemCatalog.KaleidoscopeDuration;
+            if (IsAuthority && duration > 0f)
+            {
+                hero.modifiers.RemoveAll(m => m is KaleidoscopeModifier);
+                hero.modifiers.Add(new KaleidoscopeModifier
+                {
+                    Parent = hero,
+                    Caster = hero,
+                    Remaining = duration,
+                    TotalDuration = duration,
+                    MarkedPosition = hero.Position,
+                    DamageAmpPercent = ItemCatalog.KaleidoscopeDamageAmpPercent,
+                });
+            }
+            StartItemCooldown(hero, slot, ItemId.Kaleidoscope, ItemCatalog.KaleidoscopeCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.Kaleidoscope, position: hero.Position);
+        }
+
+        internal void FinishKaleidoscope(Unit hero, KaleidoscopeModifier mod)
+        {
+            if (!IsAuthority || hero == null || !hero.IsAlive) return;
+            if (hero.IsComboProtected || hero.IsAnchored) return;
+
+            for (int i = hero.modifiers.Count - 1; i >= 0; i--)
+            {
+                var m = hero.modifiers[i];
+                if (m.Stuns && m.CanDispel(strong: true, buffs: false, debuffs: true))
+                {
+                    hero.modifiers.RemoveAt(i);
+                    m.OnDispelled(this, hero);
+                }
+            }
+            hero.Knockback = null;
+
+            var fromPos = hero.Position;
+            if (!MasterCore.TryTeleportHero(this, hero, mod.MarkedPosition)) return;
+            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.Kaleidoscope, secondaryId: 0, position: fromPos);
+            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.Kaleidoscope, secondaryId: 1, position: hero.Position);
+        }
+
         // ── Vanish Step (items/vanish_step.lua) ──────────────────────────────
 
         void ExecuteVanishStep(Unit hero, int slot, Vector2 point)
@@ -711,7 +765,7 @@ namespace Fbt.Core
                 case ItemId.Bat:
                 {
                     var attacker = charm.AttackerId >= 0 ? GetUnit(charm.AttackerId) : null;
-                    if (attacker == null || !attacker.IsAlive || attacker.Team == parent.Team || attacker.IsComboProtected || !IsVisibleToTeam(attacker, parent.Team)) return;
+                    if (attacker == null || !attacker.IsAlive || attacker.Team == parent.Team || attacker.IsComboProtected || !IsVisibleTo(attacker, parent)) return;
                     var behind = attacker.Position - MasterCore.SafeForward(attacker) * ItemCatalog.BatBehindDistance;
                     if (!MasterCore.TryTeleportHero(this, parent, behind)) return;
                     Face(parent, attacker.Position - parent.Position, instant: true);

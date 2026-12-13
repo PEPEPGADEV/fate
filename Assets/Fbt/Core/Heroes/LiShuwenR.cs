@@ -131,14 +131,14 @@ namespace Fbt.Core
             if (caster.Casting == this) return true;
             if (target.Unit == null) return LiShuwenTalents.HasPhantomAssault(caster);
             return sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && sim.IsVisibleToTeam(target.Unit, caster.Team);
+                && sim.IsVisibleTo(target.Unit, caster);
         }
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target)
         {
             if (target.Unit == null) return LiShuwenTalents.HasPhantomAssault(caster);
             return sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && sim.IsVisibleToTeam(target.Unit, caster.Team)
+                && sim.IsVisibleTo(target.Unit, caster)
                 && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= LeashRange * LeashRange;
         }
 

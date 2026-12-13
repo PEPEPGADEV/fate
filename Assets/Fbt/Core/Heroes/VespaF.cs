@@ -300,7 +300,7 @@ namespace Fbt.Core
             if (target == null || !target.IsAlive) return false;
             if (target.LastTeleportTick != flurryStartTeleportTick || target.LastBlinkTick != flurryStartBlinkTick)
                 return true;
-            if (!sim.IsVisibleToTeam(target, caster.Team))
+            if (!sim.IsVisibleTo(target, caster))
                 return true;
             var seen = sim.SeenPosition(caster, target);
             if (Vector2.DistanceSquared(seen, flurryTargetPos) > FlurryMaxTargetJump * FlurryMaxTargetJump)

@@ -69,7 +69,7 @@ namespace Fbt.Core
         {
             if (hero == null) return null;
             for (int i = 0; i < hero.abilities.Count; i++)
-                if (hero.abilities[i] is IRangedBasicAttackAbility r) return r;
+                if (hero.abilities[i] is IRangedBasicAttackAbility r && r.IsRangedBasicAttackActive(hero)) return r;
             return null;
         }
 
@@ -86,7 +86,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (!IsValidAttackTarget(hero, u) || !IsVisibleToTeam(u, hero.Team)) continue;
+                if (!IsValidAttackTarget(hero, u) || !IsVisibleTo(u, hero)) continue;
                 var seen = SeenPosition(hero, u);
                 float dPoint = Vector2.DistanceSquared(seen, point);
                 float dSelf = Vector2.DistanceSquared(seen, hero.Position);
@@ -110,7 +110,7 @@ namespace Fbt.Core
                 hero.AttackSwingRemaining = 0f;
                 return false;
             }
-            if (!IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
+            if (!IsValidAttackTarget(hero, target) || !IsVisibleTo(target, hero))
                 return false;
             if (allowCancel)
             {
@@ -158,7 +158,7 @@ namespace Fbt.Core
         bool StepWardAttack(Unit hero, float dt)
         {
             var target = GetUnit(hero.AttackWardId);
-            if (hero.IsDisarmed || !IsValidAttackTarget(hero, target) || !IsVisibleToTeam(target, hero.Team))
+            if (hero.IsDisarmed || !IsValidAttackTarget(hero, target) || !IsVisibleTo(target, hero))
             {
                 hero.AttackWardId = -1;
                 hero.AttackSwingRemaining = 0f;
@@ -286,6 +286,83 @@ namespace Fbt.Core
             StrashilkaMineAbility.Of(mine)?.Arm();
         }
 
+        // ── PvZ Squash ("Кабачок") ───────────────────────────────────────────
+
+        void ExecutePlantSquash(Unit hero, int slot, Vector2 point)
+        {
+            float range = ItemCatalog.CastRange(ItemId.Squash);
+            var pos = MasterCore.ClampTeleportLocation(hero, point, range);
+            if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
+
+            ConsumeItemCharge(hero, slot, ItemId.Squash, ItemCatalog.SquashCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.Squash, position: pos);
+            if (!IsAuthority) return;
+
+            var squash = SpawnOrReuseStrashilkaUnit(hero, Loadouts.Squash, pos);
+            var aimDir = TryDirection(hero.Position, pos, out var d, out _) ? d : MasterCore.SafeForward(hero);
+            Face(squash, aimDir, instant: true);
+            SquashAbility.Of(squash)?.Arm(squash);
+        }
+
+        internal void DetonateSquashImpact(Unit squash, Vector2 landPos)
+        {
+            if (!IsAuthority || squash == null) return;
+            var ownerHero = GetHero(squash) ?? squash;
+
+            float directR = ItemCatalog.SquashDirectRadius;
+            float outerR = ItemCatalog.SquashImpactRadius;
+            float directR2 = directR * directR;
+            float outerR2 = outerR * outerR;
+            int combatLevel = BoostItemCombatLevel(ownerHero, ItemCatalog.CombatLevelOf(ItemId.Squash));
+            bool directHitAny = false;
+
+            var prevSource = activeDamageSource;
+            activeDamageSource = DamageSourceKind.Item;
+            activeDamageAbilityCode = -(int)ItemId.Squash - 2;
+            try
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.Kind == UnitKind.Ward || !CanHitEnemy(squash, u, isDirect: false)) continue;
+                    float d2 = Vector2.DistanceSquared(u.Position, landPos);
+                    if (d2 > outerR2) continue;
+
+                    bool direct = d2 <= directR2;
+                    float dmg = direct ? ItemCatalog.SquashDirectDamage : ItemCatalog.SquashDamage;
+                    float stun = direct ? ItemCatalog.SquashDirectStunDuration : ItemCatalog.SquashStunDuration;
+
+                    var travel = TryDirection(landPos, u.Position, out var dir, out _) ? dir : MasterCore.SafeForward(squash);
+                    float estDmg = EstimateHitDamage(ownerHero, u, dmg, magical: true);
+                    var def = ResolveDefense(u, combatLevel, travel, landPos, canParry: false, out _, blockedDamage: estDmg, attacker: ownerHero);
+                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                    if (direct) directHitAny = true;
+                    ApplyMagicalDamage(ownerHero, u, dmg);
+                    if (stun > 0f && u.IsAlive && u.IsTargetable)
+                    {
+                        if (direct)
+                        {
+                            var flat = ApplyModifier<SquashFlattenedModifier>(u, ownerHero, stun);
+                            if (flat != null) flat.TotalDuration = stun;
+                        }
+                        else
+                        {
+                            ApplyModifier<StunModifier>(u, ownerHero, stun);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                activeDamageAbilityCode = int.MinValue;
+                activeDamageSource = prevSource;
+            }
+
+            // SecondaryId 3 = direct pancake crush (clean, no hit VFX); SecondaryId 2 = miss/splash-only (ground crack + rings).
+            EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: directHitAny ? 3 : 2, position: landPos);
+        }
+
         internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
         {
             if (!IsAuthority || ownerHero == null || victim == null) return;
@@ -337,7 +414,7 @@ namespace Fbt.Core
                 case ItemTargetKind.UnitEnemy:
                 {
                     var target = GetUnit(targetUnitId);
-                    if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero.Team) || !IsVisibleToTeam(target, hero.Team))
+                    if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                         return false;
                     float range = ItemCatalog.CastRange(id);
                     var seen = SeenPosition(hero, target);
@@ -439,7 +516,69 @@ namespace Fbt.Core
             return true;
         }
 
-        // ── Vision & True Sight ──────────────────────────────────────────────
+        // ── Global Environment & Vision / True Sight ─────────────────────────
+
+        /// <summary>True while any active ability forces the arena into night lighting.</summary>
+        public bool IsNightForced
+        {
+            get
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u == null || u.Kind != UnitKind.Hero) continue;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a].ForcesNightSkyActive(u)) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>True while any active ability electrifies conductive map props.</summary>
+        public bool AreConductivePropsElectrified
+        {
+            get
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u == null || u.Kind != UnitKind.Hero) continue;
+                    for (int a = 0; a < u.abilities.Count; a++)
+                        if (u.abilities[a].ElectrifiesConductivePropsActive(u)) return true;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// True when an opposing hero's active ability strips shared ally vision from <paramref name="team"/>
+        /// and optionally caps personal vision radius via <paramref name="visionCap"/>.
+        /// </summary>
+        public bool TryGetEnemyVisionIsolation(int team, out float visionCap)
+        {
+            bool isolated = false;
+            visionCap = -1f;
+            if (team < 0) return false;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || u.Kind != UnitKind.Hero || u.Team == team) continue;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a].IsolatesEnemyVisionActive(u, out float cap))
+                    {
+                        isolated = true;
+                        if (cap >= 0f && (visionCap < 0f || cap < visionCap))
+                            visionCap = cap;
+                    }
+                }
+            }
+            return isolated;
+        }
+
+        /// <summary>True when <paramref name="viewer"/> currently has personal-only vision (no shared sight from allies, wards, base, or capture zone).</summary>
+        public bool IsVisionIsolated(Unit viewer) =>
+            viewer != null && TryGetEnemyVisionIsolation(viewer.Team, out _);
 
         public VisionProfile GetUnitVision(Unit unit)
         {
@@ -448,12 +587,14 @@ namespace Fbt.Core
             {
                 UnitKind.Hero or UnitKind.Decoy => HeroVisionRange,
                 UnitKind.Master when unit.MasterState == MasterState.Active || unit.MasterState == MasterState.LenLastStand => MasterVisionRange,
-                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter => MasterVisionRange,
+                UnitKind.Summon when unit.Loadout != Loadouts.StrashilkaMine && unit.Loadout != Loadouts.StrashilkaHunter && unit.Loadout != Loadouts.Squash => MasterVisionRange,
                 UnitKind.Ward when unit.Loadout == Loadouts.WardObserver => ObserverWardVisionRange,
                 _ => 0f,
             };
             if (baseRadius <= 0f) return default;
             float visionPct = 0f, visionFlat = 0f, visionCap = -1f;
+            if (TryGetEnemyVisionIsolation(unit.Team, out float isolatedCap) && isolatedCap >= 0f)
+                visionCap = isolatedCap;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IPassiveStatsAbility ps) visionFlat += ps.VisionRadiusBonus(unit);
             for (int i = 0; i < unit.modifiers.Count; i++)
@@ -583,6 +724,10 @@ namespace Fbt.Core
         public bool IsCamouflagedFrom(Unit target, int viewerTeam) =>
             target != null && target.IsCamouflaged && (viewerTeam < 0 || !HasTrueSight(target, viewerTeam));
 
+        /// <summary>True when <paramref name="target"/> is optically camouflaged and not exposed by True Sight for <paramref name="viewer"/>.</summary>
+        public bool IsCamouflagedFrom(Unit target, Unit viewer) =>
+            target != null && target.IsCamouflaged && (viewer == null || !HasTrueSightFor(target, viewer));
+
         /// <summary>True when <paramref name="target"/> ignores non-direct AoE hits from <paramref name="attackerTeam"/>.</summary>
         public bool IsDirectOnlyFrom(Unit target, int attackerTeam) =>
             target != null && (target.IsDirectOnly || IsCamouflagedFrom(target, attackerTeam));
@@ -598,9 +743,71 @@ namespace Fbt.Core
             return false;
         }
 
+        /// <summary>True if <paramref name="viewer"/> personally has sight of <paramref name="point"/> (isolated vision excludes allies, wards, base, and capture zone).</summary>
+        public bool HasSightFor(Unit viewer, Vector2 point, bool ignoreWardsAndZone = false)
+        {
+            if (viewer == null) return true;
+            if (!IsVisionIsolated(viewer)) return HasTeamSight(point, viewer.Team, ignoreWardsAndZone);
+            if (Nav == null || !Nav.IsLoaded) return true;
+            if (!viewer.IsAlive || viewer.IsHiddenByItem) return false;
+            var vision = GetUnitVision(viewer);
+            return vision.MaxRadius > 0f && vision.Contains(viewer.Position, point)
+                && (vision.Unobstructed || Nav.HasLineOfSight(viewer.Position, point));
+        }
+
+        /// <summary>True if <paramref name="viewer"/> personally has True Sight over <paramref name="target"/> (isolated vision excludes allies' wards and true-sight auras).</summary>
+        public bool HasTrueSightFor(Unit target, Unit viewer)
+        {
+            if (target == null) return false;
+            if (viewer == null) return false;
+            if (!IsVisionIsolated(viewer)) return HasTrueSight(target, viewer.Team);
+            if (HasUnitTargetReveal(viewer, target) || HasModifierTrueSightReveal(target, viewer.Team)) return true;
+            if (!viewer.IsAlive || viewer.IsHiddenByItem) return false;
+            bool grantsTrueSight = false;
+            for (int a = 0; a < viewer.abilities.Count; a++)
+            {
+                if (viewer.abilities[a].GrantsTrueSightInVision(viewer))
+                {
+                    grantsTrueSight = true;
+                    break;
+                }
+            }
+            if (!grantsTrueSight) return false;
+            var vision = GetUnitVision(viewer);
+            return vision.MaxRadius > 0f && vision.Contains(viewer.Position, target.Position)
+                && (vision.Unobstructed || Nav == null || !Nav.IsLoaded || Nav.HasLineOfSight(viewer.Position, target.Position));
+        }
+
+        internal static bool HasUnitTargetReveal(Unit viewer, Unit target)
+        {
+            if (viewer == null || !viewer.IsAlive || target == null || !target.IsAlive) return false;
+            for (int a = 0; a < viewer.abilities.Count; a++)
+                if (viewer.abilities[a].RevealsTargetWithTrueSight(viewer, target)) return true;
+            return false;
+        }
+
+        /// <summary>True when <paramref name="target"/> is visible to <paramref name="viewer"/>, enforcing personal-only vision while isolated.</summary>
+        public bool IsVisibleTo(Unit target, Unit viewer)
+        {
+            if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
+            if (viewer == null) return true;
+            if (!IsVisionIsolated(viewer)) return IsVisibleToTeam(target, viewer.Team);
+            if (target.Team == viewer.Team) return true;
+            if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
+                return false;
+            bool selfRevealed = (target.RevealsOwnerToEnemies && !HasLenStealth(target)) || HasUnitTargetReveal(viewer, target);
+            bool modFogReveal = HasModifierFogReveal(target, viewer.Team);
+            bool personalEnemyFog = viewer.IsAlive && viewer.GrantsEnemyFogVision;
+            bool fogBypass = selfRevealed || modFogReveal || (target.Kind != UnitKind.Ward
+                && !(target.Kind == UnitKind.Master && target.MasterState != MasterState.Active && target.MasterState != MasterState.LenLastStand)
+                && personalEnemyFog);
+            if (!fogBypass && !HasSightFor(viewer, target.Position, ignoreWardsAndZone: HasUpgradedLenStealth(target))) return false;
+            return selfRevealed || !target.IsInvisible || HasTrueSightFor(target, viewer);
+        }
+
         public bool IsVisibleToTeam(Unit target, int viewerTeam)
         {
-            if (target == null || !target.IsAlive || target.IsHiddenByItem) return false;
+            if (target == null || !target.IsAlive || target.IsHiddenFromMap) return false;
             if (target.Team == viewerTeam) return true;
             if (target.Loadout == Loadouts.StrashilkaMine && StrashilkaMineAbility.Of(target)?.Stage != StrashilkaMineStage.Opening)
                 return false;
@@ -611,6 +818,58 @@ namespace Fbt.Core
                 && HasTeamEnemyFogVision(viewerTeam));
             if (!fogBypass && !HasTeamSight(target.Position, viewerTeam, ignoreWardsAndZone: HasUpgradedLenStealth(target))) return false;
             return selfRevealed || !target.IsInvisible || HasTrueSight(target, viewerTeam);
+        }
+
+        /// <summary>True when any opposing team or living opposing unit currently sees <paramref name="target"/> (respecting Fog of War, True Sight, and vision isolation).</summary>
+        public bool IsVisibleToAnyEnemy(Unit target)
+        {
+            if (target == null || !target.IsAlive || target.IsHiddenByItem)
+                return false;
+            if (Nav != null && Nav.IsLoaded)
+            {
+                uint checkedTeams = 0u;
+                if (Rounds.Enabled && (target.Team == 0 || target.Team == 1))
+                {
+                    int opp = 1 - target.Team;
+                    checkedTeams |= 1u << opp;
+                    if (!TryGetEnemyVisionIsolation(opp, out _) && IsVisibleToTeam(target, opp))
+                        return true;
+                }
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (!u.IsAlive || u.Team == target.Team) continue;
+                    int team = u.Team;
+                    if (TryGetEnemyVisionIsolation(team, out _))
+                    {
+                        if (u.Kind != UnitKind.Ward && IsVisibleTo(target, u))
+                            return true;
+                        continue;
+                    }
+                    if ((uint)team < 32u)
+                    {
+                        uint bit = 1u << team;
+                        if ((checkedTeams & bit) != 0) continue;
+                        checkedTeams |= bit;
+                    }
+                    if (IsVisibleToTeam(target, team))
+                        return true;
+                }
+                return false;
+            }
+
+            bool selfRevealed = target.RevealsOwnerToEnemies && !HasLenStealth(target);
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team == target.Team || u.IsHiddenByItem) continue;
+                if (u.Kind == UnitKind.Ward && IsVisionIsolated(u)) continue;
+                var vision = GetUnitVision(u);
+                if (vision.MaxRadius > 0f && vision.Contains(u.Position, target.Position)
+                    && (selfRevealed || !target.IsInvisible || HasTrueSightFor(target, u)))
+                    return true;
+            }
+            return false;
         }
     }
 }

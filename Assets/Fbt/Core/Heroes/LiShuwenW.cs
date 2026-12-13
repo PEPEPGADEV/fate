@@ -134,12 +134,12 @@ namespace Fbt.Core
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
             sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-            && sim.IsVisibleToTeam(target.Unit, caster.Team);
+            && sim.IsVisibleTo(target.Unit, caster);
 
         protected internal override bool CanCompleteCast(Simulation sim, Unit caster, CastTarget target) =>
             target.Unit != null
             && sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-            && sim.IsVisibleToTeam(target.Unit, caster.Team)
+            && sim.IsVisibleTo(target.Unit, caster)
             && Vector2.DistanceSquared(caster.Position, sim.SeenPosition(caster, target.Unit)) <= LeashRange * LeashRange;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
@@ -200,7 +200,7 @@ namespace Fbt.Core
                 return true;
             if (victim.LastTeleportTick != targetStartTeleportTick || victim.LastBlinkTick != targetStartBlinkTick)
                 return true;
-            if (!sim.IsVisibleToTeam(victim, caster.Team))
+            if (!sim.IsVisibleTo(victim, caster))
                 return true;
             if (Vector2.DistanceSquared(ClonePos, victim.Position) > FlurryLeashRange * FlurryLeashRange)
                 return true;

@@ -319,7 +319,7 @@ namespace Fbt.View
             float matchDt = world.Paused ? 0f : dt;
             bool hideWorldChrome = lobbyBlocking || suppressWorldChrome;
             UpdateBanners(world, matchDt, hideWorldChrome);
-            UpdateKillFeed(world, remote, matchDt, hideWorldChrome || minimalHud, worldOrMatchReset);
+            UpdateKillFeed(world, remote, own, matchDt, hideWorldChrome || minimalHud, worldOrMatchReset);
             UpdatePauseOverlay(world, hideWorldChrome);
             UpdateDummyCard(world, hideWorldChrome || minimalHud);
             UpdateFogCacheAndScoreboard(world, remote, own, worldOrMatchReset);
@@ -412,7 +412,7 @@ namespace Fbt.View
             };
         }
 
-        void UpdateKillFeed(Simulation world, Simulation remote, float dt, bool lobbyBlocking, bool resetKillFeed)
+        void UpdateKillFeed(Simulation world, Simulation remote, Unit own, float dt, bool lobbyBlocking, bool resetKillFeed)
         {
             if (resetKillFeed || (lastEventWorldTick >= 0 && world.Tick < lastEventWorldTick - 30))
             {
@@ -421,8 +421,8 @@ namespace Fbt.View
             }
             lastEventWorldTick = world.Tick;
 
-            ConsumeKillEvents(world, seenWorldEvents);
-            if (remote != null && remote != world) ConsumeKillEvents(remote, seenRemoteEvents);
+            ConsumeKillEvents(world, own, seenWorldEvents);
+            if (remote != null && remote != world) ConsumeKillEvents(remote, own, seenRemoteEvents);
 
             for (int i = killRows.Count - 1; i >= 0; i--)
             {
@@ -439,13 +439,14 @@ namespace Fbt.View
             SetDisplay(killFeedRoot, (!lobbyBlocking && killRows.Count > 0) ? DisplayStyle.Flex : DisplayStyle.None);
         }
 
-        void ConsumeKillEvents(Simulation sim, SeenEventBuffer seen)
+        void ConsumeKillEvents(Simulation sim, Unit own, SeenEventBuffer seen)
         {
             var events = sim.Events;
             for (int i = 0; i < events.Count; i++)
             {
                 var ev = events[i];
-                if (!seen.TryAdd(ev.Id) || ev.Kind != SimEventKind.HeroKilled || sim.Tick - ev.Tick > 120) continue;
+                bool isFake = ev.Kind == SimEventKind.FakeHeroKilled;
+                if (!seen.TryAdd(ev.Id) || (ev.Kind != SimEventKind.HeroKilled && !isFake) || sim.Tick - ev.Tick > 120) continue;
 
                 bool duplicate = false;
                 for (int r = 0; r < killRows.Count; r++)
@@ -455,6 +456,7 @@ namespace Fbt.View
                 var victim = sim.GetUnit(ev.UnitId);
                 if (victim == null) continue;
                 var victimHero = sim.GetHero(victim) ?? victim;
+                if (isFake && own != null && own.Team == victimHero.Team) continue;
                 var killerRaw = ev.SecondaryId >= 0 ? sim.GetUnit(ev.SecondaryId) : null;
                 var killerHero = killerRaw != null ? (sim.GetHero(killerRaw) ?? killerRaw) : null;
                 AddKillFeedRow(killerHero, victimHero, ResolveKillCauseIcon(sim, killerRaw, killerHero, ev.AbilityIndex), ev.UnitId, ev.Tick);
@@ -569,7 +571,7 @@ namespace Fbt.View
                 if (unit == null || drawnSim == null) continue;
 
                 if (!fogCache.TryGetValue(unit.Id, out var snap)) fogCache[unit.Id] = snap = new FogSnapshot();
-                if (own == null || unit.Team == ownTeam || (!unit.IsHiddenByItem && drawnSim.IsVisibleToTeam(unit, ownTeam)))
+                if (own == null || unit.Team == ownTeam || (!unit.IsHiddenFromMap && drawnSim.IsVisibleTo(unit, own)))
                 {
                     for (int s = 0; s < ItemCatalog.MainSlotCount; s++) { snap.Items[s] = unit.Inventory[s].Id; snap.Charges[s] = unit.Inventory[s].Charges; }
                     var relicId = ItemCatalog.RelicForHero(unit.Loadout);

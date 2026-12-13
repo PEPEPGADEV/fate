@@ -163,7 +163,7 @@ namespace Fbt.View
         public void Dispose()
         {
             for (int i = 0; i < pool.Count; i++)
-                if (pool[i].Light != null) UnityEngine.Object.Destroy(pool[i].Light.gameObject);
+                if (pool[i].Light != null) VfxPlayer.DestroySafe(pool[i].Light.gameObject);
             pool.Clear();
             frameLights.Clear();
         }

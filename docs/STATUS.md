@@ -1,50 +1,54 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-09.
+Snapshot of the project; history is in git. Last update: 2026-12-14.
 
 ## Where we are
 
-Steps 1–7 done: all 7 Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, and **Billy the Kid**
-`Loadouts.Billy` with full `Q W E D F R T G` kits, `ItemId.BillyRelic` unlocking first-person `BillyCombo`, and
-14-node talent trees via `TalentCatalog`/`TalentTreePanel` incl. `TalentCatalog.BillyTree`/`TalentVisuals.Billy.cs`)
-plus Polygon-only prototype `Loadouts.Hei` (`HeiQ`, `HeiW`, `HeiD`), batch-optimized Fuyuki
-(`Assets/Scenes/Fuyuki.unity`, `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapPropViews`,
-`CaptureZoneEditorWindow`, `MapNightLight`), 5 Masters & Seals (`Loadouts`, incl. Emiya Shirou stages 1–6),
-Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Relics,
-`Simulation.Rematch`, 12 Base Shop items incl. `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` & `ItemId.DoomShroom`,
-ward stock pools, `BlackMarketState` incl. `ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified
-server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft +
-3D stage & podium (`MatchMenu`, `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`,
-`PatchNotesPanel`, `DescriptionBlocks`), fog of war (`FogOfWarView`), 3-style HUD (`HudStyleEngine`, `HeroPanel`,
-`DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `UnitBars.AmmoDrum.cs`, `FirstPersonAimOverlay`,
-`PlayerInput`, `ContractTargetPanel`), outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`,
-`HoverOutlineRenderFeature.NoirAim.cs`, `Assets/Fbt/View/Resources/NoirAim.shader`,
-`Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`), F10 dummy (`TrainingDummyState`,
-`GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines (`VmdlModelImporter`, `BillyFpsImporter`,
-`VfxPlayer`, `MdxInstance`, `UnitViews.Bisection.cs`), Windows delta launcher (`ReleasePublisherWindow`), and
-EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
+Steps 1–7 done: all 8 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
+`Loadouts.Billy`, and **Hei** `Loadouts.Hei` — full `Q W E D F R T G` kits, `HeiQ`, `HeiQRecast`, `HeiW`, `HeiE`,
+`HeiD`, `HeiF`, `HeiR`, `HeiT`, `HeiCombo`, `HeiDaggerNetwork`, `ItemId.HeiRelic`, and 14-node custom emblem talent
+trees for all 8 heroes via `TalentCatalog`/`TalentTreePanel`/`TalentVisual`), batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
+`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`),
+5 Masters & Seals (`Loadouts`, incl. Emiya Shirou stages 1–6), Rounds & Economy (`RoundState` 5×3 capture zones +
+KOTH overtime/shrink, Grail 3 boons, Relics, `Simulation.Rematch`, 14 Base Shop items incl. `ItemId.Kaleidoscope`,
+`ItemId.Squash`, `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` & `ItemId.DoomShroom`, ward stock pools, `BlackMarketState` incl.
+`ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`,
+`RemoteInterpolation`, `ServerInputQueue`), lobby/draft + 3D stage & podium (`MatchMenu`, `LobbyStagePreview`,
+`MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`, `PatchNotesPanel`, `DescriptionBlocks`), fog of war
+(`FogOfWarView`), 3-style HUD (`HudStyleEngine`, `HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`,
+`UnitBars`, `UnitBars.AmmoDrum.cs`, `FirstPersonAimOverlay`, `PlayerInput`, `ContractTargetPanel`),
+outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderFeature.NoirAim.cs`,
+`Assets/Fbt/View/Resources/NoirAim.shader`, `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`),
+F10 dummy (`TrainingDummyState`, `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines
+(`VmdlModelImporter`, `BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `UnitViews.Bisection.cs`), Windows delta
+launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-09)
+## Last session (2026-12-14)
 
-- **Merged Billy the Kid (`origin/codex/billy-fps-gameplay`) into `main`** (`Loadouts.Billy`, `Billy*.cs`,
-  `UnitViews.Billy*.cs`, `FirstPersonAimOverlay*.cs`, `BillyFpsImporter.cs`, `SettingsMenu.FirstPerson.cs`,
-  `TalentVisuals.Billy.cs`, `AbilityVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyTests.cs`, `BillyFirstPersonTests.cs`):
-  full 7th playable Servant (`Q W E D F R T G` + `ItemId.BillyRelic` + Red 1 permanent FPS mode, CS2 rigged
-  knives/gloved hands + 46 skins, 3P knife visuals, vertical left-wall `.fp-mode-hud`, FPS item targeting/raycast,
-  custom URP 3D bullets & trails, and Lei Heng/Vespa/Metal Bat balance updates), preserving `main` item balance.
-- **Polygon-only prototype hero Hei (`Loadouts.Hei`)** (`hei.fbtmodel.json`, `hei.kv.txt`, `hei_abilities.kv.txt`,
-  `Loadouts.SandboxHeroes`, `HeiD.cs`, `HeiQ.cs`, `HeiW.cs`, `MapWorld.Obstacles.cs`, `PlayerInput.Grapple.cs`,
-  `UnitViews.Hei.cs`, `UnitViews.HeiPose.cs`, `UnitViews.HeiWire.cs`, `HeiTests.cs`): sandbox-only hero gating,
-  1.99 m model scale, electric dagger `HeiQ`, 3D Newtonian snap-pull grapple `HeiW` with mid-air re-grapple chaining,
-  gliding & crouch-slide landing, matte steel wire & pose rig, and mystery `?` enemy HP bar (`HeiD`).
-- **Pure offline Polygon & balance sweep** (`GameNet.cs`, `GameNet.Lobby.cs`, `Items.cs`, `SimulationItems.cs`,
-  `PatchNotesPanel.cs`): offline `GameNet.IsSoloSandbox`, verified lobby bind, VanishStep 1s fade, CraftBeer
-  2000g/30s CD, DanteClock Purple tier 10000g/90s CD basic-dispellable, and targeted PigBrick dispel.
-
-- **Billy FPS fixes & balance** (`UnitViews.BillyKnifeRigs.cs`, `HoverOutlineRenderFeature.NoirAim.cs`, `BillyTalents.cs`,
-  `BillyQ.cs`, `AbilityVisuals.Billy.cs`, `TalentVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyFirstPersonTests.cs`):
-  normalized `cs2_gloves_pack.fbx` non-Driver glove bindposes, matched MSAA sample count on `_FbtNoirGunDepth`, and
-  halved Red 1 FPS Q damage (`BillyTalents.FirstPersonQDamageMult = 0.5f`).
+- **Squash 5000 price & Hei balance tuning** (`squash.kv.txt`, `Items.cs`, `hei_abilities.kv.txt`, `HeiTalents.cs`,
+  `HeiQ.cs`, `HeiW.cs`, `HeiW.Tow.cs`, `HeiW.SpinThrow.cs`, `HeiE.cs`, `HeiF.cs`, `HeiT.cs`, `HeiR.cs`, `HeiCombo.cs`,
+  `HeiModifiers.cs`, `Modifier.cs`, `Ability.cs`, `SimulationCombat.cs`, `AbilityVisuals.Hei.cs`, `TalentVisuals.Hei.cs`,
+  `HudModifiers.Hei.cs`, `PatchNotesPanel.cs`, `SquashTests.cs`, `HeiComboTests.cs`, `HeiDaggerHoverTests.cs`):
+  raised `ItemId.Squash` cost to `5000`; lowered all Hei AGI damage scales by ~15%; raised `HeiCombo.EnemyVisionCap`
+  `500 → 650` u and replaced G prop micro-stuns with an `80%` (`0.85` s) slow (`HeiComboPropSlowModifier`); wired
+  `Ability.OnEnemyDispelled` so basic dispels cancel targeted Yellow 3 `HeiR` and active Red 1 `HeiR.ShadowBursting` strikes;
+  raised airborne W dagger throw multiplier `HeiTalents.DaggerAirThrowRangeMultiplier` `1.20 → 1.55` (`1178` / `1364` u).
+- **Hei porcelain-mask custom talent tree emblem** (`Talents.cs`, `TalentVisuals.cs`, `TalentVisuals.Hei.cs`,
+  `TalentPresentationTests.cs`):
+  replaced Hei's placeholder rectangular talent grid with a sculpted `Painter2D` porcelain mask stage matching
+  Hei's iconic mask (3D ceramic shell in a cobalt Contractor halo, raised cobalt-blue Z-bolt + cheek fang, crimson
+  lacquer smile, twin slanted obsidian almond eyes): 8 mirrored White outer porcelain plates, 4 Yellow inner plates
+  (including the upper cobalt bolt & lower fang) with translucent champagne-gold porcelain glaze, 2 mutually exclusive
+  Red eye capstones igniting crimson on unlock, and post-factum conduits routed around the eyes and uncut smile.
+- **Hei promoted to `Loadouts.PlayableHeroes`, 3D visible-only `HeiCombo` music & `HeiW` damage stun-fall**
+  (`Loadouts.cs`, `HeiTalents.cs`, `HeiW.cs`, `HeiW.Anchor.cs`, `UnitViews.cs`, `UnitViews.Hei.cs`,
+  `UnitViews.HeiCombo.cs`, `HeroVisuals.cs`, `CodexCatalog.cs`, `AbilityVisuals.Hei.cs`, `PatchNotesPanel.cs`,
+  `HeiDaggerHoverTests.cs`, `Assets/Art/Audio/Resources/Audio/Hei/hei_combo_ost.mp3`):
+  unlocked `Loadouts.Hei` in `Loadouts.PlayableHeroes` (`Loadouts.IsSandboxOnly` returns `false`), removed Polygon
+  labels in `HeroVisuals.cs` & `PatchNotesPanel.cs`, and added full `CodexCatalog` tags for all Hei abilities;
+  wired looping 3D spatial `hei_combo_ost.mp3` directly onto Hei during `HeiCombo` (audible only when visible and
+  fading out on fog/stealth/fake-death without leaking Fog of War); enemy damage during active `HeiW` interrupts
+  flight into gravity `HeiGrappleState.StunFall` (`0.9` s air / `0.65` s ground stun, snapshot-serialized).
 
 ## Not committed
 
@@ -52,6 +56,6 @@ EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Open threads, in order
 
-1. Play-mode feel check of **Billy the Kid** (Red 1 FPS, 3P knife, CS2 inspect/skins) & **Hei** (Polygon grapple/dagger/`?` HP bar); design Billy Red 2 when requested.
+1. 2-player MPPM feel & Fog-of-War check of **Hei** (playable draft/Codex, spatial 3D combo music, W damage stun-fall, night vision cap, Fake Death, Red 1 shadow) & **Billy the Kid**; design Billy Red 2 when requested.
 2. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectile smoothness).
-3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX; expand Hei's kit when requested.
+3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX.

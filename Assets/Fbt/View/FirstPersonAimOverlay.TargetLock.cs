@@ -100,7 +100,7 @@ namespace Fbt.View
 
             var cam = HudChrome.MainCamera;
             var target = world != null && lockCircleUnitId >= 0 ? world.GetUnit(lockCircleUnitId) : null;
-            if (cam != null && reticleLayer?.panel != null && target != null && target.IsAlive && !target.IsHiddenByItem
+            if (cam != null && reticleLayer?.panel != null && target != null && target.IsAlive && !target.IsHiddenFromMap
                 && TryProjectTargetLockAnchor(reticleLayer, cam, world, views, target, out var localPt, out float camDistM))
             {
                 nextVisible = true;

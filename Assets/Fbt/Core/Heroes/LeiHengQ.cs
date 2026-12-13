@@ -207,7 +207,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind == UnitKind.Ward || !sim.CanHitEnemy(caster, u) || !sim.IsVisibleToTeam(u, caster.Team))
+                if (u.Kind == UnitKind.Ward || !sim.CanHitEnemy(caster, u) || !sim.IsVisibleTo(u, caster))
                     continue;
                 var seen = sim.SeenPosition(caster, u);
                 float d2 = Vector2.DistanceSquared(caster.Position, seen);
@@ -408,7 +408,7 @@ namespace Fbt.Core
             {
                 var u = sim.Units[i];
                 bool isDirect = u.Id == directTargetId;
-                if (!sim.CanHitEnemy(caster, u, isDirect: isDirect) || (!isDirect && !sim.IsVisibleToTeam(u, caster.Team))) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: isDirect) || (!isDirect && !sim.IsVisibleTo(u, caster))) continue;
                 var pos = useLivePositions ? u.Position : sim.SeenPosition(caster, u);
                 var rel = pos - caster.Position;
                 float along = Vector2.Dot(rel, dir);

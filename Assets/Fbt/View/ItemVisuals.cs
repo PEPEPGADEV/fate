@@ -8,6 +8,10 @@ namespace Fbt.View
     {
         public const string DoomShroomMdx = "war3mapimported/doomshroom.mdx";
         public const string DoomShroomBoomMdx = "war3mapimported/az_wsy_misslie.mdx";
+        public const string KaleidoscopeDepartMdx = "file00005388.mdx";
+        public const string KaleidoscopeArriveMdx = "file00005387.mdx";
+        public const string SquashCrackMdx = "war3mapimported/fbt-dilie2.mdx";
+        public const string SquashDustMdx = "war3mapimported/fuzzystomp.mdx";
 
         public static readonly string[] Effects =
         {
@@ -28,6 +32,10 @@ namespace Fbt.View
             AbilityVisual.VespaBleedMdx,
             DoomShroomMdx,
             DoomShroomBoomMdx,
+            KaleidoscopeDepartMdx,
+            KaleidoscopeArriveMdx,
+            SquashCrackMdx,
+            SquashDustMdx,
         };
 
         static readonly Dictionary<string, Texture2D> iconCache = new Dictionary<string, Texture2D>();
@@ -54,15 +62,18 @@ namespace Fbt.View
             ItemId.LeiHengRelic => LoadIcon("Hud/item_lei_heng_relic"),
             ItemId.MetalBatRelic => LoadIcon("Hud/item_metal_bat_relic"),
             ItemId.BillyRelic => LoadIcon("Hud/item_billy_relic"),
+            ItemId.HeiRelic => LoadIcon("Hud/item_hei_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
             ItemId.GuardCharm => LoadIcon("Hud/item_guard_charm"),
             ItemId.VanishStep => LoadIcon("Hud/item_vanish_step"),
+            ItemId.Kaleidoscope => LoadIcon("Hud/item_kaleidoscope"),
             ItemId.TohsakaTokiomi => LoadIcon("Hud/item_tohsaka_tokiomi"),
             ItemId.Bat => LoadIcon("Hud/item_bat"),
             ItemId.Kawarimi => LoadIcon("Hud/item_kawarimi"),
             ItemId.DoomShroom => LoadIcon("Hud/item_doom_shroom"),
+            ItemId.Squash => LoadIcon("Hud/item_squash"),
             ItemId.WardObserver => LoadIcon("Hud/item_ward_observer"),
             ItemId.WardSentry => LoadIcon("Hud/item_ward_sentry"),
             ItemId.FatePig => LoadIcon("Hud/item_fate_pig"),
@@ -86,15 +97,18 @@ namespace Fbt.View
             ItemId.LeiHengRelic => "Tributary Cigars",
             ItemId.MetalBatRelic => "Несокрушимая Стальная Бита",
             ItemId.BillyRelic => "THE THUNDERER",
+            ItemId.HeiRelic => "Маска Чёрного Жнеца",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
             ItemId.GuardCharm => "Оберег защиты",
             ItemId.VanishStep => "Шаг в тень",
+            ItemId.Kaleidoscope => "Калейдоскоп",
             ItemId.TohsakaTokiomi => "Талисман Тосаки",
             ItemId.Bat => "Летучая мышь",
             ItemId.Kawarimi => "Каварими",
             ItemId.DoomShroom => "Взрывной гриб",
+            ItemId.Squash => "Кабачок",
             ItemId.WardObserver => "Observer Ward",
             ItemId.WardSentry => "Sentry Ward",
             ItemId.FatePig => "Свинья Судьбы",
@@ -127,6 +141,8 @@ namespace Fbt.View
                     return DescribeRelic("Гранд-Слэм: Свирепое Избиение Дракона (G)");
                 case ItemId.BillyRelic:
                     return DescribeRelic("Шесть выстрелов (G)");
+                case ItemId.HeiRelic:
+                    return DescribeRelic("Ночь Чёрного Жнеца (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);
@@ -181,6 +197,14 @@ namespace Fbt.View
                         .Stat("Скрытие", $"{DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.VanishStepHideDuration, "0.#"))} {DescriptionBlocks.Muted("· полная неуязвимость")}")
                         .Stat("Дальность", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.VanishStepBlinkRange, "0")))
                         .ToString();
+                case ItemId.Kaleidoscope:
+                    return DescriptionBlocks.Create()
+                        .Summary("Отмечает текущую позицию героя. По истечении времени снимает оглушение и мгновенно возвращает героя в отмеченную точку.")
+                        .Stat("Задержка возврата", DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.KaleidoscopeDuration, "0.#")))
+                        .Stat("Уязвимость", $"{DescriptionBlocks.Ctrl($"+{DescriptionBlocks.Num(ItemCatalog.KaleidoscopeDamageAmpPercent, "0")}%")} получаемого урона во время действия")
+                        .Stat("При возврате", $"{DescriptionBlocks.Guard("снимает оглушение")} {DescriptionBlocks.Muted("и прерывает отбрасывание")}")
+                        .Note("Мгновенное применение без прерывания подготовки · не снимается развеиванием · отменяется при смерти героя.")
+                        .ToString();
                 case ItemId.TohsakaTokiomi:
                 {
                     var desc = DescriptionBlocks.Create()
@@ -227,6 +251,19 @@ namespace Fbt.View
                         .Stat("Внешнее кольцо", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))}")
                         .Note("Расходуется при срабатывании · срабатывает только из основного инвентаря · не задевает союзников.")
                         .ToString();
+                case ItemId.Squash:
+                {
+                    float airTime = ItemCatalog.SquashRiseDuration + ItemCatalog.SquashFallDuration;
+                    return DescriptionBlocks.Create()
+                        .Summary("Высаживает на землю Кабачок. Заметив видимого врага поблизости, он оборачивается с реакцией, приседает, высоко подпрыгивает и падает сверху.")
+                        .Stat("Прямое попадание", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashDirectRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.SquashDirectDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashDirectStunDuration, "0.#"))} {DescriptionBlocks.Muted("· впечатывает в блин")}")
+                        .Stat("Вокруг точки удара", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashImpactRadius, "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Damage(ItemCatalog.SquashDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashStunDuration, "0.#"))}")
+                        .Stat("Обнаружение / прыжок", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashDetectionRadius, "0"))} {DescriptionBlocks.Muted("· макс. прыжок")} {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashMaxJumpRange, "0"))}")
+                        .Stat("Тайминги / жизнь", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.SquashLookDuration, "0.##"))} взгляд → {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.SquashPreLaunchDuration, "0.##"))} присед → {DescriptionBlocks.Val(DescriptionBlocks.Sec(airTime, "0.##"))} прыжок · {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.SquashLifetime, "0"))}")
+                        .Stat("Дальность посадки", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
+                        .Note("Виден врагам · не даёт обзора · складывается в стопку · исчезает после удара или в конце раунда.")
+                        .ToString();
+                }
                 case ItemId.WardObserver:
                     return DescriptionBlocks.Create()
                         .Summary("Устанавливает в точке наблюдательный вард, дающий обзор команде.")

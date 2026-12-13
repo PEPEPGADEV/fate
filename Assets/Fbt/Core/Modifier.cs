@@ -22,6 +22,10 @@ namespace Fbt.Core
         public virtual bool BlocksActions => false;
         public virtual bool Anchors => false;
         public virtual bool GrantsUncancelableInvisibility => false;
+        /// <summary>True while this modifier optically blends the unit into the environment (chameleon camouflage).</summary>
+        public virtual bool GrantsCamouflage => false;
+        /// <summary>True while this modifier disguises a living unit as dead to enemies (top bar, fake corpse).</summary>
+        public virtual bool FakesDeathToEnemies => false;
         public virtual bool SurvivesDeath => false;
         public virtual bool InfiniteDuration => false;
         public virtual float VerticalOffset => 0f;
@@ -99,6 +103,8 @@ namespace Fbt.Core
         internal virtual bool RemovedOnDisplace(Ability source) => false;
         internal virtual void OnDisplaced(Simulation sim, Unit target) { }
         internal virtual bool RemovedOnDamage(Unit source, float dealtDamage) => false;
+        /// <summary>True when dealing damage removes this modifier from the damage source.</summary>
+        internal virtual bool RemovedOnDealDamage => false;
         /// <summary>Advances the modifier by <paramref name="dt"/>; returns true if the modifier should be removed from the parent.</summary>
         internal virtual bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
         {
@@ -795,6 +801,18 @@ namespace Fbt.Core
             Register<BillyEscapeBlindModifier>();
             Register<BillyWantedRewardModifier>();
             Register<BillyStashHasteModifier>();
+            Register<HeiWireTetherModifier>();
+            Register<HeiAmbushModifier>();
+            Register<HeiFakeDeathModifier>();
+            Register<HeiRStormSlowModifier>();
+            Register<HeiWebTrapModifier>();
+            Register<HeiBlackoutModifier>();
+            Register<HeiShadowExitHasteModifier>();
+            Register<HeiAirComboModifier>();
+            Register<HeiDaggerWireSlowModifier>();
+            Register<KaleidoscopeModifier>();
+            Register<SquashFlattenedModifier>();
+            Register<HeiComboPropSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

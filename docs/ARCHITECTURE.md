@@ -36,19 +36,22 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   Dashes and projectiles step on independent `AttackClock` timelines (global creation ids,
   slow expiry on caster clock).
 - **Orders, Sight & Combat**: `Order` enters through `Simulation.Apply` (validating NaN/∞, indexes,
-  `RoundState.InBuyPhase`, fog-of-war unit targeting via `Simulation.IsVisibleToTeam` /
-  `Simulation.HasTeamSight`, `OrderKind.Stop` via `Simulation.IssueStop`, unified 2-slot FIFO
+  `RoundState.InBuyPhase` (unless `Ability.UsableInBuyPhaseFor`), fog-of-war targeting via `Simulation.IsVisibleTo` /
+  `Simulation.HasSightFor` / `Simulation.IsVisibleToTeam` / `Simulation.HasTeamSight`, `OrderKind.Stop` via `Simulation.IssueStop`, unified 2-slot FIFO
   `Unit.BufferedOrders` across casts/dashes/soft locks, and routing `Order.ForMaster` bits);
-  `Ability.ActiveForm` resolves swapped Q/W/E/F forms, while basic melee swings and ranged basic attacks
-  (`IRangedBasicAttackAbility`) run through `Order.AttackUnit`, `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`.
-  `IAmmoDrumAbility`, `IEnemyCastReactionAbility`, `IFirstPersonAimAbility`, `IFirstPersonModeAbility`, `IBountyHunterAbility`, `IHeroKillListener`, `Ability.IsInstantToggle`, `Ability.CanSteerActive`, `Ability.OnOwnerOrder`, `OrderKind.WeaponSwitch`,
-  `Modifier.DisablesTeleport` (`Unit.IsTeleportLocked`), `Modifier.VisionRadiusBonus`, `Modifier.VisionRadiusCap`, `Modifier.IgnoresMoveSpeedSlows`, `IPassiveStatsAbility.VisionRadiusBonus`, `ProjectileParams.CanHitWards`,
-  `ProjectileParams.StopOnProps`, and `Simulation.TryFindPropSegmentHit` provide hero-agnostic hooks. Casts precede completion hooks
-  (`Ability.OnCastStart` → cooldown → `Ability.Execute`); walking, dashes (`DashState` with
-  `DashTerrainMode`: Stop/Slide/PassThrough/PassThroughAndSettle), knockbacks, and teleports
-  settle hulls via `Simulation.FindClearSpace`; dashes sweep terrain via `MapNavGrid.TraceDashSegment`
-  (passing through small obstacles like poles, vending machines, standalone trees, and low street props
-  while stopping at houses, cliffs, and borders, settling via `MapNavGrid.SettleDashPosition` on end),
+  `Ability.ActiveForm` resolves swapped forms; melee swings, ranged attacks (`IRangedBasicAttackAbility`),
+  and ground attack-move throws (`IAttackMoveGroundAbility`) run via `Order.AttackUnit`/`Order.AttackMove`,
+  `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`. `IAmmoDrumAbility`, `IEnemyCastReactionAbility`,
+  `IFirstPersonAimAbility`, `IFirstPersonModeAbility`, `IBountyHunterAbility`, `IHeroKillListener`,
+  `Ability.IsInstantToggle`, `Ability.CanSteerActive`, `Ability.OnOwnerOrder`, `Ability.OptionalUnitTargetRangeFor`,
+  `OrderKind.WeaponSwitch`, `Modifier.DisablesTeleport` (`Unit.IsTeleportLocked`), `Modifier.VisionRadiusBonus`,
+  `Modifier.VisionRadiusCap`, `Modifier.IgnoresMoveSpeedSlows`, `IPassiveStatsAbility.VisionRadiusBonus`,
+  `IEnemyHeroPickerAbility`, `Simulation.IsNightForced`, `Simulation.AreConductivePropsElectrified`,
+  `Simulation.ElectrifiedProps`, `Simulation.IsVisionIsolated`, `ProjectileParams.CanHitWards`,
+  `ProjectileParams.StopOnProps`, and `Simulation.TryFindPropSegmentHit` provide hero-agnostic hooks. Casts precede
+  completion (`Ability.OnCastStart` → CD → `Ability.Execute`); moves, dashes (`DashState` + `DashTerrainMode`),
+  knockbacks, and teleports settle hulls via `Simulation.FindClearSpace`; dashes sweep `MapNavGrid.TraceDashSegment`
+  (passing low props/poles, stopping at houses/cliffs/borders, settling via `MapNavGrid.SettleDashPosition`),
   projectiles (`Projectile`) sweep terrain (`MapNavGrid.TraceSegment`), clash by LVL, and resolve `DefenseModifier`
   (`Simulation.ResolveDefense` emitting `SimEventKind.DefenseBlocked`, `SimEventKind.DefenseParried`,
   equal-LVL `SimEventKind.AttackClash`, or higher-LVL `SimEventKind.DefensePierced`), unified
@@ -73,8 +76,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
   `BlackMarketState` runs Kiritsugu's auction and exclusives, and `TalentCatalog` (`Talents.cs`,
   `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`, `TalentCatalog.LiShuwenTree`, `TalentCatalog.IkkiTree`,
-  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `TalentCatalog.MetalBatTree`, `TalentCatalog.BillyTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
-  `ZenitsuTalents`, `LeiHengTalents`, `MetalBatTalents`, `BillyTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
+  `TalentCatalog.ZenitsuTree`, `TalentCatalog.LeiHengTree`, `TalentCatalog.MetalBatTree`, `TalentCatalog.BillyTree`, `TalentCatalog.HeiTree`, `VespaTalents`, `LiShuwenTalents`, `IkkiTalents`,
+  `ZenitsuTalents`, `LeiHengTalents`, `MetalBatTalents`, `BillyTalents`, `HeiTalents`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`, `Unit.GrailYellowTalentGranted`,
   `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`) defines the
   14-node (8 White / 4 Yellow / 2 Red) skill trees with configurable mutual exclusion
   (`TalentNodeDef.ExclusiveGroup`) and three tier currencies (+1 White per lost round up to `8`;
@@ -185,7 +188,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
   `BlackMarketPanel`, fullscreen `TalentTreePanel` (right-column inspector;
-  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`, `TalentVisuals.Billy.cs`), and `UnitBars` (`UnitBars.AmmoDrum.cs` overhead revolver drum via `IAmmoDrumAbility`), projects
+  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`, `TalentVisuals.Billy.cs`, `TalentVisuals.Hei.cs`), and `UnitBars` (`UnitBars.AmmoDrum.cs` overhead revolver drum via `IAmmoDrumAbility`), projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).
@@ -221,7 +224,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Assets/Art/Vfx/Resources/vfx`; `Wc3MdxImporter` (`Assets/Fbt/Tools/Editor/Wc3MdxImporter.cs`,
   `Wc3CascReader`, `Wc3BlpDecoder`) imports WC3 `.mdx` + `.blp`/`.dds`/`.tga` textures from the map
   and local CASC into `Assets/Art/VfxWc3/Resources/wc3`. `VfxPreview` inspects both `.vpcf` and
-  `.mdx` effects. Full details: docs/VFX_RUNTIME.md.
+  `.mdx` effects; `VfxCatalogGenerator` renders 3-frame contact sheets to `docs/vfx_catalog` and
+  writes `docs/VFX_CATALOG.md`. Full details: docs/VFX_RUNTIME.md.
 
 ## Map (`Assets/Fbt/Core/Map`, `Assets/Fbt/View/Map`, `Assets/Fbt/Tools/Editor/Map`)
 

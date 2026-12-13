@@ -92,6 +92,7 @@ namespace Fbt.View
             float diameter = (unit.Kind == UnitKind.Ward
                 || unit.Loadout == Loadouts.StrashilkaMine
                 || (unit.Kind == UnitKind.Master && unit.MasterIsLenCat) ? 0.88f
+                : unit.Loadout == Loadouts.Squash ? 1.05f
                 : unit.Kind == UnitKind.Master ? 1.12f
                 : RingDiameter) * scaleMultiplier;
             bool sameGround = (groundPos - e.LastRingGroundPos).sqrMagnitude < 1e-6f && diameter == e.LastRingDiameter;
@@ -214,14 +215,17 @@ namespace Fbt.View
                 if (!hidden && !e.MeshHidden) e.HitFlashRemaining = HitFlashDuration;
             }
 
-            UpdateStunFx(e, unit, hidden, downedMaster);
-            UpdateBleedFx(e, unit, hidden, downedMaster, worldPaused);
+            bool hideCamoStatus = hidden || (e.RenderedChameleon && !e.RenderedStealth);
+            UpdateStunFx(e, unit, hideCamoStatus, downedMaster);
+            UpdateBleedFx(e, unit, hideCamoStatus, downedMaster, worldPaused);
 
             if (hidden || e.MeshHidden || !unit.IsAlive || downedMaster || e.Renderers == null || e.Renderers.Length == 0)
                 return;
 
             if (e.UsingTranslucentMaterials)
                 translucentDrawList.Add(new HoverOutlineRenderFeature.TranslucentDepthEntry { Renderers = e.Renderers, Skip = e.Ring, Chameleon = e.RenderedChameleon });
+
+            if (hideCamoStatus) return;
 
             bool hasBase = false;
             Color baseFill = Color.clear;
@@ -710,10 +714,10 @@ namespace Fbt.View
         {
             if (drawnSim == null || drawn == null) return false;
             if (viewer == null) return true;
-            if (drawn.IsAlive) return drawnSim.IsVisibleToTeam(drawn, viewer.Team);
-            if (drawn.IsHiddenByItem) return false;
+            if (drawn.IsAlive) return drawnSim.IsVisibleTo(drawn, viewer);
+            if (drawn.IsHiddenFromMap) return false;
             if (drawn.Team == viewer.Team) return true;
-            if (!drawnSim.HasTeamSight(drawn.Position, viewer.Team)) return false;
+            if (!drawnSim.HasSightFor(viewer, drawn.Position)) return false;
             return true;
         }
 

@@ -114,6 +114,26 @@ namespace Fbt.Core
         public ReadOnlySpan<ItemSlot> Inventory => inventory;
         internal void ClearItemCooldowns() => Array.Clear(itemCooldowns, 0, itemCooldowns.Length);
         public bool IsHiddenByItem => VanishStepModifier.Of(this)?.Hidden == true;
+        public bool IsHiddenFromMap
+        {
+            get
+            {
+                if (IsHiddenByItem) return true;
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].IsHiddenFromMapActive(this)) return true;
+                return false;
+            }
+        }
+        public bool AppearsDeadToEnemies
+        {
+            get
+            {
+                if (!IsAlive) return false;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].FakesDeathToEnemies) return true;
+                return false;
+            }
+        }
         public bool HasBlackMarketGuard => BlackMarketGuardModifier.Of(this) != null;
 
         public bool HasGrailBoon(int boon) =>
@@ -209,7 +229,7 @@ namespace Fbt.Core
         public float Health { get; internal set; }
         public bool IsAlive => Health > 0f;
         public bool IsTargetable =>
-            IsAlive && Kind != UnitKind.Summon && Kind != UnitKind.Ward && !IsHiddenByItem
+            IsAlive && Kind != UnitKind.Summon && Kind != UnitKind.Ward && !IsHiddenFromMap
             && (Kind != UnitKind.Master || MasterState == MasterState.Active || MasterState == MasterState.LenLastStand);
         public bool HasFreePathing
         {
@@ -222,8 +242,8 @@ namespace Fbt.Core
         }
         public bool HasUnitCollision =>
             IsAlive && (Kind == UnitKind.Hero || (Kind == UnitKind.Master && MasterState == MasterState.Active))
-            && !IsHiddenByItem && !IsComboProtected && !HasFreePathing && !IsCamouflaged;
-        public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenByItem;
+            && !IsHiddenFromMap && !IsComboProtected && !HasFreePathing && !IsCamouflaged;
+        public bool IsProtected => ProtectionModifier.Of(this) != null || IsHiddenFromMap;
         public bool IsAnchored =>
             IsComboAnchored || HasAnchorModifier || (Kind == UnitKind.Master && MasterState != MasterState.Active);
 
@@ -613,6 +633,8 @@ namespace Fbt.Core
             {
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i] is IPassiveStatsAbility ps && ps.GrantsCamouflage(this)) return true;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].GrantsCamouflage) return true;
                 return false;
             }
         }

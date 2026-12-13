@@ -113,7 +113,7 @@ namespace Fbt.View
                 return;
             }
 
-            HudModifiers.Collect(sim, unit, fpEffectBuffer, includeTooltipText: false);
+            HudModifiers.Collect(sim, unit, fpEffectBuffer, includeTooltipText: false, viewer: own);
             if (fpEffectBuffer.Count == 0)
             {
                 if (bar.FpEffectsRow != null)

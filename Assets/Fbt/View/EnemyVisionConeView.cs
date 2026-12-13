@@ -57,11 +57,11 @@ namespace Fbt.View
 
         internal static bool ShouldShowConeFor(Simulation world, Unit u, Unit drawnUnit, int ownTeam)
         {
-            if (world == null || u == null || !u.IsAlive || u.IsHiddenByItem || u.Team == ownTeam || world.HasLenStealth(u))
+            if (world == null || u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team == ownTeam || world.HasLenStealth(u))
                 return false;
             if ((u.IsInvisible && !world.HasTrueSight(u, ownTeam)) || world.IsCamouflagedFrom(u, ownTeam))
                 return false;
-            if (drawnUnit == null || !drawnUnit.IsAlive || drawnUnit.IsHiddenByItem)
+            if (drawnUnit == null || !drawnUnit.IsAlive || drawnUnit.IsHiddenFromMap)
                 return false;
             if ((drawnUnit.IsInvisible && !world.HasTrueSight(drawnUnit, ownTeam)) || world.IsCamouflagedFrom(drawnUnit, ownTeam))
                 return false;
@@ -82,7 +82,7 @@ namespace Fbt.View
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || !u.IsAlive || u.IsHiddenByItem || u.Team == ownTeam || world.HasLenStealth(u)) continue;
+                if (u == null || !u.IsAlive || u.IsHiddenFromMap || u.Team == ownTeam || world.HasLenStealth(u)) continue;
 
                 var drawnUnit = views != null ? views.ResolveDrawnUnit(u.Id) ?? u : u;
                 if (!ShouldShowConeFor(world, u, drawnUnit, ownTeam)) continue;

@@ -89,7 +89,7 @@ namespace Fbt.Core
         public override float AreaHint => AftershockRadius;
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Sequencing;
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) => caster.Casting == this
-            || (sim.CanHitEnemy(caster, target.Unit, isDirect: true) && sim.IsVisibleToTeam(target.Unit, caster.Team));
+            || (sim.CanHitEnemy(caster, target.Unit, isDirect: true) && sim.IsVisibleTo(target.Unit, caster));
         protected override bool ProtectedDash(DashState dash) => ChargeProgress * CastTime >= ChargedTime - 1e-4f;
         internal override bool IsDirectDashHitFor(DashState dash, int targetId) => DirectTargetId == targetId;
 
@@ -236,7 +236,7 @@ namespace Fbt.Core
                 : Stage == ThunderDanceStage.Passes && ProtectedDash(dash) && !CloseTargetLost(sim, caster);
             if (reason == DashEnd.Completed && !dash.Parried && caster.IsAlive && !caster.IsStunned && keepGoing)
             {
-                if (Stage == ThunderDanceStage.Approach && sim.IsVisibleToTeam(victim, caster.Team))
+                if (Stage == ThunderDanceStage.Approach && sim.IsVisibleTo(victim, caster))
                     center = sim.SeenPosition(caster, victim);
                 Stage = Stage == ThunderDanceStage.Passes ? ThunderDanceStage.CloseWindup : ThunderDanceStage.DistantWindup;
                 StageRemaining = Stage == ThunderDanceStage.CloseWindup ? CloseWindupDuration : DistantWindupDuration;
@@ -251,12 +251,12 @@ namespace Fbt.Core
         }
 
         static bool Lost(Simulation sim, Unit caster, Unit target) =>
-            !sim.CanHitEnemy(caster, target, isDirect: true) || !sim.IsVisibleToTeam(target, caster.Team);
+            !sim.CanHitEnemy(caster, target, isDirect: true) || !sim.IsVisibleTo(target, caster);
         bool CloseTargetLost(Simulation sim, Unit caster)
         {
             var t = sim.GetUnit(TargetId);
             if (!sim.CanHitEnemy(caster, t, isDirect: true)) return true;
-            if (t.IsInvisible && !sim.HasTrueSight(t, caster.Team)) return true;
+            if (t.IsInvisible && !sim.HasTrueSightFor(t, caster)) return true;
             return Vector2.DistanceSquared(sim.SeenPosition(caster, t), center) >= BreakDistance * BreakDistance;
         }
         void FaceTarget(Unit caster) => Simulation.Face(caster,

@@ -288,7 +288,7 @@ namespace Fbt.View
             for (int i = 0; i < voices.Count; i++)
             {
                 if (voices[i].Source != null) voices[i].Source.Stop();
-                if (voices[i].Host != null) UnityEngine.Object.Destroy(voices[i].Host);
+                VfxPlayer.DestroySafe(voices[i].Host);
             }
             voices.Clear();
         }

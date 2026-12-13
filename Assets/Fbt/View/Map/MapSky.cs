@@ -49,6 +49,13 @@ namespace Fbt.View
         float transitionElapsed;
         float transitionDuration;
         float currentNightShare;
+        float curLampScale = 1f;
+        float startLampScale = 1f;
+        float targetLampScale = 1f;
+        float lampScaleElapsed;
+        float lampScaleDuration;
+        int lastAppliedFowVersion = -1;
+        bool lastAppliedFowActive;
 
         Vector2 curAngles, startAngles;
         Color curSunColor, startSunColor;
@@ -99,29 +106,69 @@ namespace Fbt.View
 
         void Update()
         {
-            if (toPreset == null || transitionDuration <= 0f) return;
-            transitionElapsed += Application.isPlaying ? (VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.GlobalTimeScale) : 0.016f;
-            float t = Mathf.Clamp01(transitionElapsed / transitionDuration);
-            float s = Mathf.SmoothStep(0f, 1f, t);
-
-            curAngles = new Vector2(
-                Mathf.LerpAngle(startAngles.x, toPreset.SunAngles.x, s),
-                Mathf.LerpAngle(startAngles.y, toPreset.SunAngles.y, s));
-            curSunColor = Color.Lerp(startSunColor, toPreset.SunColor, s);
-            curSunIntensity = Mathf.Lerp(startSunIntensity, toPreset.SunIntensity, s);
-            curAmbient = Color.Lerp(startAmbient, toPreset.AmbientColor, s);
-            curAmbientIntensity = Mathf.Lerp(startAmbientIntensity, toPreset.AmbientIntensity, s);
-            curBackground = Color.Lerp(startBackground, toPreset.BackgroundColor, s);
-            curFogColor = Color.Lerp(startFogColor, toPreset.FogColor, s);
-            curFogDensity = Mathf.Lerp(startFogDensity, toPreset.FogDensity, s);
-            currentNightShare = Mathf.Lerp(startNightShare, toPreset.LampShare, s);
-
-            PushValues();
-            if (t >= 1f)
+            bool dirty = false;
+            float dt = Application.isPlaying ? (VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.GlobalTimeScale) : 0.016f;
+            if (toPreset != null && transitionDuration > 0f)
             {
-                currentPreset = toPreset;
-                toPreset = null;
+                transitionElapsed += dt;
+                float t = Mathf.Clamp01(transitionElapsed / transitionDuration);
+                float s = Mathf.SmoothStep(0f, 1f, t);
+
+                curAngles = new Vector2(
+                    Mathf.LerpAngle(startAngles.x, toPreset.SunAngles.x, s),
+                    Mathf.LerpAngle(startAngles.y, toPreset.SunAngles.y, s));
+                curSunColor = Color.Lerp(startSunColor, toPreset.SunColor, s);
+                curSunIntensity = Mathf.Lerp(startSunIntensity, toPreset.SunIntensity, s);
+                curAmbient = Color.Lerp(startAmbient, toPreset.AmbientColor, s);
+                curAmbientIntensity = Mathf.Lerp(startAmbientIntensity, toPreset.AmbientIntensity, s);
+                curBackground = Color.Lerp(startBackground, toPreset.BackgroundColor, s);
+                curFogColor = Color.Lerp(startFogColor, toPreset.FogColor, s);
+                curFogDensity = Mathf.Lerp(startFogDensity, toPreset.FogDensity, s);
+                currentNightShare = Mathf.Lerp(startNightShare, toPreset.LampShare, s);
+                dirty = true;
+                if (t >= 1f)
+                {
+                    currentPreset = toPreset;
+                    toPreset = null;
+                }
             }
+            if (lampScaleDuration > 0f)
+            {
+                lampScaleElapsed += dt;
+                float lt = Mathf.Clamp01(lampScaleElapsed / lampScaleDuration);
+                curLampScale = Mathf.Lerp(startLampScale, targetLampScale, Mathf.SmoothStep(0f, 1f, lt));
+                dirty = true;
+                if (lt >= 1f) lampScaleDuration = 0f;
+            }
+            if (dirty)
+            {
+                PushValues();
+            }
+            else if (Application.isPlaying && currentNightShare * curLampScale > 0.005f)
+            {
+                bool fowActive = FogOfWarView.IsActive;
+                int fowVer = fowActive ? FogOfWarView.TextureVersion : -1;
+                if (fowActive != lastAppliedFowActive || fowVer != lastAppliedFowVersion)
+                    ApplyNightLightsWithFog(currentNightShare * curLampScale);
+            }
+        }
+
+        /// <summary>Scales night streetlights, glowing bulbs, and lit window emissions (e.g. dimmed power-grid brownout during blackout rounds).</summary>
+        public void SetNightLampScale(float scale, float seconds = 1.5f)
+        {
+            float clamped = Mathf.Clamp01(scale);
+            if (seconds <= 0f || !Application.isPlaying)
+            {
+                curLampScale = startLampScale = targetLampScale = clamped;
+                lampScaleDuration = 0f;
+                PushValues();
+                return;
+            }
+            if (Mathf.Abs(targetLampScale - clamped) < 1e-4f && lampScaleDuration > 0f) return;
+            startLampScale = curLampScale;
+            targetLampScale = clamped;
+            lampScaleElapsed = 0f;
+            lampScaleDuration = seconds;
         }
 
         public void Configure(Light sunLight, MapSkyPreset[] skyPresets, GlowEntry[] nightGlowEntries, string startPreset = "day")
@@ -250,7 +297,8 @@ namespace Fbt.View
 
         void PushValues()
         {
-            Shader.SetGlobalFloat(MapNightShareId, currentNightShare);
+            float effectiveLampShare = currentNightShare * curLampScale;
+            Shader.SetGlobalFloat(MapNightShareId, effectiveLampShare);
 
             if (sun != null)
             {
@@ -273,11 +321,7 @@ namespace Fbt.View
                 cam.backgroundColor = curBackground;
             }
 
-            for (int i = 0; i < nightLights.Count; i++)
-            {
-                if (nightLights[i] != null)
-                    nightLights[i].ApplyNightShare(currentNightShare);
-            }
+            ApplyNightLightsWithFog(effectiveLampShare);
 
             if (glowEntries != null && glowEntries.Length > 0)
             {
@@ -294,7 +338,7 @@ namespace Fbt.View
 
                     if (e.UseShaderGlow && targetMat.HasProperty(GlowId))
                     {
-                        float targetGlow = Mathf.Lerp(e.DayGlow, e.NightGlow, currentNightShare);
+                        float targetGlow = Mathf.Lerp(e.DayGlow, e.NightGlow, effectiveLampShare);
                         if (Mathf.Abs(targetMat.GetFloat(GlowId) - targetGlow) > 1e-5f)
                         {
                             if (!useRuntimeClones) SnapshotMaterialGlow(targetMat);
@@ -304,7 +348,7 @@ namespace Fbt.View
                     }
                     else if (targetMat.HasProperty(EmissionColorId))
                     {
-                        Color targetEmission = Color.Lerp(e.DayEmission, e.NightEmission, currentNightShare);
+                        Color targetEmission = Color.Lerp(e.DayEmission, e.NightEmission, effectiveLampShare);
                         if (targetMat.GetColor(EmissionColorId) != targetEmission)
                         {
                             if (!useRuntimeClones) SnapshotMaterialGlow(targetMat);
@@ -316,9 +360,26 @@ namespace Fbt.View
             }
         }
 
+        void ApplyNightLightsWithFog(float effectiveLampShare)
+        {
+            bool useFog = Application.isPlaying && FogOfWarView.IsActive;
+            lastAppliedFowActive = useFog;
+            lastAppliedFowVersion = useFog ? FogOfWarView.TextureVersion : -1;
+            for (int i = 0; i < nightLights.Count; i++)
+            {
+                var nl = nightLights[i];
+                if (nl == null) continue;
+                float vis = useFog && effectiveLampShare > 0.005f
+                    ? FogOfWarView.SampleSmoothVisibility(WorldScale.ToSim(nl.transform.position))
+                    : 1f;
+                nl.ApplyNightShare(effectiveLampShare * vis);
+            }
+        }
+
         void EnsureRuntimeGlowMaterials()
         {
             if (runtimeGlowMaterials.Count > 0 || glowEntries == null || glowEntries.Length == 0) return;
+            var fowAwareShader = Shader.Find("Fbt/Map/FuyukiBuilding");
             for (int i = 0; i < glowEntries.Length; i++)
             {
                 var src = glowEntries[i].Material;
@@ -328,6 +389,12 @@ namespace Fbt.View
                     name = src.name + " (MapSky Runtime)",
                     hideFlags = HideFlags.HideAndDontSave,
                 };
+                // Route URP/Lit streetlamp & lantern glow clones through FbtLitPBR so Fog of War extinguishes lamp bulbs cleanly.
+                if (fowAwareShader != null && clone.shader != null && clone.shader.name == "Universal Render Pipeline/Lit")
+                {
+                    clone.shader = fowAwareShader;
+                    clone.EnableKeyword("_EMISSION");
+                }
                 runtimeGlowMaterials[src] = clone;
             }
             if (runtimeGlowMaterials.Count == 0) return;

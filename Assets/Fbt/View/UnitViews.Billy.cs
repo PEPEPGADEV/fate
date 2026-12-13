@@ -213,7 +213,7 @@ namespace Fbt.View
             bool alive = unit.IsAlive;
             bool acting = false;
             bool enemyViewer = ownUnit != null && unit.Team != ownUnit.Team;
-            bool invisibleToViewer = enemyViewer && (unit.IsHiddenByItem
+            bool invisibleToViewer = enemyViewer && (unit.IsHiddenFromMap
                 || (unit.IsInvisible && !world.HasTrueSight(unit, ownUnit.Team))
                 || world.IsCamouflagedFrom(unit, ownUnit.Team));
             bool hideTelegraphCone = lenStealthEnemy || invisibleToViewer;

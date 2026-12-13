@@ -489,6 +489,13 @@ namespace Fbt.View
             if (lightPlayer == null) lightPlayer = new VfxLightPlayer(transform);
         }
 
+        internal static void DestroySafe(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) Destroy(obj);
+            else DestroyImmediate(obj);
+        }
+
         void OnDestroy()
         {
             DisposeWorkers();
@@ -504,10 +511,10 @@ namespace Fbt.View
             retiredBuffers.Clear();
             foreach (var batch in batches.Values) batch.Release();
             batches.Clear();
-            foreach (var mat in materials.Values) if (mat != null) Destroy(mat);
+            foreach (var mat in materials.Values) DestroySafe(mat);
             materials.Clear();
-            if (sheetTexture != null) { Destroy(sheetTexture); sheetTexture = null; }
-            for (int i = 0; i < retiredSheets.Count; i++) if (retiredSheets[i] != null) Destroy(retiredSheets[i]);
+            if (sheetTexture != null) { DestroySafe(sheetTexture); sheetTexture = null; }
+            for (int i = 0; i < retiredSheets.Count; i++) DestroySafe(retiredSheets[i]);
             retiredSheets.Clear();
             systemPool.Clear();
             precachedDefs.Clear();
@@ -759,9 +766,16 @@ namespace Fbt.View
 
         void LateUpdate()
         {
+            float dt = Paused ? (stepOnce ? 1f / 60f : 0f) : Mathf.Min(Time.deltaTime, 0.1f) * TimeScale;
+            stepOnce = false;
+            StepInternal(dt);
+        }
+
+        void StepInternal(float dt)
+        {
             if (retiredSheets.Count > 0)
             {
-                for (int i = 0; i < retiredSheets.Count; i++) if (retiredSheets[i] != null) Destroy(retiredSheets[i]);
+                for (int i = 0; i < retiredSheets.Count; i++) DestroySafe(retiredSheets[i]);
                 retiredSheets.Clear();
             }
             if (retiredBuffers.Count > 0)
@@ -783,8 +797,6 @@ namespace Fbt.View
                 for (int i = 0; i < deadCameras.Count; i++) { batches[deadCameras[i]].Release(retiredBuffers); batches.Remove(deadCameras[i]); }
             }
 
-            float dt = Paused ? (stepOnce ? 1f / 60f : 0f) : Mathf.Min(Time.deltaTime, 0.1f) * TimeScale;
-            stepOnce = false;
             parallelStep.Clear();
             mainThreadStep.Clear();
             snapshottedModels.Clear();
@@ -928,7 +940,15 @@ namespace Fbt.View
                 {
                     if (!preparedMainCam)
                     {
-                        if (!fetchedMainCam) { mainCam = HudChrome.MainCamera; fetchedMainCam = true; }
+                        if (!fetchedMainCam)
+                        {
+#if UNITY_EDITOR
+                            mainCam = EditorOverrideCamera != null ? EditorOverrideCamera : HudChrome.MainCamera;
+#else
+                            mainCam = HudChrome.MainCamera;
+#endif
+                            fetchedMainCam = true;
+                        }
                         preparedMainCam = true;
                         if (mainCam != null)
                         {

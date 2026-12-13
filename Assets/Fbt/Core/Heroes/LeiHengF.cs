@@ -99,7 +99,7 @@ namespace Fbt.Core
             && target.Unit.Kind != UnitKind.Ward
             && (target.Unit.Kind != UnitKind.Master || LeiHengTalents.HasUnrelentingHunt(caster))
             && sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-            && sim.IsVisibleToTeam(target.Unit, caster.Team);
+            && sim.IsVisibleTo(target.Unit, caster);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

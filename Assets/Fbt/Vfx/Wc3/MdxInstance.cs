@@ -92,6 +92,7 @@ namespace Fbt.Vfx
 
         public Vector4 Tint { get; set; } = Vector4.One;
         public float HueShift { get; set; }
+        public bool ForceModelSpace { get; set; }
         public Vector3 BoundsMin { get; private set; }
         public Vector3 BoundsMax { get; private set; }
         public bool HasBounds { get; private set; }
@@ -120,7 +121,7 @@ namespace Fbt.Vfx
             Age = 0f;
             InEndCap = IsFinished = sequenceDone = seqStepStarted = stoppedLoopingWithoutDeath = hasLastCamera = nodesEvaluatedWithLastCamera = false;
             scale = unitScale = 1f;
-            Tint = Vector4.One; HueShift = 0f;
+            Tint = Vector4.One; HueShift = 0f; ForceModelSpace = false;
             controlPoint = ControlPoint.At(Vector3.Zero);
             RebuildInstanceMatrix();
 

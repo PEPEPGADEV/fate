@@ -331,7 +331,7 @@ namespace Fbt.Core
         internal override bool RevealsTargetWithTrueSight(Unit owner, Unit target) =>
             RecastOpen && target != null && RecastTargetId == target.Id && LiShuwenTalents.HasGhostLunge(owner);
 
-        internal override void OnEnemyDispelled(Unit owner, Unit dispelledTarget, bool strong)
+        internal override void OnEnemyDispelled(Simulation sim, Unit owner, Unit dispelledTarget, bool strong)
         {
             if (!RecastOpen || dispelledTarget == null || RecastTargetId != dispelledTarget.Id) return;
             if (LiShuwenTalents.HasGhostLunge(owner)) return;

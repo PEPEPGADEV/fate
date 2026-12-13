@@ -25,6 +25,70 @@ namespace Fbt.View
             nextGrapplePreviewTime = 0f;
         }
 
+        bool TrySnapToPriorityAirPoints(
+            Vector2 mousePos, System.Numerics.Vector2 groundPoint,
+            System.ReadOnlySpan<System.Numerics.Vector3> airPoints, bool useSnap,
+            out System.Numerics.Vector3 best)
+        {
+            best = default;
+            if (airPoints.Length == 0) return false;
+            Ray? camRay = cam != null ? cam.ScreenPointToRay(mousePos) : (Ray?)null;
+            float bestScore = float.PositiveInfinity;
+            int bestIdx = -1;
+            float rayTol = useSnap ? 2.55f : 1.55f;
+            float groundTolSq = useSnap ? 225f * 225f : 145f * 145f;
+            for (int i = 0; i < airPoints.Length; i++)
+            {
+                var a = airPoints[i];
+                var aXY = new System.Numerics.Vector2(a.X, a.Y);
+                var aWorld = new Vector3(a.X * WorldScale.MetersPerUnit, a.Z * WorldScale.MetersPerUnit, a.Y * WorldScale.MetersPerUnit);
+                bool matched = false;
+                float score = float.PositiveInfinity;
+                if (camRay.HasValue)
+                {
+                    var r = camRay.Value;
+                    Vector3 toA = aWorld - r.origin;
+                    float along = Vector3.Dot(toA, r.direction);
+                    if (along > 0f)
+                    {
+                        float perp = Vector3.Cross(r.direction, toA).magnitude;
+                        if (perp <= rayTol)
+                        {
+                            matched = true;
+                            score = perp;
+                        }
+                    }
+                }
+                float gDistSq = System.Numerics.Vector2.DistanceSquared(groundPoint, aXY);
+                if (gDistSq <= groundTolSq)
+                {
+                    matched = true;
+                    float gScore = Mathf.Sqrt(gDistSq) * WorldScale.MetersPerUnit + 0.5f;
+                    if (gScore < score) score = gScore;
+                }
+                if (matched && score < bestScore)
+                {
+                    bestScore = score;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx < 0) return false;
+            best = airPoints[bestIdx];
+            return true;
+        }
+
+        System.Numerics.Vector2 ResolvePriorityAirPointAim(
+            Simulation world, Unit caster, IPriorityAirPointAbility airPoint,
+            Vector2 mousePos, System.Numerics.Vector2 groundPoint)
+        {
+            if (world == null || caster == null || airPoint == null) return groundPoint;
+            System.Span<System.Numerics.Vector3> pts = stackalloc System.Numerics.Vector3[8];
+            int count = airPoint.GetPriorityAirPoints(world, caster, pts);
+            if (count > 0 && TrySnapToPriorityAirPoints(mousePos, groundPoint, pts.Slice(0, count), useSnap: true, out var best))
+                return new System.Numerics.Vector2(best.X, best.Y);
+            return groundPoint;
+        }
+
         bool ResolveGrappleAnchor(
             Simulation world,
             Unit caster,
@@ -36,19 +100,53 @@ namespace Fbt.View
             out float anchorZ,
             out Vector3 worldHit,
             out Vector3 worldNormal,
-            out bool from3DMesh)
+            out bool from3DMesh,
+            out int anchorUnitId)
         {
             anchorXY = default;
             anchorZ = 0f;
             worldHit = default;
             worldNormal = Vector3.up;
             from3DMesh = false;
+            anchorUnitId = -1;
             if (world == null || caster == null || grapple == null) return false;
+
+            bool airOnly = grapple.OnlyPriorityAirAnchors(world, caster);
+
+            // If grapple allows unit anchors (allies & enemies) and cursor directly hovers a valid unit, prefer it cleanly.
+            if (!airOnly && grapple.CanGrappleUnits(caster))
+            {
+                int hovered = TargetUnderCursor(world, caster, mousePos, caster.Id);
+                if (hovered >= 0
+                    && grapple.ResolveUnitAnchor(world, caster, groundPoint, hovered, out anchorUnitId, out anchorXY, out anchorZ))
+                {
+                    worldHit = views != null && views.Drawn(anchorUnitId, out _) is Transform unitTr && unitTr != null
+                        ? unitTr.position + Vector3.up * 1.05f
+                        : new Vector3(anchorXY.X * WorldScale.MetersPerUnit, anchorZ * WorldScale.MetersPerUnit, anchorXY.Y * WorldScale.MetersPerUnit);
+                    worldNormal = Vector3.up;
+                    return true;
+                }
+            }
 
             float maxRangeMeters = grapple.GrappleMaxRange(caster) * WorldScale.MetersPerUnit;
             var casterWorld = views != null && views.Drawn(caster.Id, out _) is Transform tr && tr != null
                 ? tr.position
                 : WorldScale.ToWorld(caster.Position);
+
+            // Priority elevated anchors (e.g. Q2-launched hovering airborne daggers): snap via 3D screen ray OR ground ring!
+            System.Span<System.Numerics.Vector3> airAnchors = stackalloc System.Numerics.Vector3[8];
+            int airCount = grapple.GetPriorityAirAnchors(world, caster, airAnchors);
+            if (airCount > 0 && TrySnapToPriorityAirPoints(mousePos, groundPoint, airAnchors.Slice(0, airCount), useSnap, out var best))
+            {
+                anchorXY = new System.Numerics.Vector2(best.X, best.Y);
+                anchorZ = best.Z;
+                worldHit = new Vector3(best.X * WorldScale.MetersPerUnit, best.Z * WorldScale.MetersPerUnit, best.Y * WorldScale.MetersPerUnit);
+                worldNormal = Vector3.up;
+                from3DMesh = true;
+                return true;
+            }
+
+            if (airOnly) return false;
 
             if (cam != null && MapWorld.Current != null)
             {
@@ -63,6 +161,16 @@ namespace Fbt.View
                     from3DMesh = true;
                     return true;
                 }
+            }
+
+            if (grapple.CanGrappleUnits(caster)
+                && grapple.ResolveUnitAnchor(world, caster, groundPoint, -1, out anchorUnitId, out anchorXY, out anchorZ))
+            {
+                worldHit = views != null && views.Drawn(anchorUnitId, out _) is Transform unitTr && unitTr != null
+                    ? unitTr.position + Vector3.up * 1.05f
+                    : new Vector3(anchorXY.X * WorldScale.MetersPerUnit, anchorZ * WorldScale.MetersPerUnit, anchorXY.Y * WorldScale.MetersPerUnit);
+                worldNormal = Vector3.up;
+                return true;
             }
 
             if (grapple.ResolveFallbackAnchor(world, caster, groundPoint, out anchorXY, out anchorZ))
@@ -89,16 +197,20 @@ namespace Fbt.View
         {
             if (grapple.IsGrappleActive(caster))
             {
-                // While airborne: clicking a NEW 3D obstacle chains like Spider-Man; open air dismounts toward cursor!
+                // While airborne: clicking a NEW 3D obstacle or unit chains like Spider-Man; open air dismounts toward cursor!
                 bool hasCurrent = grapple.TryGetGrappleAnchor(caster, out var curAnchorXY, out _);
                 if (ResolveGrappleAnchor(world, caster, grapple, mousePos, groundPoint, useSnap: true,
-                    out var chainXY, out float chainZ, out _, out _, out bool chainFrom3D)
-                    && (!hasCurrent || System.Numerics.Vector2.DistanceSquared(chainXY, curAnchorXY) > 110f * 110f))
+                    out var chainXY, out float chainZ, out _, out _, out bool chainFrom3D, out int chainUnitId)
+                    && (chainUnitId >= 0 || !hasCurrent || System.Numerics.Vector2.DistanceSquared(chainXY, curAnchorXY) > 110f * 110f))
                 {
-                    var chainOrder = chainFrom3D
-                        ? Order.CastVector(abilityIndex, chainXY, chainZ)
-                        : Order.Cast(abilityIndex, chainXY);
+                    var chainOrder = chainUnitId >= 0
+                        ? Order.CastOn(abilityIndex, chainUnitId, chainXY)
+                        : chainFrom3D
+                            ? Order.CastVector(abilityIndex, chainXY, chainZ)
+                            : Order.Cast(abilityIndex, chainXY);
                     QueueCommandOrder(chainOrder.WithMaster(forMaster));
+                    if (chainUnitId >= 0 && views != null)
+                        views.FlashOrderRing(chainUnitId, isEnemy: world.GetUnit(chainUnitId) is Unit cu && cu.Team != caster.Team);
                     return true;
                 }
 
@@ -107,12 +219,16 @@ namespace Fbt.View
             }
 
             if (ResolveGrappleAnchor(world, caster, grapple, mousePos, groundPoint, useSnap: true,
-                out var anchorXY, out float anchorZ, out _, out _, out bool from3D))
+                out var anchorXY, out float anchorZ, out _, out _, out bool from3D, out int targetUnitId))
             {
-                var order = from3D
-                    ? Order.CastVector(abilityIndex, anchorXY, anchorZ)
-                    : Order.Cast(abilityIndex, anchorXY);
+                var order = targetUnitId >= 0
+                    ? Order.CastOn(abilityIndex, targetUnitId, anchorXY)
+                    : from3D
+                        ? Order.CastVector(abilityIndex, anchorXY, anchorZ)
+                        : Order.Cast(abilityIndex, anchorXY);
                 QueueCommandOrder(order.WithMaster(forMaster));
+                if (targetUnitId >= 0 && views != null)
+                    views.FlashOrderRing(targetUnitId, isEnemy: world.GetUnit(targetUnitId) is Unit tu && tu.Team != caster.Team);
                 return true;
             }
 
@@ -184,7 +300,7 @@ namespace Fbt.View
             nextGrapplePreviewTime = now + (1f / 30f);
 
             if (ResolveGrappleAnchor(world, caster, grapple, mousePos, worldInput ? groundPoint : caster.Position, useSnap: false,
-                out _, out _, out var worldHit, out var worldNormal, out _))
+                out _, out _, out var worldHit, out var worldNormal, out _, out _))
             {
                 HasGrapplePreview = true;
                 GrapplePreviewWorld = worldHit;

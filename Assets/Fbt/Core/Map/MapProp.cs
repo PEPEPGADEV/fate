@@ -90,6 +90,23 @@ namespace Fbt.Core
             || kind == MapPropKind.Crate || kind == MapPropKind.Hydrant
             || kind == MapPropKind.Cone;
 
+        /// <summary>True for metallic or electric street props capable of conducting high-voltage discharges.</summary>
+        public static bool IsConductiveKind(MapPropKind kind) =>
+            kind == MapPropKind.StreetLamp || kind == MapPropKind.VendingMachine
+            || kind == MapPropKind.Car || kind == MapPropKind.TrashBin
+            || kind == MapPropKind.Hydrant || kind == MapPropKind.Manhole;
+
+        /// <summary>True for movable small-to-car-sized street props that a cable hook can latch and pull.</summary>
+        public static bool IsPullableKind(MapPropKind kind) =>
+            kind == MapPropKind.Car || kind == MapPropKind.VendingMachine
+            || kind == MapPropKind.Bench || kind == MapPropKind.TrashBin
+            || kind == MapPropKind.Tire || kind == MapPropKind.Crate
+            || kind == MapPropKind.Hydrant || kind == MapPropKind.Cone;
+
+        /// <summary>True for heavy pullable street props (cars, vending machines, benches) that deal stronger collision impact.</summary>
+        public static bool IsHeavyPullableKind(MapPropKind kind) =>
+            kind == MapPropKind.Car || kind == MapPropKind.VendingMachine || kind == MapPropKind.Bench;
+
         /// <summary>Default batting/collision radius (game units) for temporary or clutter props.</summary>
         public static float DefaultRadius(MapPropKind kind) => kind switch
         {
@@ -133,8 +150,10 @@ namespace Fbt.Core
 
         public bool IsTemporary => Id >= TempIdBase;
 
-        public float CurrentHeight => State == DynamicPropState.Airborne && AirDuration > 1e-4f
-            ? ComputeFloatArcHeight(AirElapsed / AirDuration, PeakHeight)
+        public float CurrentHeight => State == DynamicPropState.Airborne
+            ? (AirDuration > 1e-4f
+                ? ComputeFloatArcHeight(AirElapsed / AirDuration, PeakHeight)
+                : MathF.Max(0f, PeakHeight))
             : 0f;
 
         /// <summary>

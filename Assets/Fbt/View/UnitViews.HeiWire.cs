@@ -1,3 +1,4 @@
+using Fbt.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -5,11 +6,11 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        const int HeiCableSides = 6;
+        const int HeiCableSides = 8;
         const int HeiCableSegs = 20;
-        const int HeiLatchSparkCount = 3;
         const int HeiWindStreakCount = 4;
         const float HeiWireRetractDuration = 0.14f;
+        const float HeiWirePulseDuration = 0.26f;
 
         static Material heiSteelCableMat;
         static Material heiHookSteelMat;
@@ -27,11 +28,14 @@ namespace Fbt.View
             public GameObject HookTip;
             public MeshFilter HookFilter;
             public MeshRenderer HookRenderer;
-            public LineRenderer ImpactRing;
-            public LineRenderer[] LatchSparks;
-            public Vector3[] LatchSparkDirs;
+            public ElectricQuadSlot SurgeA;
+            public ElectricQuadSlot SurgeB;
+            public ElectricQuadSlot BiteSpark;
+            public ElectricQuadSlot BiteCorona;
             public float TwangAge;
-            public bool HadLatched;
+            public float PulseAge;
+            public float Phase;
+            public bool HadBittenOrLatched;
             public bool Retracting;
             public float RetractAge;
             public Vector3 LastAnchorWorld;
@@ -63,14 +67,14 @@ namespace Fbt.View
                 {
                     float u = (float)x / size;
                     float v = (float)y / size;
-                    // Sleek dark charcoal-gunmetal piano-wire sheen matching Darker than Black.
+                    // High-contrast dark gunmetal-obsidian braid with crisp silver-chrome wire ridges.
                     float strandA = Mathf.Sin((u * 4f + v * 6f) * Mathf.PI * 2f) * 0.5f + 0.5f;
                     float strandB = Mathf.Sin((u * 4f - v * 6f) * Mathf.PI * 2f) * 0.5f + 0.5f;
-                    float ridge = Mathf.Pow(Mathf.Max(strandA, strandB * 0.6f), 1.6f);
-                    float lum = Mathf.Lerp(0.18f, 0.62f, ridge);
-                    byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(175f * lum), 24, 152);
-                    byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(182f * lum), 26, 158);
-                    byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(196f * lum), 30, 170);
+                    float ridge = Mathf.Pow(Mathf.Max(strandA, strandB * 0.72f), 2.1f);
+                    float lum = Mathf.Lerp(0.11f, 0.94f, ridge);
+                    byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(204f * lum), 20, 206);
+                    byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(218f * lum), 24, 220);
+                    byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(238f * lum), 32, 240);
                     px[y * size + x] = new Color32(r, g, b, 255);
                 }
             }
@@ -86,13 +90,13 @@ namespace Fbt.View
             var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
             heiSteelCableMat = new Material(sh) { name = "HeiSteelCableMat", hideFlags = HideFlags.DontSave };
             if (heiSteelCableMat.HasProperty("_BaseMap")) heiSteelCableMat.SetTexture("_BaseMap", GetHeiCableBraidTexture());
-            if (heiSteelCableMat.HasProperty("_BaseColor")) heiSteelCableMat.SetColor("_BaseColor", new Color(0.20f, 0.22f, 0.26f, 1f));
-            if (heiSteelCableMat.HasProperty("_Metallic")) heiSteelCableMat.SetFloat("_Metallic", 0.78f);
-            if (heiSteelCableMat.HasProperty("_Smoothness")) heiSteelCableMat.SetFloat("_Smoothness", 0.56f);
+            if (heiSteelCableMat.HasProperty("_BaseColor")) heiSteelCableMat.SetColor("_BaseColor", new Color(0.16f, 0.19f, 0.24f, 1f));
+            if (heiSteelCableMat.HasProperty("_Metallic")) heiSteelCableMat.SetFloat("_Metallic", 0.42f);
+            if (heiSteelCableMat.HasProperty("_Smoothness")) heiSteelCableMat.SetFloat("_Smoothness", 0.62f);
             if (heiSteelCableMat.HasProperty("_EmissionColor"))
             {
                 heiSteelCableMat.EnableKeyword("_EMISSION");
-                heiSteelCableMat.SetColor("_EmissionColor", new Color(0.05f, 0.06f, 0.08f, 1f));
+                heiSteelCableMat.SetColor("_EmissionColor", new Color(0.025f, 0.040f, 0.065f, 1f));
             }
             return heiSteelCableMat;
         }
@@ -108,7 +112,7 @@ namespace Fbt.View
                 if (heiHookSteelMat.HasProperty("_EmissionColor"))
                 {
                     heiHookSteelMat.EnableKeyword("_EMISSION");
-                    heiHookSteelMat.SetColor("_EmissionColor", new Color(0.14f, 0.16f, 0.20f, 1f));
+                    heiHookSteelMat.SetColor("_EmissionColor", new Color(0.24f, 0.27f, 0.34f, 1f));
                 }
                 return heiHookSteelMat;
             }
@@ -122,22 +126,19 @@ namespace Fbt.View
             DestroyRuntimeObj(ref heiCableBraidTex);
         }
 
-        HeiSteelCableRig CreateHeiSteelCableRig(HeiLoadoutView hv)
+        static Mesh CreateHeiSteelTubeMesh(string name, int segs, out Vector3[] verts, out Vector3[] norms)
         {
-            var root = new GameObject("HeiSteelCable");
-            root.transform.SetParent(transform, false);
-
             int ringVerts = HeiCableSides + 1;
-            int rows = HeiCableSegs + 1;
+            int rows = segs + 1;
             int vertCount = rows * ringVerts;
-            var verts = new Vector3[vertCount];
-            var norms = new Vector3[vertCount];
+            verts = new Vector3[vertCount];
+            norms = new Vector3[vertCount];
             var uvs = new Vector2[vertCount];
-            var tris = new int[HeiCableSegs * HeiCableSides * 6];
+            var tris = new int[segs * HeiCableSides * 6];
 
             for (int row = 0; row < rows; row++)
             {
-                float v = (float)row / HeiCableSegs;
+                float v = (float)row / segs;
                 for (int s = 0; s < ringVerts; s++)
                 {
                     uvs[row * ringVerts + s] = new Vector2((float)s / HeiCableSides, v * 36f);
@@ -146,7 +147,7 @@ namespace Fbt.View
             }
 
             int ti = 0;
-            for (int row = 0; row < HeiCableSegs; row++)
+            for (int row = 0; row < segs; row++)
             {
                 int r0 = row * ringVerts;
                 int r1 = (row + 1) * ringVerts;
@@ -161,13 +162,74 @@ namespace Fbt.View
                 }
             }
 
-            var mesh = new Mesh { name = "HeiSteelCableTube", hideFlags = HideFlags.DontSave };
+            var mesh = new Mesh { name = name, hideFlags = HideFlags.DontSave };
             mesh.MarkDynamic();
             mesh.vertices = verts;
             mesh.normals = norms;
             mesh.uv = uvs;
             mesh.triangles = tris;
             mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 80f);
+            return mesh;
+        }
+
+        static void FillHeiSteelTubeMesh(
+            Mesh tubeMesh,
+            Vector3[] spine,
+            Vector3[] verts,
+            Vector3[] norms,
+            Vector3 fallbackDir,
+            Vector3 fallbackPerpA,
+            float startRadius,
+            float endRadius)
+        {
+            int rows = spine.Length;
+            int ringVerts = HeiCableSides + 1;
+            Vector3 boundsMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
+            Vector3 boundsMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
+
+            for (int row = 0; row < rows; row++)
+            {
+                float f = (float)row / (rows - 1);
+                float radius = Mathf.Lerp(startRadius, endRadius, f);
+                Vector3 tan;
+                if (row == 0) tan = spine[1] - spine[0];
+                else if (row == rows - 1) tan = spine[row] - spine[row - 1];
+                else tan = spine[row + 1] - spine[row - 1];
+                if (tan.sqrMagnitude < 1e-6f) tan = fallbackDir;
+                else tan.Normalize();
+
+                Vector3 nA = Vector3.Cross(tan, Vector3.up);
+                if (nA.sqrMagnitude < 1e-4f) nA = fallbackPerpA;
+                else nA.Normalize();
+                Vector3 nB = Vector3.Cross(tan, nA).normalized;
+
+                Vector3 center = spine[row];
+                int baseIdx = row * ringVerts;
+                for (int s = 0; s < ringVerts; s++)
+                {
+                    float ang = (float)s / HeiCableSides * Mathf.PI * 2f;
+                    Vector3 n = nA * Mathf.Cos(ang) + nB * Mathf.Sin(ang);
+                    Vector3 v = center + n * radius;
+                    verts[baseIdx + s] = v;
+                    norms[baseIdx + s] = n;
+                    boundsMin = Vector3.Min(boundsMin, v);
+                    boundsMax = Vector3.Max(boundsMax, v);
+                }
+            }
+
+            tubeMesh.vertices = verts;
+            tubeMesh.normals = norms;
+            tubeMesh.bounds = new Bounds((boundsMin + boundsMax) * 0.5f, (boundsMax - boundsMin) + Vector3.one * 0.25f);
+        }
+
+        HeiSteelCableRig CreateHeiSteelCableRig(HeiLoadoutView hv)
+        {
+            EnsureHeiComboElectricAssets();
+            var root = new GameObject("HeiSteelCable");
+            root.transform.SetParent(transform, false);
+
+            var mesh = CreateHeiSteelTubeMesh("HeiSteelCableTube", HeiCableSegs, out var verts, out var norms);
+            int rows = HeiCableSegs + 1;
 
             var tubeGo = new GameObject("SteelTube");
             tubeGo.transform.SetParent(root.transform, false);
@@ -187,24 +249,15 @@ namespace Fbt.View
             {
                 hookMf.sharedMesh = hv.BakedDaggerMesh;
                 hookMr.sharedMaterial = GetHeiHookSteelMaterial(hv.DaggerRenderer != null ? hv.DaggerRenderer.sharedMaterial : null);
-                hookGo.transform.localScale = Vector3.one * 0.88f;
+                hookGo.transform.localScale = Vector3.one * 1.15f;
             }
             hookMr.shadowCastingMode = ShadowCastingMode.Off;
             hookMr.receiveShadows = false;
 
-            // Dry neutral steel impact ring + 3 crisp silver-white metallic glint sparks when dagger-hook bites into masonry/steel.
-            var impactRing = CreateHeiArcLine(root.transform, "HookImpactRing", 19, 0.013f, 0.013f, additive: true);
-            impactRing.loop = true;
-
-            var sparks = new LineRenderer[HeiLatchSparkCount];
-            var sparkDirs = new Vector3[HeiLatchSparkCount];
-            for (int i = 0; i < HeiLatchSparkCount; i++)
-            {
-                sparks[i] = CreateHeiArcLine(root.transform, $"MetalGlint_{i}", 2, 0.018f, 0.003f, additive: true);
-                sparks[i].enabled = false;
-                float a = (i / (float)HeiLatchSparkCount) * Mathf.PI * 2f + 0.45f;
-                sparkDirs[i] = new Vector3(Mathf.Cos(a), Mathf.Sin(a) * 0.85f + 0.25f, 0.4f).normalized;
-            }
+            var surgeA = heiElectricBoltMat != null ? CreateElectricQuadSlot(root.transform, "WireSurgeA", heiElectricBoltMat) : null;
+            var surgeB = heiElectricBoltMat != null ? CreateElectricQuadSlot(root.transform, "WireSurgeB", heiElectricBoltMat) : null;
+            var biteSpark = heiElectricSparkMat != null ? CreateElectricQuadSlot(root.transform, "WireBiteSpark", heiElectricSparkMat) : null;
+            var biteCorona = heiElectricCoronaMat != null ? CreateElectricQuadSlot(root.transform, "WireBiteCorona", heiElectricCoronaMat) : null;
 
             root.SetActive(false);
             return new HeiSteelCableRig
@@ -219,11 +272,31 @@ namespace Fbt.View
                 HookTip = hookGo,
                 HookFilter = hookMf,
                 HookRenderer = hookMr,
-                ImpactRing = impactRing,
-                LatchSparks = sparks,
-                LatchSparkDirs = sparkDirs,
+                SurgeA = surgeA,
+                SurgeB = surgeB,
+                BiteSpark = biteSpark,
+                BiteCorona = biteCorona,
                 TwangAge = 99f,
+                PulseAge = 99f,
             };
+        }
+
+        static void HideHeiSteelCableElectricSlots(HeiSteelCableRig rig)
+        {
+            if (rig == null) return;
+            if (rig.SurgeA?.Renderer != null) rig.SurgeA.Renderer.enabled = false;
+            if (rig.SurgeB?.Renderer != null) rig.SurgeB.Renderer.enabled = false;
+            if (rig.BiteSpark?.Renderer != null) rig.BiteSpark.Renderer.enabled = false;
+            if (rig.BiteCorona?.Renderer != null) rig.BiteCorona.Renderer.enabled = false;
+        }
+
+        static void HideHeiSteelCableRig(HeiSteelCableRig rig)
+        {
+            if (rig == null) return;
+            rig.Retracting = false;
+            rig.HadBittenOrLatched = false;
+            HideHeiSteelCableElectricSlots(rig);
+            if (rig.Root != null && rig.Root.activeSelf) rig.Root.SetActive(false);
         }
 
         HeiWindStreakRig CreateHeiWindStreakRig()
@@ -318,18 +391,17 @@ namespace Fbt.View
                     rig.RetractAge += frameDt * Mathf.Max(0.05f, unitTimeScale);
                 if (rig.RetractAge >= HeiWireRetractDuration)
                 {
-                    rig.Retracting = false;
-                    rig.HadLatched = false;
-                    if (rig.Root.activeSelf) rig.Root.SetActive(false);
+                    HideHeiSteelCableRig(rig);
                     return;
                 }
                 if (!rig.Root.activeSelf) rig.Root.SetActive(true);
+                HideHeiSteelCableElectricSlots(rig);
                 float u = Mathf.Clamp01(rig.RetractAge / HeiWireRetractDuration);
                 float ease = u * u;
                 Vector3 retractTip = Vector3.Lerp(rig.RetractAnchorWorld, handPos, ease);
-                BuildHeiCableGeometry(rig, handPos, retractTip, rig.RetractAnchorWorld,
+                BuildHeiCableGeometry(rig, handPos, retractTip,
                     latched: false, tension: 0.25f, whipAmp: 0.16f * (1f - u), whipPhase: rig.RetractAge * 75f,
-                    twangAmp: 0f, invertHook: true, showImpact: false);
+                    twangAmp: 0f, invertHook: true);
                 return;
             }
 
@@ -337,44 +409,147 @@ namespace Fbt.View
             rig.LastAnchorWorld = anchorWorld;
             if (!rig.Root.activeSelf) rig.Root.SetActive(true);
 
+            bool shooting = w.State == Fbt.Core.HeiGrappleState.Shooting && !w.IsWireBiting;
+            bool biting = w.IsWireBiting;
             bool latched = w.State == Fbt.Core.HeiGrappleState.Pulling;
-            if (latched && !rig.HadLatched)
+            bool embedded = biting || latched;
+            bool towing = w.TowTargetId >= 0;
+            if (embedded && !rig.HadBittenOrLatched)
+            {
                 rig.TwangAge = 0f;
-            rig.HadLatched = latched;
-            if (!wasWorldPaused)
-                rig.TwangAge += frameDt * Mathf.Max(0.05f, unitTimeScale);
+                rig.PulseAge = 0f;
+            }
+            if (hv.PendingWirePulse)
+            {
+                hv.PendingWirePulse = false;
+                rig.PulseAge = 0f;
+            }
+            rig.HadBittenOrLatched = embedded;
+            float cableDt = wasWorldPaused ? 0f : frameDt * Mathf.Max(0.05f, unitTimeScale);
+            rig.TwangAge += cableDt;
+            rig.PulseAge += cableDt;
+            rig.Phase += cableDt;
 
             float shootFrac = 1f;
-            if (w.State == Fbt.Core.HeiGrappleState.Shooting)
+            if (shooting)
             {
-                float shootDur = w.ActiveShootDuration > 0.01f ? w.ActiveShootDuration : w.ShootDuration;
-                float raw = Mathf.Clamp01(w.PhaseTime / Mathf.Max(0.01f, shootDur));
+                float travelDur = w.ActiveWireTravelDuration > 0.01f ? w.ActiveWireTravelDuration : w.ShootDuration;
+                float raw = Mathf.Clamp01(w.PhaseTime / Mathf.Max(0.01f, travelDur));
                 shootFrac = 1f - (1f - raw) * (1f - raw);
             }
             Vector3 tipPos = Vector3.Lerp(handPos, anchorWorld, shootFrac);
-            float tension = latched ? Mathf.Clamp01(w.WireTension) : 0.35f;
-            float shootWhip = w.State == Fbt.Core.HeiGrappleState.Shooting ? 0.09f * (1f - shootFrac) : 0f;
-            float twangAmp = latched && rig.TwangAge < 0.18f
-                ? 0.042f * Mathf.Exp(-18f * rig.TwangAge) * Mathf.Sin(110f * rig.TwangAge)
+            float tension = embedded ? Mathf.Clamp01(w.WireTension) : 0.28f;
+            float shootWhip = shooting ? 0.11f * (1f - shootFrac) : 0f;
+            float twangAmp = embedded && rig.TwangAge < 0.20f
+                ? 0.048f * Mathf.Exp(-16f * rig.TwangAge) * Mathf.Sin(115f * rig.TwangAge)
                 : 0f;
-            bool showImpact = latched && rig.TwangAge < 0.13f;
 
-            BuildHeiCableGeometry(rig, handPos, tipPos, anchorWorld,
-                latched, tension, shootWhip, -w.PhaseTime * 68f, twangAmp, invertHook: false, showImpact);
+            BuildHeiCableGeometry(rig, handPos, tipPos,
+                embedded, tension, shootWhip, -w.PhaseTime * 68f, twangAmp, invertHook: false);
+            UpdateHeiWireElectricFx(rig, tipPos - handPos, anchorWorld, shooting, embedded, towing, Camera.main);
+        }
+
+        static void UpdateHeiWireElectricFx(HeiSteelCableRig rig, Vector3 seg, Vector3 anchorWorld,
+            bool shooting, bool embedded, bool towing, Camera cam)
+        {
+            if (rig.Spine == null || rig.Spine.Length < 2 || seg.sqrMagnitude < 0.09f)
+            {
+                HideHeiSteelCableElectricSlots(rig);
+                return;
+            }
+
+            Vector3 camPos = cam != null ? cam.transform.position : anchorWorld + new Vector3(0f, 12f, -10f);
+            Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.Euler(50f, 0f, 0f);
+            bool pulsing = rig.PulseAge < HeiWirePulseDuration;
+
+            if (rig.SurgeA != null && rig.SurgeB != null)
+            {
+                if (pulsing)
+                {
+                    float u = Mathf.Clamp01(rig.PulseAge / HeiWirePulseDuration);
+                    float head = Mathf.Clamp01(u * 1.50f);
+                    float tail = Mathf.Clamp01(head - 0.56f);
+                    float mid = (tail + head) * 0.5f;
+                    float fade = (1f - u * u) * 2.15f;
+                    int step = Mathf.FloorToInt(u * 9f);
+                    PlaceElectricRibbon(rig.SurgeA, SampleSpine(rig.Spine, tail), SampleSpine(rig.Spine, mid),
+                        Mathf.Lerp(0.68f, 0.36f, u), camPos, pullTowardCam: 0.12f, lengthPad: 1.22f);
+                    ApplyElectricBlock(rig.SurgeA, 2f, 4f, (step * 3) & 7, (step & 1) != 0, fade, HeiElecBoltOuter, HeiElecBoltCore);
+                    PlaceElectricRibbon(rig.SurgeB, SampleSpine(rig.Spine, mid), SampleSpine(rig.Spine, head),
+                        Mathf.Lerp(0.76f, 0.40f, u), camPos, pullTowardCam: 0.13f, lengthPad: 1.22f);
+                    ApplyElectricBlock(rig.SurgeB, 2f, 4f, (step * 5 + 3) & 7, (step & 1) == 0, fade * 1.1f, HeiElecBoltOuter, HeiElecBoltCore);
+                }
+                else if (shooting || towing)
+                {
+                    int tick = Mathf.FloorToInt(rig.Phase * 30f);
+                    float strength = towing ? 1.55f : 1.45f;
+                    PlaceElectricRibbon(rig.SurgeA, SampleSpine(rig.Spine, 0.05f), SampleSpine(rig.Spine, 0.56f),
+                        0.48f, camPos, pullTowardCam: 0.11f, lengthPad: 1.18f);
+                    ApplyElectricBlock(rig.SurgeA, 2f, 4f, (tick * 3 + 1) & 7, (tick & 1) != 0, strength, HeiElecArcOuter, HeiElecArcCore);
+                    PlaceElectricRibbon(rig.SurgeB, SampleSpine(rig.Spine, 0.46f), SampleSpine(rig.Spine, 0.98f),
+                        0.52f, camPos, pullTowardCam: 0.12f, lengthPad: 1.18f);
+                    ApplyElectricBlock(rig.SurgeB, 2f, 4f, (tick * 5 + 4) & 7, (tick & 1) == 0, strength * 1.08f, HeiElecArcOuter, HeiElecArcCore);
+                }
+                else if (embedded)
+                {
+                    float cycle = Mathf.Repeat(rig.Phase * 1.65f, 1f);
+                    if (cycle < 0.54f)
+                    {
+                        float cu = cycle / 0.54f;
+                        float s1 = Mathf.Clamp01(cu * 1.25f);
+                        float s0 = Mathf.Clamp01(s1 - 0.36f);
+                        int f = Mathf.FloorToInt(cu * 6f) & 7;
+                        PlaceElectricRibbon(rig.SurgeA, SampleSpine(rig.Spine, s0), SampleSpine(rig.Spine, s1),
+                            0.42f, camPos, pullTowardCam: 0.11f, lengthPad: 1.18f);
+                        ApplyElectricBlock(rig.SurgeA, 2f, 4f, f, (f & 1) != 0, Mathf.Sin(cu * Mathf.PI) * 1.35f, HeiElecArcOuter, HeiElecArcCore);
+                    }
+                    else rig.SurgeA.Renderer.enabled = false;
+                    rig.SurgeB.Renderer.enabled = false;
+                }
+                else
+                {
+                    rig.SurgeA.Renderer.enabled = false;
+                    rig.SurgeB.Renderer.enabled = false;
+                }
+            }
+
+            // Crisp metallic-electric starburst + brief corona right where the steel dagger-hook bites into wall/roof/lamp.
+            bool showBite = embedded && rig.TwangAge < 0.18f;
+            if (rig.BiteSpark != null)
+            {
+                if (showBite)
+                {
+                    float bu = Mathf.Clamp01(rig.TwangAge / 0.18f);
+                    float fade = 1f - bu * bu;
+                    int step = Mathf.FloorToInt(bu * 4f);
+                    PlaceElectricCard(rig.BiteSpark, anchorWorld, Mathf.Lerp(0.62f, 1.05f, bu), camPos, camRot, (step * 79 + 19) % 360, pullTowardCam: 0.15f);
+                    ApplyElectricBlock(rig.BiteSpark, 2f, 2f, step & 3, false, fade * 1.95f, HeiQSteelRicochetOuter, HeiQSteelRicochetCore);
+                }
+                else rig.BiteSpark.Renderer.enabled = false;
+            }
+            if (rig.BiteCorona != null)
+            {
+                if (showBite || (embedded && towing && EvalElectricBurst(rig.Phase, 0.40f, 0.2f, 0.58f, 16, 41, out _, out _, out _, out _)))
+                {
+                    int step = Mathf.FloorToInt(rig.Phase * 26f);
+                    float cFade = showBite ? (1f - Mathf.Clamp01(rig.TwangAge / 0.18f)) * 1.45f : 1.05f;
+                    PlaceElectricCard(rig.BiteCorona, anchorWorld, showBite ? 0.92f : 0.72f, camPos, camRot, (step * 97) % 360, pullTowardCam: 0.16f);
+                    ApplyElectricBlock(rig.BiteCorona, 4f, 4f, (step * 3) & 15, (step & 1) != 0, cFade, HeiElecCoronaOuter, HeiElecCoronaCore);
+                }
+                else rig.BiteCorona.Renderer.enabled = false;
+            }
         }
 
         static void BuildHeiCableGeometry(
             HeiSteelCableRig rig,
             Vector3 handPos,
             Vector3 tipPos,
-            Vector3 anchorWorld,
             bool latched,
             float tension,
             float whipAmp,
             float whipPhase,
             float twangAmp,
-            bool invertHook,
-            bool showImpact)
+            bool invertHook)
         {
             Vector3 seg = tipPos - handPos;
             float segLen = seg.magnitude;
@@ -400,49 +575,8 @@ namespace Fbt.View
                 spine[i] = pt;
             }
 
-            // Sleek razor-thin 3D matte charcoal steel wire (~2.2 cm near hand, ~1.7 cm at hook).
-            var verts = rig.Verts;
-            var norms = rig.Normals;
-            int ringVerts = HeiCableSides + 1;
-            const float handRadius = 0.011f;
-            const float tipRadius = 0.0085f;
-
-            Vector3 boundsMin = new Vector3(float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity);
-            Vector3 boundsMax = new Vector3(float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity);
-
-            for (int row = 0; row < rows; row++)
-            {
-                float f = (float)row / (rows - 1);
-                float radius = Mathf.Lerp(handRadius, tipRadius, f);
-                Vector3 tan;
-                if (row == 0) tan = spine[1] - spine[0];
-                else if (row == rows - 1) tan = spine[row] - spine[row - 1];
-                else tan = spine[row + 1] - spine[row - 1];
-                if (tan.sqrMagnitude < 1e-6f) tan = dir;
-                else tan.Normalize();
-
-                Vector3 nA = Vector3.Cross(tan, Vector3.up);
-                if (nA.sqrMagnitude < 1e-4f) nA = perpA;
-                else nA.Normalize();
-                Vector3 nB = Vector3.Cross(tan, nA).normalized;
-
-                Vector3 center = spine[row];
-                int baseIdx = row * ringVerts;
-                for (int s = 0; s < ringVerts; s++)
-                {
-                    float ang = (float)s / HeiCableSides * Mathf.PI * 2f;
-                    Vector3 n = nA * Mathf.Cos(ang) + nB * Mathf.Sin(ang);
-                    Vector3 v = center + n * radius;
-                    verts[baseIdx + s] = v;
-                    norms[baseIdx + s] = n;
-                    boundsMin = Vector3.Min(boundsMin, v);
-                    boundsMax = Vector3.Max(boundsMax, v);
-                }
-            }
-
-            rig.TubeMesh.vertices = verts;
-            rig.TubeMesh.normals = norms;
-            rig.TubeMesh.bounds = new Bounds((boundsMin + boundsMax) * 0.5f, (boundsMax - boundsMin) + Vector3.one * 0.25f);
+            // Clearly readable 3D dark braided steel cable (~5.8 cm near hand, ~4.2 cm at hook) from gameplay camera height.
+            FillHeiSteelTubeMesh(rig.TubeMesh, spine, rig.Verts, rig.Normals, dir, perpA, 0.029f, 0.021f);
 
             // Position & aim the steel dagger-hook right at the tip of the wire.
             if (rig.HookTip != null)
@@ -457,44 +591,273 @@ namespace Fbt.View
                     rig.HookTip.transform.SetPositionAndRotation(hookPos, rot);
                 }
             }
+        }
 
-            // Dry neutral steel impact ring + crisp metallic glint sparks over 0.13s when dagger bites into masonry/steel.
-            if (rig.ImpactRing != null)
+        // Enqueued inside Update() BEFORE CommitStatusFxFrame so ground decals render every frame!
+        void EnqueueHeiTowSpinDecals(HeiLoadoutView hv, Unit unit, HeiW w)
+        {
+            if (hv == null || unit == null || w == null || !EnsureHeiComboElectricAssets()) return;
+            var drawnWorld = boundClient?.World;
+            bool ownHero = boundClient != null && IsLocalOwned(drawnWorld, unit, boundClient.OwnUnitId);
+            float outerDiam = SimRadiusToDecalDiameter(HeiW.TowThrowImpactRadius);
+
+            if (w.TowSpinActive && unit.IsAlive && (ownHero || IsPointVisible(w.TowSpinAimPoint)))
             {
-                rig.ImpactRing.enabled = showImpact;
-                if (showImpact)
+                float totalDur = w.TowSpinReelDuration + w.TowSpinDuration;
+                float elapsed = w.TowSpinReelElapsed + w.TowSpinElapsed;
+                float u = totalDur > 1e-4f ? Mathf.Clamp01(elapsed / totalDur) : 1f;
+                Vector3 aimW = WorldScale.ToWorld(w.TowSpinAimPoint);
+                float innerDiam = Mathf.Lerp(outerDiam * 0.96f, outerDiam * 0.22f, u);
+                float phaseDeg = elapsed * 145f;
+                float pulse = 0.90f + 0.10f * Mathf.Sin(elapsed * 28f);
+
+                // Subtle dark backing disc so the bright electric-cyan reticle pops even in bright daylight Fuyuki!
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
                 {
-                    float u = rig.TwangAge / 0.13f;
-                    float rad = Mathf.Lerp(0.06f, 0.24f, 1f - (1f - u) * (1f - u));
-                    float alpha = (1f - u) * 0.65f;
-                    var col = new Color(0.95f, 0.96f, 0.98f, alpha);
-                    rig.ImpactRing.startColor = col;
-                    rig.ImpactRing.endColor = col;
-                    SetRingPoints(rig.ImpactRing, anchorWorld - dir * 0.04f, -dir, rad);
+                    Center = aimW,
+                    Diameter = outerDiam * 1.02f,
+                    Height = 2.80f,
+                    YawDeg = 0f,
+                    Texture = heiComboGroundGlowTex,
+                    Tint = new Color(0.02f, 0.05f, 0.11f, 0.42f + 0.20f * u),
+                    Additive = false,
+                });
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = aimW,
+                    Diameter = Mathf.Lerp(1.85f, 3.15f, u),
+                    Height = 2.80f,
+                    YawDeg = 0f,
+                    Texture = heiComboGroundGlowTex,
+                    Tint = new Color(0.20f, 0.86f, 1.38f, (0.34f + 0.36f * u) * pulse),
+                    Additive = true,
+                });
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = aimW,
+                    Diameter = outerDiam,
+                    Height = 3.00f,
+                    YawDeg = phaseDeg * 0.45f,
+                    Texture = heiComboHazardRingTex,
+                    Tint = new Color(0.32f, 0.96f, 1.55f, (0.86f + 0.14f * u) * pulse),
+                    Additive = true,
+                });
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = aimW,
+                    Diameter = innerDiam,
+                    Height = 3.00f,
+                    YawDeg = -phaseDeg * 0.90f,
+                    Texture = heiComboHazardRingTex,
+                    Tint = new Color(0.70f, 1.00f, 1.65f, Mathf.Lerp(0.55f, 1.00f, u)),
+                    Additive = true,
+                });
+            }
+
+            if (w.ThrownUnitId >= 0 && (ownHero || IsPointVisible(w.ThrownExpectedEnd)))
+            {
+                Vector3 landW = WorldScale.ToWorld(w.ThrownExpectedEnd);
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = landW,
+                    Diameter = outerDiam * 1.02f,
+                    Height = 2.80f,
+                    YawDeg = 0f,
+                    Texture = heiComboGroundGlowTex,
+                    Tint = new Color(0.02f, 0.05f, 0.11f, 0.44f),
+                    Additive = false,
+                });
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = landW,
+                    Diameter = outerDiam,
+                    Height = 3.00f,
+                    YawDeg = heiShadowClock * 58f,
+                    Texture = heiComboHazardRingTex,
+                    Tint = new Color(0.32f, 0.95f, 1.52f, 0.88f),
+                    Additive = true,
+                });
+            }
+
+            if (drawnWorld != null)
+            {
+                var projs = drawnWorld.Projectiles;
+                for (int i = 0; i < projs.Count; i++)
+                {
+                    var p = projs[i];
+                    if (p.SourceId != unit.Id || p.MapPropId < 0 || !HeiQRecast.IsSpinThrowVariant(p.Variant))
+                        continue;
+                    float remDist = Mathf.Max(0f, p.Distance - p.Traveled);
+                    var destSim = p.Position + p.Direction * remDist;
+                    if (!ownHero && !IsPointVisible(destSim)) continue;
+                    Vector3 landW = WorldScale.ToWorld(destSim);
+                    float frac = p.Distance > 1e-3f ? Mathf.Clamp01(p.Traveled / p.Distance) : 1f;
+                    groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = landW,
+                        Diameter = outerDiam * 1.02f,
+                        Height = 2.80f,
+                        YawDeg = 0f,
+                        Texture = heiComboGroundGlowTex,
+                        Tint = new Color(0.02f, 0.05f, 0.11f, 0.44f),
+                        Additive = false,
+                    });
+                    groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = landW,
+                        Diameter = outerDiam,
+                        Height = 3.00f,
+                        YawDeg = heiShadowClock * 62f,
+                        Texture = heiComboHazardRingTex,
+                        Tint = new Color(0.32f, 0.96f, 1.52f, 0.88f),
+                        Additive = true,
+                    });
+                    groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = landW,
+                        Diameter = Mathf.Lerp(outerDiam * 0.90f, outerDiam * 0.24f, frac),
+                        Height = 3.00f,
+                        YawDeg = -heiShadowClock * 100f,
+                        Texture = heiComboHazardRingTex,
+                        Tint = new Color(0.68f, 1.00f, 1.62f, 0.90f),
+                        Additive = true,
+                    });
+                }
+            }
+        }
+
+        void UpdateHeiTowSpinTrailFx(HeiLoadoutView hv, Entry e, Unit unit, HeiW w)
+        {
+            if (hv == null || unit == null || w == null || wasWorldPaused) return;
+            var drawnWorld = boundClient?.World;
+            bool ownHero = boundClient != null && IsLocalOwned(drawnWorld, unit, boundClient.OwnUnitId);
+            float dt = frameDt * Mathf.Max(0.05f, unit.TimeScale);
+
+            if (w.TowSpinActive && !w.TowSpinReelActive && unit.IsAlive)
+            {
+                float u = w.TowSpinDuration > 1e-4f ? Mathf.Clamp01(w.TowSpinElapsed / w.TowSpinDuration) : 1f;
+                bool casterVisible = e?.Transform != null && (ownHero || (!e.HiddenByFog && !e.MeshHidden));
+                if (!casterVisible) return;
+
+                if (!hv.PlayedMidSpinWhoosh && u >= 0.48f)
+                {
+                    hv.PlayedMidSpinWhoosh = true;
+                    PlayHeiCueSfx(e, hv, unit, hidden: false, default, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.38f);
+                }
+
+                Vector3 orbitWorld = default;
+                bool hasOrbit = false;
+                if (w.TowTargetId >= 0)
+                {
+                    var victimEntry = FindUnitEntryById(w.TowTargetId);
+                    if (victimEntry?.Transform != null)
+                    {
+                        orbitWorld = victimEntry.Transform.position + Vector3.up * 1.05f;
+                        hasOrbit = true;
+                    }
+                }
+                else if (w.TowPropId >= 0)
+                {
+                    if (mapPropViews != null && mapPropViews.TryGetPropVisual(w.TowPropId, out _, out var propBounds, out _, out _))
+                    {
+                        orbitWorld = propBounds.center;
+                        hasOrbit = true;
+                    }
+                    else if (drawnWorld?.FindDynamicProp(w.TowPropId) is DynamicMapProp dp)
+                    {
+                        orbitWorld = WorldScale.ToWorld(dp.Position) + Vector3.up * (dp.CurrentHeight * WorldScale.MetersPerUnit + 0.55f);
+                        hasOrbit = true;
+                    }
+                }
+
+                if (hasOrbit)
+                {
+                    if (!hv.HasLastSpinOrbitPos)
+                    {
+                        hv.LastSpinOrbitWorld = orbitWorld;
+                        hv.HasLastSpinOrbitPos = true;
+                        hv.NextSpinTrailIn = 0.025f;
+                    }
+                    else
+                    {
+                        hv.NextSpinTrailIn -= dt;
+                        if (hv.NextSpinTrailIn <= 0f)
+                        {
+                            hv.NextSpinTrailIn = 0.036f;
+                            if ((orbitWorld - hv.LastSpinOrbitWorld).sqrMagnitude > 0.06f)
+                                SpawnHeiBlinkTrace(hv.LastSpinOrbitWorld, orbitWorld, duration: 0.32f);
+                            if (EnsureHeiShadowAssets())
+                            {
+                                Vector3 tangent = orbitWorld - hv.LastSpinOrbitWorld;
+                                Vector3 wispVel = tangent.sqrMagnitude > 1e-4f
+                                    ? -tangent.normalized * 1.4f + Vector3.up * 0.6f
+                                    : Vector3.up * 0.8f;
+                                SpawnHeiShadowWisp(orbitWorld, wispVel, scale: 0.56f, duration: 0.26f, intensity: 0.68f + 0.32f * u);
+                            }
+                            hv.LastSpinOrbitWorld = orbitWorld;
+                        }
+                    }
+                }
+                return;
+            }
+
+            // Diagonal meteor trail behind a flung enemy or air-thrown street prop plummeting down from Hei's release height!
+            Vector3 meteorPos = default;
+            bool hasMeteor = false;
+            if (w.ThrownUnitId >= 0)
+            {
+                var thrownEntry = FindUnitEntryById(w.ThrownUnitId);
+                if (thrownEntry?.Transform != null && (ownHero || (!thrownEntry.HiddenByFog && !thrownEntry.MeshHidden)))
+                {
+                    meteorPos = thrownEntry.Transform.position + Vector3.up * 1.00f;
+                    hasMeteor = true;
+                }
+            }
+            else if (drawnWorld != null)
+            {
+                var projs = drawnWorld.Projectiles;
+                for (int i = 0; i < projs.Count; i++)
+                {
+                    var p = projs[i];
+                    if (p.SourceId != unit.Id || p.MapPropId < 0 || !HeiQRecast.IsSpinThrowVariant(p.Variant))
+                        continue;
+                    if (!ownHero && !IsPointVisible(p.Position)) continue;
+                    if (mapPropViews != null && mapPropViews.TryGetPropVisual(p.MapPropId, out _, out var propBounds, out _, out _))
+                    {
+                        meteorPos = propBounds.center;
+                        hasMeteor = true;
+                    }
+                    break;
                 }
             }
 
-            if (rig.LatchSparks != null)
+            if (hasMeteor)
             {
-                for (int i = 0; i < rig.LatchSparks.Length; i++)
+                if (!hv.HasLastSpinOrbitPos)
                 {
-                    var sp = rig.LatchSparks[i];
-                    if (sp == null) continue;
-                    sp.enabled = showImpact;
-                    if (!showImpact) continue;
-
-                    float u = rig.TwangAge / 0.13f;
-                    Vector3 dLocal = rig.LatchSparkDirs[i];
-                    Vector3 sDir = (perpA * dLocal.x + perpB * dLocal.y - dir * dLocal.z).normalized;
-                    float reach = Mathf.Lerp(0.04f, 0.34f, 1f - (1f - u) * (1f - u));
-                    Vector3 origin = anchorWorld - dir * 0.04f;
-                    sp.SetPosition(0, origin + sDir * (reach * 0.30f));
-                    sp.SetPosition(1, origin + sDir * reach);
-                    float a = (1f - u) * 0.85f;
-                    sp.startColor = new Color(1.0f, 0.98f, 0.94f, a);
-                    sp.endColor = new Color(0.86f, 0.88f, 0.92f, 0f);
+                    hv.LastSpinOrbitWorld = meteorPos;
+                    hv.HasLastSpinOrbitPos = true;
+                    hv.NextSpinTrailIn = 0.02f;
                 }
+                else
+                {
+                    hv.NextSpinTrailIn -= dt;
+                    if (hv.NextSpinTrailIn <= 0f)
+                    {
+                        hv.NextSpinTrailIn = 0.032f;
+                        if ((meteorPos - hv.LastSpinOrbitWorld).sqrMagnitude > 0.08f)
+                            SpawnHeiBlinkTrace(hv.LastSpinOrbitWorld, meteorPos, duration: 0.24f);
+                        if (EnsureHeiShadowAssets())
+                            SpawnHeiShadowWisp(meteorPos, Vector3.up * 0.9f, scale: 0.52f, duration: 0.22f, intensity: 0.72f);
+                        hv.LastSpinOrbitWorld = meteorPos;
+                    }
+                }
+                return;
             }
+
+            hv.HasLastSpinOrbitPos = false;
+            hv.PlayedMidSpinWhoosh = false;
+            hv.NextSpinTrailIn = 0f;
         }
     }
 }

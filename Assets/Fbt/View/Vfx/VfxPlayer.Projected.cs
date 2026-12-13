@@ -67,7 +67,7 @@ namespace Fbt.View
         void DisposeProjected()
         {
             foreach (var entry in projectedMaterials.Values)
-                if (entry.Material != null) Destroy(entry.Material);
+                DestroySafe(entry.Material);
             projectedMaterials.Clear();
         }
 

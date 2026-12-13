@@ -25,7 +25,7 @@ namespace Fbt.View
             public string Key;
             public Texture2D ShownIcon;
             public string ShownCooldown, ShownCounter, ShownChargeTimer, ShownQueue;
-            public int ShownCountCur = -1, ShownCountMax = -1, ShownSealCost = -1;
+            public int ShownCountCur = int.MinValue, ShownCountMax = int.MinValue, ShownSealCost = int.MinValue;
             public int ShownQueued = -1;
             public float RejectUntil;
         }
@@ -354,7 +354,7 @@ namespace Fbt.View
                 : null;
             bool srcHeroVisible = srcHero != null && (srcHero == unit
                 ? inspectedVisible
-                : (!isEnemyInspect || canPreview || (world != null && world.IsVisibleToTeam(srcHero, ownHero.Team))));
+                : (!isEnemyInspect || canPreview || (world != null && world.IsVisibleTo(srcHero, ownHero))));
             inspectedHeroFogged = isInspecting && srcHero != null && !srcHeroVisible;
 
             bool roundsEnabled = world != null && world.Rounds.Enabled;
@@ -437,7 +437,7 @@ namespace Fbt.View
                 && (!isEnemyInspect || canPreview
                     || (heroForStats == unit ? inspectedVisible
                         : heroForStats == srcHero ? srcHeroVisible
-                        : (world != null && world.IsVisibleToTeam(heroForStats, ownHero.Team))));
+                        : (world != null && world.IsVisibleTo(heroForStats, ownHero))));
             bool dead = unit != null && (!unit.IsAlive || (isMaster && !inspectedFogged && unit.MasterState == MasterState.Downed));
             bool unavailable = unit == null || dead || unit.IsStunned || (isMaster && (heroForStats == null || !heroForStats.IsAlive));
             deck.EnableInClassList("master-mode", isMaster && !isInspecting);
@@ -651,7 +651,9 @@ namespace Fbt.View
                 shownHp = shownMaxHp = shownBarrier = -1;
                 shownInfiniteHp = false;
                 healthLabel.text = "?";
-                healthBar.SetFill(0f, 0f);
+                healthBar.SetHealthTicks(0f);
+                healthBar.SetColor(HudTheme.MysteryHealthFill, literal: true);
+                healthBar.SetFill(1f, 0f);
             }
             else
             {

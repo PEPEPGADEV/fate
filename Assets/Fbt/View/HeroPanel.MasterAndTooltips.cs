@@ -491,7 +491,7 @@ namespace Fbt.View
             hoveredBuff = view;
             if (view.Info.Description == null && world != null && unit != null && !inspectedFogged)
             {
-                HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: true);
+                HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: true, viewer: ownHero);
                 for (int i = 0; i < buffBuffer.Count; i++)
                 {
                     if (i < buffViews.Count && buffViews[i].Key == buffBuffer[i].Key)

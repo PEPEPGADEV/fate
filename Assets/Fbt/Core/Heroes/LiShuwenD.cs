@@ -423,50 +423,8 @@ namespace Fbt.Core
             InvalidateShadowVisibilityCache();
         }
 
-        internal static bool IsVisibleToAnyEnemy(Simulation sim, Unit caster)
-        {
-            if (sim == null || caster == null || !caster.IsAlive || caster.IsHiddenByItem)
-                return false;
-            var units = sim.Units;
-            if (sim.Nav != null && sim.Nav.IsLoaded)
-            {
-                uint checkedTeams = 0u;
-                if (sim.Rounds.Enabled && (caster.Team == 0 || caster.Team == 1))
-                {
-                    int opp = 1 - caster.Team;
-                    checkedTeams |= 1u << opp;
-                    if (sim.IsVisibleToTeam(caster, opp))
-                        return true;
-                }
-                for (int i = 0; i < units.Count; i++)
-                {
-                    var u = units[i];
-                    if (!u.IsAlive || u.Team == caster.Team) continue;
-                    int team = u.Team;
-                    if ((uint)team < 32u)
-                    {
-                        uint bit = 1u << team;
-                        if ((checkedTeams & bit) != 0) continue;
-                        checkedTeams |= bit;
-                    }
-                    if (sim.IsVisibleToTeam(caster, team))
-                        return true;
-                }
-                return false;
-            }
-
-            bool selfRevealed = caster.RevealsOwnerToEnemies && !sim.HasLenStealth(caster);
-            for (int i = 0; i < units.Count; i++)
-            {
-                var u = units[i];
-                if (!u.IsAlive || u.Team == caster.Team || u.IsHiddenByItem) continue;
-                var vision = sim.GetUnitVision(u);
-                if (vision.MaxRadius > 0f && vision.Contains(u.Position, caster.Position)
-                    && (selfRevealed || !caster.IsInvisible || sim.HasTrueSight(caster, u.Team)))
-                    return true;
-            }
-            return false;
-        }
+        internal static bool IsVisibleToAnyEnemy(Simulation sim, Unit caster) =>
+            sim != null && sim.IsVisibleToAnyEnemy(caster);
 
         bool IAttackUnitShadowAbility.TryStartAttackUnitShadow(Simulation sim, Unit caster, Unit target)
         {
@@ -477,12 +435,12 @@ namespace Fbt.Core
             if (!LiShuwenTalents.HasGrandmasterFlow(caster))
                 return false;
             if (target.Kind != UnitKind.Hero || !target.IsAlive || target.Team == caster.Team
-                || !target.IsTargetable || !sim.IsVisibleToTeam(target, caster.Team))
+                || !target.IsTargetable || !sim.IsVisibleTo(target, caster))
                 return false;
             bool sameTarget = IsShadowWalking && ShadowTargetId == target.Id;
             if (!sameTarget)
             {
-                bool unseenByTarget = !sim.IsVisibleToTeam(caster, target.Team);
+                bool unseenByTarget = !sim.IsVisibleTo(caster, target);
                 if (!IsMeditating && !IsShadowWalking && !unseenByTarget)
                     return false;
                 if (!sim.Wtf && ShadowCooldownRemaining > 1e-4f)
@@ -537,7 +495,7 @@ namespace Fbt.Core
                 && caster.Position == shadowCheckedCasterPos
                 && target.Position == shadowCheckedTargetPos)
                 return true;
-            return sim.IsVisibleToTeam(target, caster.Team);
+            return sim.IsVisibleTo(target, caster);
         }
 
         static Vector2 FindShadowBackSpot(Simulation sim, Unit target, Vector2 targetFwd)
@@ -901,7 +859,7 @@ namespace Fbt.Core
             var targetFwd = Simulation.SafeForward(target);
             var backSpot = FindShadowBackSpot(sim, target, targetFwd);
             float distToSpot = Vector2.Distance(caster.Position, backSpot);
-            bool spottedByTrueSight = sim.HasTrueSight(caster, target.Team);
+            bool spottedByTrueSight = sim.HasTrueSightFor(caster, target);
 
             if (distToSpot <= ShadowStopRadius && targetActualSpeed < 15f)
             {

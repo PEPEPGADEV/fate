@@ -91,13 +91,13 @@ namespace Fbt.View
             }
 
             var (curCount, maxCount) = hideEnemyCd || inspectedFogged ? (0, 0) : ability.SlotCounter(unit);
-            int sealCost = maxCount > 0 ? 0 : (ability is MasterAbilityBase mbCost ? mbCost.ManaCost(inspectedFogged ? null : unit) : 0);
+            int sealCost = maxCount != 0 ? 0 : (ability is MasterAbilityBase mbCost ? mbCost.ManaCost(inspectedFogged ? null : unit) : 0);
             if (curCount != slot.ShownCountCur || maxCount != slot.ShownCountMax || sealCost != slot.ShownSealCost)
             {
                 slot.ShownCountCur = curCount;
                 slot.ShownCountMax = maxCount;
                 slot.ShownSealCost = sealCost;
-                string counterText = maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
+                string counterText = maxCount < 0 ? "∞" : maxCount > 0 ? $"{curCount}/{maxCount}" : sealCost > 0 ? FormatWholeInt(sealCost) : "";
                 slot.ShownCounter = counterText;
                 slot.Counter.text = counterText;
                 SetDisplay(slot.Counter, !string.IsNullOrEmpty(counterText) ? DisplayStyle.Flex : DisplayStyle.None);
@@ -557,7 +557,7 @@ namespace Fbt.View
 
         void UpdateBuffBar(Simulation world, Unit unit, bool hideWardTimer = false)
         {
-            HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: hoveredBuff != null);
+            HudModifiers.Collect(world, unit, buffBuffer, includeTooltipText: hoveredBuff != null, viewer: ownHero);
             if (hideWardTimer)
             {
                 for (int i = buffBuffer.Count - 1; i >= 0; i--)

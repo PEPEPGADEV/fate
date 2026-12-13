@@ -230,6 +230,7 @@ namespace Fbt.View
         public static readonly Color DestructionFill = Hex(0xD94238);
         public static readonly Color FightingSpiritFill = Hex(0xC8D8EC);
         public static readonly Color LowHealthFill = Hex(0xCF3836);
+        public static readonly Color MysteryHealthFill = Hex(0x0B0C10);
 
         public static Color Hex(int rgb, float alpha = 1f) =>
             new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, alpha);

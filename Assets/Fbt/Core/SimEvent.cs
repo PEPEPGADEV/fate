@@ -20,6 +20,8 @@ namespace Fbt.Core
         AttackClash,
         DashHit,
         AbilityCue,
+        FakeHeroKilled,
+        PropShocked,
     }
 
     /// <summary>

@@ -90,6 +90,18 @@ namespace Fbt.Core
         public int AbilityIndex { get; private set; }
         public DashParams Params { get; private set; }
         public float HitRadius => Params.HitRadius;
+
+        internal void ExtendLinear(Vector2 newDestination, float extraDuration)
+        {
+            if (Simulation.IsFinite(newDestination))
+                Destination = newDestination;
+            if (extraDuration > 0f && float.IsFinite(extraDuration))
+            {
+                var p = Params;
+                p.Duration += extraDuration;
+                Params = p;
+            }
+        }
         /// <summary>Simulated seconds since the start, on the dasher's clock.</summary>
         public float Elapsed { get; internal set; }
         // A slow belongs to this dash, not the whole hero.

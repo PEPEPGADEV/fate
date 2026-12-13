@@ -244,9 +244,9 @@ namespace Fbt.View
                 if (u.Kind == UnitKind.Master && u.MasterState != MasterState.Active) continue;
 
                 bool sameOwnTeam = own != null && u.Team == own.Team;
-                if (own != null && !sameOwnTeam && (u.IsHiddenByItem || drawnWorld.IsCamouflagedFrom(u, own.Team) || !drawnWorld.IsVisibleToTeam(u, own.Team)))
+                if (own != null && !sameOwnTeam && (u.IsHiddenFromMap || drawnWorld.IsCamouflagedFrom(u, own) || !drawnWorld.IsVisibleTo(u, own)))
                     continue;
-                if (own == null && u.IsHiddenByItem)
+                if (own == null && u.IsHiddenFromMap)
                     continue;
 
                 HudChrome.ResolveTeamRelation(u, own, out bool isAlly, out bool isTeamColorMode);

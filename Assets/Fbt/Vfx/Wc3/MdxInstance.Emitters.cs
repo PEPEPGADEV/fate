@@ -271,7 +271,7 @@ namespace Fbt.Vfx
 
             Vector3 p = def.Node.PivotPoint;
             bool lineEmitter = (def.Node.Flags & MdxNodeFlags.LineEmitter) != 0;
-            bool modelSpace = (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
+            bool modelSpace = ForceModelSpace || (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
             Vector3 nodeScale = GetNodeModelScale(def.Node.ObjectId, nodeModelScales);
             float instScale = scale * unitScale;
             float tailSpawnScale = MathF.Abs(nodeScale.X) * instScale;
@@ -350,7 +350,7 @@ namespace Fbt.Vfx
                 MdxFilterMode filterMode = MdxDefinition.MapPre2FilterMode(def.FilterMode);
                 MdxShadingFlags shading = MdxDefinition.MapPre2Shading(def.Node.Flags);
 
-                bool modelSpace = (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
+                bool modelSpace = ForceModelSpace || (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
                 Matrix4x4 emitterMat = modelSpace ? GetNodeMatrix(def.Node.ObjectId, nodeMats) : Matrix4x4.Identity;
 
                 int count = particles.Count;
@@ -509,7 +509,7 @@ namespace Fbt.Vfx
                 var list = pre2States[e].Particles;
                 if (list.Count == 0) continue;
                 var def = pre2Defs[e];
-                bool modelSpace = (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
+                bool modelSpace = ForceModelSpace || (def.Node.Flags & MdxNodeFlags.ModelSpace) != 0;
                 Matrix4x4 emitterMat = modelSpace ? GetNodeMatrix(def.Node.ObjectId, nodeWorldMatrices) : Matrix4x4.Identity;
                 float maxScale = MathF.Max(MathF.Abs(def.Scale0), MathF.Max(MathF.Abs(def.Scale1), MathF.Abs(def.Scale2)));
                 float headRadius = maxScale * MathF.Abs(unitScale);

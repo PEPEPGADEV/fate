@@ -239,7 +239,7 @@ namespace Fbt.View
             }
         }
 
-        public static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true)
+        public static void Collect(Simulation world, Unit unit, List<HudBuffInfo> results, bool includeTooltipText = true, Unit viewer = null)
         {
             results.Clear();
             if (world == null || unit == null || !unit.IsAlive) return;
@@ -648,6 +648,44 @@ namespace Fbt.View
                         });
                         break;
                     }
+                    case KaleidoscopeModifier kaleidoscope:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.Kaleidoscope);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "kaleidoscope",
+                            Kind = HudBuffKind.Buff,
+                            Icon = icon,
+                            Glyph = icon == null ? "МЕТКА" : null,
+                            Badge = $"+{Mathf.RoundToInt(kaleidoscope.DamageAmpPercent)}%",
+                            Remaining = kaleidoscope.Remaining,
+                            Fraction = kaleidoscope.TotalDuration > 0f ? Mathf.Clamp01(kaleidoscope.Remaining / kaleidoscope.TotalDuration) : -1f,
+                            Title = ItemVisual.TitleOf(ItemId.Kaleidoscope),
+                            Description = includeTooltipText
+                                ? $"Точка возврата отмечена. Получаемый урон увеличен на +{kaleidoscope.DamageAmpPercent:0}%. По окончании вернёт героя на отмеченное место и снимет оглушение."
+                                : null,
+                        });
+                        break;
+                    }
+                    case SquashFlattenedModifier flattened:
+                    {
+                        var icon = ItemVisual.IconOf(ItemId.Squash);
+                        results.Add(new HudBuffInfo
+                        {
+                            Key = "squash-flattened",
+                            Kind = HudBuffKind.Debuff,
+                            Icon = icon,
+                            Glyph = icon == null ? "БЛИН" : null,
+                            Badge = "БЛИН",
+                            Remaining = flattened.Remaining,
+                            Fraction = flattened.TotalDuration > 0f ? Mathf.Clamp01(flattened.Remaining / flattened.TotalDuration) : -1f,
+                            Title = "Раздавлен Кабачком",
+                            Description = includeTooltipText
+                                ? "Герой впечатан в землю и оглушён."
+                                : null,
+                        });
+                        break;
+                    }
                     case TeterivBeerModifier beer:
                     {
                         var icon = ItemVisual.IconOf(ItemId.TeterivBeer);
@@ -802,6 +840,7 @@ namespace Fbt.View
             }
             CollectLeiHengAmmoBuff(unit, results, includeTooltipText);
             CollectMetalBatStatusBuffs(unit, results, includeTooltipText);
+            CollectHeiStatusBuffs(world, unit, results, includeTooltipText, viewer);
 
             if (!addedYellowHarpoon && VespaE.Of(unit) is VespaE vespaE && vespaE.HarpoonStacks > 0)
             {

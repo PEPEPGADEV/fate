@@ -70,9 +70,20 @@ namespace Fbt.View
             public float RestingHalfHeight = 0.45f;
             public int Layer;
             public bool IsProceduralClutter;
-            public byte ShownMode; // 0 = AtOrigin, 1 = InFlight, 2 = Resting
+            public byte ShownMode; // 0 = AtOrigin, 1 = InFlight, 2 = Resting/Airborne
+            public bool ShownAirborne;
             public Num.Vector2 ShownRestPos;
+            public long AirSampleTick = -1;
+            public Num.Vector2 PrevAirPos;
+            public Num.Vector2 CurAirPos;
+            public float PrevAirHeight;
+            public float CurAirHeight;
+            public float PrevAirYaw;
+            public float CurAirYaw;
             public Renderer[] SingleRendererCache;
+            public bool HasMeshAnchors;
+            public Vector3 LocalBottomAnchor;
+            public Vector3 LocalTopAnchor;
         }
 
         sealed class TempPropView
@@ -94,6 +105,7 @@ namespace Fbt.View
             public int PropId;
             public MapPropKind Kind;
             public GameObject Go;
+            public MeshRenderer Renderer;
             public VfxPlayer.Effect TrailFx;
             public Color Tint = Color.white;
             public int BatBoostCount;
@@ -123,6 +135,97 @@ namespace Fbt.View
         bool lastClutterVisible;
 
         public delegate Num.Vector2 ProjectilePosSampler(Projectile p, Simulation world, float t, bool own);
+
+        internal bool TryGetPropVisual(int propId, out Renderer renderer, out Bounds worldBounds, out Vector3 baseAnchor, out Vector3 topAnchor)
+        {
+            if ((uint)propId < (uint)slots.Length)
+            {
+                var slot = slots[propId];
+                if (slot != null && slot.ShownMode != 1 && slot.ShownMode != 3)
+                {
+                    bool isResting = slot.ShownMode == 2;
+                    var r = GetActiveSlotRenderer(slot, isResting);
+                    if (r != null && r.enabled && r.gameObject.activeInHierarchy)
+                    {
+                        renderer = r;
+                        worldBounds = r.bounds;
+                        EnsureSlotMeshAnchors(slot, worldBounds);
+                        if (isResting && slot.RestingProxy != null)
+                        {
+                            var tr = slot.RestingProxy.transform;
+                            baseAnchor = tr.TransformPoint(slot.LocalBottomAnchor);
+                            topAnchor = tr.TransformPoint(slot.LocalTopAnchor);
+                        }
+                        else
+                        {
+                            baseAnchor = slot.StandingCenter + slot.LocalBottomAnchor;
+                            topAnchor = slot.LampLight != null
+                                ? slot.LampLight.transform.position
+                                : slot.StandingCenter + slot.LocalTopAnchor;
+                        }
+                        return true;
+                    }
+                }
+            }
+            if (tempViews.TryGetValue(propId, out var tv) && tv?.Renderer != null
+                && tv.Renderer.enabled && tv.Renderer.gameObject.activeInHierarchy)
+            {
+                renderer = tv.Renderer;
+                worldBounds = tv.Renderer.bounds;
+                baseAnchor = new Vector3(worldBounds.center.x, worldBounds.min.y, worldBounds.center.z);
+                topAnchor = new Vector3(worldBounds.center.x, worldBounds.max.y, worldBounds.center.z);
+                return true;
+            }
+            foreach (var kv in flying)
+            {
+                var fv = kv.Value;
+                if (fv == null || fv.PropId != propId || fv.Hidden || fv.Renderer == null
+                    || !fv.Renderer.enabled || !fv.Renderer.gameObject.activeInHierarchy)
+                    continue;
+                renderer = fv.Renderer;
+                worldBounds = fv.Renderer.bounds;
+                baseAnchor = new Vector3(worldBounds.center.x, worldBounds.min.y, worldBounds.center.z);
+                topAnchor = new Vector3(worldBounds.center.x, worldBounds.max.y, worldBounds.center.z);
+                return true;
+            }
+            renderer = null;
+            worldBounds = default;
+            baseAnchor = default;
+            topAnchor = default;
+            return false;
+        }
+
+        static void EnsureSlotMeshAnchors(PropSlot slot, in Bounds fallbackWorldBounds)
+        {
+            if (slot.HasMeshAnchors) return;
+            slot.HasMeshAnchors = true;
+            var mesh = slot.FlyMesh;
+            if (mesh != null && mesh.isReadable && mesh.vertexCount > 0)
+            {
+                var verts = mesh.vertices;
+                var lb = mesh.bounds;
+                float h = Mathf.Max(0.05f, lb.size.y);
+                float botCut = lb.min.y + h * 0.14f;
+                float topCut = lb.max.y - h * 0.14f;
+                Vector3 botSum = Vector3.zero, topSum = Vector3.zero;
+                int botN = 0, topN = 0;
+                for (int i = 0; i < verts.Length; i++)
+                {
+                    var v = verts[i];
+                    if (v.y <= botCut) { botSum += v; botN++; }
+                    if (v.y >= topCut) { topSum += v; topN++; }
+                }
+                slot.LocalBottomAnchor = botN > 0
+                    ? new Vector3(botSum.x / botN, lb.min.y, botSum.z / botN)
+                    : new Vector3(0f, lb.min.y, 0f);
+                slot.LocalTopAnchor = topN > 0
+                    ? new Vector3(topSum.x / topN, lb.max.y, topSum.z / topN)
+                    : new Vector3(0f, lb.max.y, 0f);
+                return;
+            }
+            slot.LocalBottomAnchor = new Vector3(0f, -fallbackWorldBounds.extents.y, 0f);
+            slot.LocalTopAnchor = new Vector3(0f, fallbackWorldBounds.extents.y, 0f);
+        }
 
         float SamplePropGroundY(float worldX, float worldZ)
         {
@@ -210,14 +313,18 @@ namespace Fbt.View
                     : dp.State == DynamicPropState.Broken ? (byte)3
                     : (byte)2;
 
-                bool modeChanged = desiredMode != slot.ShownMode || (slot.IsProceduralClutter && clutterChanged);
+                bool isAirborne = desiredMode == 2 && dp != null && dp.State == DynamicPropState.Airborne;
+                bool modeChanged = desiredMode != slot.ShownMode || isAirborne != slot.ShownAirborne
+                    || (slot.IsProceduralClutter && clutterChanged);
                 bool restMoved = desiredMode == 2 && dp != null
-                    && Num.Vector2.DistanceSquared(dp.Position, slot.ShownRestPos) > 1e-2f;
+                    && (isAirborne || Num.Vector2.DistanceSquared(dp.Position, slot.ShownRestPos) > 1e-2f);
 
                 if (!modeChanged && !restMoved) continue;
 
                 byte prevMode = slot.ShownMode;
+                bool wasAirborne = slot.ShownAirborne;
                 slot.ShownMode = desiredMode;
+                slot.ShownAirborne = isAirborne;
 
                 // Ensure tree chunk is unlocked & tree fly mesh is baked the first time a tree moves.
                 if (desiredMode != 0 && slot.Def.Kind == MapPropKind.Tree)
@@ -244,22 +351,63 @@ namespace Fbt.View
                     EnsureRestingProxy(slot);
                     if (slot.RestingProxy != null)
                     {
-                        float wx = dp.Position.X * WorldScale.MetersPerUnit;
-                        float wz = dp.Position.Y * WorldScale.MetersPerUnit;
+                        Num.Vector2 drawSimPos = dp.Position;
+                        float drawHeight = isAirborne ? dp.CurrentHeight : 0f;
+                        float drawYaw = dp.YawRad;
+                        if (isAirborne)
+                        {
+                            if (ownWorld.Tick != slot.AirSampleTick)
+                            {
+                                if (wasAirborne && slot.AirSampleTick >= 0 && ownWorld.Tick == slot.AirSampleTick + 1)
+                                {
+                                    slot.PrevAirPos = slot.CurAirPos;
+                                    slot.PrevAirHeight = slot.CurAirHeight;
+                                    slot.PrevAirYaw = slot.CurAirYaw;
+                                }
+                                else
+                                {
+                                    slot.PrevAirPos = dp.Position;
+                                    slot.PrevAirHeight = dp.CurrentHeight;
+                                    slot.PrevAirYaw = dp.YawRad;
+                                }
+                                slot.CurAirPos = dp.Position;
+                                slot.CurAirHeight = dp.CurrentHeight;
+                                slot.CurAirYaw = dp.YawRad;
+                                slot.AirSampleTick = ownWorld.Tick;
+                            }
+                            float interpT = Mathf.Clamp01(ownT);
+                            drawSimPos = Num.Vector2.Lerp(slot.PrevAirPos, slot.CurAirPos, interpT);
+                            drawHeight = Mathf.Lerp(slot.PrevAirHeight, slot.CurAirHeight, interpT);
+                            float dYawDeg = Mathf.DeltaAngle(slot.PrevAirYaw * Mathf.Rad2Deg, slot.CurAirYaw * Mathf.Rad2Deg);
+                            drawYaw = slot.PrevAirYaw + dYawDeg * Mathf.Deg2Rad * interpT;
+                        }
+                        else
+                        {
+                            slot.AirSampleTick = -1;
+                        }
+
+                        float wx = drawSimPos.X * WorldScale.MetersPerUnit;
+                        float wz = drawSimPos.Y * WorldScale.MetersPerUnit;
                         float gy = SamplePropGroundY(wx, wz);
-                        var restPos = new Vector3(wx, gy + slot.RestingHalfHeight, wz);
-                        slot.RestingProxy.transform.SetPositionAndRotation(restPos, ComputeLandedRotation(dp.Kind, dp.YawRad, dp.Id));
+                        float liftM = isAirborne ? drawHeight * WorldScale.MetersPerUnit : 0f;
+                        var restPos = new Vector3(wx, gy + slot.RestingHalfHeight + liftM, wz);
+                        Quaternion rot = isAirborne
+                            ? ComputeCarriedAirRotation(drawYaw)
+                            : ComputeLandedRotation(dp.Kind, dp.YawRad, dp.Id);
+                        slot.RestingProxy.transform.SetPositionAndRotation(restPos, rot);
                         slot.RestingProxy.SetActive(true);
                     }
                 }
-                else if (slot.RestingProxy != null)
+                else
                 {
-                    slot.RestingProxy.SetActive(false);
+                    slot.AirSampleTick = -1;
+                    if (slot.RestingProxy != null)
+                        slot.RestingProxy.SetActive(false);
                 }
 
                 // Launch burst when plucked directly from origin.
                 if (prevMode == 0 && desiredMode == 1 && inArena && !worldPaused
-                    && IsPointVisible(ownWorld, slot.Def.Position, ownTeam))
+                    && IsPointVisible(ownWorld, slot.Def.Position, ownTeam, ownUnit))
                 {
                     var fx = VfxPlayer.Play(AbilityVisual.MetalBatBlinkMdx, slot.StandingCenter, Quaternion.identity);
                     if (fx != null)
@@ -272,13 +420,13 @@ namespace Fbt.View
             }
 
             // 2. Sync temporary W / R airborne & resting dynamic props.
-            SyncTemporaryProps(ownWorld, ownTeam, inArena);
+            SyncTemporaryProps(ownWorld, ownUnit, ownTeam, inArena);
 
             // 3. Sync flying 3D prop projectiles (both own and enemy on the unified world timeline).
             foreach (var v in flying.Values) v.Seen = false;
-            SyncFlyingFromWorld(ownWorld, ownWorld, ownT, ownUnitId, ownTeam, own: true, inArena, samplePos, decalOut);
+            SyncFlyingFromWorld(ownWorld, ownWorld, ownT, ownUnitId, ownUnit, ownTeam, own: true, inArena, samplePos, decalOut);
             if (remoteWorld != null)
-                SyncFlyingFromWorld(remoteWorld, ownWorld, remoteT, ownUnitId, ownTeam, own: false, inArena, samplePos, decalOut);
+                SyncFlyingFromWorld(remoteWorld, ownWorld, remoteT, ownUnitId, ownUnit, ownTeam, own: false, inArena, samplePos, decalOut);
 
             deadIds.Clear();
             foreach (var kv in flying)
@@ -312,7 +460,7 @@ namespace Fbt.View
             AppendProximityIndicators(ownWorld, ownUnit, batReach, inArena, clutterVisible, statusOut, decalOut);
         }
 
-        void SyncTemporaryProps(Simulation world, int ownTeam, bool inArena)
+        void SyncTemporaryProps(Simulation world, Unit ownUnit, int ownTeam, bool inArena)
         {
             foreach (var tv in tempViews.Values) tv.Seen = false;
 
@@ -361,7 +509,7 @@ namespace Fbt.View
 
                 tv.Seen = true;
                 bool visible = inArena && dp.State != DynamicPropState.InFlight && dp.State != DynamicPropState.Broken
-                    && (dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam));
+                    && (dp.Team == ownTeam || IsPointVisible(world, dp.Position, ownTeam, ownUnit));
 
                 if (tv.Go.activeSelf != visible) tv.Go.SetActive(visible);
                 if (!visible) continue;
@@ -423,6 +571,7 @@ namespace Fbt.View
             Simulation visionWorld,
             float t,
             int ownUnitId,
+            Unit ownUnit,
             int ownTeam,
             bool own,
             bool inArena,
@@ -445,6 +594,8 @@ namespace Fbt.View
                 Material[] flyMats;
                 MapPropKind kind;
                 float halfHeight;
+                float restHalfHeight;
+                bool isStaticSlot = false;
                 int layer = 0;
                 bool hasTreeTint = false;
                 Color treeTint = Color.white;
@@ -458,6 +609,8 @@ namespace Fbt.View
                     flyMats = slot.Materials;
                     kind = slot.Def.Kind;
                     halfHeight = slot.HalfHeightMeters;
+                    restHalfHeight = slot.RestingHalfHeight;
+                    isStaticSlot = true;
                     layer = slot.Layer;
                     hasTreeTint = slot.HasTreeTint;
                     treeTint = slot.TreeTint;
@@ -470,31 +623,69 @@ namespace Fbt.View
                     flyMesh = tmpl.Mesh;
                     flyMats = tmpl.Materials;
                     halfHeight = tmpl.HalfHeightMeters;
+                    restHalfHeight = tmpl.HalfHeightMeters;
                 }
 
                 var simPos = samplePos != null ? samplePos(p, sim, t, own) : p.Position;
-                float groundY = UnitViews.SampleGroundY(simPos, p.Direction);
-                float progress = p.Distance > 1e-3f ? Mathf.Clamp01(p.Traveled / p.Distance) : 0f;
-                // Keep flying props at hero chest-level line-drive altitude (minimal isometric parallax against 2D hitbox!).
-                float baseLift = kind switch
+                float traveled = p.Traveled;
+                if (p.Direction.LengthSquared() > 1e-4f)
                 {
-                    MapPropKind.Car => Mathf.Clamp(halfHeight * 0.50f, 0.48f, 0.74f),
-                    MapPropKind.Tree => 0.80f,
-                    MapPropKind.VendingMachine => 0.62f,
-                    MapPropKind.Bench => 0.54f,
-                    MapPropKind.Manhole => 0.76f,
-                    _ => Mathf.Clamp(halfHeight * 0.55f, 0.52f, 0.74f),
-                };
-                float arcHeight = kind switch
-                {
-                    MapPropKind.Car => 0.26f,
-                    MapPropKind.Tree => 0.28f,
-                    MapPropKind.VendingMachine => 0.22f,
-                    MapPropKind.Bench => 0.20f,
-                    _ => 0.18f,
-                };
-                float y = groundY + baseLift + Mathf.Sin(progress * Mathf.PI) * arcHeight;
+                    float backDelta = Num.Vector2.Dot(p.Position - simPos, p.Direction);
+                    traveled = Mathf.Clamp(p.Traveled - backDelta, 0f, p.Distance);
+                }
+                float progress = p.Distance > 1e-3f ? Mathf.Clamp01(traveled / p.Distance) : 0f;
+                // Keep flying props at hero chest-level line-drive altitude (minimal isometric parallax against 2D hitbox!),
+                // except high-altitude air-throws (Variant != 0), which descend cleanly from their exact carried release altitude!
+                bool electricPull = sim.IsPropElectrified(p.MapPropId);
+                bool airThrow = p.Variant != 0;
+                float baseLift = electricPull
+                    ? Mathf.Clamp(halfHeight * 0.42f, 0.34f, 0.56f)
+                    : kind switch
+                    {
+                        MapPropKind.Car => Mathf.Clamp(halfHeight * 0.50f, 0.48f, 0.74f),
+                        MapPropKind.Tree => 0.80f,
+                        MapPropKind.VendingMachine => 0.62f,
+                        MapPropKind.Bench => 0.54f,
+                        MapPropKind.Manhole => 0.76f,
+                        _ => Mathf.Clamp(halfHeight * 0.55f, 0.52f, 0.74f),
+                    };
+                float arcHeight = electricPull
+                    ? 0.12f
+                    : kind switch
+                    {
+                        MapPropKind.Car => 0.26f,
+                        MapPropKind.Tree => 0.28f,
+                        MapPropKind.VendingMachine => 0.22f,
+                        MapPropKind.Bench => 0.20f,
+                        _ => 0.18f,
+                    };
                 var flatGround = WorldScale.ToWorldFlat(simPos);
+                float groundY;
+                float y;
+                var airDp = airThrow ? sim.FindDynamicProp(p.MapPropId) : null;
+                if (airThrow)
+                {
+                    groundY = SamplePropGroundY(flatGround.x, flatGround.z);
+                    var startSim = p.Position - p.Direction * p.Traveled;
+                    var endSim = p.Position + p.Direction * Mathf.Max(0f, p.Distance - p.Traveled);
+                    float startGroundY = SamplePropGroundY(startSim.X * WorldScale.MetersPerUnit, startSim.Y * WorldScale.MetersPerUnit);
+                    float endGroundY = SamplePropGroundY(endSim.X * WorldScale.MetersPerUnit, endSim.Y * WorldScale.MetersPerUnit);
+                    float startAboveM = airDp != null && airDp.PeakHeight > 1e-2f
+                        ? airDp.PeakHeight * WorldScale.MetersPerUnit
+                        : 0f;
+                    float endRestHalfH = isStaticSlot ? restHalfHeight : ComputeRestingHalfHeight(kind, halfHeight);
+                    float startWorldY = startGroundY + restHalfHeight + startAboveM;
+                    float endWorldY = endGroundY + endRestHalfH;
+                    float crown = Mathf.Min(0.75f, 0.35f + p.Distance * WorldScale.MetersPerUnit * 0.04f);
+                    float curHalfH = Mathf.Lerp(restHalfHeight, endRestHalfH, progress);
+                    y = Mathf.Max(groundY + curHalfH,
+                        Mathf.Lerp(startWorldY, endWorldY, progress * progress) + Mathf.Sin(progress * Mathf.PI) * crown);
+                }
+                else
+                {
+                    groundY = UnitViews.SampleGroundY(simPos, p.Direction);
+                    y = groundY + baseLift + Mathf.Sin(progress * Mathf.PI) * arcHeight;
+                }
                 var worldPos = flatGround + Vector3.up * y;
                 var dir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
                 var moveRot = dir.sqrMagnitude > 1e-6f ? Quaternion.LookRotation(dir) : Quaternion.identity;
@@ -509,15 +700,22 @@ namespace Fbt.View
                 };
                 float spinBoost = p.BatBoostCount > 0 ? 1.40f : 1f;
                 float angle = p.Elapsed * spinRate * spinBoost;
-                Quaternion tumbleRot = kind == MapPropKind.Manhole
-                    ? moveRot * Quaternion.Euler(0f, angle * 1.4f, 0f)
-                    : kind == MapPropKind.Tire
-                        ? moveRot * Quaternion.Euler(angle * 1.55f, 0f, 90f)
-                        : kind == MapPropKind.StreetLamp || kind == MapPropKind.Tree
-                            ? moveRot * Quaternion.Euler(78f, angle, angle * 0.35f)
-                            : moveRot * Quaternion.Euler(angle * 0.65f, angle, angle * 0.45f);
+                Quaternion tumbleRot = airThrow
+                    ? Quaternion.Slerp(
+                        ComputeCarriedAirRotation(airDp != null ? airDp.YawRad : 0f),
+                        moveRot * Quaternion.Euler(angle * 0.48f, angle * 0.75f, angle * 0.34f),
+                        Mathf.Clamp01(p.Elapsed / 0.06f))
+                    : electricPull
+                        ? moveRot * Quaternion.Euler(Mathf.Sin(p.Elapsed * 14f) * 8f, angle * 0.32f, Mathf.Cos(p.Elapsed * 12f) * 11f)
+                        : kind == MapPropKind.Manhole
+                            ? moveRot * Quaternion.Euler(0f, angle * 1.4f, 0f)
+                            : kind == MapPropKind.Tire
+                                ? moveRot * Quaternion.Euler(angle * 1.55f, 0f, 90f)
+                                : kind == MapPropKind.StreetLamp || kind == MapPropKind.Tree
+                                    ? moveRot * Quaternion.Euler(78f, angle, angle * 0.35f)
+                                    : moveRot * Quaternion.Euler(angle * 0.65f, angle, angle * 0.45f);
 
-                bool hidden = !inArena || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam));
+                bool hidden = !inArena || (ownTeam >= 0 && p.Team != ownTeam && visionWorld != null && !IsPointVisible(visionWorld, simPos, ownTeam, ownUnit));
 
                 if (!flying.TryGetValue(p.Id, out var view))
                 {
@@ -533,7 +731,7 @@ namespace Fbt.View
 
                     var batter = sim.GetUnit(p.SenderId) ?? source;
                     var spiritTint = UnitViews.MetalBatEffectTintFor(batter);
-                    var trail = VfxPlayer.Play(AbilityVisual.MetalBatProjTrailMdx, worldPos, moveRot);
+                    var trail = electricPull ? null : VfxPlayer.Play(AbilityVisual.MetalBatProjTrailMdx, worldPos, moveRot);
                     if (trail != null)
                     {
                         trail.SetUniformScale(Mathf.Clamp(p.Params.Radius / 92f, 0.85f, 1.55f));
@@ -548,6 +746,7 @@ namespace Fbt.View
                         PropId = p.MapPropId,
                         Kind = kind,
                         Go = go,
+                        Renderer = mr,
                         TrailFx = trail,
                         Tint = spiritTint,
                         BatBoostCount = p.BatBoostCount,
@@ -595,16 +794,19 @@ namespace Fbt.View
                         Tint = PropFlightShadowColor,
                         Additive = false,
                     });
-                    decalOut.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    if (!airThrow)
                     {
-                        Center = groundCenter,
-                        Diameter = hitDiam,
-                        Height = 3.0f,
-                        YawDeg = yawDeg,
-                        Texture = propFlightZoneTex,
-                        Tint = isEnemyShot ? PropFlightEnemyColor : PropFlightAllyColor,
-                        Additive = true,
-                    });
+                        decalOut.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                        {
+                            Center = groundCenter,
+                            Diameter = hitDiam,
+                            Height = 3.0f,
+                            YawDeg = yawDeg,
+                            Texture = propFlightZoneTex,
+                            Tint = isEnemyShot ? PropFlightEnemyColor : PropFlightAllyColor,
+                            Additive = true,
+                        });
+                    }
                 }
             }
         }
@@ -637,6 +839,9 @@ namespace Fbt.View
             MapPropKind.Tire => standingHalfHeight,
             _ => Mathf.Clamp(standingHalfHeight * 0.56f, 0.18f, 0.38f),
         };
+
+        static Quaternion ComputeCarriedAirRotation(float yawRad) =>
+            Quaternion.Euler(Mathf.Sin(yawRad * 1.7f) * 14f, -yawRad * Mathf.Rad2Deg, Mathf.Cos(yawRad * 1.3f) * 16f);
 
         static Quaternion ComputeLandedRotation(MapPropKind kind, float yawRad, int propId)
         {
@@ -695,9 +900,11 @@ namespace Fbt.View
             ClearDebrisOnly();
         }
 
-        static bool IsPointVisible(Simulation world, Num.Vector2 simPos, int ownTeam) =>
+        static bool IsPointVisible(Simulation world, Num.Vector2 simPos, int ownTeam, Unit ownUnit = null) =>
             ownTeam < 0 || world == null
-            || (FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis, ownTeam) ? vis : world.HasTeamSight(simPos, ownTeam));
+            || (FogOfWarView.TrySampleSimPointVisible(simPos, out bool vis, ownTeam)
+                ? vis
+                : (ownUnit != null ? world.HasSightFor(ownUnit, simPos) : world.HasTeamSight(simPos, ownTeam)));
 
         public void Dispose()
         {

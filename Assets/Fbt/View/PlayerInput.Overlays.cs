@@ -111,6 +111,11 @@ namespace Fbt.View
                     hud.ShowRangeCircle(casterPos, liD.RedBlinkRange, new Color(1f, 0.72f, 0.25f, 0.65f));
                     showedRange = true;
                 }
+                else if (caster.Kind == UnitKind.Hero && TryFindGroundAttackAbility(world, caster, out var groundAtk))
+                {
+                    hud.ShowRangeCircle(casterPos, groundAtk.GroundAttackRange(caster), new Color(0.28f, 0.86f, 1.0f, 0.62f));
+                    showedRange = true;
+                }
                 else if (caster.Kind == UnitKind.Master && caster.Loadout == Loadouts.Len
                     && caster.MasterState == MasterState.Active && caster.MasterIsLenCat
                     && LenDream.Of(caster) is LenDream dream)
@@ -191,7 +196,10 @@ namespace Fbt.View
             }
             else if (worldInput && IsAttackArmed)
             {
-                hud.ShowCursorRing(point, 60f, new Color(0.95f, 0.25f, 0.2f, 0.9f));
+                if (caster.Kind == UnitKind.Hero && TryFindGroundAttackAbility(world, caster, out _))
+                    hud.ClearCursorRing();
+                else
+                    hud.ShowCursorRing(point, 60f, new Color(0.95f, 0.25f, 0.2f, 0.9f));
             }
             else if (TryGetVectorBouncePoint(out var vectorBouncePt))
             {
@@ -538,6 +546,25 @@ namespace Fbt.View
             QueueCommandOrder(Order.UseItem(slot, default, targetUnitId));
         }
 
+        bool TryOpenEnemyHeroPicker(Simulation world, Unit hero, Unit caster, int slot, int abilityIndex, Ability active)
+        {
+            if (world == null || hero == null || caster == null || caster.Kind != UnitKind.Hero) return false;
+            if (!(active is IEnemyHeroPickerAbility picker) || !picker.UsesEnemyHeroPicker(world, caster)) return false;
+            if (!ValidateSlotBeforeAim(world, hero, caster, abilityIndex, active, slot)) return true;
+            ClearReadOnlyInspect();
+            armedSlot = armedItemSlot = releaseAimSlot = releaseAimKeySlot = releaseAimItemSlot = releaseAimItemKeySlot = -1;
+            attackArmed = attackReleaseArmed = false;
+            CancelVectorAim();
+            hud?.ToggleAbilityEnemyPicker(hero, abilityIndex, AbilityVisual.For(active));
+            return true;
+        }
+
+        internal void QueueEnemyPickerAbilityTarget(int abilityIndex, int targetUnitId)
+        {
+            if (abilityIndex < 0 || targetUnitId < 0) return;
+            QueueCommandOrder(Order.CastOn(abilityIndex, targetUnitId, default));
+        }
+
         void NotifyRejected(int slot, string reason)
         {
             if (hud != null) hud.NotifySlotRejected(slot, reason);
@@ -616,6 +643,7 @@ namespace Fbt.View
                 return true;
             }
 
+            if (world.Rounds.InBuyPhase && !active.UsableInBuyPhaseFor(caster)) { NotifyRejected(slot, "ФАЗА ЗАКУПКИ"); return false; }
             if (!active.CanUseWhileStunned && IsHardStunned(hero)) { NotifyRejected(slot, "ОГЛУШЕНИЕ"); return false; }
             if (IsHardSilenced(hero)) { NotifyRejected(slot, "БЕЗМОЛВИЕ"); return false; }
             if (active.IsLocked(world, hero)) { NotifyRejected(slot, "НУЖНА РЕЛИКВИЯ"); return false; }
@@ -642,6 +670,22 @@ namespace Fbt.View
             var drawnSim = (net != null ? net.Client?.RemoteWorld : null) ?? world;
             if (drawnSim.GetUnit(inspectedUnitId) == null)
                 SetInspectedUnit(-1);
+        }
+
+        static bool TryFindGroundAttackAbility(Simulation world, Unit caster, out IAttackMoveGroundAbility found)
+        {
+            found = null;
+            if (world == null || caster == null || caster.IsDisarmed) return false;
+            var abs = caster.Abilities;
+            for (int i = 0; i < abs.Count; i++)
+            {
+                if (abs[i] is IAttackMoveGroundAbility g && g.HasGroundAttackReady(world, caster))
+                {
+                    found = g;
+                    return true;
+                }
+            }
+            return false;
         }
 
         bool CursorOnGround(Mouse mouse, out System.Numerics.Vector2 point)

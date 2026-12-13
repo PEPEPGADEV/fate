@@ -75,7 +75,6 @@ namespace Fbt.View
             public VisualElement StunTrack, StunFill;
             public VisualElement HpTrack;
             public GradientBar HealthBar;
-            public Label MysteryHpLabel;
             public VisualElement SubTrack, SubFill;
             public bool ShownMysteryHp;
 
@@ -301,6 +300,9 @@ namespace Fbt.View
             bar.HasLastHp = false;
             bar.LastDummyDamageTick = -1;
             bar.ShownInfiniteHp = false;
+            bar.ShownHp = -1;
+            bar.ShownMaxHp = -1f;
+            bar.ShownFraction = -1f;
             bar.ShownBarrier = -1;
             bar.ShownWardSec = -1;
             bar.PeakStun = 0f;
@@ -352,16 +354,25 @@ namespace Fbt.View
                 : isTeamColorMode ? (unit.Team == 0 ? 1 : 2)
                 : isAlly ? (own == null ? 0 : 1)
                 : 2;
+            bool hideEnemyHp = isWardEnemy && unit.Kind != UnitKind.Ward && unit.HidesHealthFromEnemies;
             var settings = GameSettings.Current;
             var activeStyle = HudStyleEngine.ActiveStyle;
             if (bar.TeamStyle != teamStyle
                 || bar.ShownPaletteVersion != settings.HealthBarPaletteVersion
-                || bar.ShownUiStyle != activeStyle)
+                || bar.ShownUiStyle != activeStyle
+                || bar.ShownMysteryHp != hideEnemyHp)
             {
                 bar.TeamStyle = teamStyle;
                 bar.ShownPaletteVersion = settings.HealthBarPaletteVersion;
                 bar.ShownUiStyle = activeStyle;
-                ApplyBarTeamPalette(bar, teamStyle, settings);
+                bar.ShownMysteryHp = hideEnemyHp;
+                ApplyBarTeamPalette(bar, teamStyle, settings, hideEnemyHp);
+                if (!hideEnemyHp)
+                {
+                    bar.ShownMaxHp = -1f;
+                    bar.ShownHp = -1;
+                    bar.ShownFraction = -1f;
+                }
             }
 
             int kindStyle = unit.Kind == UnitKind.Ward ? 2 : unit.Kind == UnitKind.Master ? 1 : 0;
@@ -381,18 +392,23 @@ namespace Fbt.View
             UpdateAmmoDrum(bar, unit, localOwned, dt);
         }
 
-        static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings)
+        static void ApplyBarTeamPalette(Bar bar, int teamStyle, GameSettings settings, bool mysteryHp)
         {
             HudChrome.SetClass(bar.Root, "own", teamStyle == 0);
             HudChrome.SetClass(bar.Root, "ally", teamStyle == 1);
             HudChrome.SetClass(bar.Root, "enemy", teamStyle == 2);
+            HudChrome.SetClass(bar.Root, "hp-mystery", mysteryHp);
 
             var team = teamStyle == 0 ? HealthBarTeam.Own : teamStyle == 1 ? HealthBarTeam.Ally : HealthBarTeam.Enemy;
             ref readonly var spec = ref HudStyleEngine.Current;
             Color resolved = settings.ResolveHealthBarColor(team, in spec, out bool isCustom);
             bool allyUsesOwn = team == HealthBarTeam.Ally && settings.AllyHealthBarMatchesOwn;
 
-            if (isCustom)
+            if (mysteryHp)
+            {
+                bar.HealthBar.SetColor(HudTheme.MysteryHealthFill, literal: true);
+            }
+            else if (isCustom)
             {
                 bar.HealthBar.SetColor(resolved, literal: true);
             }
@@ -621,16 +637,10 @@ namespace Fbt.View
 
             bool isWard = unit.Kind == UnitKind.Ward;
             bool hideEnemyHp = isEnemy && !isWard && unit.HidesHealthFromEnemies;
-            if (bar.ShownMysteryHp != hideEnemyHp)
-            {
-                bar.ShownMysteryHp = hideEnemyHp;
-                SetDisplay(bar.HpTrack, hideEnemyHp ? DisplayStyle.None : DisplayStyle.Flex);
-                SetDisplay(bar.MysteryHpLabel, hideEnemyHp ? DisplayStyle.Flex : DisplayStyle.None);
-            }
             WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
             bool showWardTimer = wardMod != null && wardMod.Remaining > 0f;
             bool showHpLabel = !isWard && !hideEnemyHp && showNumbers;
-            bool showRightLabel = showWardTimer || showHpLabel;
+            bool showRightLabel = showWardTimer || hideEnemyHp || showHpLabel;
             SetDisplay(bar.HpText, showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
             if (showWardTimer)
             {
@@ -640,6 +650,17 @@ namespace Fbt.View
                     bar.ShownWardSec = sec;
                     bar.ShownHp = -1;
                     bar.HpText.text = $"{sec / 60}:{sec % 60:00}";
+                }
+            }
+            else if (hideEnemyHp)
+            {
+                bar.ShownWardSec = -1;
+                if (bar.ShownHp != -2)
+                {
+                    bar.ShownHp = -2;
+                    bar.ShownBarrier = -1;
+                    bar.ShownInfiniteHp = false;
+                    bar.HpText.text = "?";
                 }
             }
             else if (showHpLabel)
@@ -662,12 +683,19 @@ namespace Fbt.View
             {
                 bar.ShownWardSec = -1;
             }
+            SetDisplay(bar.HeaderRow, hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
             if (hideEnemyHp)
             {
-                SetDisplay(bar.HeaderRow, hasName ? DisplayStyle.Flex : DisplayStyle.None);
+                if (!Mathf.Approximately(bar.ShownMaxHp, 0f))
+                {
+                    bar.ShownMaxHp = 0f;
+                    bar.HealthBar.SetHealthTicks(0f);
+                }
+                bar.DamageTrail = 1f;
+                bar.ShownFraction = 1f;
+                bar.HealthBar.SetFill(1f, 0f, 0f, 0f);
                 return;
             }
-            SetDisplay(bar.HeaderRow, hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
 
             if (!Mathf.Approximately(bar.ShownMaxHp, unit.MaxHealth))
             {
@@ -978,10 +1006,6 @@ namespace Fbt.View
             var healthBar = new GradientBar();
             hpTrack.Add(healthBar);
 
-            var mysteryHp = new Label("?") { pickingMode = PickingMode.Ignore };
-            mysteryHp.AddToClassList("world-hp-mystery");
-            mysteryHp.style.display = DisplayStyle.None;
-
             var subTrack = new VisualElement { pickingMode = PickingMode.Ignore };
             subTrack.AddToClassList("world-sub-track");
             subTrack.style.display = DisplayStyle.None;
@@ -993,7 +1017,6 @@ namespace Fbt.View
             root.Add(header);
             root.Add(stunTrack);
             root.Add(hpTrack);
-            root.Add(mysteryHp);
             root.Add(subTrack);
             anchor.Add(root);
             container?.Add(anchor);
@@ -1016,7 +1039,6 @@ namespace Fbt.View
                 StunFill = stunFill,
                 HpTrack = hpTrack,
                 HealthBar = healthBar,
-                MysteryHpLabel = mysteryHp,
                 SubTrack = subTrack,
                 SubFill = subFill,
             };

@@ -284,8 +284,8 @@ Shader "Fbt/HeroTranslucent"
                 {
                     half ndv = saturate(dot(normalWS, viewDirectionWS));
                     half fresnel = 1.0h - ndv;
-                    half rimSharp = pow(fresnel, 3.0h);
-                    half rimSoft = pow(fresnel, 1.8h);
+                    half rimSharp = pow(fresnel, 3.8h);
+                    half rimSoft = pow(fresnel, 2.0h);
 
                     // Keep real PBR texture/folds readable while shifting into a sleek cool-silver optical cloak.
                     half luma = dot(baseLitRgb, half3(0.299h, 0.587h, 0.114h));
@@ -294,11 +294,11 @@ Shader "Fbt/HeroTranslucent"
 
                     // Subtle upward optical-camo shimmer wave along world height so stealth feels alive.
                     half wave = (half)(0.86 + 0.14 * sin(input.positionWS.y * 9.5 - _Time.y * 3.0));
-                    half3 rimLight = half3(0.62h, 0.86h, 1.12h) * ((rimSharp * 0.60h + rimSoft * 0.08h) * wave);
+                    half3 rimLight = half3(0.62h, 0.86h, 1.12h) * ((rimSharp * 0.42h + rimSoft * 0.06h) * wave);
 
                     outRgb = MixFog(lerp(baseLitRgb, cloakBody + rimLight, stealth), fogCoord);
-                    // Transparent interior lets ground/water read clearly; crisp Fresnel rim holds the silhouette.
-                    alpha = lerp(alpha, saturate(alpha + 0.44h * rimSharp + 0.08h * rimSoft), stealth);
+                    // Keep pleated cloth folds uniformly translucent with the upper torso while preserving a clean rim.
+                    alpha = lerp(alpha, saturate(alpha + 0.24h * rimSharp + 0.05h * rimSoft), stealth);
                 }
                 else
                 {

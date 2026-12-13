@@ -265,7 +265,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster)) continue;
                 var seen = sim.SeenPosition(caster, u);
                 if (!IsInCone(caster.Position, seen, Simulation.HullRadius, angle)) continue;
                 if (Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq) continue;
@@ -294,7 +294,7 @@ namespace Fbt.Core
             {
                 var mk = marks[i];
                 var u = sim.GetUnit(mk.UnitId);
-                bool inCone = u != null && sim.CanHitEnemy(caster, u, isDirect: true) && sim.IsVisibleToTeam(u, caster.Team);
+                bool inCone = u != null && sim.CanHitEnemy(caster, u, isDirect: true) && sim.IsVisibleTo(u, caster);
                 if (inCone)
                 {
                     var seen = sim.SeenPosition(caster, u);
@@ -325,7 +325,7 @@ namespace Fbt.Core
             for (int i = marks.Count - 1; i >= 0; i--)
             {
                 var u = sim.GetUnit(marks[i].UnitId);
-                if (u == null || !sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team))
+                if (u == null || !sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster))
                 {
                     marks.RemoveAt(i);
                     continue;
@@ -346,7 +346,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleToTeam(u, caster.Team)) continue;
+                if (!sim.CanHitEnemy(caster, u, isDirect: true) || !sim.IsVisibleTo(u, caster)) continue;
                 var seen = sim.SeenPosition(caster, u);
                 if (!IsInCone(caster.Position, seen, Simulation.HullRadius, releaseAngle)
                     || Vector2.DistanceSquared(caster.Position, seen) > maxRangeSq)
