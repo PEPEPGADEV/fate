@@ -210,6 +210,8 @@ namespace Fbt.Core
     {
         int selectedRule;
         int activationSeconds;
+        int nextRoundRule;
+        int nextRoundActivationSeconds;
         float roundElapsed;
         float activeRemaining;
         bool violated;
@@ -224,6 +226,8 @@ namespace Fbt.Core
         public bool HasSnapshotState =>
             selectedRule != RicardoTalents.RuleNone
             || activationSeconds != 0
+            || nextRoundRule != RicardoTalents.RuleNone
+            || nextRoundActivationSeconds != 0
             || roundElapsed > 0f
             || activeRemaining > 0f
             || violated
@@ -241,6 +245,26 @@ namespace Fbt.Core
             ClearRuleKeepRoundElapsed();
         }
 
+        public void ResetAll()
+        {
+            Reset();
+            nextRoundRule = RicardoTalents.RuleNone;
+            nextRoundActivationSeconds = 0;
+        }
+
+        public void PromoteNextRoundRule(Unit owner)
+        {
+            if (nextRoundRule >= 1 && nextRoundRule <= RicardoTalents.RuleCount && RicardoTalents.HasStrictRules(owner))
+            {
+                selectedRule = nextRoundRule;
+                activationSeconds = Math.Clamp(nextRoundActivationSeconds,
+                    RicardoTalents.StrictRuleMinActivationSeconds, RicardoTalents.StrictRuleMaxActivationSeconds);
+                bannerRemaining = 2.5f;
+            }
+            nextRoundRule = RicardoTalents.RuleNone;
+            nextRoundActivationSeconds = 0;
+        }
+
         public void ClearRuleKeepRoundElapsed()
         {
             selectedRule = RicardoTalents.RuleNone;
@@ -255,13 +279,43 @@ namespace Fbt.Core
             sim == null || !sim.Rounds.Enabled
             || (sim.Rounds.Active && (sim.Rounds.InBuyPhase || roundElapsed <= RicardoTalents.StrictRulePickWindow + 1e-4f));
 
+        static bool CanQueueNextRound(Simulation sim, Unit owner) =>
+            sim != null && sim.Rounds.Enabled && !sim.Rounds.MatchEnded
+            && owner != null && !owner.IsAlive && RicardoTalents.HasStrictRules(owner);
+
+        int MinActivationSecondsForUi(Simulation sim, bool pickingNext)
+        {
+            if (pickingNext || sim == null || !sim.Rounds.Enabled || sim.Rounds.InBuyPhase || roundElapsed <= 1e-4f)
+                return RicardoTalents.StrictRuleMinActivationSeconds;
+            return Math.Min(RicardoTalents.StrictRuleMaxActivationSeconds,
+                (int)MathF.Ceiling(roundElapsed) + RicardoTalents.StrictRuleMinActivationSeconds);
+        }
+
+        int MinActivationSecondsForAuthority(Simulation sim, bool pickingNext)
+        {
+            if (pickingNext || sim == null || !sim.Rounds.Enabled || sim.Rounds.InBuyPhase || roundElapsed <= 1e-4f)
+                return RicardoTalents.StrictRuleMinActivationSeconds;
+            return Math.Min(RicardoTalents.StrictRuleMaxActivationSeconds,
+                (int)MathF.Floor(roundElapsed) + RicardoTalents.StrictRuleMinActivationSeconds);
+        }
+
         public bool TrySelect(Simulation sim, Unit owner, int ruleId, int activationSeconds)
         {
             if (sim == null || !sim.IsAuthority || owner == null || !RicardoTalents.HasStrictRules(owner)) return false;
             if (ruleId < 1 || ruleId > RicardoTalents.RuleCount) return false;
-            if (activationSeconds < 0 || activationSeconds > RicardoTalents.StrictRuleMaxActivationSeconds) return false;
+            if (activationSeconds < RicardoTalents.StrictRuleMinActivationSeconds
+                || activationSeconds > RicardoTalents.StrictRuleMaxActivationSeconds) return false;
+
+            if (CanQueueNextRound(sim, owner))
+            {
+                nextRoundRule = ruleId;
+                nextRoundActivationSeconds = activationSeconds;
+                return true;
+            }
+
             if (selectedRule != RicardoTalents.RuleNone || violated || expired) return false;
             if (!IsPickWindowOpen(sim)) return false;
+            if (activationSeconds < MinActivationSecondsForAuthority(sim, pickingNext: false)) return false;
 
             float elapsedNow = sim.Rounds.Enabled ? roundElapsed : 0f;
             ClearRuleKeepRoundElapsed();
@@ -276,17 +330,20 @@ namespace Fbt.Core
         {
             bool unlocked = RicardoTalents.HasStrictRules(owner);
             bool inBuy = sim != null && sim.Rounds.InBuyPhase;
-            bool canPick = unlocked && selectedRule == RicardoTalents.RuleNone && !violated && !expired
-                && IsPickWindowOpen(sim);
-            float pickWindowRem = sim != null && sim.Rounds.Enabled && sim.Rounds.Active && !inBuy
+            bool pickingNext = CanQueueNextRound(sim, owner);
+            bool canPick = pickingNext || (unlocked && selectedRule == RicardoTalents.RuleNone && !violated && !expired
+                && IsPickWindowOpen(sim));
+            float pickWindowRem = !pickingNext && sim != null && sim.Rounds.Enabled && sim.Rounds.Active && !inBuy
                 ? Math.Max(0f, RicardoTalents.StrictRulePickWindow - roundElapsed)
                 : -1f;
+            int minActSec = MinActivationSecondsForUi(sim, pickingNext);
             state = new RoundRuleViewState(
                 unlocked, canPick, owner?.Id ?? -1, owner?.Team ?? -1,
                 selectedRule, activationSeconds, RicardoTalents.StrictRuleActiveDuration, roundElapsed,
                 activeRemaining > 0f && !violated && !expired, activeRemaining,
                 violated, expired, violatorUnitId, violatorTeam, violatorIsOwner,
-                bannerRemaining, inBuy, pickWindowRem);
+                bannerRemaining, inBuy, pickWindowRem,
+                pickingNext, nextRoundRule, nextRoundActivationSeconds, minActSec);
             return unlocked || bannerRemaining > 0f;
         }
 
@@ -478,6 +535,8 @@ namespace Fbt.Core
         {
             w.Write((byte)selectedRule);
             w.Write(activationSeconds);
+            w.Write((byte)nextRoundRule);
+            w.Write(nextRoundActivationSeconds);
             w.Write(roundElapsed);
             w.Write(activeRemaining);
             w.Write(violated);
@@ -503,6 +562,8 @@ namespace Fbt.Core
         {
             selectedRule = r.ReadByte();
             activationSeconds = r.ReadInt32();
+            nextRoundRule = r.ReadByte();
+            nextRoundActivationSeconds = r.ReadInt32();
             roundElapsed = r.ReadSingle();
             activeRemaining = r.ReadSingle();
             violated = r.ReadBoolean();
@@ -515,6 +576,8 @@ namespace Fbt.Core
 
             if (selectedRule > RicardoTalents.RuleCount
                 || activationSeconds < 0 || activationSeconds > RicardoTalents.StrictRuleMaxActivationSeconds
+                || nextRoundRule > RicardoTalents.RuleCount
+                || nextRoundActivationSeconds < 0 || nextRoundActivationSeconds > RicardoTalents.StrictRuleMaxActivationSeconds
                 || !(roundElapsed >= 0f && roundElapsed <= 3600f)
                 || !(activeRemaining >= 0f && activeRemaining <= 60f)
                 || violatorUnitId < -1 || violatorUnitId > 10_000

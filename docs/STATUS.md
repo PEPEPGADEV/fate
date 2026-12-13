@@ -42,9 +42,10 @@ netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue
   and sculpted the 14-zone `Painter2D` porcelain mask emblem (`8` White outer plates, `4` Yellow inner plates + cobalt
   bolt/fang, `2` Red almond eyes).
 - **Merged `origin/main` (Ricardo, Billy Red 2 Quickdraw, FPS Master/Len-cat & 3D jumps)**:
-  integrated playable `Loadouts.Ricardo` (`RicardoD`/`RicardoQ`/`RicardoW`/`RicardoE`/`RicardoF`/`RicardoR`/`RicardoT`/`RicardoCombo`,
-  `StrictRulesPanel`, `UnitBars.RoundRule.cs`, `TalentVisuals.Ricardo.cs`), `BillyTalents.Quickdraw`, FPS Master/Len-cat
-  controls (`PlayerInput.FirstPersonMaster.cs`), and `PatchNotesPanel.Archive.cs`.
+  integrated playable `Loadouts.Ricardo` (incl. `15` s Strict Rules pick window, `10` s min delay, dead-owner next-round
+  pre-select via `RoundRuleViewState.PickingForNextRound`, `11` s E & `22` s/`8` s R CDs, `StrictRulesPanel`,
+  `UnitBars.RoundRule.cs`, `TalentVisuals.Ricardo.cs`), `BillyTalents.Quickdraw`, FPS Master/Len-cat (`PlayerInput.FirstPersonMaster.cs`),
+  and `PatchNotesPanel.Archive.cs`.
 
 ## Not committed
 

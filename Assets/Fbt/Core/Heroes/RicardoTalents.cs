@@ -70,8 +70,9 @@ namespace Fbt.Core
         public const float StrictRulePenaltyAllStats = -15f;
         public const float StrictRuleSelfStunDuration = 3.0f;
         public const float StrictRuleStillThreshold = 3.0f;
-        public const float StrictRulePickWindow = 10.0f;
+        public const float StrictRulePickWindow = 15.0f;
         public const float StrictRuleBlinkRange = 700f;
+        public const int StrictRuleMinActivationSeconds = 10;
         public const int StrictRuleMaxActivationSeconds = 90;
 
         // Red: The Family ("БРАТАААН!")

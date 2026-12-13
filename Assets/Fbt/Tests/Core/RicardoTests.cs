@@ -641,6 +641,15 @@ namespace Fbt.Core.Tests
             var sim = new Simulation();
             sim.StartMatch(new Vector2(-5000f, 0f), new Vector2(5000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
 
+            // Lane 0 setup early so StrictRules (min 10 s delay) activates right after Lane 2 finishes Overload (8.2 s).
+            var ric1 = SpawnRic(sim, Vector2.Zero);
+            var ally1 = SpawnIkki(sim, new Vector2(250f, 0f), team: 0, hp: 2000f);
+            var enemy1 = SpawnIkki(sim, new Vector2(110f, 0f));
+            var enemy1b = SpawnIkki(sim, new Vector2(500f, 0f));
+            Unlock(sim, ric1, TalentTier.Red, RicardoTalents.TheFamily);
+            Unlock(sim, ric1, TalentTier.Yellow, RicardoTalents.StrictRules);
+            Assert.IsTrue(sim.SelectRoundRule(ric1, RicardoTalents.RuleNoBeer, activationSeconds: RicardoTalents.StrictRuleMinActivationSeconds));
+
             // Lane 2: run Tatoos Overload to expiry for live RicardoTattooCrashModifier.
             var ric3 = SpawnRic(sim, new Vector2(0f, 8000f));
             Unlock(sim, ric3, TalentTier.Red, RicardoTalents.TheMiddle);
@@ -648,19 +657,13 @@ namespace Fbt.Core.Tests
             Run(sim, 8.20);
             Assert.IsNotNull(RicardoTattooCrashModifier.Of(ric3));
 
-            // Lane 0: stacks + mid-decay + StrictRules + Q recast + FamilyGuard (1.0 s) + VespaBleed(ScaleWithStrength).
-            var ric1 = SpawnRic(sim, Vector2.Zero);
-            var ally1 = SpawnIkki(sim, new Vector2(250f, 0f), team: 0, hp: 2000f);
-            var enemy1 = SpawnIkki(sim, new Vector2(110f, 0f));
-            var enemy1b = SpawnIkki(sim, new Vector2(500f, 0f));
-            Unlock(sim, ric1, TalentTier.Red, RicardoTalents.TheFamily);
-            Unlock(sim, ric1, TalentTier.Yellow, RicardoTalents.StrictRules);
+            // Lane 0: stacks + mid-decay + active StrictRules + Q recast + FamilyGuard (1.0 s) + VespaBleed(ScaleWithStrength).
             var d1 = RicardoD.Of(ric1);
             d1.GrantStacks(sim, ric1, 10);
             d1.ApplyVendettaMark(sim, ric1, enemy1);
             d1.ApplyBleed(sim, ric1, enemy1, baseStacks: 4);
-            Assert.IsTrue(sim.SelectRoundRule(ric1, RicardoTalents.RuleNoBeer, activationSeconds: 0));
-            Run(sim, 1.20);
+            Run(sim, 2.00);
+            Assert.IsTrue(GetRuleState(sim, ric1).IsActive);
             Assert.IsTrue(sim.Apply(ric1, Order.CastOn(3, ally1.Id, ally1.Position)));
             Run(sim, 0.10);
 

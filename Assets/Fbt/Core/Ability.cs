@@ -707,11 +707,17 @@ namespace Fbt.Core
         public readonly float BannerRemaining;
         public readonly bool InBuyPhase;
         public readonly float PickWindowRemaining;
+        public readonly bool PickingForNextRound;
+        public readonly int PendingNextRule;
+        public readonly int PendingNextActivationSeconds;
+        public readonly int MinActivationSeconds;
 
         public RoundRuleViewState(bool talentUnlocked, bool canPickNow, int ownerUnitId, int ownerTeam,
             int selectedRule, int activationSeconds, float activeDuration, float roundElapsed,
             bool isActive, float activeRemaining, bool violated, bool expired, int violatorUnitId, int violatorTeam,
-            bool violatorIsOwner, float bannerRemaining, bool inBuyPhase, float pickWindowRemaining = -1f)
+            bool violatorIsOwner, float bannerRemaining, bool inBuyPhase, float pickWindowRemaining = -1f,
+            bool pickingForNextRound = false, int pendingNextRule = 0, int pendingNextActivationSeconds = 0,
+            int minActivationSeconds = 0)
         {
             TalentUnlocked = talentUnlocked;
             CanPickNow = canPickNow;
@@ -731,6 +737,10 @@ namespace Fbt.Core
             BannerRemaining = bannerRemaining;
             InBuyPhase = inBuyPhase;
             PickWindowRemaining = pickWindowRemaining;
+            PickingForNextRound = pickingForNextRound;
+            PendingNextRule = pendingNextRule;
+            PendingNextActivationSeconds = pendingNextActivationSeconds;
+            MinActivationSeconds = minActivationSeconds;
         }
     }
 
