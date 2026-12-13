@@ -115,9 +115,11 @@ namespace Fbt.Core
             if (target.IsAnchored || IsKnockbackBlocked(target, caster)) return;
             if (target.Knockback is KnockbackState prevKb && prevKb.PassThroughTerrain && Nav != null && Nav.IsLoaded)
                 target.Position = SettleOnNav(target.Position, prevKb.StartZone, prevKb.StartComponent);
+            // Release vertical/elevated abilities first so they settle inside their safe takeoff component
+            // before the generic nav fallback runs.
+            DisplaceUnit(target);
             if (!passThroughTerrain && Nav != null && Nav.IsLoaded && !Nav.IsWalkablePoint(target.Position.X, target.Position.Y))
                 target.Position = SettleOnNav(target.Position);
-            DisplaceUnit(target);
             direction = SafeForwardOr(direction, target.Facing);
             float safeDist = distance > 0f && float.IsFinite(distance) ? distance : 0f;
             float safeHeight = height > 0f && float.IsFinite(height) ? height : 0f;

@@ -58,6 +58,7 @@ namespace Fbt.View
             FirstPersonHitmarkerHeadshot = false;
             FirstPersonHeadshotBannerAlpha = 0f;
             FirstPersonTargetLock = FirstPersonLockKind.None;
+            FirstPersonLockedTargetDistance = -1f;
             ClearRendSpaceWorldFx();
             ClearLeiHengWorldFx();
             ClearLeiHengTargetStatusFx();

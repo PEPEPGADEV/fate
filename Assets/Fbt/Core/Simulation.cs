@@ -437,7 +437,7 @@ namespace Fbt.Core
                     unit.MoveTarget = null;
                     return;
                 }
-                if (!HasFirstPersonMode(unit)) Face(unit, dir, instant: false);
+                if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 bool goalOccupied = IsGoalOccupiedByBlockingUnit(unit, desired, goal);
@@ -454,11 +454,13 @@ namespace Fbt.Core
                 return;
             }
 
+            var fpMode = ActiveFirstPersonMode(unit);
+            if (fpMode?.TryStepAirMove(Nav, unit, budget) == true) return;
+
             if (!Nav.IsWalkablePoint(unit.Position.X, unit.Position.Y))
                 unit.Position = SettleOnNav(unit.Position);
 
             bool repathedThisTick = false;
-            bool fpMode = HasFirstPersonMode(unit);
             while (budget > Epsilon && unit.MoveTarget is Vector2 goal)
             {
                 if (!TryDirection(unit.Position, goal, out var dir, out double dist))
@@ -466,7 +468,7 @@ namespace Fbt.Core
                     AdvanceMoveWaypoint(unit);
                     continue;
                 }
-                if (!fpMode) Face(unit, dir, instant: false);
+                if (fpMode == null && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
                 bool arrived = dist <= budget;
                 var desired = arrived ? goal : unit.Position + dir * budget;
                 if (Nav.TraceSegment(unit.Position, desired, out var safe))
@@ -548,7 +550,7 @@ namespace Fbt.Core
                 unit.MoveTarget = null;
                 return;
             }
-            if (!HasFirstPersonMode(unit)) Face(unit, dir, instant: false);
+            if (!HasFirstPersonMode(unit) && !unit.MasterDirectFacingMove) Face(unit, dir, instant: false);
             bool arrived = dist <= budget;
             var desired = arrived ? goal : unit.Position + dir * budget;
             byte zone = ResolveUnitZone(unit.Position);

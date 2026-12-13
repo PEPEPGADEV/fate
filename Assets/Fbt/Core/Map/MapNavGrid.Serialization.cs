@@ -102,6 +102,7 @@ namespace Fbt.Core
                 heights[i] = ReadSingleLE(data.Slice(hOff + i * 4, 4));
             props = Array.Empty<MapPropDef>();
             int trailerOff = (int)need;
+            jumpObstacleTops = Array.Empty<float>();
             if (data.Length >= trailerOff + 6
                 && data[trailerOff] == (byte)'P' && data[trailerOff + 1] == (byte)'R'
                 && data[trailerOff + 2] == (byte)'O' && data[trailerOff + 3] == (byte)'P')
@@ -127,7 +128,20 @@ namespace Fbt.Core
                         loadedProps[i] = new MapPropDef(pid, kind, new Vector2(px, py), pz, yaw, rad, hl, hw, MapPropDef.DefaultHeight(kind));
                     }
                     props = loadedProps;
+                    trailerOff = pPos + pCount * propStride;
                 }
+            }
+            if (data.Length >= trailerOff + 4
+                && BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(trailerOff, 4)) == JumpTrailer)
+            {
+                if (data.Length - trailerOff - 4 < cellsLong * 4)
+                {
+                    error = "Truncated FNAV jump heights.";
+                    return false;
+                }
+                jumpObstacleTops = new float[cells];
+                for (int i = 0; i < cells; i++)
+                    jumpObstacleTops[i] = ReadSingleLE(data.Slice(trailerOff + 4 + i * 4, 4));
             }
             IsLoaded = true;
             BuildNavigationCaches();
@@ -256,6 +270,8 @@ namespace Fbt.Core
         static float ReadSingleLE(ReadOnlySpan<byte> src) =>
             BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(src));
 
+        const uint JumpTrailer = 0x504d554a; // JUMP, little endian
+
         public void WriteBytes(BinaryWriter writer)
         {
             if (writer == null) throw new ArgumentNullException(nameof(writer));
@@ -297,6 +313,11 @@ namespace Fbt.Core
                     writer.Write(pr.HalfLength);
                     writer.Write(pr.HalfWidth);
                 }
+            }
+            if (jumpObstacleTops.Length > 0)
+            {
+                writer.Write(JumpTrailer);
+                foreach (float top in jumpObstacleTops) writer.Write(top);
             }
         }
 

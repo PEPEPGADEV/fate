@@ -118,10 +118,10 @@ namespace Fbt.Core
                         unit.BufferOrder(order);
                         return true;
                     }
-                    return IssueMove(unit, order.Point, allowCancel,
-                        hasFacingAngle: (order.AbilityIndex == 1 || order.AbilityIndex == 2) && float.IsFinite(order.Angle),
+                    return IssueMove(unit, order.IsStandFacing ? unit.Position : order.Point, allowCancel,
+                        hasFacingAngle: order.AbilityIndex == 1 || order.AbilityIndex == 2 || order.IsStandFacing,
                         facingAngle: order.Angle,
-                        jumpRequested: order.AbilityIndex == 2);
+                        jumpRequested: order.RequestsJump);
                 case OrderKind.AttackMove:
                     if (IsMasterWithDeadHero(unit)) return false;
                     if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
@@ -298,13 +298,15 @@ namespace Fbt.Core
             return unit.Casting != null && unit.Casting.CastFrom == slot ? unit.Casting : slot.ActiveForm(this, unit);
         }
 
-        public static bool HasFirstPersonMode(Unit unit)
+        public static bool HasFirstPersonMode(Unit unit) => ActiveFirstPersonMode(unit) != null;
+
+        static IFirstPersonModeAbility ActiveFirstPersonMode(Unit unit)
         {
-            if (unit == null) return false;
+            if (unit == null) return null;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IFirstPersonModeAbility fp && fp.IsFirstPersonModeActive(unit))
-                    return true;
-            return false;
+                    return fp;
+            return null;
         }
 
         public static bool IsFirstPersonSecondaryWeapon(Unit unit)
@@ -369,7 +371,13 @@ namespace Fbt.Core
                 if (Nav != null && Nav.IsLoaded)
                     point = Nav.NearestFree(point, MapNavGrid.ZoneArena);
             }
-            bool directFpsMove = UsesDirectFirstPersonMovement(unit);
+            bool directMasterFpsMove = hasFacingAngle
+                && unit.Kind == UnitKind.Master
+                && unit.MasterState == MasterState.Active
+                && UsesDirectFirstPersonMovement(GetHero(unit));
+            bool directFpsMove = UsesDirectFirstPersonMovement(unit) || directMasterFpsMove;
+            if (unit.Kind == UnitKind.Master)
+                unit.MasterDirectFacingMove = directMasterFpsMove;
             if (directFpsMove)
             {
                 unit.moveWaypoints.Clear();

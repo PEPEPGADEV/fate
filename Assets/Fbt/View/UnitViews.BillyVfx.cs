@@ -233,12 +233,30 @@ namespace Fbt.View
                     {
                         case BillyQ.CueShoot:
                         case BillyQ.CueShootD:
+                        case BillyQ.CueShootStance:
                             if (!hidden)
                             {
                                 bool d = ev.SecondaryId == BillyQ.CueShootD;
+                                bool stanceShot = ev.SecondaryId == BillyQ.CueShootStance;
                                 if (!own || unit.Id != FirstPersonHiddenUnitId)
                                     SpawnBillyMuzzle(bv, e, unit, facingWorld, 1,
                                         d ? AbilityVisual.BillyGunflashDFx : AbilityVisual.BillyGunflashFx);
+                                if (BillyTalents.HasQuickdraw(unit) && e.Animation != null)
+                                {
+                                    if (stanceShot && e.Animation["attack"] != null)
+                                    {
+                                        PlayFromStart(e, "attack", 1.65f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.03f);
+                                        e.ActionBaseRate = 1.65f;
+                                        e.ActionRemaining = 0.20f;
+                                        e.PlayOutRate = 1.25f;
+                                    }
+                                    else if (e.Clip == "trickshot" && e.Animation["trickshot"] is AnimationState ts && ts.time < 0.24f)
+                                    {
+                                        ts.time = 0.24f;
+                                        e.ActionBaseRate = 1.35f;
+                                        ts.speed = 1.35f * unit.TimeScale;
+                                    }
+                                }
                                 PlaySound(e, RandomBillyShotSound(), 0.9f);
                                 if (Random.value < 0.4f) PlayBillyVoice(e, BillySkillVo[Random.Range(0, BillySkillVo.Length)], 0.7f);
                             }
@@ -298,6 +316,13 @@ namespace Fbt.View
                                 if (!own || unit.Id != FirstPersonHiddenUnitId)
                                     SpawnBillyMuzzle(bv, e, unit, facingWorld, 1,
                                         d ? AbilityVisual.BillyGunflashDFx : AbilityVisual.BillyGunflashFx);
+                                if (BillyTalents.HasQuickdraw(unit) && e.Animation != null
+                                    && e.Clip == "triple_shot" && e.Animation["triple_shot"] is AnimationState ws && ws.time < 0.28f)
+                                {
+                                    ws.time = 0.28f;
+                                    e.ActionBaseRate = 1.35f;
+                                    ws.speed = 1.35f * unit.TimeScale;
+                                }
                                 PlaySound(e, RandomBillyMultiSound(), 0.9f);
                                 if (Random.value < 0.45f) PlayBillyVoice(e, BillySkillVo[Random.Range(0, BillySkillVo.Length)], 0.7f);
                             }
@@ -366,6 +391,13 @@ namespace Fbt.View
                                 SpawnBillyImpact(unit, worldPos + Vector3.up * BillyChestHeight, e.Transform.position,
                                     AbilityVisual.BillyBloodSFx, empowered: true);
                             if (own) TriggerBillyFpHitmarker(unit);
+                            break;
+                        case BillyE.CueStanceEnter:
+                            if (!hidden)
+                            {
+                                PlaySound(e, "Billy/billy_d_on", 0.85f);
+                                SpawnBillyDust(unit, e.Transform.position);
+                            }
                             break;
                     }
                     break;

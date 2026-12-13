@@ -30,6 +30,7 @@ namespace Fbt.Core.Tests
 
         static void ArmLiShuwenCounter(Simulation sim, Unit liShuwen, Vector2 facingTarget)
         {
+            liShuwen.TalentMask |= (ushort)(1 << LiShuwenTalents.GrandmasterFlow);
             Assert.IsTrue(sim.Apply(liShuwen, Order.Cast(4, facingTarget)), "Li Shuwen must enter F stance.");
             StepSeconds(sim, 0.25f);
             Assert.AreEqual(LiShuwenFStage.Stance, LiShuwenF.Of(liShuwen).Stage, "Li Shuwen F must be in counter stance.");
@@ -158,11 +159,11 @@ namespace Fbt.Core.Tests
         [Test]
         public void BillyR_EmpoweredSplit_SingleHitTriggersReactionCharmAndNeverLeaksThroughCounter()
         {
-            // 1. Reaction Charm threshold: ~240-raw R+D shot with Deadeye (30% pure: 168 mag + 72 pure) must exceed 200 raw threshold!
+            // 1. Reaction Charm threshold: ~224-raw R+D shot with Deadeye (30% pure: 156.8 mag + 67.2 pure) must exceed threshold!
             var sim = new Simulation();
             var billy = sim.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
-            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 330f, Loadouts.Ikki);
-            billy.BaseAgility = 70f;
+            var enemy = sim.Spawn(1, new Vector2(300f, 0f), 2000f, 330f, Loadouts.Ikki);
+            billy.BaseAgility = 80f;
             billy.TalentMask |= (ushort)(1 << BillyTalents.Deadeye);
             var br = BillyR.Of(billy);
 
@@ -238,6 +239,7 @@ namespace Fbt.Core.Tests
                 var sim = new Simulation();
                 var billy = sim.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
                 var li = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 330f, Loadouts.LiShuwen);
+                li.TalentMask |= (ushort)(1 << LiShuwenTalents.GrandmasterFlow);
                 billy.TalentMask |= (ushort)(1 << BillyTalents.Thunderer);
                 var bt = BillyT.Of(billy);
                 Assert.IsTrue(sim.Apply(billy, Order.Cast(6, li.Position)));
@@ -245,8 +247,10 @@ namespace Fbt.Core.Tests
                 // Li Shuwen casting F inside Thunderer cone triggers Thunderer AND puts Li Shuwen into counter stance!
                 Assert.IsTrue(sim.Apply(li, Order.Cast(4, billy.Position)));
                 float hpBefore = li.Health;
-                StepSeconds(sim, bt.FireDelay + 0.15f);
+                // Step past shot 1 impact (FireDelay 0.20 s + ~0.06 s flight), before shot 2 fires at 0.30 s after counter ends.
+                StepSeconds(sim, bt.FireDelay + 0.08f);
                 Assert.AreEqual(hpBefore, li.Health, 0.01f, "Countered Billy T shot must not deal damage.");
+                Assert.GreaterOrEqual(LiShuwenF.Of(li).ProcSeq, 1, "Li Shuwen F must counter Billy T shot 1.");
                 Assert.IsNull(BillyThundererMarkModifier.Of(li), "Countered Billy T shot must not apply Thunderer mark.");
                 Assert.IsNull(BillyThundererSlowModifier.Of(li), "Countered Billy T shot must not apply Thunderer slow.");
                 Assert.IsFalse(li.IsStunned, "Countered Billy T shot must not stun.");
@@ -329,6 +333,7 @@ namespace Fbt.Core.Tests
             // 5. Billy ranged basic attack hits and destroys enemy Observer Ward.
             Assert.IsTrue(sim.TryAddItem(enemy, ItemId.WardObserver));
             Assert.IsTrue(sim.Apply(enemy, Order.UseItem(enemy.FindItemSlot(ItemId.WardObserver), billy.Position + new Vector2(400f, 0f))));
+            StepSeconds(sim, 0.5f);
             Unit ward = null;
             for (int i = 0; i < sim.Units.Count; i++)
                 if (sim.Units[i].Kind == UnitKind.Ward && sim.Units[i].Team == enemy.Team) { ward = sim.Units[i]; break; }
@@ -350,6 +355,7 @@ namespace Fbt.Core.Tests
             var bIlya = sim4.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
             bIlya.TalentMask |= (ushort)(1 << BillyTalents.SlipGuard);
             var ilya = sim4.SpawnMaster(bIlya, Loadouts.Ilyasviel);
+            ilya.MasterUpgraded = true;
             var bless = IlyasvielBlessing.Of(ilya);
             Assert.IsNotNull(bless);
             int blessIdx = -1;
@@ -357,6 +363,7 @@ namespace Fbt.Core.Tests
                 if (ilya.Abilities[i] == bless) { blessIdx = i; break; }
             Assert.GreaterOrEqual(blessIdx, 0);
             Assert.IsTrue(sim4.Apply(bIlya, Order.Cast(blessIdx, Vector2.Zero).WithMaster(true)));
+            StepSeconds(sim4, bless.CastTime + 0.05f);
             Assert.AreEqual(2, BillyQ.Of(bIlya).EffectiveCombatLevel(bIlya));
             Assert.AreEqual(2, BillyW.Of(bIlya).EffectiveCombatLevel(bIlya));
             Assert.AreEqual(2, BillyE.Of(bIlya).EffectiveCombatLevel(bIlya));

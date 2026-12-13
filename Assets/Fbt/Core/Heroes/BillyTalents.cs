@@ -14,7 +14,7 @@ namespace Fbt.Core
         public const int QuickHands = 2;
         /// <summary>White 4 — Eagle Eye («Орлиный глаз»): +300 hero vision radius (1800 -&gt; 2100).</summary>
         public const int EagleEye = 3;
-        /// <summary>White 5 — Deadeye («Роковой полдень»): +0.40x AGI base R damage (2.90 -&gt; 3.30; max 4x: 11.60 -&gt; 13.20) and +15% Pure damage conversion under D (15% -&gt; 30%).</summary>
+        /// <summary>White 5 — Deadeye («Роковой полдень»): +0.40x AGI base R damage (2.40 -&gt; 2.80; max 4x: 9.60 -&gt; 11.20) and +15% Pure damage conversion under D (15% -&gt; 30%).</summary>
         public const int Deadeye = 4;
         /// <summary>White 6 — Slip Guard («Защитный отскок»): grants a 360° LVL 1 shield for the duration of the E backdash.</summary>
         public const int SlipGuard = 5;
@@ -36,6 +36,8 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>Red 1 — Gunfighter's Eyes («Глазами стрелка»): permanent first-person mode (no Noir filter), FPS controls, fast non-ricochet LMB Q, free D-empowered RMB W, 2 s Reload (10 s Stash ICD), directional Shift-dash, D permanently armed.</summary>
         public const int FirstPerson = 12;
+        /// <summary>Red 2 — Quickdraw («Быстрая рука»): removes Q and W cast points (W primary bullet +75% faster, W damage -20%, W+D stun 0.2 s/pellet), lets E target an enemy within 750 u to backdash into a 6-shot / 4 s rapid-Q stance (0 s CD, straight non-ricochet, 70% Q damage, no D bullet spend, exit on movement), and makes R ignore regular stuns.</summary>
+        public const int Quickdraw = 13;
 
         // White 1..8 tuning
         public const float LongBarrelRangeBonus = 100f;
@@ -76,7 +78,9 @@ namespace Fbt.Core
         // Red 1 tuning
         public const float FirstPersonQCooldown = 0.45f;
         public const float FirstPersonQCastTime = 0f;
-        public const float FirstPersonQDamageMult = 0.5f;
+        public const float FirstPersonQDamageMult = 0.60f;
+        public const float FirstPersonWCastTime = 0.16f;
+        public const float FirstPersonWDamageMult = 0.80f;
         public const float FirstPersonHeadshotMult = 1.35f;
         public const float FirstPersonQHeadRadius = 28f;
         public const float FirstPersonQHeadBelow = 22f;
@@ -84,19 +88,21 @@ namespace Fbt.Core
         public const float FirstPersonQMaxPitchRad = 1.32f;
         public const float FirstPersonReloadCooldown = 2f;
         public const float FirstPersonStashInternalCooldown = 10f;
-        public const float FirstPersonJumpVelocity = 500f;
-        public const float FirstPersonJumpGravity = 1500f;
+        public const float FirstPersonJumpVelocity = 560f;
+        public const float FirstPersonJumpGravity = 1680f;
+        public const float FirstPersonJumpStepUp = 22f;
+        public const float FirstPersonPropWalkStepUp = 36f;
         public const float FirstPersonJumpBuffer = 0.14f;
         public const float FirstPersonBhopWindow = 0.15f;
         public const float FirstPersonBhopStartBonus = 15f;
         public const float FirstPersonBhopGainPerHop = 22f;
         public const float FirstPersonBhopStrafeBonus = 12f;
-        public const float FirstPersonBhopMaxMoveSpeed = 600f;
-        public const float FirstPersonBhopMaxBonus = 270f;
+        public const float FirstPersonBhopMaxMoveSpeed = 500f;
+        public const float FirstPersonBhopMaxBonus = 170f;
         public const float FirstPersonBhopDecayRate = 420f;
         public const float FirstPersonKnifeMoveSpeedBonus = 70f;
-        public const float FirstPersonKnifeBhopMaxMoveSpeed = 850f;
-        public const float FirstPersonKnifeBhopMaxBonus = 450f;
+        public const float FirstPersonKnifeBhopMaxMoveSpeed = 750f;
+        public const float FirstPersonKnifeBhopMaxBonus = 350f;
         public const float FirstPersonKnifeBhopGainPerHop = 30f;
         public const float FirstPersonKnifeBhopStrafeBonus = 18f;
         public const float FirstPersonKnifeLightCooldown = 0.42f;
@@ -109,6 +115,18 @@ namespace Fbt.Core
         public const float FirstPersonKnifeLightHalfAngleDeg = 62f;
         public const float FirstPersonKnifeHeavyHalfAngleDeg = 48f;
         public const float FirstPersonKnifeBackstabDotThreshold = 0.35f;
+
+        // Red 2 tuning — Quickdraw («Быстрая рука»)
+        public const float QuickdrawQCastTime = 0f;
+        public const float QuickdrawWCastTime = 0f;
+        public const float QuickdrawWSpeedMult = 1.75f;
+        public const float QuickdrawWDamageMult = 0.80f;
+        public const float QuickdrawWDStunPerPellet = 0.20f;
+        public const float QuickdrawETargetRange = 750f;
+        public const int QuickdrawStanceMaxShots = 6;
+        public const float QuickdrawStanceMaxDuration = 4.0f;
+        public const float QuickdrawStanceQCooldown = 0f;
+        public const float QuickdrawStanceQDamageMult = 0.70f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Billy && unit.HasTalent(index);
@@ -128,12 +146,15 @@ namespace Fbt.Core
         public static bool HasWanted(Unit unit) => Has(unit, Wanted);
 
         public static bool HasFirstPerson(Unit unit) => Has(unit, FirstPerson);
+        public static bool HasQuickdraw(Unit unit) => Has(unit, Quickdraw);
 
         internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNodeIndex)
         {
             if (hero == null || hero.Loadout != Loadouts.Billy) return;
             if (!HasSlipGuard(hero))
                 sim?.RemoveDefense(hero, BillyE.Of(hero));
+            if (!HasQuickdraw(hero))
+                BillyE.Of(hero)?.CancelActive(sim, hero);
             if (!HasStash(hero) && sim != null && sim.IsAuthority)
             {
                 for (int i = hero.modifiers.Count - 1; i >= 0; i--)
@@ -148,7 +169,7 @@ namespace Fbt.Core
                 BillyT.Of(hero)?.CancelActive(sim, hero);
             }
             var d = BillyD.Of(hero);
-            d?.SyncFirstPersonTalent(hero, unlockedNodeIndex);
+            d?.SyncFirstPersonTalent(sim, hero, unlockedNodeIndex);
             d?.SyncWantedTalent(sim, hero, unlockedNodeIndex);
         }
     }

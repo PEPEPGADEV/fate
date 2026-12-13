@@ -1,6 +1,6 @@
 # Status
 
-Snapshot of the project; history is in git. Last update: 2026-12-11.
+Snapshot of the project; history is in git. Last update: 2026-12-13.
 
 ## Where we are
 
@@ -24,24 +24,26 @@ server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolati
 `VfxPlayer`, `MdxInstance`, `UnitViews.Bisection.cs`), Windows delta launcher (`ReleasePublisherWindow`), and
 EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
-## Last session (2026-12-11)
+## Last session (2026-12-13)
 
-- **Billy knife hit VFX rework** (`billy_knife_hit.vpcf.txt`, `billy_knife_backstab.vpcf.txt`, `AbilityVisuals.Billy.cs`,
-  `HeroVisuals.cs`, `UnitViews.BillyVfx.cs`, `UnitViews.Billy3pKnife.cs`): replaced blinding gunshot-impact flash
-  (`AbilityVisual.BillyHitsparksFx` / `AbilityVisual.BillyBurstDFx`) on knife strikes with alpha-blended steel/crimson
-  crescent slash + compact spark trails (`AbilityVisual.BillyKnifeHitFx`, `AbilityVisual.BillyKnifeBackstabFx`, no
-  deferred light) and softened 3P additive knife slash/stab glare; revolver bullet impacts unchanged.
-- **Billy 3P jump animations (`jump` & `jump_gun`)** (`Billy_model.fbtmodel.json`, `VmdlModel.cs`,
-  `VmdlModelImporter.cs`, `UnitViews.Billy.cs`, `BillyModelTests.cs`): imported `Billy_jump.fbx` &
-  `Billy_jump_gun.fbx` (normalized armature scale `35 -> 100`), added `VmdlModel.Clip.BakeStaticBones` to preserve
-  unkeyed wrist/finger/body poses, retimed frames `5..26` to match Core `0.667` s airtime + `0.20` s landing
-  recovery, and wired gun-vs-knife/holstered jump playback with `BillyD.JumpVelocity` phase sync.
-- **Merged Billy the Kid + FPS fixes (`56240ef8`)**: full 7th playable Servant (`Loadouts.Billy`), Red 1 FPS
-  mode + CS2 knives/gloves (`UnitViews.BillyKnifeRigs.cs` non-Driver bindpose normalization, MSAA viewmodel depth
-  fix in `HoverOutlineRenderFeature.NoirAim.cs`, halved FPS Q damage `BillyTalents.FirstPersonQDamageMult = 0.5f`).
-- **Polygon-only prototype hero Hei (`Loadouts.Hei`)** (`hei.fbtmodel.json`, `HeiD.cs`, `HeiQ.cs`, `HeiW.cs`,
-  `MapWorld.Obstacles.cs`, `PlayerInput.Grapple.cs`, `UnitViews.Hei.cs`, `UnitViews.HeiPose.cs`,
-  `UnitViews.HeiWire.cs`, `HeiTests.cs`): sandbox-only hero with electric dagger, 3D snap-pull grapple, and `?` HP.
+- **FPS Master/Len-cat controls, Alt HUD fix & bottom-left minimap** (`Ability.cs`, `Unit.cs`, `SimulationOrders.cs`,
+  `Simulation.cs`, `SimulationState.Units.cs`, `GameSettings.cs`, `SettingsMenu.FirstPerson.cs`, `HudChrome.cs`,
+  `GameHud.cs`, `GameHud.uss`, `PlayerInput.FirstPersonMaster.cs`, `UnitViews.BillyCombo.cs`, `FirstPersonAimOverlay.ReticleHud.cs`,
+  `MasterFirstPersonTests.cs`): added `GameSettings.FirstPersonMaster` (crosshair-aimed Q/W/Kiritsugu/Heracles/Rin/Shiro,
+  Alt + key self-cast & close `RinBarrage.StonesMode`, 1P Len cat WASD + LMB pounce via `Unit.MasterDirectFacingMove`),
+  `GameSettings.FirstPersonMinimapBottom` (bottom-left minimap lifting left rail up), and `HudChrome.AllowModifierClicks`
+  fixing Alt-held clicks on Talents/Grail/Shop/HUD buttons.
+- **Billy Red 2 — Quickdraw («Быстрая рука»)** (`BillyTalents.cs`, `BillyQ.cs`, `BillyW.cs`, `BillyE.cs`, `BillyR.cs`,
+  `PlayerInput.Overlays.cs`, `UnitViews.Billy.cs`, `TalentVisuals.Billy.cs`, `PatchNotesPanel.cs`, `BillyTests.Red2.cs`):
+  enabled node 13 (`BillyTalents.Quickdraw`) with `0` s Q/W casts (W `+75%` bullet speed, `0.80×` dmg & `0.20` s/pellet
+  stun), unit-targeted E (`750` u ambient ring + gold/crosshair target lock) 6-shot/4 s rapid-Q stance (`0` s CD, `0.70×`
+  dmg, normal Q CD on exit), and unstunnable R against regular stuns.
+- **`BillyCombo` close-range nerf & sniper scaling** (`BillyCombo.cs`, `billy_abilities.kv.txt`, `FirstPersonAimOverlay.ReticleHud.cs`,
+  `BillyTests.Combo.cs`): scaled G damage `50% → 100%` over `600 → 1800` u (`3.80 → 3.40 × AGI`, live rangefinder),
+  `0.42 → 0.55` s shot delay, `0` s body stun, `0.35` s headshot stun only at `>= 1000` u with `1.5` s per-target lockout.
+- **Billy Red 1 3D jump rework & balance pass** (`FuyukiNavBaker.Jump.cs`, `MapNavGrid.Jump.cs`, `BillyD.FirstPerson.cs`,
+  `MapNavigationTests.Jump.cs`, `FirstPersonAimOverlay.ReticleHud.cs`): prop-standing/mantle/anti-stuck 3D jumps,
+  bhop caps `−100` (`500`/`750`), R/W nerf, faster/lighter FPS W, FPS Q `0.60×`, under-reticle ammo+speed HUD.
 
 ## Not committed
 
@@ -50,6 +52,6 @@ EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Open threads, in order
 
-1. Play-mode feel check of **Billy the Kid** (Red 1 FPS, 3P knife, CS2 inspect/skins) & **Hei** (Polygon grapple/dagger/`?` HP bar); design Billy Red 2 when requested.
+1. Play-mode feel check of **Billy the Kid** (Red 2 Quickdraw instant Q/W, targeted E rapid-Q stance & unstunnable R; Red 1 FPS 3D jumps onto cars/benches, highground railing drops, reticle HUD, 3P knife/jump anims) & **Hei**.
 2. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectile smoothness).
 3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX; expand Hei's kit when requested.

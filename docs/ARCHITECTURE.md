@@ -226,7 +226,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 ## Map (`Assets/Fbt/Core/Map`, `Assets/Fbt/View/Map`, `Assets/Fbt/Tools/Editor/Map`)
 
 - **Nav Grid (`Fbt.Core`)**: `MapNavGrid` (MapNavGrid.cs, MapNavGrid.Dash.cs, MapNavGrid.Sight.cs,
-  MapNavGrid.Serialization.cs) loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) exposing
+  MapNavGrid.Serialization.cs) loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`). The optional JUMP
+  trailer stores absolute obstacle tops and blocked cells for `MapNavGrid.CanTraverseJump`. Air movement
+  sweeps the unit footprint at its simulated foot height. Billy validates the arc to walkable ground in the same connected component before entering a gap. Snapshots carry his exit point and crossing speed. The grid also exposes
   `MapNavGrid.GroundHeight` (32u), walkability/trees/`MapNavGrid.NavSightBlocked`/`MapNavGrid.NavDashPassable` (64u),
   `MapNavGrid.CliffSightHeight` (`118`u), `MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`,
   `MapNavGrid.StampCircleMask`, zone ids (`arena`, `aotk`, `ubw`), exterior resolution

@@ -20,6 +20,7 @@ namespace Fbt.Core
         public const short CueUnitRicochet = 5;
         public const short CueHit = 6;
         public const short CueHitD = 7;
+        public const short CueShootStance = 8;
         public const short CueHeadshotBase = 100;
 
         public static short EncodeHeadshotCue(int targetUnitId) =>
@@ -40,6 +41,7 @@ namespace Fbt.Core
         public const byte VariantPrimaryD = 1;
         public const byte VariantRicochet = 2;
         public const byte VariantRicochetD = 3;
+        public const byte VariantStance = 4;
 
         const float MinAnchorDistance = 60f;
         const int MaxActiveChains = 16;
@@ -87,17 +89,33 @@ namespace Fbt.Core
         public override float RangeHintFor(Unit caster) => EffectiveRange(caster);
         public override bool AimOnHudClick => true;
 
-        public bool AlwaysEngagesVector => true;
-        public bool CanVectorCast(Unit caster) => !BillyTalents.HasFirstPerson(caster);
+        public static bool IsQuickdrawStance(Unit caster) =>
+            BillyTalents.HasQuickdraw(caster) && (BillyE.Of(caster)?.InStance ?? false);
 
-        public override float EffectiveCooldown(Unit caster) =>
-            (BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQCooldown : Cooldown)
-            * (caster != null ? caster.CooldownMultiplier : 1f);
+        public override (int current, int max) SlotCounter(Unit caster) =>
+            IsQuickdrawStance(caster) && BillyE.Of(caster) is BillyE be
+                ? (be.StanceShotsRemaining, BillyTalents.QuickdrawStanceMaxShots)
+                : (0, 0);
+
+        public bool AlwaysEngagesVector => true;
+        public bool CanVectorCast(Unit caster) =>
+            !BillyTalents.HasFirstPerson(caster) && !IsQuickdrawStance(caster);
+
+        public override float EffectiveCooldown(Unit caster)
+        {
+            float baseCd = BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQCooldown
+                : IsQuickdrawStance(caster) ? BillyTalents.QuickdrawStanceQCooldown
+                : Cooldown;
+            return baseCd * (caster != null ? caster.CooldownMultiplier : 1f);
+        }
 
         public override float CastTimeFor(Unit caster) =>
-            BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQCastTime : CastTime;
+            BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQCastTime
+            : BillyTalents.HasQuickdraw(caster) ? BillyTalents.QuickdrawQCastTime
+            : CastTime;
 
-        protected override float MinCastTime => MathF.Min(CastTime, BillyTalents.FirstPersonQCastTime);
+        protected override float MinCastTime =>
+            MathF.Min(CastTime, MathF.Min(BillyTalents.FirstPersonQCastTime, BillyTalents.QuickdrawQCastTime));
 
         internal override bool PreservesMoveOnCastFor(Unit caster) => BillyTalents.HasFirstPerson(caster);
 
@@ -113,9 +131,14 @@ namespace Fbt.Core
             Range + (BillySkedaddleBuffModifier.Of(caster)?.BonusRange ?? 0f)
             + (BillyTalents.HasLongBarrel(caster) ? BillyTalents.LongBarrelRangeBonus : 0f);
 
+        public float EffectivePrimaryAgiMult(Unit caster) =>
+            AgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQPrimaryAgiBonus : 0f);
+
         public float EffectiveAgiMult(Unit caster) =>
-            (AgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQPrimaryAgiBonus : 0f))
-            * (BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQDamageMult : 1f);
+            EffectivePrimaryAgiMult(caster)
+            * (BillyTalents.HasFirstPerson(caster) ? BillyTalents.FirstPersonQDamageMult
+                : IsQuickdrawStance(caster) ? BillyTalents.QuickdrawStanceQDamageMult
+                : 1f);
 
         public float EffectiveRicochetAgiMult(Unit caster) =>
             RicochetAgiMult + (BillyTalents.HasHollowPoint(caster) ? BillyTalents.HollowPointQRicochetAgiBonus : 0f);
@@ -174,9 +197,10 @@ namespace Fbt.Core
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             bool fp = BillyTalents.HasFirstPerson(caster);
+            bool stance = !fp && IsQuickdrawStance(caster);
             float maxRange = EffectiveRange(caster);
             var dir1 = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out double rawDist);
-            float dist = fp
+            float dist = (fp || stance)
                 ? Math.Max(MinAnchorDistance, maxRange)
                 : Math.Clamp((float)rawDist, MinAnchorDistance, Math.Max(MinAnchorDistance, maxRange));
             Simulation.Face(caster, dir1, instant: true);
@@ -192,6 +216,10 @@ namespace Fbt.Core
                     return;
                 dUsed = true;
             }
+            else if (stance)
+            {
+                dUsed = false;
+            }
             else
             {
                 dUsed = BillyD.Of(caster)?.TrySpend(sim, caster, 1, requireArmed: true) ?? false;
@@ -206,15 +234,25 @@ namespace Fbt.Core
 
             int idx = caster.abilities.IndexOf(this);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position,
-                secondaryId: dUsed ? CueShootD : CueShoot);
+                secondaryId: stance ? CueShootStance : (dUsed ? CueShootD : CueShoot));
 
             float dur = Speed > 1f ? dist / Speed + 0.1f : 0.4f;
             float hitRadius = fp ? Width * 0.5f + 42f : Width * 0.5f;
             var pp = ProjectileParams.Linear(radius: hitRadius, level: EffectiveCombatLevel(caster), destroyOnHit: false);
             if (fp) pp.CanHitWards = true;
             var proj = sim.LaunchProjectile(caster, this, dir1, Speed, dist, dur, pp);
-            if (proj == null) return;
-            proj.Variant = dUsed ? VariantPrimaryD : VariantPrimary;
+            if (proj == null)
+            {
+                if (stance) BillyE.Of(caster)?.ConsumeStanceShot(sim, caster);
+                return;
+            }
+            proj.Variant = stance ? VariantStance : (dUsed ? VariantPrimaryD : VariantPrimary);
+
+            if (stance)
+            {
+                BillyE.Of(caster)?.ConsumeStanceShot(sim, caster);
+                return;
+            }
 
             if (fp)
             {
@@ -304,15 +342,24 @@ namespace Fbt.Core
             return EvaluateFpShotZone(sim, origin, originZ, projectile.Direction, pitchRad, source, target) != BillyShotZone.Miss;
         }
 
+        float ResolveProjectileAgiMult(Unit attacker, Unit source, Projectile projectile)
+        {
+            bool isRicochet = projectile.Variant == VariantRicochet || projectile.Variant == VariantRicochetD;
+            if (isRicochet) return EffectiveRicochetAgiMult(attacker);
+            bool isStance = projectile.Variant == VariantStance;
+            float baseMult = EffectivePrimaryAgiMult(attacker);
+            if (isStance) return baseMult * BillyTalents.QuickdrawStanceQDamageMult;
+            if (BillyTalents.HasFirstPerson(attacker) || (attacker != source && BillyTalents.HasFirstPerson(source)))
+                return baseMult * BillyTalents.FirstPersonQDamageMult;
+            return baseMult;
+        }
+
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            bool isRicochet = projectile.Variant == VariantRicochet || projectile.Variant == VariantRicochetD;
             bool isHeadshot = target != null && target.Kind != UnitKind.Ward
                 && EvaluateFpProjectileZone(sim, source, projectile, target) == BillyShotZone.Head;
-            float mult = isRicochet
-                ? EffectiveRicochetAgiMult(attacker)
-                : EffectiveAgiMult(attacker) * (attacker != source && BillyTalents.HasFirstPerson(source) ? BillyTalents.FirstPersonQDamageMult : 1f);
+            float mult = ResolveProjectileAgiMult(attacker, source, projectile);
             float raw = attacker.Agility * mult * (isHeadshot ? BillyTalents.FirstPersonHeadshotMult : 1f);
             return sim.EstimateHitDamage(attacker, target, raw, magical: true);
         }
@@ -330,9 +377,7 @@ namespace Fbt.Core
             bool isRicochet = projectile.Variant == VariantRicochet || projectile.Variant == VariantRicochetD;
             bool empowered = projectile.Variant == VariantPrimaryD || projectile.Variant == VariantRicochetD;
             bool isHeadshot = !isRicochet && EvaluateFpProjectileZone(sim, source, projectile, target) == BillyShotZone.Head;
-            float mult = isRicochet
-                ? EffectiveRicochetAgiMult(attacker)
-                : EffectiveAgiMult(attacker) * (attacker != source && BillyTalents.HasFirstPerson(source) ? BillyTalents.FirstPersonQDamageMult : 1f);
+            float mult = ResolveProjectileAgiMult(attacker, source, projectile);
             float raw = attacker.Agility * mult * (isHeadshot ? BillyTalents.FirstPersonHeadshotMult : 1f);
             float dealt = sim.ApplyMagicalDamage(attacker, target, raw);
             if (sim.WasHitCountered(attacker, target, dealt)) return;

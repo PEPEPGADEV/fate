@@ -50,7 +50,7 @@ namespace Fbt.Core
         public float FireDelay { get; set; } = 0.25f;
         public float ShotInterval { get; set; } = 0.03f;
         public float FireAnimTime { get; set; } = 0.55f;
-        public float AgiMult { get; set; } = 2.90f;
+        public float AgiMult { get; set; } = 2.40f;
         public float MaxDamageMult { get; set; } = 4f;
         public float DSlowPct { get; set; } = 30f;
         public float DSlowDuration { get; set; } = 3f;
@@ -102,6 +102,8 @@ namespace Fbt.Core
         public override bool AimOnHudClick => true;
 
         internal override bool BlocksActions(Unit caster) => Stage != HighnoonStage.None;
+        internal override bool IgnoresStunDuringCast(Unit caster) => BillyTalents.HasQuickdraw(caster);
+        internal override bool IgnoresStunDuringActive(Unit caster) => Stage != HighnoonStage.None && BillyTalents.HasQuickdraw(caster);
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -205,7 +207,7 @@ namespace Fbt.Core
         internal override bool OnOwnerOrder(Simulation sim, Unit caster, Order order)
         {
             if (Stage != HighnoonStage.Channeling) return false;
-            if (StageElapsed < CancelGrace) return true;
+            if (StageElapsed < CancelGrace || caster.IsStunned) return true;
             BeginFiring(sim, caster, fullChannel: false);
             return true;
         }
@@ -454,7 +456,12 @@ namespace Fbt.Core
             }
         }
 
-        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick) => Cancel(sim, caster, emitCancel: true);
+        internal override void OnOwnerStunned(Simulation sim, Unit caster, bool subTick)
+        {
+            if (BillyTalents.HasQuickdraw(caster) && !Simulation.HasUndispellableStun(caster))
+                return;
+            Cancel(sim, caster, emitCancel: true);
+        }
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(sim, caster, emitCancel: false);
         internal override void CancelActive(Simulation sim, Unit caster) => Cancel(sim, caster, emitCancel: false);
 

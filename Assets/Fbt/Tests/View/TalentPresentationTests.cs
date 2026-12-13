@@ -706,13 +706,14 @@ namespace Fbt.View.Tests
             Assert.AreEqual("Громовержец", TalentVisual.TitleOf(tree[BillyTalents.Thunderer], Loadouts.Billy));
             Assert.AreEqual("Разыскивается", TalentVisual.TitleOf(tree[BillyTalents.Wanted], Loadouts.Billy));
             Assert.AreEqual("Глазами стрелка", TalentVisual.TitleOf(tree[BillyTalents.FirstPerson], Loadouts.Billy));
+            Assert.AreEqual("Быстрая рука", TalentVisual.TitleOf(tree[BillyTalents.Quickdraw], Loadouts.Billy));
             foreach (int idx in new[]
             {
                 BillyTalents.LongBarrel, BillyTalents.HollowPoint, BillyTalents.QuickHands,
                 BillyTalents.EagleEye, BillyTalents.Deadeye, BillyTalents.SlipGuard,
                 BillyTalents.LuckyCoin, BillyTalents.SteadyAim,
                 BillyTalents.Stash, BillyTalents.EscapeArt, BillyTalents.Thunderer, BillyTalents.Wanted,
-                BillyTalents.FirstPerson,
+                BillyTalents.FirstPerson, BillyTalents.Quickdraw,
             })
                 StringAssert.DoesNotContain("Заготовка", TalentVisual.DescriptionOf(tree[idx], Loadouts.Billy));
         }

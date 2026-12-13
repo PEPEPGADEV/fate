@@ -436,16 +436,18 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void BillyRed2_IsDisabledAndCannotBeUnlocked()
+        public void BillyRed2_Quickdraw_IsUnlockableAndMutuallyExclusiveWithFirstPerson()
         {
             var sim = new Simulation();
             var billy = sim.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Billy);
             Assert.IsTrue(sim.AddTalentCurrency(billy, TalentTier.Red, 2));
-            Assert.IsTrue(TalentCatalog.IsDisabled(Loadouts.Billy, 13));
-            Assert.IsFalse(TalentCatalog.CanUnlock(billy, 13));
-            Assert.IsFalse(sim.UnlockTalent(billy, 13));
-            Assert.IsFalse(billy.HasTalent(13));
-            Assert.AreEqual(2, billy.RedTalentCurrency);
+            Assert.IsFalse(TalentCatalog.IsDisabled(Loadouts.Billy, BillyTalents.Quickdraw));
+            Assert.IsTrue(TalentCatalog.CanUnlock(billy, BillyTalents.Quickdraw));
+            Assert.IsTrue(sim.UnlockTalent(billy, BillyTalents.Quickdraw));
+            Assert.IsTrue(BillyTalents.HasQuickdraw(billy));
+            Assert.AreEqual(1, billy.RedTalentCurrency);
+            Assert.IsTrue(TalentCatalog.IsExcluded(Loadouts.Billy, billy.TalentMask, BillyTalents.FirstPerson));
+            Assert.IsFalse(sim.UnlockTalent(billy, BillyTalents.FirstPerson));
         }
 
         [TestCase(Loadouts.Proto)]

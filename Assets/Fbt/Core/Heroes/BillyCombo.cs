@@ -25,9 +25,12 @@ namespace Fbt.Core
     /// Requires <see cref="ItemId.BillyRelic"/> and is once per round in round matches (240 s CD, LVL 3).
     /// Billy leaps backward reloading all 6 revolver rounds while shifting the camera into first-person iron-sight
     /// aiming, revealing every living enemy through fog and walls. Pressing Q (or LMB in View) fires up to 6
-    /// global-range high-velocity LVL 3 wall-piercing shots wherever Billy aims with a brief chambering delay
-    /// between rounds; headshots deal amplified damage and longer stun, and the 6th final round stacks an
-    /// additional multiplier. Stun, silence, death, or own Stop/cancel exits early.
+    /// global-range high-velocity LVL 3 wall-piercing shots wherever Billy aims with a chambering delay between
+    /// rounds; damage scales up with shot distance from <see cref="CloseRangeDamageMult"/> at close range to full
+    /// sniper power at <see cref="FullRangeDist"/>, body shots never stun, long-range headshots
+    /// (<see cref="StunMinRange"/>+) apply a brief stun subject to a per-target lockout (<see cref="StunTargetCooldown"/>)
+    /// to prevent permastunning, and the 6th final round stacks an additional multiplier.
+    /// Strong undispellable stun, death, or own Stop/cancel exits early.
     /// </summary>
     public sealed class BillyCombo : Ability, IFirstPersonAimAbility
     {
@@ -56,6 +59,12 @@ namespace Fbt.Core
             public float PitchRad;
         }
 
+        struct StunLockout
+        {
+            public int TargetId;
+            public float Remaining;
+        }
+
         public static short EncodeCue(int kind, int extra = -1) =>
             (short)((kind << 10) | (extra >= 0 ? (extra & 0x3FF) : 0x3FF));
 
@@ -73,16 +82,21 @@ namespace Fbt.Core
         public float AimDuration { get; set; } = 10f;
         public float CancelGrace { get; set; } = 0.35f;
         public int MaxShots { get; set; } = 6;
-        public float ShotCooldown { get; set; } = 0.42f;
+        public float ShotCooldown { get; set; } = 0.55f;
         public float FinishHoldDuration { get; set; } = 0.55f;
         public float ShotRange { get; set; } = 25000f;
         public float ShotWidth { get; set; } = 72f;
         public float ShotSpeed { get; set; } = 16000f;
-        public float AgiMult { get; set; } = 3.80f;
+        public float AgiMult { get; set; } = 3.40f;
+        public float CloseRangeDist { get; set; } = 600f;
+        public float FullRangeDist { get; set; } = 1800f;
+        public float CloseRangeDamageMult { get; set; } = 0.50f;
         public float FinalShotMult { get; set; } = 1.5f;
-        public float HitStun { get; set; } = 0.20f;
+        public float HitStun { get; set; } = 0.0f;
         public float HeadshotMult { get; set; } = 1.30f;
-        public float HeadshotStun { get; set; } = 0.50f;
+        public float HeadshotStun { get; set; } = 0.35f;
+        public float StunMinRange { get; set; } = 1000f;
+        public float StunTargetCooldown { get; set; } = 1.5f;
         public float HeadshotRadius { get; set; } = 26f;
         public float HeadshotHeightBelow { get; set; } = 20f;
         public float HeadshotHeightAbove { get; set; } = 24f;
@@ -98,6 +112,7 @@ namespace Fbt.Core
         public bool UsedThisRound { get; internal set; }
 
         readonly List<ShotRay> activeRays = new List<ShotRay>(MaxActiveRays);
+        readonly List<StunLockout> stunLockouts = new List<StunLockout>(MaxActiveRays);
 
         public BillyComboShot ShotAbility { get; internal set; }
 
@@ -120,16 +135,21 @@ namespace Fbt.Core
                 AimDuration = Math.Max(1f, Kv1.Float(v, "aim_duration", 10f)),
                 CancelGrace = Math.Max(0f, Kv1.Float(v, "cancel_grace", 0.35f)),
                 MaxShots = Math.Clamp((int)Kv1.Float(v, "max_shots", 6f), 1, 12),
-                ShotCooldown = Math.Max(0.05f, Kv1.Float(v, "shot_cooldown", 0.42f)),
+                ShotCooldown = Math.Max(0.05f, Kv1.Float(v, "shot_cooldown", 0.55f)),
                 FinishHoldDuration = Math.Max(0.1f, Kv1.Float(v, "finish_hold", 0.55f)),
                 ShotRange = Math.Max(500f, Kv1.Float(v, "shot_range", 25000f)),
                 ShotWidth = Math.Max(24f, Kv1.Float(v, "shot_width", 72f)),
                 ShotSpeed = Math.Max(1000f, Kv1.Float(v, "shot_speed", 16000f)),
-                AgiMult = Math.Max(0f, Kv1.Float(v, "agi_mult", 3.80f)),
+                AgiMult = Math.Max(0f, Kv1.Float(v, "agi_mult", 3.40f)),
+                CloseRangeDist = Math.Max(0f, Kv1.Float(v, "close_range_dist", 600f)),
+                FullRangeDist = Math.Max(1f, Kv1.Float(v, "full_range_dist", 1800f)),
+                CloseRangeDamageMult = Math.Clamp(Kv1.Float(v, "close_range_damage_mult", 0.50f), 0.1f, 1f),
                 FinalShotMult = Math.Max(1f, Kv1.Float(v, "final_shot_mult", 1.5f)),
-                HitStun = Math.Max(0f, Kv1.Float(v, "hit_stun", 0.20f)),
+                HitStun = Math.Max(0f, Kv1.Float(v, "hit_stun", 0.0f)),
                 HeadshotMult = Math.Max(1f, Kv1.Float(v, "headshot_mult", 1.30f)),
-                HeadshotStun = Math.Max(0f, Kv1.Float(v, "headshot_stun", 0.50f)),
+                HeadshotStun = Math.Max(0f, Kv1.Float(v, "headshot_stun", 0.35f)),
+                StunMinRange = Math.Max(0f, Kv1.Float(v, "stun_min_range", 1000f)),
+                StunTargetCooldown = Math.Max(0f, Kv1.Float(v, "stun_target_cooldown", 1.5f)),
                 HeadshotRadius = Math.Max(8f, Kv1.Float(v, "headshot_radius", 26f)),
                 HeadshotHeightBelow = Math.Max(6f, Kv1.Float(v, "headshot_height_below", 20f)),
                 HeadshotHeightAbove = Math.Max(8f, Kv1.Float(v, "headshot_height_above", 24f)),
@@ -331,6 +351,48 @@ namespace Fbt.Core
             _ => 0f,
         };
         public int FirstPersonFireSlot => 0;
+        public float EvaluateFirstPersonPowerScale(float distance) => DistanceDamageMultiplier(distance);
+        public float FirstPersonStunMinRange => StunMinRange;
+
+        /// <summary>Returns the sniper distance damage multiplier (<see cref="CloseRangeDamageMult"/> up close, ramping to 1.0 at <see cref="FullRangeDist"/>+).</summary>
+        public float DistanceDamageMultiplier(float distance)
+        {
+            if (float.IsNaN(distance) || distance >= FullRangeDist) return 1f;
+            if (distance <= CloseRangeDist || FullRangeDist <= CloseRangeDist + 1e-3f) return CloseRangeDamageMult;
+            float t = (distance - CloseRangeDist) / (FullRangeDist - CloseRangeDist);
+            return CloseRangeDamageMult + (1f - CloseRangeDamageMult) * Math.Clamp(t, 0f, 1f);
+        }
+
+        float ShotDistance(Projectile projectile, Unit target)
+        {
+            if (projectile == null || target == null) return float.PositiveInfinity;
+            if (projectile.Parried || projectile.BatBoostCount > 0) return float.PositiveInfinity;
+            if (!TryGetShotRay(projectile.Id, out var origin, out _, out _)) return float.PositiveInfinity;
+            return Vector2.Distance(origin, target.Position);
+        }
+
+        bool IsTargetStunLocked(int targetId)
+        {
+            for (int i = 0; i < stunLockouts.Count; i++)
+                if (stunLockouts[i].TargetId == targetId && stunLockouts[i].Remaining > 1e-4f)
+                    return true;
+            return false;
+        }
+
+        void ArmTargetStunLock(int targetId)
+        {
+            if (StunTargetCooldown <= 1e-4f) return;
+            for (int i = 0; i < stunLockouts.Count; i++)
+            {
+                if (stunLockouts[i].TargetId == targetId)
+                {
+                    stunLockouts[i] = new StunLockout { TargetId = targetId, Remaining = StunTargetCooldown };
+                    return;
+                }
+            }
+            if (stunLockouts.Count >= MaxActiveRays) stunLockouts.RemoveAt(0);
+            stunLockouts.Add(new StunLockout { TargetId = targetId, Remaining = StunTargetCooldown });
+        }
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -490,6 +552,18 @@ namespace Fbt.Core
             return true;
         }
 
+        internal override void StepAlways(Simulation sim, Unit caster)
+        {
+            if (stunLockouts.Count == 0) return;
+            float dt = Simulation.TickDt * (caster != null ? caster.TimeScale : 1f);
+            for (int i = stunLockouts.Count - 1; i >= 0; i--)
+            {
+                float rem = stunLockouts[i].Remaining - dt;
+                if (rem <= 1e-5f) stunLockouts.RemoveAt(i);
+                else stunLockouts[i] = new StunLockout { TargetId = stunLockouts[i].TargetId, Remaining = rem };
+            }
+        }
+
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
             if (!Active) return;
@@ -550,8 +624,10 @@ namespace Fbt.Core
         {
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
             var zone = EvaluateProjectileZone(sim, projectile, target);
+            float distMult = DistanceDamageMultiplier(ShotDistance(projectile, target));
             float mult = (projectile.Variant == VariantFinalShot ? FinalShotMult : 1f)
-                * (zone == BillyShotZone.Head ? HeadshotMult : 1f);
+                * (zone == BillyShotZone.Head ? HeadshotMult : 1f)
+                * distMult;
             float raw = attacker.Agility * AgiMult * mult;
             return sim.EstimateHitDamage(attacker, target, raw, magical: true);
         }
@@ -561,13 +637,19 @@ namespace Fbt.Core
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
             bool isFinal = projectile.Variant == VariantFinalShot;
             bool isHeadshot = EvaluateProjectileZone(sim, projectile, target) == BillyShotZone.Head;
-            float mult = (isFinal ? FinalShotMult : 1f) * (isHeadshot ? HeadshotMult : 1f);
+            float shotDist = ShotDistance(projectile, target);
+            float distMult = DistanceDamageMultiplier(shotDist);
+            float mult = (isFinal ? FinalShotMult : 1f) * (isHeadshot ? HeadshotMult : 1f) * distMult;
             float raw = attacker.Agility * AgiMult * mult;
             float dealt = sim.ApplyMagicalDamage(attacker, target, raw, isDirect: true);
             if (sim.WasHitCountered(attacker, target, dealt)) return;
-            float stunDur = isHeadshot ? Math.Max(HitStun, HeadshotStun) : HitStun;
-            if (stunDur > 0f && target.IsAlive)
-                sim.ApplyModifier<StunModifier>(target, attacker, stunDur, isDirect: true);
+
+            float rawStun = isHeadshot ? Math.Max(HitStun, HeadshotStun) : HitStun;
+            if (rawStun > 0f && target.IsAlive && shotDist >= StunMinRange - 1e-3f && !IsTargetStunLocked(target.Id))
+            {
+                sim.ApplyModifier<StunModifier>(target, attacker, rawStun, isDirect: true);
+                ArmTargetStunLock(target.Id);
+            }
 
             int abIdx = source.abilities.IndexOf(this);
             int cueKind = isHeadshot
@@ -627,13 +709,14 @@ namespace Fbt.Core
         {
             ForceEndCombo(sim, caster);
             activeRays.Clear();
+            stunLockouts.Clear();
             UsedThisRound = false;
         }
 
         internal override bool HasSnapshotState =>
             Stage != BillyComboStage.None || StageElapsed != 0f || StageDuration != 0f
             || ShotsRemaining != 0 || ShotsFired != 0 || ShotDelayRemaining != 0f
-            || LastShotPitch != 0f || UsedThisRound || activeRays.Count > 0;
+            || LastShotPitch != 0f || UsedThisRound || activeRays.Count > 0 || stunLockouts.Count > 0;
 
         internal override void ResetSnapshotState()
         {
@@ -643,6 +726,7 @@ namespace Fbt.Core
             ShotsRemaining = ShotsFired = 0;
             UsedThisRound = false;
             activeRays.Clear();
+            stunLockouts.Clear();
         }
 
         internal override void WriteState(BinaryWriter w)
@@ -667,6 +751,13 @@ namespace Fbt.Core
                 w.Write(ray.Origin.Y);
                 w.Write(ray.OriginZ);
                 w.Write(ray.PitchRad);
+            }
+            int lockCount = Math.Min(stunLockouts.Count, MaxActiveRays);
+            w.Write((byte)lockCount);
+            for (int i = 0; i < lockCount; i++)
+            {
+                w.Write(stunLockouts[i].TargetId);
+                w.Write(stunLockouts[i].Remaining);
             }
         }
 
@@ -709,6 +800,18 @@ namespace Fbt.Core
                     OriginZ = origZ,
                     PitchRad = rPitch,
                 });
+            }
+            int lockCount = r.ReadByte();
+            if (lockCount > MaxActiveRays)
+                throw new InvalidDataException("Bad BillyCombo stun lockout count.");
+            stunLockouts.Clear();
+            for (int i = 0; i < lockCount; i++)
+            {
+                int targetId = r.ReadInt32();
+                float lockRem = r.ReadSingle();
+                if (targetId < 0 || !(lockRem >= 0f && lockRem <= 30f))
+                    throw new InvalidDataException("Bad BillyCombo stun lockout.");
+                stunLockouts.Add(new StunLockout { TargetId = targetId, Remaining = lockRem });
             }
             Stage = (BillyComboStage)st;
             StageElapsed = elapsed;

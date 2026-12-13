@@ -244,6 +244,7 @@ namespace Fbt.View
             inspectedUnitId = -1;
             controllingMaster = false;
             ClearAimAndHoverState();
+            ResetFirstPersonMoveState();
             SyncCommandSelectionState();
             if (views != null && CommandHeroId >= 0)
                 views.FlashOrderRing(CommandHeroId, isEnemy: false);
@@ -334,12 +335,14 @@ namespace Fbt.View
                 controllingMaster = false;
                 inspectedUnitId = -1;
                 ClearAimAndHoverState();
+                ResetFirstPersonMoveState();
             }
             else if (roundReset)
             {
                 controllingMaster = false;
                 inspectedUnitId = -1;
                 ClearAimAndHoverState();
+                ResetFirstPersonMoveState();
             }
 
             var master = own != null && world != null ? world.GetMaster(own) : null;
@@ -419,6 +422,7 @@ namespace Fbt.View
             {
                 ClearAimAndHoverState();
                 ClearHoldChargeState();
+                ResetFirstPersonMoveState();
                 if (fpAim.IsFirstPersonAimReady(commandHero))
                 {
                     Vector3 fwd = followCam != null && followCam.IsFirstPersonActive
@@ -457,14 +461,24 @@ namespace Fbt.View
                 return;
             }
 
-            if (combatActive && !forMaster && !CanCommandInspected && TryFindFirstPersonMode(commandHero, out _))
+            if (combatActive && !CanCommandInspected && TryFindFirstPersonMode(commandHero, out _))
             {
-                for (int s = 0; s < fpItemSlotMap.Length; s++)
-                    fpItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
-                HandleFirstPersonModeInput(world, commandHero, slots, settings, keyboard, mouse, fpItemSlotMap);
-                return;
+                if (!forMaster)
+                {
+                    for (int s = 0; s < fpItemSlotMap.Length; s++)
+                        fpItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
+                    HandleFirstPersonModeInput(world, commandHero, slots, settings, keyboard, mouse, fpItemSlotMap);
+                    return;
+                }
+                if (settings.FirstPersonMaster)
+                {
+                    for (int s = 0; s < fpItemSlotMap.Length; s++)
+                        fpItemSlotMap[s] = itemDisorient != null ? itemDisorient.ItemSlotForKey(s) : s;
+                    HandleFirstPersonMasterInput(world, commandHero, controlled, slots, settings, keyboard, mouse, fpItemSlotMap);
+                    return;
+                }
             }
-            fpWasMoving = false;
+            StopFirstPersonMovesOnExit(world, commandHero, combatActive);
 
             bool hasAimPoint = worldInput || (!cursorSampled && combatActive && CursorOnGround(mouse, out point));
             var originUnit = forMaster && controlled != null && controlled.MasterState == MasterState.Active ? controlled : commandHero;
@@ -1136,6 +1150,7 @@ namespace Fbt.View
         {
             if (net != null) net.BeforeNetworkTick -= OnBeforeNetworkTick;
             lastInputSampleFrame = -1;
+            ResetFirstPersonMoveState();
             ClearTransientStateOnDisable();
         }
 

@@ -107,6 +107,10 @@ namespace Fbt.Core
         public virtual float UnitCastRangeFor(Unit caster) => UnitCastRange;
         protected internal virtual bool CanTarget(Simulation sim, Unit caster, CastTarget target) => !RequiresUnitTargetFor(caster) || target.Unit != null;
         public bool IsValidTarget(Simulation sim, Unit caster, CastTarget target) => CanTarget(sim, caster, target);
+        /// <summary>Optional close-range forward distance used when pressing Alt + cast in first-person mode (0 = none).</summary>
+        public virtual float CloseAlternateAimDistance(Unit caster) => 0f;
+        /// <summary>True when first-person point aiming should snap onto a crosshair-locked active enemy Master (e.g. upgraded ambush).</summary>
+        public virtual bool SnapsToLockedEnemyMaster(Unit caster) => false;
         /// <summary>The slot ability whose order casts this one (a recast, as Ikki E2 through E), or null.</summary>
         public Ability CastFrom { get; internal set; }
 
@@ -546,6 +550,8 @@ namespace Fbt.Core
         float FirstPersonShotCooldown { get; }
         float FirstPersonBlend { get; }
         int FirstPersonFireSlot { get; }
+        float EvaluateFirstPersonPowerScale(float distance) => 1f;
+        float FirstPersonStunMinRange => 0f;
     }
 
     /// <summary>Role interface for persistent first-person mode abilities (camera, direct WASD movement, FPS keybinds, and aimed items without Noir filter).</summary>
@@ -554,6 +560,7 @@ namespace Fbt.Core
         bool IsFirstPersonModeActive(Unit caster);
         bool UsesDirectFirstPersonMovement(Unit caster) => IsFirstPersonModeActive(caster);
         void RequestFirstPersonJump(Simulation sim, Unit caster) { }
+        bool TryStepAirMove(MapNavGrid nav, Unit caster, float distance) => false;
         bool TrySwitchFirstPersonWeapon(Simulation sim, Unit caster, int mode) => false;
         bool IsSecondaryWeaponActive(Unit caster) => false;
         float SecondaryWeaponCooldownRemaining(Unit caster) => 0f;

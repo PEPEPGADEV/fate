@@ -9,8 +9,10 @@ namespace Fbt.View
     {
         static readonly Color EnemyHoverOutline = new Color(1.00f, 0.24f, 0.20f, 0.96f);
         static readonly Color AllyHoverOutline = new Color(0.28f, 0.94f, 0.48f, 0.94f);
+        static readonly Color OptionalTargetHoverOutline = new Color(1.00f, 0.80f, 0.22f, 1.00f);
         static readonly Color EnemyHoverRing = new Color(0.98f, 0.30f, 0.26f, 0.90f);
         static readonly Color AllyHoverRing = new Color(0.34f, 0.92f, 0.48f, 0.88f);
+        static readonly Color OptionalTargetHoverRing = new Color(1.00f, 0.82f, 0.26f, 0.98f);
         readonly System.Collections.Generic.List<System.Numerics.Vector2> wPreviewRoute = new System.Collections.Generic.List<System.Numerics.Vector2>(24);
 
         void UpdateOverlays(Simulation world, Unit commandHero, Unit caster, System.Collections.Generic.IReadOnlyList<int> slots,
@@ -52,13 +54,50 @@ namespace Fbt.View
             int aimItemSlot = armedItemSlot >= 0 ? armedItemSlot : releaseAimItemSlot;
 
             int hoveredId = overWorld ? HoverUnitUnderCursor(world, commandHero, mousePos) : -1;
+            Unit hoveredUnit = hoveredId >= 0 ? world.GetUnit(hoveredId) : null;
             Unit hoveredShown = null;
             bool hoveredEnemy = false;
-            if (hoveredId >= 0 && world.GetUnit(hoveredId) is Unit hoveredUnit)
+            if (hoveredUnit != null)
             {
                 var localOwn = net != null ? net.Client?.OwnUnit : commandHero;
                 hoveredShown = HudChrome.ResolveDrawnUnit(world, net != null ? net.Client?.RemoteWorld : null, localOwn, hoveredUnit, out _);
                 hoveredEnemy = hoveredShown.Team != commandHero.Team;
+            }
+
+            Ability optionalTargetAb = null;
+            if (aimSlot >= 0 && aimSlot < slots.Count && slots[aimSlot] >= 0)
+            {
+                var activeAim = world.ActiveForm(caster, slots[aimSlot]);
+                if (activeAim.AllowsOptionalUnitTarget(caster) && activeAim.CanUseInCurrentState(world, caster))
+                    optionalTargetAb = activeAim;
+            }
+            else if (aimSlot < 0 && aimItemSlot < 0 && !IsAttackArmed)
+            {
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    if (slots[i] < 0) continue;
+                    var ab = world.ActiveForm(caster, slots[i]);
+                    if (ab.AllowsOptionalUnitTarget(caster) && ab.AmbientRangeHintFor(caster) > 0f
+                        && ab.CanUseInCurrentState(world, caster))
+                    {
+                        optionalTargetAb = ab;
+                        break;
+                    }
+                }
+            }
+            bool optionalTargetLocked = false;
+            if (optionalTargetAb != null && hoveredUnit != null && hoveredShown != null && hoveredId != caster.Id
+                && !hoveredUnit.IsProtected && !hoveredUnit.IsComboProtected
+                && optionalTargetAb.IsValidTarget(world, caster, CastTarget.On(hoveredUnit)))
+            {
+                float optRange = optionalTargetAb.RangeHintFor(caster);
+                var optOrigin = optionalTargetAb.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
+                    ? commandHero.Position : caster.Position;
+                if (hoveredUnit.Team == caster.Team || optRange <= 0f
+                    || System.Numerics.Vector2.Distance(optOrigin, hoveredUnit.Position) <= optRange)
+                {
+                    optionalTargetLocked = true;
+                }
             }
 
             GameCursor.Apply(GameCursor.ResolveState(
@@ -69,14 +108,18 @@ namespace Fbt.View
                 hasHoveredUnit: hoveredShown != null,
                 hoveredIsEnemy: hoveredEnemy));
 
-            if (hoveredShown != null && settings.HoverHighlight)
+            if (hoveredShown != null && (optionalTargetLocked || settings.HoverHighlight))
             {
-                if (views != null) views.SetHoveredUnit(hoveredId, hoveredEnemy ? EnemyHoverOutline : AllyHoverOutline);
+                var outlineCol = optionalTargetLocked ? OptionalTargetHoverOutline
+                    : hoveredEnemy ? EnemyHoverOutline : AllyHoverOutline;
+                var ringCol = optionalTargetLocked ? OptionalTargetHoverRing
+                    : hoveredEnemy ? EnemyHoverRing : AllyHoverRing;
+                if (views != null) views.SetHoveredUnit(hoveredId, outlineCol);
                 var ringSimPos = views != null && views.TryGetHudAnchor(hoveredId, out var groundPos, out _)
                     ? WorldScale.ToSim(groundPos)
                     : hoveredShown.Position;
-                float ringRadius = hoveredShown.Kind == UnitKind.Ward ? 48f : 72f;
-                hud.ShowHoverRing(ringSimPos, ringRadius, hoveredEnemy ? EnemyHoverRing : AllyHoverRing);
+                float ringRadius = (hoveredShown.Kind == UnitKind.Ward ? 48f : 72f) + (optionalTargetLocked ? 16f : 0f);
+                hud.ShowHoverRing(ringSimPos, ringRadius, ringCol);
             }
             else
             {

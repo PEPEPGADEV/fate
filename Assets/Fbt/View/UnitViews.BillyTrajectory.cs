@@ -89,7 +89,9 @@ namespace Fbt.View
                     {
                         if (q.TryGetShotRay(p.Id, out _, out _, out _))
                             return BillyBulletTrajMode.PitchedRay;
-                        return BillyTalents.HasFirstPerson(source) ? BillyBulletTrajMode.FlatFromGun : BillyBulletTrajMode.ToGroundFromGun;
+                        return BillyTalents.HasFirstPerson(source) || p.Variant == BillyQ.VariantStance
+                            ? BillyBulletTrajMode.FlatFromGun
+                            : BillyBulletTrajMode.ToGroundFromGun;
                     }
                     return p.TargetUnitId >= 0 ? BillyBulletTrajMode.TrackingChestToChest : BillyBulletTrajMode.FromGroundUp;
                 }

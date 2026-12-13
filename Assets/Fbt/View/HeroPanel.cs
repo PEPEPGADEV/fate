@@ -142,6 +142,8 @@ namespace Fbt.View
         int shownSealsCur = -1, shownSealsMax = -1, shownMasterHpVal = int.MinValue, shownMasterRegenVal = -1;
         bool shownBmOpen, shownTalentUnlockable;
         string shownShopZone, shownRelicLoadout, masterSlotsLoadout;
+        int masterSlotsSig = int.MinValue;
+        Unit masterCardUnit;
 
         string loadout;
         Simulation world;
@@ -503,11 +505,11 @@ namespace Fbt.View
                 bool fpModeHud = hudRoot != null && hudRoot.ClassListContains("fp-mode-hud");
                 if (fpModeHud != shownFpModeHud)
                 {
-                    healthBar?.SetVertical(fpModeHud);
-                    resourceBar?.SetVertical(fpModeHud);
-                    secondaryResourceBar?.SetVertical(fpModeHud);
-                    masterHpBar?.SetVertical(fpModeHud);
-                    masterSealPips?.SetVertical(fpModeHud);
+                    healthBar?.SetVertical(false);
+                    resourceBar?.SetVertical(false);
+                    secondaryResourceBar?.SetVertical(false);
+                    masterHpBar?.SetVertical(false);
+                    masterSealPips?.SetVertical(false);
                     shownResCompact = -1;
                     shownSecResCompact = -1;
                     ResetTooltipPosition();

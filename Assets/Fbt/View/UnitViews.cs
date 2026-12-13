@@ -215,6 +215,7 @@ namespace Fbt.View
         internal bool FirstPersonHitmarkerHeadshot { get; private set; }
         internal float FirstPersonHeadshotBannerAlpha { get; private set; }
         internal FirstPersonLockKind FirstPersonTargetLock { get; private set; }
+        internal float FirstPersonLockedTargetDistance { get; private set; } = -1f;
         internal bool FirstPersonKnifeEquipped { get; private set; }
 
         internal void SetHoveredUnit(int unitId, Color outlineColor)
@@ -508,6 +509,7 @@ namespace Fbt.View
             ActiveFirstPersonCamera = default;
             FirstPersonHiddenUnitId = -1;
             FirstPersonTargetLock = FirstPersonLockKind.None;
+            FirstPersonLockedTargetDistance = -1f;
             FirstPersonKnifeEquipped = false;
             BeginStatusFxFrame();
             if (client == null)

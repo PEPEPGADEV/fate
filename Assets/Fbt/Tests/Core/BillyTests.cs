@@ -7,7 +7,7 @@ using NUnit.Framework;
 
 namespace Fbt.Core.Tests
 {
-    public sealed class BillyTests
+    public sealed partial class BillyTests
     {
         static readonly string[] BillyRootEffects =
         {
@@ -27,6 +27,8 @@ namespace Fbt.Core.Tests
             "particles/billy/billy_gunflash_t.vpcf",
             "particles/billy/billy_ricochet_dust.vpcf",
             "particles/billy/billy_hitsparks.vpcf",
+            "particles/billy/billy_knife_hit.vpcf",
+            "particles/billy/billy_knife_backstab.vpcf",
             "particles/billy/billy_blood_s.vpcf",
             "particles/billy/billy_blood_m.vpcf",
             "particles/units/heroes/hero_phantom_assassin_persona/pa_persona_crit_impact.vpcf",
@@ -767,7 +769,8 @@ namespace Fbt.Core.Tests
             Run(simDeadeyeR, 3.0);
             float deadeyeRDmg = 6000f - eDeadeyeR.Health;
             // At 50% MR: 15% pure -> 0.575 eff mult; 30% pure -> 0.650 eff mult.
-            float expectedRRatio = ((2.90f + BillyTalents.DeadeyeRAgiMultBonus) / 2.90f) * (0.65f / 0.575f);
+            float baseRAgi = BillyR.Of(bBaseR).AgiMult;
+            float expectedRRatio = ((baseRAgi + BillyTalents.DeadeyeRAgiMultBonus) / baseRAgi) * (0.65f / 0.575f);
             Assert.AreEqual(baseRDmg * expectedRRatio, deadeyeRDmg, 3.0f, "White 5 must boost R damage and D pure split.");
 
             // 4. White 6 (SlipGuard): 360-deg LVL 1 shield strictly during E backdash; White 8 (SteadyAim): E buff +1.5 s (3 -> 4.5 s) & +10 AGI (+10 -> +20).
@@ -887,15 +890,15 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Apply(billy, Order.CastLine(0, enemy.Position, torsoPitch)), "Second shot during shot_cooldown must reject.");
             Run(sim, 0.25);
             float dmg1 = hpBeforeShot1 - enemy.Health;
-            Assert.Greater(dmg1, 120f, "LVL 3 shot must pierce the wall and damage the enemy.");
-            Assert.IsTrue(enemy.IsStunned || g.ShotsFired == 1);
+            Assert.Greater(dmg1, 100f, "LVL 3 shot must pierce the wall and damage the enemy.");
+            Assert.IsFalse(enemy.IsStunned, "Body shot must not stun.");
 
-            // Fire shots 2..5 respecting shot delay.
+            // Fire shots 2..5 respecting shot delay (0.55 s).
             for (int shot = 2; shot <= 5; shot++)
             {
-                Run(sim, 0.25);
+                Run(sim, 0.35);
                 Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, enemy.Position, torsoPitch)), $"Shot {shot} should fire after delay.");
-                Run(sim, 0.22);
+                Run(sim, 0.25);
             }
             Assert.AreEqual(1, g.ShotsRemaining);
 
@@ -909,7 +912,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(5, mg.ShotsFired);
 
             // Wait out shot delay and fire the 6th amplified final round into Vespa's torso.
-            Run(sim, 0.25);
+            Run(sim, 0.35);
             float hpBeforeShot6 = enemy.Health;
             Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, enemy.Position, torsoPitch)));
             Assert.AreEqual(0, g.ShotsRemaining);
@@ -940,31 +943,33 @@ namespace Fbt.Core.Tests
             // 1. Aiming high over the model's head must miss completely (3D height check).
             float hpBefore = closeEnemy.Health;
             Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, closeEnemy.Position, 0.25f)));
-            Run(sim, 0.45);
+            Run(sim, 0.60);
             Assert.AreEqual(hpBefore, closeEnemy.Health, 0.01f, "Shot aimed over the model's head must miss.");
             Assert.IsFalse(closeEnemy.IsStunned);
 
             // 2. Aiming low into the ground in front of feet must miss completely.
             Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, closeEnemy.Position, -0.25f)));
-            Run(sim, 0.45);
+            Run(sim, 0.60);
             Assert.AreEqual(hpBefore, closeEnemy.Health, 0.01f, "Shot aimed below the model's feet must miss.");
 
             // 3. Aiming into empty air beside the head (outside narrower head radius at head height) must miss.
             float headPitchClose = BillyCombo.HeadshotPitchTo(sim, billy, closeEnemy);
             var besideHeadPoint = new Vector2(closeEnemy.Position.X, closeEnemy.Position.Y + 34f);
             Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, besideHeadPoint, headPitchClose)));
-            Run(sim, 0.45);
+            Run(sim, 0.60);
             Assert.AreEqual(hpBefore, closeEnemy.Health, 0.01f, "Empty air beside the head must not count as a hit.");
 
-            // 4. Aiming cleanly at torso hits body (1.0x damage, HitStun).
-            float torsoPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, Vector2.Distance(billy.Position, closeEnemy.Position));
+            // 4. Aiming cleanly at torso hits body (1.0x zone, no stun).
+            float closeDist = Vector2.Distance(billy.Position, closeEnemy.Position);
+            float torsoPitch = MathF.Atan2(95f - BillyCombo.FirstPersonEyeHeight, closeDist);
             Assert.IsTrue(sim.Apply(billy, Order.CastLine(0, closeEnemy.Position, torsoPitch)));
             Run(sim, 0.12);
             float bodyDmg = hpBefore - closeEnemy.Health;
             Assert.Greater(bodyDmg, 100f, "Shot into torso must hit.");
-            Run(sim, 0.35);
+            Assert.IsFalse(closeEnemy.IsStunned, "Body shot must not stun.");
+            Run(sim, 0.48);
 
-            // 5. Aiming cleanly at head (re-computed after Vespa enters combat crouch!) hits headshot.
+            // 5. Aiming cleanly at head (re-computed after Vespa enters combat crouch!) hits headshot (>= 1000 u -> stuns).
             float hpBeforeHead = closeEnemy.Health;
             int evStart = sim.Events.Count;
             float headPitchAfterHit = BillyCombo.HeadshotPitchTo(sim, billy, closeEnemy);
@@ -975,7 +980,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(closeEnemy.IsStunned);
             var stunMod = closeEnemy.FindModifier<StunModifier>();
             Assert.IsNotNull(stunMod);
-            Assert.Greater(stunMod.Remaining, g.HitStun + 0.1f, "Headshot must apply longer headshot_stun.");
+            Assert.Greater(stunMod.Remaining, 0.15f, "Long-range headshot must apply headshot_stun.");
             bool sawHeadshotCue = false;
             for (int i = evStart; i < sim.Events.Count; i++)
             {
@@ -989,7 +994,7 @@ namespace Fbt.Core.Tests
             Run(sim, 0.55);
 
             // 6. Final 6th shot across the ENTIRE map (18,000 u) aimed at farEnemy's head (closeEnemy moved aside):
-            //    verify snapshot round-trip of in-flight 3D shot ray AND stacked FinalShotMult * HeadshotMult!
+            //    verify snapshot round-trip of in-flight 3D shot ray AND full-range stacked FinalShotMult * HeadshotMult!
             closeEnemy.Position = new Vector2(1000f, 1000f);
             float farHpBefore = farEnemy.Health;
             float farHeadPitch = BillyCombo.HeadshotPitchTo(sim, billy, farEnemy);
@@ -1013,8 +1018,9 @@ namespace Fbt.Core.Tests
             Run(mirror, 1.35);
             float farFinalHeadDmg = farHpBefore - farEnemy.Health;
             float mirrorFinalHeadDmg = farHpBefore - mirrorFar.Health;
-            Assert.AreEqual(bodyDmg * g.FinalShotMult * g.HeadshotMult, farFinalHeadDmg, 3.0f,
-                "Cross-map 6th headshot must stack final_shot_mult * headshot_mult.");
+            float fullRangeBodyDmg = bodyDmg / g.DistanceDamageMultiplier(closeDist);
+            Assert.AreEqual(fullRangeBodyDmg * g.FinalShotMult * g.HeadshotMult, farFinalHeadDmg, 3.0f,
+                "Cross-map 6th headshot must reach full distance scaling and stack final_shot_mult * headshot_mult.");
             Assert.AreEqual(farFinalHeadDmg, mirrorFinalHeadDmg, 0.5f,
                 "Snapshot-restored global bullet must score the identical cross-map headshot.");
 

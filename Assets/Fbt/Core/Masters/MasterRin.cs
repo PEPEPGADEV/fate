@@ -47,6 +47,7 @@ namespace Fbt.Core
 
         public override bool RequiresHeroUnstunned => true;
         public override bool AimOnHudClick => true;
+        public override float CloseAlternateAimDistance(Unit caster) => caster != null && caster.MasterUpgraded ? 200f : 0f;
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) =>
             caster != null && caster.MasterUpgraded ? UpgradedCombatLevel : CombatLevel;

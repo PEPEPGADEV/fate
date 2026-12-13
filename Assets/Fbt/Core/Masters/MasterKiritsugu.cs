@@ -42,6 +42,7 @@ namespace Fbt.Core
 
         public override bool RequiresHeroUnstunned => true;
         public override bool AimOnHudClick => true;
+        public override bool SnapsToLockedEnemyMaster(Unit caster) => caster != null && caster.MasterUpgraded;
         public override int BaseCombatLevel => CombatLevel;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => BulletDistance;

@@ -138,6 +138,7 @@ namespace Fbt.Core
                 if (u.MasterEmpowered) mFlags |= 1 << 3;
                 if (u.MasterIsLenCat) mFlags |= 1 << 4;
                 if (u.MasterCastFacingLocked) mFlags |= 1 << 5;
+                if (u.MasterDirectFacingMove) mFlags |= 1 << 6;
                 w.Write(mFlags);
                 w.Write((short)u.MasterMana);
                 w.Write((short)u.MasterMaxMana);
@@ -467,6 +468,7 @@ namespace Fbt.Core
                 u.MasterEmpowered = (mFlags & (1 << 3)) != 0;
                 u.MasterIsLenCat = (mFlags & (1 << 4)) != 0;
                 u.MasterCastFacingLocked = (mFlags & (1 << 5)) != 0;
+                u.MasterDirectFacingMove = (mFlags & (1 << 6)) != 0;
                 int mana = r.ReadInt16(), maxMana = r.ReadInt16();
                 if (maxMana < 0 || maxMana > 100 || mana < 0 || mana > maxMana)
                     throw new InvalidDataException("Bad master mana.");

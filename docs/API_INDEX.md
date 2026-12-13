@@ -72,6 +72,7 @@ internal virtual float CastRateMultiplier(Unit caster)
 virtual float CastTimeFor(Unit caster)
 virtual float CastTimeFor(Unit caster, CastTarget target)
 virtual Vector2 ClampAreaCenter(Simulation sim, Unit caster, Vector2 point)
+virtual float CloseAlternateAimDistance(Unit caster)
 virtual float ConeAngleHintFor(Unit caster)
 virtual DamageKind DamageKindFor(Unit caster)
 internal virtual bool DeflectsClashingAttacks(Unit caster, DashState dash)
@@ -155,6 +156,7 @@ internal virtual void ResetSnapshotState()
 internal virtual bool RevealsOwnerToEnemiesActive(Unit caster)
 internal virtual bool RevealsTargetWithTrueSight(Unit owner, Unit target)
 virtual ValueTuple<int, int> SlotCounter(Unit caster)
+virtual bool SnapsToLockedEnemyMaster(Unit caster)
 internal virtual void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
 internal virtual void StepAlways(Simulation sim, Unit caster)
 internal virtual bool StepPostTurn(Simulation sim, Unit caster, float dt)
@@ -455,6 +457,7 @@ ReadOnlySpan<MapPropDef> Props { get; }
 float WallMargin { get; }
 ReadOnlySpan<byte> Zones { get; }
 bool CanStepCells(int fromCol, int fromRow, int toCol, int toRow)
+bool CanTraverseJump(Vector2 from, Vector2 to, float feetHeight, byte zone)
 Vector2 CellCenter(int col, int row)
 float CellCenterHeight(int col, int row)
 int CellIndex(float x, float y)
@@ -480,6 +483,8 @@ bool LineFree(Vector2 from, Vector2 to)
 Vector2 NearestFree(Vector2 pos, byte requiredZone = 0, ushort requiredComponent = 0)
 Vector2 NearestFreeInComponent(Vector2 pos, ushort requiredComponent, byte fallbackZone = 0)
 Vector2 ResolveMoveGoal(Vector2 start, Vector2 desired, ushort requiredComponent, byte zone, out bool isExterior)
+JumpSurfaceSample SampleJumpSupportAt(Vector2 point, float feetHeight, float stepUp, byte zone, ushort allowedComponent)
+void SetJumpObstacleTops(float[] tops)
 void SetProps(MapPropDef[] propDefs)
 Vector2 SettleDashPosition(Vector2 pos, Vector2 fallbackFrom, byte requiredZone = 0, ushort requiredComponent = 0)
 void StampCircleMask(Vector2 center, float radius, byte[] mask, float featherUnits = 96f)
@@ -488,8 +493,11 @@ void StampSightMask(Vector2 viewerPos, in VisionProfile vision, byte[] mask, flo
 bool TraceDashSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
 bool TraceDashSegmentWithNormal(Vector2 from, Vector2 to, out Vector2 lastFree, out Vector2 hitNormal)
 bool TraceSegment(Vector2 from, Vector2 to, out Vector2 lastFree)
+bool TryDepenetrateJumpPoint(Vector2 point, float feetHeight, float stepUp, byte zone, ushort allowedComponent, out Vector2 resolved)
 bool TryGetZoneWalkBounds(byte zoneId, out Vector2 min, out Vector2 max)
 bool TryLoadBytes(ReadOnlySpan<byte> data, out string error)
+bool TrySampleJumpPoint(Vector2 point, float feetHeight, float stepUp, byte zone, ushort allowedComponent, out JumpSurfaceSample support)
+bool TryTraceJumpSegment(Vector2 from, Vector2 to, float feetHeight, float stepUp, byte zone, ushort allowedComponent, out JumpSurfaceSample endSupport)
 void WriteBytes(BinaryWriter writer)
 byte ZoneId(float x, float y)
 ```
@@ -581,6 +589,7 @@ static Order Interact(Vector2 point)
 static Order Move(Vector2 point)
 static Order MoveFacing(Vector2 point, float yawRad, bool jump = false)
 static Order ReleaseCast(int abilityIndex, Vector2 point)
+static Order StandFacing(float yawRad, bool jump = false)
 static Order Stop()
 static Order UseItem(int slot, Vector2 point = default, int targetUnitId = -1)
 static Order WeaponSwitch(int mode = 0)
@@ -1281,8 +1290,11 @@ FirstPersonGloveSkin FirstPersonGloveSkin { get; set; }
 bool FirstPersonJumpSound { get; set; }
 FirstPersonKnifeStyle FirstPersonKnife { get; set; }
 FirstPersonKnifeSkin FirstPersonKnifeSkin { get; set; }
+bool FirstPersonMaster { get; set; }
+bool FirstPersonMinimapBottom { get; set; }
 float FirstPersonMouseSensitivity { get; }
 FirstPersonReticleStyle FirstPersonReticle { get; set; }
+bool FirstPersonReticleTelemetry { get; set; }
 int FirstPersonSensitivityPercent { get; set; }
 int FpsLimit { get; set; }
 int FreeCameraSpeed { get; set; }
@@ -1367,6 +1379,9 @@ Texture2D TopBannerTexture { get; }
 ```csharp
 static Camera MainCamera { get; }
 static Label AddLabel(VisualElement parent, string text, float size, Color color, bool bold = false, bool center = false, float spacing = 0f)
+static void AllowModifierClicks(Button button)
+static void AllowModifierClicks(VisualElement root)
+static void AllowModifierClicksOnAncestorButton(VisualElement target)
 static VisualElement AttachSocketOverlay(VisualElement slotHost)
 static void Border(VisualElement el, float w, Color c, float r = 0f)
 static void BorderColor(VisualElement el, Color c)

@@ -273,7 +273,7 @@ namespace Fbt.Core
 
             // Revolver cylinder vertical axis Reds (12..13, pick 1): 12 o'clock firing chamber & 6 o'clock chamber
             new TalentNodeDef(BillyTalents.FirstPerson, "billy_first_person", TalentTier.Red, 1, Array.Empty<int>(), 0.2750f, 0.2680f, RedGroup),
-            new TalentNodeDef(13, "billy_red_2", TalentTier.Red, 1, Array.Empty<int>(), 0.2750f, 0.7320f, RedGroup, disabled: true),
+            new TalentNodeDef(BillyTalents.Quickdraw, "billy_quickdraw", TalentTier.Red, 1, Array.Empty<int>(), 0.2750f, 0.7320f, RedGroup),
         };
 
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>

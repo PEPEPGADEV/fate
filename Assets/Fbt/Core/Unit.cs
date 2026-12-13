@@ -63,6 +63,7 @@ namespace Fbt.Core
         public bool MasterEmpowered { get; set; }
         public bool MasterIsLenCat { get; internal set; }
         public bool MasterCastFacingLocked { get; internal set; }
+        public bool MasterDirectFacingMove { get; internal set; }
         public int Gold { get; set; }
         public int GrailShards { get; set; }
         public byte GrailBoonsMask { get; internal set; }

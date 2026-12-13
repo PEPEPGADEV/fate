@@ -220,6 +220,7 @@ namespace Fbt.Core
             master.LockRemaining = 0f;
             master.MasterIsLenCat = false;
             master.MasterCastFacingLocked = false;
+            master.MasterDirectFacingMove = false;
             master.ClearBufferedOrders();
             master.ClearPendingCast();
             master.modifiers.RemoveAll(m => m is InvisibleModifier);
