@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using Fbt.Net;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -25,6 +26,9 @@ namespace Fbt.View
         AudioSource previewSource;
         AudioClip uiClickClip;
         bool ownsClickClip;
+        readonly AudioClip[] pingClips = new AudioClip[5];
+        AudioClip goldTransferClip;
+        AudioClip itemTransferClip;
 
         bool matchActive;
         bool wasSuppressed;
@@ -64,6 +68,21 @@ namespace Fbt.View
         {
             if (Instance == null || clip == null || Instance.uiSource == null) return;
             Instance.uiSource.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
+        }
+
+        public static void PlayMapPing(MapPingKind kind)
+        {
+            if (Instance != null) Instance.PlayMapPingInternal(kind);
+        }
+
+        public static void PlayGoldTransfer()
+        {
+            if (Instance != null) Instance.PlayGoldTransferInternal();
+        }
+
+        public static void PlayItemTransfer()
+        {
+            if (Instance != null) Instance.PlayItemTransferInternal();
         }
 
         void Awake()
@@ -125,6 +144,36 @@ namespace Fbt.View
                 Destroy(uiClickClip);
                 uiClickClip = null;
             }
+            for (int i = 0; i < pingClips.Length; i++)
+            {
+                if (pingClips[i] != null) { Destroy(pingClips[i]); pingClips[i] = null; }
+            }
+            if (goldTransferClip != null) { Destroy(goldTransferClip); goldTransferClip = null; }
+            if (itemTransferClip != null) { Destroy(itemTransferClip); itemTransferClip = null; }
+        }
+
+        void PlayMapPingInternal(MapPingKind kind)
+        {
+            if (uiSource == null) return;
+            int idx = (int)kind;
+            if ((uint)idx >= (uint)pingClips.Length) idx = 0;
+            var clip = pingClips[idx] ??= CreatePingClip((MapPingKind)idx);
+            if (clip == null) return;
+            uiSource.PlayOneShot(clip, GameSettings.Current.InterfaceVolume * 0.85f);
+        }
+
+        void PlayGoldTransferInternal()
+        {
+            if (uiSource == null) return;
+            var clip = goldTransferClip ??= CreateGoldTransferClip();
+            if (clip != null) uiSource.PlayOneShot(clip, GameSettings.Current.InterfaceVolume * 0.80f);
+        }
+
+        void PlayItemTransferInternal()
+        {
+            if (uiSource == null) return;
+            var clip = itemTransferClip ??= CreateItemTransferClip();
+            if (clip != null) uiSource.PlayOneShot(clip, GameSettings.Current.InterfaceVolume * 0.78f);
         }
 
         void PlayUiClickInternal()
@@ -441,6 +490,83 @@ namespace Fbt.View
                 data[i] = Mathf.Sin(2f * Mathf.PI * 1150f * t) * env * 0.35f;
             }
             var clip = AudioClip.Create("UiClickFallback", samples, 1, sampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        static float ToneSample(float t, float start, float freq, float decay, float attack = 0.004f)
+        {
+            float dt = t - start;
+            if (dt < 0f) return 0f;
+            float env = (dt < attack ? dt / attack : 1f) * Mathf.Exp(-dt * decay);
+            return Mathf.Sin(2f * Mathf.PI * freq * dt) * env;
+        }
+
+        static AudioClip CreatePingClip(MapPingKind kind)
+        {
+            const int sr = 44100;
+            float dur = kind == MapPingKind.Danger || kind == MapPingKind.Assist ? 0.34f : 0.28f;
+            int n = Mathf.RoundToInt(sr * dur);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float s = kind switch
+                {
+                    MapPingKind.Danger =>
+                        (ToneSample(t, 0.00f, 987.8f, 24f) + 0.45f * ToneSample(t, 0.00f, 493.9f, 22f)
+                        + ToneSample(t, 0.115f, 784.0f, 18f) + 0.45f * ToneSample(t, 0.115f, 392.0f, 16f)) * 0.28f,
+                    MapPingKind.OnMyWay =>
+                        (ToneSample(t, 0.00f, 880.0f, 24f) + 0.30f * ToneSample(t, 0.00f, 1760.0f, 30f)
+                        + ToneSample(t, 0.075f, 1318.5f, 16f) + 0.28f * ToneSample(t, 0.075f, 2637.0f, 24f)) * 0.28f,
+                    MapPingKind.Assist =>
+                        (ToneSample(t, 0.00f, 1046.5f, 22f) + 0.35f * ToneSample(t, 0.00f, 1568.0f, 26f)
+                        + ToneSample(t, 0.105f, 1046.5f, 17f) + 0.35f * ToneSample(t, 0.105f, 1568.0f, 20f)) * 0.27f,
+                    MapPingKind.Missing =>
+                        (ToneSample(t, 0.00f, 740.0f, 22f) + 0.30f * ToneSample(t, 0.00f, 1480.0f, 28f)
+                        + ToneSample(t, 0.085f, 1174.7f, 18f) + 0.25f * ToneSample(t, 0.085f, 2349.3f, 24f)) * 0.27f,
+                    _ =>
+                        (ToneSample(t, 0.00f, 1318.5f, 15f) + 0.42f * ToneSample(t, 0.00f, 1975.5f, 20f)
+                        + 0.20f * ToneSample(t, 0.00f, 2637.0f, 26f)) * 0.28f,
+                };
+                data[i] = Mathf.Clamp(s, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create($"MapPing_{kind}", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        static AudioClip CreateGoldTransferClip()
+        {
+            const int sr = 44100;
+            int n = Mathf.RoundToInt(sr * 0.26f);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float s = (ToneSample(t, 0.00f, 2093.0f, 28f, 0.002f) + 0.45f * ToneSample(t, 0.00f, 3136.0f, 34f, 0.002f)
+                    + ToneSample(t, 0.055f, 2637.0f, 20f, 0.002f) + 0.45f * ToneSample(t, 0.055f, 3951.0f, 26f, 0.002f)) * 0.24f;
+                data[i] = Mathf.Clamp(s, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create("GoldTransferCue", n, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        static AudioClip CreateItemTransferClip()
+        {
+            const int sr = 44100;
+            int n = Mathf.RoundToInt(sr * 0.18f);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float s = (ToneSample(t, 0.00f, 440.0f, 38f, 0.003f)
+                    + 0.70f * ToneSample(t, 0.035f, 1174.7f, 26f, 0.003f)
+                    + 0.30f * ToneSample(t, 0.035f, 1760.0f, 32f, 0.003f)) * 0.28f;
+                data[i] = Mathf.Clamp(s, -0.95f, 0.95f);
+            }
+            var clip = AudioClip.Create("ItemTransferCue", n, 1, sr, false);
             clip.SetData(data, 0);
             return clip;
         }

@@ -145,6 +145,7 @@ namespace Fbt.Core
             u.LastDamageSourceHeroId = -1;
             u.LastDamageAbilityCode = -1;
             u.recentDamageTicks.Clear();
+            u.ClearDeathRecap();
             u.RoundRevivePending = false;
             u.AttackWardId = -1;
             u.WardAttackCooldown = 0f;
@@ -329,6 +330,7 @@ namespace Fbt.Core
                 hero.LastDamageSourceHeroId = -1;
                 hero.LastDamageAbilityCode = -1;
                 hero.recentDamageTicks.Clear();
+                hero.ClearRollingDamageLog();
                 ResetOncePerRound(hero);
                 if (Rounds.RoundNumber > 1)
                     hero.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier || m is ContractModifier);
@@ -655,6 +657,13 @@ namespace Fbt.Core
         {
             if (hero == null || hero.Kind != UnitKind.Hero) return false;
             if (!Rounds.Enabled || Rounds.UniversalShop) return true;
+            return IsPhysicallyInOwnBase(hero);
+        }
+
+        /// <summary>True when <paramref name="hero"/> is physically inside their own team's base zone (ignores <see cref="RoundState.UniversalShop"/>).</summary>
+        public bool IsPhysicallyInOwnBase(Unit hero)
+        {
+            if (hero == null || hero.Kind != UnitKind.Hero || !Rounds.Enabled) return false;
             if (hero.Team != 0 && hero.Team != 1) return false;
             var spawn = Rounds.SpawnOf(hero.Team);
             return Vector2.DistanceSquared(hero.Position, spawn) <= RoundState.BaseShopRadius * RoundState.BaseShopRadius;
@@ -1053,6 +1062,404 @@ namespace Fbt.Core
             if (TryMergeItemStacks(ref hero.inventory[fromSlot], ref hero.inventory[toSlot])) return true;
             (hero.inventory[fromSlot], hero.inventory[toSlot]) = (hero.inventory[toSlot], hero.inventory[fromSlot]);
             return true;
+        }
+
+        // ── Master Shirou Item Synthesis (Mega-Items) ────────────────────────
+
+        /// <summary>True when <paramref name="hero"/> is paired with Master Emiya Shirou and can synthesize mega-items.</summary>
+        public bool CanUseItemSynthesis(Unit hero) =>
+            hero != null && hero.Kind == UnitKind.Hero && GetMaster(hero)?.Loadout == Loadouts.Shiro;
+
+        /// <summary>Checks whether Shirou can fuse <paramref name="slotA"/> and <paramref name="slotB"/> into a mega-item.</summary>
+        public bool CanCombineItemSlots(Unit hero, int slotA, int slotB, out ItemSynthesisRecipe recipe, out ItemCombineFailReason reason)
+        {
+            recipe = default;
+            reason = ItemCombineFailReason.None;
+            if (hero == null || hero.Kind != UnitKind.Hero) { reason = ItemCombineFailReason.Unavailable; return false; }
+            var master = GetMaster(hero);
+            if (master == null || master.Loadout != Loadouts.Shiro) { reason = ItemCombineFailReason.NotShiroMaster; return false; }
+            if ((Rounds.Enabled && Rounds.MatchEnded) || !hero.IsAlive || master.MasterState == MasterState.Downed)
+            {
+                reason = ItemCombineFailReason.Unavailable;
+                return false;
+            }
+            if (!Rounds.InBuyPhase && (hero.IsStunned || hero.IsSilenced || hero.IsComboProtected || master.IsStunned))
+            {
+                reason = ItemCombineFailReason.Unavailable;
+                return false;
+            }
+            if (slotA < 0 || slotA >= ItemCatalog.TotalSlotCount || slotB < 0 || slotB >= ItemCatalog.TotalSlotCount || slotA == slotB)
+            {
+                reason = ItemCombineFailReason.NoRecipe;
+                return false;
+            }
+            var itemA = hero.inventory[slotA];
+            var itemB = hero.inventory[slotB];
+            if (itemA.IsEmpty || itemB.IsEmpty || !ItemCatalog.TryFindSynthesisRecipe(itemA.Id, itemB.Id, out recipe))
+            {
+                reason = ItemCombineFailReason.NoRecipe;
+                return false;
+            }
+            bool touchesStash = slotA >= ItemCatalog.MainSlotCount || slotB >= ItemCatalog.MainSlotCount;
+            if (touchesStash && !IsInOwnBase(hero))
+            {
+                reason = ItemCombineFailReason.StashRequiresBase;
+                return false;
+            }
+            bool projected = itemA.Projected || itemB.Projected;
+            if (ResolveSynthesisDestinationSlot(hero, slotA, slotB, recipe.Result, projected, allowStash: IsInOwnBase(hero)) < 0)
+            {
+                reason = ItemCombineFailReason.NoRoom;
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>Finds two inventory/stash slots on <paramref name="hero"/> that can synthesize <paramref name="resultId"/>.</summary>
+        public bool TryFindSynthesisSlots(Unit hero, ItemId resultId, out int slotA, out int slotB, out ItemCombineFailReason reason)
+        {
+            slotA = -1;
+            slotB = -1;
+            reason = ItemCombineFailReason.None;
+            if (!ItemCatalog.TryGetSynthesisRecipeForResult(resultId, out var recipe))
+            {
+                reason = ItemCombineFailReason.NoRecipe;
+                return false;
+            }
+            if (hero == null || hero.Kind != UnitKind.Hero) { reason = ItemCombineFailReason.Unavailable; return false; }
+            var master = GetMaster(hero);
+            if (master == null || master.Loadout != Loadouts.Shiro) { reason = ItemCombineFailReason.NotShiroMaster; return false; }
+
+            bool inOwnBase = IsInOwnBase(hero);
+            int limit = inOwnBase ? ItemCatalog.TotalSlotCount : ItemCatalog.MainSlotCount;
+            int foundA = FindIngredientSlot(hero, recipe.First, limit);
+            int foundB = FindIngredientSlot(hero, recipe.Second, limit);
+            if (foundA < 0 || foundB < 0)
+            {
+                // Report stash hint if the missing ingredient sits in stash outside own base.
+                if (!inOwnBase && (FindIngredientSlot(hero, recipe.First, ItemCatalog.TotalSlotCount) >= 0
+                    && FindIngredientSlot(hero, recipe.Second, ItemCatalog.TotalSlotCount) >= 0))
+                {
+                    reason = ItemCombineFailReason.StashRequiresBase;
+                    return false;
+                }
+                reason = ItemCombineFailReason.MissingIngredient;
+                return false;
+            }
+            if (!CanCombineItemSlots(hero, foundA, foundB, out _, out reason))
+                return false;
+            slotA = foundA;
+            slotB = foundB;
+            return true;
+        }
+
+        /// <summary>Fuses two compatible items in <paramref name="slotA"/> and <paramref name="slotB"/> into a Shirou mega-item.</summary>
+        public bool CombineItemSlots(Unit hero, int slotA, int slotB)
+        {
+            if (!IsAuthority) return false;
+            if (!CanCombineItemSlots(hero, slotA, slotB, out var recipe, out _)) return false;
+
+            var itemA = hero.inventory[slotA];
+            var itemB = hero.inventory[slotB];
+            bool projected = itemA.Projected || itemB.Projected;
+            float cd = Math.Max(SharedCooldownRemaining(hero, recipe.Result),
+                Math.Max(itemA.CooldownRemaining, itemB.CooldownRemaining));
+            int dest = ResolveSynthesisDestinationSlot(hero, slotA, slotB, recipe.Result, projected, allowStash: IsInOwnBase(hero));
+            if (dest < 0) return false;
+
+            ConsumeOneSynthesisIngredient(hero, slotA);
+            ConsumeOneSynthesisIngredient(hero, slotB);
+
+            ushort addCharges = ItemCatalog.InitialChargesFor(recipe.Result, projected);
+            var existing = hero.inventory[dest];
+            if (!existing.IsEmpty && existing.Id == recipe.Result && existing.Projected == projected && ItemCatalog.IsStackable(recipe.Result))
+            {
+                hero.inventory[dest].Charges = (ushort)(existing.Charges + addCharges);
+                hero.inventory[dest].CooldownRemaining = Math.Max(existing.CooldownRemaining, cd);
+                hero.inventory[dest].RefundRemaining = 0f;
+                hero.inventory[dest].RefundCharges = 0;
+                hero.inventory[dest].RefundUnitCost = 0;
+            }
+            else
+            {
+                hero.inventory[dest] = new ItemSlot
+                {
+                    Id = recipe.Result,
+                    Charges = addCharges,
+                    CooldownRemaining = cd,
+                    Projected = projected,
+                };
+            }
+
+            EmitEvent(hero.Id, SimEventKind.ItemCombined, (int)recipe.Result, position: hero.Position);
+            return true;
+        }
+
+        static bool SynthesisSlotEmpties(in ItemSlot slot) =>
+            ItemCatalog.InitialCharges(slot.Id) == 0 || slot.Charges <= 1;
+
+        static int FindIngredientSlot(Unit hero, ItemId id, int limit)
+        {
+            int best = -1;
+            float bestCd = float.MaxValue;
+            for (int s = 0; s < limit; s++)
+            {
+                var item = hero.inventory[s];
+                if (item.Id != id) continue;
+                if (best < 0 || item.CooldownRemaining < bestCd)
+                {
+                    best = s;
+                    bestCd = item.CooldownRemaining;
+                }
+            }
+            return best;
+        }
+
+        static int ResolveSynthesisDestinationSlot(Unit hero, int slotA, int slotB, ItemId resultId, bool projected, bool allowStash)
+        {
+            bool emptiesA = SynthesisSlotEmpties(hero.inventory[slotA]);
+            bool emptiesB = SynthesisSlotEmpties(hero.inventory[slotB]);
+            ushort addCharges = ItemCatalog.InitialChargesFor(resultId, projected);
+            if (ItemCatalog.IsStackable(resultId))
+            {
+                ushort maxStack = ItemCatalog.MaxStackCharges(resultId);
+                for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                {
+                    var cur = hero.inventory[s];
+                    if (cur.Id == resultId && cur.Projected == projected && cur.Charges + addCharges <= maxStack)
+                        return s;
+                }
+            }
+            if (emptiesA && slotA < ItemCatalog.MainSlotCount) return slotA;
+            if (emptiesB && slotB < ItemCatalog.MainSlotCount) return slotB;
+            int openMain = hero.FindOpenSlot(includeStash: false);
+            if (openMain >= 0) return openMain;
+            if (!allowStash) return -1;
+            if (ItemCatalog.IsStackable(resultId))
+            {
+                ushort maxStack = ItemCatalog.MaxStackCharges(resultId);
+                for (int s = ItemCatalog.MainSlotCount; s < ItemCatalog.TotalSlotCount; s++)
+                {
+                    var cur = hero.inventory[s];
+                    if (cur.Id == resultId && cur.Projected == projected && cur.Charges + addCharges <= maxStack)
+                        return s;
+                }
+            }
+            if (emptiesA) return slotA;
+            if (emptiesB) return slotB;
+            return hero.FindOpenStashSlot();
+        }
+
+        static void ConsumeOneSynthesisIngredient(Unit hero, int slot)
+        {
+            if (SynthesisSlotEmpties(hero.inventory[slot]))
+            {
+                hero.inventory[slot].Clear();
+                if (hero.PendingItemSlot == slot) hero.ClearPendingItem();
+            }
+            else
+            {
+                hero.inventory[slot].Charges = (ushort)(hero.inventory[slot].Charges - 1);
+                hero.inventory[slot].RefundRemaining = 0f;
+                hero.inventory[slot].RefundCharges = 0;
+                hero.inventory[slot].RefundUnitCost = 0;
+            }
+        }
+
+        // ── Ally Gold & Item Transfers ───────────────────────────────────────
+
+        public const int MaxHeroGold = 10_000_000;
+
+        /// <summary>Transfers <paramref name="amount"/> gold 1:1 from <paramref name="sender"/> to an allied hero <paramref name="recipient"/>.</summary>
+        public bool TransferGold(Unit sender, Unit recipient, int amount)
+        {
+            if (!IsAuthority || sender == null || recipient == null) return false;
+            if (sender.Kind != UnitKind.Hero || recipient.Kind != UnitKind.Hero) return false;
+            if (sender.Id == recipient.Id || sender.Team != recipient.Team) return false;
+            if (Rounds.Enabled && Rounds.MatchEnded) return false;
+            if (amount <= 0 || amount > sender.Gold) return false;
+            int room = MaxHeroGold - recipient.Gold;
+            if (room <= 0) return false;
+            int actual = Math.Min(amount, room);
+            sender.Gold -= actual;
+            recipient.Gold += actual;
+            EmitEvent(sender.Id, SimEventKind.GoldTransferred, abilityIndex: actual, secondaryId: recipient.Id);
+            return true;
+        }
+
+        /// <summary>Checks whether <paramref name="sender"/> can transfer <paramref name="fromSlot"/> to allied hero <paramref name="recipient"/>.</summary>
+        public bool CanTransferItem(Unit sender, int fromSlot, Unit recipient, out ItemTransferFailReason reason, bool wholeStack = false)
+        {
+            reason = ItemTransferFailReason.None;
+            if (sender == null || recipient == null || sender.Kind != UnitKind.Hero || recipient.Kind != UnitKind.Hero
+                || sender.Id == recipient.Id || sender.Team != recipient.Team)
+            {
+                reason = ItemTransferFailReason.InvalidUnit;
+                return false;
+            }
+            if (Rounds.Enabled && Rounds.MatchEnded)
+            {
+                reason = ItemTransferFailReason.MatchEnded;
+                return false;
+            }
+            if (fromSlot < 0 || fromSlot >= ItemCatalog.TotalSlotCount)
+            {
+                reason = ItemTransferFailReason.InvalidSlot;
+                return false;
+            }
+            var src = sender.inventory[fromSlot];
+            if (src.IsEmpty)
+            {
+                reason = ItemTransferFailReason.InvalidSlot;
+                return false;
+            }
+            if (!ItemCatalog.IsShareable(src.Id))
+            {
+                reason = ItemTransferFailReason.NotShareable;
+                return false;
+            }
+            if (fromSlot >= ItemCatalog.MainSlotCount && !IsInOwnBase(sender))
+            {
+                reason = ItemTransferFailReason.StashRequiresBase;
+                return false;
+            }
+            if (!sender.IsAlive || !recipient.IsAlive)
+            {
+                reason = ItemTransferFailReason.NotAlive;
+                return false;
+            }
+            if (sender.IsStunned || sender.IsComboProtected || sender.IsHiddenFromMap)
+            {
+                reason = ItemTransferFailReason.SenderBlocked;
+                return false;
+            }
+            if (recipient.IsComboProtected || recipient.IsHiddenFromMap)
+            {
+                reason = ItemTransferFailReason.RecipientBlocked;
+                return false;
+            }
+            bool inSharedBase = IsPhysicallyInOwnBase(sender) && IsPhysicallyInOwnBase(recipient);
+            if (!inSharedBase
+                && Vector2.DistanceSquared(sender.Position, recipient.Position) > ItemCatalog.ItemTransferRange * ItemCatalog.ItemTransferRange)
+            {
+                reason = ItemTransferFailReason.OutOfRange;
+                return false;
+            }
+            ushort moveCharges = ResolveTransferCharges(in src, wholeStack);
+            if (ItemCatalog.IsStackable(src.Id) && moveCharges == 0)
+            {
+                reason = ItemTransferFailReason.InvalidSlot;
+                return false;
+            }
+            if (FindTransferDestinationSlot(recipient, src.Id, moveCharges, src.Projected, allowStash: IsInOwnBase(recipient), out _) < 0)
+            {
+                reason = ItemTransferFailReason.NoRoom;
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Transfers a shareable item (or 1 pack of a stack when <paramref name="wholeStack"/> is false) from
+        /// <paramref name="sender"/> to allied hero <paramref name="recipient"/>. Preserves remaining cooldown
+        /// (adopting recipient's shared cooldown if longer) and Projected flag, and clears full-refund grace.
+        /// </summary>
+        public bool TransferItem(Unit sender, int fromSlot, Unit recipient, bool wholeStack = false)
+        {
+            if (!IsAuthority || !CanTransferItem(sender, fromSlot, recipient, out _, wholeStack))
+                return false;
+
+            ref var src = ref sender.inventory[fromSlot];
+            ItemId id = src.Id;
+            bool projected = src.Projected;
+            ushort moveCharges = ResolveTransferCharges(in src, wholeStack);
+            bool allowStash = IsInOwnBase(recipient);
+            int destSlot = FindTransferDestinationSlot(recipient, id, moveCharges, projected, allowStash, out bool mergeIntoStack);
+            if (destSlot < 0) return false;
+
+            float transferredCd = Math.Max(src.CooldownRemaining, SharedCooldownRemaining(recipient, id));
+            if (mergeIntoStack)
+            {
+                ref var dst = ref recipient.inventory[destSlot];
+                dst.Charges = (ushort)(dst.Charges + moveCharges);
+                dst.CooldownRemaining = Math.Max(dst.CooldownRemaining, transferredCd);
+                dst.RefundRemaining = 0f;
+                dst.RefundCharges = 0;
+                dst.RefundUnitCost = 0;
+            }
+            else
+            {
+                recipient.inventory[destSlot] = new ItemSlot
+                {
+                    Id = id,
+                    Charges = moveCharges,
+                    CooldownRemaining = transferredCd,
+                    Projected = projected,
+                };
+            }
+
+            if (ItemCatalog.IsStackable(id) && !wholeStack && src.Charges > moveCharges)
+            {
+                src.Charges = (ushort)(src.Charges - moveCharges);
+                if (src.RefundCharges > src.Charges)
+                    src.RefundCharges = src.Charges;
+                if (src.RefundCharges == 0)
+                {
+                    src.RefundRemaining = 0f;
+                    src.RefundUnitCost = 0;
+                }
+            }
+            else
+            {
+                src.Clear();
+                if (sender.PendingItemSlot == fromSlot) sender.ClearPendingItem();
+            }
+
+            int payload = ((int)id & 0xFF) | (((int)moveCharges & 0xFFFF) << 8);
+            EmitEvent(sender.Id, SimEventKind.ItemTransferred, abilityIndex: payload, secondaryId: recipient.Id);
+            return true;
+        }
+
+        static ushort ResolveTransferCharges(in ItemSlot src, bool wholeStack)
+        {
+            if (!ItemCatalog.IsStackable(src.Id)) return src.Charges;
+            int pack = Math.Max(1, (int)ItemCatalog.InitialCharges(src.Id));
+            return wholeStack ? src.Charges : (ushort)Math.Min((int)src.Charges, pack);
+        }
+
+        static int FindTransferDestinationSlot(Unit recipient, ItemId id, ushort moveCharges, bool projected, bool allowStash, out bool mergeIntoStack)
+        {
+            mergeIntoStack = false;
+            bool stackable = ItemCatalog.IsStackable(id);
+            ushort maxStack = ItemCatalog.MaxStackCharges(id);
+            if (stackable && moveCharges > 0)
+            {
+                for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
+                {
+                    var dst = recipient.inventory[s];
+                    if (!dst.IsEmpty && dst.Id == id && dst.Projected == projected && dst.Charges + moveCharges <= maxStack)
+                    {
+                        mergeIntoStack = true;
+                        return s;
+                    }
+                }
+            }
+            int openMain = recipient.FindOpenSlot(includeStash: false);
+            if (openMain >= 0) return openMain;
+            if (!allowStash) return -1;
+            if (stackable && moveCharges > 0)
+            {
+                for (int s = ItemCatalog.MainSlotCount; s < recipient.inventory.Length; s++)
+                {
+                    var dst = recipient.inventory[s];
+                    if (!dst.IsEmpty && dst.Id == id && dst.Projected == projected && dst.Charges + moveCharges <= maxStack)
+                    {
+                        mergeIntoStack = true;
+                        return s;
+                    }
+                }
+            }
+            return recipient.FindOpenStashSlot();
         }
 
         // ── Holy Grail Shards (holy_grail.lua) ───────────────────────────────

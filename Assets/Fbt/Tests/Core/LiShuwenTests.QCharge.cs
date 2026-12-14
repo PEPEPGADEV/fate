@@ -8,13 +8,13 @@ namespace Fbt.Core.Tests
     public sealed partial class LiShuwenTests
     {
         static float ExpectedShreddedDamage(Unit li, float startMr, params float[] multipliers) =>
-            ExpectedShreddedDamageFrom(li, li.BaseAgility, startMr, 0f, 0f, scalesWithAgi: true, multipliers);
+            ExpectedShreddedDamageFrom(li, li.BaseAgility, startMr, 0f, 0f, multipliers);
 
         static float ExpectedShreddedStrDamage(Unit li, float startMr, params float[] multipliers) =>
-            ExpectedShreddedDamageFrom(li, li.BaseStrength, startMr, 0f, 0f, scalesWithAgi: false, multipliers);
+            ExpectedShreddedDamageFrom(li, li.BaseStrength, startMr, 0f, 0f, multipliers);
 
         static float ExpectedShreddedMixedDamageFrom(Unit li, float startMr, float startDestruction, float startHarmony,
-            params (float startStat, float mult, bool isAgi)[] hits)
+            params (float startStat, float mult)[] hits)
         {
             var d = LiShuwenD.Of(li);
             float mrStep = d?.ShredMagicResistPerTick ?? 0f;
@@ -26,7 +26,7 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < hits.Length; i++)
             {
                 float stat = hits[i].startStat
-                    + (hasDest && hits[i].isAgi ? (dest - startDestruction) * d.DestructionStatsPerPoint : 0f)
+                    + (hasDest ? (dest - startDestruction) * d.DestructionStatsPerPoint : 0f)
                     + (hasHarm ? (harm - startHarmony) * d.HarmonyStatsPerPoint : 0f);
                 float hit = stat * hits[i].mult * (1f - (startMr - i * mrStep));
                 total += hit;
@@ -39,7 +39,7 @@ namespace Fbt.Core.Tests
         }
 
         static float ExpectedShreddedDamageFrom(Unit li, float startStat, float startMr, float startDestruction, float startHarmony,
-            bool scalesWithAgi, params float[] multipliers)
+            params float[] multipliers)
         {
             var d = LiShuwenD.Of(li);
             float mrStep = d?.ShredMagicResistPerTick ?? 0f;
@@ -51,7 +51,7 @@ namespace Fbt.Core.Tests
             for (int i = 0; i < multipliers.Length; i++)
             {
                 float stat = startStat
-                    + (hasDest && scalesWithAgi ? (dest - startDestruction) * d.DestructionStatsPerPoint : 0f)
+                    + (hasDest ? (dest - startDestruction) * d.DestructionStatsPerPoint : 0f)
                     + (hasHarm ? (harm - startHarmony) * d.HarmonyStatsPerPoint : 0f);
                 float hit = stat * multipliers[i] * (1f - (startMr - i * mrStep));
                 total += hit;
@@ -524,10 +524,10 @@ namespace Fbt.Core.Tests
 
             // Total damage matches 3 * 0.465 * AGI + 1.21 * STR with LiShuwenD -0.25% MR shred per hit.
             float expectedDamage = ExpectedShreddedMixedDamageFrom(li, enemy.BaseMagicResistance, 0f, 0f,
-                (li.BaseAgility, w.FlurryStrikeDamageMultiplier, true),
-                (li.BaseAgility, w.FlurryStrikeDamageMultiplier, true),
-                (li.BaseAgility, w.FlurryStrikeDamageMultiplier, true),
-                (li.BaseStrength, w.FlurryFinisherDamageMultiplier, false));
+                (li.BaseAgility, w.FlurryStrikeDamageMultiplier),
+                (li.BaseAgility, w.FlurryStrikeDamageMultiplier),
+                (li.BaseAgility, w.FlurryStrikeDamageMultiplier),
+                (li.BaseStrength, w.FlurryFinisherDamageMultiplier));
             Assert.AreEqual(expectedDamage, startHp - enemy.Health, 0.5f);
             Assert.IsTrue(enemy.IsStunned);
             Assert.IsNotNull(enemy.Knockback);
@@ -609,11 +609,11 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(2, wAb.WallHitSeq, "Talented W finisher knockback into wall must trigger wall-slam once");
             float expectedFlurryTotal = ExpectedShreddedMixedDamageFrom(li, mrBeforeFlurry, destBeforeFlurry, harmBeforeFlurry,
-                (agiBeforeFlurry, wAb.FlurryStrikeDamageMultiplier, true),
-                (agiBeforeFlurry, wAb.FlurryStrikeDamageMultiplier, true),
-                (agiBeforeFlurry, wAb.FlurryStrikeDamageMultiplier, true),
-                (strBeforeFlurry, wAb.FlurryFinisherDamageMultiplier, false),
-                (strBeforeFlurry, wAb.WallDamageMultiplier, false));
+                (agiBeforeFlurry, wAb.FlurryStrikeDamageMultiplier),
+                (agiBeforeFlurry, wAb.FlurryStrikeDamageMultiplier),
+                (agiBeforeFlurry, wAb.FlurryStrikeDamageMultiplier),
+                (strBeforeFlurry, wAb.FlurryFinisherDamageMultiplier),
+                (strBeforeFlurry, wAb.WallDamageMultiplier));
             Assert.AreEqual(expectedFlurryTotal, hpBeforeFlurry - enemy.Health, 1.0f);
         }
 
@@ -675,7 +675,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(enemy.Id, eAb.WallHitTargetId);
             Assert.IsNull(enemy.Knockback, "Sandwich must stop victim knockback on collision");
             Assert.IsTrue(enemy.IsStunned);
-            float expectedSandwichDmg = ExpectedShreddedDamageFrom(li, strBeforeRealFirst, enemy.BaseMagicResistance, destBeforeRealFirst, harmBeforeRealFirst, scalesWithAgi: false, eAb.DamageMultiplier, eAb.WallDamageMultiplier);
+            float expectedSandwichDmg = ExpectedShreddedDamageFrom(li, strBeforeRealFirst, enemy.BaseMagicResistance, destBeforeRealFirst, harmBeforeRealFirst, eAb.DamageMultiplier, eAb.WallDamageMultiplier);
             Assert.AreEqual(expectedSandwichDmg, hpBeforeRealFirst - enemy.Health, 1.0f);
 
             // 2b. Snapshot round-trip mid-clone-dash (empty corridor -> clone dashes full 550u).
@@ -723,7 +723,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(prevWallSeq + 1, eAb.WallHitSeq);
             Assert.IsNull(enemy.Knockback);
             Assert.IsTrue(enemy.IsStunned);
-            Assert.AreEqual(ExpectedShreddedDamageFrom(li, strBeforeFar, mrBeforeFar, destBeforeFar, harmBeforeFar, scalesWithAgi: false, eAb.DamageMultiplier, eAb.WallDamageMultiplier), hpBeforeFar - enemy.Health, 1.0f);
+            Assert.AreEqual(ExpectedShreddedDamageFrom(li, strBeforeFar, mrBeforeFar, destBeforeFar, harmBeforeFar, eAb.DamageMultiplier, eAb.WallDamageMultiplier), hpBeforeFar - enemy.Health, 1.0f);
 
             // 3b. Simultaneous TwinBarge sandwich with Red 1 (LethalShadow) counts BOTH hits as backstab regardless of victim facing!
             var bsSim = new Simulation();

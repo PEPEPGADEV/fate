@@ -143,6 +143,14 @@ namespace Fbt.View
                 specialGrid.Add(BuildItemCard(specials[i], blackMarketStyle: false));
             itemsContent.Add(specialGrid);
 
+            AddItemSectionHead("СИНТЕЗ ШИРО · МЕГА-ПРЕДМЕТЫ", "Объединение двух предметов в инвентаре при Мастере Эмия Широ (перетаскиванием, ПКМ или в окне R)");
+            var megaGrid = new VisualElement();
+            megaGrid.AddToClassList("codex-items-grid");
+            var megas = CodexCatalog.GetMegaItems();
+            for (int i = 0; i < megas.Count; i++)
+                megaGrid.Add(BuildItemCard(megas[i], blackMarketStyle: false));
+            itemsContent.Add(megaGrid);
+
             AddItemSectionHead("ДАРЫ СВЯТОГО ГРААЛЯ", $"Осколки Грааля выдаются начиная с {RoundState.GrailGrantRound}-го раунда (1 осколок = 1 дар)");
             var grailGrid = new VisualElement();
             grailGrid.AddToClassList("codex-items-grid");

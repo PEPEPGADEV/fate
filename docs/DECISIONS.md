@@ -144,7 +144,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   chronological contact-time order matching Dota `combat_collision.lua`,
   `IkkiBookDash` W LVL deflection, `Simulation.ResolveDefense`
   block/parry/pierce, tracking ping-pong re-homing,
-  `Simulation.TweenProjectileDirection` (`RinBarrage`), and compact 1-byte
+  `Simulation.TweenProjectileDirection`, and compact 1-byte
   conditional snapshot flags for non-colliding markers (`IkkiE`,
   originally introduced 2026-11-08 as a straight-flight-only marker until
   attacking projectiles were needed).
@@ -787,6 +787,39 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     selling with `10` s grace refund (`RoundState.SellGraceDuration`), and `1.5×` remote
     consumable buys (`RoundState.RemoteShopPriceMultiplier`).
   - Interactive street props (`MapPropDef`, `MapPropViews`) for physics-driven combat skills.
+- 2026-12-14 — Master Shirou mega-item synthesis (`Items.cs`, `SimulationMatch.cs`, `SimulationItems.cs`,
+  `SimulationItems.Deployables.cs`, `Strashilka.cs`, `Squash.cs`, `GameNet.cs`, `ShiroProjectionPanel.cs`,
+  `HeroPanel.Economy.cs`, `HeroPanel.ItemMenu.cs`, `ItemVisuals.cs`):
+  - **Instant 0-seal synthesis over `MatchActionKind.CombineItems`**: players already pay full gold or
+    Command Seals (including `+75%` BM projection tax) for both component items, so fusing them in
+    inventory/workshop costs `0` seals and works during Buy Phase as well as combat (blocked only when
+    dead/downed/CC'd or accessing stash outside own base). Three equivalent UI entry points (inventory
+    drag-onto-partner, RMB context menu, and `ShiroProjectionPanel` R workshop) all dispatch the same
+    reliable `MatchActionKind.CombineItems(slotA, slotB)`.
+  - **Same-permanence recipe pairing**: every recipe pairs two 1-charge consumables (`FatePig + DoomShroom`,
+    `Strashilka + Squash`, `BlinkDagger + DoomShroom`) or two permanent artifacts (`GuardCharm + VanishStep`)
+    so synthesis never creates infinite consumable loops or destroys permanent items on a single cast;
+    combining preserves the projected flag (`a.Projected || b.Projected`, preventing gold laundering) and adopts
+    the longer cooldown.
+  - **Zero-extra-byte deployable payload flags & procedural mega icons**: `StrashilkaMineAbility.HasSquashPayload`
+    and `SquashAbility.LaunchedFromChest` pack into bit `0x80` of their existing stage bytes in snapshots,
+    `ItemId.MegaBlinkShroom` marks its departure `ItemId.DoomShroom` projectile with `Variant = 1` for Death Recap
+    attribution without duplicating shroom VFX/FoW code, and `ItemVisual` builds diagonal-split composite
+    icons at runtime via `RenderTexture` blit so every HUD/Codex/DeathRecap surface automatically renders
+    both ingredients.
+- 2026-12-14 — Master Rin F rework (`RinBoundedField`, `RinFieldLockModifier`, `ISpatialBarrierAbility`,
+  `RinBoundedFieldView`): replaced low-impact curving Gandr barrage (which overlapped Shirou F's
+  projectile space and exposed Rin for `1.4` s) with an anti-mobility Crystal Bounded Field (`0.45` s cast,
+  `425` u radius, `3.5 / 4.5` s) giving Rin a distinct duel/capture-zone niche synergistic with
+  `ItemId.ZelretchSword`.
+  - **Pre-hit spatial barrier hook**: `Simulation.Step` runs `ISpatialBarrierAbility` right after
+    airborne-prop shields and before moving-attack hit checks, so blocked exterior LVL 1–2 projectiles
+    and stopped `<= LVL 2/3` enemy dashes end cleanly at the rim before dealing hits across the wall.
+  - **Modifier-backed containment without extra snapshot lists**: `RinFieldLockModifier` (already
+    snapshot-serialized) marks enemies inside the cage, so `Ability.FollowAfterDashes` contains walking/knockback
+    without an extra ID list while removing the modifier on `> LVL` dash break lets high-LVL dashes escape
+    cleanly. View reuses `BaseZoneView`'s terrain-draped `Fbt/BaseZoneGround` and `Fbt/BaseZoneBarrier`
+    meshes/shaders instead of duplicating cylinder geometry.
 
 ## Networking
 
@@ -890,6 +923,13 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     mid-channel completion, `MasterCoreAbility` return during `LenCatDash`, `VespaCombo` overlapping hold,
     `LiShuwenCombo` lethal `ItemId.DanteClock` revival, and `LiShuwenF` dispel/leash; fix 4 View pointer-capture leaks,
     `PlayerInput` combat gating, spectator mode, and `ClientPrediction.RemoteWorld` Fog of War consistency.
+
+- 2026-12-14 — Team-only map pings (`MapPingBroadcast`, `MapPingKind`, `GameNet.Pings.cs`, `MapPingController.cs`):
+  relayed via a dedicated reliable FishNet broadcast rather than `SimEvent`/snapshots so pings stay strictly
+  scoped to teammates + spectators, work while dead or paused (when simulation ticks are frozen), add zero
+  snapshot bloat, and validate enemy targets against server Fog of War (`GameNet.SanitizePingTarget`) behind a
+  per-player token bucket (burst 4, refill 1/s, 0.15 s floor). (Rejected: adding ephemeral pings to authoritative
+  `Simulation` state or `SimEvent`, which would leak across teams in snapshots and stall during pause.)
 
 ## Content pipeline & VFX
 
@@ -1258,6 +1298,16 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-08 — Real team colors in `DuelTopBar` (`DuelHeaderChrome.SetLeftTeam`), customizable
   `HealthBarTeam` RGB colors (`GameSettings.OwnHealthBarColorRgb`, `GameSettings.AllyHealthBarMatchesOwn`),
   and spectator perspective toggle (`HudChrome.SpectatorTeam`).
+
+- 2026-12-14 — Ally gold & item transfer (`Simulation.TransferGold`, `Simulation.CanTransferItem`,
+  `Simulation.TransferItem`, `ItemCatalog.IsShareable`, `SimEventKind.GoldTransferred`, `SimEventKind.ItemTransferred`):
+  gold moves strictly 1:1 (never triggers earned-gold multipliers like Kiritsugu +25%); item shareability is
+  parsed directly from KV ItemShareability (ITEM_FULLY_SHAREABLE, blocking relics, `ItemId.Contract`,
+  `ItemId.ZelretchSword`, and `ItemId.BlackMarketGuard`), requires `ItemCatalog.ItemTransferRange` (600 u) OR
+  both heroes in own base OR `RoundState.UniversalShop`, preserves `ItemSlot.Projected` and adopts
+  `Math.Max(srcCd, sharedCd(recipient))`, clears full-refund grace on the received item, and clamps
+  `ItemSlot.RefundCharges` <= `ItemSlot.Charges` on split stacks so snapshot invariants hold. Exposed via Scoreboard/TopBar RMB
+  for gold and drag-to-portrait/drag-to-hero/RMB item menu for items.
 
 ## Map & navigation
 

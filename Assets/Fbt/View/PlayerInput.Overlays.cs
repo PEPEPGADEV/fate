@@ -132,7 +132,12 @@ namespace Fbt.View
             var casterPos = DrawnSimPos(caster);
             bool showedRange = false;
             bool showedInnerRange = false;
-            if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
+            if (DraggingShareableItem && HasAllyRequiringTransferRange(world, commandHero))
+            {
+                hud.ShowRangeCircle(commandHeroPos, ItemCatalog.ItemTransferRange, new Color(0.32f, 0.94f, 0.62f, 0.68f));
+                showedRange = true;
+            }
+            else if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
                 var itemId = commandHero.Inventory[aimItemSlot].Id;
                 float range = ItemCatalog.CastRange(itemId);
@@ -231,7 +236,12 @@ namespace Fbt.View
             // Cursor AoE ring or frontal aim cone
             bool showedOuterCursor = false;
             bool showedAimCone = false;
-            if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
+            if (DraggingShareableItem && HasAllyRequiringTransferRange(world, commandHero))
+            {
+                hud.ShowRangeCircle(commandHeroPos, ItemCatalog.ItemTransferRange, new Color(0.32f, 0.94f, 0.62f, 0.68f));
+                showedRange = true;
+            }
+            else if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
                 float area = settings.AoeOnAim ? ItemCatalog.AreaHint(commandHero.Inventory[aimItemSlot].Id) : 0f;
                 if (worldInput && area > 0f) hud.ShowCursorRing(point, area, new Color(0.35f, 0.85f, 1f, 0.9f));
@@ -353,6 +363,17 @@ namespace Fbt.View
 
         int SelectUnitUnderCursor(Simulation world, Unit own, Vector2 cursor) =>
             PickUnitByRay(world, own, cursor, excludeUnitId: -1, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: true, includeProtected: true, preferEnemy: false);
+
+        /// <summary>Picks an allied hero under screen cursor for 3D-world item drag-and-drop transfer.</summary>
+        internal int PickAllyHeroUnderScreenPos(Simulation world, Unit senderHero, Vector2 screenPos)
+        {
+            if (world == null || senderHero == null) return -1;
+            int id = PickUnitByRay(world, senderHero, screenPos, excludeUnitId: senderHero.Id,
+                includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false, includeProtected: true, preferEnemy: false);
+            if (id < 0) return -1;
+            var u = world.GetUnit(id);
+            return u != null && u.Kind == UnitKind.Hero && u.Team == senderHero.Team && u.Id != senderHero.Id ? id : -1;
+        }
 
         int TargetUnderCursor(Simulation world, Unit commandHero, Vector2 cursor, int excludeUnitId) =>
             PickUnitByRay(world, commandHero, cursor, excludeUnitId: excludeUnitId, includeTargetable: true, includeEnemyWardsOnly: false, includeAllWards: false);
@@ -763,6 +784,20 @@ namespace Fbt.View
                 return true;
             }
             point = default;
+            return false;
+        }
+
+        static bool HasAllyRequiringTransferRange(Simulation world, Unit hero)
+        {
+            if (world == null || hero == null || hero.Kind != UnitKind.Hero) return false;
+            bool heroInBase = world.IsPhysicallyInOwnBase(hero);
+            for (int i = 0; i < world.Units.Count; i++)
+            {
+                var u = world.Units[i];
+                if (u.Kind != UnitKind.Hero || u.Team != hero.Team || u.Id == hero.Id || !u.IsAlive) continue;
+                if (!heroInBase || !world.IsPhysicallyInOwnBase(u))
+                    return true;
+            }
             return false;
         }
 

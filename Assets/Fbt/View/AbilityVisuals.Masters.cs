@@ -293,7 +293,8 @@ namespace Fbt.View
                 .Summary("Эмия Широ проходит 7 последовательных этапов развития: снимает начальные штрафы, удешевляет Проекцию предметов и усиливает оружие на F.")
                 .Stat("Печати", $"{DescriptionBlocks.Val($"{curMax}")} сейчас {DescriptionBlocks.Muted("(рост от 2 до 6 с раундами · Улучшение сразу снимает −1)")}")
                 .Stat("Восстановление", DescriptionBlocks.Val($"1 / {DescriptionBlocks.Sec(MasterCore.ManaInterval(Loadouts.Shiro), "0")}"))
-                .Stat("Скидка Проекции", $"{DescriptionBlocks.Guard($"−{ShiroEvolution.StageDiscountPercent}%")} за этап {DescriptionBlocks.Muted($"(ещё −{ShiroEvolution.Stage5DiscountPercent}% на 5-м этапе)")}");
+                .Stat("Скидка Проекции", $"{DescriptionBlocks.Guard($"−{ShiroEvolution.StageDiscountPercent}%")} за этап {DescriptionBlocks.Muted($"(ещё −{ShiroEvolution.Stage5DiscountPercent}% на 5-м этапе)")}")
+                .Stat("Синтез предметов", "объединяет пары предметов в мега-предметы (перетаскиванием, ПКМ или в окне R · без траты печатей)");
             AppendShiroStages(b, u);
             return b.ToString();
         }
@@ -342,32 +343,36 @@ namespace Fbt.View
         static readonly AbilityVisual RinF = new AbilityVisual
         {
             Icon = "Hud/rin_f",
-            Title = "Шквал Гандра",
-            ProjectileEffect = RinShotEffect,
-            ProjectileHeight = 160f,
-            ProjectileStopOnDestroy = true,
+            Title = "Поле Тосаки",
             DescribeWithUnit = DescribeRinF,
         };
 
         static string DescribeRinF(Ability a, Unit u)
         {
-            if (!(a is RinBarrage r)) return null;
+            if (!(a is RinBoundedField r)) return null;
             bool upgraded = u?.MasterUpgraded == true;
+            int lvl = upgraded ? r.UpgradedCombatLevel : r.CombatLevel;
+            float dur = upgraded ? r.UpgradedDuration : r.Duration;
+            float slow = upgraded ? r.UpgradedMoveSlowPct : r.MoveSlowPct;
+            float mult = upgraded ? r.UpgradedBoundaryIntMultiplier : r.BoundaryIntMultiplier;
+
             var b = DescriptionBlocks.Create()
-                .Summary("Рин отпрыгивает назад и выпускает 4 выстрела Гандра по изогнутой траектории.")
-                .Stat("Урон", $"{DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.IntMultiplier, "0.#")} × ИНТ героя", isPure: false)} за выстрел {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.IntMultiplier * 4f, "0.#")} × ИНТ", isPure: false)} {DescriptionBlocks.Muted("(4 выстр.)")}")
-                .Stat("Контроль", $"оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StonesKnockbackDuration, "0.##"))} {DescriptionBlocks.Muted("· отбрасывание")} {DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.BarrageKnockbackDistance, "0"))} за попадание")
-                .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.BarrageDistance, "0"))} {DescriptionBlocks.Muted("· ширина")} {DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.BarrageRadius * 2f, "0"))} {DescriptionBlocks.Muted("· отскок")} {DescriptionBlocks.Val(DescriptionBlocks.Num(RinBarrage.JumpDistance, "0"))}");
+                .Summary("Рин возводит в выбранной области кристальный барьер, запирающий врагов внутри и пресекающий попытки прорыва.")
+                .Stat("Область", $"круг радиусом {DescriptionBlocks.Val(DescriptionBlocks.Num(r.FieldRadius, "0"))} {DescriptionBlocks.Muted("· дальность применения")} {DescriptionBlocks.Val(DescriptionBlocks.Num(r.CastRange, "0"))}")
+                .Stat("Длительность", upgraded
+                    ? DescriptionBlocks.Guard(DescriptionBlocks.Sec(dur, "0.#"))
+                    : DescriptionBlocks.Val(DescriptionBlocks.Sec(dur, "0.#")))
+                .Stat("Внутри барьера", $"запрещает телепортацию и замедляет передвижение на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(slow, "0")}%")}; враги не могут выйти пешком")
+                .Stat("Граница барьера", $"останавливает вражеские рывки до {DescriptionBlocks.Accent($"LVL {lvl}")} (наружу и внутрь): взрыв самоцвета наносит {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(mult, "0.#")} × ИНТ героя", isPure: false)}, оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.BoundaryStunDuration, "0.##"))} и отбрасывает на {DescriptionBlocks.Val(DescriptionBlocks.Num(r.BoundaryKnockbackDistance, "0"))}");
 
             if (upgraded)
             {
-                float fanDeg = Math.Max(0, r.StonesCount - 1) * r.StonesAngleStep;
-                b.TalentPoints("yellow", $"ВЕЕР САМОЦВЕТОВ · КЛИК ≤ {DescriptionBlocks.Num(r.StonesRange, "0")} ОТ ГЕРОЯ", "Hud/rin_f",
-                    $"Подготовка {DescriptionBlocks.Val(DescriptionBlocks.Sec(r.StonesCastTime, "0.##"))} · {DescriptionBlocks.Val($"{r.StonesCount}")} самоцветов {DescriptionBlocks.Accent("LVL 1")} веером {DescriptionBlocks.Val($"{DescriptionBlocks.Num(fanDeg, "0")}°")} (дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StonesDistance, "0"))}, ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StonesRadius * 2f, "0"))}).",
-                    $"Урон: {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.StonesIntMultiplier, "0.#")} × ИНТ героя", isPure: false)} за самоцвет {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.StonesIntMultiplier * r.StonesCount, "0.#")} × ИНТ", isPure: false)}.",
-                    $"Контроль: оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.StonesKnockbackDuration, "0.##"))} и отбрасывание {DescriptionBlocks.Val(DescriptionBlocks.Num(r.StonesKnockbackDistance, "0"))}.");
+                b.TalentPoints("yellow", "УЛУЧШЕНИЕ МАСТЕРА", "Hud/rin_f",
+                    $"Граница усилена до {DescriptionBlocks.Accent($"LVL {r.UpgradedCombatLevel}")}, длительность увеличена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(r.UpgradedDuration, "0.#"))}, замедление — {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(r.UpgradedMoveSlowPct, "0")}%")}, урон взрыва — {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.UpgradedBoundaryIntMultiplier, "0.#")} × ИНТ героя", isPure: false)}.",
+                    "Раскрывает невидимых врагов внутри барьера истинным зрением и сквозь туман войны.",
+                    $"Уничтожает на границе вражеские снаряды до {DescriptionBlocks.Accent($"LVL {r.UpgradedProjectileBlockLevel}")}, летящие снаружи.");
             }
-            return b.ToString();
+            return b.Note("Союзники свободно пересекают барьер. Вражеские рывки выше боевого уровня границы пробивают её насквозь.").ToString();
         }
 
         static readonly AbilityVisual IlyaF = new AbilityVisual
@@ -402,15 +407,15 @@ namespace Fbt.View
             return b.Note("Можно применять, пока герой оглушён.").ToString();
         }
 
-        static readonly AbilityVisual IlyaUpgradedQ = new AbilityVisual
+        static readonly AbilityVisual IlyaUpgradedR = new AbilityVisual
         {
             Icon = "Hud/iliya_q",
             Title = "Натиск Геракла",
             RejectReason = (_, _, _, active) => active is HeraclesCharge hc && hc.Stage != HeraclesStage.None ? "УЖЕ АКТИВНО" : null,
-            DescribeWithUnit = DescribeHeraclesQ,
+            DescribeWithUnit = DescribeHeraclesR,
         };
 
-        static string DescribeHeraclesQ(Ability a, Unit _)
+        static string DescribeHeraclesR(Ability a, Unit _)
         {
             if (!(a is HeraclesCharge h)) return null;
             float roarTotal = h.PulseStrMultiplier * h.PulseCount;
@@ -595,7 +600,8 @@ namespace Fbt.View
                 .Stat("Доступно", "Лавка базы, Чёрный рынок (с Улучшением Мастера; активные — на 1 использование), базовый Меч Зельретча (1 заряд) и личная реликвия героя")
                 .Stat("Цена", $"{DescriptionBlocks.Val(FormatMasterGold(p.GoldPerMana))} золота = {DescriptionBlocks.Val("1 печать")} {DescriptionBlocks.Muted($"· бесценные {FormatMasterGold(p.PricelessGold)} · Чёрный рынок +{p.BlackMarketCostBonusPercent}%")}")
                 .Stat("Скидка и время", $"{(discount > 0 ? DescriptionBlocks.Guard($"−{discount}%") : DescriptionBlocks.Val("0%"))} {DescriptionBlocks.Muted($"(−{ShiroEvolution.StageDiscountPercent}%/этап, ещё −{ShiroEvolution.Stage5DiscountPercent}% на 5-м)")} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(p.SecondsPerMana, "0.#"))} / печать")
-                .Stat("Бесплатные", $"{DescriptionBlocks.Guard($"{p.FreeProjections}/{p.MaxFreeProjections}")} {DescriptionBlocks.Muted("(+1 за раунд с 1-го раунда · тратятся раньше печатей)")}");
+                .Stat("Бесплатные", $"{DescriptionBlocks.Guard($"{p.FreeProjections}/{p.MaxFreeProjections}")} {DescriptionBlocks.Muted("(+1 за раунд с 1-го раунда · тратятся раньше печатей)")}")
+                .Stat("Синтез (мега-предметы)", "мгновенно сливает совместимые пары предметов героя в усиленные мега-предметы (в окне R, перетаскиванием или ПКМ в инвентаре)");
             if (includeStages)
                 AppendShiroStages(b, u);
             return b.Note("Предметы Чёрного рынка открываются после Улучшения Мастера, а их активные копии ломаются после 1 использования. «Страж реакции» и «Пиво» нельзя скопировать Проекцией.").ToString();

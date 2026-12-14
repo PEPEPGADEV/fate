@@ -199,7 +199,7 @@ namespace Fbt.View
             string destructionBaseCard =
                 $"Копится от урона способностей ({DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(destGain, "0.##")}")} за 100 урона), " +
                 $"снижается на −{DescriptionBlocks.Num(d.DestructionLossPerSecondMeditation, "0.##")}/с в медитации и на −{DescriptionBlocks.Num(d.DestructionLossPer100DamageTaken, "0.##")} за 100 полученного урона. " +
-                $"Даёт до {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionStatsPerPoint, "0.#")}")} ловкости, " +
+                $"Даёт до {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionStatsPerPoint, "0.#")}")} ко всем атрибутам, " +
                 $"до {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionMoveSpeedPerPoint, "0")}")} скорости передвижения и " +
                 $"+{DescriptionBlocks.Num(d.DestructionIncomingDamagePercentPerPoint, "0.#")}% входящего урона за очко (до +{DescriptionBlocks.Num(d.DestructionMax * d.DestructionIncomingDamagePercentPerPoint, "0")}%).";
 
@@ -214,7 +214,7 @@ namespace Fbt.View
                     .Stat("Эффект стака", $"{DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.Red1ShredDamageAmpPerStack, "0.#")}%")} входящего урона · −{DescriptionBlocks.Num(d.Red1ShredMoveSpeedPercentPerTick, "0.#")}% бега и поворота {DescriptionBlocks.Muted($"(до {DescriptionBlocks.Num(d.Red1ShredMaxMoveSpeedSlowPercent, "0")}%)")}")
                     .Talent("red", $"РАЗРУШЕНИЕ (0–{DescriptionBlocks.Num(d.DestructionMax, "0")})",
                         $"Копится от урона способностей ({DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(destGain, "0.##")}")} за 100 урона), снижается на −{DescriptionBlocks.Num(d.DestructionLossPer100DamageTaken, "0.##")} за 100 полученного урона. " +
-                        $"До {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionStatsPerPoint, "0.#")}")} ловкости, " +
+                        $"До {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionStatsPerPoint, "0.#")}")} ко всем атрибутам, " +
                         $"до {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(d.DestructionMax * d.DestructionMoveSpeedPerPoint, "0")}")} скорости передвижения и " +
                         $"+{DescriptionBlocks.Num(d.DestructionIncomingDamagePercentPerPoint, "0.#")}% входящего урона за очко. " +
                         $"Ускоряет рывок D (атака-перемещение) и клона F на +1% за очко (до {DescriptionBlocks.Accent("×2")} при 100%); при 100% рывок D проходит сквозь здания. Сохраняется между раундами, но сбрасывается при смерти.")

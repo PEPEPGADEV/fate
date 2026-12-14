@@ -23,6 +23,9 @@ namespace Fbt.Core
         FakeHeroKilled,
         PropShocked,
         ItemBroken,
+        GoldTransferred,
+        ItemTransferred,
+        ItemCombined,
     }
 
     /// <summary>

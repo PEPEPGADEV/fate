@@ -51,6 +51,105 @@ namespace Fbt.View
             return tex;
         }
 
+        static Texture2D LoadMegaIcon(ItemId id, ItemId first, ItemId second)
+        {
+            string key = $"__mega_{(int)id}";
+            if (iconCache.TryGetValue(key, out var cached)) return cached;
+            var texA = IconOf(first);
+            var texB = IconOf(second);
+            if (texA == null) return texB;
+            if (texB == null || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                iconCache[key] = texA;
+                return texA;
+            }
+            var built = BuildCompositeMegaIcon(texA, texB);
+            iconCache[key] = built != null ? built : texA;
+            return iconCache[key];
+        }
+
+        static Texture2D BuildCompositeMegaIcon(Texture2D texA, Texture2D texB)
+        {
+            const int Size = 128;
+            var pixA = ReadTexturePixels(texA, Size);
+            var pixB = ReadTexturePixels(texB, Size);
+            if (pixA == null || pixB == null) return null;
+
+            var outPix = new Color32[Size * Size];
+            var seamCyan = new Color(0.32f, 0.90f, 1.00f, 1f);
+            var seamGold = new Color(1.00f, 0.78f, 0.28f, 1f);
+            var frameGold = new Color(0.95f, 0.64f, 0.22f, 1f);
+            var frameInner = new Color(0.28f, 0.84f, 1.00f, 1f);
+
+            for (int y = 0; y < Size; y++)
+            {
+                float ny = (y + 0.5f) / Size;
+                for (int x = 0; x < Size; x++)
+                {
+                    float nx = (x + 0.5f) / Size;
+                    // Unity Texture2D y=0 is bottom; upper-left has (ny > nx), lower-right has (ny < nx).
+                    float diag = ny - nx;
+                    int idx = y * Size + x;
+                    Color c = diag >= 0f ? (Color)pixA[idx] : (Color)pixB[idx];
+
+                    float absDiag = Mathf.Abs(diag);
+                    if (absDiag < 0.048f)
+                    {
+                        float t = 1f - absDiag / 0.048f;
+                        float mix = Mathf.Clamp01((nx + ny) * 0.5f);
+                        var seam = Color.Lerp(seamCyan, seamGold, mix);
+                        float glow = absDiag < 0.014f ? 0.92f : t * t * 0.72f;
+                        c = Color.Lerp(c, seam, glow);
+                    }
+
+                    int edge = Mathf.Min(Mathf.Min(x, Size - 1 - x), Mathf.Min(y, Size - 1 - y));
+                    if (edge < 3)
+                        c = Color.Lerp(c, frameGold, edge < 2 ? 0.92f : 0.65f);
+                    else if (edge < 5)
+                        c = Color.Lerp(c, frameInner, 0.42f);
+
+                    c.a = 1f;
+                    outPix[idx] = c;
+                }
+            }
+
+            var result = new Texture2D(Size, Size, TextureFormat.RGBA32, mipChain: false)
+            {
+                name = $"MegaItemIcon_{texA.name}_{texB.name}",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.HideAndDontSave,
+            };
+            result.SetPixels32(outPix);
+            result.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+            return result;
+        }
+
+        static Color32[] ReadTexturePixels(Texture2D src, int size)
+        {
+            var rt = RenderTexture.GetTemporary(size, size, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var prev = RenderTexture.active;
+            try
+            {
+                Graphics.Blit(src, rt);
+                RenderTexture.active = rt;
+                var scratch = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false);
+                scratch.ReadPixels(new Rect(0, 0, size, size), 0, 0, recalculateMipMaps: false);
+                var pixels = scratch.GetPixels32();
+                Object.DestroyImmediate(scratch);
+                return pixels;
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                RenderTexture.active = prev;
+                RenderTexture.ReleaseTemporary(rt);
+            }
+        }
+
         public static Texture2D RelicTokenIcon => LoadIcon("Hud/item_hero_relic");
 
         public static Texture2D IconOf(ItemId id) => id switch
@@ -86,6 +185,10 @@ namespace Fbt.View
             ItemId.Strashilka => LoadIcon("Hud/item_ward_sentry"),
             ItemId.TeterivBeer => LoadIcon("Hud/item_teteriv_beer"),
             ItemId.CraftBeer => LoadIcon("Hud/item_craft_beer"),
+            ItemId.MegaPigShroom => LoadMegaIcon(ItemId.MegaPigShroom, ItemId.FatePig, ItemId.DoomShroom),
+            ItemId.MegaStrashilkaSquash => LoadMegaIcon(ItemId.MegaStrashilkaSquash, ItemId.Strashilka, ItemId.Squash),
+            ItemId.MegaBlinkShroom => LoadMegaIcon(ItemId.MegaBlinkShroom, ItemId.BlinkDagger, ItemId.DoomShroom),
+            ItemId.MegaShadowGuard => LoadMegaIcon(ItemId.MegaShadowGuard, ItemId.GuardCharm, ItemId.VanishStep),
             _ => null,
         };
 
@@ -122,6 +225,10 @@ namespace Fbt.View
             ItemId.Strashilka => "Страшилка",
             ItemId.TeterivBeer => "Пиво \"Тетерiв\"",
             ItemId.CraftBeer => "Пиво",
+            ItemId.MegaPigShroom => "Грибосвин Судьбы",
+            ItemId.MegaStrashilkaSquash => "Кабачковая Страшилка",
+            ItemId.MegaBlinkShroom => "Взрывной Блинк",
+            ItemId.MegaShadowGuard => "Оберег Теней",
             _ => "Предмет",
         };
 
@@ -330,7 +437,7 @@ namespace Fbt.View
                         .Summary("Мгновенно переносит героя к выбранной точке и даёт короткую невидимость.")
                         .Stat("Дальность", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.BlinkDaggerRange, "0"))}")
                         .Stat("Невидимость", DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.BlinkDaggerInvisDuration, "0.#")))
-                        .Note("Ломается и исчезает после применения или получения урона.")
+                        .Note("Одноразовый: исчезает после применения · не пропадает при получении урона.")
                         .ToString();
                 case ItemId.Contract:
                     return DescriptionBlocks.Create()
@@ -352,6 +459,36 @@ namespace Fbt.View
                         .Summary("Мгновенно заряжает до максимума уникальный ресурс героя. После применения исчезает (перезарядка сохраняется на герое).")
                         .Stat("Эффект", "Зеницу — полный запас заряда (10/12) · Веспа — активный Син (1000) · Ли Шувэнь — Гармония и/или Разрушение (100) · Лэй Хэн — полный барабан обычных патронов (6/8) · Металлическая Бита — Боевой дух (100/150) · Билли — полный барабан (6)")
                         .Note("Мгновенное применение без прерывания подготовки · не тратит одноразовую перезарядку Лэй Хэна · у Икки нет уникального ресурса · нельзя скопировать Проекцией Широ.")
+                        .ToString();
+                case ItemId.MegaPigShroom:
+                    return DescriptionBlocks.Create()
+                        .Summary("Запускает Свинью Судьбы с растущим на спине Взрывным грибом. По завершении полёта оба заряда взрываются вместе.")
+                        .Stat("Взрыв свиньи", $"радиус до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.FatePigMaxRadius, "0"))} {DescriptionBlocks.Muted("· до")} {DescriptionBlocks.Damage(ItemCatalog.FatePigMaxDamage, null, isPure: false)} {DescriptionBlocks.Muted("· оглушение до")} {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.FatePigMaxStun, "0.#"))} {DescriptionBlocks.Muted("(задевает всех)")}")
+                        .Stat("Взрыв гриба", $"центр {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomInnerRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.DoomShroomInnerDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomInnerStun, "0.#"))} {DescriptionBlocks.Muted($"· кольцо {DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))} {DescriptionBlocks.Muted("(только враги)")}")
+                        .Stat("Накопление", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.FatePigChargeTime, "0.#"))} {DescriptionBlocks.Muted("· всегда LVL 3 · отражается при парировании")}")
+                        .Note("Мега-предмет синтеза Широ (Свинья Судьбы + Взрывной гриб) · складывается в стопку.")
+                        .ToString();
+                case ItemId.MegaStrashilkaSquash:
+                    return DescriptionBlocks.Create()
+                        .Summary("Устанавливает скрытый от врагов сундук Страшилки, внутри которого спрятан Кабачок. При срабатывании на врагов обрушиваются оглушение с блокировкой печатей, выпрыгивающий прямо из сундука Кабачок и Охотник.")
+                        .Stat("Сундук и Охотник", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.StrashilkaRadius, "0"))} · оглушение и блок печатей {DescriptionBlocks.Ctrl($"{DescriptionBlocks.Num(ItemCatalog.StrashilkaMinStunDuration, "0.#")}–{DescriptionBlocks.Sec(ItemCatalog.StrashilkaStunDuration, "0.#")}")} · серия Охотника")
+                        .Stat("Кабачок (LVL 2)", $"прямой удар {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.SquashDirectRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.SquashDirectDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashDirectStunDuration, "0.#"))} в блин {DescriptionBlocks.Muted($"· край {DescriptionBlocks.Num(ItemCatalog.SquashImpactRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.SquashDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.SquashStunDuration, "0.#"))}")
+                        .Stat("Дальность установки", DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0")))
+                        .Note("Мега-предмет синтеза Широ (Страшилка + Кабачок) · скрыт от врагов до срабатывания.")
+                        .ToString();
+                case ItemId.MegaBlinkShroom:
+                    return DescriptionBlocks.Create()
+                        .Summary($"Мгновенно переносит героя к выбранной точке с короткой невидимостью и оставляет на месте старта растущий Взрывной гриб ({DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.DoomShroomFuseDuration, "0.#"))}).")
+                        .Stat("Перенос", $"до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.BlinkDaggerRange, "0"))} {DescriptionBlocks.Muted("· невидимость")} {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.BlinkDaggerInvisDuration, "0.#"))}")
+                        .Stat("Гриб на старте", $"центр {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.DoomShroomInnerRadius, "0"))}: {DescriptionBlocks.Damage(ItemCatalog.DoomShroomInnerDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomInnerStun, "0.#"))} {DescriptionBlocks.Muted($"· кольцо {DescriptionBlocks.Num(ItemCatalog.DoomShroomOuterRadius, "0")}:")} {DescriptionBlocks.Damage(ItemCatalog.DoomShroomOuterDamage, null, isPure: false)} · {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ItemCatalog.DoomShroomOuterStun, "0.#"))}")
+                        .Note("Мега-предмет синтеза Широ (Блинк Даггер + Взрывной гриб) · одноразовый · не пропадает при получении урона · гриб не задевает союзников.")
+                        .ToString();
+                case ItemId.MegaShadowGuard:
+                    return DescriptionBlocks.Create()
+                        .Summary("Мгновенно окружает героя постоянной круговой защитой и запускает уход в тень с полной неуязвимостью и переносом.")
+                        .Stat("Круговая защита", $"{DescriptionBlocks.Guard($"LVL {ItemCatalog.GuardCharmLevel}")} на {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.MegaShadowGuardDefenseDuration, "0.#"))} {DescriptionBlocks.Muted("(прикрывает задержку и 1 с после появления)")}")
+                        .Stat("Уход в тень", $"задержка {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.VanishStepHideDelay, "0.#"))} → скрытие {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.VanishStepHideDuration, "0.#"))} · перенос до {DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.VanishStepBlinkRange, "0"))}")
+                        .Note("Мега-предмет синтеза Широ (Оберег защиты + Шаг в тень) · постоянный (не расходуется).")
                         .ToString();
                 default:
                     return "";

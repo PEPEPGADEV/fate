@@ -325,7 +325,10 @@ namespace Fbt.View
             Vector3 startPos;
             if (casterVisible)
             {
-                Transform hand = hv.ShowCableThisFrame ? (hv.LeftHandBone ?? hv.HandBone) : hv.HandBone;
+                bool useLeftHand = hv.PoseRig != null && hv.PoseRig.AirQCastElapsed < HeiAirQCastDuration
+                    ? hv.PoseRig.AirQUsesLeftHand
+                    : hv.ShowCableThisFrame;
+                Transform hand = useLeftHand ? (hv.LeftHandBone ?? hv.HandBone) : hv.HandBone;
                 startPos = hand != null ? hand.position : ownerEntry.Transform.position + Vector3.up * 0.95f;
                 if (startPos.y > groundTip.y + 0.35f)
                     tipWorld.y = Mathf.Lerp(startPos.y, groundTip.y, Mathf.Clamp01(liveProj.Traveled / Mathf.Min(360f, Mathf.Max(140f, (q?.Range ?? 1150f) * 0.35f))));

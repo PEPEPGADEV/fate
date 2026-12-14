@@ -6,8 +6,8 @@ namespace Fbt.View
 {
     public static partial class HudModifiers
     {
-        static Texture2D shiroPassiveIcon, shiroPassiveCompleteIcon, shiroFIcon;
-        static bool shiroPassiveTried, shiroPassiveCompleteTried, shiroFTried;
+        static Texture2D shiroPassiveIcon, shiroPassiveCompleteIcon, shiroFIcon, rinFIcon;
+        static bool shiroPassiveTried, shiroPassiveCompleteTried, shiroFTried, rinFTried;
         static readonly string[] ShiroStageBadges = { "ЭТ.0", "ЭТ.1", "ЭТ.2", "ЭТ.3", "ЭТ.4", "ЭТ.5", "ЭТ.6", "ЭТ.7" };
         static readonly string[] ShiroStageTitles =
         {
@@ -86,6 +86,30 @@ namespace Fbt.View
                     Title = "Орбита мечей Широ",
                     Description = includeTooltipText
                         ? $"Осталось мечей: {orbit.Swords} / {orbit.MaxSwords} (LVL {orbit.SwordLevel}). Автоматически перехватывают вражеские рывки и снаряды. Восстановление +1 меч каждые {orbit.RegenInterval:0} с ({orbit.RegenTimer:0.0} с)."
+                        : null,
+                });
+            }
+
+            if (RinFieldLockModifier.Of(unit) is RinFieldLockModifier rinLock)
+            {
+                var icon = LoadShiroIcon(ref rinFIcon, ref rinFTried, "Hud/rin_f");
+                int slowPct = Mathf.RoundToInt(rinLock.MoveSlowPercent);
+                var field = RinBoundedField.Of(rinLock.Caster);
+                int lvl = field != null ? field.ActiveFieldLevel : (rinLock.RevealsTrueSight ? 3 : 2);
+                results.Add(new HudBuffInfo
+                {
+                    Key = "rin_field_lock",
+                    Kind = HudBuffKind.Debuff,
+                    Icon = icon,
+                    Glyph = icon == null ? "ПОЛЕ" : null,
+                    Badge = $"−{slowPct}%",
+                    Remaining = rinLock.Remaining,
+                    Fraction = rinLock.TotalDuration > 0f ? Mathf.Clamp01(rinLock.Remaining / rinLock.TotalDuration) : -1f,
+                    CombatLevel = lvl,
+                    Title = "Поле Тосаки",
+                    Description = includeTooltipText
+                        ? $"Телепортация заблокирована, скорость передвижения −{slowPct}%. Нельзя выйти пешком; рывки до LVL {lvl} останавливаются взрывом самоцвета."
+                          + (rinLock.RevealsTrueSight ? " Цель раскрыта истинным зрением." : "")
                         : null,
                 });
             }

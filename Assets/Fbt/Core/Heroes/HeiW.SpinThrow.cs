@@ -92,6 +92,15 @@ namespace Fbt.Core
             TowSpinActive = true;
             TowSpinElapsed = 0f;
             TowSpinDuration = TowSpinDurationConst;
+            var q = HeiQ.Of(caster);
+            if (q != null)
+            {
+                float spinFloor = TowSpinDurationConst + 0.15f;
+                if (TowTargetId >= 0 && sim.IsAuthority && sim.GetUnit(TowTargetId) is Unit spinVictim
+                    && HeiWireTetherModifier.Of(spinVictim, caster) is HeiWireTetherModifier spinTether)
+                    spinTether.Remaining = MathF.Max(spinTether.Remaining, spinFloor);
+                q.RecastRemaining = MathF.Max(q.RecastRemaining, spinFloor);
+            }
             TowSpinStartAngle = startAngle;
             TowSpinTotalArc = totalArc;
             TowSpinStartRadius = startRadius;

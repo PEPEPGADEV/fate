@@ -35,18 +35,19 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void R_SwapsOnlyQWE_PreservesMovementAndCastEvents_BreaksInvisibility()
+        public void R_SwapsOnlyQWE_PreservesMovementCastEventsAndInvisibility()
         {
             sim.IssueMove(ikki, new Vector2(1000f, 0f));
             sim.ApplyModifier<InvisibleModifier>(ikki, ikki, 1f);
             Toggle();
             Assert.IsTrue(Book.Open);
             Assert.AreEqual(new Vector2(1000f, 0f), ikki.MoveTarget);
-            Assert.IsFalse(ikki.IsInvisible);
+            Assert.IsTrue(ikki.IsInvisible, "Opening the Book must preserve invisibility");
             Assert.AreEqual(-1, ikki.LastCastTick);
             for (int i = 0; i < 3; i++) Assert.AreSame(Book.Dashes[i], sim.ActiveForm(ikki, i));
             Assert.AreSame(ikki.Abilities[4], sim.ActiveForm(ikki, 4));
             Toggle();
+            Assert.IsTrue(ikki.IsInvisible, "Closing the Book must preserve invisibility");
             for (int i = 0; i < 3; i++) Assert.AreSame(ikki.Abilities[i], sim.ActiveForm(ikki, i));
         }
 
@@ -415,18 +416,45 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void BookE_AlreadyAtContact_FacesTargetAndAppliesBookMasteryInvisibility()
+        public void BookE_WithBookMastery_LandsBehindTargetAndAppliesInvisAndEmpoweredQ()
         {
             Assert.IsTrue(TalentCatalog.TryGetNode(ikki.Loadout, IkkiTalents.BookMastery, out var node));
             Assert.IsTrue(sim.AddTalentCurrency(ikki, node.Tier, node.Cost));
             Assert.IsTrue(sim.UnlockTalent(ikki, IkkiTalents.BookMastery));
+            // Target at (-100, 0) facing +X -> behind is at (-212, 0).
             var ally = Target(0, -100f);
+            Simulation.Face(ally, Vector2.UnitX, instant: true);
             Toggle();
             Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, ally.Id, ally.Position)));
             Assert.IsFalse(Book.Open);
+            Assert.IsNotNull(ikki.Dash, "With BookMastery, Book E dashes behind target even when starting in front");
+            Assert.IsTrue(ikki.Dash.TargetBehind);
+            Assert.IsTrue(ikki.IsInvisible, "Book E grants BookMastery invisibility");
+            Assert.IsNotNull(IkkiBookEmpowerModifier.Of(ikki));
+            Run(0.3);
             Assert.IsNull(ikki.Dash);
-            Assert.Less(ikki.Facing.X, -0.99f, "Point-blank Book E turns toward target");
-            Assert.IsTrue(ikki.IsInvisible, "Point-blank Book E grants BookMastery invisibility");
+            Assert.AreEqual(-212f, ikki.Position.X, 2f, "Ikki lands 112 u behind target");
+            Assert.Greater(ikki.Facing.X, 0.99f, "Ikki turns to face target's back");
+            Assert.IsNotNull(IkkiBookEmpowerModifier.Of(ikki));
+        }
+
+        [Test]
+        public void BookE_CapsPursuitTravelTo125PctAndDropsTrackingWhenTargetEscapesFar()
+        {
+            var target = Target(1, 750f);
+            Toggle();
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, target.Id, target.Position)));
+            Assert.IsNotNull(ikki.Dash);
+            Assert.AreEqual(1000f, ikki.Dash.MaxTrackDistance, 1e-3f);
+
+            // Target blinks 1500 u away (> 1000 u pursuit cap) -> tracking stops immediately.
+            target.Position = new Vector2(1800f, 0f);
+            sim.Step();
+            Assert.AreEqual(-1, ikki.Dash.TargetUnitId, "Book E must drop tracking when target escapes past max pursuit distance");
+
+            Run(1.0);
+            Assert.IsNull(ikki.Dash);
+            Assert.LessOrEqual(ikki.Position.X, 1005f, "Book E must never travel beyond 1.25x cast range (1000 u)");
         }
 
         [Test]

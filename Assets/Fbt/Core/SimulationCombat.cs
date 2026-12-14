@@ -19,10 +19,46 @@ namespace Fbt.Core
         /// <summary>Recent-damage window (simulated seconds) during which an enemy hero earns an assist on kill.</summary>
         public const float AssistWindowSeconds = 15f;
 
+        internal const int ElectrifiedPropDamageCode = -10000;
+        internal const int BleedDamageCode = -(int)ItemId.VespaRelic - 2;
+
         internal int activeDamageAbilityCode = int.MinValue;
+        internal bool activeDamageFromMaster;
         internal DamageSourceKind activeDamageSource;
         internal bool activeDamageIsProjectile;
         readonly List<int> killAssisters = new List<int>(8);
+
+        internal readonly struct DamageAttributionScope : IDisposable
+        {
+            readonly Simulation sim;
+            readonly int prevCode;
+            readonly bool prevMaster;
+
+            internal DamageAttributionScope(Simulation sim, int code, bool fromMaster)
+            {
+                this.sim = sim;
+                prevCode = sim.activeDamageAbilityCode;
+                prevMaster = sim.activeDamageFromMaster;
+                sim.activeDamageAbilityCode = code;
+                sim.activeDamageFromMaster = fromMaster;
+            }
+
+            public void Dispose()
+            {
+                sim.activeDamageAbilityCode = prevCode;
+                sim.activeDamageFromMaster = prevMaster;
+            }
+        }
+
+        internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex) =>
+            new DamageAttributionScope(this, abilityIndex, owner != null && owner.Kind == UnitKind.Master);
+
+        internal DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability) =>
+            new DamageAttributionScope(this, owner != null && ability != null ? owner.abilities.IndexOf(ability) : int.MinValue,
+                owner != null && owner.Kind == UnitKind.Master);
+
+        internal DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false) =>
+            new DamageAttributionScope(this, code, fromMaster);
 
         void RecordHeroKillStats(Unit victim, Unit killer)
         {
@@ -55,7 +91,10 @@ namespace Fbt.Core
                 if (u.Kind != UnitKind.Hero) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is IHeroKillListener listener)
-                        listener.OnAnyHeroKilled(this, u, victim, killer, killAssisters);
+                    {
+                        using (BeginAbilityDamageScope(u, a))
+                            listener.OnAnyHeroKilled(this, u, victim, killer, killAssisters);
+                    }
             }
             killAssisters.Clear();
         }
@@ -77,7 +116,10 @@ namespace Fbt.Core
                 {
                     if (units[i].Team == target.Team) continue;
                     for (int a = 0; a < units[i].abilities.Count; a++)
-                        units[i].abilities[a].OnEnemyDispelled(this, units[i], target, strong);
+                    {
+                        using (BeginAbilityDamageScope(units[i], a))
+                            units[i].abilities[a].OnEnemyDispelled(this, units[i], target, strong);
+                    }
                 }
             }
         }
@@ -339,7 +381,10 @@ namespace Fbt.Core
                 if (!d.Persistent) target.modifiers.Remove(d);
                 EmitEvent(target.Id, SimEventKind.DefensePierced);
                 if (!d.Persistent && d.SourceAbility >= 0 && d.SourceAbility < target.abilities.Count)
-                    target.abilities[d.SourceAbility].OnDefensePierced(this, target);
+                {
+                    using (BeginAbilityDamageScope(target, d.SourceAbility))
+                        target.abilities[d.SourceAbility].OnDefensePierced(this, target);
+                }
                 return DefenseResult.Pierced;
             }
             bool wantsParry = d.Parry != ParryKind.None && canParry
@@ -354,7 +399,10 @@ namespace Fbt.Core
                 : d.Angle < 360f ? target.Facing : -travel;
             // The normal is taken first, so the callback may turn the target or end the defense.
             if (d.SourceAbility >= 0 && d.SourceAbility < target.abilities.Count)
-                target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
+            {
+                using (BeginAbilityDamageScope(target, d.SourceAbility))
+                    target.abilities[d.SourceAbility].OnDefenseParried(this, target, travel);
+            }
             EmitEvent(target.Id, SimEventKind.DefenseParried);
             return DefenseResult.Parried;
         }
@@ -364,9 +412,15 @@ namespace Fbt.Core
             if (target == null) return;
             float safeDmg = Math.Max(0f, blockedDamage);
             if (defense != null && defense.SourceAbility >= 0 && defense.SourceAbility < target.abilities.Count && safeDmg > 0f)
-                target.abilities[defense.SourceAbility].OnDefenseBlockedDamage(this, target, safeDmg, parried);
+            {
+                using (BeginAbilityDamageScope(target, defense.SourceAbility))
+                    target.abilities[defense.SourceAbility].OnDefenseBlockedDamage(this, target, safeDmg, parried);
+            }
             if (attackerAbility != null && attacker != null)
-                attackerAbility.OnAttackBlockedByDefense(this, attacker, target, safeDmg, parried);
+            {
+                using (BeginAbilityDamageScope(attacker, attackerAbility))
+                    attackerAbility.OnAttackBlockedByDefense(this, attacker, target, safeDmg, parried);
+            }
         }
 
         /// <summary>Estimates post-mitigation damage that <paramref name="source"/> would deal to <paramref name="target"/> without mutating state.</summary>
@@ -586,13 +640,19 @@ namespace Fbt.Core
                     if (caster != null && caster.Team != target.Team)
                     {
                         for (int i = 0; i < target.abilities.Count; i++)
-                            target.abilities[i].OnOwnerStunnedBy(this, target, caster, existing);
+                        {
+                            using (BeginAbilityDamageScope(target, i))
+                                target.abilities[i].OnOwnerStunnedBy(this, target, caster, existing);
+                        }
                     }
                 }
                 if (existing.Silences && target.Casting != null && caster != null && caster.Team != target.Team)
                 {
                     for (int i = 0; i < target.abilities.Count; i++)
-                        target.abilities[i].OnOwnerCastInterruptedBy(this, target, caster);
+                    {
+                        using (BeginAbilityDamageScope(target, i))
+                            target.abilities[i].OnOwnerCastInterruptedBy(this, target, caster);
+                    }
                 }
                 return existing;
             }
@@ -605,17 +665,26 @@ namespace Fbt.Core
             {
                 RemoveVisibleVanishStep(target);
                 for (int i = 0; i < target.abilities.Count; i++)
-                    target.abilities[i].OnOwnerStunned(this, target, subTick: true);
+                {
+                    using (BeginAbilityDamageScope(target, i))
+                        target.abilities[i].OnOwnerStunned(this, target, subTick: true);
+                }
                 if (caster != null && caster.Team != target.Team)
                 {
                     for (int i = 0; i < target.abilities.Count; i++)
-                        target.abilities[i].OnOwnerStunnedBy(this, target, caster, modifier);
+                    {
+                        using (BeginAbilityDamageScope(target, i))
+                            target.abilities[i].OnOwnerStunnedBy(this, target, caster, modifier);
+                    }
                 }
             }
             if (modifier.Silences && target.Casting != null && caster != null && caster.Team != target.Team)
             {
                 for (int i = 0; i < target.abilities.Count; i++)
-                    target.abilities[i].OnOwnerCastInterruptedBy(this, target, caster);
+                {
+                    using (BeginAbilityDamageScope(target, i))
+                        target.abilities[i].OnOwnerCastInterruptedBy(this, target, caster);
+                }
             }
             return modifier;
         }
@@ -724,7 +793,10 @@ namespace Fbt.Core
             {
                 if (IsCounterBlocked(source, target)) return 0f;
                 for (int i = 0; i < target.abilities.Count; i++)
-                    if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
+                {
+                    using (BeginAbilityDamageScope(target, i))
+                        if (target.abilities[i].TryInterceptDamage(this, target, source, amount)) return 0f;
+                }
                 if (!inAllyRedirectDamage && target.Kind == UnitKind.Hero)
                 {
                     for (int i = 0; i < units.Count; i++)
@@ -733,9 +805,12 @@ namespace Fbt.Core
                         if (ally == target || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
                         for (int a = 0; a < ally.abilities.Count; a++)
                         {
-                            if (ally.abilities[a] is IAllyDamageInterceptor interceptor
-                                && interceptor.InterceptAllyHeroDamage(this, ally, target, source, ref amount, isDoT))
-                                return 0f;
+                            if (ally.abilities[a] is IAllyDamageInterceptor interceptor)
+                            {
+                                using (BeginAbilityDamageScope(ally, a))
+                                    if (interceptor.InterceptAllyHeroDamage(this, ally, target, source, ref amount, isDoT))
+                                        return 0f;
+                            }
                         }
                         if (amount <= 1e-4f) return 0f;
                     }
@@ -760,7 +835,10 @@ namespace Fbt.Core
                         if (source.modifiers[i].RemovedOnDealDamage)
                             source.modifiers.RemoveAt(i);
                     for (int i = 0; i < source.abilities.Count; i++)
-                        source.abilities[i].OnOwnerDealtDamage(this, source, target, masterDealt);
+                    {
+                        using (BeginAbilityDamageScope(source, i))
+                            source.abilities[i].OnOwnerDealtDamage(this, source, target, masterDealt);
+                    }
                 }
                 MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
                 return masterDealt;
@@ -776,7 +854,10 @@ namespace Fbt.Core
                 if (!preventDeath)
                 {
                     for (int i = 0; i < target.abilities.Count; i++)
-                        if (target.abilities[i].TryPreventLethalDamage(this, target, source, remaining)) { preventDeath = true; break; }
+                    {
+                        using (BeginAbilityDamageScope(target, i))
+                            if (target.abilities[i].TryPreventLethalDamage(this, target, source, remaining)) { preventDeath = true; break; }
+                    }
                 }
             }
             float hpDealt;
@@ -801,27 +882,88 @@ namespace Fbt.Core
                     attackerHero.TotalDamageDealt += dealt;
                     target.LastDamageSourceHeroId = attackerHero.Id;
                     target.recentDamageTicks[attackerHero.Id] = Tick;
-                    target.LastDamageAbilityCode = activeDamageAbilityCode != int.MinValue
+                    int resolvedCode = activeDamageAbilityCode != int.MinValue
                         ? activeDamageAbilityCode
                         : source == attackerHero && source.Dash != null ? source.Dash.AbilityIndex
                         : source == attackerHero && source.LastExecuteTick == Tick ? source.LastExecuteAbility
                         : -1;
+                    target.LastDamageAbilityCode = resolvedCode == ElectrifiedPropDamageCode ? -1 : resolvedCode;
+
+                    var recapDmgType = activeDamageSource == DamageSourceKind.BasicAttack
+                        ? DeathRecapDamageType.Attack
+                        : preResistanceAmount > 0f
+                            ? DeathRecapDamageType.Magical
+                            : DeathRecapDamageType.Pure;
+                    DeathRecapSourceKind recapKind;
+                    short recapIdx;
+                    if (activeDamageSource == DamageSourceKind.BasicAttack)
+                    {
+                        recapKind = DeathRecapSourceKind.BasicAttack;
+                        recapIdx = -1;
+                    }
+                    else if (resolvedCode == ElectrifiedPropDamageCode)
+                    {
+                        recapKind = DeathRecapSourceKind.ElectrifiedProp;
+                        recapIdx = -1;
+                    }
+                    else if (activeDamageSource == DamageSourceKind.DamageOverTime && resolvedCode == BleedDamageCode)
+                    {
+                        recapKind = DeathRecapSourceKind.Bleed;
+                        recapIdx = -1;
+                    }
+                    else if (resolvedCode <= -2)
+                    {
+                        recapKind = DeathRecapSourceKind.Item;
+                        recapIdx = (short)(-resolvedCode - 2);
+                    }
+                    else if (activeDamageSource == DamageSourceKind.Master || activeDamageFromMaster)
+                    {
+                        recapKind = DeathRecapSourceKind.MasterAbility;
+                        recapIdx = (short)(resolvedCode >= 0 ? resolvedCode : 4);
+                    }
+                    else if (resolvedCode >= 0)
+                    {
+                        recapKind = DeathRecapSourceKind.HeroAbility;
+                        recapIdx = (short)resolvedCode;
+                    }
+                    else
+                    {
+                        recapKind = DeathRecapSourceKind.Unknown;
+                        recapIdx = -1;
+                    }
+                    target.RecordIncomingDamage(attackerHero.Id, recapKind, recapIdx, recapDmgType, dealt, absorbed, Tick);
                 }
                 if (source != null && source != target && source.Team != target.Team)
                 {
                     for (int i = source.modifiers.Count - 1; i >= 0; i--)
                         if (source.modifiers[i].RemovedOnDealDamage)
                             source.modifiers.RemoveAt(i);
+                    bool srcIsMaster = source.Kind == UnitKind.Master;
                     for (int i = 0; i < source.abilities.Count; i++)
-                        source.abilities[i].OnOwnerDealtDamage(this, source, target, dealt);
+                    {
+                        int prevCode = activeDamageAbilityCode;
+                        bool prevMaster = activeDamageFromMaster;
+                        activeDamageAbilityCode = i;
+                        activeDamageFromMaster = srcIsMaster;
+                        try { source.abilities[i].OnOwnerDealtDamage(this, source, target, dealt); }
+                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                    }
                 }
                 if (target.IsAlive)
                 {
                     for (int i = target.modifiers.Count - 1; i >= 0; i--)
                         if (target.modifiers[i].RemovedOnDamage(source, dealt))
                             target.modifiers.RemoveAt(i);
+                    bool tgtIsMaster = target.Kind == UnitKind.Master;
                     for (int i = 0; i < target.abilities.Count; i++)
-                        target.abilities[i].OnOwnerTookDamage(this, target, source, dealt);
+                    {
+                        int prevCode = activeDamageAbilityCode;
+                        bool prevMaster = activeDamageFromMaster;
+                        activeDamageAbilityCode = i;
+                        activeDamageFromMaster = tgtIsMaster;
+                        try { target.abilities[i].OnOwnerTookDamage(this, target, source, dealt); }
+                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                    }
                 }
                 if (target.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != target.Team)
                 {
@@ -831,10 +973,16 @@ namespace Fbt.Core
                         if (ally == target || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
                         for (int a = 0; a < ally.abilities.Count; a++)
                             if (ally.abilities[a] is IAllyDamageListener listener)
-                                listener.OnAllyHeroDamaged(this, ally, target, attackerHero, dealt);
+                            {
+                                int prevCode = activeDamageAbilityCode;
+                                bool prevMaster = activeDamageFromMaster;
+                                activeDamageAbilityCode = a;
+                                activeDamageFromMaster = false;
+                                try { listener.OnAllyHeroDamaged(this, ally, target, attackerHero, dealt); }
+                                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                            }
                     }
                 }
-                if (target.Kind == UnitKind.Hero) BreakFragileItemsOnDamage(target);
                 if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);
             }
             if (!target.IsAlive) Kill(target);
@@ -844,8 +992,12 @@ namespace Fbt.Core
                 && ContractModifier.FindPartnerLink(target, sourceHeroForMult.Id) != null)
             {
                 var prevKind = activeDamageSource;
+                int prevCode = activeDamageAbilityCode;
+                bool prevMaster = activeDamageFromMaster;
                 inContractMirrorDamage = true;
                 activeDamageSource = DamageSourceKind.Proc;
+                activeDamageAbilityCode = -(int)ItemId.Contract - 2;
+                activeDamageFromMaster = false;
                 try
                 {
                     float mirrorAmount = dealt * (ItemCatalog.ContractMirrorDamagePercent / 100f);
@@ -855,6 +1007,8 @@ namespace Fbt.Core
                 {
                     inContractMirrorDamage = false;
                     activeDamageSource = prevKind;
+                    activeDamageAbilityCode = prevCode;
+                    activeDamageFromMaster = prevMaster;
                 }
             }
             return dealt;
@@ -944,7 +1098,10 @@ namespace Fbt.Core
             if (owner == null || remaining == TremorFlavor.None || !target.IsAlive) return;
             for (int i = 0; i < owner.abilities.Count && remaining != TremorFlavor.None; i++)
                 if (owner.abilities[i] is ITremorBurstListener listener)
-                    listener.OnTremorBurst(this, owner, burster, target, stacks, ref remaining, allowFriendly, forceScorch);
+                {
+                    using (BeginAbilityDamageScope(owner, i))
+                        listener.OnTremorBurst(this, owner, burster, target, stacks, ref remaining, allowFriendly, forceScorch);
+                }
         }
     }
 }

@@ -77,7 +77,6 @@ namespace Fbt.View
             public bool LinkCacheValid, CachedLinkAiming, CachedLinkHasCursor;
             public int CachedLinkNodeCount, CachedLinkVisMask, CachedLinkConnectMask;
             public LineRenderer CursorRing;
-            public bool WasPendingGroundSwing;
 
             public readonly GameObject[] FlyingRoots = new GameObject[HeiDaggerNetMaxFlying];
             public readonly Transform[] FlyingMeshes = new Transform[HeiDaggerNetMaxFlying];
@@ -148,7 +147,6 @@ namespace Fbt.View
                 rig.NodeAges[i] = 99f;
             }
             if (rig.CursorRing != null) rig.CursorRing.enabled = false;
-            rig.WasPendingGroundSwing = false;
             for (int i = 0; i < HeiDaggerNetMaxPairs; i++)
             {
                 if (rig.WireFilaments[i] != null) rig.WireFilaments[i].enabled = false;
@@ -412,18 +410,35 @@ namespace Fbt.View
                 if (hasCursor) previewSim = ClampHeiDaggerPreviewSim(unit, input.GroundCursor, net.GroundAttackRange(unit));
             }
 
-            // Guarantee crisp throw animation for standing & moving ground A-click swings (moving plays on Layer 1 upper body).
+            // Guarantee crisp throw animation for standing & moving ground A-click swings (stored on RunThrowRig so even the first throw never restarts per frame).
             bool inGroundSwing = net != null && net.PendingGroundThrow
                 && net.ThrowSwingRemaining > 1e-4f && net.ThrowSwingRemaining <= net.AttackPoint + 0.025f;
-            bool hadPendingRig = heiDaggerNetRigs.TryGetValue(unit.Id, out var existingRig);
+            hv.RunThrowRig ??= new HeiRunThrowRig();
+            var rt = hv.RunThrowRig;
+            bool wasSwing = rt.WasPendingGroundSwing;
             if (inGroundSwing && e != null && !e.HiddenByFog && !e.MeshHidden)
             {
-                bool wasSwing = hadPendingRig && existingRig != null && existingRig.WasPendingGroundSwing;
-                TriggerHeiGroundDaggerThrowAnim(e, hv, unit, fromSwing: true, Mathf.Max(0.36f, net.ThrowSwingRemaining + 0.22f), forceRestart: !wasSwing);
+                bool moving = unit.MoveTarget.HasValue || rt.LastUnitSpeed > RunThreshold;
+                if (!wasSwing)
+                {
+                    TriggerHeiGroundDaggerThrowAnim(drawnWorld, e, hv, unit, fromSwing: true, Mathf.Max(0.36f, net.ThrowSwingRemaining + 0.22f), forceRestart: true);
+                }
+                else if (moving)
+                {
+                    if (rt.Elapsed >= HeiRunThrowDuration)
+                        TriggerHeiGroundDaggerThrowAnim(drawnWorld, e, hv, unit, fromSwing: true, Mathf.Max(0.36f, net.ThrowSwingRemaining + 0.22f), forceRestart: false);
+                    else
+                        rt.AimWorldDir = ResolveHeiGroundThrowAimDir(drawnWorld, e, unit);
+                }
             }
-            if (hadPendingRig && existingRig != null)
-                existingRig.WasPendingGroundSwing = inGroundSwing;
+            else if (!inGroundSwing && wasSwing && rt.StartedFromSwing && !rt.Released && rt.Elapsed < 0.12f)
+            {
+                // Swing cancelled (e.g. Stop order) before projectile release -> ease smoothly back to locomotion.
+                rt.Elapsed = Mathf.Max(rt.Elapsed, 0.25f);
+            }
+            rt.WasPendingGroundSwing = inGroundSwing;
 
+            bool hadPendingRig = heiDaggerNetRigs.TryGetValue(unit.Id, out var existingRig);
             bool showCursorOnly = showOwnGuides && attackAiming && hasCursor;
             if (nodeCount == 0 && !hasFlying && !showCursorOnly)
             {
@@ -439,7 +454,6 @@ namespace Fbt.View
                 rig = CreateHeiDaggerNetRig(unit.Id, hv);
                 heiDaggerNetRigs[unit.Id] = rig;
             }
-            rig.WasPendingGroundSwing = inGroundSwing;
             UpgradeHeiDaggerNetBladeMeshIfReady(rig, hv);
             if (!rig.Root.activeSelf) rig.Root.SetActive(true);
 
@@ -1139,7 +1153,7 @@ namespace Fbt.View
                 }
                 else
                 {
-                    if (!hidden) TriggerHeiGroundDaggerThrowAnim(e, hv, unit, fromSwing: false, 0.32f, forceRestart: false);
+                    if (!hidden) TriggerHeiGroundDaggerThrowAnim(boundClient?.World, e, hv, unit, fromSwing: false, 0.32f, forceRestart: false);
                     if (!hidden || spotVis) SpawnHeiQElectricSnap(handW, scale: 0.42f, duration: 0.13f, steelRicochet: true);
                 }
                 PlayHeiCueSfxVariant(e, hv, unit, hidden, handW, HeiSfxChannel.BladeThrow, PickHeiKnifeThrowClip,

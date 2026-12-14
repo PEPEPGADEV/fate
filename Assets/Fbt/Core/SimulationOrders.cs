@@ -97,12 +97,18 @@ namespace Fbt.Core
             if (!isInstantToggleCast && (order.Kind == OrderKind.Stop || order.Kind == OrderKind.Move || order.Kind == OrderKind.AttackMove || order.Kind == OrderKind.Cast))
             {
                 for (int i = 0; i < unit.abilities.Count; i++)
-                    if (unit.abilities[i].OnOwnerOrder(this, unit, order)) return true;
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        if (unit.abilities[i].OnOwnerOrder(this, unit, order)) return true;
+                }
             }
             if (order.Kind == OrderKind.Stop)
             {
                 for (int i = 0; i < unit.abilities.Count; i++)
-                    if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
+                }
                 return IssueStop(unit);
             }
             if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
@@ -116,7 +122,10 @@ namespace Fbt.Core
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].BlocksOrder(unit, order)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
+            {
+                using (BeginAbilityDamageScope(unit, i))
+                    if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
+            }
             bool allowCancel = !order.NoCancel;
             switch (order.Kind)
             {
@@ -161,13 +170,18 @@ namespace Fbt.Core
                     if (order.AbilityIndex < 0 || order.AbilityIndex >= unit.abilities.Count) return false;
                     var releaseAbility = ActiveForm(unit, order.AbilityIndex);
                     if (unit.Casting != releaseAbility) return false;
-                    return releaseAbility.TryInterceptCast(this, unit, CastTarget.At(order.Point), out bool releaseHandled)
-                        && releaseHandled;
+                    using (BeginAbilityDamageScope(unit, releaseAbility))
+                        return releaseAbility.TryInterceptCast(this, unit, CastTarget.At(order.Point), out bool releaseHandled)
+                            && releaseHandled;
                 case OrderKind.Interact:
                     if (Rounds.InBuyPhase || IsMasterWithDeadHero(unit)) return false;
                     for (int i = 0; i < unit.abilities.Count; i++)
-                        if (unit.abilities[i] is IGroundZoneInteractAbility zone && zone.TryInteractGroundZone(this, unit, order.Point))
-                            return true;
+                        if (unit.abilities[i] is IGroundZoneInteractAbility zone)
+                        {
+                            using (BeginAbilityDamageScope(unit, i))
+                                if (zone.TryInteractGroundZone(this, unit, order.Point))
+                                    return true;
+                        }
                     return false;
                 default:
                     return false;
@@ -179,10 +193,16 @@ namespace Fbt.Core
             if (Paused || unit == null || !unit.IsAlive || IsEffectivelyStunned(unit))
                 return false;
             if (unit.Casting != null && unit.Casting.CanSteerCast)
-                return unit.Casting.OnCastAim(this, unit, point);
+            {
+                using (BeginAbilityDamageScope(unit, unit.Casting))
+                    return unit.Casting.OnCastAim(this, unit, point);
+            }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].CanSteerActive(unit))
-                    return unit.abilities[i].OnActiveAim(this, unit, point);
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        return unit.abilities[i].OnActiveAim(this, unit, point);
+                }
             return false;
         }
 
@@ -514,10 +534,16 @@ namespace Fbt.Core
                 TriggerBleedOnSkillCast(unit);
                 if (!unit.IsAlive) return true;
                 RecordCastExecute(unit, idx);
-                ability.Execute(this, unit, target);
+                int prevCode = activeDamageAbilityCode;
+                bool prevMaster = activeDamageFromMaster;
+                activeDamageAbilityCode = idx;
+                activeDamageFromMaster = unit.Kind == UnitKind.Master;
+                try { ability.Execute(this, unit, target); }
+                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                 return true;
             }
-            if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
+            using (BeginAbilityDamageScope(unit, ability))
+                if (ability.TryInterceptCast(this, unit, target, out bool handled)) return handled;
             if (unit.HasModifierActionBlocker) return false;
             bool canCast = ability.IsReady && ability.CanCast(this, unit);
             if (canCast && unit.IsAlive && !unit.IsStunned && unit.LockRemaining <= 0f && !unit.HasActionBlocker)
@@ -587,12 +613,17 @@ namespace Fbt.Core
                 // unfinished move turn going, an engine side effect the addon itself works around for book W.
                 unit.FacingGoal = unit.Facing;
             }
-            RecordCastStart(unit, unit.abilities.IndexOf(ability));
+            int startAbIdx = unit.abilities.IndexOf(ability);
+            RecordCastStart(unit, startAbIdx);
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] != ability)
-                    unit.abilities[i].OnOwnerOtherCastStart(this, unit, ability);
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        unit.abilities[i].OnOwnerOtherCastStart(this, unit, ability);
+                }
             unit.CastTarget = target;
-            ability.PrepareCast(this, unit, target);
+            using (BeginAbilityDamageScope(unit, startAbIdx))
+                ability.PrepareCast(this, unit, target);
             float castTime = ability.CastTimeFor(unit, target);
             // Register before reactions so a counter can interrupt the new cast.
             unit.Casting = ability;
@@ -607,7 +638,8 @@ namespace Fbt.Core
                     CancelCastCore(unit, startCooldown: true, beforeCastStart: true);
                 return true;
             }
-            ability.OnCastStart(this, unit);
+            using (BeginAbilityDamageScope(unit, startAbIdx))
+                ability.OnCastStart(this, unit);
             if (unit.Casting == ability && unit.CastRemaining <= 0f)
             {
                 unit.Casting = null;
@@ -731,8 +763,12 @@ namespace Fbt.Core
         bool TryAbilityAttackMoveBlink(Unit unit, Vector2 point)
         {
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i] is IAttackMoveBlinkAbility blink && blink.TryAttackMoveBlink(this, unit, point))
-                    return true;
+                if (unit.abilities[i] is IAttackMoveBlinkAbility blink)
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        if (blink.TryAttackMoveBlink(this, unit, point))
+                            return true;
+                }
             return false;
         }
 
@@ -741,9 +777,12 @@ namespace Fbt.Core
             if (unit == null || unit.IsDisarmed) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i] is IAttackMoveGroundAbility ground
-                    && ground.HasGroundAttackReady(this, unit)
-                    && ground.TryExecuteAttackMoveGround(this, unit, point))
-                    return true;
+                    && ground.HasGroundAttackReady(this, unit))
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        if (ground.TryExecuteAttackMoveGround(this, unit, point))
+                            return true;
+                }
             return false;
         }
 
@@ -762,7 +801,10 @@ namespace Fbt.Core
                 if (u == caster || !u.IsAlive) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is IEnemyCastReactionAbility reaction)
-                        reaction.OnEnemyCastStarted(this, u, caster, isItem: false);
+                    {
+                        using (BeginAbilityDamageScope(u, a))
+                            reaction.OnEnemyCastStarted(this, u, caster, isItem: false);
+                    }
             }
         }
 
@@ -775,7 +817,10 @@ namespace Fbt.Core
                 if (u.Kind != UnitKind.Hero) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a] is ICastAndItemObserver observer)
-                        observer.OnAnyAbilityCastStarted(this, u, caster, ability);
+                    {
+                        using (BeginAbilityDamageScope(u, a))
+                            observer.OnAnyAbilityCastStarted(this, u, caster, ability);
+                    }
             }
         }
 
@@ -788,13 +833,19 @@ namespace Fbt.Core
                 {
                     for (int a = 0; a < u.abilities.Count; a++)
                         if (u.abilities[a] is IEnemyCastReactionAbility reaction)
-                            reaction.OnEnemyCastStarted(this, u, caster, isItem: true);
+                        {
+                            using (BeginAbilityDamageScope(u, a))
+                                reaction.OnEnemyCastStarted(this, u, caster, isItem: true);
+                        }
                 }
                 if (IsAuthority && itemId != ItemId.None && u.Kind == UnitKind.Hero)
                 {
                     for (int a = 0; a < u.abilities.Count; a++)
                         if (u.abilities[a] is ICastAndItemObserver observer)
-                            observer.OnAnyItemUsed(this, u, caster, itemId);
+                        {
+                            using (BeginAbilityDamageScope(u, a))
+                                observer.OnAnyItemUsed(this, u, caster, itemId);
+                        }
                 }
             }
         }
@@ -869,11 +920,20 @@ namespace Fbt.Core
                     return;
                 }
             }
-            RecordCastExecute(caster, caster.abilities.IndexOf(ability));
+            int execIdx = caster.abilities.IndexOf(ability);
+            RecordCastExecute(caster, execIdx);
             for (int i = 0; i < caster.abilities.Count; i++)
                 if (caster.abilities[i] != ability)
-                    caster.abilities[i].OnOwnerOtherCastExecute(this, caster, ability);
-            ability.Execute(this, caster, target);
+                {
+                    using (BeginAbilityDamageScope(caster, i))
+                        caster.abilities[i].OnOwnerOtherCastExecute(this, caster, ability);
+                }
+            int prevCode = activeDamageAbilityCode;
+            bool prevMaster = activeDamageFromMaster;
+            activeDamageAbilityCode = execIdx;
+            activeDamageFromMaster = caster.Kind == UnitKind.Master;
+            try { ability.Execute(this, caster, target); }
+            finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
         }
 
         bool IsGoalOccupiedByBlockingUnit(Unit unit, Vector2 desired, Vector2 goal)

@@ -47,6 +47,7 @@ namespace Fbt.View
         readonly GameNet net;
         readonly PlayerInput playerInput;
         readonly Action<Num.Vector2> onMoveOrder;
+        MapPingController pingController;
         readonly VisualElement container;
         readonly VisualElement canvasHost;
         readonly VisualElement mapImage;
@@ -93,6 +94,21 @@ namespace Fbt.View
         float nextRefreshTime;
 
         public VisualElement Root => container;
+
+        internal void SetPingController(MapPingController controller) => pingController = controller;
+
+        internal bool TryScreenToSimPos(Vector2 screenPos, out Num.Vector2 simPos)
+        {
+            simPos = default;
+            if (container == null || container.style.display == DisplayStyle.None || canvasHost?.panel == null)
+                return false;
+            var panelPos = RuntimePanelUtils.ScreenToPanel(canvasHost.panel, new Vector2(screenPos.x, Screen.height - screenPos.y));
+            var wb = canvasHost.worldBound;
+            if (!wb.Contains(panelPos) || wb.width <= 1f || wb.height <= 1f)
+                return false;
+            simPos = ToSource(new Vector2(panelPos.x - wb.xMin, panelPos.y - wb.yMin), bounds, wb.size);
+            return true;
+        }
 
         public HudMinimap(VisualElement root, GameNet net, PlayerInput playerInput, Action<Num.Vector2> onMoveOrder = null)
         {
@@ -337,6 +353,14 @@ namespace Fbt.View
                 int flags = (m.IsSelf ? 1 : 0) | ((m.ColorKind & 3) << 1) | (m.IsHero ? 8 : 0) | (m.IsMaster ? 16 : 0);
                 hash = Mix(MixQ(MixQ(hash, m.SimPos.X), m.SimPos.Y), flags);
             }
+            var pings = pingController?.ActivePings;
+            int pingCount = pings != null ? pings.Count : 0;
+            hash = Mix(hash, pingCount);
+            for (int i = 0; i < pingCount; i++)
+            {
+                var ping = pings[i];
+                hash = Mix(Mix(MixQ(MixQ(hash, ping.SimPos.X), ping.SimPos.Y), (int)ping.Kind), Mathf.FloorToInt(ping.Age * 24f));
+            }
             return hash;
         }
 
@@ -579,6 +603,13 @@ namespace Fbt.View
             if (e.button == 0)
             {
                 e.StopPropagation();
+                if (e.altKey && pingController != null)
+                {
+                    ReleaseDragCapture();
+                    if (e.ctrlKey) pingController.SendQuickPing(MapPingKind.Danger, simPos, -1);
+                    else pingController.BeginMouseGesture(e.position, simPos, -1);
+                    return;
+                }
                 ReleaseDragCapture();
                 dragging = true;
                 capturedPointerId = e.pointerId;
@@ -741,6 +772,52 @@ namespace Fbt.View
                 else
                 {
                     DrawDot(p, pt, 2.2f, dotColor);
+                }
+            }
+
+            // 2.5. Active team map pings.
+            var pings = pingController?.ActivePings;
+            if (pings != null && pings.Count > 0)
+            {
+                for (int i = 0; i < pings.Count; i++)
+                {
+                    var ping = pings[i];
+                    var pt = ToView(ping.SimPos, bounds, rect.size);
+                    if (!rect.Contains(pt)) continue;
+                    float t = Mathf.Clamp01(ping.Age / Mathf.Max(0.01f, ping.Duration));
+                    float fade = t > 0.78f ? Mathf.Clamp01((1f - t) / 0.22f) : 1f;
+                    var col = MapPingController.ColorOf(ping.Kind);
+                    var core = MapPingController.CoreColorOf(ping.Kind);
+                    for (int wave = 0; wave < 2; wave++)
+                    {
+                        if (ping.Age < wave * 0.42f) continue;
+                        float cycle = (ping.Age * 1.15f + wave * 0.5f) % 1f;
+                        float r = Mathf.Lerp(3f, 22f, 1f - (1f - cycle) * (1f - cycle));
+                        float a = (1f - cycle) * fade;
+                        if (a <= 0.02f) continue;
+                        p.strokeColor = new Color(col.r, col.g, col.b, a * 0.92f);
+                        p.lineWidth = 1.6f;
+                        p.BeginPath();
+                        p.Arc(pt, r, Angle.Degrees(0f), Angle.Degrees(360f));
+                        p.ClosePath();
+                        p.Stroke();
+                    }
+                    if (ping.Kind == MapPingKind.Danger)
+                    {
+                        p.strokeColor = new Color(col.r, col.g, col.b, fade);
+                        p.lineWidth = 2.0f;
+                        p.BeginPath();
+                        p.MoveTo(new Vector2(pt.x - 4.5f, pt.y - 4.5f));
+                        p.LineTo(new Vector2(pt.x + 4.5f, pt.y + 4.5f));
+                        p.MoveTo(new Vector2(pt.x + 4.5f, pt.y - 4.5f));
+                        p.LineTo(new Vector2(pt.x - 4.5f, pt.y + 4.5f));
+                        p.Stroke();
+                    }
+                    else
+                    {
+                        DrawDot(p, pt, 4.4f, new Color(col.r, col.g, col.b, fade * 0.85f));
+                        DrawDot(p, pt, 2.3f, new Color(core.r, core.g, core.b, fade));
+                    }
                 }
             }
 

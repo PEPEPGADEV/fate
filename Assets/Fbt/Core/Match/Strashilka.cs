@@ -34,6 +34,7 @@ namespace Fbt.Core
         public float Timer { get; private set; }
         public float ArmedElapsed { get; private set; }
         public int OpenEvent { get; private set; }
+        public bool HasSquashPayload { get; private set; }
 
         public float CurrentStunDuration => ComputeStunDuration(ArmedElapsed);
 
@@ -55,11 +56,12 @@ namespace Fbt.Core
             return null;
         }
 
-        internal void Arm()
+        internal void Arm(bool hasSquashPayload = false)
         {
             Stage = StrashilkaMineStage.Armed;
             Timer = CheckInterval;
             ArmedElapsed = 0f;
+            HasSquashPayload = hasSquashPayload;
         }
 
         internal void RemoveNow(Unit mine)
@@ -67,6 +69,7 @@ namespace Fbt.Core
             Stage = StrashilkaMineStage.Idle;
             Timer = 0f;
             ArmedElapsed = 0f;
+            HasSquashPayload = false;
             mine.Health = 0f;
         }
 
@@ -130,14 +133,18 @@ namespace Fbt.Core
             }
 
             if (ownerHero != null)
+            {
                 sim.SummonStrashilkaHunter(ownerHero, mine, closest);
+                if (HasSquashPayload)
+                    sim.SummonStrashilkaSquash(ownerHero, mine, closest);
+            }
         }
 
-        internal override bool HasSnapshotState => Stage != StrashilkaMineStage.Idle || Timer != 0f || ArmedElapsed != 0f || OpenEvent != 0;
+        internal override bool HasSnapshotState => Stage != StrashilkaMineStage.Idle || Timer != 0f || ArmedElapsed != 0f || OpenEvent != 0 || HasSquashPayload;
 
         internal override void WriteState(BinaryWriter w)
         {
-            w.Write((byte)Stage);
+            w.Write((byte)((byte)Stage | (HasSquashPayload ? 0x80 : 0)));
             w.Write(Timer);
             w.Write(ArmedElapsed);
             w.Write(OpenEvent);
@@ -145,7 +152,9 @@ namespace Fbt.Core
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            byte st = r.ReadByte();
+            byte raw = r.ReadByte();
+            bool squashPayload = (raw & 0x80) != 0;
+            byte st = (byte)(raw & 0x7F);
             Timer = r.ReadSingle();
             ArmedElapsed = r.ReadSingle();
             OpenEvent = r.ReadInt32();
@@ -154,6 +163,7 @@ namespace Fbt.Core
                 || OpenEvent < 0)
                 throw new InvalidDataException("Bad strashilka mine state.");
             Stage = (StrashilkaMineStage)st;
+            HasSquashPayload = squashPayload;
         }
 
         internal override void ResetSnapshotState()
@@ -162,6 +172,7 @@ namespace Fbt.Core
             Timer = 0f;
             ArmedElapsed = 0f;
             OpenEvent = 0;
+            HasSquashPayload = false;
         }
     }
 
@@ -354,10 +365,13 @@ namespace Fbt.Core
             if (victim != null && victim.IsAlive && victim.IsTargetable)
             {
                 var prevSource = sim.activeDamageSource;
+                int prevCode = sim.activeDamageAbilityCode;
+                bool prevMaster = sim.activeDamageFromMaster;
                 sim.activeDamageSource = DamageSourceKind.Item;
                 sim.activeDamageAbilityCode = -(int)ItemId.Strashilka - 2;
+                sim.activeDamageFromMaster = false;
                 try { sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaHitDamage, isDirect: false); }
-                finally { sim.activeDamageAbilityCode = int.MinValue; sim.activeDamageSource = prevSource; }
+                finally { sim.activeDamageAbilityCode = prevCode; sim.activeDamageFromMaster = prevMaster; sim.activeDamageSource = prevSource; }
                 if (victim.IsAlive && victim.IsTargetable)
                 {
                     float stun = ItemCatalog.StrashilkaHitStun;
@@ -382,10 +396,13 @@ namespace Fbt.Core
             }
             var owner = sim.GetHero(hunter) ?? hunter;
             var prevSource = sim.activeDamageSource;
+            int prevCode = sim.activeDamageAbilityCode;
+            bool prevMaster = sim.activeDamageFromMaster;
             sim.activeDamageSource = DamageSourceKind.Item;
             sim.activeDamageAbilityCode = -(int)ItemId.Strashilka - 2;
+            sim.activeDamageFromMaster = false;
             try { sim.ApplyMagicalDamage(owner, victim, ItemCatalog.StrashilkaThrowDamage, isDirect: false); }
-            finally { sim.activeDamageAbilityCode = int.MinValue; sim.activeDamageSource = prevSource; }
+            finally { sim.activeDamageAbilityCode = prevCode; sim.activeDamageFromMaster = prevMaster; sim.activeDamageSource = prevSource; }
             if (!victim.IsAlive || !victim.IsTargetable) return;
 
             ThrowEvent++;

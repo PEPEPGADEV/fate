@@ -181,20 +181,21 @@ namespace Fbt.Core
             if (TowTargetId >= 0)
             {
                 var victim = sim.GetUnit(TowTargetId);
-                if (victim == null || !victim.IsAlive || !victim.IsTargetable
-                    || victim.IsAnchored || !sim.CanAffect(caster, victim, isDirect: true)
-                    || (sim.IsAuthority && HeiWireTetherModifier.Of(victim, caster) == null)
-                    || q == null || q.TetheredTargetId != victim.Id)
+                bool victimOk = victim != null && victim.IsAlive && victim.IsTargetable
+                    && !victim.IsAnchored && sim.CanAffect(caster, victim, isDirect: true);
+                bool tetherGone = (sim.IsAuthority && victim != null && HeiWireTetherModifier.Of(victim, caster) == null)
+                    || q == null || q.TetheredTargetId != (victim?.Id ?? -1);
+                if (!victimOk || tetherGone)
                 {
-                    ReleaseTow(sim, caster, launchBallistic: false);
+                    ReleaseTow(sim, caster, launchBallistic: victimOk && tetherGone);
                     return;
                 }
-                if (sim.IsAuthority && HeiWireTetherModifier.Of(victim, caster) is HeiWireTetherModifier activeTether)
-                    activeTether.Remaining = MathF.Max(activeTether.Remaining, 0.35f);
-                q.RecastRemaining = MathF.Max(q.RecastRemaining, 0.35f);
 
                 if (TowSpinActive)
                 {
+                    if (sim.IsAuthority && HeiWireTetherModifier.Of(victim, caster) is HeiWireTetherModifier activeTether)
+                        activeTether.Remaining = MathF.Max(activeTether.Remaining, 0.35f);
+                    q.RecastRemaining = MathF.Max(q.RecastRemaining, 0.35f);
                     StepTowSpin(sim, caster, victim, null, subDt);
                     return;
                 }
@@ -205,18 +206,20 @@ namespace Fbt.Core
             if (TowPropId >= 0)
             {
                 var dp = sim.FindDynamicProp(TowPropId);
-                if (dp == null || dp.State != DynamicPropState.Airborne || q == null || q.TetheredPropId != TowPropId)
+                bool propOk = dp != null && dp.State == DynamicPropState.Airborne;
+                bool tetherGone = q == null || q.TetheredPropId != TowPropId;
+                if (!propOk || tetherGone)
                 {
-                    ReleaseTow(sim, caster, launchBallistic: false);
+                    ReleaseTow(sim, caster, launchBallistic: propOk && tetherGone);
                     return;
                 }
-                q.RecastRemaining = MathF.Max(q.RecastRemaining, 0.35f);
                 if (!sim.IsPropElectrified(TowPropId))
                     sim.ElectrifyMapProp(TowPropId, caster, q.PropElectrifyDuration, q.PropShockRange,
                         q.RawPropShockDamage(caster), q.PropShockStun);
 
                 if (TowSpinActive)
                 {
+                    q.RecastRemaining = MathF.Max(q.RecastRemaining, 0.35f);
                     StepTowSpin(sim, caster, null, dp, subDt);
                     return;
                 }

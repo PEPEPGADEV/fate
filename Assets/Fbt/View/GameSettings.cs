@@ -136,6 +136,7 @@ namespace Fbt.View
         public static readonly InputBind DefaultSelectMasterBind = InputBind.FromKey(Key.F2);
         public static readonly InputBind DefaultScoreboardBind = InputBind.FromKey(Key.Backquote);
         public static readonly InputBind DefaultPauseMatchBind = InputBind.FromKey(Key.F9);
+        public static readonly InputBind DefaultPingBind = InputBind.FromKey(Key.V);
 
         public static readonly int FirstPersonBindCount = Enum.GetValues(typeof(FirstPersonBinding)).Length;
         public static readonly InputBind[] DefaultFirstPersonBinds =
@@ -181,6 +182,7 @@ namespace Fbt.View
         const string KeySelectMasterStr = "Fbt.BindStr.SelectMaster";
         const string KeyScoreboardStr = "Fbt.BindStr.Scoreboard";
         const string KeyPauseMatchStr = "Fbt.BindStr.PauseMatch";
+        const string KeyPingStr = "Fbt.BindStr.Ping";
         const string KeyItemBindStrPrefix = "Fbt.BindStr.Item";
         const string KeyItemCastPrefix = "Fbt.CastMode.Item";
         const string KeyAttackMoveCastMode = "Fbt.CastMode.AttackMove";
@@ -880,7 +882,7 @@ namespace Fbt.View
             set => SetBool(ref postProcessing, value, KeyPostProcessing);
         }
 
-        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind;
+        InputBind attackMoveBind, stopBind, cameraCenterBind, cameraToggleBind, matchMenuBind, switchControlBind, selectHeroBind, selectMasterBind, scoreboardBind, pauseMatchBind, pingBind;
         CastMode attackMoveCastMode;
         bool lastFocused = true;
 

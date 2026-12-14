@@ -9,7 +9,7 @@
 		"AttributeBaseStrength"		"50"
 		"AttributeBaseAgility"		"68"
 		"AttributeBaseIntelligence"	"52"
-		"StatusHealth"				"2000"
+		"StatusHealth"				"1500"
 		"MagicalResistance"			"25"
 		"VisionNighttimeRange"		"1100"
 		"MovementSpeed"				"330"

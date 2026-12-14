@@ -211,24 +211,49 @@ namespace Fbt.Core
             if (dash.TargetUnitId >= 0)
             {
                 var target = GetUnit(dash.TargetUnitId);
+                float maxDistSq = dash.MaxTrackDistance > 0f ? dash.MaxTrackDistance * dash.MaxTrackDistance : MaxTrackDashDistanceSq;
                 if (target != null && target.IsAlive && !target.IsHiddenFromMap && !target.IsComboProtected
-                    && Vector2.DistanceSquared(unit.Position, target.Position) <= MaxTrackDashDistanceSq)
+                    && Vector2.DistanceSquared(unit.Position, target.Position) <= maxDistSq)
                 {
-                    var toTarget = target.Position - unit.Position;
-                    float distToTarget = toTarget.Length();
-                    if (distToTarget <= dash.TargetStopDistance + 1f)
+                    if (dash.TargetBehind)
                     {
-                        dash.Destination = unit.Position;
-                        dash.Arrived = true;
-                        return;
+                        var behindDir = -SafeForward(target);
+                        var goal = target.Position + behindDir * dash.TargetStopDistance;
+                        if (Nav != null && Nav.IsLoaded && !Nav.TraceDashSegment(target.Position, goal, out var safeBehind))
+                            goal = safeBehind;
+                        var toGoal = goal - unit.Position;
+                        float distToGoal = toGoal.Length();
+                        if (distToGoal <= 1f)
+                        {
+                            dash.Destination = goal;
+                            dash.Arrived = true;
+                            if (TryDirection(unit.Position, target.Position, out var toFace, out _))
+                                Face(unit, toFace, instant: true);
+                            return;
+                        }
+                        dash.Destination = goal;
+                        if (!dash.Params.KeepFacing) Face(unit, toGoal / distToGoal, instant: true);
                     }
-                    var dirToTarget = toTarget / distToTarget;
-                    dash.Destination = target.Position - dirToTarget * dash.TargetStopDistance;
-                    if (!dash.Params.KeepFacing) Face(unit, dirToTarget, instant: true);
+                    else
+                    {
+                        var toTarget = target.Position - unit.Position;
+                        float distToTarget = toTarget.Length();
+                        if (distToTarget <= dash.TargetStopDistance + 1f)
+                        {
+                            dash.Destination = unit.Position;
+                            dash.Arrived = true;
+                            return;
+                        }
+                        var dirToTarget = toTarget / distToTarget;
+                        dash.Destination = target.Position - dirToTarget * dash.TargetStopDistance;
+                        if (!dash.Params.KeepFacing) Face(unit, dirToTarget, instant: true);
+                    }
                 }
                 else
                 {
                     dash.TargetUnitId = -1;
+                    dash.TargetBehind = false;
+                    dash.MaxTrackDistance = 0f;
                 }
             }
             var to = dash.Destination - unit.Position;
@@ -461,11 +486,19 @@ namespace Fbt.Core
             var projAt = proj.From + (proj.Position - proj.From) * t;
             var defAt = DashPositionAt(defender, t, out _);
             var normal = DeflectNormal(proj.Direction, projAt - defAt, (Tick + defender.Id) % 2 == 0);
+            Unit redirectTarget = null;
+            if (own.AbilityIndex >= 0 && own.AbilityIndex < defender.abilities.Count
+                && defender.abilities[own.AbilityIndex] is IParryRedirectAbility redirector)
+                redirector.TryChooseParryRedirectTarget(this, defender, EffectiveProjectileAttacker(proj, GetUnit(proj.SourceId)), projAt, out redirectTarget);
             proj.Position = projAt;
-            if (ParryProjectile(proj, defender.Team, normal, defender))
+            if (ParryProjectile(proj, defender.Team, normal, defender, redirectTarget))
             {
                 EmitEvent(defender.Id, SimEventKind.DefenseParried);
-                if (own.AbilityIndex >= 0) defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, proj.Direction);
+                if (own.AbilityIndex >= 0)
+                {
+                    using (BeginAbilityDamageScope(defender, own.AbilityIndex))
+                        defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, proj.Direction);
+                }
                 if (projLevel == defLevel && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
                 return true;
             }
@@ -500,11 +533,23 @@ namespace Fbt.Core
                 heading = other.Destination - attackerAt;
             }
             var normal = DeflectNormal(heading, attackerAt - defenderAt, (Tick + defender.Id) % 2 == 0);
+            Unit redirectTarget = null;
+            if (own.AbilityIndex >= 0 && own.AbilityIndex < defender.abilities.Count
+                && defender.abilities[own.AbilityIndex] is IParryRedirectAbility redirector)
+                redirector.TryChooseParryRedirectTarget(this, defender, attacker, attackerAt, out redirectTarget);
             attacker.Position = attackerAt;
             other.From = attackerAt;
             other.Segments?.Clear();
-            if (ParryDash(attacker, other, normal, defender))
-                { deflectedDashUnitIds.Add(attacker.Id); EmitEvent(defender.Id, SimEventKind.DefenseParried); if (own.AbilityIndex >= 0) defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, heading); }
+            if (ParryDash(attacker, other, normal, defender, redirectTarget))
+            {
+                deflectedDashUnitIds.Add(attacker.Id);
+                EmitEvent(defender.Id, SimEventKind.DefenseParried);
+                if (own.AbilityIndex >= 0)
+                {
+                    using (BeginAbilityDamageScope(defender, own.AbilityIndex))
+                        defender.abilities[own.AbilityIndex].OnDefenseParried(this, defender, heading);
+                }
+            }
             else
                 CancelAtContact(attacker, t);
             if (atkLevel == defLevel && own.PendingEnd == null) own.PendingEnd = DashEnd.Parried;
@@ -602,7 +647,14 @@ namespace Fbt.Core
                     continue;
                 }
                 if (d.AbilityIndex >= 0 && d.AbilityIndex < u.abilities.Count)
-                    u.abilities[d.AbilityIndex].OnDashStep(this, u, d, d.From, u.Position);
+                {
+                    int prevCode = activeDamageAbilityCode;
+                    bool prevMaster = activeDamageFromMaster;
+                    activeDamageAbilityCode = d.AbilityIndex;
+                    activeDamageFromMaster = u.Kind == UnitKind.Master;
+                    try { u.abilities[d.AbilityIndex].OnDashStep(this, u, d, d.From, u.Position); }
+                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                }
                 if (u.Dash != d) continue;
                 if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
                 if (d.PendingEnd is DashEnd stepEnd) { EndDash(u, stepEnd); continue; }
@@ -688,7 +740,12 @@ namespace Fbt.Core
                         dash.Destination = dash.Waypoints[segmentIndex];
                         dash.Arrived = false;
                     }
-                    if (ParryDash(unit, dash, normal, target)) return true;
+                    Unit redirectTarget = null;
+                    if (resolvedDefense != null && resolvedDefense.SourceAbility >= 0
+                        && resolvedDefense.SourceAbility < target.abilities.Count
+                        && target.abilities[resolvedDefense.SourceAbility] is IParryRedirectAbility redirector)
+                        redirector.TryChooseParryRedirectTarget(this, target, unit, contact, out redirectTarget);
+                    if (ParryDash(unit, dash, normal, target, redirectTarget)) return true;
                     result = DefenseResult.Blocked;
                 }
                 if (result == DefenseResult.Blocked)
@@ -699,7 +756,15 @@ namespace Fbt.Core
                 }
                 // Before the hit: this step may have carried the dasher past the target.
                 if (p.StopOnHit) PlaceAtContact(unit, p, from, to, at);
-                if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashHit(this, unit, target);
+                if (dash.AbilityIndex >= 0)
+                {
+                    int prevCode = activeDamageAbilityCode;
+                    bool prevMaster = activeDamageFromMaster;
+                    activeDamageAbilityCode = dash.AbilityIndex;
+                    activeDamageFromMaster = unit.Kind == UnitKind.Master;
+                    try { unit.abilities[dash.AbilityIndex].OnDashHit(this, unit, target); }
+                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                }
                 if (unit.Dash != dash) return true;
                 if (p.StopOnHit) { EndDash(unit, DashEnd.Hit); return true; }
                 if (!unit.IsAlive || IsEffectivelyStunned(unit)) return true;
@@ -750,37 +815,64 @@ namespace Fbt.Core
             if (ContactDistance(p, from, to, target) is float c) unit.Position = from + Vector2.Normalize(to - from) * c;
         }
 
-        // Lua DashManager:Parry: mirrors the rest of the route about the normal through the current position;
-        // the dash then hits both teams except its source and the defender.
-        bool ParryDash(Unit unit, DashState dash, Vector2 normal, Unit defender)
+        // Lua DashManager:Parry: mirrors the rest of the route about the normal through the current position
+        // (or redirects straight toward an optional parry-redirect target); the dash then hits both teams except its source and the defender.
+        bool ParryDash(Unit unit, DashState dash, Vector2 normal, Unit defender, Unit redirectTarget = null)
         {
-            if (dash.Arrived) return false;
-            var heading = dash.Destination - unit.Position;
-            var n = normal.Length() >= 0.001f ? normal : -heading;
-            if (n.Length() >= 0.001f && Vector2.Dot(heading, n) < 0f)
+            if (dash.Arrived && redirectTarget == null) return false;
+            if (redirectTarget != null && redirectTarget != unit && redirectTarget != defender && redirectTarget.IsAlive
+                && TryDirection(unit.Position, redirectTarget.Position, out var toTarget, out double distToTarget))
             {
-                n = Vector2.Normalize(n);
+                float remDist = Vector2.Distance(unit.Position, dash.Destination);
                 if (dash.Waypoints != null)
                 {
+                    remDist = 0f;
+                    var prev = unit.Position;
                     for (int i = dash.WaypointIndex; i < dash.Waypoints.Length; i++)
-                        dash.Waypoints[i] = Reflect(dash.Waypoints[i]);
-                    if (dash.RouteEndFacing.LengthSquared() > 1e-6f)
-                        dash.RouteEndFacing = dash.RouteEndFacing - n * (2f * Vector2.Dot(dash.RouteEndFacing, n));
+                    {
+                        remDist += Vector2.Distance(prev, dash.Waypoints[i]);
+                        prev = dash.Waypoints[i];
+                    }
                 }
-                dash.Destination = Reflect(dash.Destination);
+                float desiredDist = Math.Max(remDist, Math.Min(900f, (float)distToTarget + 100f));
+                dash.Waypoints = null;
+                dash.Segments?.Clear();
+                var newDest = unit.Position + toTarget * desiredDist;
+                float neededDur = dash.Speed > 0f ? dash.Elapsed + desiredDist / dash.Speed : dash.Params.Duration;
+                dash.RefreshLinear(newDest, neededDur, clearArrived: true);
+            }
+            else
+            {
+                if (dash.Arrived) return false;
+                var heading = dash.Destination - unit.Position;
+                var n = normal.Length() >= 0.001f ? normal : -heading;
+                if (n.Length() >= 0.001f && Vector2.Dot(heading, n) < 0f)
+                {
+                    n = Vector2.Normalize(n);
+                    if (dash.Waypoints != null)
+                    {
+                        for (int i = dash.WaypointIndex; i < dash.Waypoints.Length; i++)
+                            dash.Waypoints[i] = Reflect(dash.Waypoints[i]);
+                        if (dash.RouteEndFacing.LengthSquared() > 1e-6f)
+                            dash.RouteEndFacing = dash.RouteEndFacing - n * (2f * Vector2.Dot(dash.RouteEndFacing, n));
+                    }
+                    dash.Destination = Reflect(dash.Destination);
+                }
+
+                Vector2 Reflect(Vector2 point)
+                {
+                    var offset = point - unit.Position;
+                    return unit.Position + offset - n * (2f * Vector2.Dot(offset, n));
+                }
             }
             dash.Parried = true;
             dash.IgnoreId = defender.Id;
             dash.TargetUnitId = -1;
+            dash.TargetBehind = false;
+            dash.MaxTrackDistance = 0f;
             Face(unit, dash.Destination - unit.Position, instant: true);
             RecordParry(unit);
             return true;
-
-            Vector2 Reflect(Vector2 point)
-            {
-                var offset = point - unit.Position;
-                return unit.Position + offset - n * (2f * Vector2.Dot(offset, n));
-            }
         }
 
         /// <summary>Ends the unit's dash and tells its ability why (Lua on_finish).</summary>
@@ -797,7 +889,15 @@ namespace Fbt.Core
                     unit.Position = Nav.SettleDashPosition(unit.Position, dash.From, dash.StartZone, dash.StartComponent);
             }
             RecordDashEnd(unit, dash.AbilityIndex, reason);
-            if (dash.AbilityIndex >= 0) unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason);
+            if (dash.AbilityIndex >= 0)
+            {
+                int prevCode = activeDamageAbilityCode;
+                bool prevMaster = activeDamageFromMaster;
+                activeDamageAbilityCode = dash.AbilityIndex;
+                activeDamageFromMaster = unit.Kind == UnitKind.Master;
+                try { unit.abilities[dash.AbilityIndex].OnDashFinish(this, unit, dash, reason); }
+                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+            }
             if (unit.Dash == null) SettleUnit(unit);
         }
 

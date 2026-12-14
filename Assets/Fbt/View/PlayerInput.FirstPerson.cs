@@ -129,6 +129,20 @@ namespace Fbt.View
             // Compute ground/wall-aimed point along center reticle ray (used by W shatter distance).
             var fpAimPoint = ResolveFirstPersonAimPoint(commandHero, camPos, camFwd, dir2, fpLookFarPoint);
 
+            var fpPingBind = settings.GetActionBind(ActionBinding.Ping);
+            if (!fpPingBind.IsEmpty && !IsBoundInFirstPerson(settings, fpPingBind) && fpPingBind.WasPressedRaw(keyboard, mouse))
+            {
+                if (fpPingBind.UsesWheel) ConsumedWheelThisFrame = true;
+                var pingPos = fpAimPoint;
+                var pingKind = Fbt.Net.MapPingKind.Normal;
+                if (lockedId >= 0 && world.GetUnit(lockedId) is Unit lockedUnit)
+                {
+                    pingPos = lockedUnit.Position;
+                    if (lockedUnit.Team != commandHero.Team) pingKind = Fbt.Net.MapPingKind.Danger;
+                }
+                hud?.SendQuickMapPing(pingKind, pingPos, lockedId);
+            }
+
             // Only honour MOBA Stop key if it does not overlap any FPS bind (default Stop is S == MoveBack!).
             var stopBind = settings.GetActionBind(ActionBinding.Stop);
             if (!stopBind.IsEmpty && !IsBoundInFirstPerson(settings, stopBind) && stopBind.WasPressedThisFrame(keyboard, mouse))
@@ -499,7 +513,7 @@ namespace Fbt.View
                     }
                     float maxRange = ItemCatalog.CastRange(slotData.Id);
                     System.Numerics.Vector2 itemPoint;
-                    if (slotData.Id == ItemId.PigBrickPoint || slotData.Id == ItemId.FatePig)
+                    if (slotData.Id == ItemId.PigBrickPoint || slotData.Id == ItemId.FatePig || slotData.Id == ItemId.MegaPigShroom)
                     {
                         if (maxRange <= 0f) maxRange = Mathf.Max(ItemCatalog.PigBrickPointDistance, 1200f);
                         itemPoint = commandHero.Position + dir2 * maxRange;

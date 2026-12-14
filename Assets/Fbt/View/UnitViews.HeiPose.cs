@@ -13,6 +13,7 @@ namespace Fbt.View
         const float HeiWLandCrouchHold = 0.56f;     // f=17 of spell_4 (low ninja crouch-slide)
         const float HeiQPullDuration = 0.58f;       // procedural Q2 tug-of-war two-hand haul + second heave + settle
         const float HeiTowThrowFollowDuration = 0.30f; // post-release hammer-throw whip follow-through
+        const float HeiAirQCastDuration = 0.44f;    // seamless Q cable-lance cast blended into W flight / low-pull
 
         sealed class HeiPoseRig
         {
@@ -58,6 +59,10 @@ namespace Fbt.View
             public float AirChainElapsed = 99f; // 0..HeiAirChainAnimDuration procedural mid-air re-grapple whip animation
             public float AirChainSide = 1f;     // +1 or -1 roll/twist direction toward the new anchor
             public float AirDaggerThrowElapsed = 99f, AirDaggerThrowSide = 1f;
+            public float AirQCastElapsed = 99f; // 0..HeiAirQCastDuration procedural Q cable-lance throw inside W
+            public bool AirQUsesLeftHand;       // true when W wire holds right hand (left hand fires Q); false when gliding free
+            public Vector3 AirQAimDir = Vector3.forward; // horizontal unit direction of Q cast in W
+            public float AirQTowArmBlend;       // 0..1 smooth left-arm tether brace while towing Q victim/prop in W flight
             public float QPullGrabBlend;        // 0..1 tug-of-war forward grip & stance drop during HeiQRecast castpoint
             public float QPullElapsed = 99f;    // 0..HeiQPullDuration full-body tug-of-war haul + second heave + settle
             public bool QPullActiveThisFrame;   // true while ApplyHeiQPullPose drove both hands onto the cable
@@ -150,8 +155,58 @@ namespace Fbt.View
             }
             rig.AirChainSide = side;
             rig.AirChainElapsed = 0f;
+            // If free-flight Q cast was occupying the right arm, release it cleanly so right arm immediately chains onto the new W wire.
+            if (!rig.AirQUsesLeftHand)
+                rig.AirQCastElapsed = 99f;
             // Dip ArmAimWeight softly on re-throw so right arm visibly sweeps onto the new wire instead of snapping!
             rig.ArmAimWeight = Mathf.Min(rig.ArmAimWeight, 0.30f);
+        }
+
+        void TriggerHeiAirQCastAnim(Entry e, HeiLoadoutView hv, Unit unit, HeiW w, HeiQ q, Vector3 aimDirHint)
+        {
+            if (e == null || hv == null || unit == null || w == null) return;
+            EnsureHeiPoseBones(e, hv);
+            var rig = hv.PoseRig;
+            if (rig == null) return;
+
+            Vector3 aimDir = aimDirHint;
+            aimDir.y = 0f;
+            var drawnWorld = boundClient?.World;
+            if (drawnWorld != null && q != null)
+            {
+                int qIdx = IndexOfAbility(unit, q);
+                if (qIdx >= 0)
+                {
+                    var projs = drawnWorld.Projectiles;
+                    for (int i = projs.Count - 1; i >= 0; i--)
+                    {
+                        var p = projs[i];
+                        if (p.SourceId == unit.Id && p.AbilityIndex == qIdx && p.Direction.LengthSquared() > 1e-4f)
+                        {
+                            aimDir = new Vector3(p.Direction.X, 0f, p.Direction.Y);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (aimDir.sqrMagnitude < 1e-4f)
+            {
+                if (unit.Facing.LengthSquared() > 1e-4f)
+                    aimDir = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
+                else if (e.Transform != null)
+                    aimDir = new Vector3(e.Transform.forward.x, 0f, e.Transform.forward.z);
+            }
+            rig.AirQAimDir = aimDir.sqrMagnitude > 1e-4f ? aimDir.normalized : Vector3.forward;
+            rig.AirQUsesLeftHand = w.IsWireAttached || hv.ShowCableThisFrame;
+            rig.AirQCastElapsed = 0f;
+            rig.AirDaggerThrowElapsed = 99f;
+            rig.CoatWind = Mathf.Max(rig.CoatWind, 0.94f);
+
+            Transform hand = rig.AirQUsesLeftHand ? (hv.LeftHandBone ?? hv.HandBone) : hv.HandBone;
+            Vector3 handPos = hand != null
+                ? hand.position
+                : (e.Transform != null ? e.Transform.position + Vector3.up * 1.05f : WorldScale.ToWorld(unit.Position) + Vector3.up * 1.05f);
+            SpawnHeiQElectricSnap(handPos, scale: 0.46f, duration: 0.14f, steelRicochet: true);
         }
 
         static void TriggerHeiQPullAnim(Entry e, HeiLoadoutView hv)
@@ -280,6 +335,24 @@ namespace Fbt.View
             }
             if (rig.AirDaggerThrowElapsed < 0.28f)
                 rig.AirDaggerThrowElapsed = (unit == null || !unit.IsAlive || w == null || !w.IsAirborne) ? 99f : rig.AirDaggerThrowElapsed + (wasWorldPaused ? 0f : scaledDt);
+
+            if (rig.AirQCastElapsed < HeiAirQCastDuration)
+            {
+                bool qAirValid = unit != null && unit.IsAlive && w != null && w.IsAirborne
+                    && !w.IsAirComboActive && !w.TowSpinActive && !w.DaggerDiveActive
+                    && w.State != HeiGrappleState.StunFall
+                    && (!rig.CrouchSliding || groundPull);
+                if (!qAirValid)
+                    rig.AirQCastElapsed = 99f;
+                else if (!wasWorldPaused)
+                    rig.AirQCastElapsed += scaledDt;
+            }
+
+            bool airTowBrace = inFlight && w.IsTowing && !w.TowSpinActive && !w.IsAirComboActive
+                && !w.IsDiving && !w.DaggerDiveActive && !rig.CrouchSliding && rig.AirQCastElapsed >= HeiAirQCastDuration;
+            float towTarget = airTowBrace ? 1f : 0f;
+            rig.AirQTowArmBlend = Mathf.Lerp(rig.AirQTowArmBlend, towTarget, 1f - Mathf.Exp(-(airTowBrace ? 10f : 12f) * scaledDt));
+            if (rig.AirQTowArmBlend < 0.005f) rig.AirQTowArmBlend = 0f;
 
             float targetArmAim = 0f;
             if (unit != null && unit.IsAlive && w != null)
@@ -566,6 +639,20 @@ namespace Fbt.View
             Vector3 rRight = root.right;
             Vector3 rUp = root.up;
             Vector3 rFwd = root.forward;
+            var w = HeiW.Of(e.CurrentUnit);
+            bool activeSpinNow = w != null && w.TowSpinActive && !w.TowSpinReelActive;
+            bool followSpinNow = !activeSpinNow && rig.TowThrowFollowElapsed < HeiTowThrowFollowDuration && rig.Bip01 != null;
+            float followFadeNow = followSpinNow
+                ? SmoothStep01(1f - Mathf.Clamp01((Mathf.Clamp01(rig.TowThrowFollowElapsed / HeiTowThrowFollowDuration) - 0.38f) / 0.62f))
+                : 0f;
+            bool inFlight = w != null && w.IsAirborne && !w.IsGroundPulling && !rig.CastingW && !rig.HoldingShot && !rig.CrouchSliding
+                && !activeSpinNow && w.State != HeiGrappleState.AirSlash && w.State != HeiGrappleState.AirSlamDive;
+            bool airQActive = w != null && w.IsAirborne && !activeSpinNow && !w.IsAirComboActive && !w.DaggerDiveActive
+                && w.State != HeiGrappleState.StunFall && !rig.CastingW && !rig.HoldingShot
+                && (inFlight || w.IsGroundPulling) && rig.AirQCastElapsed < HeiAirQCastDuration;
+            float airQEnv = airQActive
+                ? SmoothStep01(rig.AirQCastElapsed / 0.045f) * (1f - SmoothStep01((rig.AirQCastElapsed - 0.26f) / (HeiAirQCastDuration - 0.26f)))
+                : 0f;
 
             // 1. Center-of-mass diagonal body pitch, bank & smooth weighted mid-air re-grapple lean (0.48s, never twitchy!).
             float chainBankDeg = 0f;
@@ -581,8 +668,11 @@ namespace Fbt.View
                 chainTwistEnv = Mathf.Sin(u * Mathf.PI);
                 chainBankDeg = -54f * rig.AirChainSide * chainSweepEnv;
             }
+            float airQBankDeg = (airQActive && inFlight)
+                ? -(rig.AirQUsesLeftHand ? -1f : 1f) * 15f * Mathf.Sin(Mathf.Clamp01(rig.AirQCastElapsed / HeiAirQCastDuration) * Mathf.PI)
+                : 0f;
 
-            float totalBank = hv.BankAngle + chainBankDeg;
+            float totalBank = hv.BankAngle + chainBankDeg + airQBankDeg;
             float totalPitch = hv.PitchAngle + 9.5f * rig.BiteLean;
             Quaternion bodyTiltQ = Quaternion.AngleAxis(totalPitch, rRight) * Quaternion.AngleAxis(totalBank, rFwd);
             if (rig.Bip01 != null && (Mathf.Abs(totalBank) > 0.05f || Mathf.Abs(totalPitch) > 0.05f))
@@ -600,15 +690,6 @@ namespace Fbt.View
             }
 
             // 3. Living airborne motion on top of 1-frame spell_2 (OP2 1:13-1:14 leg scissor, weighted re-grapple sweep & landing prep).
-            var w = HeiW.Of(e.CurrentUnit);
-            bool activeSpinNow = w != null && w.TowSpinActive && !w.TowSpinReelActive;
-            bool followSpinNow = !activeSpinNow && rig.TowThrowFollowElapsed < HeiTowThrowFollowDuration && rig.Bip01 != null;
-            float followFadeNow = followSpinNow
-                ? SmoothStep01(1f - Mathf.Clamp01((Mathf.Clamp01(rig.TowThrowFollowElapsed / HeiTowThrowFollowDuration) - 0.38f) / 0.62f))
-                : 0f;
-            bool inFlight = w != null && w.IsAirborne && !w.IsGroundPulling && !rig.CastingW && !rig.HoldingShot && !rig.CrouchSliding
-                && !activeSpinNow && w.State != HeiGrappleState.AirSlash && w.State != HeiGrappleState.AirSlamDive;
-
             rig.QPullActiveThisFrame = false;
             if (!inFlight && !activeSpinNow && !rig.CastingW && !rig.HoldingShot && !rig.CrouchSliding
                 && (HeiT.Of(e.CurrentUnit)?.Holding != true)
@@ -628,6 +709,7 @@ namespace Fbt.View
                 float flutterB = Mathf.Cos(rig.AirTime * 6.8f);
                 float glide = rig.GlideBlend * (1f - followFadeNow);
                 float descend = rig.DescendBlend * (1f - followFadeNow);
+                float armFreeWeight = 1f - airQEnv;
 
                 if (w.State == HeiGrappleState.AirCarry)
                 {
@@ -638,12 +720,12 @@ namespace Fbt.View
                 // Deliberate weighted torso twist & counterbalance arm sweep during mid-air re-grapple.
                 if (chainSweepEnv > 0.005f)
                 {
-                    float torsoYaw = -26f * rig.AirChainSide * chainSweepEnv;
+                    float torsoYaw = -26f * rig.AirChainSide * chainSweepEnv * armFreeWeight;
                     RotateBoneInWorldAxis(rig.Spine, rolledUp, torsoYaw * 0.45f);
                     RotateBoneInWorldAxis(rig.Spine1, rolledUp, torsoYaw * 0.55f);
                     RotateBoneInWorldAxis(rig.Head, rolledUp, -torsoYaw * 0.70f);
-                    RotateBoneInWorldAxis(rig.LUpperArm, rolledRight, 34f * chainSweepEnv);
-                    RotateBoneInWorldAxis(rig.LUpperArm, rolledUp, -28f * rig.AirChainSide * chainSweepEnv);
+                    RotateBoneInWorldAxis(rig.LUpperArm, rolledRight, 34f * chainSweepEnv * armFreeWeight);
+                    RotateBoneInWorldAxis(rig.LUpperArm, rolledUp, -28f * rig.AirChainSide * chainSweepEnv * armFreeWeight);
                 }
 
                 float lThighDeg = (-14f * glide - 24f * descend - 18f * chainTwistEnv + 3.2f * flutterA) * flightPoseWeight;
@@ -657,26 +739,27 @@ namespace Fbt.View
                 RotateBoneInWorldAxis(rig.RCalf, rolledRight, rCalfDeg);
 
                 // Subtle living shoulder/counterbalance breath even during Pulling (before Gliding kicks in).
-                float pullWeight = (1f - glide) * flightPoseWeight;
+                float pullWeight = (1f - glide) * flightPoseWeight * armFreeWeight;
                 if (pullWeight > 0.01f)
                 {
                     RotateBoneInWorldAxis(rig.Spine1, rolledRight, (-5.5f + 1.8f * flutterA) * pullWeight);
-                    RotateBoneInWorldAxis(rig.LUpperArm, rolledRight, (-9f + 3.2f * flutterB) * pullWeight);
+                    RotateBoneInWorldAxis(rig.LUpperArm, rolledRight, (-9f + 3.2f * flutterB) * pullWeight * (1f - rig.AirQTowArmBlend));
                 }
 
                 if (glide > 0.01f)
                 {
-                    RotateBoneInWorldAxis(rig.Spine1, rolledRight, 8f * descend);
-                    RotateBoneInWorldAxis(rig.LUpperArm, rolledRight, -14f * glide + 2.5f * flutterB);
-                    RotateBoneInWorldAxis(rig.LUpperArm, rUp, -hv.BankAngle * 0.45f * glide);
-                    RotateBoneInWorldAxis(rig.RUpperArm, rolledRight, 18f * glide * (1f - rig.ArmAimWeight));
-                    if (rig.RForearm != null && rig.RHand != null && rig.RUpperArm != null)
+                    float gArm = glide * armFreeWeight;
+                    RotateBoneInWorldAxis(rig.Spine1, rolledRight, 8f * descend * armFreeWeight);
+                    RotateBoneInWorldAxis(rig.LUpperArm, rolledRight, (-14f * gArm + 2.5f * flutterB * armFreeWeight) * (1f - rig.AirQTowArmBlend));
+                    RotateBoneInWorldAxis(rig.LUpperArm, rUp, -hv.BankAngle * 0.45f * gArm * (1f - rig.AirQTowArmBlend));
+                    RotateBoneInWorldAxis(rig.RUpperArm, rolledRight, 18f * gArm * (1f - rig.ArmAimWeight));
+                    if (rig.RForearm != null && rig.RHand != null && rig.RUpperArm != null && gArm > 0.01f)
                     {
                         Vector3 armDir = (rig.RHand.position - rig.RUpperArm.position).normalized;
                         Vector3 hinge = Vector3.Cross(armDir, rUp);
                         if (hinge.sqrMagnitude < 1e-4f) hinge = rolledRight;
                         else hinge.Normalize();
-                        RotateBoneInWorldAxis(rig.RForearm, hinge, -24f * glide * (1f - rig.ArmAimWeight));
+                        RotateBoneInWorldAxis(rig.RForearm, hinge, -24f * gArm * (1f - rig.ArmAimWeight));
                     }
                 }
             }
@@ -691,6 +774,12 @@ namespace Fbt.View
                 RotateBoneInWorldAxis(rig.RThigh, coilRight, -14f);
                 RotateBoneInWorldAxis(rig.RCalf, coilRight, 24f);
             }
+
+            // 3b. Seamless Q cable-lance throw blended into W flight / low-anchor W pull (and left-arm Q-tether tow brace!).
+            if (airQActive && airQEnv > 0.005f)
+                ApplyHeiAirQCastPose(owner, e, rig, w, bodyTiltQ, rFwd, rRight, rUp, inFlight, airQEnv);
+            else if (inFlight && w != null && w.IsTowing && !w.TowSpinActive && rig.AirQTowArmBlend > 0.005f)
+                ApplyHeiAirQTowBracePose(owner, e, rig, w, rRight, rUp, rig.AirQTowArmBlend);
 
             // 4. Aerodynamic traveling-wave flutter on Hei's trenchcoat tails during flight & crouch-slide.
             if (rig.CoatWind > 0.01f)
@@ -849,6 +938,160 @@ namespace Fbt.View
 
             // 7. Red 1 R enter-shadow pose (ground crouch-sink vs weightless mid-air W dissolve).
             ApplyHeiShadowEnterPose(rig, e.CurrentUnit, rRight, rUp);
+        }
+
+        static Vector3 ResolveHeiAirQAim3D(UnitViews owner, Entry e, HeiPoseRig rig, Vector3 shoulderPos, Vector3 flatAim, Vector3 rUp, bool inFlight)
+        {
+            var world = owner?.boundClient?.World;
+            var unit = e?.CurrentUnit;
+            var q = HeiQ.Of(unit);
+            if (world != null && unit != null && q != null)
+            {
+                int qIdx = IndexOfAbility(unit, q);
+                if (qIdx >= 0)
+                {
+                    var projs = world.Projectiles;
+                    for (int i = projs.Count - 1; i >= 0; i--)
+                    {
+                        var p = projs[i];
+                        if (p.SourceId != unit.Id || p.AbilityIndex != qIdx) continue;
+                        bool ownProj = owner.boundClient != null && IsLocalOwned(world, unit, owner.boundClient.OwnUnitId);
+                        var simPos = owner.SampleTrackedProjectileSimPos(p, world, owner.frameInterpT, ownProj, out _, out _);
+                        Vector3 groundTip = WorldScale.ToWorld(simPos) + Vector3.up * 1.05f;
+                        Vector3 tipWorld = groundTip;
+                        if (shoulderPos.y > groundTip.y + 0.35f)
+                            tipWorld.y = Mathf.Lerp(shoulderPos.y, groundTip.y,
+                                Mathf.Clamp01(p.Traveled / Mathf.Min(360f, Mathf.Max(140f, q.Range * 0.35f))));
+                        Vector3 delta = tipWorld - shoulderPos;
+                        if (delta.sqrMagnitude > 0.04f)
+                        {
+                            Vector3 flat = new Vector3(delta.x, 0f, delta.z);
+                            float horiz = flat.magnitude;
+                            if (horiz > 0.05f)
+                            {
+                                float pitch = Mathf.Clamp(Mathf.Atan2(delta.y, horiz), -45f * Mathf.Deg2Rad, 22f * Mathf.Deg2Rad);
+                                return (flat / horiz) * Mathf.Cos(pitch) + rUp * Mathf.Sin(pitch);
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            float fallbackPitch = inFlight && world != null && unit != null
+                ? -Mathf.Clamp(world.UnitHeight(unit) * 0.055f, 8f, 30f) * Mathf.Deg2Rad
+                : 0f;
+            return (flatAim * Mathf.Cos(fallbackPitch) + rUp * Mathf.Sin(fallbackPitch)).normalized;
+        }
+
+        static void ApplyHeiAirQCastPose(
+            UnitViews owner, Entry e, HeiPoseRig rig, HeiW w, Quaternion bodyTiltQ,
+            Vector3 rFwd, Vector3 rRight, Vector3 rUp, bool inFlight, float env)
+        {
+            Vector3 rolledRight = bodyTiltQ * rRight;
+            Vector3 rolledUp = bodyTiltQ * rUp;
+
+            Vector3 flatAim = rig.AirQAimDir;
+            flatAim.y = 0f;
+            if (flatAim.sqrMagnitude < 1e-4f) flatAim = rFwd;
+            else flatAim.Normalize();
+            Vector3 aimRight = Vector3.Cross(rUp, flatAim).normalized;
+
+            bool useLeft = rig.AirQUsesLeftHand;
+            float sideSign = useLeft ? -1f : 1f;
+            float whipU = SmoothStep01((rig.AirQCastElapsed - 0.035f) / 0.090f);
+
+            // Dynamic athletic leg scissor impulse during aerial flight (skipped on low-anchor ground crouch-slide!).
+            if (inFlight)
+            {
+                RotateBoneInWorldAxis(rig.LThigh, rolledRight, (-14f - 10f * sideSign) * env);
+                RotateBoneInWorldAxis(rig.LCalf, rolledRight, 20f * env);
+                RotateBoneInWorldAxis(rig.RThigh, rolledRight, (8f + 10f * sideSign) * env);
+                RotateBoneInWorldAxis(rig.RCalf, rolledRight, 16f * env);
+            }
+
+            // Upper torso lift & fierce coil-to-whip twist toward the Q shot (tighter yaw cap when right arm stays on W wire!).
+            float yawDeg = Vector3.SignedAngle(rFwd, flatAim, rUp);
+            float maxBaseYaw = useLeft ? 62f : 80f;
+            float maxTotalYaw = useLeft ? 70f : 92f;
+            float coilYaw = sideSign * Mathf.Lerp(24f, -18f, whipU);
+            float torsoYaw = Mathf.Clamp(Mathf.Clamp(yawDeg, -maxBaseYaw, maxBaseYaw) + coilYaw, -maxTotalYaw, maxTotalYaw) * env;
+            float torsoLift = (inFlight ? (-16f + 4f * whipU) : (-8f + 3f * whipU)) * env;
+            RotateBoneInWorldAxis(rig.Spine1, rolledRight, torsoLift);
+            RotateBoneInWorldAxis(rig.Spine1, rolledUp, torsoYaw);
+            RotateBoneInWorldAxis(rig.Head, rolledUp, Mathf.Clamp(yawDeg - torsoYaw, -55f, 55f) * env);
+            RotateBoneInWorldAxis(rig.Head, rolledRight, -torsoLift * 0.55f + (inFlight ? 10f : 4f) * env);
+
+            if (useLeft)
+            {
+                // W grapple wire occupies Right arm (aligned in Step 5 right after); Left arm whips out the Q cable lance!
+                if (rig.LUpperArm != null && rig.LForearm != null && rig.LHand != null)
+                {
+                    Vector3 lSh = rig.LUpperArm.position;
+                    Vector3 aim3D = ResolveHeiAirQAim3D(owner, e, rig, lSh, flatAim, rUp, inFlight);
+                    Vector3 lCoil = lSh - aimRight * 0.20f - flatAim * 0.22f + rUp * 0.24f;
+                    Vector3 lExtend = lSh + aim3D * 0.78f;
+                    Vector3 lTarget = Vector3.Lerp(lCoil, lExtend, whipU);
+                    Vector3 lPoleStart = (-aimRight * 0.65f + rUp * 0.50f - flatAim * 0.25f).normalized;
+                    Vector3 lPoleEnd = (-aimRight * 0.72f - rUp * 0.45f - flatAim * 0.20f).normalized;
+                    Vector3 lPole = Vector3.Slerp(lPoleStart, lPoleEnd, whipU).normalized;
+                    SolveHeiTwoBoneArmIK(rig.LUpperArm, rig.LForearm, rig.LForeTwist, rig.LHand, lTarget, lPole, env);
+                }
+            }
+            else
+            {
+                // Free mid-air W glide: iconic spell_1-style Right-arm Q lance throw + swept-back Left-arm counterbalance!
+                if (rig.RUpperArm != null && rig.RForearm != null && rig.RHand != null)
+                {
+                    Vector3 rSh = rig.RUpperArm.position;
+                    Vector3 aim3D = ResolveHeiAirQAim3D(owner, e, rig, rSh, flatAim, rUp, inFlight);
+                    Vector3 rCoil = rSh + aimRight * 0.22f - flatAim * 0.26f + rUp * 0.26f;
+                    Vector3 rExtend = rSh + aim3D * 0.80f;
+                    Vector3 rTarget = Vector3.Lerp(rCoil, rExtend, whipU);
+                    Vector3 rPoleStart = (aimRight * 0.65f + rUp * 0.50f - flatAim * 0.25f).normalized;
+                    Vector3 rPoleEnd = (aimRight * 0.76f - rUp * 0.35f - flatAim * 0.20f).normalized;
+                    Vector3 rPole = Vector3.Slerp(rPoleStart, rPoleEnd, whipU).normalized;
+                    SolveHeiTwoBoneArmIK(rig.RUpperArm, rig.RForearm, rig.RForeTwist, rig.RHand, rTarget, rPole, env);
+                }
+                if (rig.LUpperArm != null && rig.LForearm != null && rig.LHand != null)
+                {
+                    Vector3 lSh = rig.LUpperArm.position;
+                    Vector3 lBal = lSh - flatAim * 0.38f - aimRight * 0.34f + rUp * 0.16f;
+                    Vector3 lPole = (-aimRight * 0.70f + rUp * 0.35f - flatAim * 0.30f).normalized;
+                    SolveHeiTwoBoneArmIK(rig.LUpperArm, rig.LForearm, rig.LForeTwist, rig.LHand, lBal, lPole, env * 0.88f);
+                }
+            }
+        }
+
+        static void ApplyHeiAirQTowBracePose(
+            UnitViews owner, Entry e, HeiPoseRig rig, HeiW w, Vector3 rRight, Vector3 rUp, float weight)
+        {
+            if (rig.LUpperArm == null || rig.LForearm == null || rig.LHand == null || weight <= 0.005f) return;
+            Vector3 towedWorld = default;
+            bool hasTarget = false;
+            if (w.TowTargetId >= 0)
+            {
+                var victimEntry = owner?.FindUnitEntryById(w.TowTargetId);
+                if (victimEntry?.Transform != null)
+                {
+                    towedWorld = victimEntry.Transform.position + Vector3.up * HeiQTargetChestY;
+                    hasTarget = true;
+                }
+            }
+            else if (w.TowPropId >= 0 && owner?.mapPropViews != null
+                && owner.mapPropViews.TryGetPropVisual(w.TowPropId, out _, out var propBounds, out _, out _))
+            {
+                towedWorld = propBounds.center;
+                hasTarget = true;
+            }
+            if (!hasTarget) return;
+
+            Vector3 lSh = rig.LUpperArm.position;
+            Vector3 delta = towedWorld - lSh;
+            if (delta.sqrMagnitude < 0.04f) return;
+            Vector3 dir = delta.normalized;
+            Vector3 towTarget = lSh + dir * 0.68f;
+            Vector3 towPole = (-rRight * 0.65f - rUp * 0.60f).normalized;
+            SolveHeiTwoBoneArmIK(rig.LUpperArm, rig.LForearm, rig.LForeTwist, rig.LHand, towTarget, towPole, weight * 0.88f);
         }
 
         static void ApplyCoatWave(

@@ -554,7 +554,7 @@ namespace Fbt.View
                     .Summary("Переводит Ли Шувэня в агрессивный «Путь разрушения»: чистый урон, удары в спину и мобильность за счёт отказа от защиты и лечения.")
                     .TalentPoints("red", "ПУТЬ РАЗРУШЕНИЯ (D)", "Hud/li_shuwen_d_destruction",
                         $"Убирает шкалу Гармонии, маг. защита снижена до {DescriptionBlocks.Val("0%")}.",
-                        $"Разрушение: до {DescriptionBlocks.Val("+20")} ловкости, {DescriptionBlocks.Val("+2")} скорости за очко, {DescriptionBlocks.Ctrl("+100%")} входящего урона; ускоряет рывок D и клона F до {DescriptionBlocks.Accent("×2")}.",
+                        $"Разрушение: до {DescriptionBlocks.Val("+15")} ко всем атрибутам, {DescriptionBlocks.Val("+2")} скорости за очко, {DescriptionBlocks.Ctrl("+100%")} входящего урона; ускоряет рывок D и клона F до {DescriptionBlocks.Accent("×2")}.",
                         $"Вместо лечения в медитации — рывок по атаке-перемещению на {DescriptionBlocks.Val("500")} после попадания способностью {DescriptionBlocks.Muted("(кроме G)")} или применения F {DescriptionBlocks.Muted("(при 100% проходит сквозь здания)")}.",
                         $"Ослабление: {DescriptionBlocks.Val("1")} стак за {DescriptionBlocks.Val("2%")} макс. HP {DescriptionBlocks.Muted("(10\u00A0с, до 50; без усиления отбрасывания)")} — {DescriptionBlocks.Accent("+1%")} входящего урона, {DescriptionBlocks.Ctrl("−1%")} бега и поворота {DescriptionBlocks.Muted("(до 50%)")}.")
                     .TalentPoints("red", "ВСЕ СПОСОБНОСТИ", null,

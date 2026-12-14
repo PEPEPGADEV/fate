@@ -276,7 +276,7 @@ namespace Fbt.View.Tests
                 "particles/main/masters/kiritsugu/kiritsugu_f/kiritsugu_bullet.vpcf",
                 "particles/main/masters/rin/rin_f/rin_projectile.vpcf",
             };
-            float[] speeds = { KiritsuguShot.BulletSpeed, RinBarrage.BarrageSpeed };
+            float[] speeds = { KiritsuguShot.BulletSpeed, 1500f };
             const float heightOffset = 160f;
             const float dt = 1f / 60f;
 
@@ -327,7 +327,7 @@ namespace Fbt.View.Tests
             var def = VfxClosureAuditHelper.GetDefinition("particles/main/masters/rin/rin_f/rin_projectile.vpcf");
             Assert.IsEmpty(def.Unsupported);
             var sys = new ParticleSystem(def, 42);
-            const float speed = RinBarrage.BarrageSpeed;
+            const float speed = 1500f;
             const float heightOffset = 160f;
             const float dt = 1f / 60f;
 

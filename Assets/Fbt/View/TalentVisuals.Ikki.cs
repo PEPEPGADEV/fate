@@ -580,13 +580,14 @@ namespace Fbt.View
                     .AbilityIcon("W", "Hud/ikki_w", "Рывок")
                     .AbilityIcon("E", "Hud/ikki_e", "Прыжок")
                     .AbilityIcon("T", "Hud/ikki_t", "Тяжёлый удар")
-                    .Summary("Усиливает «Удар» (Q) чистым уроном и превращает защитные стойки Икки в полноценное парирование.")
+                    .Summary("Усиливает «Удар» (Q) чистым уроном, превращает защитные стойки в парирование и направляет отражённые атаки в союзников врага.")
                     .TalentPoints("yellow", "Q · УДАР", "Hud/ikki_q",
                         $"Наносит {DescriptionBlocks.Accent("чистый урон")} вместо магического.",
                         $"Любое успешное парирование Икки {DescriptionBlocks.Guard("мгновенно сбрасывает КД Q")}.")
-                    .TalentPoints("yellow", "W / E2 / T · ЗАЩИТНЫЕ СТОЙКИ", "Hud/ikki_w",
+                    .TalentPoints("yellow", "ПАРИРОВАНИЕ И ОТРАЖЕНИЕ", "Hud/ikki_w",
                         $"Защитные стойки W (при подготовке и в конце рывка), E2 и T получают {DescriptionBlocks.Guard("парирование с отражением")} вместо обычного блока.",
-                        $"Парирование в стойке W сразу разворачивает рывок на атакующего с {DescriptionBlocks.Accent("+1 LVL")}.")
+                        $"Парирование в стойке W сразу разворачивает рывок на атакующего с {DescriptionBlocks.Accent("+1 LVL")}.",
+                        $"Любое парирование Икки (включая Книгу W) перенаправляет вражеский рывок или снаряд {DescriptionBlocks.Accent("в ближайшего к атакующему видимого союзника")}, чтобы он поразил своего тиммейта.")
                     .ToString(),
                 IkkiTalents.ShuraMastery => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/ikki_f", "Шура")
@@ -594,7 +595,7 @@ namespace Fbt.View
                     .Summary("Открывает приём «Последний рывок» (F2) во время действия Шуры и расширяет сброс её телепортации.")
                     .TalentPoints("yellow", "F2 · ПОСЛЕДНИЙ РЫВОК", "Hud/ikki_f2",
                         $"Доступно под Шурой {DescriptionBlocks.Muted("(LVL 3 · КД 25\u00A0с)")}: разгон {DescriptionBlocks.Val("1.2\u00A0с")} с защитой от способностей по площади, затем сквозной рывок на {DescriptionBlocks.Val("900")} {DescriptionBlocks.Muted("(при ≤ 50% HP сквозь стены)")}.",
-                        $"Урон каждому врагу на пути: {DescriptionBlocks.Accent("6.5 × ЛОВ + 22.75%")} недостающего HP Икки {DescriptionBlocks.Muted("(маг.)")}.",
+                        $"Урон каждому врагу на пути: {DescriptionBlocks.Accent("6.5 × ЛОВ + 22.75%")} недостающего HP Икки {DescriptionBlocks.Muted("(чист.)")} и оглушение {DescriptionBlocks.Ctrl("1\u00A0с")}.",
                         $"Промах: потеря {DescriptionBlocks.Ctrl("35%")} текущего HP {DescriptionBlocks.Muted("(мин. 1)")} и оглушение {DescriptionBlocks.Ctrl("2\u00A0с")}. Расходует Шуру {DescriptionBlocks.Muted("(если не постоянная)")}.")
                     .TalentPoints("yellow", "F · ТЕЛЕПОРТАЦИЯ ШУРЫ", "Hud/ikki_f",
                         $"Перезарядка телепортации мгновенно сбрасывается при попадании не только Q, но и {DescriptionBlocks.Guard("W, E2 и T")}.")
@@ -602,11 +603,15 @@ namespace Fbt.View
                 IkkiTalents.BookMastery => DescriptionBlocks.Create()
                     .AbilityIcon("R", "Hud/ikki_r", "Книга")
                     .AbilityIcon("Q", "Hud/ikki_q", "Удар")
-                    .Summary("Добавляет невидимость приёмам Книги и поднимает уровень всех активных парирований Икки до максимума.")
-                    .TalentPoints("yellow", "КНИГА · Q И E", "Hud/ikki_r",
-                        $"Рывки «Вперёд» (R → Q) и «Сближение» (R → E) дают {DescriptionBlocks.Guard("невидимость на 1\u00A0с")}.")
-                    .TalentPoints("yellow", "АКТИВНЫЕ ПАРИРОВАНИЯ", "Hud/ikki_q",
-                        $"Все активные парирования Икки (Q, а с «Мастером парирования» — также W, E2 и T) получают максимальный уровень защиты {DescriptionBlocks.Guard("LVL 5")}.")
+                    .Summary("Усиливает все три приёма «Книги» (R): проход сквозь стены и невидимость, парирование при отступлении и выход за спину с усиленным ударом.")
+                    .TalentPoints("yellow", "КНИГА · Q (ВПЕРЁД)", "Hud/ikki_rq",
+                        $"Даёт {DescriptionBlocks.Guard($"невидимость на {DescriptionBlocks.Sec(IkkiTalents.BookMasteryInvisibilityDuration, "0.#")}")} и проходит {DescriptionBlocks.Accent("сквозь стены и препятствия")}.")
+                    .TalentPoints("yellow", "КНИГА · W (ОТСТУПЛЕНИЕ)", "Hud/ikki_rw",
+                        $"Получает {DescriptionBlocks.Accent($"+{IkkiTalents.BookMasteryBookWLevelBonus} LVL")} отражения.",
+                        $"Успешное отражение атаки мгновенно {DescriptionBlocks.Guard("сбрасывает КД Книги W")} и даёт {DescriptionBlocks.Guard($"невидимость на {DescriptionBlocks.Sec(IkkiTalents.BookMasteryBookWParryInvisDuration, "0.#")}")}.")
+                    .TalentPoints("yellow", "КНИГА · E (СБЛИЖЕНИЕ)", "Hud/ikki_re",
+                        $"Даёт {DescriptionBlocks.Guard($"невидимость на {DescriptionBlocks.Sec(IkkiTalents.BookMasteryInvisibilityDuration, "0.#")}")} и приземляет Икки {DescriptionBlocks.Accent("за спиной цели")}.",
+                        $"Следующий «Удар» (Q) в течение {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BookMasteryEmpoweredQDuration, "0.#"))} наносит {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.BookMasteryEmpoweredQDamageBonusPct, "0")}% урона")}.")
                     .ToString(),
                 IkkiTalents.EternalShura => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/ikki_f", "Шура")

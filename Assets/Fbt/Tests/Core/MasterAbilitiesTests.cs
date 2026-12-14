@@ -133,33 +133,105 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void RinF_BarrageAndUpgradedStones_HopHeightCurvingShotsAndCloseFan()
+        public void RinF_BoundedField_LocksTeleportWalkOutStopsLowDashAndLetsHighDashBreak()
         {
             var (hero, rin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin);
-            var enemy = sim.Spawn(1, new Vector2(600f, 0f), 2000f, 300f);
+            var (enemy, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 500f);
+            hero.BaseIntelligence = 50f;
+            IkkiD.Of(enemy).Radius = 0f;
+
+            var field = RinBoundedField.Of(rin);
+            Assert.IsNotNull(field);
+            Assert.AreEqual(2, field.EffectiveCombatLevel(rin));
+
+            // Cast Rin F onto enemy (within 900 range) -> 0.40 s cast deploys 425-radius crystal cage.
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(500f, 0f)).WithMaster()));
+            Run(field.CastTime + 0.03);
+            Assert.IsTrue(field.FieldActive, "Bounded Field must activate on cast completion");
+            Assert.IsTrue(enemy.IsTeleportLocked, "Enemy inside Bounded Field must be teleport-locked");
+            Assert.IsNotNull(RinFieldLockModifier.Of(enemy, rin));
+
+            // Command Seal W teleport is blocked inside the cage.
+            Assert.IsFalse(sim.Apply(enemy, Order.Cast(1, new Vector2(1200f, 0f)).WithMaster()), "Seal W must be rejected while teleport-locked");
+
+            // Walking outward past the rim stays contained inside FieldRadius.
+            sim.Apply(enemy, Order.Move(new Vector2(1200f, 0f)));
+            Run(1.2);
+            Assert.LessOrEqual(Vector2.Distance(enemy.Position, field.FieldCenter), field.FieldRadius + 1f, "Walking cannot leave the crystal cage");
+            Assert.AreEqual(MasterState.Parked, rin.MasterState, "Rin returns to holding after linger while field persists");
+
+            // Enemy LVL 2 dash outward hits the crystal wall: stopped, damaged, stunned, and knocked inward.
+            float hpBefore = enemy.Health;
+            var lvl2Dash = new DashParams { Duration = 0.4f, Level = 2, HitRadius = 64f, CollisionRadius = 64f };
+            sim.StartDash(enemy, null, new Vector2(1300f, 0f), 2000f, lvl2Dash);
+            Run(0.15);
+            Assert.IsNull(enemy.Dash, "LVL 2 dash must be halted by base LVL 2 barrier");
+            Assert.Less(enemy.Health, hpBefore, "Boundary gem detonation must deal magical damage");
+            Assert.IsTrue(enemy.IsStunned, "Boundary detonation must stun enemy");
+            Assert.Less(Vector2.Distance(enemy.Position, field.FieldCenter), field.FieldRadius, "Enemy knocked back inside cage");
+
+            // Dispel stun, then dash outward with LVL 3 (> base LVL 2): shatters through cleanly!
+            sim.Dispel(enemy, strong: true, buffs: false, debuffs: true);
+            enemy.Knockback = null;
+            float hpBeforeBreak = enemy.Health;
+            var lvl3Dash = new DashParams { Duration = 0.4f, Level = 3, HitRadius = 64f, CollisionRadius = 64f };
+            sim.StartDash(enemy, null, new Vector2(1300f, 0f), 2200f, lvl3Dash);
+            Run(0.35);
+            Assert.AreEqual(hpBeforeBreak, enemy.Health, 1e-3f, "LVL 3 dash must shatter through base LVL 2 barrier undamaged");
+            Assert.Greater(Vector2.Distance(enemy.Position, field.FieldCenter), field.FieldRadius + 50f, "LVL 3 dash escapes outside");
+            Assert.IsNull(RinFieldLockModifier.Of(enemy, rin), "Lock modifier clears on escaping");
+
+            // Remaining field expires cleanly.
+            Run(field.Duration);
+            Assert.IsFalse(field.FieldActive, "Field expires after duration");
+        }
+
+        [Test]
+        public void RinF_UpgradedField_StopsLvl3DashRevealsInvisAndBlocksExteriorLvl2Projectiles()
+        {
+            var (hero, rin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin);
+            rin.MasterUpgraded = true;
             hero.BaseIntelligence = 50f;
 
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(600f, 0f)).WithMaster()));
-            Run(0.1);
-            Assert.Greater(sim.UnitHeight(rin), 40f, "Parabolic backward hop lifts Rin");
-            Run(0.15);
-            Assert.AreEqual(-250f, rin.Position.X, 1f, "Hopped 250 units backward");
-            Run(1.0);
-            Assert.Less(enemy.Health, 2000f, "Curving Gandr shots hit target");
-            Run(0.3);
-            Assert.AreEqual(MasterState.Parked, rin.MasterState, "Returned to holding after cast");
+            var enemyIn = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var enemyOut = sim.Spawn(1, new Vector2(900f, 0f), 2000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(hero).Radius = 0f;
+            IkkiD.Of(enemyIn).Radius = 0f;
+            IkkiD.Of(enemyOut).Radius = 0f;
 
-            // Upgraded close aim (<= 350 from hero): 0.55s fan of 6 LVL 1 stones.
-            rin.MasterUpgraded = true;
-            ClearCooldowns();
-            var closeEnemy = sim.Spawn(1, new Vector2(180f, 0f), 2000f, 300f);
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(200f, 0f)).WithMaster()));
-            Assert.IsTrue(RinBarrage.Of(rin).StonesMode);
-            Run(RinBarrage.Of(rin).StonesCastTime + 0.02);
-            Assert.GreaterOrEqual(sim.Projectiles.Count(p => p.SourceId == rin.Id), 5, "6-stone fan launched");
-            Assert.IsTrue(sim.Projectiles.Where(p => p.SourceId == rin.Id).All(p => p.Params.Level == 1), "Stones stay LVL 1");
+            var field = RinBoundedField.Of(rin);
+            Assert.AreEqual(3, field.EffectiveCombatLevel(rin));
+
+            // Cast upgraded field centered at (0, 0) covering hero and invisible enemyIn.
+            sim.ApplyModifier<InvisibleModifier>(enemyIn, enemyIn, 10f);
+            Assert.IsFalse(sim.HasTrueSight(enemyIn, hero.Team));
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Run(field.CastTime + 0.03);
+            Assert.IsTrue(field.FieldActive && field.FieldUpgraded);
+
+            // Upgraded field grants True Sight over invisible enemies inside.
+            Assert.IsTrue(sim.HasTrueSight(enemyIn, hero.Team), "Upgraded Rin field must reveal invisible enemies inside");
+
+            // Upgraded LVL 3 barrier stops a LVL 3 dash trying to dive IN from outside.
+            float outHpBefore = enemyOut.Health;
+            var diveLvl3 = new DashParams { Duration = 0.5f, Level = 3, HitRadius = 64f, CollisionRadius = 64f };
+            sim.StartDash(enemyOut, null, Vector2.Zero, 2200f, diveLvl3);
             Run(0.35);
-            Assert.Less(closeEnemy.Health, 2000f, "Close stone fan damaged nearby enemy");
+            Assert.IsNull(enemyOut.Dash, "Upgraded LVL 3 barrier must halt incoming LVL 3 dive dash");
+            Assert.Less(enemyOut.Health, outHpBefore, "Incoming dive dash takes gem detonation damage");
+            Assert.Greater(Vector2.Distance(enemyOut.Position, field.FieldCenter), field.FieldRadius, "Blocked diver bounces back outside");
+
+            // Upgraded barrier destroys incoming exterior LVL 2 enemy projectiles before they hit hero inside.
+            var lvl2Proj = sim.LaunchProjectile(enemyOut, null, -Vector2.UnitX, 1800f, 1200f, 1.0f,
+                ProjectileParams.Linear(radius: 40f, level: 2, destroyOnHit: true), origin: new Vector2(700f, 0f));
+            Run(0.35);
+            Assert.IsFalse(sim.Projectiles.Contains(lvl2Proj), "Exterior LVL 2 projectile must be destroyed at upgraded barrier");
+
+            // Exterior LVL 3 enemy projectile pierces through the upgraded LVL 2 projectile shield.
+            var lvl3Proj = sim.LaunchProjectile(enemyOut, null, -Vector2.UnitX, 1500f, 1200f, 1.0f,
+                ProjectileParams.Linear(radius: 40f, level: 3, destroyOnHit: false), origin: new Vector2(700f, 0f));
+            Run(0.35);
+            Assert.Less(lvl3Proj.Position.X, 250f, "Exterior LVL 3 projectile must pass through the LVL 2 projectile shield");
         }
 
         [Test]
@@ -212,22 +284,46 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void IlyasvielUpgradedQ_HeraclesCharge_FixedCostAndCooldown_RoarPulses_GrabCarryAndSlam()
+        public void IlyasvielUpgradedR_HeraclesCharge_FixedCostAndCooldown_RoarPulses_GrabCarryAndSlam_AndKeepsSealQ()
         {
             var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel);
             hero.BaseStrength = 60f;
-            ilya.MasterUpgraded = true;
-            ilya.MasterEmpowered = true; // Must NOT discount Heracles Q below 1 mana!
-
+            var qSeal = SealDelayedTeleport.Of(ilya);
             var hCharge = HeraclesCharge.Of(ilya);
-            Assert.AreSame(hCharge, sim.ActiveForm(ilya, 0));
+
+            Assert.AreEqual(8, Loadouts.Slots(Loadouts.Ilyasviel)[5], "HeraclesCharge sits on Master R slot (index 5 -> ability 8)");
+
+            // Before Master Upgrade: R slot is hidden and cannot be cast; Q casts SealDelayedTeleport.
+            Assert.IsFalse(sim.IsSlotVisible(ilya, 8), "Heracles R slot must be hidden before Master Upgrade");
+            Assert.IsFalse(sim.Apply(hero, Order.Cast(8, new Vector2(800f, 0f)).WithMaster()), "Heracles R cannot be cast before Master Upgrade");
+            Assert.AreSame(qSeal, sim.ActiveForm(ilya, 0));
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(300f, 0f)).WithMaster()), "Q casts SealDelayedTeleport before Master Upgrade");
+            Assert.Greater(qSeal.PendingRemaining, 0f);
+            qSeal.CancelActive(sim, ilya);
+            ClearCooldowns();
+            ilya.MasterMana = ilya.MasterMaxMana;
+
+            // After Master Upgrade: R slot becomes visible, Q keeps SealDelayedTeleport (halved CD), and R casts HeraclesCharge.
+            ilya.MasterUpgraded = true;
+            Assert.IsTrue(sim.IsSlotVisible(ilya, 8), "Heracles R slot must be visible after Master Upgrade");
+            Assert.AreSame(qSeal, sim.ActiveForm(ilya, 0), "Upgraded Ilyasviel must retain SealDelayedTeleport on Q");
+            Assert.AreSame(hCharge, sim.ActiveForm(ilya, 8));
+
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(300f, 0f)).WithMaster()), "Q still casts SealDelayedTeleport after Master Upgrade");
+            Assert.Greater(qSeal.PendingRemaining, 0f);
+            Assert.AreEqual(qSeal.Cooldown * 0.5f, qSeal.CooldownRemaining, 0.05f, "Restored Q Seal keeps Ilyasviel -50% cooldown");
+            qSeal.CancelActive(sim, ilya);
+            ClearCooldowns();
+            ilya.MasterMana = ilya.MasterMaxMana;
+
+            ilya.MasterEmpowered = true; // Must NOT discount Heracles R below 1 mana!
 
             var victim = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 300f);
             var collateral = sim.Spawn(1, new Vector2(1150f, 150f), 4000f, 300f);
 
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
-            Assert.AreEqual(9, ilya.MasterMana, "Heracles Q costs 1 mana even when Empowered");
-            Assert.AreEqual(30f, hCharge.CooldownRemaining, 0.05f, "Heracles Q cooldown is 30s, not halved");
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(800f, 0f)).WithMaster()));
+            Assert.AreEqual(9, ilya.MasterMana, "Heracles R costs 1 mana even when Empowered");
+            Assert.AreEqual(30f, hCharge.CooldownRemaining, 0.05f, "Heracles R cooldown is 30s, not halved");
 
             var heracles = sim.GetUnit(hCharge.HeraclesUnitId);
             Assert.IsNotNull(heracles);
@@ -264,7 +360,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void IlyasvielUpgradedQ_EscapedVictimSkipsGlobalSlamAndFollowup_AndParriedChargeDoesNotGrabAlly()
+        public void IlyasvielUpgradedR_EscapedVictimSkipsGlobalSlamAndFollowup_AndParriedChargeDoesNotGrabAlly()
         {
             var (hero, ilya) = SpawnPair(Loadouts.Ikki, Loadouts.Ilyasviel);
             var (enemy, enemyMaster) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 220f);
@@ -274,7 +370,7 @@ namespace Fbt.Core.Tests
             enemyMaster.MasterEmpowered = true; // Long-range Seal W escape
 
             var hCharge = HeraclesCharge.Of(ilya);
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(800f, 0f)).WithMaster()));
             Run(hCharge.HoldTime + HeraclesCharge.RoarTime + 0.35);
             Assert.AreEqual(HeraclesStage.GrabDrag, hCharge.Stage);
             Assert.IsTrue(hCharge.GrabOwned);
@@ -297,7 +393,7 @@ namespace Fbt.Core.Tests
             Run(IkkiF.StanceTime + 0.05);
             sim.ApplyModifier<IlyasvielBlessingModifier>(parrier, enemyMaster, 10f); // +1 LVL -> LVL 3 parry
             Simulation.Face(parrier, -Vector2.UnitX, instant: true);
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, new Vector2(800f, 0f)).WithMaster()));
             Run(hCharge.HoldTime + HeraclesCharge.RoarTime - 0.05);
             Assert.IsTrue(sim.Apply(parrier, Order.Cast(1, Vector2.Zero))); // LVL 3 parry
             Run(0.4);
@@ -306,7 +402,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void IlyasvielUpgradedQ_WallDragKeepsCarrySeparation_AndFollowupDoesNotTeleport()
+        public void IlyasvielUpgradedR_WallDragKeepsCarrySeparation_AndFollowupDoesNotTeleport()
         {
             // 32x16 grid @ 64u cells (0..2048 x 0..1024) with a solid vertical building wall at x >= 1152 (cols >= 18).
             const int w = 32, h = 16;
@@ -331,7 +427,7 @@ namespace Fbt.Core.Tests
             IkkiD.Of(victim).Radius = 0f;
 
             var hCharge = HeraclesCharge.Of(ilya);
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, victim.Position).WithMaster()));
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, victim.Position).WithMaster()));
             Run(hCharge.HoldTime + HeraclesCharge.RoarTime + 0.02);
             var heracles = sim.GetUnit(hCharge.HeraclesUnitId);
             Assert.IsNotNull(heracles);

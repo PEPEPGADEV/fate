@@ -96,7 +96,7 @@
 			"destruction_gain_per_100_damage" "3.75"
 			"destruction_loss_per_second_meditation" "12.5"
 			"destruction_loss_per_100_damage_taken" "1.25"
-			"destruction_stats_per_point" "0.2"
+			"destruction_stats_per_point" "0.15"
 			"destruction_ms_per_point" "2.0"
 			"destruction_incoming_damage_percent_per_point" "1.0"
 		}

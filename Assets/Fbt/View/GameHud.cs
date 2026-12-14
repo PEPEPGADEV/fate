@@ -72,6 +72,7 @@ namespace Fbt.View
         Label connection, speedBadge, perfStats, controlsAbilities, controlsAttack, controlsSwitch;
         DuelTopBar topBar;
         HudMinimap minimap;
+        MapPingController pingController;
         MatchMenu menu;
         SettingsMenu settingsMenu;
         HeroPanel hero;
@@ -81,6 +82,7 @@ namespace Fbt.View
         StrictRulesPanel strictRules;
         TalentTreePanel talentTree;
         ScoreboardPanel scoreboard;
+        DeathRecapPanel deathRecap;
         MatchPodiumOverlay podiumOverlay;
         FirstPersonAimOverlay firstPersonOverlay;
         UnitBars bars;
@@ -216,6 +218,8 @@ namespace Fbt.View
                 });
             topBar = new DuelTopBar(root, net, playerInput);
             minimap = new HudMinimap(root, net, playerInput, simPos => ShowGroundClick(simPos, GroundClickKind.Move, 1f));
+            pingController = new MapPingController(root, net);
+            minimap?.SetPingController(pingController);
             hudRootEl?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             bottomDock?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
             minimap?.Root?.RegisterCallback<GeometryChangedEvent>(OnDockGeometryChanged);
@@ -260,7 +264,9 @@ namespace Fbt.View
                 },
                 toggleTalentTree: ToggleTalentTreePanel,
                 isTalentTreeOpen: IsTalentTreeOpen);
+            hero.SetTopBar(topBar);
             scoreboard = new ScoreboardPanel(root, net);
+            deathRecap = new DeathRecapPanel(root);
             shownFpModeHud = false;
             podiumOverlay = new MatchPodiumOverlay(
                 root,
@@ -384,6 +390,8 @@ namespace Fbt.View
             dockLayoutDirty = true;
             minimap?.Dispose();
             minimap = null;
+            pingController?.Dispose();
+            pingController = null;
             podiumOverlay?.Dispose(HudChrome.MainCamera);
             menu?.DisposeStage(HudChrome.MainCamera);
             if (activeHud == this) activeHud = null;
@@ -427,6 +435,7 @@ namespace Fbt.View
         void OnDestroy()
         {
             minimap?.Dispose();
+            pingController?.Dispose();
             if (cjkFallbackFontAsset != null) Destroy(cjkFallbackFontAsset);
             if (cjkFallbackOsFont != null) Destroy(cjkFallbackOsFont);
             if (runtimeTextSettings != null) Destroy(runtimeTextSettings);
@@ -534,6 +543,32 @@ namespace Fbt.View
         }
 
         internal void ClearGroundClicks() => groundClicks.Clear();
+
+        internal bool IsPingGestureActive => pingController?.IsGestureActive == true;
+
+        internal bool TryMinimapScreenToSimPos(Vector2 screenPos, out System.Numerics.Vector2 simPos)
+        {
+            if (minimap != null) return minimap.TryScreenToSimPos(screenPos, out simPos);
+            simPos = default;
+            return false;
+        }
+
+        internal void SendQuickMapPing(MapPingKind kind, System.Numerics.Vector2 simPos, int targetUnitId = -1) =>
+            pingController?.SendQuickPing(kind, simPos, targetUnitId);
+
+        internal void BeginMapPingMouseGesture(Vector2 screenPos, System.Numerics.Vector2 simPos, int targetUnitId = -1)
+        {
+            if (pingController == null || root?.panel == null) return;
+            var panelPos = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(screenPos.x, Screen.height - screenPos.y));
+            pingController.BeginMouseGesture(panelPos, simPos, targetUnitId);
+        }
+
+        internal void BeginMapPingKeyGesture(InputBind bind, Vector2 screenPos, System.Numerics.Vector2 simPos, int targetUnitId = -1)
+        {
+            if (pingController == null || root?.panel == null) return;
+            var panelPos = RuntimePanelUtils.ScreenToPanel(root.panel, new Vector2(screenPos.x, Screen.height - screenPos.y));
+            pingController.BeginKeyGesture(bind, panelPos, simPos, targetUnitId);
+        }
 
 
         void OnApplicationFocus(bool hasFocus)
@@ -645,7 +680,7 @@ namespace Fbt.View
         public bool BlocksWorldInput(Vector2 screenPosition)
         {
             if (!isActiveAndEnabled || root?.panel == null) return false;
-            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown) return true;
+            if (menu.LobbyShown || settingsMenu.IsOpen || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || scoreboard?.IsOpen == true || victoryShown || pingController?.IsWheelOpen == true) return true;
             if (root.panel.GetCapturingElement(PointerId.mousePointerId) != null) return true;
             var point = RuntimePanelUtils.ScreenToPanel(root.panel,
                 new Vector2(screenPosition.x, Screen.height - screenPosition.y));
@@ -659,8 +694,10 @@ namespace Fbt.View
         internal bool SuppressCombatInput => settingsMenu?.IsOpen == true || blackMarket?.IsOpen == true || shiroProjection?.IsOpen == true || contractPicker?.IsOpen == true || strictRules?.IsOpen == true || talentTree?.IsOpen == true || EditingMenuText;
         internal bool HasOpenHudPopover =>
             (hero != null && hero.HasOpenPopover)
+            || topBar?.HasOpenPopover == true
             || menu?.IsOpen == true
-            || scoreboard?.IsOpen == true;
+            || scoreboard?.IsOpen == true
+            || deathRecap?.IsOpen == true;
         internal bool FreeCursorActive =>
             HasOpenHudPopover
             || GameSettings.Current.GetFirstPersonBind(FirstPersonBinding.FreeCursor).IsHeldRaw(Keyboard.current, Mouse.current);
@@ -673,14 +710,17 @@ namespace Fbt.View
             var settings = GameSettings.Current;
             if (kb != null && kb.escapeKey.wasPressedThisFrame)
             {
-                if (blackMarket?.IsOpen == true) blackMarket.Close();
+                if (pingController?.CancelGesture() == true) { }
+                else if (blackMarket?.IsOpen == true) blackMarket.Close();
                 else if (shiroProjection?.IsOpen == true) shiroProjection.Close();
                 else if (contractPicker?.IsOpen == true) contractPicker.Close();
                 else if (strictRules?.IsOpen == true) strictRules.Close();
                 else if (talentTree?.IsOpen == true) talentTree.Close();
                 else if (scoreboard?.Close() == true) { }
+                else if (deathRecap?.Close() == true) { }
                 else if (victoryShown && !realMatchEnded && net != null && net.PreviewPodium) net.PreviewPodium = false;
                 else if (!settingsMenu.HandleEscape()
+                    && !(topBar?.ClosePopover() == true)
                     && !(hero?.ClosePopovers() == true)
                     && !(playerInput != null && playerInput.TryCancelArmedOrder())
                     && !(playerInput != null && playerInput.TryClearInspect()))
@@ -736,6 +776,7 @@ namespace Fbt.View
                 if (realMatchEnded && menu.IsOpen) menu.Show(false);
             }
             ApplyMinimalHud(minimalHud || victoryShown);
+            pingController?.UpdateInput(SuppressCombatInput ? null : kb, mouse, blocked: LobbyBlocking || SuppressCombatInput || minimalHud);
             if (GameAudioManager.Instance != null) GameAudioManager.Instance.SetMatchActive(net.Client != null);
 
             int connState = net.IsSoloSandbox ? 4
@@ -850,7 +891,9 @@ namespace Fbt.View
                 lockedTargetId: fpLockedTargetId, lockedTargetInRange: fpLockedInRange,
                 controlledMaster: fpControlledMaster);
             if (!LobbyBlocking && !minimalHud)
-                topBar?.Update(world, remote, own);
+                topBar?.Update(world, remote, own, commandHero);
+            else
+                topBar?.ClosePopover();
             minimap?.Update(world, remote, own, visible: !LobbyBlocking && !minimalHud);
             hero.Update(inspecting ? inspectedSim : world, own, inspecting ? inspected : controlled,
                 suppressTooltip: LobbyBlocking, inspecting: inspecting, inspectedVisible: inspectedVisible,
@@ -866,9 +909,15 @@ namespace Fbt.View
                 scoreboard.SetSuppressWorldChrome(victoryShown);
                 scoreboard.SetDrawerOpen(menu?.IsOpen == true);
                 scoreboard.SetFirstPersonHud(fpModeHud);
-                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, lobbyOpen, out bool sbWheel);
+                scoreboard.Update(world, remote, own, SuppressCombatInput ? null : kb, SuppressCombatInput ? null : mouse, lobbyOpen, out bool sbWheel, commandHero);
                 if (sbWheel) ConsumedWheelThisFrame = true;
             }
+            deathRecap?.Update(
+                world,
+                own,
+                suppress: LobbyBlocking || victoryShown || minimalHud || scoreboard?.IsOpen == true,
+                drawerOpen: menu?.IsOpen == true,
+                fpTopMinimap: fpModeHud && !settings.FirstPersonMinimapBottom);
             AdjustBottomDockLayout();
         }
 
@@ -1124,6 +1173,7 @@ namespace Fbt.View
             bars.Update(root.panel, world, remote, own, views, controlled, lobbyHidden: menu?.LobbyShown == true || victoryShown);
             firstPersonOverlay?.RefreshTargetLockProjection(world, views);
             ProjectWorldOverlays(world, remote, own);
+            pingController?.UpdateAndProject(mainCam, world, remote, own, hideWorld: LobbyBlocking || victoryShown || shownMinimalHud);
             UpdateScreenFlash();
         }
     }

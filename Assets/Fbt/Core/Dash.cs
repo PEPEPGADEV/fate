@@ -72,6 +72,8 @@ namespace Fbt.Core
             IgnoreId = -1;
             TargetUnitId = -1;
             TargetStopDistance = 0f;
+            TargetBehind = false;
+            MaxTrackDistance = 0f;
             From = default;
             Moved = Arrived = HitTerrain = false;
             PendingEnd = null;
@@ -124,6 +126,8 @@ namespace Fbt.Core
         public int IgnoreId { get; internal set; } = -1;
         public int TargetUnitId { get; internal set; } = -1;
         public float TargetStopDistance { get; internal set; }
+        public bool TargetBehind { get; internal set; }
+        public float MaxTrackDistance { get; internal set; }
         public byte StartZone { get; internal set; }
         public ushort StartComponent { get; internal set; }
         public IReadOnlyList<int> HitIds => hitIds;

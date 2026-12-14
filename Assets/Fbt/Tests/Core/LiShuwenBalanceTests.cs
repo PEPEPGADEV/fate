@@ -37,25 +37,27 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(350f, li.MoveSpeed, 1e-3f, "Li Shuwen base MS must be 350");
             Assert.AreEqual(350f, li.CurrentMoveSpeed, 1e-3f);
             Assert.AreEqual(2.0f, d.DestructionMoveSpeedPerPoint, 1e-4f);
-            Assert.AreEqual(0.2f, d.DestructionStatsPerPoint, 1e-4f);
+            Assert.AreEqual(0.15f, d.DestructionStatsPerPoint, 1e-4f);
             Assert.AreEqual(3.75f, d.DestructionGainPer100Damage, 1e-4f);
             Assert.AreEqual(1.25f, d.DestructionLossPer100DamageTaken, 1e-4f);
             Assert.AreEqual(50, d.Red1ShredMaxStacks);
             Assert.AreEqual(1.0f, d.Red1ShredMoveSpeedPercentPerTick, 1e-4f);
             Assert.AreEqual(1.0f, d.Red1ShredTurnRatePercentPerTick, 1e-4f);
 
-            // Build 50 Destruction (1333.33 damage dealt at 3.75 per 100 dmg) -> +100 MS (450 total) and +10 Agility only.
+            // Build 50 Destruction (1333.33 damage dealt at 3.75 per 100 dmg) -> +100 MS (450 total) and +7.5 to all stats.
             LiShuwenTalents.DealSkillDamage(sim, li, enemy, (50f / 3.75f * 100f) / (1f - enemy.MagicResistance));
             Assert.AreEqual(50f, d.Destruction, 0.2f);
             Assert.AreEqual(350f + d.Destruction * 2.0f, li.CurrentMoveSpeed, 0.5f);
-            Assert.AreEqual(li.BaseStrength, li.Strength, 1e-3f);
-            Assert.AreEqual(li.BaseAgility + d.Destruction * 0.2f, li.Agility, 0.1f);
+            Assert.AreEqual(li.BaseStrength + d.Destruction * 0.15f, li.Strength, 0.1f);
+            Assert.AreEqual(li.BaseAgility + d.Destruction * 0.15f, li.Agility, 0.1f);
+            Assert.AreEqual(li.BaseIntelligence + d.Destruction * 0.15f, li.Intelligence, 0.1f);
 
-            // Passive break disables Destruction MS & Agility (KiritsuguBulletModifier applies -99% MS, so 350 * 0.01 = 3.5 instead of 450 * 0.01).
+            // Passive break disables Destruction MS & all-stats bonus (KiritsuguBulletModifier applies -99% MS, so 350 * 0.01 = 3.5 instead of 450 * 0.01).
             sim.ApplyModifier<KiritsuguBulletModifier>(li, enemy, 1.0f);
             Assert.IsTrue(li.ArePassivesDisabled);
             Assert.AreEqual(li.BaseStrength, li.Strength, 1e-3f);
             Assert.AreEqual(li.BaseAgility, li.Agility, 1e-3f);
+            Assert.AreEqual(li.BaseIntelligence, li.Intelligence, 1e-3f);
             Assert.AreEqual(350f * 0.01f, li.CurrentMoveSpeed, 1e-3f, "Passive break must disable Destruction MS bonus");
         }
 

@@ -977,8 +977,10 @@ namespace Fbt.Core.Tests
             zen.Position = new Vector2(-200f, 300f);
             zen.Health = 700f;
             rin.MasterUpgraded = true;
+            var rinField = RinBoundedField.Of(rin);
             Assert.IsTrue(sim.Apply(zen, Order.Cast(4, zen.Position + new Vector2(100f, 0f)).WithMaster()));
-            Assert.IsTrue(RinBarrage.Of(rin).StonesMode);
+            Run(rinField.CastTime + 0.05);
+            Assert.IsTrue(rinField.FieldActive);
             sim.ApplyModifier<StunModifier>(zen, ikki, 4f);
 
             sim.RestartRound();
@@ -988,7 +990,7 @@ namespace Fbt.Core.Tests
             Assert.Less(Vector2.Distance(zen.Position, s0), 1f, "Living hero must snap back to team spawn on RestartRound");
             Assert.IsFalse(zen.IsStunned, "RestartRound in Round 1 must strip temporary stun/combat modifiers");
             Assert.AreEqual(MasterState.Parked, rin.MasterState);
-            Assert.IsFalse(RinBarrage.Of(rin).StonesMode, "RinBarrage.CancelActive must clear StonesMode");
+            Assert.IsFalse(rinField.FieldActive, "RinBoundedField.OnRoundStarted/CancelActive must clear active field");
         }
 
         [Test]

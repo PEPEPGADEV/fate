@@ -7,13 +7,12 @@ namespace Fbt.View
     {
         sealed partial class MasterLoadoutView : IUnitLoadoutView
         {
-            public Transform Gun, HandHit;
+            public Transform Gun, HandHit, Gems;
             public VfxPlayer.Effect SealQPreview, IlyaCastFx, HeraclesAppearFx, HeraclesRoarFx;
             public int SeenSealQPreview, SeenSealQArrival, SeenSealD;
             public int SeenKiritsuguDash, SeenKiritsuguShot, SeenKiritsuguHit;
             public float KiritsuguHideRemaining;
-            public int SeenRinStart, SeenRinShot, SeenRinStones, SeenRinHit;
-            public int SeenRinAnimCycle = -1;
+            public bool RinCastAnimActive;
             public int SeenIlyaStart, SeenIlyaComplete;
             public int SeenHeraclesSummon, SeenHeraclesRoar, SeenHeraclesCharge, SeenHeraclesGrab, SeenHeraclesFollowup, SeenHeraclesSlam;
             public HeraclesStage SeenHeraclesStage;
@@ -31,14 +30,7 @@ namespace Fbt.View
                 SeenKiritsuguDash = ks?.DashEvent ?? 0;
                 SeenKiritsuguShot = ks?.ShotEvent ?? 0;
                 SeenKiritsuguHit = ks?.HitEvent ?? 0;
-                if (resetActive) KiritsuguHideRemaining = 0f;
-
-                var rb = RinBarrage.Of(unit);
-                SeenRinStart = rb?.CastStartEvent ?? 0;
-                SeenRinShot = rb?.ShotEvent ?? 0;
-                SeenRinStones = rb?.StonesReleaseEvent ?? 0;
-                SeenRinHit = rb?.HitEvent ?? 0;
-                if (resetActive) SeenRinAnimCycle = -1;
+                if (resetActive) { KiritsuguHideRemaining = 0f; RinCastAnimActive = false; }
 
                 var ib = IlyasvielBlessing.Of(unit);
                 SeenIlyaStart = ib?.CastStartEvent ?? 0;
@@ -76,8 +68,110 @@ namespace Fbt.View
                 HeraclesAppearFx?.Destroy(); HeraclesAppearFx = null;
                 HeraclesRoarFx?.Destroy(); HeraclesRoarFx = null;
                 HeraclesFollowupRingSpawned = false; HeraclesDragDustAccum = 0f;
-                KiritsuguHideRemaining = 0f; SeenRinAnimCycle = -1;
+                KiritsuguHideRemaining = 0f;
+                RinCastAnimActive = false;
                 CleanupShiro();
+            }
+
+            static void HandleRinFieldCue(
+                UnitViews owner, MasterLoadoutView mv, Entry e, Unit unit,
+                RinBoundedField rf, in SimEvent ev, bool own, bool hidden)
+            {
+                bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
+                var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+
+                switch (ev.SecondaryId)
+                {
+                    case RinBoundedField.CueCastStart:
+                    {
+                        if (!hidden)
+                            PlaySound(e, "Masters/rin_f_gem_voice");
+                        if (posVisible)
+                        {
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, rf.FieldRadius, Mathf.Max(0.25f, rf.CastTimeFor(unit)),
+                                new Color(0.96f, 0.22f, 0.40f, 0.48f),
+                                new Color(1.00f, 0.80f, 0.34f, 0.82f),
+                                dashed: true, endScale: 1.0f);
+                        }
+                        break;
+                    }
+                    case RinBoundedField.CueFieldDeploy:
+                    {
+                        if (!hidden)
+                        {
+                            var hand = mv.Gems != null ? mv.Gems : (mv.Gun != null ? mv.Gun : e.Transform);
+                            bool isBone = mv.Gems != null || mv.Gun != null;
+                            var flash = owner.SpawnTimed(AbilityVisual.RinShotStartEffect, unit, unit.Id, hand, 0.45f, hand.position, e.Transform.rotation, boneAttachment: isBone);
+                            flash?.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
+                        }
+                        if (posVisible)
+                        {
+                            owner.PlayPositionalSound("Masters/rin_f_gem", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.0f, minDist: 22f, maxDist: 105f);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, rf.FieldRadius, 0.42f,
+                                new Color(0.98f, 0.20f, 0.42f, 0.62f),
+                                new Color(1.00f, 0.84f, 0.42f, 0.92f),
+                                dashed: false, endScale: 1.08f);
+                        }
+                        break;
+                    }
+                    case RinBoundedField.CueBoundaryBlast:
+                    {
+                        RinBoundedFieldView.NotifyImpact(unit.Id, worldPos);
+                        if (posVisible)
+                        {
+                            owner.PlayPositionalSound("Masters/rin_f_hit", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.0f, minDist: 20f, maxDist: 95f);
+                            SpawnRinGemExplosion(owner, unit, worldPos + Vector3.up * 0.85f);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 115f, 0.36f,
+                                new Color(1.00f, 0.24f, 0.40f, 0.70f),
+                                new Color(1.00f, 0.88f, 0.44f, 0.96f),
+                                dashed: false, endScale: 1.45f);
+                        }
+                        break;
+                    }
+                    case RinBoundedField.CueBoundaryBreak:
+                    {
+                        RinBoundedFieldView.NotifyImpact(unit.Id, worldPos);
+                        if (posVisible)
+                        {
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 95f, 0.32f,
+                                new Color(1.00f, 0.84f, 0.44f, 0.52f),
+                                new Color(1.00f, 0.96f, 0.78f, 0.92f),
+                                dashed: true, endScale: 1.55f);
+                        }
+                        break;
+                    }
+                    case RinBoundedField.CueProjectileBlocked:
+                    {
+                        RinBoundedFieldView.NotifyImpact(unit.Id, worldPos);
+                        if (posVisible)
+                        {
+                            owner.PlayPositionalSound("Masters/rin_f_hit", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.62f, minDist: 16f, maxDist: 80f);
+                            owner.SpawnTimed(AbilityVisual.RinShotStartEffect, unit, -1, null, 0.40f, worldPos + Vector3.up * 1.15f, Quaternion.identity, destroyImmediate: false);
+                            owner.SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 72f, 0.26f,
+                                new Color(0.92f, 0.24f, 0.68f, 0.55f),
+                                new Color(1.00f, 0.90f, 0.56f, 0.90f),
+                                dashed: false, endScale: 1.35f);
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // RinStoneEffect's root particle is the intact flying gem model (lifespan 99s), while all 7 shatter/fire
+            // explosion children live on EndCap. Trigger EndCap immediately and clear the root gem so only the burst plays.
+            static void SpawnRinGemExplosion(UnitViews owner, Unit unit, Vector3 worldPos)
+            {
+                var fx = owner.SpawnTimed(AbilityVisual.RinStoneEffect, unit, -1, null, 1.5f, worldPos, Quaternion.identity, destroyImmediate: true);
+                if (fx != null)
+                {
+                    fx.Stop();
+                    fx.System?.Particles.Clear();
+                }
             }
         }
 
@@ -260,84 +354,30 @@ namespace Fbt.View
                 }
             }
 
-            if (RinBarrage.Of(unit) is RinBarrage rb)
+            if (RinBoundedField.Of(unit) is RinBoundedField rf)
             {
-                if (rb.CastStartEvent < mv.SeenRinStart) mv.SeenRinStart = rb.CastStartEvent;
-                if (rb.ShotEvent < mv.SeenRinShot) mv.SeenRinShot = rb.ShotEvent;
-                if (rb.StonesReleaseEvent < mv.SeenRinStones) mv.SeenRinStones = rb.StonesReleaseEvent;
-                if (rb.HitEvent < mv.SeenRinHit) mv.SeenRinHit = rb.HitEvent;
-
-                if (rb.CastStartEvent > mv.SeenRinStart)
+                bool activeStanding = unit.MasterState == MasterState.Active && !unit.IsStunned;
+                bool casting = activeStanding && unit.Casting == rf;
+                bool lingering = activeStanding && mv.RinCastAnimActive && MasterCoreAbility.Of(unit)?.HasReturnTimer == true;
+                if (casting || lingering)
                 {
-                    mv.SeenRinStart = rb.CastStartEvent;
-                    mv.SeenRinAnimCycle = -1;
-                    if (!hidden)
+                    float castDur = Mathf.Max(0.05f, rf.CastTimeFor(unit));
+                    float rate = (casting ? 0.34f / castDur : 1.0f) * unit.TimeScale;
+                    if (!mv.RinCastAnimActive || e.Clip != "rin_stones")
                     {
-                        PlaySound(e, rb.StonesMode ? "Masters/rin_f_gem_voice" : "Masters/rin_f_voice");
-                        PlayFromStart(e, "rin2", 0.8f * unit.TimeScale, unit.TimeScale);
+                        mv.RinCastAnimActive = true;
+                        if (PlayFromStart(e, "rin_stones", rate, unit.TimeScale, fadeOverride: 0f)
+                            && e.Animation != null && e.Animation["rin_stones"] is AnimationState st)
+                            st.wrapMode = WrapMode.ClampForever;
                     }
-                }
-                if (rb.ShotEvent > mv.SeenRinShot)
-                {
-                    mv.SeenRinShot = rb.ShotEvent;
-                    if (!hidden)
+                    else if (e.Animation != null && e.Animation["rin_stones"] is AnimationState st)
                     {
-                        PlaySound(e, "Masters/rin_f");
-                        var gun = mv.Gun != null ? mv.Gun : e.Transform;
-                        var flash = SpawnTimed(AbilityVisual.RinShotStartEffect, unit, unit.Id, gun, 0.5f, gun.position, e.Transform.rotation, boneAttachment: mv.Gun != null);
-                        flash?.SetControlPoint(1, e.Transform.position, e.Transform.rotation);
-                    }
-                }
-                if (rb.StonesReleaseEvent > mv.SeenRinStones)
-                {
-                    mv.SeenRinStones = rb.StonesReleaseEvent;
-                    if (!hidden) PlaySound(e, "Masters/rin_f_gem");
-                }
-                if (rb.HitEvent > mv.SeenRinHit)
-                {
-                    mv.SeenRinHit = rb.HitEvent;
-                    if (rb.LastHitUnitId >= 0 && rb.LastHitUnitId < entries.Count && !entries[rb.LastHitUnitId].HiddenByFog)
-                        PlaySound(entries[rb.LastHitUnitId], "Masters/rin_f_hit");
-                }
-                if (unit.MasterState == MasterState.Active && unit.Casting == rb)
-                {
-                    float total = rb.StonesMode ? rb.StonesCastTime : rb.CastTime;
-                    float elapsed = Mathf.Max(0f, total - unit.CastRemaining);
-                    if (elapsed < RinBarrage.JumpDuration)
-                    {
-                        mv.SeenRinAnimCycle = -1;
-                        Play(e, "rin2", 0.8f * unit.TimeScale, unit.TimeScale);
-                    }
-                    else if (rb.StonesMode)
-                    {
-                        float stonesWindow = Mathf.Max(0.05f, rb.StonesCastTime - RinBarrage.JumpDuration);
-                        float stonesRate = (RinBarrage.StonesReleaseTime / stonesWindow) * unit.TimeScale;
-                        if (mv.SeenRinAnimCycle != 10 || e.Clip != "rin_stones")
-                        {
-                            mv.SeenRinAnimCycle = 10;
-                            PlayFromStart(e, "rin_stones", stonesRate, unit.TimeScale);
-                        }
-                        else Play(e, "rin_stones", stonesRate, unit.TimeScale);
-                    }
-                    else
-                    {
-                        const float firstRestart = 0.48f, shotInterval = 0.25f;
-                        int cycle = elapsed < firstRestart ? 0
-                            : Mathf.Min(3, 1 + Mathf.FloorToInt((elapsed - firstRestart) / shotInterval));
-                        float shotRate = (cycle == 0 ? 1f : 25f / 22f) * unit.TimeScale;
-                        if (mv.SeenRinAnimCycle != cycle || e.Clip != "rin_shot")
-                        {
-                            mv.SeenRinAnimCycle = cycle;
-                            PlayFromStart(e, "rin_shot", shotRate, unit.TimeScale);
-                        }
-                        else if (e.Animation != null && e.Animation["rin_shot"] != null)
-                        {
-                            e.Animation["rin_shot"].speed = shotRate;
-                        }
+                        st.wrapMode = WrapMode.ClampForever;
+                        st.speed = rate;
                     }
                     return true;
                 }
-                mv.SeenRinAnimCycle = -1;
+                mv.RinCastAnimActive = false;
             }
 
             if (IlyasvielBlessing.Of(unit) is IlyasvielBlessing ib)

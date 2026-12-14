@@ -44,11 +44,30 @@ namespace Fbt.Core.Tests
         public void KvAndSwap_UsesItsOwnCooldownInBothPanels_ExpiryRestoresF()
         {
             Assert.AreEqual((25f, 900f, 4200f, 120f, 120f, 3), (FF.Cooldown, FF.Distance, FF.Speed, FF.HitRadius, FF.ForwardRadius, FF.CombatLevel));
-            Assert.AreEqual((6.5f, 22.75f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.MissHealthPercent, FF.MissStunDuration));
+            Assert.AreEqual((6.5f, 22.75f, 1f, 35f, 2f), (FF.DamageMultiplier, FF.LostHealthPercent, FF.StunDuration, FF.MissHealthPercent, FF.MissStunDuration));
+            Assert.AreEqual(DamageKind.Pure, FF.DamageKind);
             Assert.IsFalse(sim.IssueCast(ikki, FF, CastTarget.None));
             Boost(); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
             sim.Apply(ikki, Order.Cast(5, Vector2.Zero)); Assert.AreSame(FF, sim.ActiveForm(ikki, 4));
             Run(30f + Simulation.TickDt); Assert.IsInstanceOf<IkkiF>(sim.ActiveForm(ikki, 4));
+        }
+
+        [Test]
+        public void Strike_DealsPureDamageIgnoringMagicResistance_AndStunsForOneSecond()
+        {
+            var resistant = sim.Spawn(1, new Vector2(500f, 0f), 10000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(resistant).Radius = 0f;
+            Assert.AreEqual(0.25f, resistant.MagicResistance, 1e-4f);
+            Boost();
+            sim.ApplyDamage(resistant, ikki, 1000f);
+            Cast();
+            for (int i = Ticks(3); i > 0 && !resistant.IsStunned; i--) sim.Step();
+            Assert.IsTrue(resistant.IsStunned, "F2 hit must stun target");
+            var stun = resistant.Modifiers.OfType<StunModifier>().Single();
+            Assert.AreEqual(1f, stun.Remaining, 0.02f, "F2 hit stun duration must be 1 s on impact");
+            EndStrike();
+            float expected = 95f * 6.5f + 1000f * 0.2275f;
+            Assert.AreEqual(10000f - expected, resistant.Health, 0.05f, "F2 must deal full Pure damage ignoring 25% Magic Resistance");
         }
 
         [Test]

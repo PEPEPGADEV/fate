@@ -429,6 +429,74 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void QTether_TicksDownAndExpiresDuringNormalWFlight_WhileAirQ2SpinStillCompletes()
+        {
+            var nav = CreateGrid(addWall: true);
+
+            // 1) Normal airborne W tow must NOT freeze Q tether at 0.35 s: it ticks down to 0 and releases the enemy.
+            var sim = new Simulation(isAuthority: true, nav: nav) { Wtf = true };
+            var hei = sim.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
+            var foe = sim.Spawn(1, new Vector2(-220f, -140f), 4000f, 300f, Loadouts.Proto);
+            var q = HeiQ.Of(hei);
+            var w = HeiW.Of(hei);
+
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(0, foe.Position)));
+            Run(sim, 0.40);
+            Assert.IsTrue(q.HasActiveUnitTether);
+
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 420f)));
+            Run(sim, 0.35);
+            Assert.IsTrue(w.IsAirborne && w.IsTowing, "Hei must be airborne towing enemy");
+
+            bool sawBelowOldFloor = false;
+            bool expiredWhileAirborne = false;
+            for (int t = 0; t < TestTime.Ticks(3.5); t++)
+            {
+                if (w.State == HeiGrappleState.Gliding && sim.UnitHeight(hei) < 260f)
+                    sim.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 420f));
+                sim.Step();
+                if (w.IsTowing && q.RecastRemaining > 0f && q.RecastRemaining < 0.30f)
+                    sawBelowOldFloor = true;
+                if (w.IsAirborne && !w.IsTowing && !q.HasActiveUnitTether)
+                {
+                    expiredWhileAirborne = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(sawBelowOldFloor, "Q tether timer must tick below 0.30 s during normal W flight instead of freezing at 0.35 s");
+            Assert.IsTrue(expiredWhileAirborne, "Q tether must naturally expire and release tow during extended W flight");
+            Assert.IsNull(HeiWireTetherModifier.Of(foe, hei), "HeiWireTetherModifier must be gone once Q tether expires in W");
+
+            // 2) Pressing air Q2 spin-throw near expiry must still complete the full spin and damage the victim.
+            var sim2 = new Simulation(isAuthority: true, nav: nav) { Wtf = true };
+            var hei2 = sim2.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
+            var foe2 = sim2.Spawn(1, new Vector2(-220f, -140f), 4000f, 300f, Loadouts.Proto);
+            var q2 = HeiQ.Of(hei2);
+            var w2 = HeiW.Of(hei2);
+
+            Assert.IsTrue(sim2.Apply(hei2, Order.Cast(0, foe2.Position)));
+            Run(sim2, 0.40);
+            Assert.IsTrue(sim2.Apply(hei2, Order.CastVector(1, new Vector2(192f, 0f), 420f)));
+            for (int t = 0; t < TestTime.Ticks(3.0); t++)
+            {
+                if (w2.State == HeiGrappleState.Gliding && sim2.UnitHeight(hei2) < 260f)
+                    sim2.Apply(hei2, Order.CastVector(1, new Vector2(192f, 0f), 420f));
+                sim2.Step();
+                if (w2.IsAirborne && w2.IsTowing && q2.RecastRemaining <= 0.12f)
+                    break;
+            }
+            Assert.IsTrue(w2.IsAirborne && w2.IsTowing && q2.RecastRemaining <= 0.15f && q2.RecastRemaining > 0.01f,
+                $"Expected near-expiry airborne tow, got rem={q2.RecastRemaining:F3}");
+
+            float hpBeforeSpin = foe2.Health;
+            Assert.IsTrue(sim2.Apply(hei2, Order.Cast(0, hei2.Position + new Vector2(-380f, 0f))),
+                "Air Q2 spin-throw must start cleanly near expiry");
+            Assert.IsTrue(w2.TowSpinActive, "Air Q2 must enter TowSpinActive");
+            Run(sim2, 1.25);
+            Assert.Less(foe2.Health, hpBeforeSpin, "Air Q2 spin-throw started near expiry must complete instead of aborting mid-whirl");
+        }
+
+        [Test]
         public void D_FakeDeath_CastableWhileStunnedAndDuringStunFall_InterceptsNextHitAndDispelsStun()
         {
             var nav = CreateGrid(addWall: true);

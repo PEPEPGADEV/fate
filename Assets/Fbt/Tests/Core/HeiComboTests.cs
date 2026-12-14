@@ -1203,5 +1203,76 @@ namespace Fbt.Core.Tests
             Assert.Less(Vector2.Distance(enemy.Position, aimTarget), 15f,
                 "Ground Q2 must fling the enemy dead-center into the clicked circle");
         }
+
+        [Test]
+        public void Combo_NotCancelledByEnemyCombosOrSupportTeleport_EndsOnRoundResetAndLoadoutSwap()
+        {
+            var nav = CreateArenaGrid();
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            sim.StartMatch(new Vector2(-900f, 0f), new Vector2(900f, 0f), new Vector2(0f, 0f),
+                startRoundImmediately: false, buyTime: 1.0f);
+
+            var hei = sim.Spawn(0, new Vector2(-100f, 0f), 8000f, 330f, Loadouts.Hei);
+            var li = sim.Spawn(1, new Vector2(180f, 0f), 4000f, 320f, Loadouts.LiShuwen);
+            sim.StartRound();
+            Assert.IsTrue(sim.GiveHeroRelic(hei));
+            Assert.IsTrue(sim.GiveHeroRelic(li));
+
+            var heiCombo = HeiCombo.Of(hei);
+            int heiComboIdx = hei.Abilities.ToList().IndexOf(heiCombo);
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(heiComboIdx, Vector2.Zero)));
+            Run(sim, 1.15); // activates in Buy Phase and exits Buy Phase
+            Assert.IsTrue(heiCombo.Active);
+            Assert.IsTrue(sim.IsNightForced);
+            Assert.IsNotNull(HeiBlackoutModifier.Of(li));
+
+            // 1. Direct ForceEndHeroCombos (used by enemy combos) must NOT end Hei's Blackout.
+            sim.ForceEndHeroCombos(hei);
+            Assert.IsTrue(heiCombo.Active, "HeiCombo Blackout must not be cancelled by ForceEndHeroCombos");
+            Assert.IsTrue(sim.IsNightForced);
+            Assert.IsNotNull(HeiBlackoutModifier.Of(li));
+
+            // 2. Real enemy combo hold (Li Shuwen G grabbing Hei) must NOT extinguish Hei's Blackout.
+            hei.Position = new Vector2(0f, 0f);
+            li.Position = new Vector2(200f, 0f);
+            var liCombo = li.FindAbility<LiShuwenCombo>();
+            int liComboIdx = li.Abilities.ToList().IndexOf(liCombo);
+            Assert.IsTrue(sim.Apply(li, Order.Cast(liComboIdx, hei.Position)));
+            bool sawLiHold = false;
+            for (int t = 0; t < TestTime.Ticks(1.50); t++)
+            {
+                sim.Step();
+                if (liCombo.Active && liCombo.VictimId == hei.Id) sawLiHold = true;
+            }
+            Assert.IsTrue(sawLiHold, "Li Shuwen G combo should actually catch Hei in this test");
+            Assert.IsTrue(heiCombo.Active, "Enemy G combo catching Hei must never cancel Hei's Blackout");
+            Assert.IsTrue(sim.IsNightForced);
+            Assert.IsNotNull(HeiBlackoutModifier.Of(li));
+
+            // 3. Master support teleport (CancelHeroActiveState -> CancelActive) must NOT extinguish Hei's Blackout.
+            sim.InterruptHeroForSupportTeleport(hei);
+            Assert.IsTrue(heiCombo.Active, "Master support teleport must not extinguish Hei's Blackout");
+            Assert.IsNotNull(HeiBlackoutModifier.Of(li));
+
+            // 4. Round end still cleanly deactivates Hei's Blackout.
+            sim.EndRound(winner: 0);
+            sim.Step();
+            Assert.IsFalse(heiCombo.Active, "HeiCombo Blackout must end on round reset");
+            Assert.IsFalse(sim.IsNightForced);
+            Assert.IsNull(HeiBlackoutModifier.Of(li));
+
+            // 5. Loadout swap still cleanly removes Blackout effects and enemy modifier.
+            var sandbox = new Simulation(isAuthority: true, nav: nav);
+            var sbHei = sandbox.Spawn(0, Vector2.Zero, 3000f, 330f, Loadouts.Hei);
+            var sbFoe = sandbox.Spawn(1, new Vector2(300f, 0f), 3000f, 300f, Loadouts.Proto);
+            var sbCombo = HeiCombo.Of(sbHei);
+            Assert.IsTrue(sandbox.Apply(sbHei, Order.Cast(sbHei.Abilities.ToList().IndexOf(sbCombo), Vector2.Zero)));
+            Run(sandbox, sbCombo.CastTime + 0.05);
+            Assert.IsTrue(sandbox.IsNightForced);
+            Assert.IsNotNull(HeiBlackoutModifier.Of(sbFoe));
+            sandbox.SetHeroLoadout(sbHei, Loadouts.Ikki);
+            Assert.IsFalse(sandbox.IsNightForced);
+            Assert.IsNull(HeiBlackoutModifier.Of(sbFoe));
+        }
     }
 }

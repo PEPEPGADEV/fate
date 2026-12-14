@@ -713,10 +713,97 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Yellow4_BookQWE_AddsInvisToBookQAndE_RemovesDefaultBookEInvis_AndRaisesBookWLevel()
+        public void Yellow2_BladeParry_RedirectsParriedDashAndProjectileIntoAttackerNearestAlly()
+        {
+            IkkiD.Of(ikki).Radius = 0f;
+            IkkiD.Of(enemy).Radius = 0f;
+            Unlock(ikki, IkkiTalents.BladeParry);
+
+            // 1. Parried enemy dash (via Q/E2/T/Book W parry) redirects straight into attacker's nearest visible ally and hits them.
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            enemy.Position = new Vector2(200f, 0f);
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true);
+            var nearAlly = sim.Spawn(1, new Vector2(180f, 340f), 4000f, 300f);
+            var farAlly = sim.Spawn(1, new Vector2(180f, -700f), 4000f, 300f);
+
+            var dashAbility = enemy.AddAbility(new LinearDash { Speed = 1500f, Range = 600f, HitRadius = 100f, Damage = 250f });
+            var dp = DashParams.Default(100f);
+            dp.Duration = 0.5f;
+            dp.StopOnHit = true;
+            sim.StartDash(enemy, dashAbility, new Vector2(-300f, 0f), 1500f, dp);
+
+            // Book W deflect redirects enemy dash straight into nearAlly (+Y) and damages them.
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            Run(0.45);
+            Assert.AreEqual(3750f, nearAlly.Health, 1e-2f, "Parried enemy dash must redirect into attacker's nearest ally and damage them");
+            Assert.AreEqual(4000f, farAlly.Health, "Farther enemy ally must not be targeted over closer ally");
+            Assert.AreEqual(4000f, ikki.Health, "Ikki must take no damage from the parried dash");
+
+            // 1b. DefenseModifier parry (E2 stance) also redirects enemy dash straight into attacker's nearest ally and damages them.
+            SetUp();
+            IkkiD.Of(ikki).Radius = 0f;
+            IkkiD.Of(enemy).Radius = 0f;
+            Unlock(ikki, IkkiTalents.BladeParry);
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            enemy.Position = new Vector2(180f, 0f);
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true);
+            nearAlly = sim.Spawn(1, new Vector2(160f, 320f), 4000f, 300f);
+            dashAbility = enemy.AddAbility(new LinearDash { Speed = 1500f, Range = 600f, HitRadius = 100f, Damage = 250f });
+            dp = DashParams.Default(100f);
+            dp.Duration = 0.5f;
+            dp.StopOnHit = true;
+            sim.ApplyDefense(ikki, ikki, 1, 0.4f, 230f, ParryKind.Deflect, ikki.Abilities[0]);
+            sim.StartDash(enemy, dashAbility, new Vector2(-300f, 0f), 1500f, dp);
+            Run(0.45);
+            Assert.AreEqual(3750f, nearAlly.Health, 1e-2f, "Q defense parry must redirect enemy dash into attacker's nearest ally");
+            Assert.AreEqual(4000f, ikki.Health);
+
+            // 2. Parried linear projectile redirects toward attacker's nearest visible ally and hits them.
+            SetUp();
+            IkkiD.Of(ikki).Radius = 0f;
+            IkkiD.Of(enemy).Radius = 0f;
+            Unlock(ikki, IkkiTalents.BladeParry);
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            enemy.Position = new Vector2(400f, 0f);
+            nearAlly = sim.Spawn(1, new Vector2(360f, 260f), 4000f, 300f);
+            farAlly = sim.Spawn(1, new Vector2(360f, -700f), 4000f, 300f);
+
+            var pp = ProjectileParams.Linear(radius: 60f, level: 1, destroyOnHit: true);
+            var proj = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1500f, 800f, 2f, pp);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            for (int i = Ticks(0.6); i > 0 && !proj.Parried; i--) sim.Step();
+            Assert.IsTrue(proj.Parried, "Book W must deflect the incoming projectile");
+            var expectedDir = Vector2.Normalize(nearAlly.Position - proj.Position);
+            Assert.Greater(Vector2.Dot(proj.Direction, expectedDir), 0.98f, "Parried projectile must aim straight at attacker's nearest ally");
+
+            // 3. Parried tracking projectile re-homes onto attacker's nearest visible ally instead of sender.
+            SetUp();
+            IkkiD.Of(ikki).Radius = 0f;
+            IkkiD.Of(enemy).Radius = 0f;
+            Unlock(ikki, IkkiTalents.BladeParry);
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            enemy.Position = new Vector2(350f, 0f);
+            nearAlly = sim.Spawn(1, new Vector2(300f, 240f), 4000f, 300f);
+            var trackParams = ProjectileParams.Tracking(ikki.Id, radius: 60f, level: 1);
+            var trackProj = sim.LaunchProjectile(enemy, null, -Vector2.UnitX, 1400f, 2000f, 3f, trackParams);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
+            for (int i = Ticks(0.4); i > 0 && !trackProj.Parried; i--) sim.Step();
+            Assert.IsTrue(trackProj.Parried);
+            Assert.AreEqual(nearAlly.Id, trackProj.TargetUnitId, "Tracking projectile must re-home onto attacker's nearest ally");
+        }
+
+        [Test]
+        public void Yellow4_BookMastery_UpgradesBookQWE_AndRemovesLevel5ParryOverride()
         {
             IkkiD.Of(enemy).Radius = 0f;
             var book = IkkiR.Of(ikki);
+            var q = (IkkiQ)ikki.Abilities[0];
             Assert.AreEqual(1, book.Dashes[1].EffectiveCombatLevel(ikki));
 
             // Default Book Q and Book E do NOT grant invisibility.
@@ -729,64 +816,126 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ikki.IsInvisible, "Book E has no invisibility by default");
             Run(0.6);
 
-            // Unlock Yellow 4: Book Q & E grant 1 s invisibility; Book W keeps its base CombatLevel (1 without Shura).
+            // Unlock Yellow 4: Book Q gets 1.5s invis + wall pass, Book W gets +1 LVL + deflect reset & 1s invis,
+            // Book E gets 1.5s invis + behind landing + +25% Q empower for 2s; Q/W/E2/T parries stay normal LVL (not LVL 5).
             Unlock(ikki, IkkiTalents.BookMastery);
-            Assert.AreEqual(1, book.Dashes[1].EffectiveCombatLevel(ikki));
+            Assert.AreEqual(2, book.Dashes[1].EffectiveCombatLevel(ikki), "BookMastery raises Book W by +1 LVL");
 
+            // 1. Book Q: 1.5s invisibility (survives closing Book!) and PassThroughAndSettle terrain mode.
             book.Dashes[0].CooldownRemaining = 0f;
-            book.Dashes[2].CooldownRemaining = 0f;
             ikki.Position = Vector2.Zero;
-            enemy.Position = new Vector2(600f, 0f);
-
+            enemy.Position = new Vector2(1200f, 0f);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
-            Assert.IsTrue(ikki.IsInvisible, "Book Q grants invisibility with Yellow 4");
-            Run(1.2);
+            Assert.AreEqual(DashTerrainMode.PassThroughAndSettle, ikki.Dash.Params.TerrainMode);
+            Assert.IsTrue(ikki.IsInvisible);
+            Assert.AreEqual(1.5f, ikki.Modifiers.OfType<InvisibleModifier>().Single().Remaining, 0.05f);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)), "Closing Book while invisible must preserve invis");
+            Assert.IsTrue(ikki.IsInvisible);
+            Run(1.6);
             Assert.IsFalse(ikki.IsInvisible);
 
-            enemy.Position = ikki.Position + new Vector2(500f, 0f);
-            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, enemy.Id, enemy.Position)));
-            Assert.IsTrue(ikki.IsInvisible, "Book E grants invisibility with Yellow 4");
-            Run(1.2);
-
-            // Book W dash stays at base CombatLevel 1 (no +1 bonus from BookMastery).
+            // 2. Book W: LVL 2 dash; deflecting an attack resets Book W CD and grants 1s invisibility.
+            book.Dashes[1].CooldownRemaining = 0f;
+            ikki.Position = Vector2.Zero;
+            Simulation.Face(ikki, Vector2.UnitX, instant: true);
+            enemy.Position = new Vector2(-120f, 0f);
+            var atk = enemy.AddAbility(new LinearDash());
+            var dp = DashParams.Default(0f);
+            dp.Level = 2;
+            dp.Duration = 2f;
+            dp.NoUnitHits = true;
+            sim.StartDash(enemy, atk, new Vector2(500f, 0f), 600f, dp);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
-            Assert.AreEqual(1, ikki.Dash.Params.Level);
-            Run(1.0);
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.AreEqual(2, ikki.Dash.Params.Level);
+            Run(0.25);
+            Assert.IsTrue(enemy.Dash.Parried, "Book W (+1 LVL = LVL 2) must deflect a LVL 2 dash");
+            Assert.AreEqual(0f, book.Dashes[1].CooldownRemaining, 1e-4f, "Deflecting in Book W resets Book W CD");
+            Assert.IsTrue(ikki.IsInvisible, "Deflecting in Book W grants 1s invisibility");
+            Run(1.2);
+            Assert.IsFalse(ikki.IsInvisible);
+            if (book.Open) Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
 
-            // Yellow 4 sets all Ikki parries to max LVL 5: Q's parry becomes LVL 5 immediately,
-            // while W's default non-parry block stays LVL 1 until Yellow 2 adds parry.
+            // 3. Book E: 1.5s invis, lands behind target facing their back, empowers next Q (+25% dmg for 2s), round-trips snapshot.
+            SetUp();
+            IkkiD.Of(enemy).Radius = 0f;
+            Unlock(ikki, IkkiTalents.BookMastery);
+            book = IkkiR.Of(ikki);
+            q = (IkkiQ)ikki.Abilities[0];
+            ikki.Position = Vector2.Zero;
+            enemy.Position = new Vector2(500f, 0f);
+            Simulation.Face(enemy, -Vector2.UnitX, instant: true); // enemy faces -X -> behind is +X (612, 0)
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, enemy.Id, enemy.Position)));
+            Assert.IsTrue(ikki.IsInvisible);
+            Assert.IsNotNull(ikki.Dash);
+            Assert.IsTrue(ikki.Dash.TargetBehind);
+
+            // Snapshot round-trips TargetBehind, MaxTrackDistance, and IkkiBookEmpowerModifier.
+            var mirror = new Simulation(isAuthority: false);
+            var snap = Snapshot(sim);
+            Restore(mirror, snap);
+            CollectionAssert.AreEqual(snap, Snapshot(mirror));
+            Assert.IsTrue(mirror.GetUnit(ikki.Id).Dash.TargetBehind);
+            Assert.IsNotNull(IkkiBookEmpowerModifier.Of(mirror.GetUnit(ikki.Id)));
+
+            Run(0.6);
+            Assert.IsNull(ikki.Dash);
+            Assert.AreEqual(612f, ikki.Position.X, 2f, "Book E lands 112 u behind enemy");
+            Assert.Less(ikki.Facing.X, -0.99f, "Ikki faces enemy's back upon landing");
+            Assert.IsNotNull(IkkiBookEmpowerModifier.Of(ikki));
+
+            float hpBefore = enemy.Health;
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
-            Run(IkkiQ.FromData().CastTime + 0.02);
+            Run(q.CastTime + 0.05);
+            float expectedEmpoweredQ = 65f * q.DamageMultiplier * 1.25f * (1f - enemy.MagicResistance);
+            Assert.AreEqual(hpBefore - expectedEmpoweredQ, enemy.Health, 0.1f, "Empowered Q must deal +25% damage");
+            Assert.IsNull(IkkiBookEmpowerModifier.Of(ikki), "Empowered Q buff is consumed on Q cast");
+
+            // 4. BookMastery no longer forces Q/W parries to LVL 5.
+            Run(q.Cooldown + 0.1);
+            Assert.IsTrue(sim.Apply(ikki, Order.Cast(0, Vector2.Zero)));
+            Run(q.CastTime + 0.02);
             var qParry = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((5, ParryKind.Deflect), (qParry.Level, qParry.Parry));
+            Assert.AreEqual((1, ParryKind.Deflect), (qParry.Level, qParry.Parry), "Q parry stays base LVL 1 without Shura");
             Run(0.3);
 
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
-            var wBlock = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((1, ParryKind.None), (wBlock.Level, wBlock.Parry), "Non-parry W block stays LVL 1 without Yellow 2");
-            sim.CancelCast(ikki, startCooldown: false);
-
-            // With Yellow 2 + Yellow 4, W/E2/T parries all become LVL 5 too.
             Unlock(ikki, IkkiTalents.BladeParry);
             Assert.IsTrue(sim.Apply(ikki, Order.Cast(1, Vector2.Zero)));
             var wParry = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((5, ParryKind.Deflect), (wParry.Level, wParry.Parry));
+            Assert.AreEqual((1, ParryKind.Deflect), (wParry.Level, wParry.Parry), "W parry stays base LVL 1 without Shura");
             sim.CancelCast(ikki, startCooldown: false);
+        }
 
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, new Vector2(500f, 0f))));
-            Run(0.1);
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(2, Vector2.Zero)));
-            var e2Parry = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((5, ParryKind.Deflect), (e2Parry.Level, e2Parry.Parry));
-            sim.CancelCast(ikki, startCooldown: false);
+        [Test]
+        public void Yellow4_BookQ_PassesThroughWallOnNavGrid()
+        {
+            int w = 24, h = 10;
+            float cell = 64f;
+            var flags = new byte[w * h];
+            var zones = new byte[w * h];
+            var heights = new float[w * h];
+            for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++)
+            {
+                int idx = r * w + c;
+                bool wall = (c == 6 || c == 7) && r >= 2 && r <= 7;
+                flags[idx] = wall ? (byte)0 : MapNavGrid.NavWalkable;
+                zones[idx] = MapNavGrid.ZoneArena;
+            }
+            var nav = MapNavGrid.Create(w, h, cell, 0f, 0f, w, h, cell, flags, zones, heights);
+            var navSim = new Simulation(nav: nav);
+            var hero = navSim.Spawn(0, new Vector2(280f, 320f), 2000f, 300f, Loadouts.Ikki);
+            Simulation.Face(hero, Vector2.UnitX, instant: true);
+            navSim.AddTalentCurrency(hero, TalentTier.Yellow, 1);
+            Assert.IsTrue(navSim.UnlockTalent(hero, IkkiTalents.BookMastery));
 
-            Assert.IsTrue(sim.Apply(ikki, Order.Cast(10, Vector2.Zero)));
-            Run(IkkiT.FromData().CastTime + IkkiT.Windup + IkkiT.HitDelay + 0.02);
-            var tParry = ikki.Modifiers.OfType<DefenseModifier>().Single();
-            Assert.AreEqual((5, ParryKind.Deflect), (tParry.Level, tParry.Parry));
+            Assert.IsTrue(navSim.Apply(hero, Order.Cast(5, Vector2.Zero)));
+            Assert.IsTrue(navSim.Apply(hero, Order.Cast(0, Vector2.Zero)));
+            for (int i = Ticks(0.6); i > 0; i--) navSim.Step();
+            Assert.Greater(hero.Position.X, 512f, "Book Q with BookMastery must pass through the wall (x = 384..512)");
+            Assert.IsTrue(nav.IsTraversable(hero.Position.X, hero.Position.Y));
         }
 
         [Test]

@@ -74,6 +74,8 @@ namespace Fbt.Core
         public override float MoveSpeedPercent => Stacks > 0 && PowderChokeActive ? -LeiHengTalents.PowderChokeMoveSlowPct : 0f;
         public override float IncomingHealingReductionPercent => Stacks > 0 && PowderChokeActive ? LeiHengTalents.PowderChokeHealReductionPct : 0f;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && LeiHengD.Of(caster) is Ability d ? caster.abilities.IndexOf(d) : -1;
 
         public static LeiHengBurnModifier Of(Unit unit)
         {

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Fbt.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -7,9 +8,27 @@ namespace Fbt.View
 {
     public sealed partial class HeroPanel
     {
-        VisualElement itemContextMenu, itemCtxDivider, contextMenuAnchor;
+        sealed class AllyTransferRow
+        {
+            public VisualElement Root;
+            public Button GiveBtn, GiveAllBtn;
+            public int TargetUnitId = -1;
+        }
+
+        sealed class CombineMenuRow
+        {
+            public Button Btn;
+            public int PartnerSlot = -1;
+        }
+
+        VisualElement itemContextMenu, itemCtxDivider, contextMenuAnchor, itemCtxTransferSection, itemCtxCombineSection;
         Label itemCtxTitle, itemCtxLocked;
         Button itemCtxStashBtn, itemCtxSellBtn, itemCtxSellAllBtn, itemCtxDiscardBtn;
+        readonly List<AllyTransferRow> allyTransferRows = new List<AllyTransferRow>(4);
+        readonly List<CombineMenuRow> combineMenuRows = new List<CombineMenuRow>(4);
+        readonly List<(int partnerSlot, ItemSynthesisRecipe recipe, bool canCombine, ItemCombineFailReason reason)> ctxCombineBuffer =
+            new List<(int, ItemSynthesisRecipe, bool, ItemCombineFailReason)>(4);
+        readonly List<Unit> ctxAllyBuffer = new List<Unit>(4);
         int contextMenuSlot = -1;
         ItemId contextMenuItemId;
         int contextMenuOpenedFrame = -1;
@@ -34,6 +53,26 @@ namespace Fbt.View
             itemCtxDivider = root.Q("item-ctx-divider");
             itemCtxDiscardBtn = root.Q<Button>("item-ctx-discard");
             itemCtxLocked = root.Q<Label>("item-ctx-locked");
+
+            itemCtxCombineSection = new VisualElement { name = "item-ctx-combine-section" };
+            itemCtxCombineSection.style.display = DisplayStyle.None;
+            var combineHead = new Label("СИНТЕЗ ШИРО") { pickingMode = PickingMode.Ignore };
+            combineHead.AddToClassList("item-ctx-combine-head");
+            itemCtxCombineSection.Add(combineHead);
+            if (itemCtxTitle != null && itemCtxTitle.parent == itemContextMenu)
+                itemContextMenu.Insert(itemContextMenu.IndexOf(itemCtxTitle) + 1, itemCtxCombineSection);
+            else
+                itemContextMenu.Insert(0, itemCtxCombineSection);
+
+            itemCtxTransferSection = new VisualElement { name = "item-ctx-transfer-section" };
+            itemCtxTransferSection.style.display = DisplayStyle.None;
+            var transferHead = new Label("ПЕРЕДАТЬ СОЮЗНИКУ") { pickingMode = PickingMode.Ignore };
+            transferHead.AddToClassList("item-ctx-transfer-head");
+            itemCtxTransferSection.Add(transferHead);
+            if (itemCtxDivider != null && itemCtxDivider.parent == itemContextMenu)
+                itemContextMenu.Insert(itemContextMenu.IndexOf(itemCtxDivider), itemCtxTransferSection);
+            else
+                itemContextMenu.Add(itemCtxTransferSection);
 
             if (itemCtxStashBtn != null)
             {
@@ -192,6 +231,42 @@ namespace Fbt.View
             int stashDest = inOwnBase ? FindOppositeInventorySlot(hero, contextMenuSlot) : -1;
             bool canMoveStash = inOwnBase && stashDest >= 0;
 
+            ctxCombineBuffer.Clear();
+            if (sim.CanUseItemSynthesis(hero))
+            {
+                var recipes = ItemCatalog.SynthesisRecipes;
+                int searchLimit = inOwnBase ? ItemCatalog.TotalSlotCount : ItemCatalog.MainSlotCount;
+                for (int r = 0; r < recipes.Length; r++)
+                {
+                    var rec = recipes[r];
+                    var partnerId = rec.OtherOf(item.Id);
+                    if (partnerId == ItemId.None) continue;
+                    int partnerSlot = -1;
+                    for (int s = 0; s < searchLimit; s++)
+                    {
+                        if (s == contextMenuSlot) continue;
+                        if (hero.Inventory[s].Id == partnerId) { partnerSlot = s; break; }
+                    }
+                    if (partnerSlot < 0) continue;
+                    bool canCombine = sim.CanCombineItemSlots(hero, contextMenuSlot, partnerSlot, out _, out var combineFail);
+                    ctxCombineBuffer.Add((partnerSlot, rec, canCombine, combineFail));
+                }
+            }
+            bool hasCombineSection = ctxCombineBuffer.Count > 0;
+
+            ctxAllyBuffer.Clear();
+            bool shareable = ItemCatalog.IsShareable(item.Id);
+            if (shareable)
+            {
+                for (int i = 0; i < sim.Units.Count; i++)
+                {
+                    var u = sim.Units[i];
+                    if (u.Kind == UnitKind.Hero && u.Team == hero.Team && u.Id != hero.Id)
+                        ctxAllyBuffer.Add(u);
+                }
+            }
+            bool hasTransferSection = shareable && ctxAllyBuffer.Count > 0;
+
             int sig = 17;
             unchecked
             {
@@ -208,6 +283,25 @@ namespace Fbt.View
                 sig = sig * 31 + (isGrace ? 1 : 0);
                 sig = sig * 31 + graceSec;
                 sig = sig * 31 + (canDiscard ? 1 : 0);
+                sig = sig * 31 + (hasCombineSection ? 1 : 0);
+                sig = sig * 31 + ctxCombineBuffer.Count;
+                for (int i = 0; i < ctxCombineBuffer.Count; i++)
+                {
+                    var c = ctxCombineBuffer[i];
+                    sig = sig * 31 + c.partnerSlot;
+                    sig = sig * 31 + (int)c.recipe.Result;
+                    sig = sig * 31 + (c.canCombine ? 1 : 0);
+                    sig = sig * 31 + (int)c.reason;
+                }
+                sig = sig * 31 + (hasTransferSection ? 1 : 0);
+                sig = sig * 31 + ctxAllyBuffer.Count;
+                for (int i = 0; i < ctxAllyBuffer.Count; i++)
+                {
+                    var ally = ctxAllyBuffer[i];
+                    sim.CanTransferItem(hero, contextMenuSlot, ally, out var r, wholeStack: false);
+                    sig = sig * 31 + ally.Id;
+                    sig = sig * 31 + (int)r;
+                }
             }
             if (sig == shownCtxSig) return;
             shownCtxSig = sig;
@@ -216,6 +310,29 @@ namespace Fbt.View
                 itemCtxTitle.text = item.Charges > 1
                     ? $"{ItemVisual.TitleOf(item.Id)} ×{item.Charges}"
                     : ItemVisual.TitleOf(item.Id);
+
+            if (itemCtxCombineSection != null)
+            {
+                itemCtxCombineSection.style.display = hasCombineSection ? DisplayStyle.Flex : DisplayStyle.None;
+                if (hasCombineSection)
+                {
+                    EnsureCombineRows(ctxCombineBuffer.Count);
+                    for (int i = 0; i < combineMenuRows.Count; i++)
+                    {
+                        var row = combineMenuRows[i];
+                        bool active = i < ctxCombineBuffer.Count;
+                        HudChrome.SetDisplay(row.Btn, active);
+                        if (!active) continue;
+                        var entry = ctxCombineBuffer[i];
+                        row.PartnerSlot = entry.partnerSlot;
+                        row.Btn.SetEnabled(entry.canCombine);
+                        row.Btn.EnableInClassList("unavailable", !entry.canCombine);
+                        row.Btn.text = entry.canCombine
+                            ? $"→ {ItemVisual.TitleOf(entry.recipe.Result)}"
+                            : $"→ {ItemVisual.TitleOf(entry.recipe.Result)} (недоступно)";
+                    }
+                }
+            }
 
             if (itemCtxStashBtn != null)
             {
@@ -263,8 +380,44 @@ namespace Fbt.View
                 }
             }
 
+            if (itemCtxTransferSection != null)
+            {
+                itemCtxTransferSection.style.display = hasTransferSection ? DisplayStyle.Flex : DisplayStyle.None;
+                if (hasTransferSection)
+                {
+                    EnsureAllyTransferRows(ctxAllyBuffer.Count);
+                    for (int i = 0; i < allyTransferRows.Count; i++)
+                    {
+                        var row = allyTransferRows[i];
+                        bool active = i < ctxAllyBuffer.Count;
+                        HudChrome.SetDisplay(row.Root, active);
+                        if (!active) continue;
+                        var ally = ctxAllyBuffer[i];
+                        row.TargetUnitId = ally.Id;
+                        bool canOne = sim.CanTransferItem(hero, contextMenuSlot, ally, out var reason, wholeStack: false);
+                        string allyName = HeroVisual.For(ally.Loadout).ShortName;
+                        row.GiveBtn.SetEnabled(canOne);
+                        row.GiveBtn.EnableInClassList("unavailable", !canOne);
+                        if (canOne)
+                        {
+                            string unitLabel = pack > 1 ? $"{pack} зар." : "1 шт.";
+                            row.GiveBtn.text = hasMultiplePacks
+                                ? $"→ {allyName} ({unitLabel})"
+                                : $"→ {allyName}";
+                        }
+                        else
+                        {
+                            row.GiveBtn.text = $"→ {allyName} ({FormatTransferFailShort(reason)})";
+                        }
+                        bool showAllBtn = hasMultiplePacks && canOne;
+                        HudChrome.SetDisplay(row.GiveAllBtn, showAllBtn);
+                        row.GiveAllBtn.SetEnabled(showAllBtn);
+                    }
+                }
+            }
+
             if (itemCtxDivider != null)
-                itemCtxDivider.style.display = (canMoveStash || canEverSell) && canDiscard ? DisplayStyle.Flex : DisplayStyle.None;
+                itemCtxDivider.style.display = (hasCombineSection || canMoveStash || canEverSell || hasTransferSection) && canDiscard ? DisplayStyle.Flex : DisplayStyle.None;
 
             if (itemCtxDiscardBtn != null)
             {
@@ -280,14 +433,125 @@ namespace Fbt.View
 
             if (itemCtxLocked != null)
             {
-                bool showLocked = !canMoveStash && !canEverSell && !canDiscard;
+                bool showLocked = !hasCombineSection && !canMoveStash && !canEverSell && !hasTransferSection && !canDiscard;
                 itemCtxLocked.style.display = showLocked ? DisplayStyle.Flex : DisplayStyle.None;
                 if (showLocked)
-                    itemCtxLocked.text = !ItemCatalog.IsDroppable(item.Id)
-                        ? "Нельзя продать или выбросить"
-                        : isStash ? "Доступно только на своей базе" : "Доступно только на базе";
+                    itemCtxLocked.text = !ItemCatalog.IsDroppable(item.Id) && !shareable
+                        ? "Нельзя продать, выбросить или передать"
+                        : !ItemCatalog.IsDroppable(item.Id)
+                            ? "Нельзя продать или выбросить"
+                            : isStash ? "Доступно только на своей базе" : "Доступно только на базе";
             }
         }
+
+        void EnsureCombineRows(int count)
+        {
+            if (itemCtxCombineSection == null) return;
+            while (combineMenuRows.Count < count)
+            {
+                var row = new CombineMenuRow();
+                row.Btn = new Button();
+                row.Btn.AddToClassList("item-ctx-btn");
+                row.Btn.AddToClassList("combine");
+                row.Btn.clicked += () =>
+                {
+                    if (contextMenuSlot < 0 || row.PartnerSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
+                    if (!world.CanCombineItemSlots(economyHero, contextMenuSlot, row.PartnerSlot, out _, out _)) return;
+                    int slotA = contextMenuSlot;
+                    int slotB = row.PartnerSlot;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestCombineItems(slotA, slotB);
+                    CloseItemContextMenu();
+                };
+                HudChrome.AllowModifierClicks(row.Btn);
+                itemCtxCombineSection.Add(row.Btn);
+                combineMenuRows.Add(row);
+            }
+        }
+
+        void EnsureAllyTransferRows(int count)
+        {
+            if (itemCtxTransferSection == null) return;
+            while (allyTransferRows.Count < count)
+            {
+                var row = new AllyTransferRow();
+                row.Root = new VisualElement();
+                row.Root.AddToClassList("item-ctx-transfer-row");
+
+                row.GiveBtn = new Button();
+                row.GiveBtn.AddToClassList("item-ctx-btn");
+                row.GiveBtn.AddToClassList("transfer");
+                row.GiveBtn.clicked += () =>
+                {
+                    if (contextMenuSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
+                    int allyId = row.TargetUnitId;
+                    var ally = world.GetUnit(allyId);
+                    if (!world.CanTransferItem(economyHero, contextMenuSlot, ally, out var reason, wholeStack: false))
+                    {
+                        NotifySlotRejected(-1, FormatTransferFailToast(reason));
+                        return;
+                    }
+                    var cur = economyHero.Inventory[contextMenuSlot];
+                    int pack = Mathf.Max(1, ItemCatalog.InitialCharges(cur.Id));
+                    bool stayOpen = ItemCatalog.IsStackable(cur.Id) && cur.Charges > pack;
+                    int slot = contextMenuSlot;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestTransferItem(slot, allyId, wholeStack: false);
+                    if (!stayOpen) CloseItemContextMenu();
+                };
+
+                row.GiveAllBtn = new Button { text = "Всё" };
+                row.GiveAllBtn.AddToClassList("item-ctx-btn");
+                row.GiveAllBtn.AddToClassList("transfer-all");
+                row.GiveAllBtn.clicked += () =>
+                {
+                    if (contextMenuSlot < 0 || IsReadOnlyInspect || world == null || economyHero == null) return;
+                    int allyId = row.TargetUnitId;
+                    var ally = world.GetUnit(allyId);
+                    if (!world.CanTransferItem(economyHero, contextMenuSlot, ally, out var reason, wholeStack: true))
+                    {
+                        NotifySlotRejected(-1, FormatTransferFailToast(reason));
+                        return;
+                    }
+                    int slot = contextMenuSlot;
+                    GameAudioManager.PlayUiClick();
+                    net?.RequestTransferItem(slot, allyId, wholeStack: true);
+                    CloseItemContextMenu();
+                };
+
+                row.Root.Add(row.GiveBtn);
+                row.Root.Add(row.GiveAllBtn);
+                HudChrome.AllowModifierClicks(row.Root);
+                itemCtxTransferSection.Add(row.Root);
+                allyTransferRows.Add(row);
+            }
+        }
+
+        internal static string FormatTransferFailShort(ItemTransferFailReason reason) => reason switch
+        {
+            ItemTransferFailReason.NotShareable => "Нельзя передать",
+            ItemTransferFailReason.OutOfRange => "Далеко (>600)",
+            ItemTransferFailReason.StashRequiresBase => "Тайник на базе",
+            ItemTransferFailReason.NoRoom => "Нет места",
+            ItemTransferFailReason.NotAlive => "Погиб",
+            ItemTransferFailReason.SenderBlocked => "Недоступно",
+            ItemTransferFailReason.RecipientBlocked => "Недоступен",
+            ItemTransferFailReason.MatchEnded => "Матч окончен",
+            _ => "Нельзя передать",
+        };
+
+        internal static string FormatTransferFailToast(ItemTransferFailReason reason) => reason switch
+        {
+            ItemTransferFailReason.NotShareable => "Этот предмет нельзя передать союзнику",
+            ItemTransferFailReason.OutOfRange => "Союзник слишком далеко (нужно ≤ 600 ед. или обеим сторонам на базе)",
+            ItemTransferFailReason.StashRequiresBase => "Предмет из тайника можно передать только со своей базы",
+            ItemTransferFailReason.NoRoom => "У союзника нет свободного слота",
+            ItemTransferFailReason.NotAlive => "Оба героя должны быть живы для передачи предмета",
+            ItemTransferFailReason.SenderBlocked => "Сейчас нельзя передать предмет",
+            ItemTransferFailReason.RecipientBlocked => "Союзник сейчас не может принять предмет",
+            ItemTransferFailReason.MatchEnded => "Матч уже завершён",
+            _ => "Нельзя передать предмет",
+        };
 
         static int FindOppositeInventorySlot(Unit hero, int sourceSlot)
         {

@@ -125,7 +125,7 @@ namespace Fbt.View
                 {
                     bool electricSurge = haste.SourceKind == HeiShadowExitHasteModifier.SourceElectricSurge;
                     int speed = Mathf.RoundToInt(haste.SpeedAbsolute);
-                    string badge = speed == 700 ? "700 МС" : $"{speed} МС";
+                    string badge = $"{speed}";
                     results.Add(new HudBuffInfo
                     {
                         Key = electricSurge ? "hei-electric-surge" : "hei-shadow-exit-haste",
@@ -218,7 +218,7 @@ namespace Fbt.View
                     + (HeiTalents.HasConductiveOverload(unit) ? HeiTalents.ConductiveOverloadPropSurgeDurationBonus : 0f);
                 bool restoring = net.Charges < maxCharges && restoreTime > 1e-4f;
                 string airExtra = HeiTalents.HasDaggerNetwork(unit)
-                    ? " В полёте W приказ A + ЛКМ обрушивает в точку все оставшиеся заряды кинжалов, после чего Хэй телепортируется над центром и срывается вниз усиленным электрическим падением SS."
+                    ? " В полёте W нажатие F обрушивает все оставшиеся клинки с телепортом и усиленным падением SS."
                     : "";
                 results.Add(new HudBuffInfo
                 {
@@ -230,7 +230,7 @@ namespace Fbt.View
                     Fraction = restoring ? Mathf.Clamp01(1f - net.ChargeRestoreRemaining / restoreTime) : 1f,
                     Title = "Заряды кинжалов",
                     Description = includeTooltipText
-                        ? $"Бросок выполняется на ходу командой A + ЛКМ без прерывания движения и приказов (дальность {range:0}; восстановление {restoreTime:0.#}\u00A0с; ПКМ по врагу остаётся обычной атакой) и втыкает электрический кинжал на {net.Lifetime:0.#}\u00A0с. Кинжалы в пределах {net.MaxLinkRange:0} натягивают проводящие тросы, замедляя передвижение и рывки врагов на {Mathf.RoundToInt(net.WireSlowPercent)}% и нанося периодический магический урон (без оглушения); самого Хэя они разгоняют до {surgeMs} скорости передвижения на {surgeDur:0.#}\u00A0с (без урона и снятия невидимости). В режиме «герои и объекты» свой кинжал можно подцепить тросом Q и подбросить через Q2 в воздух (высота {HeiTalents.DaggerAirHoverHeight:0} на {HeiTalents.DaggerAirHoverDuration:0.#}\u00A0с) как опору для зацепа W.{airExtra}"
+                        ? $"A + ЛКМ бросает на ходу электрический кинжал (дальность {range:0}, заряд за {restoreTime:0.#}\u00A0с, живёт {net.Lifetime:0.#}\u00A0с). Связь до {net.MaxLinkRange:0} замедляет передвижение и рывки врагов на {Mathf.RoundToInt(net.WireSlowPercent)}% и бьёт током, а Хэю даёт импульс (скорость {surgeMs} на {surgeDur:0.#}\u00A0с). Попадание Q поднимает кинжал в воздух как бесплатную опору для W (Q2 перемещает его).{airExtra}"
                         : null,
                 });
             }
@@ -249,7 +249,7 @@ namespace Fbt.View
                     Fraction = inBuyPhase ? 1f : (maxDur > 1e-4f ? Mathf.Clamp01(heiR.ShadowRemaining / maxDur) : -1f),
                     Title = "Тень Контрактора",
                     Description = includeTooltipText
-                        ? $"Скрыт с карты в тени выбранного врага. Повторное R вне фазы закупок сперва обрушивает {HeiTalents.ShadowExitStrikeCount} ударов шквала вокруг носителя в темпе обычного R, затем вырывает Хэя ударом по площади с направленным рывком и {Mathf.RoundToInt(HeiTalents.ShadowExitMoveSpeed)} скорости передвижения."
+                        ? $"Скрыт с карты в тени выбранного врага. Повторное R вне фазы закупок проводит {HeiTalents.ShadowExitStrikeCount} ударов вокруг носителя, затем вырывает Хэя единым разрядом с рывком и скоростью {Mathf.RoundToInt(HeiTalents.ShadowExitMoveSpeed)}."
                         : null,
                 });
             }
@@ -277,7 +277,7 @@ namespace Fbt.View
                             Fraction = inBuyPhase ? 1f : (maxDur > 1e-4f ? Mathf.Clamp01(hostR.ShadowRemaining / maxDur) : -1f),
                             Title = "Метка Контрактора",
                             Description = includeTooltipText
-                                ? $"Хэй скрыт с карты в тени этой цели и может в любой момент обрушить {HeiTalents.ShadowExitStrikeCount} ударов шквала вокруг носителя в темпе обычного R и вырваться ударом по площади с направленным рывком."
+                                ? $"Хэй скрыт с карты в тени этой цели и может обрушить {HeiTalents.ShadowExitStrikeCount} ударов вокруг носителя, а затем вырваться единым разрядом с рывком."
                                 : null,
                         });
                         break;

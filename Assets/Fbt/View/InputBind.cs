@@ -37,6 +37,7 @@ namespace Fbt.View
         SelectMaster,
         Scoreboard,
         PauseMatch,
+        Ping,
     }
 
     public enum FirstPersonBinding

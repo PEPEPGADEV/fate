@@ -284,7 +284,8 @@ namespace Fbt.View
         {
             if (rect.width <= 0f || rect.height <= 0f) return;
             float sx = (rect.width - 32f) / 800f;
-            float sy = (rect.height - 32f) / 600f;
+            // Sign overhangs 30 px above the 600 px trunk scene; reserve symmetrical vertical headroom (660 px).
+            float sy = (rect.height - 16f) / 660f;
             float scale = Mathf.Clamp(Mathf.Min(sx, sy), 0.7f, 1.8f);
             scene.style.scale = new Scale(new Vector3(scale, scale, 1f));
         }

@@ -171,12 +171,17 @@ namespace Fbt.View
                         PoseRig.GlideBlend = 0f;
                         PoseRig.DescendBlend = 0f;
                         PoseRig.AirChainElapsed = 99f;
+                        PoseRig.AirQCastElapsed = 99f;
+                        PoseRig.AirQUsesLeftHand = false;
+                        PoseRig.AirQTowArmBlend = 0f;
                         PoseRig.QPullGrabBlend = 0f;
                         PoseRig.QPullElapsed = 99f;
                         PoseRig.WasTowSpinning = false;
                         PoseRig.TowThrowFollowElapsed = 99f;
                         PoseRig.QPullExitBlend = 0f;
                     }
+                    StopHeiRunThrowAnim(this);
+                    if (RunThrowRig != null) RunThrowRig.WasPendingGroundSwing = false;
                     HideWireAndPreview();
                     HideDaggers();
                     StopHeiComboMusic(e, this);
@@ -219,6 +224,7 @@ namespace Fbt.View
                 DestroyRuntimeObj(ref DaggerGlowMat);
                 PreviewRing = null;
                 PoseRig = null;
+                RunThrowRig = null;
                 DaggerRenderer = null;
                 HandBone = null;
                 LeftHandBone = null;
@@ -295,6 +301,16 @@ namespace Fbt.View
                     owner.StartHeiTCloseCastClip(e, unit, ht);
             }
 
+            public void OnCastExecute(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden)
+            {
+                if (hidden || unit == null || (uint)abilityIndex >= (uint)unit.Abilities.Count) return;
+                if (unit.Abilities[abilityIndex] is HeiQ q
+                    && HeiW.Of(unit) is HeiW w && w.IsAirborne && !w.IsAirComboActive && !w.TowSpinActive)
+                {
+                    owner.TriggerHeiAirQCastAnim(e, this, unit, w, q, default);
+                }
+            }
+
             public void OnAbilityCue(UnitViews owner, Entry e, Unit unit, in SimEvent ev, bool own, bool hidden)
             {
                 var ab = (uint)ev.AbilityIndex < (uint)unit.Abilities.Count ? unit.Abilities[ev.AbilityIndex] : null;
@@ -360,7 +376,7 @@ namespace Fbt.View
                         bool vis = owner.IsPointVisible(ev.Position);
                         if (vis)
                             owner.TriggerHeiShadowStrike(unit, targetGround, strikeDir);
-                        owner.PlayHeiCueSfx(e, this, unit, hidden, targetGround, HeiSfxChannel.BladeSlash, "Billy/Knives/knife_backstab_flesh", 0.72f, allowPositionalWhenHidden: vis);
+                        owner.PlayHeiCueSfxVariant(e, this, unit, hidden, targetGround, HeiSfxChannel.BladeSlash, PickHeiStormSlashClip, 0.74f, allowPositionalWhenHidden: vis);
                         owner.PlayHeiCueSfx(e, this, unit, hidden, targetGround, HeiSfxChannel.BladePlant, "Vespa/vespa_w_strike", 0.52f, allowPositionalWhenHidden: vis);
                         if (own && !hidden) FollowCamera.Shake(2.6f, 0.10f);
                     }
@@ -375,7 +391,7 @@ namespace Fbt.View
                         bool vis = owner.IsPointVisible(ev.Position);
                         if (vis)
                             owner.TriggerHeiShadowStrike(unit, targetGround, cloneDir);
-                        owner.PlayHeiCueSfx(e, this, unit, hidden, targetGround, HeiSfxChannel.BladeSlash, "Billy/Knives/knife_hit_light1", 0.56f, allowPositionalWhenHidden: vis);
+                        owner.PlayHeiCueSfxVariant(e, this, unit, hidden, targetGround, HeiSfxChannel.BladeSlash, PickHeiStormSlashClip, 0.58f, allowPositionalWhenHidden: vis);
                     }
                     else if (ev.SecondaryId == HeiE.CueElectrifyProp)
                         owner.HandleHeiEElectrifyPropCue(this, e, unit, in ev, hidden);
@@ -606,7 +622,7 @@ namespace Fbt.View
 
                 // Apply stateless Bip01 diagonal pitch/bank, living airborne pose & right-arm alignment before reading HandBone!
                 ApplyHeiLatePose(owner, e, this);
-                owner.ApplyHeiRunThrowUpperTwist(this, e, e.CurrentUnit);
+                owner.ApplyHeiRunThrowPose(this, e, e.CurrentUnit);
 
                 // Update 3D razor-thin steel wire (attached or retracting) & high-speed wind streaks with zero frame lag!
                 var w = HeiW.Of(e.CurrentUnit);

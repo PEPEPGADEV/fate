@@ -467,8 +467,7 @@ namespace Fbt.Core
                 }
                 return;
             }
-            sim.activeDamageAbilityCode = caster.abilities.IndexOf(this);
-            try
+            using (sim.BeginAbilityDamageScope(caster, this))
             {
                 if (!lethal && !sim.Dummy.IsInfiniteHpTarget(sim, target))
                 {
@@ -495,10 +494,6 @@ namespace Fbt.Core
                         VespaF.OnSkillDamageDealt(caster);
                     }
                 }
-            }
-            finally
-            {
-                sim.activeDamageAbilityCode = int.MinValue;
             }
         }
 

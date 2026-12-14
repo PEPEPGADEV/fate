@@ -33,6 +33,8 @@ namespace Fbt.Core
         public override bool BlocksActions => IsTowed;
         public override bool DisablesTeleport => true;
         public override float MoveSpeedPercent => ShockSlowRemaining > 1e-4f ? -ShockSlowPercent : 0f;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            SourceAbilityIndex >= 0 ? SourceAbilityIndex : (caster != null && HeiQ.Of(caster) is Ability q ? caster.abilities.IndexOf(q) : -1);
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
 

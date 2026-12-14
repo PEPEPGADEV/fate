@@ -416,7 +416,7 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero) return;
 
             if ((selectedRule == RicardoTalents.RuleNoBeer && (itemId == ItemId.CraftBeer || itemId == ItemId.TeterivBeer))
-                || (selectedRule == RicardoTalents.RuleHaram && (itemId == ItemId.PigBrick || itemId == ItemId.PigBrickPoint || itemId == ItemId.FatePig)))
+                || (selectedRule == RicardoTalents.RuleHaram && (itemId == ItemId.PigBrick || itemId == ItemId.PigBrickPoint || itemId == ItemId.FatePig || itemId == ItemId.MegaPigShroom)))
                 TriggerViolation(sim, owner, hero, passive);
         }
 

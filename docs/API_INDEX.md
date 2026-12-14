@@ -284,6 +284,7 @@ const string FatePigKey = "item_fate_pig"
 const string GuardCharmKey = "item_guard_charm"
 const string HeiRelicKey = "item_hei_relic"
 const string IkkiRelicKey = "item_ikki_relic"
+const float ItemTransferRange = 600f
 const string KaleidoscopeKey = "item_kaleidoscope"
 const float KawarimiGuardDuration = 3.5f
 const float KawarimiGuardMoveSpeedPercent = 30f
@@ -292,7 +293,10 @@ const string KawarimiKey = "item_kawarimi"
 const string LeiHengRelicKey = "item_lei_heng_relic"
 const string LiShuwenRelicKey = "item_li_shuwen_relic"
 const int MainSlotCount = 6
-const ItemId MaxItemId = ItemId.Squash
+const ItemId MaxItemId = ItemId.MegaShadowGuard
+const float MegaShadowGuardCooldown = 25f
+const float MegaShadowGuardDefenseDuration = 4f
+const float MegaStrashilkaSquashPopDuration = 0.3f
 const string MetalBatRelicKey = "item_metal_bat_relic"
 const int ObserverWardMaxStock = 5
 const string PigBrickKey = "item_pig_brick"
@@ -304,6 +308,7 @@ const int SentryWardMaxStock = 10
 const string SquashKey = "item_squash"
 const int StashSlotCount = 6
 const string StrashilkaKey = "item_strashilka"
+static readonly ItemSynthesisRecipe[] SynthesisRecipes
 const string TeterivBeerKey = "item_teteriv_beer"
 const float TohsakaGuardDuration = 10f
 const float TohsakaGuardHealFraction = 0.25f
@@ -414,6 +419,7 @@ static int CombatLevelOf(ItemId id)
 static int Cost(ItemId id)
 static bool GrantsTalentCurrencyOnAcquire(ItemId id)
 static bool HasShopStock(ItemId id)
+static bool HasSynthesisRecipeForIngredient(ItemId id)
 static byte InitialCharges(ItemId id)
 static ushort InitialChargesFor(ItemId id, bool projected)
 static bool IsActive(ItemId id)
@@ -422,15 +428,19 @@ static bool IsBlackMarketExclusive(ItemId id)
 static bool IsBuyableAnywhere(ItemId id)
 static bool IsDroppable(ItemId id)
 static bool IsImmediate(ItemId id)
+static bool IsMegaItem(ItemId id)
 static bool IsProjectionForbidden(ItemId id)
 static bool IsRelic(ItemId id)
 static bool IsSellable(ItemId id)
+static bool IsShareable(ItemId id)
 static bool IsStackable(ItemId id)
 static int MaxShopStock(ItemId id)
 static ushort MaxStackCharges(ItemId id)
 static ItemId RelicForHero(string loadout)
 static string SharedCooldownGroup(ItemId id)
 static ItemTargetKind TargetKindOf(ItemId id)
+static bool TryFindSynthesisRecipe(ItemId a, ItemId b, out ItemSynthesisRecipe recipe)
+static bool TryGetSynthesisRecipeForResult(ItemId result, out ItemSynthesisRecipe recipe)
 static bool UsableInBuyPhase(ItemId id)
 ```
 
@@ -605,6 +615,7 @@ virtual float VisionRadiusCap { get; }
 virtual float VisionRadiusPercent { get; }
 internal virtual float AbsorbBarrier(float amount)
 virtual bool CanDispel(bool strong, bool buffs, bool debuffs)
+internal virtual int DamageRecapAbilityIndex(Unit caster)
 virtual float IncomingDamageFactorFrom(Unit source, Unit sourceHero)
 internal virtual void OnDispelled(Simulation sim, Unit target)
 internal virtual void OnDisplaced(Simulation sim, Unit target)
@@ -728,13 +739,16 @@ readonly int UnitId
 
 ### SimEventKind
 ```csharp
-CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken
+CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken, GoldTransferred, ItemTransferred, ItemCombined
 ```
 
 ### Simulation
 ```csharp
 const float AssistWindowSeconds = 15f
+const int BleedDamageCode = -20
 const float DefaultArenaHalfSize = 1500f
+const int ElectrifiedPropDamageCode = -10000
+const float Epsilon = 0f
 const int EventRetentionTicks = 30
 const float HeroAttackAcquireRange = 400f
 const float HeroAttackInterval = 1.5f
@@ -745,6 +759,7 @@ const float HullRadius = 24f
 const float ItemCastTurnToleranceCos = 0.98f
 const float MasterVisionRange = 1200f
 const int MaxEvents = 64
+const int MaxHeroGold = 10000000
 const int MaxRewindTicks = 12
 const int MaxTemporaryDynamicProps = 32
 const float ObserverWardVisionRange = 1600f
@@ -820,20 +835,26 @@ T ApplyModifier<T>(Unit target, Unit caster, float duration, bool isDirect = tru
 float ApplyRedirectedDamage(Unit source, Unit target, float amount, bool bypassInvulnerability = false)
 VespaBleedModifier ApplySkillBleed(Unit caster, Unit target, int stacks, float duration = 9f, int maxStacks = 10, float statMultiplier = 0.15f, int stackDecay = 2, bool scaleWithStrength = false, bool allowFriendly = false)
 internal int BatProjectilesInArc(Unit batter, Vector2 aimDirection, float radius, float angle, int maxEnemyLevel, float minSpeed, float speedMultiplier, float minRemainingDistance, float bonusDuration, int levelBonus, int maxLevelCap, bool includeOwn, bool includeAlly, bool includeEnemy, List<Projectile> outBatted = null, bool skipUnitTargetedEnemy = false, List<int> skipProjectileIds = null)
+internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, Ability ability)
+internal Simulation.DamageAttributionScope BeginAbilityDamageScope(Unit owner, int abilityIndex)
+internal Simulation.DamageAttributionScope BeginDamageScope(int code, bool fromMaster = false)
 DynamicMapProp BeginPropCarry(int propId, Unit owner)
-internal void BreakFragileItemsOnDamage(Unit hero)
 void BreakMapProp(int propId)
 bool BuyHeroRelic(Unit hero)
 bool BuyMasterSeal(Unit hero)
 bool BuyShopItem(Unit hero, ItemId id)
 bool CanAffect(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
+bool CanCombineItemSlots(Unit hero, int slotA, int slotB, out ItemSynthesisRecipe recipe, out ItemCombineFailReason reason)
 internal bool CanDisplaceAfterHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool CanHitEnemy(Unit caster, Unit target, bool isDirect = false, bool bypassInvulnerability = false)
 bool CanReceiveItem(Unit hero, ItemId id, bool projected = false, bool allowStash = true)
+bool CanTransferItem(Unit sender, int fromSlot, Unit recipient, out ItemTransferFailReason reason, bool wholeStack = false)
+bool CanUseItemSynthesis(Unit hero)
 internal void CancelAbilityShadow(Unit unit)
 void CancelCast(Unit unit, bool startCooldown)
 internal void CancelHeroActiveState(Unit hero, bool cancelCastWithCooldown)
 internal Vector2 ClampBlink(Vector2 from, Vector2 desired)
+bool CombineItemSlots(Unit hero, int slotA, int slotB)
 void CompleteCast(Unit unit, bool notifyReaction = false)
 int ComputeGoldGain(Unit hero, int baseAmount)
 internal void DamageWardHit(Unit hero, Unit ward)
@@ -899,6 +920,7 @@ bool IsInOwnBase(Unit hero)
 internal bool IsKnockbackBlocked(Unit target, Unit attacker = null)
 bool IsMapPropAtOrigin(int propId)
 bool IsMapPropAvailable(int propId)
+bool IsPhysicallyInOwnBase(Unit hero)
 bool IsPropElectrified(int propId)
 bool IsSlotVisible(Unit unit, int abilityIndex)
 internal bool IsValidAttackTarget(Unit hero, Unit target)
@@ -921,7 +943,7 @@ internal void NotifyDefenseBlockedDamage(Unit target, DefenseModifier defense, f
 internal void NotifyItemUsed(Unit caster, ItemId itemId = ItemId.None)
 internal bool NotifyProjectileLostClash(Projectile losing, Projectile winningProjectile, Unit winningDasher, float contactT)
 void OnRoundStart()
-internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier)
+internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier, Unit redirectTarget = null)
 bool PlaceBlackMarketBid(Unit hero, int lotIndex, int amount)
 internal bool PredictDamageHit(Unit caster, Unit target, float amount, float preResistanceAmount = -1f, bool isDirect = true)
 internal bool ProjectileEngagesIgnoringHigherClash(Projectile p)
@@ -974,6 +996,7 @@ internal bool StepChaseMove(Unit unit, Vector2 goal)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, bool updateFacing = true)
 internal bool StepFollowToward(Unit unit, Vector2 goal, float speed, float dt, out Vector2 moveDir, ref bool hasCachedWaypoint, ref Vector2 cachedWaypoint, ref Vector2 cachedGoal, ref byte repathTicks, bool updateFacing = true)
 internal void SummonStrashilkaHunter(Unit ownerHero, Unit mine, Unit victim)
+internal void SummonStrashilkaSquash(Unit ownerHero, Unit mine, Unit victim)
 internal bool SurvivedHit(Unit caster, Unit target, float preHitHealth, float finalDamage)
 bool SwapItemSlots(Unit hero, int fromSlot, int toSlot)
 internal void SyncAbilityDefense(Unit target, Ability source, int level, float angle)
@@ -983,12 +1006,15 @@ void SyncZelretchSword(Unit master)
 DynamicMapProp TakeMapPropForLaunch(int propId, out bool wasAirborne)
 bool ToggleAbilityMode(Unit unit, int abilityIndex)
 bool ToggleMasterPassive(Unit hero)
+bool TransferGold(Unit sender, Unit recipient, int amount)
+bool TransferItem(Unit sender, int fromSlot, Unit recipient, bool wholeStack = false)
 bool TransferStashToInventory(Unit hero)
 internal void TriggerBleedOnSkillCast(Unit unit)
 bool TryAddItem(Unit hero, ItemId id, bool preferMain = true)
 internal bool TryFindKnockbackPropHit(Vector2 prevPos, Vector2 desired, out int hitPropId, out Vector2 hitPos)
 bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
 bool TryFindPropSegmentHit(Vector2 from, Vector2 to, float radius, Func<int, MapPropKind, bool> filter, out int hitPropId, out Vector2 hitPoint, out Vector2 hitNormal)
+bool TryFindSynthesisSlots(Unit hero, ItemId resultId, out int slotA, out int slotB, out ItemCombineFailReason reason)
 bool TryGetElectrifiedProp(int propId, out ElectrifiedMapProp entry)
 bool TryGetEnemyVisionIsolation(int team, out float visionCap)
 bool TryGetMapPropInfo(int propId, out MapPropKind kind, out Vector2 position, out float radius, out bool isAirborne)
@@ -1174,6 +1200,7 @@ void RequestBlackMarketBid(int lotIndex, int amount)
 void RequestBuyMasterSeal()
 void RequestBuyRelic()
 void RequestBuyShopItem(ItemId item)
+void RequestCombineItems(int slotA, int slotB)
 void RequestDiscardItem(int slot)
 void RequestPickHero(string heroLoadout, bool lockIn)
 void RequestPickMaster(string masterLoadout, bool lockIn)
@@ -1192,12 +1219,15 @@ void RequestSwapItemSlots(int fromSlot, int toSlot)
 void RequestToggleAbilityMode(int abilityIndex)
 void RequestToggleMasterPassive()
 void RequestTogglePause()
+void RequestTransferGold(int recipientUnitId, int amount)
+void RequestTransferItem(int fromSlot, int recipientUnitId, bool wholeStack = false)
 void RequestTransferStash()
 void RequestUnlockTalent(int nodeIndex)
 bool RestoreTestHeroes()
 bool RunSoloTest(Action<Simulation, Unit> action)
 bool RunSoloTest(Func<Simulation, Unit, bool> action)
 bool SelectTestHero(int unitId)
+bool SendMapPing(MapPingKind kind, Vector2 simPos, int targetUnitId = -1)
 bool SetTestDummyEnabled(bool enabled)
 bool SpawnTestAlly(string loadout, string masterLoadout = null)
 bool SpawnTestEnemy(string loadout, string masterLoadout = null)
@@ -1281,7 +1311,7 @@ string GetDescription(Ability ability, Unit caster)
 
 ### DuelTopBar
 ```csharp
-void Update(Simulation world, Simulation remote, Unit own)
+void Update(Simulation world, Simulation remote, Unit own, Unit commandHero = null)
 ```
 
 ### FogOfWarView
@@ -1321,6 +1351,7 @@ const int DefaultFirstPersonSensitivity = 100
 static readonly InputBind[] DefaultItemBinds
 static readonly InputBind DefaultMatchMenuBind
 static readonly InputBind DefaultPauseMatchBind
+static readonly InputBind DefaultPingBind
 static readonly InputBind DefaultScoreboardBind
 static readonly InputBind DefaultSelectHeroBind
 static readonly InputBind DefaultSelectMasterBind
@@ -1496,6 +1527,8 @@ internal static Vector2 ToSource(Vector2 viewPoint, Rect mapBounds, Vector2 view
 internal static Vector2 ToView(Vector2 simPos, Rect mapBounds, Vector2 viewSize)
 VisualElement Root { get; }
 void Dispose()
+internal void SetPingController(MapPingController controller)
+internal bool TryScreenToSimPos(Vector2 screenPos, out Vector2 simPos)
 void Update(Simulation world, Simulation remote, Unit own, bool visible)
 ```
 
@@ -1628,7 +1661,7 @@ void SetFirstPersonHud(bool fpMode)
 void SetMinimalHud(bool minimal)
 void SetSuppressWorldChrome(bool suppress)
 void Toggle()
-void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel)
+void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel, Unit commandHero = null)
 ```
 
 ### UnitBars

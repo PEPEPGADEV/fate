@@ -59,6 +59,7 @@ namespace Fbt.View
         public bool IsCommandingMaster { get; private set; }
         public int HoveredSlot { get; internal set; } = -1;
         public int HoveredItemSlot { get; internal set; } = -1;
+        internal bool DraggingShareableItem { get; set; }
         public bool ConsumedWheelThisFrame { get; private set; }
         internal bool HasGroundCursor { get; private set; }
         internal System.Numerics.Vector2 GroundCursor { get; private set; }
@@ -775,7 +776,44 @@ namespace Fbt.View
             if (steeringCast)
                 QueueCommandOrder(Order.Aim(point).WithMaster(forMaster), continuous: true);
 
+            // Dedicated Ping keybind (works over world or minimap, even while dead or paused).
+            if (world != null && own != null && hudAlive && !hud.LobbyBlocking && !hud.SuppressCombatInput && !hud.IsPingGestureActive)
+            {
+                var pingBind = settings.GetActionBind(ActionBinding.Ping);
+                if (!pingBind.IsEmpty && pingBind.WasPressedThisFrame(keyboard, mouse))
+                {
+                    if (pingBind.UsesWheel) ConsumedWheelThisFrame = true;
+                    if (hud.TryMinimapScreenToSimPos(mousePos, out var mapSimPos))
+                    {
+                        hud.BeginMapPingKeyGesture(pingBind, mousePos, mapSimPos, -1);
+                        return;
+                    }
+                    if (worldInput)
+                    {
+                        int pingTarget = HoverUnitUnderCursor(world, own, mousePos);
+                        hud.BeginMapPingKeyGesture(pingBind, mousePos, point, pingTarget);
+                        return;
+                    }
+                }
+            }
+
+            if (hudAlive && hud.IsPingGestureActive) return;
+
             if (!worldInput || mouse == null) return;
+
+            // Alt+LMB (quick/wheel ping) and Ctrl+Alt+LMB (instant Danger ping), works even while dead or paused.
+            if (mouse.leftButton.wasPressedThisFrame && world != null && own != null && hudAlive
+                && !hud.LobbyBlocking && !hud.SuppressCombatInput
+                && keyboard != null && (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed))
+            {
+                bool ctrlHeld = keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed;
+                int pingTarget = HoverUnitUnderCursor(world, own, mousePos);
+                if (ctrlHeld)
+                    hud.SendQuickMapPing(MapPingKind.Danger, point, pingTarget);
+                else
+                    hud.BeginMapPingMouseGesture(mousePos, point, pingTarget);
+                return;
+            }
 
             if (combatActive && armedItemSlot >= 0 && mouse.leftButton.wasPressedThisFrame)
             {

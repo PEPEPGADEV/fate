@@ -131,13 +131,14 @@ namespace Fbt.Core
         {
             if (sim.Rounds.Enabled && !sim.Rounds.HasNoBuyPhase && !sim.Wtf)
                 UsedThisRound = true;
-            // Blackout persists until round end (OnRoundReset / ForceEndCombo) in both match and solo modes.
+            // Round-wide Citywide Blackout persists until round end (OnRoundReset) in both match and solo modes.
+            // Intentionally does NOT override ForceEndCombo or CancelActive so enemy combos calling
+            // ForceEndHeroCombos and Master support teleports never extinguish an active Blackout;
+            // loadout swaps clear HeiBlackoutModifier via RemovedOnCasterLoadoutChange and fresh-match resets clear all state.
             ActivateBlackout(sim, caster, sandboxDuration: 0f);
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster) => DeactivateBlackout(sim, caster);
-        internal override void ForceEndCombo(Simulation sim, Unit caster) => DeactivateBlackout(sim, caster);
-        internal override void CancelActive(Simulation sim, Unit caster) => DeactivateBlackout(sim, caster);
 
         internal override void ResetRoundUsage() => UsedThisRound = false;
 

@@ -27,31 +27,33 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Last session (2026-12-14)
 
-- **Agent instructions, doc budgets & extension cleanup** (`AGENTS.md`, `.agents/rules/core.md`,
-  `.agents/rules/view.md`, `.agents/rules/tests.md`, `.agents/skills/handoff/SKILL.md`,
-  `DocsFreshnessTests.cs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`,
-  `docs/archive/DECISIONS_2026_12_LOG.md`, `AbilityRoles.cs`, `Ability.cs`, `UnitViews.cs`,
-  `UnitViews.Events.cs`, `UnitViews.FxHelpers.cs`, `UnitViews.StatusFx.cs`):
-  switched rule/status/architecture budgets to byte-only (`ARCHITECTURE.md` trimmed from 25.7 → 10.3 KB,
-  cap 36 KB), relaxed `.cs` safety brake `1200 → 2400` lines, scaled doc ceremony by task size, archived
-  the 439 KB Dec 2026 session log out of `DECISIONS.md` (distilling key architecture entries into topic
-  sections and skipping `docs/archive/` in `DocsFreshnessTests`), extracted 30 `I*` role interfaces into
-  `AbilityRoles.cs`, and made `UnitViews.IUnitLoadoutView`, `UnitViews.Entry`, and shared `UnitViews`
-  helpers `internal` so new hero views can live in standalone classes under `Assets/Fbt/View/Heroes/<Hero>/`.
-- **Hei Red 1 (`HeiTalents.ShadowInfiltration`), dagger prop electrification & F/T trail refresh**
-  (`Ability.cs`, `Dash.cs`, `SimulationDash.cs`, `HeiTalents.cs`, `HeiDaggerNetwork.Props.cs`, `HeiF.cs`,
-  `HeiT.cs`, `HeiR.cs`, `HeiR.Shadow.cs`, `UnitViews.HeiR.cs`, `UnitViews.HeiShadowEnter.cs`,
-  `UnitViews.HeiDaggerHover.cs`, `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`,
-  `TalentVisuals.Hei.cs`, `PatchNotesPanel.cs`, `HeiReworkTests.cs`):
-  shadow charges an ally-only `250 → 2000` u field launching up to 24 conductive props; Red 1 R scatters
-  the 6-dagger ring across all R variants; airborne W → Shadow R dissolves mid-air (5 s cap); daggers
-  electrify conductive props; wire-free `HeiF` & `HeiT` refresh range along dagger trails (1× `+25%` dmg).
-- **CraftBeer Blue tier, Master Shirou nerfs & Ricardo balance/interrupt audit** (`BlackMarketState.cs`,
-  `MasterShiro.cs`, `MasterShiroBarrage.cs`, `Items.cs`, `SimulationItems.cs`, `SimEvent.cs`,
-  `RicardoQ.cs`..`RicardoCombo.cs`, `StrictRulesPanel.cs`, `PatchNotesPanel.cs`):
-  moved `ItemId.CraftBeer` to Blue tier (projection forbidden), gated BM projection on `Unit.MasterUpgraded`
-  with 1-use `SimEventKind.ItemBroken` shatter, nerfed `ShiroSwordBarrage` CD `20 → 25` s & orbit `3 → 5` s;
-  trimmed `RicardoT` dmg/shield, `RicardoD.MarkDuration` `25 → 10` s, wall-only Q/E stun, in-place 10-stack T.
+- **Hei G persistence, W Q-tether tick, E slash SFX & run-throw/W+Q anims** (`HeiCombo.cs`, `HeiW.Tow.cs`,
+  `HeiW.SpinThrow.cs`, `UnitViews.Hei.cs`, `UnitViews.HeiAirCombo.cs`, `UnitViews.HeiDaggerNet.cs`,
+  `UnitViews.HeiPose.cs`, `UnitViews.HeiQ.cs`, `UnitViews.HeiDaggerHover.cs`, `HeiComboTests.cs`,
+  `HeiReworkTests.cs`): `HeiCombo` Blackout no longer ends on enemy combos (`Simulation.ForceEndHeroCombos`)
+  or Master teleports; Q tether ticks down naturally in normal `HeiW` flight (keeping spin-throw guard only
+  during `HeiW.TowSpinActive`); E strikes use R's slash audio; upper-body IK run-throw & mid-air W+Q throw/brace.
+- **Master Rin F rework — Tohsaka's Bounded Field** (`MasterRin.cs`, `rin.kv.txt`, `AbilityRoles.cs`,
+  `Modifier.cs`, `Simulation.cs`, `Loadouts.cs`, `BaseZoneView.cs`, `RinBoundedFieldView.cs`,
+  `UnitViews.Masters.cs`, `AbilityVisuals.Masters.cs`, `HudModifiers.Masters.cs`, `PatchNotesPanel.cs`,
+  `MasterAbilitiesTests.cs`, `MasterSyncTests.cs`): replaced Gandr barrage with `RinBoundedField`
+  (`ISpatialBarrierAbility`, `0.45` s cast, `28` s CD, `900` range, `425` radius, `3.5 / 4.5` s crystal cage):
+  locks teleports & slows (`-15% / -20%`) via `RinFieldLockModifier`, contains walking inside, detonates
+  `<= LVL 2 / LVL 3` enemy dashes crossing the rim (`2.5 / 3.5 × INT`, `0.7` s stun, `150` knockback);
+  upgraded adds True Sight inside + destroys exterior enemy projectiles `<= LVL 2`.
+- **Master Shirou mega-item synthesis, Squash team display & Blink Dagger** (`Items.cs`, `SimulationMatch.cs`,
+  `SimulationItems.cs`, `Strashilka.cs`, `Squash.cs`, `ShiroProjectionPanel.cs`, `ItemVisuals.cs`,
+  `PatchNotesPanel.cs`, `ShiroSynthesisTests.cs`, `blink_dagger.kv.txt`): 4 mega-items (`ItemId.MegaPigShroom`,
+  `ItemId.MegaStrashilkaSquash`, `ItemId.MegaBlinkShroom`, `ItemId.MegaShadowGuard`) via drag/RMB/R workshop
+  (`MatchActionKind.CombineItems`, `SimEventKind.ItemCombined`, composite icons); `Loadouts.Squash` ally/enemy
+  visuals; `ItemId.BlinkDagger` range `800 → 700` & survives damage; ally item transfer enforces `600` u
+  range via `Simulation.IsPhysicallyInOwnBase` (no `RoundState.UniversalShop` bypass) + drag range ring.
+- **Death Recap HUD, Li Shuwen D & Illya R Heracles** (`DeathRecap.cs`, `DeathRecapPanel.cs`, `LiShuwenD.cs`,
+  `MasterIlyasviel.cs`, `DeathRecapTests.cs`): post-death damage breakdown; `LiShuwenD` Destruction up to `+15`
+  all stats; `HeraclesCharge` moved to Upgraded R (restoring Q Seal `SealDelayedTeleport`).
+- **Shop HUD, Hei/Ikki balance & team pings/transfers** (`HeroPanel.Economy.cs`, `IkkiFF.cs`, `IkkiBook.cs`,
+  `IkkiTalents.cs`, `GameNet.Pings.cs`, `MapPingController.cs`, `TeamTransferTests.cs`, `MapPingTests.cs`):
+  4-column Base Shop, Hei HP `2000 → 1500`, Ikki F2/Book/Y2/Y4 rework, team pings, 1:1 ally gold & KV item transfer.
 
 ## Not committed
 
@@ -60,10 +62,11 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Open threads, in order
 
-1. Playtest & feel check of **Hei** (Red 1 shadow electric charge up to 2000 u + flying conductive props, W → Shadow R
+1. Playtest & feel check of **team pings, ally gold & item transfer** (world/minimap/FPS ping wheel + audio, TopBar/Scoreboard gold send, drag-to-hero/portrait & RMB item transfer + 2-player team visibility).
+2. Playtest & feel check of **Hei** (Red 1 shadow electric charge up to 2000 u + flying conductive props, W → Shadow R
    5 s cap, Q through walls & surviving W landing, W elevation targeting, combined audio), **CraftBeer** Blue tier, and
    **Master Shirou** (BM Master Upgrade lock, single-use shattering projected BM items like `ItemId.DanteClock`, F 25 s
    CD & 5 s orbit regen).
-2. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping,
+3. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping,
    projectile smoothness).
-3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX.
+4. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX.

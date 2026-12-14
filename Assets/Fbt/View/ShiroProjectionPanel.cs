@@ -14,11 +14,12 @@ namespace Fbt.View
     /// </summary>
     public sealed class ShiroProjectionPanel
     {
-        enum ItemCategory : byte { BaseShop, BlackMarket, Special, Relic }
+        enum ItemCategory : byte { BaseShop, BlackMarket, Special, Relic, Synthesis }
 
         sealed class ItemCard
         {
             public ItemId Item;
+            public bool IsSynthesis;
             public VisualElement Root, ProgressTrack, ProgressFill;
             public Label Cost, ActionLabel;
             public int ShownCost = -1, ShownDone = -1, ShownPlanned = -1, ShownFreeUsed = -1, ShownCastTenths = -1;
@@ -34,15 +35,16 @@ namespace Fbt.View
         static readonly Color ReadyEmerald = HudTheme.Hex(0x5FE87C);
         static readonly Color BlockedCrimson = HudTheme.Hex(0xE8404B);
 
+        readonly GameNet net;
         readonly Action<int, ItemId> onSelectProjection;
         readonly VisualElement overlay, groupsHost, activeBanner, activeBannerFill;
         readonly VisualElement bpReticleCanvas, bpIcon, bpProgTrack, bpProgFill;
         readonly SealPipsView sealsPips;
         readonly Label stagePill, discountPill, subtitleLabel, sealsLabel, freeLabel, activeBannerText, feedbackLabel;
-        readonly Label bpCategoryLabel, bpTitle, bpPriceVal, bpProgressVal, bpCastVal, bpNote;
+        readonly Label bpCategoryLabel, bpTitle, bpPriceKey, bpPriceVal, bpProgressKey, bpProgressVal, bpCastKey, bpCastVal, bpNote;
         readonly VisualElement bpDescHost;
         readonly ScrollView bpDescScroll;
-        readonly List<ItemCard> cards = new List<ItemCard>(18);
+        readonly List<ItemCard> cards = new List<ItemCard>(22);
 
         int boundAbilityIndex = 4;
         string builtHeroLoadout, shownBpReject;
@@ -64,7 +66,7 @@ namespace Fbt.View
 
         public ShiroProjectionPanel(VisualElement root, GameNet net, Action<int, ItemId> onSelectProjection)
         {
-            _ = net;
+            this.net = net;
             this.onSelectProjection = onSelectProjection;
 
             overlay = El("overlay", "shiro-projection-overlay", ignorePick: false, extraClass: "shiro-overlay");
@@ -159,13 +161,13 @@ namespace Fbt.View
             inspector.Add(bpTitle);
 
             var metrics = El("shiro-bp-metrics");
-            metrics.Add(BuildMetricRow("Стоимость", out bpPriceVal));
-            metrics.Add(BuildMetricRow("Прогресс", out bpProgressVal));
+            metrics.Add(BuildMetricRow("Стоимость", out bpPriceKey, out bpPriceVal));
+            metrics.Add(BuildMetricRow("Прогресс", out bpProgressKey, out bpProgressVal));
             bpProgTrack = El("shiro-bp-prog-track");
             bpProgFill = El("shiro-bp-prog-fill");
             bpProgTrack.Add(bpProgFill);
             metrics.Add(bpProgTrack);
-            metrics.Add(BuildMetricRow("Этот каст", out bpCastVal, isLast: true));
+            metrics.Add(BuildMetricRow("Этот каст", out bpCastKey, out bpCastVal, isLast: true));
             inspector.Add(metrics);
 
             bpDescScroll = new ScrollView(ScrollViewMode.Vertical)
@@ -264,7 +266,11 @@ namespace Fbt.View
 
             int bmBonus = proj is ShiroProjection sp ? sp.BlackMarketCostBonusPercent : 75;
             bmGroupTitle = null;
-            AddGroup("Лавка базы", ItemCatalog.BaseShopItems, ItemCategory.BaseShop, isFirst: true, headClass: null);
+            var megaIds = new ItemId[ItemCatalog.SynthesisRecipes.Length];
+            for (int i = 0; i < ItemCatalog.SynthesisRecipes.Length; i++)
+                megaIds[i] = ItemCatalog.SynthesisRecipes[i].Result;
+            AddGroup("Синтез мега-предметов (2 → 1)", megaIds, ItemCategory.Synthesis, isFirst: true, headClass: "head-synthesis");
+            AddGroup("Лавка базы", ItemCatalog.BaseShopItems, ItemCategory.BaseShop, isFirst: false, headClass: null);
             bmGroupTitle = AddGroup($"Чёрный рынок (+{bmBonus}%)", ItemCatalog.BlackMarketExclusives, ItemCategory.BlackMarket, isFirst: false, headClass: "head-market");
 
             var relic = hero != null ? ItemCatalog.RelicForHero(hero.Loadout) : ItemId.None;
@@ -315,10 +321,12 @@ namespace Fbt.View
 
         ItemCard CreateCard(ItemId item, ItemCategory cat, bool wide)
         {
+            bool isSynthesis = cat == ItemCategory.Synthesis;
             var rootEl = El("shiro-card", $"shiro-item-{(int)item}", ignorePick: false, extraClass: wide ? "card-wide" : "card-tri");
             if (cat == ItemCategory.BlackMarket) rootEl.AddToClassList("cat-market");
             else if (cat == ItemCategory.Special) rootEl.AddToClassList("cat-special");
             else if (cat == ItemCategory.Relic) rootEl.AddToClassList("cat-relic");
+            else if (isSynthesis) rootEl.AddToClassList("cat-synthesis");
 
             var icon = El("shiro-card-icon");
             var tex = ItemVisual.IconOf(item);
@@ -341,7 +349,7 @@ namespace Fbt.View
             rootEl.Add(col);
             rootEl.Add(progTrack);
 
-            var card = new ItemCard { Item = item, Root = rootEl, Cost = cost, ActionLabel = actionLbl, ProgressTrack = progTrack, ProgressFill = progFill };
+            var card = new ItemCard { Item = item, IsSynthesis = isSynthesis, Root = rootEl, Cost = cost, ActionLabel = actionLbl, ProgressTrack = progTrack, ProgressFill = progFill };
             rootEl.RegisterCallback<PointerEnterEvent>(_ => SetHoveredItem(item));
             rootEl.RegisterCallback<PointerLeaveEvent>(_ => { if (hoveredItem == item) SetHoveredItem(ItemId.None); });
             rootEl.RegisterCallback<PointerDownEvent>(e => { if (e.button == 0) { e.StopPropagation(); TrySelectItem(item); } });
@@ -367,20 +375,57 @@ namespace Fbt.View
             RefreshDetails(force: false, proj, inspected);
         }
 
+        void ShowFeedback(string text, bool success)
+        {
+            feedbackLabel.text = text;
+            feedbackLabel.EnableInClassList("success", success);
+            feedbackLabel.style.display = DisplayStyle.Flex;
+            feedbackUntil = Time.unscaledTime + 2.0f;
+        }
+
         void TrySelectItem(ItemId item)
         {
+            if (ItemCatalog.IsMegaItem(item))
+            {
+                if (currentWorld == null || currentHero == null) return;
+                if (!currentWorld.TryFindSynthesisSlots(currentHero, item, out int slotA, out int slotB, out var failReason))
+                {
+                    ShowFeedback(FormatCombineFail(failReason), success: false);
+                    return;
+                }
+                GameAudioManager.PlayUiClick();
+                net?.RequestCombineItems(slotA, slotB);
+                ShowFeedback($"Синтезировано: {ItemVisual.TitleOf(item)}", success: true);
+                return;
+            }
             var proj = ResolveAbility(currentMaster);
             if (currentWorld == null || currentMaster == null || proj == null) return;
             if (!proj.CanStartProjection(currentWorld, currentMaster, item, out string reason))
             {
-                feedbackLabel.text = reason ?? "НЕДОСТУПНО";
-                feedbackLabel.style.display = DisplayStyle.Flex;
-                feedbackUntil = Time.unscaledTime + 1.8f;
+                ShowFeedback(reason ?? "НЕДОСТУПНО", success: false);
                 return;
             }
             GameAudioManager.PlayUiClick();
             Close();
             onSelectProjection?.Invoke(boundAbilityIndex, item);
+        }
+
+        static string FormatCombineFail(ItemCombineFailReason reason) => reason switch
+        {
+            ItemCombineFailReason.MissingIngredient => "НЕТ ОБОИХ ПРЕДМЕТОВ В ИНВЕНТАРЕ",
+            ItemCombineFailReason.StashRequiresBase => "ИНГРЕДИЕНТ В ТАЙНИКЕ — ПОДОЙДИТЕ К БАЗЕ",
+            ItemCombineFailReason.NoRoom => "НЕТ СВОБОДНОГО СЛОТА",
+            ItemCombineFailReason.NotShiroMaster => "ДОСТУПНО ТОЛЬКО С МАСТЕРОМ ШИРО",
+            _ => "СЕЙЧАС НЕДОСТУПНО",
+        };
+
+        static bool HeroOwnsIngredient(Simulation world, Unit hero, ItemId id)
+        {
+            if (hero == null || id == ItemId.None) return false;
+            int limit = world != null && world.IsInOwnBase(hero) ? ItemCatalog.TotalSlotCount : ItemCatalog.MainSlotCount;
+            for (int s = 0; s < limit; s++)
+                if (hero.Inventory[s].Id == id) return true;
+            return false;
         }
 
         ItemId ResolveInspectedItem(IItemProjectionAbility proj, Unit master)
@@ -394,7 +439,9 @@ namespace Fbt.View
             float bestFrac = 0f;
             for (int i = 0; i < cards.Count; i++)
             {
-                var item = cards[i].Item;
+                var c = cards[i];
+                if (c.IsSynthesis) continue;
+                var item = c.Item;
                 int done = proj.GetProgress(item);
                 if (done <= 0) continue;
                 float frac = (float)done / Math.Max(1, proj.CostInSeals(item, master));
@@ -495,6 +542,38 @@ namespace Fbt.View
             for (int i = 0; i < cards.Count; i++)
             {
                 var c = cards[i];
+                if (c.IsSynthesis)
+                {
+                    ItemCatalog.TryGetSynthesisRecipeForResult(c.Item, out var recipe);
+                    bool hasFirst = HeroOwnsIngredient(world, hero, recipe.First);
+                    bool hasSecond = HeroOwnsIngredient(world, hero, recipe.Second);
+                    int ownedCount = (hasFirst ? 1 : 0) + (hasSecond ? 1 : 0);
+                    bool canCombine = world.TryFindSynthesisSlots(hero, c.Item, out _, out _, out var failReason);
+                    bool isInspectedSyn = c.Item == inspected;
+                    int synState = (ownedCount << 4) | ((int)failReason << 1) | (canCombine ? 1 : 0);
+                    if (synState == c.ShownCost && isInspectedSyn == c.ShownInspected) continue;
+
+                    c.ShownCost = synState;
+                    c.ShownInspected = isInspectedSyn;
+                    c.Cost.text = $"{ownedCount}/2";
+                    c.ProgressTrack.style.display = ownedCount > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                    if (ownedCount > 0) c.ProgressFill.style.width = new Length(ownedCount * 50f, LengthUnit.Percent);
+                    c.ActionLabel.text = canCombine
+                        ? "Синтезировать (ЛКМ · 0 п.)"
+                        : ownedCount == 2 ? FormatCombineFail(failReason)
+                        : hasFirst ? $"Нужно: {ItemVisual.TitleOf(recipe.Second)}"
+                        : hasSecond ? $"Нужно: {ItemVisual.TitleOf(recipe.First)}"
+                        : $"{ItemVisual.TitleOf(recipe.First)} + {ItemVisual.TitleOf(recipe.Second)}";
+
+                    c.Root.EnableInClassList("state-active", false);
+                    c.Root.EnableInClassList("state-progress", ownedCount == 1);
+                    c.Root.EnableInClassList("state-complete", canCombine);
+                    c.Root.EnableInClassList("state-infuse", !canCombine && ownedCount == 1);
+                    c.Root.EnableInClassList("state-disabled", !canCombine && ownedCount == 0);
+                    c.Root.EnableInClassList("is-inspected", isInspectedSyn);
+                    continue;
+                }
+
                 int cost = proj.CostInSeals(c.Item, master), done = proj.GetProgress(c.Item);
                 int remaining = Math.Max(0, cost - done), planned = proj.PlannedSeals(world, master, c.Item);
                 int freeUsed = Math.Min(planned, availFree);
@@ -558,6 +637,9 @@ namespace Fbt.View
                 int free = proj != null ? proj.FreeProjections : 0;
                 int maxFree = proj != null ? proj.MaxFreeProjections : 3;
                 int idleBmBonus = proj is ShiroProjection spIdle ? spIdle.BlackMarketCostBonusPercent : 75;
+                bpPriceKey.text = "Стоимость";
+                bpProgressKey.text = "Прогресс";
+                bpCastKey.text = "Этот каст";
                 bpPriceVal.text = $"1 000 з. = 1 п. (ЧР +{idleBmBonus}%)";
                 bpPriceVal.EnableInClassList("val-gold", true);
                 bpProgressVal.text = disc > 0 ? $"Скидка −{disc}%" : "Сохраняется";
@@ -567,17 +649,85 @@ namespace Fbt.View
                 SetValClass(bpCastVal, free > 0 ? "val-cyan" : "val-infuse");
                 DescriptionBlocks.Populate(bpDescHost,
                     DescriptionBlocks.Create()
-                        .Summary("Наведите на предмет для структурного анализа или нажмите ЛКМ, чтобы Широ появился за спиной героя и влил бесплатные проекции и Командные Печати.")
+                        .Summary("Наведите на предмет для структурного анализа или нажмите ЛКМ, чтобы Широ воссоздал предмет за Командные Печати либо мгновенно объединил два предмета в мега-предмет.")
                         .Stat("Скидка этапов", $"{DescriptionBlocks.Guard("−5%")} за этап {DescriptionBlocks.Muted("(складывается с −25% на 5 этапе)")}")
-                        .Stat("Беспл. проекции", $"с 3 этапа: {DescriptionBlocks.Guard("+1")} каждый раунд {DescriptionBlocks.Muted("(до 3, тратятся раньше печатей)")}")
+                        .Stat("Беспл. проекции", $"с 1 этапа: {DescriptionBlocks.Guard("+1")} каждый раунд {DescriptionBlocks.Muted("(до 3, тратятся раньше печатей)")}")
+                        .Stat("Синтез (2 → 1)", "объединение совместимых предметов не тратит печатей (также перетаскиванием или ПКМ в инвентаре)")
                         .Note($"Предметы Чёрного рынка требуют Улучшения Мастера, стоят на +{idleBmBonus}% дороже, а активные ломаются после 1 использования · прогресс проекции сохраняется.")
                         .ToString(),
                     compact: true);
                 bpDescScroll.scrollOffset = Vector2.zero;
-                bpNote.text = "ЛКМ по карточке — начать проекцию · Esc — закрыть";
+                bpNote.text = "ЛКМ по карточке — проекция или синтез · Esc — закрыть";
                 UpdateBlueprintReticle(TraceCyan, 0f, false);
                 return;
             }
+
+            if (ItemCatalog.IsMegaItem(item) && ItemCatalog.TryGetSynthesisRecipeForResult(item, out var synRecipe))
+            {
+                bool hasFirst = HeroOwnsIngredient(currentWorld, currentHero, synRecipe.First);
+                bool hasSecond = HeroOwnsIngredient(currentWorld, currentHero, synRecipe.Second);
+                int ownedCount = (hasFirst ? 1 : 0) + (hasSecond ? 1 : 0);
+                ItemCombineFailReason synFail = ItemCombineFailReason.None;
+                bool canCombine = currentWorld != null && currentHero != null
+                    && currentWorld.TryFindSynthesisSlots(currentHero, item, out _, out _, out synFail);
+                int synSig = (ownedCount << 4) | ((int)synFail << 1) | (canCombine ? 1 : 0);
+                if (!force && item == shownInspectedItem && synSig == shownBpCost) return;
+
+                bool synChanged = item != shownInspectedItem;
+                shownInspectedItem = item;
+                shownBpCost = synSig;
+                shownBpDone = ownedCount;
+                shownBpPlanned = -1;
+                shownBpFreeUsed = -1;
+                shownBpCanCast = canCombine;
+                shownBpActive = false;
+                shownBpTenths = -1;
+                shownBpReject = null;
+
+                bpCategoryLabel.text = "СИНТЕЗ ШИРО";
+                SetCategoryClasses(bpCategoryLabel, ItemCategory.Synthesis);
+                bpTitle.text = ItemVisual.TitleOf(item);
+                bpIcon.style.backgroundImage = new StyleBackground(ItemVisual.IconOf(item));
+
+                bpPriceKey.text = "Рецепт";
+                bpProgressKey.text = "Ингредиенты";
+                bpCastKey.text = "Синтез";
+                bpPriceVal.text = $"{ItemVisual.TitleOf(synRecipe.First)} + {ItemVisual.TitleOf(synRecipe.Second)}";
+                bpPriceVal.EnableInClassList("val-gold", true);
+
+                bpProgressVal.text = $"{(hasFirst ? "✓" : "✗")} {ItemVisual.TitleOf(synRecipe.First)} · {(hasSecond ? "✓" : "✗")} {ItemVisual.TitleOf(synRecipe.Second)}";
+                SetValClass(bpProgressVal, ownedCount == 2 ? "val-complete" : ownedCount == 1 ? "val-infuse" : "val-disabled");
+                bpProgTrack.style.display = DisplayStyle.Flex;
+                float synFrac = ownedCount * 0.5f;
+                bpProgFill.style.width = new Length(synFrac * 100f, LengthUnit.Percent);
+
+                if (canCombine)
+                {
+                    bpCastVal.text = "Мгновенно (0 п.)";
+                    SetValClass(bpCastVal, "val-complete");
+                    UpdateBlueprintReticle(ReadyEmerald, 1f, false);
+                }
+                else
+                {
+                    bpCastVal.text = ownedCount < 2 ? $"Собрано {ownedCount} / 2" : FormatCombineFail(synFail);
+                    SetValClass(bpCastVal, ownedCount == 1 ? "val-infuse" : "val-disabled");
+                    UpdateBlueprintReticle(ownedCount == 1 ? ForgeAmber : BlockedCrimson, synFrac, false);
+                }
+
+                if (synChanged || force)
+                {
+                    DescriptionBlocks.Populate(bpDescHost, ItemVisual.DescribeItem(item, currentWorld, currentHero), compact: true);
+                    bpDescScroll.scrollOffset = Vector2.zero;
+                }
+                bpNote.text = canCombine
+                    ? "ЛКМ по карточке — мгновенно синтезировать (также перетаскивание / ПКМ)"
+                    : "Соберите оба предмета (купленных или воссозданных), затем объедините их";
+                return;
+            }
+
+            bpPriceKey.text = "Стоимость";
+            bpProgressKey.text = "Прогресс";
+            bpCastKey.text = "Этот каст";
 
             int cost = proj.CostInSeals(item, currentMaster), done = proj.GetProgress(item);
             int remaining = Math.Max(0, cost - done), planned = proj.PlannedSeals(currentWorld, currentMaster, item);
@@ -786,6 +936,7 @@ namespace Fbt.View
 
         static ItemCategory CategoryOf(ItemId item)
         {
+            if (ItemCatalog.IsMegaItem(item)) return ItemCategory.Synthesis;
             if (ItemCatalog.IsRelic(item)) return ItemCategory.Relic;
             if (ItemCatalog.IsBlackMarketExclusive(item)) return ItemCategory.BlackMarket;
             for (int i = 0; i < ItemCatalog.ProjectionSpecialItems.Length; i++) if (ItemCatalog.ProjectionSpecialItems[i] == item) return ItemCategory.Special;
@@ -797,6 +948,7 @@ namespace Fbt.View
             el.EnableInClassList("cat-market", cat == ItemCategory.BlackMarket);
             el.EnableInClassList("cat-special", cat == ItemCategory.Special);
             el.EnableInClassList("cat-relic", cat == ItemCategory.Relic);
+            el.EnableInClassList("cat-synthesis", cat == ItemCategory.Synthesis);
         }
 
         static void SetValClass(Label lbl, string active)
@@ -807,11 +959,12 @@ namespace Fbt.View
             lbl.EnableInClassList("val-disabled", active == "val-disabled");
         }
 
-        static VisualElement BuildMetricRow(string keyText, out Label valLabel, bool isLast = false)
+        static VisualElement BuildMetricRow(string keyText, out Label keyLabel, out Label valLabel, bool isLast = false)
         {
             var row = El("shiro-bp-row");
             if (isLast) row.AddToClassList("shiro-bp-row-last");
-            row.Add(Lbl(keyText, "shiro-bp-key"));
+            keyLabel = Lbl(keyText, "shiro-bp-key");
+            row.Add(keyLabel);
             valLabel = Lbl("—", "shiro-bp-val");
             row.Add(valLabel);
             return row;

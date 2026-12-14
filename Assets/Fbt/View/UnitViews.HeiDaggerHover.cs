@@ -572,10 +572,15 @@ namespace Fbt.View
             if (unit == null) return;
             var hv = e?.LoadoutView as HeiLoadoutView;
 
-            if (!hidden && e?.Transform != null && HeiW.Of(unit)?.IsAirborne != true
-                && HeiQ.Of(unit)?.HasActiveDaggerTether != true)
+            if (!hidden && e?.Transform != null && HeiQ.Of(unit)?.HasActiveDaggerTether != true)
             {
-                if (PlayFromStart(e, "spell_1", 2.4f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.03f))
+                var w = HeiW.Of(unit);
+                if (w != null && w.IsAirborne && !w.IsAirComboActive && !w.TowSpinActive)
+                {
+                    Vector3 aimHint = WorldScale.ToWorld(ev.Position) - e.Transform.position;
+                    TriggerHeiAirQCastAnim(e, hv, unit, w, HeiQ.Of(unit), aimHint);
+                }
+                else if (w?.IsAirborne != true && PlayFromStart(e, "spell_1", 2.4f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.03f))
                 {
                     e.ActionRemaining = 0.24f;
                     e.PlayOutRate = 1.6f;

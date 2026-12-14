@@ -31,6 +31,11 @@ namespace Fbt.View
             {
                 if (ev.AbilityIndex < 0 || ev.AbilityIndex >= unit.Abilities.Count) return;
                 if (TryHandleSealAbilityCue(owner, unit, in ev)) return;
+                if (unit.Abilities[ev.AbilityIndex] is RinBoundedField rf)
+                {
+                    HandleRinFieldCue(owner, this, e, unit, rf, in ev, own, hidden);
+                    return;
+                }
                 if (!(unit.Abilities[ev.AbilityIndex] is ShiroSwordBarrage sb)) return;
                 if (ev.Position != default && !owner.IsPointVisible(ev.Position)) return;
 

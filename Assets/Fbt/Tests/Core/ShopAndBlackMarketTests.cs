@@ -566,11 +566,11 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void BlinkDagger_PurpleTier3000_Teleports800With1sInvis_ConsumesChargeWith15sCd_AndBreaksOnDamage()
+        public void BlinkDagger_PurpleTier3000_Teleports700With1sInvis_ConsumesChargeWith15sCd_AndSurvivesDamage()
         {
             Assert.AreEqual(3000, ItemCatalog.Cost(ItemId.BlinkDagger));
             Assert.AreEqual(15f, ItemCatalog.BlinkDaggerCooldown, 0.01f);
-            Assert.AreEqual(800f, ItemCatalog.BlinkDaggerRange, 0.01f);
+            Assert.AreEqual(700f, ItemCatalog.BlinkDaggerRange, 0.01f);
             Assert.AreEqual(1f, ItemCatalog.BlinkDaggerInvisDuration, 0.01f);
             Assert.IsTrue(BlackMarketState.IsLotItem(ItemId.BlinkDagger));
 
@@ -579,9 +579,14 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.BlinkDagger));
             Assert.IsTrue(sim.GiveBlackMarketLot(hero, ItemId.BlinkDagger));
 
-            // Use first dagger toward (1200, 0) -> clamps to 800, grants 1s invis, consumes slot 0, puts slot 1 on 15s CD.
+            // Taking damage no longer removes Blink Dagger from main inventory.
+            sim.ApplyDamage(enemy, hero, 50f);
+            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[0].Id, "Blink Dagger survives taking damage");
+            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[1].Id);
+
+            // Use first dagger toward (1200, 0) -> clamps to 700, grants 1s invis, consumes slot 0, puts slot 1 on 15s CD.
             Assert.IsTrue(sim.Apply(hero, Order.UseItem(0, new Vector2(1200f, 0f))));
-            Assert.AreEqual(800f, hero.Position.X, 1f);
+            Assert.AreEqual(700f, hero.Position.X, 1f);
             Assert.IsTrue(hero.IsInvisible, "Blink Dagger grants 1s invisibility");
             Assert.IsTrue(hero.Inventory[0].IsEmpty, "Blink Dagger disappears after use");
             Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[1].Id);
@@ -590,12 +595,9 @@ namespace Fbt.Core.Tests
             Run(1.1);
             Assert.IsFalse(hero.IsInvisible, "Blink Dagger invis expires after 1s");
 
-            // Taking damage breaks and removes Blink Dagger from main inventory (stash stays intact).
-            Assert.IsTrue(sim.TryAddItem(hero, ItemId.BlinkDagger, preferMain: false)); // stash slot 6
-            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[6].Id);
+            // Taking further damage still keeps remaining Blink Dagger intact.
             sim.ApplyDamage(enemy, hero, 50f);
-            Assert.IsTrue(hero.Inventory[1].IsEmpty, "Blink Dagger breaks and disappears on taking damage");
-            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[6].Id, "Stash Blink Dagger is untouched");
+            Assert.AreEqual(ItemId.BlinkDagger, hero.Inventory[1].Id, "Remaining Blink Dagger stays intact after damage");
         }
 
         [Test]

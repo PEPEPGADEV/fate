@@ -170,6 +170,7 @@
 			"hit_forward_radius"                       "120"
 			"damage_multiplier"                        "6.5"
 			"lost_health_damage_pct"                   "22.75"
+			"hit_stun_duration"                        "1"
 			"miss_health_loss_pct"                     "35"
 			"miss_stun_duration"                       "2"
 			"dash_distance"                            "900"

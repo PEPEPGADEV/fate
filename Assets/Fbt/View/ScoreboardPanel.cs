@@ -44,8 +44,10 @@ namespace Fbt.View
 
         sealed class ScoreRowView
         {
-            public VisualElement Root, HeroPortrait, MasterPortrait;
-            public Label DcTag, HeroName, MasterName, Kda, DmgRound, DmgTotal, ZoneTime, Gold, RelicBadge;
+            public int BoundUnitId = -1;
+            public VisualElement Root, HeroPortrait, MasterPortrait, TransferCell;
+            public Label DcTag, HeroName, MasterName, Kda, DmgRound, DmgTotal, ZoneTime, Gold, RelicBadge, TransferDash;
+            public readonly Button[] TransferBtns = new Button[4];
             public readonly VisualElement[] ItemIcons = new VisualElement[ItemCatalog.MainSlotCount];
             public readonly Label[] ItemCharges = new Label[ItemCatalog.MainSlotCount];
             public readonly VisualElement[] BoonPips = new VisualElement[RoundState.GrailBoonCount];
@@ -55,9 +57,14 @@ namespace Fbt.View
             public string ShownHeroLoadout, ShownMasterLoadout;
             public int ShownKills = -1, ShownDeaths = -1, ShownAssists = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownZoneTenths = -1, ShownGold = int.MinValue;
             public bool ShownGoldAlly;
+            public int ShownTransferSig = int.MinValue;
             public sbyte ShownIsOwn = -1, ShownDead = -1, ShownDcState = -1, ShownHasRelic = -1;
             public int ShownGrailMask = -1;
         }
+
+        static readonly int[] ScoreTransferAmounts = { 100, 500, 1000, -1 };
+        static readonly string[] ScoreTransferLabels = { "+100", "+500", "+1К", "ВСЁ" };
+        Unit activeSenderHero;
 
         readonly GameNet net;
         readonly VisualElement bannerStack, buyCard, roundEndCard, fightCard;
@@ -191,7 +198,7 @@ namespace Fbt.View
 
             scoreboardBackdrop = FullScreenBackdrop("scoreboard-overlay", new Color(0.03f, 0.04f, 0.07f, 0.58f));
             var window = new VisualElement { pickingMode = PickingMode.Ignore };
-            window.style.width = 880f; Pad(window, 15f, 18f);
+            window.style.width = 1020f; Pad(window, 15f, 18f);
             ChamferFrame.Attach(window, cut: 12f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 10f, sheen: 0.07f);
             var headerRow = Row();
             headerRow.style.justifyContent = Justify.SpaceBetween; headerRow.style.marginBottom = 10f;
@@ -247,8 +254,9 @@ namespace Fbt.View
             victoryHostActions = row;
         }
 
-        public void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel)
+        public void Update(Simulation world, Simulation remote, Unit own, Keyboard kb, Mouse mouse, bool lobbyBlocking, out bool consumedWheel, Unit commandHero = null)
         {
+            activeSenderHero = commandHero ?? own;
             consumedWheel = false;
             float dt = Time.unscaledDeltaTime;
 
@@ -445,8 +453,34 @@ namespace Fbt.View
             for (int i = 0; i < events.Count; i++)
             {
                 var ev = events[i];
+                if (!seen.TryAdd(ev.Id) || sim.Tick - ev.Tick > 120) continue;
+
+                if (ev.Kind == SimEventKind.GoldTransferred || ev.Kind == SimEventKind.ItemTransferred)
+                {
+                    var sender = sim.GetUnit(ev.UnitId);
+                    var recipient = ev.SecondaryId >= 0 ? sim.GetUnit(ev.SecondaryId) : null;
+                    if (sender == null || recipient == null) continue;
+                    // Team-only privacy: never reveal teammate transfers to enemies.
+                    if (own != null && sender.Team != own.Team) continue;
+                    if (ev.Kind == SimEventKind.GoldTransferred)
+                    {
+                        AddTransferFeedRow(sender, recipient, goldAmount: ev.AbilityIndex, itemId: ItemId.None, charges: 0, ev.UnitId, ev.Tick);
+                        if (own != null && (sender.Id == own.Id || recipient.Id == own.Id))
+                            GameAudioManager.PlayGoldTransfer();
+                    }
+                    else
+                    {
+                        var itemId = (ItemId)(ev.AbilityIndex & 0xFF);
+                        int charges = (ev.AbilityIndex >> 8) & 0xFFFF;
+                        AddTransferFeedRow(sender, recipient, goldAmount: 0, itemId: itemId, charges: charges, ev.UnitId, ev.Tick);
+                        if (own != null && (sender.Id == own.Id || recipient.Id == own.Id))
+                            GameAudioManager.PlayItemTransfer();
+                    }
+                    continue;
+                }
+
                 bool isFake = ev.Kind == SimEventKind.FakeHeroKilled;
-                if (!seen.TryAdd(ev.Id) || (ev.Kind != SimEventKind.HeroKilled && !isFake) || sim.Tick - ev.Tick > 120) continue;
+                if (ev.Kind != SimEventKind.HeroKilled && !isFake) continue;
 
                 bool duplicate = false;
                 for (int r = 0; r < killRows.Count; r++)
@@ -506,6 +540,51 @@ namespace Fbt.View
             AddLabel(row, vv.ShortName, 11f, TeamTextColor(victim.Team), bold: true).style.marginLeft = 5f;
             killFeedRoot.Add(row);
             killRows.Add(new KillFeedRow { Root = row, VictimId = victimId, SimTick = tick, Remaining = KillRowDuration });
+        }
+
+        void AddTransferFeedRow(Unit sender, Unit recipient, int goldAmount, ItemId itemId, int charges, int senderId, long tick)
+        {
+            while (killRows.Count >= MaxKillRows) { killFeedRoot.Remove(killRows[0].Root); killRows.RemoveAt(0); }
+            var row = Row();
+            Pad(row, 4f, 8f);
+            row.style.marginBottom = 4f;
+            row.style.backgroundColor = new Color(0.06f, 0.08f, 0.12f, 0.90f);
+            Border(row, 1f, goldAmount > 0 ? HudTheme.GoldLine : HudTheme.LineStrong, 4f);
+            row.style.borderRightWidth = 3f;
+            row.style.borderRightColor = goldAmount > 0 ? HudTheme.GoldBright : HudTheme.Health;
+
+            var sv = HeroVisual.For(sender.Loadout);
+            row.Add(MiniPortrait(sv.PortraitTexture, 20f));
+            var sLbl = AddLabel(row, sv.ShortName, 11f, TeamTextColor(sender.Team), bold: true);
+            sLbl.style.marginLeft = 5f; sLbl.style.marginRight = 5f;
+            AddLabel(row, "▸", 11f, HudTheme.Gold, bold: true).style.marginRight = 5f;
+
+            if (goldAmount > 0)
+            {
+                var gLbl = AddLabel(row, $"+{goldAmount:N0} зол.", 11f, HudTheme.GoldBright, bold: true);
+                gLbl.style.marginRight = 5f;
+            }
+            else if (itemId != ItemId.None)
+            {
+                var tex = ItemVisual.IconOf(itemId);
+                if (tex != null)
+                {
+                    var icon = MiniPortrait(tex, 18f);
+                    icon.style.marginRight = 4f; Border(icon, 1f, HudTheme.GoldLine, 3f);
+                    row.Add(icon);
+                }
+                string txt = charges > 1 ? $"{ItemVisual.TitleOf(itemId)} ×{charges}" : ItemVisual.TitleOf(itemId);
+                var iLbl = AddLabel(row, txt, 10f, HudTheme.Text, bold: true);
+                iLbl.style.marginRight = 5f;
+            }
+
+            AddLabel(row, "▸", 11f, HudTheme.Gold, bold: true).style.marginRight = 5f;
+            var rv = HeroVisual.For(recipient.Loadout);
+            row.Add(MiniPortrait(rv.PortraitTexture, 20f));
+            AddLabel(row, rv.ShortName, 11f, TeamTextColor(recipient.Team), bold: true).style.marginLeft = 5f;
+
+            killFeedRoot.Add(row);
+            killRows.Add(new KillFeedRow { Root = row, VictimId = -1000 - senderId, SimTick = tick, Remaining = KillRowDuration });
         }
 
         void UpdatePauseOverlay(Simulation world, bool lobbyBlocking)
@@ -590,6 +669,7 @@ namespace Fbt.View
 
         void BindScoreRow(ScoreRowView row, Simulation sim, Unit unit, FogSnapshot snap, Unit own, int ownTeam)
         {
+            row.BoundUnitId = unit.Id;
             SetDisplay(row.Root, DisplayStyle.Flex);
             bool isOwn = own != null && unit.Id == own.Id, isAlly = own == null || unit.Team == ownTeam, dead = !unit.IsAlive;
             bool dc = net != null && net.IsUnitDisconnected(unit.Id);
@@ -675,6 +755,28 @@ namespace Fbt.View
                 row.Gold.style.color = isAlly ? HudTheme.Gold : HudTheme.Muted;
             }
 
+            var sender = activeSenderHero;
+            bool canTransferRow = sender != null && unit.Team == sender.Team && unit.Id != sender.Id
+                && !(sim.Rounds.Enabled && sim.Rounds.MatchEnded);
+            int senderGold = canTransferRow ? sender.Gold : -1;
+            bool recipientFull = unit.Gold >= Simulation.MaxHeroGold;
+            int transferSig = (canTransferRow ? 1 : 0) | ((recipientFull ? 1 : 0) << 1) | (senderGold << 2);
+            if (row.ShownTransferSig != transferSig)
+            {
+                row.ShownTransferSig = transferSig;
+                SetDisplay(row.TransferDash, canTransferRow ? DisplayStyle.None : DisplayStyle.Flex);
+                for (int t = 0; t < row.TransferBtns.Length; t++)
+                {
+                    var btn = row.TransferBtns[t];
+                    SetDisplay(btn, canTransferRow ? DisplayStyle.Flex : DisplayStyle.None);
+                    if (!canTransferRow) continue;
+                    int req = ScoreTransferAmounts[t] < 0 ? 1 : ScoreTransferAmounts[t];
+                    bool avail = !recipientFull && senderGold >= req;
+                    btn.SetEnabled(avail);
+                    btn.style.opacity = avail ? 1f : 0.36f;
+                }
+            }
+
             bool init = row.ItemsInitialized;
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
             {
@@ -736,6 +838,7 @@ namespace Fbt.View
             AddColHeader(head, "Урон (всего)", 88f, true);
             AddColHeader(head, "Зона", 68f, true);
             AddColHeader(head, "Золото", 72f, true);
+            AddColHeader(head, "Передать", 142f, true);
             AddColHeader(head, "Предметы и Грааль", 216f, false);
             section.Add(head);
             rowsHost = new VisualElement { pickingMode = PickingMode.Ignore };
@@ -743,7 +846,7 @@ namespace Fbt.View
             return section;
         }
 
-        static ScoreRowView CreateScoreRow()
+        ScoreRowView CreateScoreRow()
         {
             var v = new ScoreRowView();
             var r = Row();
@@ -768,6 +871,40 @@ namespace Fbt.View
             v.DmgTotal = AddCellLabel(r, 88f, HudTheme.Text, true);
             v.ZoneTime = AddCellLabel(r, 68f, HudTheme.ManaSoft, true);
             v.Gold = AddCellLabel(r, 72f, HudTheme.Gold, true);
+
+            v.TransferCell = Row();
+            v.TransferCell.style.width = 142f;
+            v.TransferCell.style.justifyContent = Justify.Center;
+            v.TransferDash = AddLabel(v.TransferCell, "—", 11f, HudTheme.Muted, center: true);
+            for (int t = 0; t < ScoreTransferAmounts.Length; t++)
+            {
+                int idx = t;
+                var btn = new Button(() =>
+                {
+                    if (v.BoundUnitId < 0 || activeSenderHero == null || net == null) return;
+                    int raw = ScoreTransferAmounts[idx];
+                    int amt = raw < 0 ? activeSenderHero.Gold : raw;
+                    if (amt <= 0 || activeSenderHero.Gold < amt) return;
+                    GameAudioManager.PlayUiClick();
+                    net.RequestTransferGold(v.BoundUnitId, amt);
+                }) { text = ScoreTransferLabels[t] };
+                btn.style.height = 22f;
+                btn.style.minWidth = 31f;
+                btn.style.fontSize = 9f;
+                btn.style.unityFontStyleAndWeight = FontStyle.Bold;
+                btn.style.paddingLeft = btn.style.paddingRight = 3f;
+                btn.style.paddingTop = btn.style.paddingBottom = 0f;
+                btn.style.marginLeft = t == 0 ? 0f : 2f;
+                btn.style.marginRight = 0f;
+                btn.style.backgroundColor = HudTheme.GoldDark;
+                btn.style.color = HudTheme.GoldBright;
+                Border(btn, 1f, HudTheme.GoldLine, 3f);
+                HudChrome.AllowModifierClicks(btn);
+                SetDisplay(btn, DisplayStyle.None);
+                v.TransferBtns[t] = btn;
+                v.TransferCell.Add(btn);
+            }
+            r.Add(v.TransferCell);
 
             var itemsGroup = Row(); itemsGroup.style.flexGrow = 1f;
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)

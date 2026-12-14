@@ -28,10 +28,9 @@ namespace Fbt.View
         {
             if (!(a is Core.IkkiQ q)) return null;
             bool bladeParry = IkkiTalents.HasBladeParry(u);
-            bool bookMastery = IkkiTalents.HasBookMastery(u);
             float mult = q.EffectiveDamageMultiplier(u);
             float radius = q.EffectiveHitRadius(u);
-            int parryLvl = bookMastery ? 5 : (u != null ? q.EffectiveCombatLevel(u) : q.BaseCombatLevel);
+            int parryLvl = u != null ? q.EffectiveCombatLevel(u) : q.BaseCombatLevel;
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Взмах перед собой: наносит урон, оглушает и отбрасывает врагов в секторе. Игнорирует вражеские защиты и даёт короткое фронтальное парирование.")
@@ -45,12 +44,7 @@ namespace Fbt.View
             if (bladeParry)
             {
                 desc.Talent("yellow", "МАСТЕР ПАРИРОВАНИЯ",
-                    "Наносит чистый урон вместо магического; любое успешное парирование Икки мгновенно сбрасывает перезарядку Q.");
-            }
-            if (bookMastery)
-            {
-                desc.Talent("yellow", "ТАЙНЫ КНИГИ",
-                    $"Фронтальное парирование усилено до {DescriptionBlocks.Guard("LVL 5")}.");
+                    "Наносит чистый урон вместо магического; любое успешное парирование сбрасывает КД Q и направляет вражеский рывок или снаряд в ближайшего к атакующему союзника.");
             }
             return desc.ToString();
         }
@@ -89,11 +83,10 @@ namespace Fbt.View
         {
             if (!(a is Core.IkkiW w)) return null;
             bool bladeParry = IkkiTalents.HasBladeParry(u);
-            bool bookMastery = IkkiTalents.HasBookMastery(u);
             bool shuraMastery = IkkiTalents.HasShuraMastery(u);
             float mult = w.EffectiveDamageMultiplier(u);
             float dashDist = w.EffectiveDashDistance(u);
-            int defLvl = (bladeParry && bookMastery) ? 5 : (u != null ? w.EffectiveCombatLevel(u) : w.BaseCombatLevel);
+            int defLvl = u != null ? w.EffectiveCombatLevel(u) : w.BaseCombatLevel;
             string defKind = bladeParry ? "парирование" : "блок";
 
             var desc = DescriptionBlocks.Create()
@@ -108,7 +101,7 @@ namespace Fbt.View
             if (bladeParry)
             {
                 desc.Talent("yellow", "МАСТЕР ПАРИРОВАНИЯ",
-                    $"Защитная стойка и завершение рывка парируют входящие атаки (сброс КД Q); парирование в стойке сразу разворачивает рывок на атакующего с {DescriptionBlocks.Accent("+1 LVL")}.");
+                    $"Защитная стойка и завершение рывка парируют входящие атаки (сброс КД Q и отражение в ближайшего к атакующему союзника); парирование в стойке сразу разворачивает рывок на атакующего с {DescriptionBlocks.Accent("+1 LVL")}.");
             }
             if (shuraMastery)
             {
@@ -150,8 +143,7 @@ namespace Fbt.View
                 int eeLvl = u != null ? ee.EffectiveCombatLevel(u) : ee.BaseCombatLevel;
                 float eeCast = u != null ? ee.CastTimeFor(u) : ee.CastTime;
                 bool bladeParry = IkkiTalents.HasBladeParry(u);
-                bool bookMastery = IkkiTalents.HasBookMastery(u);
-                int defLvl = (bladeParry && bookMastery) ? 5 : eeLvl;
+                int defLvl = eeLvl;
                 string defWord = bladeParry
                     ? $"парирование {DescriptionBlocks.Guard($"LVL {defLvl}")}"
                     : $"блок {DescriptionBlocks.Guard($"LVL {defLvl}")}";
@@ -196,10 +188,9 @@ namespace Fbt.View
         {
             if (!(a is Core.IkkiEE ee)) return null;
             bool bladeParry = IkkiTalents.HasBladeParry(u);
-            bool bookMastery = IkkiTalents.HasBookMastery(u);
             bool shuraMastery = IkkiTalents.HasShuraMastery(u);
             float mult = ee.EffectiveDamageMultiplier(u);
-            int defLvl = (bladeParry && bookMastery) ? 5 : (u != null ? ee.EffectiveCombatLevel(u) : ee.BaseCombatLevel);
+            int defLvl = u != null ? ee.EffectiveCombatLevel(u) : ee.BaseCombatLevel;
             string defKind = bladeParry ? "фронтальное парирование" : "фронтальный блок";
 
             var desc = DescriptionBlocks.Create()
@@ -213,7 +204,7 @@ namespace Fbt.View
             if (bladeParry)
             {
                 desc.Talent("yellow", "МАСТЕР ПАРИРОВАНИЯ",
-                    "Стойка при приземлении парирует входящие атаки и мгновенно сбрасывает перезарядку Q.");
+                    "Стойка при приземлении парирует входящие атаки, сбрасывает КД Q и направляет их в ближайшего к атакующему союзника.");
             }
             if (shuraMastery)
             {
@@ -300,7 +291,7 @@ namespace Fbt.View
                     $"{lockPrefix}Доступно во время Шуры {DescriptionBlocks.Muted($"(LVL {ffLvl} · КД {DescriptionBlocks.Sec(ffCd, "0.#")})")}: " +
                     $"разгон {DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.IkkiFF.WindupDuration))} (попадают только направленные в цель способности), затем рывок на {DescriptionBlocks.Val(DescriptionBlocks.Num(ff.Distance, "0"))} " +
                     $"{DescriptionBlocks.Muted($"(при ≤ {DescriptionBlocks.Num(Core.IkkiFF.PassThroughHealthFraction * 100f, "0")}% HP сквозь стены)")}: " +
-                    $"{DescriptionBlocks.Damage(ffDmg, $"{DescriptionBlocks.Num(ff.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(ff.LostHealthPercent, "0.##")}% недост. HP", isPure: false)}. " +
+                    $"{DescriptionBlocks.Damage(ffDmg, $"{DescriptionBlocks.Num(ff.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(ff.LostHealthPercent, "0.##")}% недост. HP", isPure: true)} и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ff.StunDuration, "0.#"))}. " +
                     $"Промах: {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(ff.MissHealthPercent, "0")}%")} тек. HP и оглушение {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(ff.MissStunDuration))}. {spendText}";
                 desc.Recast("РЕКАСТ F2 · ПОСЛЕДНИЙ РЫВОК", ffBody, "Hud/ikki_f2");
             }
@@ -349,8 +340,9 @@ namespace Fbt.View
                 : 0f;
 
             return DescriptionBlocks.Create()
-                .Summary("После разгона с защитой от способностей по площади совершает стремительный сквозной рывок к курсору, прорезая всех врагов на пути.")
-                .Stat("Урон", DescriptionBlocks.Damage(computed, $"{DescriptionBlocks.Num(f.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(f.LostHealthPercent, "0.##")}% недост. HP", isPure: false))
+                .Summary("После разгона с защитой от способностей по площади совершает стремительный сквозной рывок к курсору, прорезая и оглушая всех врагов на пути.")
+                .Stat("Урон", DescriptionBlocks.Damage(computed, $"{DescriptionBlocks.Num(f.DamageMultiplier, "0.##")} × ЛОВ + {DescriptionBlocks.Num(f.LostHealthPercent, "0.##")}% недост. HP", isPure: true))
+                .Stat("Оглушение", DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(f.StunDuration, "0.#")))
                 .Stat("Разгон", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(Core.IkkiFF.WindupDuration))} {DescriptionBlocks.Muted("· попадают только направленные в цель способности")}")
                 .Stat("Рывок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(f.Distance, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(f.HitRadius * 2f, "0"))} {DescriptionBlocks.Muted($"· скорость {DescriptionBlocks.Num(f.Speed, "0")}")}")
                 .Stat("Сквозь стены", $"при {DescriptionBlocks.Guard($"≤ {DescriptionBlocks.Num(Core.IkkiFF.PassThroughHealthFraction * 100f, "0")}% HP")} на момент применения")
@@ -423,9 +415,8 @@ namespace Fbt.View
             if (!(a is Core.IkkiT t)) return null;
             bool phantom = IkkiTalents.HasPhantomStrike(u);
             bool bladeParry = IkkiTalents.HasBladeParry(u);
-            bool bookMastery = IkkiTalents.HasBookMastery(u);
             bool shuraMastery = IkkiTalents.HasShuraMastery(u);
-            int defLvl = (bladeParry && bookMastery) ? 5 : (u != null ? t.EffectiveCombatLevel(u) : t.BaseCombatLevel);
+            int defLvl = u != null ? t.EffectiveCombatLevel(u) : t.BaseCombatLevel;
             string defKind = bladeParry ? "фронтальное парирование" : "фронтальный блок";
 
             var desc = DescriptionBlocks.Create()
@@ -455,7 +446,7 @@ namespace Fbt.View
             if (bladeParry)
             {
                 desc.Talent("yellow", "МАСТЕР ПАРИРОВАНИЯ",
-                    "Фронтальная стойка при ударе парирует входящие атаки и мгновенно сбрасывает перезарядку Q.");
+                    "Фронтальная стойка при ударе парирует входящие атаки, сбрасывает КД Q и направляет их в ближайшего к атакующему союзника.");
             }
             if (shuraMastery)
             {
@@ -516,7 +507,7 @@ namespace Fbt.View
         static string DescribeIkkiR(Ability a, Unit u)
         {
             var desc = DescriptionBlocks.Create()
-                .Summary("Мгновенно открывает или закрывает Книгу (работает даже в оглушении, снимает невидимость), заменяя Q, W и E на приёмы перемещения. F, T, D и G остаются доступны.");
+                .Summary("Мгновенно открывает или закрывает Книгу (работает даже в оглушении, не снимает невидимость), заменяя Q, W и E на приёмы перемещения. F, T, D и G остаются доступны.");
 
             if (a is Core.IkkiR r && r.Dashes != null && r.Dashes.Length >= 3)
             {
@@ -525,22 +516,30 @@ namespace Fbt.View
                 var re = r.Dashes[2];
                 bool bookMastery = IkkiTalents.HasBookMastery(u);
                 bool bladeParry = IkkiTalents.HasBladeParry(u);
-                string invisQ = bookMastery ? $" Невидимость {DescriptionBlocks.Guard(DescriptionBlocks.Sec(rq.InvisibilityDuration))}." : "";
-                string invisE = bookMastery ? $" Невидимость {DescriptionBlocks.Guard(DescriptionBlocks.Sec(re.InvisibilityDuration))}." : "";
+                string qExtra = bookMastery
+                    ? $" Проходит сквозь стены и даёт невидимость {DescriptionBlocks.Guard(DescriptionBlocks.Sec(IkkiTalents.BookMasteryInvisibilityDuration, "0.#"))}."
+                    : "";
+                string wExtra = bookMastery
+                    ? $"; отражение сбрасывает КД Книги W и даёт невидимость {DescriptionBlocks.Guard(DescriptionBlocks.Sec(IkkiTalents.BookMasteryBookWParryInvisDuration, "0.#"))}"
+                    : "";
+                string wParryNote = (bladeParry ? "; сбрасывает КД Q и отражает в союзника врага" : "") + wExtra;
+                string eExtra = bookMastery
+                    ? $" Приземляет за спиной цели, даёт невидимость {DescriptionBlocks.Guard(DescriptionBlocks.Sec(IkkiTalents.BookMasteryInvisibilityDuration, "0.#"))} и усиливает следующий Q на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.BookMasteryEmpoweredQDamageBonusPct, "0")}%")} ({DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BookMasteryEmpoweredQDuration, "0.#"))})."
+                    : "";
                 string dirQ = rq.CursorAim ? "к курсору" : "по взгляду";
 
                 int rwLvl = u != null ? rw.EffectiveCombatLevel(u) : rw.BaseCombatLevel;
                 desc.Recast("КНИГА · Q — ВПЕРЁД",
                         $"Рывок вперёд на {DescriptionBlocks.Val(DescriptionBlocks.Num(rq.EffectiveDashDistance(u), "0"))} {dirQ} {DescriptionBlocks.Muted($"(без LVL · КД {DescriptionBlocks.Sec(rq.EffectiveCooldown(u), "0.#")})")}. " +
-                        $"Повторное Q прерывает рывок, закрывает Книгу, сбрасывает КД Q и сразу применяет «Удар».{invisQ}",
+                        $"Повторное Q прерывает рывок, закрывает Книгу, сбрасывает КД Q и сразу применяет «Удар».{qExtra}",
                         "Hud/ikki_rq")
                     .Recast("КНИГА · W — ОТСТУПЛЕНИЕ",
                         $"Отскок назад на {DescriptionBlocks.Val(DescriptionBlocks.Num(rw.EffectiveDashDistance(u), "0"))} с разгоном {DescriptionBlocks.Muted($"(LVL {rwLvl} · КД {DescriptionBlocks.Sec(rw.EffectiveCooldown(u), "0.#")})")}. " +
-                        $"Защищает от способностей по площади и отражает рывки и снаряды своего LVL и ниже (равный LVL завершает отступление{(bladeParry ? "; сбрасывает КД Q" : "")}).",
+                        $"Защищает от способностей по площади и отражает рывки и снаряды своего LVL и ниже (равный LVL завершает отступление{wParryNote}).",
                         "Hud/ikki_rw")
                     .Recast("КНИГА · E — СБЛИЖЕНИЕ",
-                        $"Преследующий рывок к выбранной цели в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(re.EffectiveCastRange(u), "0"))} {DescriptionBlocks.Muted($"(без LVL · КД {DescriptionBlocks.Sec(re.EffectiveCooldown(u), "0.#")})")}, без урона. " +
-                        $"Закрывает Книгу и сбрасывает КД обычного Q.{invisE}",
+                        $"Преследующий рывок к выбранной цели в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(re.EffectiveCastRange(u), "0"))} {DescriptionBlocks.Muted($"(преследование до {DescriptionBlocks.Num(re.EffectiveMaxPursuitDistance(u), "0")} · без LVL · КД {DescriptionBlocks.Sec(re.EffectiveCooldown(u), "0.#")})")}, без урона. " +
+                        $"Закрывает Книгу и сбрасывает КД обычного Q.{eExtra}",
                         "Hud/ikki_re");
             }
             return desc.ToString();
@@ -567,7 +566,8 @@ namespace Fbt.View
 
             if (bookMastery)
             {
-                desc.Stat("Невидимость", DescriptionBlocks.Guard(DescriptionBlocks.Sec(bd.InvisibilityDuration)));
+                desc.Talent("yellow", "ТАЙНЫ КНИГИ",
+                    $"Проходит сквозь стены и препятствия и даёт невидимость на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(IkkiTalents.BookMasteryInvisibilityDuration, "0.#"))}.");
             }
             return desc.ToString();
         }
@@ -584,6 +584,7 @@ namespace Fbt.View
         {
             if (!(a is IkkiBookDash bd)) return null;
             bool bladeParry = IkkiTalents.HasBladeParry(u);
+            bool bookMastery = IkkiTalents.HasBookMastery(u);
 
             int rwLvl = u != null ? bd.EffectiveCombatLevel(u) : bd.BaseCombatLevel;
             var desc = DescriptionBlocks.Create()
@@ -596,7 +597,12 @@ namespace Fbt.View
             if (bladeParry)
             {
                 desc.Talent("yellow", "МАСТЕР ПАРИРОВАНИЯ",
-                    "Отражение атаки во время отступления мгновенно сбрасывает перезарядку Q.");
+                    "Отражение атаки сбрасывает КД Q и направляет вражеский рывок или снаряд в ближайшего к атакующему союзника.");
+            }
+            if (bookMastery)
+            {
+                desc.Talent("yellow", "ТАЙНЫ КНИГИ",
+                    $"Получает {DescriptionBlocks.Accent($"+{IkkiTalents.BookMasteryBookWLevelBonus} LVL")} отражения; отражение атаки мгновенно сбрасывает КД Книги W и даёт невидимость на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(IkkiTalents.BookMasteryBookWParryInvisDuration, "0.#"))}.");
             }
             return desc.ToString();
         }
@@ -616,11 +622,12 @@ namespace Fbt.View
 
             var desc = DescriptionBlocks.Create()
                 .Summary("Преследующий рывок к выбранной цели (союзнику или врагу) без урона. Сразу закрывает Книгу и сбрасывает перезарядку обычного Q.")
-                .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(bd.EffectiveCastRange(u), "0"))} {DescriptionBlocks.Muted($"· скорость {DescriptionBlocks.Num(bd.Speed, "0")} · без LVL")}");
+                .Stat("Дальность", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(bd.EffectiveCastRange(u), "0"))} {DescriptionBlocks.Muted($"· преследование до {DescriptionBlocks.Num(bd.EffectiveMaxPursuitDistance(u), "0")} · скорость {DescriptionBlocks.Num(bd.Speed, "0")} · без LVL")}");
 
             if (bookMastery)
             {
-                desc.Stat("Невидимость", DescriptionBlocks.Guard(DescriptionBlocks.Sec(bd.InvisibilityDuration)));
+                desc.Talent("yellow", "ТАЙНЫ КНИГИ",
+                    $"Приземляет за спиной цели, даёт невидимость на {DescriptionBlocks.Guard(DescriptionBlocks.Sec(IkkiTalents.BookMasteryInvisibilityDuration, "0.#"))} и усиливает следующий «Удар» (Q) в течение {DescriptionBlocks.Val(DescriptionBlocks.Sec(IkkiTalents.BookMasteryEmpoweredQDuration, "0.#"))} на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(IkkiTalents.BookMasteryEmpoweredQDamageBonusPct, "0")}% урона")}.");
             }
             return desc.ToString();
         }

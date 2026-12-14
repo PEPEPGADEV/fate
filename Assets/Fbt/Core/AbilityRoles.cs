@@ -172,6 +172,12 @@ namespace Fbt.Core
         bool TryReflectIncomingProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 contact, Vector2 targetPos);
     }
 
+    /// <summary>Role interface for abilities whose parries/deflections aim the deflected attack at a chosen unit (e.g., an attacker's teammate).</summary>
+    internal interface IParryRedirectAbility
+    {
+        bool TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget);
+    }
+
     /// <summary>Role interface for abilities that replace melee basic attacks with ranged projectile attacks.</summary>
     public interface IRangedBasicAttackAbility
     {
@@ -332,5 +338,11 @@ namespace Fbt.Core
     {
         bool TryGetRoundRuleState(Simulation sim, Unit owner, out RoundRuleViewState state);
         bool TrySelectRoundRule(Simulation sim, Unit owner, int ruleId, int activationSeconds);
+    }
+
+    /// <summary>Role interface for persistent spatial barriers (e.g. Bounded Fields) that intercept moving dashes and projectiles at their perimeter before attack hits/clashes resolve.</summary>
+    internal interface ISpatialBarrierAbility
+    {
+        void ResolveSpatialBarrier(Simulation sim, Unit owner);
     }
 }

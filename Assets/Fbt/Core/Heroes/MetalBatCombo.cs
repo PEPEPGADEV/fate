@@ -386,12 +386,8 @@ namespace Fbt.Core
         static float ApplyRampageDamage(Simulation sim, Unit caster, Unit target, float rawAmount, int abilityIdx)
         {
             if (!sim.IsAuthority || target == null || !target.IsAlive || !(rawAmount > 0f)) return 0f;
-            sim.activeDamageAbilityCode = abilityIdx;
-            try
-            {
+            using (sim.BeginAbilityDamageScope(caster, abilityIdx))
                 return sim.ApplyMagicalDamage(caster, target, rawAmount, isDirect: false);
-            }
-            finally { sim.activeDamageAbilityCode = int.MinValue; }
         }
 
         void RecordHitVictim(int unitId, float duration)

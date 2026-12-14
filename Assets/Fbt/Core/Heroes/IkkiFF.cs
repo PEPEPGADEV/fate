@@ -22,6 +22,7 @@ namespace Fbt.Core
         public int CombatLevel { get; set; }
         public float DamageMultiplier { get; set; }
         public float LostHealthPercent { get; set; }
+        public float StunDuration { get; set; } = 1f;
         public float MissHealthPercent { get; set; }
         public float MissStunDuration { get; set; }
         public BoostDashStage Stage { get; private set; }
@@ -37,15 +38,20 @@ namespace Fbt.Core
         public float StrikeClockScale { get; private set; } = 1f;
         public bool PassThroughTerrain { get; private set; }
 
-        public static IkkiFF FromData() => new IkkiFF
+        public static IkkiFF FromData()
         {
-            Cooldown = HeroData.Value(Name, "custom_cooldown"),
-            Distance = HeroData.Value(Name, "dash_distance"), Speed = HeroData.Value(Name, "dash_speed"),
-            HitRadius = HeroData.Value(Name, "hit_radius"), ForwardRadius = HeroData.Value(Name, "hit_forward_radius"),
-            CombatLevel = (int)Kv1.Float(HeroData.Ability(Name), "CombatLevel"),
-            DamageMultiplier = HeroData.Value(Name, "damage_multiplier"), LostHealthPercent = HeroData.Value(Name, "lost_health_damage_pct"),
-            MissHealthPercent = HeroData.Value(Name, "miss_health_loss_pct"), MissStunDuration = HeroData.Value(Name, "miss_stun_duration"),
-        };
+            var values = Kv1.Block(HeroData.Ability(Name), "AbilityValues");
+            return new IkkiFF
+            {
+                Cooldown = HeroData.Value(Name, "custom_cooldown"),
+                Distance = HeroData.Value(Name, "dash_distance"), Speed = HeroData.Value(Name, "dash_speed"),
+                HitRadius = HeroData.Value(Name, "hit_radius"), ForwardRadius = HeroData.Value(Name, "hit_forward_radius"),
+                CombatLevel = (int)Kv1.Float(HeroData.Ability(Name), "CombatLevel"),
+                DamageMultiplier = HeroData.Value(Name, "damage_multiplier"), LostHealthPercent = HeroData.Value(Name, "lost_health_damage_pct"),
+                StunDuration = Kv1.Float(values, "hit_stun_duration", 1f),
+                MissHealthPercent = HeroData.Value(Name, "miss_health_loss_pct"), MissStunDuration = HeroData.Value(Name, "miss_stun_duration"),
+            };
+        }
 
         public static IkkiFF Of(Unit unit)
         {
@@ -82,12 +88,16 @@ namespace Fbt.Core
         }
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f, magical: true);
+            sim.EstimateHitDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f, magical: false);
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
+            float raw = caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f;
+            float dealt = sim.ApplyDamage(caster, target, raw);
+            if (sim.WasHitCountered(caster, target, dealt)) return;
             hitTargetIds.Add(target.Id);
-            sim.ApplyMagicalDamage(caster, target, caster.Agility * DamageMultiplier + (caster.MaxHealth - caster.Health) * LostHealthPercent / 100f);
+            if (target.IsAlive && StunDuration > 0f)
+                sim.ApplyModifier<StunModifier>(target, caster, StunDuration);
         }
 
         protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
@@ -165,7 +175,7 @@ namespace Fbt.Core
         internal override void OnOwnerKilled(Simulation sim, Unit caster) => Cancel(caster, clearOrders: true);
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
-        public override DamageKind DamageKind => DamageKind.Magical;
+        public override DamageKind DamageKind => DamageKind.Pure;
         public override float RangeHint => Distance;
         public override float AreaHint => HitRadius;
         public override bool AimOnHudClick => true;

@@ -12,6 +12,9 @@ namespace Fbt.Core
         public Unit Caster { get; internal set; }
         /// <summary>Simulated seconds left, on the parent's clock.</summary>
         public float Remaining { get; internal set; }
+        /// <summary>Optional caster ability index attributed to damage dealt by this modifier (for Death Recap).</summary>
+        internal virtual int DamageRecapAbilityIndex(Unit caster) => -1;
+
         public virtual bool Stuns => false;
         public virtual bool Silences => false;
         public virtual bool Disarms => false;
@@ -825,6 +828,8 @@ namespace Fbt.Core
             Register<KaleidoscopeModifier>();
             Register<SquashFlattenedModifier>();
             Register<HeiComboPropSlowModifier>();
+            Register<IkkiBookEmpowerModifier>();
+            Register<RinFieldLockModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

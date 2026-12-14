@@ -61,6 +61,10 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 ## Working rules
 
 - Use PowerShell, never the Bash tool (Git Bash is slow and stalls here). Smallest change that solves the task.
+- **Context discipline (token budget)**:
+  - Check `docs/API_INDEX.md` (matching layer section) for shared signatures before opening large Core/Net/View files.
+  - For files >300 lines, locate symbols with `Select-String` first and read only targeted `read_file` line ranges — never bulk-read 800-line files end-to-end in the main chat just for exploration.
+  - For broad cross-layer discovery touching 6+ files, delegate exploration to a `research` subagent asking for a compact summary (paths, line ranges, signatures) instead of pulling full files into the main chat.
 - Write EditMode tests only for critical logic: netcode/snapshot sync, prediction, core combat/tick-order invariants, nav/FoW geometry, and complex multi-step Core mechanics prone to silent regressions. Skip new tests for View/HUD/VFX/animation presentation or trivial tweaks unless asked.
 - **Doc sync scaled by task size**:
   - *Small fix or balance tweak*: update `PatchNotesPanel.cs` + Codex/tooltips (if gameplay/balance
