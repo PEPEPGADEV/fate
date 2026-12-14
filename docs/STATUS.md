@@ -31,7 +31,7 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
   `HeiTalents.cs`, `HeiF.cs`, `HeiDaggerNetwork.cs`, `HeiCombo.cs`, `HeiModifiers.cs`, `hei_abilities.kv.txt`,
   `MasterRin.cs`, `rin.kv.txt`, `Loadouts.cs`, `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`,
   `PatchNotesPanel.cs`, `HeiReworkTests.cs`, `HeiComboTests.cs`, `HeiTalentsTests.cs`): Red 1 Shadow R outer ring
-  `2000` u, auto-electrify `450` u (`5` s), linear flight; `HeiF` & separate `HeiFAirVolley` CD `30` s; direct dagger hit `0.5×`;
+  `1000` u, auto-electrify `450` u (`5` s), linear flight; `HeiF` & separate `HeiFAirVolley` CD `30` s; direct dagger hit `0.5×`;
   removed `Modifier.DisablesTeleport` on F & Red 2 W; W SS `2.75×`, Red 2 W `0.78/1.58×`; daggers `7` s, props `6` s;
   `HeiCombo` keeps `900` cap without vision isolation; Rin F CD `70 / 60` s + ally cyan/enemy red colors; patch `0.6.5`.
 - **Hei G persistence, W Q-tether tick, E slash SFX & run-throw/W+Q anims** (`HeiCombo.cs`, `HeiW.Tow.cs`,
@@ -63,7 +63,7 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 ## Open threads, in order
 
 1. Playtest & feel check of **team pings, ally gold & item transfer** (world/minimap/FPS ping wheel + audio, TopBar/Scoreboard gold send, drag-to-hero/portrait & RMB item transfer + 2-player team visibility).
-2. Playtest & feel check of **Hei** (Red 1 shadow electric charge up to 2000 u + flying conductive props, W → Shadow R
+2. Playtest & feel check of **Hei** (Red 1 shadow electric charge up to 1000 u + flying conductive props, W → Shadow R
    5 s cap, Q through walls & surviving W landing, W elevation targeting, combined audio), **CraftBeer** Blue tier, and
    **Master Shirou** (BM Master Upgrade lock, single-use shattering projected BM items like `ItemId.DanteClock`, F 25 s
    CD & 5 s orbit regen).

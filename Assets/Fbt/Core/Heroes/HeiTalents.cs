@@ -181,7 +181,7 @@ namespace Fbt.Core
         public const float ShadowChargeDuration = 3.5f;
         public const float ShadowChargeMinRadius = 250f;
         public const float ShadowAutoElectrifyRadius = 450f;
-        public const float ShadowChargeMaxRadius = 2000f;
+        public const float ShadowChargeMaxRadius = 1000f;
         public const int ShadowPropMaxLaunchCount = 24;
         public const float ShadowPropSpeedMin = 1350f;
         public const float ShadowPropSpeedMax = 2150f;

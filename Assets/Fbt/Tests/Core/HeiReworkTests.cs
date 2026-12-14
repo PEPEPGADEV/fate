@@ -882,10 +882,10 @@ namespace Fbt.Core.Tests
             var props = new[]
             {
                 new MapPropDef(0, MapPropKind.Car, new Vector2(380f, 100f), 0f, 0f, 85f, 85f, 85f, 140f),            // ~393 u <= 450 u (auto-electrified)
-                new MapPropDef(1, MapPropKind.StreetLamp, new Vector2(-950f, 120f), 0f, 0f, 40f, 40f, 40f, 420f),     // ~958 u > 450 u, NOT electrified -> ignored
-                new MapPropDef(2, MapPropKind.StreetLamp, new Vector2(-1400f, -150f), 0f, 0f, 40f, 40f, 40f, 420f),   // ~1408 u > 450 u, pre-electrified -> pulled!
+                new MapPropDef(1, MapPropKind.StreetLamp, new Vector2(-700f, 120f), 0f, 0f, 40f, 40f, 40f, 420f),     // ~710 u > 450 u, NOT electrified -> ignored
+                new MapPropDef(2, MapPropKind.StreetLamp, new Vector2(-820f, -150f), 0f, 0f, 40f, 40f, 40f, 420f),    // ~834 u <= 1000 u, pre-electrified -> pulled!
                 new MapPropDef(3, MapPropKind.Bench, new Vector2(300f, -80f), 0f, 0f, 60f, 60f, 60f, 90f),            // non-conductive within 450 u -> ignored
-                new MapPropDef(4, MapPropKind.Manhole, new Vector2(2350f, 0f), 0f, 0f, 45f, 45f, 45f, 12f),           // > 2000 u even if electrified -> ignored
+                new MapPropDef(4, MapPropKind.Manhole, new Vector2(1250f, 0f), 0f, 0f, 45f, 45f, 45f, 12f),           // > 1000 u even if electrified -> ignored
             };
             var nav = CreateGrid(props: props);
             var sim = new Simulation(isAuthority: true, nav: nav);
@@ -897,33 +897,33 @@ namespace Fbt.Core.Tests
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
 
-            // Enter shadow cleanly while unseen -> outer search ring is immediately constant at 2000 u!
+            // Enter shadow cleanly while unseen -> outer search ring is immediately constant at 1000 u!
             sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
             Run(sim, 0.60);
             Assert.IsTrue(r.ShadowActive);
-            Assert.AreEqual(HeiTalents.ShadowChargeMaxRadius, r.CurrentShadowChargeRadius, 1e-2f,
-                "Shadow outer search radius must be constant at 2000 u immediately upon entering shadow");
+            Assert.AreEqual(1000f, r.CurrentShadowChargeRadius, 1e-2f,
+                "Shadow outer search radius must be constant at 1000 u immediately upon entering shadow");
 
-            // Pre-electrify prop #2 (1408 u) and out-of-range prop #4 (2350 u); leave #0 (393 u) and #1 (958 u) un-electrified.
+            // Pre-electrify prop #2 (834 u) and out-of-range prop #4 (1250 u); leave #0 (393 u) and #1 (710 u) un-electrified.
             sim.ElectrifyMapProp(2, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0.2f);
             sim.ElectrifyMapProp(4, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0.2f);
 
             // Recast R to start exit strikes:
-            // #0 (within 450 u) auto-electrifies & launches; #2 (pre-electrified within 2000 u) launches;
-            // #1 (un-electrified > 450 u), #3 (non-conductive), and #4 (> 2000 u) stay untouched!
+            // #0 (within 450 u) auto-electrifies & launches; #2 (pre-electrified within 1000 u) launches;
+            // #1 (un-electrified > 450 u), #3 (non-conductive), and #4 (> 1000 u) stay untouched!
             Vector2 launchOrigin = host.Position;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, new Vector2(-300f, 0f))));
             Assert.IsTrue(r.ShadowBursting);
 
             Assert.IsTrue(sim.IsPropElectrified(0), "Car within 450 u must be auto-electrified");
             Assert.IsFalse(sim.IsPropElectrified(1), "Un-electrified StreetLamp beyond 450 u must NOT be auto-electrified");
-            Assert.IsTrue(sim.IsPropElectrified(2), "Pre-electrified StreetLamp within 2000 u must stay electrified");
+            Assert.IsTrue(sim.IsPropElectrified(2), "Pre-electrified StreetLamp within 1000 u must stay electrified");
             Assert.IsFalse(sim.IsPropElectrified(3), "Non-conductive Bench must NOT be electrified or launched");
 
             Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(0)?.State, "Car within 450 u must launch");
             Assert.IsNull(sim.FindDynamicProp(1), "Un-electrified StreetLamp beyond 450 u must NOT launch");
-            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(2)?.State, "Pre-electrified StreetLamp within 2000 u must launch");
+            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(2)?.State, "Pre-electrified StreetLamp within 1000 u must launch");
             Assert.IsNull(sim.FindDynamicProp(3), "Bench must remain untouched");
             Assert.IsNull(sim.FindDynamicProp(4), "Out-of-range Manhole must remain untouched");
 
