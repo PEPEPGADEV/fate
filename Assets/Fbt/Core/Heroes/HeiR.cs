@@ -6,19 +6,21 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Hei R ("Шквал Чёрного Жнеца"): after a 1.0 s cast time, Hei vanishes from the map (untargetable,
-    /// invulnerable, no collision) while rapid shadow-electric strikes spawn across a 350 u AoE around his
-    /// cast spot, culminating in a converging cross-cut finisher stun before Hei reappears.
+    /// Hei R ("Шквал Чёрного Жнеца"): after a 1.0 s cast time, Hei refills all electric dagger charges, vanishes
+    /// from the map (untargetable, invulnerable, no collision), scatters 6 linked electric daggers in a ring on AoE
+    /// casts, and unleashes rapid shadow-electric strikes across a 350 u AoE around his cast spot, culminating in a
+    /// converging cross-cut finisher stun before Hei reappears.
     /// With yellow talent <see cref="HeiTalents.PhantomStorm"/>: lowers cast time to 0.8 s, grants anti-stun
     /// during cast, allows targeting an enemy within 450 u so all strikes lock onto them, and accelerates
     /// strikes and total storm duration by 30%.
     /// With red talent <see cref="HeiTalents.ShadowInfiltration"/>: during Buy Phase R opens an enemy-hero picker;
     /// outside Buy Phase casting R on an enemy hero (beyond 450 u when also holding Yellow R, or at any distance
-    /// without Yellow R) sinks Hei into their shadow (R on self/ground casts normal R). Recasting R fires rapid
-    /// R strikes around the host before bursting out in an AoE slash + directional dash and 700 MS for 1.5 s
-    /// via <see cref="HeiShadowExitHasteModifier"/>.
+    /// without Yellow R, or unconditionally while airborne in W) sinks Hei into their shadow (R on self/ground casts
+    /// normal R). Recasting R fires rapid R strikes around the host and delivers all accumulated strike + exit damage
+    /// in a single burst on emergence, followed by a directional dash and 700 MS for 1.5 s via
+    /// <see cref="HeiShadowExitHasteModifier"/>.
     /// </summary>
-    public sealed class HeiR : Ability, IEnemyHeroPickerAbility
+    public sealed partial class HeiR : Ability, IEnemyHeroPickerAbility
     {
         public const string Name = "hei_r";
 
@@ -32,6 +34,8 @@ namespace Fbt.Core
         public const int CueShadowExitSlash = 11;
         public const int CueShadowBroken = 12;
         public const int CueShadowEnterStart = 13;
+        public const int CueShadowPropsLaunch = 14;
+        public const int CueShadowPropImpact = 15;
 
         public int CombatLevel { get; set; } = 2;
         public float Radius { get; set; } = 350f;
@@ -66,6 +70,19 @@ namespace Fbt.Core
         public Vector2 ShadowExitDir { get; internal set; }
         public int ShadowHostId { get; internal set; } = -1;
         public float ShadowRemaining { get; internal set; }
+        public bool ShadowFromW { get; internal set; }
+        public float ShadowEnterHeight { get; internal set; }
+        public float ShadowChargeElapsed { get; internal set; }
+
+        public float ShadowChargeFraction =>
+            ShadowActive && HeiTalents.ShadowChargeDuration > 1e-4f
+                ? Math.Clamp(ShadowChargeElapsed / HeiTalents.ShadowChargeDuration, 0f, 1f)
+                : 0f;
+
+        public float CurrentShadowChargeRadius =>
+            ShadowActive
+                ? HeiTalents.ShadowChargeMinRadius + (HeiTalents.ShadowChargeMaxRadius - HeiTalents.ShadowChargeMinRadius) * ShadowChargeFraction
+                : 0f;
 
         readonly List<Unit> scratchTargets = new List<Unit>(4);
 
@@ -113,6 +130,8 @@ namespace Fbt.Core
         public bool CanPickEnemyHero(Simulation sim, Unit caster, Unit target) =>
             target != null && target.IsAlive && target.Kind == UnitKind.Hero && target.Team != caster.Team;
 
+        internal override bool AffectsUnitHeight => true;
+        internal override bool GrantsFreePathingActive(Unit caster) => ShadowEntering && ShadowFromW;
         internal override bool IsHiddenFromMapActive(Unit caster) => Vanished || ShadowActive || ShadowBursting;
         internal override bool BlocksActions(Unit caster) => Vanished || ShadowActive || ShadowEntering || ShadowBursting;
         internal override bool BlocksOrder(Unit caster, Order order)
@@ -157,6 +176,12 @@ namespace Fbt.Core
         public float RawTotalDamage(Unit caster) => RawStrikeDamage(caster) * StrikeCount + RawFinisherDamage(caster);
         public float RawShadowExitStrikeDamage(Unit caster) => (caster?.Agility ?? 0f) * HeiTalents.ShadowExitStrikeAgiMult * EffectiveDamageMultiplier(caster);
         public float RawShadowExitDamage(Unit caster) => (caster?.Agility ?? 0f) * HeiTalents.ShadowExitAgiMult * EffectiveDamageMultiplier(caster);
+        public static bool IsHeavyConductiveProp(MapPropKind kind) =>
+            kind == MapPropKind.Car || kind == MapPropKind.VendingMachine || kind == MapPropKind.StreetLamp;
+        public float RawShadowPropDamage(Unit caster, MapPropKind kind) =>
+            (caster?.Agility ?? 0f)
+            * (IsHeavyConductiveProp(kind) ? HeiTalents.ShadowPropHeavyAgiMult : HeiTalents.ShadowPropLightAgiMult)
+            * EffectiveDamageMultiplier(caster);
 
         public static float EffectiveStormSpeed(Unit caster) =>
             HeiTalents.HasPhantomStorm(caster) ? HeiTalents.PhantomStormSpeedMultiplier : 1f;
@@ -175,6 +200,14 @@ namespace Fbt.Core
             if (ShadowActive)
                 return sim != null && caster != null && caster.IsAlive
                     && !sim.Rounds.InBuyPhase && !caster.IsStunned && !caster.IsSilenced;
+            if (!Vanished && CanShadowEnterFromW(caster))
+                return sim != null && caster != null && caster.IsAlive
+                    && !Simulation.IsEffectivelyStunned(caster)
+                    && !caster.IsSilenced
+                    && !caster.HasModifierActionBlocker
+                    && IsReady
+                    && CanCast(sim, caster)
+                    && !HeiQ.HasNonGrappleActionBlocker(caster, HeiW.Of(caster));
             return base.CanUseInCurrentState(sim, caster);
         }
 
@@ -183,24 +216,14 @@ namespace Fbt.Core
             && target.IsAlive && target.Kind != UnitKind.Ward && target.Team != caster.Team
             && sim.CanHitEnemy(caster, target, isDirect: true);
 
-        public bool ShouldRouteToShadowInfiltration(Simulation sim, Unit caster, Unit targetUnit)
-        {
-            if (sim == null || caster == null || targetUnit == null || targetUnit == caster)
-                return false;
-            if (!HeiTalents.HasShadowInfiltration(caster))
-                return false;
-            if (!HeiTalents.HasPhantomStorm(caster))
-                return true;
-            float dist = Vector2.Distance(caster.Position, sim.SeenPosition(caster, targetUnit));
-            return dist > TargetCastRange + 15f;
-        }
-
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
         {
             if (ShadowActive || ShadowEntering || ShadowBursting)
                 return true;
             if (UsesEnemyHeroPicker(sim, caster))
                 return target.Unit != null && CanPickEnemyHero(sim, caster, target.Unit);
+            if (!Vanished && CanShadowEnterFromW(caster))
+                return target.Unit == null || target.Unit == caster || CanPickEnemyHero(sim, caster, target.Unit);
             if (target.Unit == null || target.Unit == caster)
                 return true;
             if (sim == null || caster == null)
@@ -244,8 +267,9 @@ namespace Fbt.Core
                 remainingSeconds = ShadowRemaining;
                 if (sim != null && sim.Rounds.InBuyPhase)
                     return 1f;
-                return HeiTalents.ShadowFollowMaxDuration > 1e-4f
-                    ? Math.Clamp(ShadowRemaining / HeiTalents.ShadowFollowMaxDuration, 0f, 1f)
+                float maxDur = ShadowFromW ? HeiTalents.ShadowFromWMaxDuration : HeiTalents.ShadowFollowMaxDuration;
+                return maxDur > 1e-4f
+                    ? Math.Clamp(ShadowRemaining / maxDur, 0f, 1f)
                     : 1f;
             }
             remainingSeconds = 0f;
@@ -301,161 +325,6 @@ namespace Fbt.Core
             }
         }
 
-        bool TryStartShadowEnter(Simulation sim, Unit caster, Unit host)
-        {
-            if (sim == null || !IsReady || !CanCast(sim, caster) || !caster.IsAlive
-                || caster.IsStunned || caster.IsSilenced || caster.HasActionBlocker
-                || caster.Casting != null || caster.LockRemaining > 0f
-                || !CanPickEnemyHero(sim, caster, host))
-                return false;
-            if (sim.IsVisibleToAnyEnemy(caster))
-                return false;
-
-            ClearCasterTransientActions(sim, caster);
-
-            if (Simulation.TryDirection(caster.Position, host.Position, out var toHost, out _))
-                Simulation.Face(caster, toHost, instant: true);
-
-            ShadowEntering = true;
-            ShadowHostId = host.Id;
-            ShadowEnterRemaining = HeiTalents.ShadowEnterDuration;
-            EmitCue(sim, caster, caster.Position, CueShadowEnterStart);
-            return true;
-        }
-
-        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
-        {
-            if (sim != null && caster != null && UsesEnemyHeroPicker(sim, caster)
-                && target.Unit != null && CanPickEnemyHero(sim, caster, target.Unit))
-            {
-                handled = TryStartShadowEnter(sim, caster, target.Unit);
-                return true;
-            }
-
-            if (sim != null && caster != null
-                && !ShadowActive && !ShadowEntering && !ShadowBursting && !Vanished
-                && target.Unit != null && target.Unit != caster
-                && ShouldRouteToShadowInfiltration(sim, caster, target.Unit))
-            {
-                handled = TryStartShadowEnter(sim, caster, target.Unit);
-                return true;
-            }
-
-            if (ShadowActive)
-            {
-                if (sim == null || caster == null || sim.Rounds.InBuyPhase || !caster.IsAlive || caster.IsStunned || caster.IsSilenced)
-                {
-                    handled = false;
-                    return true;
-                }
-
-                var host = sim.GetUnit(ShadowHostId);
-                var aimPt = target.Unit != null && target.Unit.IsAlive ? target.Unit.Position : target.Point;
-                if (host == null || !host.IsAlive || host.IsHiddenFromMap)
-                {
-                    StormCenter = caster.Position;
-                    ShadowExitDir = Simulation.SafeDirection(StormCenter, aimPt, Simulation.SafeForward(caster), out _);
-                    CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
-                    CompleteShadowBurstExit(sim, caster);
-                    handled = true;
-                    return true;
-                }
-
-                var hostPos = host.Position;
-                var exitDir = Simulation.SafeDirection(hostPos, aimPt, Simulation.SafeForward(caster), out _);
-
-                float burstSpeed = EffectiveStormSpeed(caster);
-                float firstDelay = FirstStrikeDelay / burstSpeed;
-                float strikeInterval = StrikeInterval / burstSpeed;
-                float totalBurst = firstDelay + Math.Max(0, HeiTalents.ShadowExitStrikeCount - 1) * strikeInterval + (0.10f / burstSpeed);
-
-                ShadowActive = false;
-                ShadowRemaining = 0f;
-                ShadowBursting = true;
-                ShadowExitDir = exitDir;
-                ShadowBurstTotalDuration = totalBurst;
-                ShadowBurstRemaining = totalBurst;
-                StormCenter = hostPos;
-                StrikesFired = 0;
-                NextEventIn = firstDelay;
-                StormSeed = unchecked((int)(sim.Tick * 2654435761u) ^ (caster.Id * 73856093));
-                CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
-                caster.Position = hostPos;
-                EmitCue(sim, caster, StormCenter, CueVanish);
-
-                handled = true;
-                return true;
-            }
-
-            handled = false;
-            return false;
-        }
-
-        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target) =>
-            sim != null && caster != null && target != null
-                ? sim.EstimateHitDamage(caster, target, RawShadowExitDamage(caster), magical: true)
-                : 0f;
-
-        protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
-        {
-            if (sim == null || caster == null || target == null || !caster.IsAlive || !target.IsAlive || !target.IsTargetable)
-                return;
-            if (target.Team == caster.Team || target.Kind == UnitKind.Ward)
-                return;
-            if (!sim.CanAffect(caster, target, isDirect: true))
-                return;
-
-            float rawDmg = RawShadowExitDamage(caster);
-            float dealt = ApplyAbilityMagicalDamage(sim, caster, target, rawDmg);
-
-            if (rawDmg > 0f && sim.WasHitCountered(caster, target, dealt))
-                return;
-
-            if (sim.IsAuthority && target.IsAlive && target.IsTargetable && HeiTalents.ShadowExitStun > 0f)
-                sim.ApplyModifier<StunModifier>(target, caster, HeiTalents.ShadowExitStun, isDirect: true);
-
-            EmitCue(sim, caster, target.Position, CueStrikeHit);
-        }
-
-        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
-        {
-            if (caster != null && caster.IsAlive)
-                caster.LockRemaining = MathF.Max(caster.LockRemaining, 0.05f);
-        }
-
-        void ExecuteShadowExitOriginBurst(Simulation sim, Unit caster, Vector2 origin, DashState dash)
-        {
-            CollectCombatEnemiesInRadius(sim, caster, origin, HeiTalents.ShadowExitOriginRadius + Simulation.HullRadius);
-            if (scratchTargets.Count == 0) return;
-
-            int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
-            float rawDmg = RawShadowExitDamage(caster);
-
-            for (int i = 0; i < scratchTargets.Count; i++)
-            {
-                if (!caster.IsAlive) break;
-                var enemy = scratchTargets[i];
-                if (enemy == null || !enemy.IsAlive || !enemy.IsTargetable) continue;
-                if (!sim.CanAffect(caster, enemy, isDirect: true)) continue;
-
-                dash?.hitIds.Add(enemy.Id);
-
-                var hitDir = Simulation.SafeDirection(origin, enemy.Position, caster.Facing, out _);
-                float estDmg = sim.EstimateHitDamage(caster, enemy, rawDmg, magical: true);
-                var def = sim.ResolveDefense(
-                    enemy, level, hitDir, origin,
-                    canParry: true, out _, isProjectile: false, blockedDamage: estDmg,
-                    attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta,
-                    isUnitTargeted: false);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
-                    continue;
-
-                OnDashHit(sim, caster, enemy);
-            }
-
-            scratchTargets.Clear();
-        }
-
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
             if (HeiW.Of(caster) is HeiW w && w.State != HeiGrappleState.Idle)
@@ -475,12 +344,16 @@ namespace Fbt.Core
         {
             if (caster == null || !caster.IsAlive || ShadowActive || ShadowBursting) return;
             if (ShadowEntering)
-                ClearShadow();
+                AbortShadowEnter(sim, caster);
         }
+
+        internal override float UnitHeight(Simulation sim, Unit owner, Unit unit) =>
+            unit == owner && ShadowEntering && ShadowFromW ? ShadowEnterHeight : 0f;
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             ClearCasterTransientActions(sim, caster);
+            HeiDaggerNetwork.Of(caster)?.RefillCharges(caster);
 
             int lockedId = -1;
             Vector2 center = caster.Position;
@@ -504,116 +377,26 @@ namespace Fbt.Core
             FinisherFired = false;
             StormSeed = unchecked((int)(sim.Tick * 2654435761u) ^ (caster.Id * 73856093));
             EmitCue(sim, caster, caster.Position, CueVanish);
+
+            if (HeiTalents.HasShadowInfiltration(caster))
+                HeiDaggerNetwork.Of(caster)?.ScatterRingFromAoER(sim, caster, center, HeiTalents.AoERDaggerRingRadius, HeiTalents.AoERDaggerRingCount);
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
             if (ShadowEntering)
             {
-                if (caster == null || !caster.IsAlive)
-                {
-                    ClearShadow();
-                    return;
-                }
-                var enterHost = sim.GetUnit(ShadowHostId);
-                if (enterHost == null || !enterHost.IsAlive || enterHost.IsHiddenFromMap
-                    || enterHost.Team == caster.Team || !HeiTalents.HasShadowInfiltration(caster))
-                {
-                    ClearShadow();
-                    return;
-                }
-                caster.MoveTarget = null;
-                caster.AttackWardId = -1;
-                caster.AttackSwingRemaining = 0f;
-                ShadowEnterRemaining = MathF.Max(0f, ShadowEnterRemaining - dt);
-                if (ShadowEnterRemaining <= 1e-4f)
-                {
-                    var departPos = caster.Position;
-                    ShadowEntering = false;
-                    ShadowEnterRemaining = 0f;
-                    ShadowActive = true;
-                    ShadowRemaining = HeiTalents.ShadowFollowMaxDuration;
-
-                    var hostFwd = Simulation.SafeForward(enterHost);
-                    caster.Position = enterHost.Position;
-                    Simulation.Face(caster, hostFwd, instant: true);
-                    caster.LastTeleportTick = sim.Tick;
-                    EmitCue(sim, caster, departPos, CueShadowEnter);
-                }
+                StepShadowEntering(sim, caster, dt);
                 return;
             }
-
             if (ShadowBursting)
             {
-                if (caster == null || !caster.IsAlive)
-                {
-                    ClearShadow();
-                    return;
-                }
-                var host = sim.GetUnit(ShadowHostId);
-                if (host == null || !host.IsAlive || host.IsHiddenFromMap || !HeiTalents.HasShadowInfiltration(caster))
-                {
-                    CompleteShadowBurstExit(sim, caster);
-                    return;
-                }
-
-                StormCenter = host.Position;
-                caster.Position = StormCenter;
-                caster.MoveTarget = null;
-                caster.AttackWardId = -1;
-                caster.Knockback = null;
-
-                float burstSpeed = EffectiveStormSpeed(caster);
-                float strikeInterval = StrikeInterval / burstSpeed;
-                ShadowBurstRemaining = MathF.Max(0f, ShadowBurstRemaining - dt);
-                NextEventIn -= dt;
-
-                int burstGuard = 0;
-                while (ShadowBursting && StrikesFired < HeiTalents.ShadowExitStrikeCount && NextEventIn <= 1e-4f && burstGuard++ < 8)
-                {
-                    int strikeIndex = StrikesFired;
-                    StrikesFired++;
-                    FireShadowBurstStrike(sim, caster, strikeIndex);
-                    if (!ShadowBursting) return;
-                    if (StrikesFired < HeiTalents.ShadowExitStrikeCount)
-                        NextEventIn += strikeInterval;
-                    else
-                        NextEventIn = float.PositiveInfinity;
-
-                    if (!host.IsAlive || host.IsHiddenFromMap)
-                    {
-                        CompleteShadowBurstExit(sim, caster);
-                        return;
-                    }
-                }
-
-                if (ShadowBursting && StrikesFired >= HeiTalents.ShadowExitStrikeCount && ShadowBurstRemaining <= 1e-4f)
-                    CompleteShadowBurstExit(sim, caster);
+                StepShadowBursting(sim, caster, dt);
                 return;
             }
-
             if (ShadowActive)
             {
-                if (caster == null || !caster.IsAlive)
-                {
-                    ClearShadow();
-                    return;
-                }
-                var host = sim.GetUnit(ShadowHostId);
-                if (host == null || !host.IsAlive || host.IsHiddenFromMap || host.Team == caster.Team || !HeiTalents.HasShadowInfiltration(caster))
-                {
-                    BreakShadow(sim, caster, startCooldown: !sim.Rounds.InBuyPhase);
-                    return;
-                }
-                caster.MoveTarget = null;
-                caster.AttackWardId = -1;
-                caster.AttackSwingRemaining = 0f;
-                if (!sim.Rounds.InBuyPhase)
-                {
-                    ShadowRemaining = MathF.Max(0f, ShadowRemaining - dt);
-                    if (ShadowRemaining <= 1e-4f)
-                        BreakShadow(sim, caster, startCooldown: true);
-                }
+                StepShadowActive(sim, caster, dt);
                 return;
             }
 
@@ -688,113 +471,6 @@ namespace Fbt.Core
 
             if (Vanished && StormRemaining <= 1e-4f)
                 FinishStorm(sim, caster);
-        }
-
-        internal override bool StepPostTurn(Simulation sim, Unit caster, float dt) =>
-            ShadowActive || ShadowEntering || ShadowBursting;
-
-        internal override void FollowAfterDashes(Simulation sim, Unit caster)
-        {
-            if (sim == null || caster == null || !caster.IsAlive)
-                return;
-            if (ShadowBursting)
-            {
-                var burstHost = sim.GetUnit(ShadowHostId);
-                if (burstHost != null && burstHost.IsAlive && !burstHost.IsHiddenFromMap)
-                {
-                    StormCenter = burstHost.Position;
-                    caster.Position = StormCenter;
-                }
-                return;
-            }
-            if (!ShadowActive)
-                return;
-            var host = sim.GetUnit(ShadowHostId);
-            if (host == null || !host.IsAlive || host.IsHiddenFromMap || host.Team == caster.Team || !HeiTalents.HasShadowInfiltration(caster))
-            {
-                BreakShadow(sim, caster, startCooldown: !sim.Rounds.InBuyPhase);
-                return;
-            }
-
-            var hostPos = host.Position;
-            var hostFwd = Simulation.SafeForward(host);
-            if (Vector2.DistanceSquared(caster.Position, hostPos) > 400f * 400f)
-                caster.LastTeleportTick = sim.Tick;
-            caster.Position = hostPos;
-            Simulation.Face(caster, hostFwd, instant: true);
-        }
-
-        void FireShadowBurstStrike(Simulation sim, Unit caster, int strikeIndex)
-        {
-            float r = HeiTalents.ShadowExitOriginRadius;
-            CollectCombatEnemiesInRadius(sim, caster, StormCenter, r);
-            EmitCue(sim, caster, ComputeStrikeVisualPosition(strikeIndex, r), CueStrike);
-            ApplyStormStrikeHits(sim, caster, strikeIndex,
-                RawShadowExitStrikeDamage(caster),
-                stunDuration: 0f, isSingleLock: false, fallbackDir: ShadowExitDir);
-        }
-
-        void CompleteShadowBurstExit(Simulation sim, Unit caster)
-        {
-            Vector2 emergeOrigin = StormCenter;
-            Vector2 exitDir = ShadowExitDir.LengthSquared() > 1e-4f
-                ? Vector2.Normalize(ShadowExitDir)
-                : Simulation.SafeForward(caster);
-
-            ClearShadow();
-
-            if (sim == null || caster == null || !caster.IsAlive)
-                return;
-
-            var emergePos = sim.FindClearSpace(caster, emergeOrigin);
-            caster.Position = emergePos;
-            caster.LastTeleportTick = sim.Tick;
-            Simulation.Face(caster, exitDir, instant: true);
-
-            int level = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
-            var dash = new DashParams
-            {
-                Duration = HeiTalents.ShadowExitDashSpeed > 1f
-                    ? HeiTalents.ShadowExitDashDistance / HeiTalents.ShadowExitDashSpeed + 0.04f
-                    : 0.25f,
-                HitRadius = HeiTalents.ShadowExitHitRadius,
-                ForwardRadius = 110f,
-                CollisionRadius = 60f,
-                Level = level,
-                LevelClampDelta = (sbyte)clampDelta,
-                StopOnHit = false,
-                KeepFacing = true,
-                TerrainMode = DashTerrainMode.Stop,
-            };
-            caster.Knockback = null;
-            caster.MoveTarget = null;
-            sim.StartDash(caster, this, emergePos + exitDir * HeiTalents.ShadowExitDashDistance, HeiTalents.ShadowExitDashSpeed, dash);
-            EmitCue(sim, caster, emergePos, CueShadowExitSlash);
-            ExecuteShadowExitOriginBurst(sim, caster, emergePos, caster.Dash);
-
-            if (sim.IsAuthority && caster.IsAlive)
-            {
-                var haste = sim.ApplyModifier<HeiShadowExitHasteModifier>(caster, caster, HeiTalents.ShadowExitHasteDuration, isDirect: true);
-                if (haste != null)
-                {
-                    haste.TotalDuration = HeiTalents.ShadowExitHasteDuration;
-                    haste.SpeedAbsolute = HeiTalents.ShadowExitMoveSpeed;
-                }
-            }
-        }
-
-        void BreakShadow(Simulation sim, Unit caster, bool startCooldown)
-        {
-            if (!ShadowActive) return;
-            ClearShadow();
-            if (sim != null && caster != null)
-            {
-                caster.Position = sim.FindClearSpace(caster, caster.Position);
-                caster.LastTeleportTick = sim.Tick;
-                if (startCooldown)
-                    CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
-                EmitCue(sim, caster, caster.Position, CueShadowBroken);
-            }
         }
 
         void FireStrike(Simulation sim, Unit caster, int strikeIndex, bool isFinisher)
@@ -944,27 +620,6 @@ namespace Fbt.Core
             scratchTargets.Clear();
         }
 
-        void ClearShadow()
-        {
-            ShadowEntering = false;
-            ShadowEnterRemaining = 0f;
-            ShadowActive = false;
-            ShadowBursting = false;
-            ShadowBurstRemaining = 0f;
-            ShadowBurstTotalDuration = 0f;
-            ShadowExitDir = default;
-            ShadowHostId = -1;
-            ShadowRemaining = 0f;
-            if (!Vanished)
-            {
-                StormCenter = default;
-                NextEventIn = 0f;
-                StrikesFired = 0;
-                StormSeed = 0;
-                scratchTargets.Clear();
-            }
-        }
-
         internal override void OnEnemyDispelled(Simulation sim, Unit owner, Unit dispelledTarget, bool strong)
         {
             if (owner == null || dispelledTarget == null) return;
@@ -998,7 +653,7 @@ namespace Fbt.Core
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit caster) { ClearStorm(); ClearShadow(); }
-        internal override void CancelActive(Simulation sim, Unit caster) { ClearStorm(); ClearShadow(); }
+        internal override void CancelActive(Simulation sim, Unit caster) { ClearStorm(); AbortShadowEnter(sim, caster); }
         internal override void OnRoundReset(Simulation sim, Unit caster) { ClearStorm(); ClearShadow(); }
 
         internal override void WriteState(BinaryWriter w)
@@ -1007,7 +662,8 @@ namespace Fbt.Core
                 (Vanished ? 1 : 0)
                 | (ShadowActive ? 2 : 0)
                 | (ShadowEntering ? 4 : 0)
-                | (ShadowBursting ? 8 : 0));
+                | (ShadowBursting ? 8 : 0)
+                | ((ShadowActive || ShadowEntering) && ShadowFromW ? 16 : 0));
             w.Write(flags);
             if (Vanished)
             {
@@ -1025,11 +681,14 @@ namespace Fbt.Core
             {
                 w.Write(ShadowHostId);
                 w.Write(ShadowRemaining);
+                w.Write(ShadowChargeElapsed);
             }
             else if (ShadowEntering)
             {
                 w.Write(ShadowHostId);
                 w.Write(ShadowEnterRemaining);
+                if (ShadowFromW)
+                    w.Write(ShadowEnterHeight);
             }
             else if (ShadowBursting)
             {
@@ -1043,6 +702,7 @@ namespace Fbt.Core
                 w.Write(NextEventIn);
                 w.Write((byte)Math.Clamp(StrikesFired, 0, 64));
                 w.Write(StormSeed);
+                WriteShadowBurstAccum(w);
             }
         }
 
@@ -1053,8 +713,10 @@ namespace Fbt.Core
             bool readShadow = (flags & 2) != 0;
             bool readEntering = (flags & 4) != 0;
             bool readBursting = (flags & 8) != 0;
+            bool readFromW = (flags & 16) != 0;
             int shadowBits = (readShadow ? 1 : 0) + (readEntering ? 1 : 0) + (readBursting ? 1 : 0);
-            if ((flags & ~0x0F) != 0 || shadowBits > 1 || (readVanished && shadowBits > 0))
+            if ((flags & ~0x1F) != 0 || shadowBits > 1 || (readVanished && shadowBits > 0)
+                || (readFromW && !readShadow && !readEntering))
                 throw new InvalidDataException("Bad HeiR snapshot flags.");
 
             if (readVanished)
@@ -1087,25 +749,34 @@ namespace Fbt.Core
             {
                 int hostId = r.ReadInt32();
                 float rem = r.ReadSingle();
-                if (hostId < 0 || sim.GetUnit(hostId) == null || !(rem >= 0f && rem <= 60f))
+                float chargeElapsed = r.ReadSingle();
+                if (hostId < 0 || sim.GetUnit(hostId) == null
+                    || !(rem >= 0f && rem <= 60f)
+                    || !(chargeElapsed >= 0f && chargeElapsed <= 30f))
                     throw new InvalidDataException("Bad HeiR shadow snapshot state.");
 
                 ClearShadow();
                 ShadowActive = true;
                 ShadowHostId = hostId;
                 ShadowRemaining = rem;
+                ShadowFromW = readFromW;
+                ShadowChargeElapsed = chargeElapsed;
             }
             else if (readEntering)
             {
                 int hostId = r.ReadInt32();
                 float rem = r.ReadSingle();
-                if (hostId < 0 || sim.GetUnit(hostId) == null || !(rem >= 0f && rem <= 10f))
+                float enterHeight = readFromW ? r.ReadSingle() : 0f;
+                if (hostId < 0 || sim.GetUnit(hostId) == null || !(rem >= 0f && rem <= 10f)
+                    || !float.IsFinite(enterHeight) || enterHeight < 0f || enterHeight > 3000f)
                     throw new InvalidDataException("Bad HeiR shadow entry snapshot state.");
 
                 ClearShadow();
                 ShadowEntering = true;
                 ShadowHostId = hostId;
                 ShadowEnterRemaining = rem;
+                ShadowFromW = readFromW;
+                ShadowEnterHeight = enterHeight;
             }
             else if (readBursting)
             {
@@ -1117,6 +788,7 @@ namespace Fbt.Core
                 float nextIn = r.ReadSingle();
                 byte strikes = r.ReadByte();
                 int seed = r.ReadInt32();
+                ReadShadowBurstAccum(r);
 
                 if (hostId < -1 || (hostId >= 0 && sim.GetUnit(hostId) == null)
                     || !Simulation.IsFinite(center)
@@ -1126,7 +798,10 @@ namespace Fbt.Core
                     || !(float.IsFinite(nextIn) || float.IsPositiveInfinity(nextIn))
                     || nextIn < -1f
                     || strikes > 64)
+                {
+                    scratchBurstAccum.Clear();
                     throw new InvalidDataException("Bad HeiR shadow burst snapshot state.");
+                }
 
                 ClearShadow();
                 ShadowBursting = true;
@@ -1138,6 +813,7 @@ namespace Fbt.Core
                 NextEventIn = nextIn;
                 StrikesFired = strikes;
                 StormSeed = seed;
+                CommitScratchBurstAccum();
             }
             else
             {

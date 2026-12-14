@@ -194,11 +194,16 @@ namespace Fbt.Core
                 return;
 
             bool boosted = projectile != null && projectile.Variant == VariantDaggerBoosted;
-            if (!boosted && source.IsAlive && target.Kind != UnitKind.Ward && projectile != null && !projectile.Parried
-                && HeiDaggerNetwork.Of(source)?.TryConsumeDaggerOnSegment(sim, source, projectile.From, hitPos, MathF.Max(HitRadius, 82f), out _) == true)
+            if (source.IsAlive && target.Kind != UnitKind.Ward && projectile != null && !projectile.Parried
+                && HeiDaggerNetwork.Of(source) is HeiDaggerNetwork net)
             {
-                projectile.Variant = VariantDaggerBoosted;
-                boosted = true;
+                float hitR = MathF.Max(HitRadius, 82f);
+                int guard = 0;
+                while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, source, projectile.From, hitPos, hitR, out _))
+                {
+                    projectile.Variant = VariantDaggerBoosted;
+                    boosted = true;
+                }
             }
 
             float preHp = target.Health;
@@ -233,14 +238,31 @@ namespace Fbt.Core
             var net = HeiDaggerNetwork.Of(source);
             if (net == null) return;
             float hitR = MathF.Max(HitRadius, 82f);
-            float bonusDist = EffectiveRange(source) * (HeiTalents.DaggerConsumeFRangeMultiplier - 1f);
-            float bonusDur = (projectile.Speed > 1e-3f ? bonusDist / projectile.Speed : 0.12f) + HeiTalents.DaggerConsumeFDurationBonus;
-            while (net.TryConsumeDaggerOnSegment(sim, source, fromPos, toPos, hitR, out _))
+            bool consumedAny = false;
+            float furthestTraveledAtDagger = 0f;
+            int guard = 0;
+            while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, source, fromPos, toPos, hitR, out var consumedPos))
             {
-                projectile.Variant = VariantDaggerBoosted;
-                projectile.Distance += bonusDist;
-                projectile.Duration += bonusDur;
+                consumedAny = true;
+                float along = Vector2.Dot(consumedPos - toPos, projectile.Direction);
+                float traveledAtDagger = MathF.Max(0f, projectile.Traveled + along);
+                if (traveledAtDagger > furthestTraveledAtDagger)
+                    furthestTraveledAtDagger = traveledAtDagger;
             }
+            if (!consumedAny) return;
+
+            projectile.Variant = VariantDaggerBoosted;
+            float baseRange = EffectiveRange(source);
+            float refreshedDist = furthestTraveledAtDagger + baseRange;
+            if (refreshedDist > projectile.Distance)
+                projectile.Distance = refreshedDist;
+            float speed = projectile.Speed > 1e-3f ? projectile.Speed : EffectiveSpeed(source);
+            float remDist = MathF.Max(0f, projectile.Distance - projectile.Traveled);
+            float baseDur = speed > 1e-3f ? baseRange / speed + 0.1f : 0.45f;
+            float minRemDur = speed > 1e-3f ? remDist / speed + 0.1f : 0.45f;
+            float refreshedDur = projectile.Elapsed + MathF.Max(baseDur, minRemDur);
+            if (refreshedDur > projectile.Duration)
+                projectile.Duration = refreshedDur;
         }
 
         protected internal override bool OnProjectileTerrainHit(Simulation sim, Unit source, Projectile projectile, Vector2 hitPos, Vector2 hitNormal)

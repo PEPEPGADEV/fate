@@ -670,7 +670,7 @@ namespace Fbt.Core.Tests
             Assert.Greater(peakEnemyHeight, 120f, "towed enemy should fly in 3D behind Hei during rooftop grapple");
             Assert.Greater(maxEnemyNorth, startEnemyPos.Y + 650f, "towed enemy must travel all the way through W glide with Hei");
             Assert.IsFalse(w.IsTowing);
-            Assert.IsFalse(q.HasActiveTether, "completing a W tow must consume the Q tether");
+            Assert.IsTrue(q.HasActiveTether, "completing a normal W landing must preserve the Q tether");
             Assert.IsTrue(nav.IsWalkablePoint(enemy.Position.X, enemy.Position.Y), "released enemy must settle onto walkable terrain");
         }
 
@@ -844,7 +844,7 @@ namespace Fbt.Core.Tests
             var server = new Simulation(isAuthority: true, nav: nav);
             var castPos = new Vector2(-400f, -400f);
             var hei = server.Spawn(0, castPos, 2000f, 330f, Loadouts.Hei);
-            var nearEnemy = server.Spawn(1, castPos + new Vector2(260f, 0f), 2000f, 300f, Loadouts.Proto);
+            var nearEnemy = server.Spawn(1, castPos + new Vector2(180f, 0f), 2000f, 300f, Loadouts.Proto);
             var farEnemy = server.Spawn(1, castPos + new Vector2(450f, 0f), 2000f, 300f, Loadouts.Proto);
 
             var r = HeiR.Of(hei);

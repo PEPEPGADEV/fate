@@ -188,6 +188,9 @@ namespace Fbt.Core
         /// <summary>A dash started by this ability touched an enemy (once per enemy per dash).</summary>
         protected internal virtual void OnDashHit(Simulation sim, Unit caster, Unit target) { }
 
+        /// <summary>Called after a dash started by this ability advances from <paramref name="fromPos"/> to <paramref name="toPos"/>, before arrival/duration expiry.</summary>
+        protected internal virtual void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos) { }
+
         /// <summary>A dash started by this ability ended (Lua DashManager on_finish).</summary>
         protected internal virtual void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason) { }
 

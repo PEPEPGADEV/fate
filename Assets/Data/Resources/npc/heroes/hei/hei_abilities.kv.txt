@@ -27,7 +27,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.22"
-			"custom_cooldown"			"12.0"
+			"custom_cooldown"			"10.0"
 			"range"						"1150"
 			"speed"						"4400"
 			"radius"					"65"
@@ -96,7 +96,7 @@
 			"slam_combat_level"			"1"
 			"slam_radius"				"260"
 			"slam_stun_duration"		"0.65"
-			"slam_damage_agi_mult"		"1.15"
+			"slam_damage_agi_mult"		"3.45"
 		}
 	}
 
@@ -209,7 +209,7 @@
 		{
 			"custom_cast_time"			"0.35"
 			"custom_cooldown"			"500.0"
-			"enemy_vision_cap"			"650"
+			"enemy_vision_cap"			"900"
 			"prop_shock_range"			"155"
 			"prop_shock_agi_mult"		"0.64"
 			"prop_shock_stun"			"0.0"

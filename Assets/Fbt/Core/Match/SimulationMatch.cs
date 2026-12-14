@@ -937,7 +937,7 @@ namespace Fbt.Core
         {
             placedSlot = -1;
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
-            ushort addCharges = projected && id == ItemId.ZelretchSword ? (ushort)1 : ItemCatalog.InitialCharges(id);
+            ushort addCharges = ItemCatalog.InitialChargesFor(id, projected);
             if (ItemCatalog.IsStackable(id))
             {
                 ushort maxStack = ItemCatalog.MaxStackCharges(id);

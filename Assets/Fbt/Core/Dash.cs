@@ -73,7 +73,7 @@ namespace Fbt.Core
             TargetUnitId = -1;
             TargetStopDistance = 0f;
             From = default;
-            Moved = Arrived = false;
+            Moved = Arrived = HitTerrain = false;
             PendingEnd = null;
             hitIds.Clear();
             WaypointIndex = 0;
@@ -91,16 +91,27 @@ namespace Fbt.Core
         public DashParams Params { get; private set; }
         public float HitRadius => Params.HitRadius;
 
-        internal void ExtendLinear(Vector2 newDestination, float extraDuration)
+        internal void RefreshLinear(Vector2 newDestination, float minTotalDuration, bool clearArrived = true)
         {
             if (Simulation.IsFinite(newDestination))
                 Destination = newDestination;
-            if (extraDuration > 0f && float.IsFinite(extraDuration))
+            if (float.IsFinite(minTotalDuration) && minTotalDuration > Params.Duration)
             {
                 var p = Params;
-                p.Duration += extraDuration;
+                p.Duration = minTotalDuration;
                 Params = p;
             }
+            if (clearArrived)
+                Arrived = false;
+        }
+
+        internal void UpgradeLevel(int level, sbyte clampDelta)
+        {
+            if (level <= Params.Level) return;
+            var p = Params;
+            p.Level = System.Math.Clamp(level, 0, 6);
+            p.LevelClampDelta = clampDelta;
+            Params = p;
         }
         /// <summary>Simulated seconds since the start, on the dasher's clock.</summary>
         public float Elapsed { get; internal set; }
@@ -120,7 +131,7 @@ namespace Fbt.Core
         // Within one Step only (not snapshot state): where this tick's move started, whether it moved,
         // reached the destination, and an end decided by a clash.
         internal Vector2 From;
-        internal bool Moved, Arrived;
+        internal bool Moved, Arrived, HitTerrain;
         internal DashEnd? PendingEnd;
 
         // Only routed dashes allocate waypoints and per-tick segments.

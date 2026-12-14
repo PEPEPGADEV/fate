@@ -334,22 +334,8 @@ namespace Fbt.View
                 }
                 if (HeiR.Of(unit) is HeiR hrEnter && hrEnter.ShadowEntering)
                 {
-                    targetCoatWind = Mathf.Max(targetCoatWind, 0.85f);
-                    if (e.Animation != null && e.Animation["spell_4"] is AnimationState stEnter)
-                    {
-                        if (e.Clip != "spell_4")
-                        {
-                            if (!stEnter.enabled) stEnter.weight = 0f;
-                            e.Animation.CrossFade("spell_4", ViewClock.ScaledCrossFade(0.05f, unit.TimeScale));
-                            stEnter.time = 0.16f;
-                            e.Bodygroups?.ApplyAt(stEnter.clip, 0.16f);
-                            e.Clip = "spell_4";
-                        }
-                        if (stEnter.time < 0.16f) stEnter.time = 0.16f;
-                        else if (stEnter.time > HeiWLandCrouchHold) stEnter.time = HeiWLandCrouchHold;
-                        stEnter.speed = stEnter.time < HeiWLandCrouchHold ? 0.90f * unit.TimeScale : 0f;
-                        e.ActionRemaining = Mathf.Max(e.ActionRemaining, 0.12f);
-                    }
+                    targetCoatWind = Mathf.Max(targetCoatWind, hrEnter.ShadowFromW ? 0.98f : 0.85f);
+                    SyncHeiShadowEnterClip(e, unit, hrEnter);
                 }
             }
             float coatLerp = 1f - Mathf.Exp(-(targetCoatWind > rig.CoatWind ? 8.5f : 6.0f) * scaledDt);
@@ -861,30 +847,8 @@ namespace Fbt.View
                 }
             }
 
-            // 7. Red 1 R enter-shadow sink: Hei crouches tight and sinks straight into the dark pool beneath his feet.
-            if (HeiR.Of(e.CurrentUnit) is HeiR hrSink && hrSink.ShadowEntering && rig.Bip01 != null)
-            {
-                float p = HeiTalents.ShadowEnterDuration > 1e-4f
-                    ? 1f - Mathf.Clamp01(hrSink.ShadowEnterRemaining / HeiTalents.ShadowEnterDuration)
-                    : 1f;
-                float crouchT = SmoothStep01(p / 0.34f);
-                float sinkT = SmoothStep01((p - 0.22f) / 0.78f);
-                float sinkMeters = 1.55f * sinkT * sinkT;
-
-                RotateBoneInWorldAxis(rig.Spine1, rRight, 14f * crouchT);
-                RotateBoneInWorldAxis(rig.Head, rRight, 10f * crouchT);
-                rig.Bip01.position -= rUp * sinkMeters;
-
-                if (sinkT > 0.01f)
-                {
-                    if (rig.CoatBackRoot != null)
-                        RotateBoneInWorldAxis(rig.CoatBackRoot, rRight, -24f * sinkT);
-                    ApplyCoatWave(rig.CoatBackL, rRight, rUp, sinkT, rig.CoatPhase, 0.0f, -18f, 8f, 4f, 0f, -1f);
-                    ApplyCoatWave(rig.CoatBackR, rRight, rUp, sinkT, rig.CoatPhase, 1.2f, -18f, 8f, 4f, 0f, 1f);
-                    ApplyCoatWave(rig.CoatSideL, rRight, rUp, sinkT, rig.CoatPhase, 2.0f, -14f, 6f, 4f, 0f, -1f);
-                    ApplyCoatWave(rig.CoatSideR, rRight, rUp, sinkT, rig.CoatPhase, 3.2f, -14f, 6f, 4f, 0f, 1f);
-                }
-            }
+            // 7. Red 1 R enter-shadow pose (ground crouch-sink vs weightless mid-air W dissolve).
+            ApplyHeiShadowEnterPose(rig, e.CurrentUnit, rRight, rUp);
         }
 
         static void ApplyCoatWave(

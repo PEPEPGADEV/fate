@@ -7,8 +7,8 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        const int MaxHeiComboPropArcs = 14;
-        const float HeiComboPropArcScanRadius = 1650f;
+        const int MaxHeiComboPropArcs = 24;
+        const float HeiComboPropArcScanRadius = 2250f;
         const float HeiComboPropBoltDuration = 0.34f;
         static readonly Color HeiComboCyanTint = new Color(0.24f, 0.88f, 1.00f, 1.00f);
 
@@ -295,8 +295,8 @@ namespace Fbt.View
 
                 Vector3 listenerPos = Camera.main != null ? Camera.main.transform.position
                     : (Own != null ? Own.position : WorldScale.ToWorld(ev.Position));
-                PlayPositionalSound("Vespa/vespa_f_thunder_tail", listenerPos, 1f, -1, 0.54f, minDist: 40f, maxDist: 200f);
-                PlayPositionalSound("MetalBat/Sfx/mb_sfx_subbass", listenerPos, 1f, -1, 0.46f, minDist: 40f, maxDist: 200f);
+                PlayPositionalSound("Vespa/vespa_f_thunder_tail", listenerPos, 1f, -1, 0.72f, minDist: 40f, maxDist: 200f);
+                PlayPositionalSound("MetalBat/Sfx/mb_sfx_subbass", listenerPos, 1f, -1, 0.62f, minDist: 40f, maxDist: 200f);
                 FollowCamera.Shake(own ? 3.2f : 2.2f, 0.18f);
                 return;
             }
@@ -333,9 +333,9 @@ namespace Fbt.View
 
                 bool selfSurge = victimId == ev.UnitId;
                 if (selfSurge)
-                    PlayHeiPosSfxVariant(hv, unit, victimWorld, HeiSfxChannel.SelfSurge, PickHeiElectricClip, 0.22f);
+                    PlayHeiPosSfxVariant(hv, unit, victimWorld, HeiSfxChannel.SelfSurge, PickHeiElectricClip, 0.36f);
                 else
-                    PlayHeiPosSfxVariant(hv, unit, victimWorld, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.34f);
+                    PlayHeiPosSfxVariant(hv, unit, victimWorld, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.50f);
 
                 if (boundClient != null && victimId == boundClient.OwnUnitId)
                     FollowCamera.Shake(selfSurge ? 0.65f : 2.2f, selfSurge ? 0.06f : 0.12f);

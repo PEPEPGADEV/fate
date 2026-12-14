@@ -35,7 +35,7 @@ namespace Fbt.Core
             public float Remaining;
         }
 
-        public float EnemyVisionCap { get; set; } = 650f;
+        public float EnemyVisionCap { get; set; } = 900f;
         public float PropShockRange { get; set; } = 155f;
         public float PropShockAgiMult { get; set; } = 0.64f;
         public float PropShockStun { get; set; } = 0f;
@@ -60,7 +60,7 @@ namespace Fbt.Core
             {
                 CastTime = Math.Max(0f, Kv1.Float(v, "custom_cast_time", 0.50f)),
                 Cooldown = Math.Max(0f, Kv1.Float(v, "custom_cooldown", 500.0f)),
-                EnemyVisionCap = Math.Clamp(Kv1.Float(v, "enemy_vision_cap", 650f), 0f, 5000f),
+                EnemyVisionCap = Math.Clamp(Kv1.Float(v, "enemy_vision_cap", 900f), 0f, 5000f),
                 PropShockRange = Math.Max(0f, Kv1.Float(v, "prop_shock_range", 155f)),
                 PropShockAgiMult = Math.Max(0f, Kv1.Float(v, "prop_shock_agi_mult", 0.64f)),
                 PropShockStun = Math.Max(0f, Kv1.Float(v, "prop_shock_stun", 0f)),

@@ -1143,7 +1143,7 @@ namespace Fbt.View
                     if (!hidden || spotVis) SpawnHeiQElectricSnap(handW, scale: 0.42f, duration: 0.13f, steelRicochet: true);
                 }
                 PlayHeiCueSfxVariant(e, hv, unit, hidden, handW, HeiSfxChannel.BladeThrow, PickHeiKnifeThrowClip,
-                    airVolley ? 0.32f : 0.36f, allowPositionalWhenHidden: spotVis);
+                    airVolley ? 0.48f : 0.54f, allowPositionalWhenHidden: spotVis);
                 return;
             }
 
@@ -1152,7 +1152,7 @@ namespace Fbt.View
                 if (!own && !IsPointVisible(ev.Position)) return;
                 Vector3 plantW = WorldScale.ToWorld(ev.Position);
                 SpawnHeiQElectricSnap(plantW + Vector3.up * 0.45f, scale: 0.72f, duration: 0.22f);
-                PlayHeiPosSfx(hv, unit, plantW + Vector3.up * 0.42f, HeiSfxChannel.BladePlant, "Billy/Knives/knife_backstab_metal", 0.32f);
+                PlayHeiPosSfx(hv, unit, plantW + Vector3.up * 0.42f, HeiSfxChannel.BladePlant, "Billy/Knives/knife_backstab_metal", 0.48f);
                 return;
             }
 
@@ -1160,7 +1160,7 @@ namespace Fbt.View
             {
                 if (!own && !IsPointVisible(ev.Position)) return;
                 Vector3 linkW = WorldScale.ToWorld(ev.Position) + Vector3.up * HeiDaggerNetHiltHeight;
-                PlayHeiPosSfxVariant(hv, unit, linkW, HeiSfxChannel.WireLink, PickHeiElectricClip, 0.24f);
+                PlayHeiPosSfxVariant(hv, unit, linkW, HeiSfxChannel.WireLink, PickHeiElectricClip, 0.40f);
                 return;
             }
 
@@ -1181,13 +1181,14 @@ namespace Fbt.View
                     burst.Mdx?.Step(0.07f);
                 }
 
-                PlayHeiPosSfxVariant(hv, unit, shockW, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.26f);
+                PlayHeiPosSfxVariant(hv, unit, shockW, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.44f);
                 return;
             }
 
             if (ev.SecondaryId == HeiDaggerNetwork.CueDaggerSelfSurge
                 || ev.SecondaryId == HeiDaggerNetwork.CueDaggerAirHover
-                || ev.SecondaryId == HeiDaggerNetwork.CueDaggerConsume)
+                || ev.SecondaryId == HeiDaggerNetwork.CueDaggerConsume
+                || ev.SecondaryId == HeiDaggerNetwork.CueDaggerPropElectrify)
                 HandleHeiDaggerHoverCue(e, unit, in ev, own, hidden);
         }
     }

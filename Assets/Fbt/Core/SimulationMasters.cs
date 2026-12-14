@@ -277,7 +277,7 @@ namespace Fbt.Core
             if (hero == null || hero.Kind != UnitKind.Hero || id == ItemId.None) return false;
             if (id == ItemId.BlackMarketGuard) return !hero.HasBlackMarketGuard;
             if (ItemCatalog.IsRelic(id) && hero.HasItem(id)) return false;
-            ushort addCharges = projected && id == ItemId.ZelretchSword ? (ushort)1 : ItemCatalog.InitialCharges(id);
+            ushort addCharges = ItemCatalog.InitialChargesFor(id, projected);
             int slotLimit = allowStash ? hero.inventory.Length : ItemCatalog.MainSlotCount;
             if (ItemCatalog.IsStackable(id))
             {

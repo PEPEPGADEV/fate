@@ -39,7 +39,7 @@ namespace Fbt.Core.Tests
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
 
             Assert.AreEqual(150.0f, HeiD.Of(hei).Cooldown, 1e-3f, "D cooldown must be 150 s");
-            Assert.AreEqual(12.0f, HeiQ.Of(hei).Cooldown, 1e-3f, "Q cooldown must be 12 s");
+            Assert.AreEqual(10.0f, HeiQ.Of(hei).Cooldown, 1e-3f, "Q cooldown must be 10 s");
             Assert.AreEqual(1, HeiQ.Of(hei).CombatLevel, "Q cable CombatLevel must be 1");
             Assert.AreEqual(1, HeiQRecast.Of(hei).CombatLevel, "Q2 cable recast CombatLevel must be 1");
             Assert.AreEqual(12.0f, HeiW.Of(hei).ChargeRestoreTime, 1e-3f, "W charge restore must be 12 s");
@@ -121,7 +121,10 @@ namespace Fbt.Core.Tests
             float farHpBefore = farFoe.Health;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, farFoe.Position + new Vector2(-300f, 0f))));
             Assert.IsTrue(r.ShadowBursting, "Shadow exit must run 5 R strikes before dashing out");
-            Run(sim, 0.85);
+            Run(sim, 0.35);
+            Assert.IsTrue(r.ShadowBursting);
+            Assert.AreEqual(farHpBefore, farFoe.Health, 1e-2f, "Red 1 burst strikes must accumulate without dealing HP damage before exit");
+            Run(sim, 0.55);
             Assert.IsFalse(r.ShadowBursting);
             Assert.AreEqual(700f, hei.CurrentMoveSpeed, 1e-2f);
             Assert.Less(farFoe.Health, farHpBefore);
@@ -1137,7 +1140,11 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(w.DaggerDiveActive);
             Assert.AreEqual(6, net.Daggers.Count, "all 6 thrown daggers must plant around the target center");
             float expectedBaseSlam = sim.EstimateHitDamage(hei, enemy, w.RawSlamDamage(hei), magical: true);
-            Assert.Greater(hpBefore - enemy.Health, expectedBaseSlam * 2.0f,
+            float expectedElectricSlam = sim.EstimateHitDamage(hei, enemy,
+                w.RawSlamDamage(hei) + hei.Agility * 6 * HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger, magical: true);
+            Assert.GreaterOrEqual(hpBefore - enemy.Health, expectedElectricSlam - 1.5f,
+                "6-dagger electric SS slam must include full 6-dagger bonus damage on top of tripled SS slam");
+            Assert.Greater(hpBefore - enemy.Health, expectedBaseSlam * 1.45f,
                 "6-dagger electric SS slam must deal substantially more damage than a normal SS slam");
         }
     }

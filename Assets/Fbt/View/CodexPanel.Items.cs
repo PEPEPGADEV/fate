@@ -210,7 +210,8 @@ namespace Fbt.View
             var priceCol = new VisualElement { style = { alignItems = Align.FlexEnd, flexShrink = 0, marginLeft = 6 } };
             if (blackMarketStyle && item.Tier.HasValue && item.AuctionStartPrice > 0 && item.AuctionStartPrice != item.Cost)
             {
-                var oldCost = new Label($"лавка {item.Cost:N0}");
+                string baseLabel = ItemCatalog.IsBaseShopItem(item.Id) ? $"лавка {item.Cost:N0}" : $"цена {item.Cost:N0}";
+                var oldCost = new Label(baseLabel);
                 oldCost.AddToClassList("codex-item-old-cost");
                 var startCost = new Label($"старт {item.AuctionStartPrice:N0} з.");
                 startCost.AddToClassList("codex-item-cost");

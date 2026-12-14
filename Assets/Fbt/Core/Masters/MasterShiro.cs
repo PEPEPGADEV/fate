@@ -32,9 +32,9 @@ namespace Fbt.Core
         }
 
         public float DebuffPercent => HasStage(6) ? 0f : HasStage(2) ? 10f : 20f;
-        public float BuffStatsPercent => HasStage(3) ? 15f : 0f;
+        public float BuffStatsPercent => HasStage(3) ? 10f : 0f;
         public float BuffMagicResistPercent => HasStage(4) ? 10f : 0f;
-        public float BuffCooldownReductionPercent => HasStage(6) ? 15f : 0f;
+        public float BuffCooldownReductionPercent => HasStage(6) ? 10f : 0f;
         public bool HasMaxSealPenalty => !MasterUpgraded;
 
         public override float AllStatsPercent => ForMaster ? 0f : BuffStatsPercent - DebuffPercent;
@@ -80,10 +80,10 @@ namespace Fbt.Core
         public byte Swords { get; internal set; }
         public byte MaxSwords { get; internal set; }
         public byte ActiveSlotMask { get; internal set; }
-        public byte SwordLevel { get; internal set; } = 2;
+        public byte SwordLevel { get; internal set; } = 1;
         public float OrbitAngle { get; internal set; }
         public float RegenTimer { get; internal set; }
-        public float RegenInterval { get; internal set; } = 3f;
+        public float RegenInterval { get; internal set; } = 5f;
         public float TotalDuration { get; internal set; } = 25f;
         public int MasterUnitId { get; internal set; } = -1;
 
@@ -573,6 +573,11 @@ namespace Fbt.Core
                 rejectReason = "НЕДОСТУПНО";
                 return false;
             }
+            if (ItemCatalog.IsBlackMarketExclusive(item) && !caster.MasterUpgraded)
+            {
+                rejectReason = "НУЖНО УЛУЧШЕНИЕ";
+                return false;
+            }
             if ((ItemCatalog.IsRelic(item) && hero.HasItem(item))
                 || (item == ItemId.BlackMarketGuard && hero.HasBlackMarketGuard))
             {
@@ -610,7 +615,11 @@ namespace Fbt.Core
         bool HasAlreadyFundedItem(Unit caster)
         {
             for (int i = 1; i < progress.Length; i++)
-                if (progress[i] > 0 && progress[i] >= CostInSeals((ItemId)i, caster)) return true;
+            {
+                var id = (ItemId)i;
+                if (ItemCatalog.IsBlackMarketExclusive(id) && !caster.MasterUpgraded) continue;
+                if (progress[i] > 0 && progress[i] >= CostInSeals(id, caster)) return true;
+            }
             return false;
         }
 

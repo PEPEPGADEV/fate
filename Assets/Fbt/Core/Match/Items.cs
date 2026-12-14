@@ -140,7 +140,6 @@ namespace Fbt.Core
             ItemId.Bat,
             ItemId.Kawarimi,
             ItemId.DoomShroom,
-            ItemId.Squash,
             ItemId.WardObserver,
             ItemId.WardSentry,
             ItemId.DustOfAppearance,
@@ -156,6 +155,7 @@ namespace Fbt.Core
             ItemId.Contract,
             ItemId.Strashilka,
             ItemId.CraftBeer,
+            ItemId.Squash,
         };
 
         public static readonly ItemId[] ProjectionSpecialItems =
@@ -259,7 +259,7 @@ namespace Fbt.Core
             wardSentryLifetime = AbilityVal(WardSentryKey, "lifetime", 420f);
             wardSentryTrueSightRange = AbilityVal(WardSentryKey, "true_sight_range", 1050f);
 
-            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 90f);
+            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 180f);
             danteClockDuration = AbilityVal(DanteClockKey, "duration", 5f);
 
             blinkDaggerCooldown = AbilityVal(BlinkDaggerKey, "custom_cooldown", 15f);
@@ -456,7 +456,17 @@ namespace Fbt.Core
         public static bool UsableInBuyPhase(ItemId id) => id == ItemId.Contract;
 
         /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
-        public static bool IsProjectionForbidden(ItemId id) => id == ItemId.BlackMarketGuard;
+        public static bool IsProjectionForbidden(ItemId id) => id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer;
+
+        /// <summary>True for items whose Shirou-projected copy is single-use and shatters with sound after one activation.</summary>
+        public static bool BreaksAfterSingleUseWhenProjected(ItemId id) =>
+            IsBlackMarketExclusive(id) && IsActive(id);
+
+        /// <summary>Starting charge count for an item, granting 1 charge to single-use Shirou projections (Zelretch Sword, Black Market actives).</summary>
+        public static ushort InitialChargesFor(ItemId id, bool projected) =>
+            projected && (id == ItemId.ZelretchSword || BreaksAfterSingleUseWhenProjected(id))
+                ? Math.Max((ushort)1, InitialCharges(id))
+                : InitialCharges(id);
 
         public static bool HasShopStock(ItemId id) => id == ItemId.WardObserver || id == ItemId.WardSentry;
 
@@ -477,7 +487,7 @@ namespace Fbt.Core
         public static bool IsBaseShopItem(ItemId id) => id switch
         {
             ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.GuardCharm or ItemId.VanishStep or ItemId.Kaleidoscope
-                or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi or ItemId.DoomShroom or ItemId.Squash
+                or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi or ItemId.DoomShroom
                 or ItemId.WardObserver or ItemId.WardSentry or ItemId.DustOfAppearance
                 or ItemId.TeterivBeer => true,
             _ => false,
@@ -492,7 +502,8 @@ namespace Fbt.Core
         public static bool IsBlackMarketExclusive(ItemId id) => id switch
         {
             ItemId.FatePig or ItemId.DanteClock or ItemId.BlackMarketGuard
-                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.CraftBeer => true,
+                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.CraftBeer
+                or ItemId.Squash => true,
             _ => false,
         };
 

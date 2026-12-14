@@ -239,7 +239,7 @@ namespace Fbt.Core.Tests
 
             var blackoutMod = HeiBlackoutModifier.Of(enemy);
             Assert.IsNotNull(blackoutMod);
-            Assert.AreEqual(650f, blackoutMod.VisionCap, 1e-3f);
+            Assert.AreEqual(900f, blackoutMod.VisionCap, 1e-3f);
 
             // Snapshot round-trip preserves active combo state.
             var mirrorActive = new Simulation(isAuthority: false, nav: nav);
@@ -365,14 +365,14 @@ namespace Fbt.Core.Tests
         {
             var nav = CreateArenaGrid();
             var sim = new Simulation(isAuthority: true, nav: nav);
-            sim.StartMatch(new Vector2(-900f, 0f), new Vector2(900f, 0f), new Vector2(900f, 0f),
+            sim.StartMatch(new Vector2(-900f, 0f), new Vector2(1100f, 0f), new Vector2(1100f, 0f),
                 startRoundImmediately: false, buyTime: 1.0f);
 
-            var hei = sim.Spawn(0, new Vector2(900f, 0f), 2000f, 330f, Loadouts.Hei);
+            var hei = sim.Spawn(0, new Vector2(1100f, 0f), 2000f, 330f, Loadouts.Hei);
             var enemyA = sim.Spawn(1, new Vector2(0f, 0f), 2000f, 300f, Loadouts.Billy);
-            var enemyB = sim.Spawn(1, new Vector2(1050f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var enemyB = sim.Spawn(1, new Vector2(1250f, 0f), 2000f, 300f, Loadouts.Ikki);
             var closeHeiAlly = sim.Spawn(0, new Vector2(440f, 0f), 2000f, 300f, Loadouts.Proto);
-            // Give Billy EagleEye (+300 vision) to prove 500 cap overrides flat vision bonuses too.
+            // Give Billy EagleEye (+300 vision) to prove 900 cap overrides flat vision bonuses too.
             Assert.IsTrue(sim.AddTalentCurrency(enemyA, TalentTier.White, 1));
             Assert.IsTrue(sim.UnlockTalent(enemyA, BillyTalents.EagleEye));
 
@@ -392,35 +392,35 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Rounds.InBuyPhase);
 
             // Reposition after round start and have enemyB place an allied Observer Ward right beside Hei.
-            hei.Position = new Vector2(900f, 0f);
+            hei.Position = new Vector2(1100f, 0f);
             enemyA.Position = new Vector2(0f, 0f);
-            enemyB.Position = new Vector2(1050f, 0f);
+            enemyB.Position = new Vector2(1250f, 0f);
             closeHeiAlly.Position = new Vector2(440f, 0f);
             Assert.IsTrue(sim.TryAddItem(enemyB, ItemId.WardObserver));
-            Assert.IsTrue(sim.Apply(enemyB, Order.UseItem(enemyB.FindItemSlot(ItemId.WardObserver), new Vector2(950f, 60f))));
+            Assert.IsTrue(sim.Apply(enemyB, Order.UseItem(enemyB.FindItemSlot(ItemId.WardObserver), new Vector2(1150f, 60f))));
             Run(sim, 0.25);
 
-            // 1) Enemy vision radius is strictly capped to 650 (even with Billy EagleEye +300).
-            Assert.AreEqual(650f, sim.GetUnitVision(enemyA).Radius, 1e-3f);
-            Assert.AreEqual(650f, sim.GetUnitVision(enemyB).Radius, 1e-3f);
+            // 1) Enemy vision radius is strictly capped to 900 (even with Billy EagleEye +300).
+            Assert.AreEqual(900f, sim.GetUnitVision(enemyA).Radius, 1e-3f);
+            Assert.AreEqual(900f, sim.GetUnitVision(enemyB).Radius, 1e-3f);
 
             // 2) enemyB is right next to Hei (150 u) -> enemyB personally sees Hei.
             Assert.IsTrue(sim.HasSightFor(enemyB, hei.Position));
             Assert.IsTrue(sim.IsVisibleTo(hei, enemyB));
 
-            // 3) enemyA is 900 u from Hei -> MUST NOT see Hei despite enemyB, Observer Ward, and team 1 base at (900, 0)!
+            // 3) enemyA is 1100 u from Hei (> 900 u) -> MUST NOT see Hei despite enemyB, Observer Ward, and team 1 base at (1100, 0)!
             Assert.IsFalse(sim.HasSightFor(enemyA, hei.Position),
                 "isolated enemy must NOT inherit sight from teammate, Observer Ward, or base spawn");
             Assert.IsFalse(sim.IsVisibleTo(hei, enemyA),
                 "isolated enemy must NOT see enemy hero spotted only by teammate or ward");
 
-            // 4) enemyA DOES see closeHeiAlly at 440 u (< 500 u personal vision).
+            // 4) enemyA DOES see closeHeiAlly at 440 u (< 900 u personal vision).
             Assert.IsTrue(sim.HasSightFor(enemyA, closeHeiAlly.Position));
             Assert.IsTrue(sim.IsVisibleTo(closeHeiAlly, enemyA));
 
             // 5) Isolated enemyA cannot issue unit-targeted attack onto Hei spotted only by enemyB.
             Assert.IsFalse(sim.Apply(enemyA, Order.AttackUnit(hei.Id, hei.Position)),
-                "isolated enemy must not target an enemy outside their personal 500 vision");
+                "isolated enemy must not target an enemy outside their personal 900 vision");
 
             // 6) Hei's own team retains normal un-capped shared vision (1800 u).
             Assert.IsFalse(sim.IsVisionIsolated(hei));
@@ -577,7 +577,7 @@ namespace Fbt.Core.Tests
                 sim.Step();
                 for (int ev = 0; ev < sim.Events.Count; ev++)
                     if (sim.Events[ev].Tick == sim.Tick && sim.Events[ev].Kind == SimEventKind.AbilityCue
-                        && sim.Events[ev].UnitId == hei.Id && sim.Events[ev].SecondaryId == HeiR.CueStrike)
+                        && sim.Events[ev].UnitId == hei.Id && sim.Events[ev].AbilityIndex == rIdx && sim.Events[ev].SecondaryId == HeiR.CueStrike)
                         rapidStrikeCues++;
                 if (!sawDash && hei.Dash != null)
                 {
@@ -594,13 +594,23 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(HeiTalents.ShadowExitStrikeCount, rapidStrikeCues, "Must fire 5 rapid R strikes before exiting shadow");
             Assert.IsTrue(sawDash, "After rapid R strikes, Hei must burst out in a directional dash");
             Assert.Less(hpAtDashStart, hpBefore, "Rapid R strikes + origin AoE must damage host");
+            Assert.IsTrue(hei.Dash.HitIds.Contains(enemy.Id), "Origin AoE must pre-register hit enemy on exit dash so dash cannot double-hit");
 
-            Run(sim, 0.25);
+            int dashStrikeHitCues = 0;
+            for (int t = 0; t < TestTime.Ticks(0.25); t++)
+            {
+                sim.Step();
+                for (int ev = 0; ev < sim.Events.Count; ev++)
+                    if (sim.Events[ev].Tick == sim.Tick && sim.Events[ev].Kind == SimEventKind.AbilityCue
+                        && sim.Events[ev].UnitId == hei.Id && sim.Events[ev].AbilityIndex == rIdx
+                        && sim.Events[ev].SecondaryId == HeiR.CueStrikeHit)
+                        dashStrikeHitCues++;
+            }
             Assert.IsNull(hei.Dash, "Shadow exit dash must finish cleanly within ~0.22s");
             float dashedDist = Vector2.Distance(exitOrigin, hei.Position);
             Assert.Greater(dashedDist, 220f, "Hei must dash cleanly ~280 u along cursor direction");
             Assert.Less(dashedDist, 330f, "Hei must stay close to the target rather than overshooting far away");
-            Assert.AreEqual(hpAtDashStart, enemy.Health, 1e-2f, "Origin AoE + dash must never double-hit the same enemy");
+            Assert.AreEqual(0, dashStrikeHitCues, "Origin AoE + dash must never double-hit the same enemy");
             Assert.IsTrue(enemy.IsStunned, "Shadow exit must stun struck enemies");
 
             Run(sim, 1.35);
@@ -719,8 +729,8 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(sim.Rounds.InBuyPhase);
             Assert.IsTrue(sim.Rounds.HasNoBuyPhase, "Solo Polygon (buyTime=0 / NoTimeLimit) must expose HasNoBuyPhase");
 
-            var hei = sim.Spawn(0, new Vector2(-400f, 0f), 2000f, 330f, Loadouts.Hei);
-            var enemy = sim.Spawn(1, new Vector2(400f, 0f), 2000f, 330f, Loadouts.Proto);
+            var hei = sim.Spawn(0, new Vector2(-500f, 0f), 2000f, 330f, Loadouts.Hei);
+            var enemy = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 330f, Loadouts.Proto);
             Assert.IsTrue(sim.GiveHeroRelic(hei));
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.ShadowInfiltration));

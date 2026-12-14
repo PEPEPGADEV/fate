@@ -742,7 +742,7 @@ namespace Fbt.View
                 if (!hv.PlayedMidSpinWhoosh && u >= 0.48f)
                 {
                     hv.PlayedMidSpinWhoosh = true;
-                    PlayHeiCueSfx(e, hv, unit, hidden: false, default, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.38f);
+                    PlayHeiCueSfx(e, hv, unit, hidden: false, default, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.56f);
                 }
 
                 Vector3 orbitWorld = default;

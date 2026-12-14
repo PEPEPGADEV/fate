@@ -593,21 +593,20 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void HeiF_ConsumingMultipleDaggersIncludingNearTip_ExtendsFlightDurationAndDistance()
+        public void HeiF_ConsumingMultipleDaggersIncludingNearTip_RefreshesFlightDurationAndDistance()
         {
             var nav = CreateOpenArenaGrid();
             var sim = new Simulation(isAuthority: true, nav: nav);
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
-            var foe = sim.Spawn(1, new Vector2(1080f, 0f), 4000f, 300f, Loadouts.Proto);
+            var foe = sim.Spawn(1, new Vector2(1380f, 0f), 4000f, 300f, Loadouts.Proto);
             var f = HeiF.Of(hei);
             var net = HeiDaggerNetwork.Of(hei);
             int fIdx = hei.Abilities.ToList().IndexOf(f);
 
-            // Place 2 daggers along F's path: one right near F's 760 u base tip (720 u) and one further at 920 u.
-            Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(720f, 0f))));
+            // Place 2 daggers along F's path: one at 460 u and one near F's 760 u base tip (720 u).
+            Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(460f, 0f))));
             Run(sim, 0.60);
-            hei.Position = new Vector2(220f, 0f);
-            Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(920f, 0f))));
+            Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(720f, 0f))));
             Run(sim, 0.60);
             Assert.AreEqual(2, net.Daggers.Count);
 
@@ -618,7 +617,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(hei, Order.Cast(fIdx, foe.Position)));
             float maxObservedDur = 0f;
             float maxObservedDist = 0f;
-            for (int t = 0; t < TestTime.Ticks(1.1); t++)
+            for (int t = 0; t < TestTime.Ticks(1.5); t++)
             {
                 sim.Step();
                 var proj = sim.ProjectileOf(hei, f);
@@ -629,10 +628,11 @@ namespace Fbt.Core.Tests
                 }
             }
 
-            Assert.AreEqual(0, net.Daggers.Count, "F flying through two chained daggers (including near tip) must consume both");
-            Assert.Greater(maxObservedDur, baseDur + 0.30f, "Consuming daggers must noticeably extend F projectile duration");
-            Assert.Greater(maxObservedDist, baseRange * 1.45f, "Consuming 2 daggers must extend F distance by +50%");
-            Assert.Less(foe.Health, 4000f, "Extended-duration F must travel past 1050 u and strike the enemy at 1080 u");
+            Assert.AreEqual(0, net.Daggers.Count, "F flying through a trail of two daggers must pick up BOTH daggers");
+            Assert.Greater(maxObservedDur, baseDur + 0.25f, "Refreshing flight along both daggers must extend F projectile duration");
+            Assert.AreEqual(720f + baseRange, maxObservedDist, 35f,
+                "Second dagger at 720 u must refresh remaining F range to full baseRange from 720 u (~1480 u)");
+            Assert.Less(foe.Health, 4000f, "Chained-trail F must reach and strike the enemy at 1380 u");
         }
 
         [Test]
@@ -769,6 +769,7 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(r.Vanished);
 
             // 2) Yellow 3 targeted R: basic dispel on locked target immediately cancels Vanished & remaining strikes!
+            HeiDaggerNetwork.Of(hei).OnRoundReset(sim, hei);
             Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Yellow, 1));
             Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.PhantomStorm));
             r.CooldownRemaining = 0f;
@@ -802,19 +803,20 @@ namespace Fbt.Core.Tests
             sim.Dispel(foe, strong: false, buffs: false, debuffs: true);
             Assert.IsTrue(r.ShadowActive, "Basic dispel must NOT break Red 1 ShadowActive before Hei starts striking");
 
-            // Trigger Red 1 exit strikes (ShadowBursting) -> basic dispel immediately cancels burst & exit dash/haste!
+            // Trigger Red 1 exit strikes (ShadowBursting) -> basic dispel immediately cancels burst & prevents 100% of accumulated damage!
             foe.Health = foe.MaxHealth;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, foe.Position + new Vector2(-300f, 0f))));
             Assert.IsTrue(r.ShadowBursting);
-            Run(sim, 0.12); // first burst strike fires
-            float hpMidBurst = foe.Health;
+            Run(sim, 0.25); // burst strikes fire visually and accumulate hits without dealing HP damage yet
+            Assert.GreaterOrEqual(r.StrikesFired, 1, "Red 1 burst must fire at least one strike before dispel");
+            Assert.AreEqual(foe.MaxHealth, foe.Health, 1e-2f, "Red 1 burst strikes must NOT deal HP damage before shadow exit");
             sim.Dispel(foe, strong: false, buffs: false, debuffs: true);
             Assert.IsFalse(r.ShadowBursting, "Basic dispel while Red 1 is striking must immediately cancel ShadowBursting");
             Assert.IsFalse(hei.IsHiddenFromMap, "Hei must emerge on the map immediately when Red 1 burst is dispelled");
             Assert.IsNull(hei.Dash, "Dispelled Red 1 burst must NOT trigger the explosive exit dash");
             Assert.IsNull(HeiShadowExitHasteModifier.Of(hei), "Dispelled Red 1 burst must NOT grant exit 700 MS haste");
             Run(sim, 1.20);
-            Assert.AreEqual(hpMidBurst, foe.Health, 1e-2f, "Dispelled Red 1 burst must deal zero further strikes or exit AoE damage");
+            Assert.AreEqual(foe.MaxHealth, foe.Health, 1e-2f, "Dispelled Red 1 burst must prevent 100% of accumulated strike and exit damage");
         }
 
         [Test]
@@ -831,7 +833,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.GiveHeroRelic(hei));
 
             var combo = HeiCombo.Of(hei);
-            Assert.AreEqual(650f, combo.EnemyVisionCap, 1e-3f);
+            Assert.AreEqual(900f, combo.EnemyVisionCap, 1e-3f);
             Assert.AreEqual(0f, combo.PropShockStun, 1e-3f);
             Assert.AreEqual(80f, combo.PropShockSlowPercent, 1e-3f);
             Assert.AreEqual(0.85f, combo.PropShockSlowDuration, 1e-3f);

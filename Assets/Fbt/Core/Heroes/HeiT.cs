@@ -344,9 +344,13 @@ namespace Fbt.Core
                 return true;
             }
 
-            if (!DaggerBoosted
-                && HeiDaggerNetwork.Of(caster)?.TryConsumeDaggerOnSegment(sim, caster, caster.Position, best.Position, MathF.Max(HitRadius, 105f), out _) == true)
-                DaggerBoosted = true;
+            if (HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net)
+            {
+                float hitR = MathF.Max(HitRadius, 105f);
+                int guard = 0;
+                while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, caster, caster.Position, best.Position, hitR, out _))
+                    DaggerBoosted = true;
+            }
 
             BeginContactHold(sim, caster, best);
             return true;
@@ -360,9 +364,13 @@ namespace Fbt.Core
             if (!sim.CanAffect(caster, target, isDirect: true))
                 return;
             var fromPos = caster.Dash is DashState d ? d.From : caster.Position;
-            if (!DaggerBoosted && caster.Dash?.Parried != true
-                && HeiDaggerNetwork.Of(caster)?.TryConsumeDaggerOnSegment(sim, caster, fromPos, target.Position, MathF.Max(HitRadius, 105f), out _) == true)
-                DaggerBoosted = true;
+            if (caster.Dash?.Parried != true && HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net)
+            {
+                float hitR = MathF.Max(HitRadius, 105f);
+                int guard = 0;
+                while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, caster, fromPos, target.Position, hitR, out _))
+                    DaggerBoosted = true;
+            }
             BeginContactHold(sim, caster, target);
         }
 
@@ -377,26 +385,45 @@ namespace Fbt.Core
             }
         }
 
-        internal override void FollowAfterDashes(Simulation sim, Unit caster)
+        protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
         {
-            if (sim == null || caster == null || !caster.IsAlive || DaggerBoosted || Holding)
+            if (sim == null || caster == null || !caster.IsAlive || Holding || dash == null
+                || !dash.Moved || dash.Parried || dash.PendingEnd != null || dash.HitTerrain)
                 return;
-            if (caster.Dash is DashState dash
-                && dash.AbilityIndex >= 0
-                && dash.AbilityIndex < caster.abilities.Count
-                && caster.abilities[dash.AbilityIndex] == this
-                && dash.Moved
-                && !dash.Parried
-                && dash.PendingEnd == null)
+            var net = HeiDaggerNetwork.Of(caster);
+            if (net == null) return;
+
+            var dir = Simulation.SafeDirection(fromPos, toPos, caster.Facing, out _);
+            float hitR = MathF.Max(HitRadius, 105f);
+            bool consumedAny = false;
+            float furthestAlong = float.NegativeInfinity;
+            int guard = 0;
+            while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, caster, fromPos, toPos, hitR, out var consumedPos))
             {
-                if (HeiDaggerNetwork.Of(caster)?.TryConsumeDaggerOnSegment(sim, caster, dash.From, caster.Position, MathF.Max(HitRadius, 105f), out _) == true)
-                {
-                    DaggerBoosted = true;
-                    var dir = Simulation.SafeDirection(dash.From, dash.Destination, caster.Facing, out _);
-                    float bonusDist = LungeDistance * (HeiTalents.DaggerConsumeTRangeMultiplier - 1f);
-                    float bonusDur = LungeSpeed > 1f ? bonusDist / LungeSpeed : 0.12f;
-                    dash.ExtendLinear(dash.Destination + dir * bonusDist, bonusDur);
-                }
+                consumedAny = true;
+                float along = Vector2.Dot(consumedPos - toPos, dir);
+                if (along > furthestAlong)
+                    furthestAlong = along;
+            }
+            if (!consumedAny) return;
+
+            DaggerBoosted = true;
+            Vector2 anchorPos = toPos + dir * furthestAlong;
+            Vector2 candidateDest = anchorPos + dir * LungeDistance;
+            Vector2 newDest = Vector2.Dot(candidateDest - dash.Destination, dir) > 0f
+                ? candidateDest
+                : dash.Destination;
+            float remDist = MathF.Max(0f, Vector2.Dot(newDest - toPos, dir));
+            float speed = dash.Speed > 1f ? dash.Speed : LungeSpeed;
+            float baseDur = speed > 1f ? LungeDistance / speed + 0.04f : 0.20f;
+            float minRemDur = speed > 1f ? remDist / speed + 0.04f : 0.20f;
+            float refreshedDur = dash.Elapsed + MathF.Max(baseDur, minRemDur);
+            dash.RefreshLinear(newDest, refreshedDur, clearArrived: remDist > 1f);
+
+            if (HasConductiveEnemyInCorridor(sim, caster, dir))
+            {
+                int boostedLvl = Simulation.BoostCombatLevel(caster, CombatLevel + 1, out int clampDelta);
+                dash.UpgradeLevel(boostedLvl, (sbyte)clampDelta);
             }
         }
 

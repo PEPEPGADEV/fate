@@ -161,6 +161,7 @@ namespace Fbt.View
                         case SimEventKind.DefensePierced:
                         case SimEventKind.AttackClash:
                         case SimEventKind.ItemUse:
+                        case SimEventKind.ItemBroken:
                         case SimEventKind.RelicAcquired:
                         case SimEventKind.ItemEffect:
                         case SimEventKind.DashHit:
@@ -388,6 +389,25 @@ namespace Fbt.View
                                 dashed: false, endScale: 1.55f);
                             string plantClip = (ev.Id & 1u) == 0u ? "Items/Squash/plant" : "Items/Squash/plant2";
                             PlayPositionalSound(plantClip, plantPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 28f, maxDist: 110f);
+                        }
+                    }
+                    break;
+                }
+                case SimEventKind.ItemBroken:
+                {
+                    bool hasWorldPos = ev.Position != default;
+                    var worldPos = hasWorldPos ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                    bool posVisible = hasWorldPos ? IsPointVisible(ev.Position) : !hidden;
+                    if (!hidden || own || posVisible)
+                    {
+                        PlayPositionalSound("MetalBat/Sfx/mb_sfx_prop_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.92f, minDist: 26f, maxDist: 95f);
+                        if (posVisible || own)
+                        {
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 68f, 0.28f,
+                                new Color(0.95f, 0.62f, 0.24f, 0.50f),
+                                new Color(0.45f, 0.88f, 1.00f, 0.82f),
+                                dashed: true, endScale: 1.45f);
                         }
                     }
                     break;

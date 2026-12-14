@@ -15,7 +15,7 @@
 		{
 			"custom_cast_time"                          "0.75"
 			"linger_duration"                           "0.6"
-			"custom_cooldown"                           "20"
+			"custom_cooldown"                           "25"
 			"range"                                     "1200"
 			"speed"                                     "1500"
 			"pipe_radius"                               "28"
@@ -31,7 +31,7 @@
 			"sword_carry_distance"                      "360"
 			"sword_carry_duration"                      "0.27"
 			"orbit_duration"                            "25"
-			"orbit_regen_interval"                      "3"
+			"orbit_regen_interval"                      "5"
 			"orbit_detect_radius"                       "880"
 			"orbit_intercept_collision_radius"          "32"
 			"enemy_cast_range"                          "900"

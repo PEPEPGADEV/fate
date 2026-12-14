@@ -283,6 +283,185 @@ namespace Fbt.View
         }
 
         /// <summary>
+        /// Searches for the highest valid 3D obstacle surface at the click location (preferring rooftops, roof ridges,
+        /// and lamp tops over lower walls or street level beside them).
+        /// </summary>
+        internal bool TryFindHighestObstacleAtClick(
+            Ray ray, Vector3 clickGroundWorld, Vector3 casterWorld, float maxRangeMeters, bool useSnap,
+            out Vector3 worldHit, out Vector3 worldNormal)
+        {
+            worldHit = default;
+            worldNormal = Vector3.up;
+            EnsureGrappleObstacles();
+            if (grappleObstacles.Count == 0) return false;
+
+            float rangeLimit = maxRangeMeters + 0.65f;
+            float rangeLimitSq = rangeLimit * rangeLimit;
+
+            Vector3 directHit = default;
+            Vector3 directNormal = Vector3.up;
+            bool hasDirect = useSnap
+                ? TryRayObstacleWithSnap(ray, casterWorld, maxRangeMeters, out directHit, out directNormal)
+                : TryRayObstacle(ray, casterWorld, maxRangeMeters, out directHit, out directNormal);
+
+            float bestY = hasDirect ? directHit.y : float.NegativeInfinity;
+            Vector3 bestHit = directHit;
+            Vector3 bestNormal = hasDirect ? directNormal : Vector3.up;
+            bool found = hasDirect;
+
+            const float innerR = 0.85f;
+            if (hasDirect)
+            {
+                if (TryRayObstacleVertical(directHit.x, directHit.z, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal))
+                    found = true;
+
+                float hnX = directNormal.x, hnZ = directNormal.z;
+                float hnSq = hnX * hnX + hnZ * hnZ;
+                if (hnSq > 0.04f)
+                {
+                    float invHn = 1f / MathF.Sqrt(hnSq);
+                    if (TryRayObstacleVertical(directHit.x - hnX * invHn * 0.45f, directHit.z - hnZ * invHn * 0.45f,
+                        casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal))
+                        found = true;
+                }
+
+                if (TryRayObstacleVertical(directHit.x + innerR, directHit.z, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(directHit.x - innerR, directHit.z, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(directHit.x, directHit.z + innerR, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(directHit.x, directHit.z - innerR, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+            }
+            else
+            {
+                float cx = clickGroundWorld.x, cz = clickGroundWorld.z;
+                if (TryRayObstacleVertical(cx, cz, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(cx + innerR, cz, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(cx - innerR, cz, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(cx, cz + innerR, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(cx, cz - innerR, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+
+                float diag = (useSnap ? 1.75f : 1.25f) * 0.70710678f;
+                if (TryRayObstacleVertical(cx + diag, cz + diag, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(cx - diag, cz + diag, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(cx + diag, cz - diag, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+                if (TryRayObstacleVertical(cx - diag, cz - diag, casterWorld, rangeLimitSq, ref bestY, ref bestHit, ref bestNormal)) found = true;
+            }
+
+            if (!found) return false;
+            worldHit = bestHit;
+            worldNormal = bestNormal;
+            return true;
+        }
+
+        bool TryRayObstacleVertical(
+            float worldX, float worldZ, Vector3 casterWorld, float rangeLimitSq,
+            ref float bestY, ref Vector3 bestHit, ref Vector3 bestNormal)
+        {
+            float hdx = worldX - casterWorld.x, hdz = worldZ - casterWorld.z;
+            float horizSq = hdx * hdx + hdz * hdz;
+            if (horizSq > rangeLimitSq || horizSq < 0.45f * 0.45f) return false;
+
+            string activeZone = string.IsNullOrEmpty(shownZone) ? ArenaZone : shownZone;
+            // Require a small vertical gain over an existing hit so flat-roof float jitter keeps the cursor's exact XZ.
+            float colBestY = float.IsNegativeInfinity(bestY) ? float.NegativeInfinity : bestY + 0.02f;
+            bool hitAny = false;
+
+            for (int i = 0; i < grappleObstacles.Count; i++)
+            {
+                var e = grappleObstacles[i];
+                if (e.Renderer == null || e.Mesh == null || e.Zone != activeZone || !e.Renderer.gameObject.activeInHierarchy)
+                    continue;
+
+                var wb = e.WorldBounds;
+                if (wb.max.y <= colBestY || worldX < wb.min.x || worldX > wb.max.x || worldZ < wb.min.z || worldZ > wb.max.z)
+                    continue;
+
+                float rayOriginY = wb.max.y + 1.0f;
+                var ray = new Ray(new Vector3(worldX, rayOriginY, worldZ), Vector3.down);
+                var tr = e.Renderer.transform;
+                var w2l = tr.worldToLocalMatrix;
+                var l2w = tr.localToWorldMatrix;
+
+                Vector3 localOrigin = w2l.MultiplyPoint3x4(ray.origin);
+                Vector3 localDir = w2l.MultiplyVector(ray.direction);
+                float localDirLen = localDir.magnitude;
+                if (localDirLen < 1e-6f) continue;
+                Vector3 localDirNorm = localDir / localDirLen;
+
+                if (!TryClipRayToAabb(localOrigin, localDirNorm, e.LocalBounds.min, e.LocalBounds.max, out float tEnterLocal, out float tExitLocal))
+                    continue;
+
+                float localBestT = float.IsNegativeInfinity(colBestY) ? float.PositiveInfinity : MathF.Max(0.01f, rayOriginY - colBestY);
+                float worldBoundsT = tEnterLocal / localDirLen;
+                if (worldBoundsT >= localBestT) continue;
+
+                if (e.Mesh.isReadable)
+                {
+                    if (!e.MeshDataCached) BuildMeshSpatialGrid(e);
+                    var verts = e.Verts;
+                    var tris = e.Tris;
+                    if (verts == null || tris == null || tris.Length < 3) continue;
+
+                    if (e.HasGrid)
+                    {
+                        float tMaxLocal = MathF.Min(tExitLocal, localBestT * localDirLen);
+                        Vector3 candHit = default;
+                        Vector3 candNormal = Vector3.up;
+                        if (RaycastGridTriangles(e, ray, localOrigin, localDirNorm, localDirLen, tEnterLocal, tMaxLocal,
+                            l2w, casterWorld, rangeLimitSq, ref localBestT, ref candHit, ref candNormal)
+                            && candHit.y > colBestY)
+                        {
+                            colBestY = bestY = candHit.y;
+                            bestHit = candHit;
+                            bestNormal = candNormal.y < 0f ? -candNormal : candNormal;
+                            hitAny = true;
+                        }
+                    }
+                    else
+                    {
+                        for (int t = 0; t + 2 < tris.Length; t += 3)
+                        {
+                            var v0 = verts[tris[t]];
+                            var v1 = verts[tris[t + 1]];
+                            var v2 = verts[tris[t + 2]];
+                            if (!IntersectRayTriangle(localOrigin, localDirNorm, v0, v1, v2, out float localT, out var localN))
+                                continue;
+                            float worldT = localT / localDirLen;
+                            if (worldT <= 0.01f || worldT >= localBestT) continue;
+
+                            Vector3 wHit = ray.origin + ray.direction * worldT;
+                            if (wHit.y <= colBestY || !IsValidObstacleHit(wHit, casterWorld, rangeLimitSq)) continue;
+
+                            localBestT = worldT;
+                            colBestY = bestY = wHit.y;
+                            bestHit = wHit;
+                            Vector3 wn = l2w.MultiplyVector(localN);
+                            if (wn.y < 0f) wn = -wn;
+                            bestNormal = wn.sqrMagnitude > 1e-6f ? wn.normalized : Vector3.up;
+                            hitAny = true;
+                        }
+                    }
+                }
+                else
+                {
+                    float worldT = MathF.Max(0.01f, worldBoundsT);
+                    if (worldT < localBestT)
+                    {
+                        Vector3 wHit = ray.origin + ray.direction * worldT;
+                        if (wHit.y > colBestY && IsValidObstacleHit(wHit, casterWorld, rangeLimitSq))
+                        {
+                            colBestY = bestY = wHit.y;
+                            bestHit = wHit;
+                            bestNormal = Vector3.up;
+                            hitAny = true;
+                        }
+                    }
+                }
+            }
+
+            return hitAny;
+        }
+
+        /// <summary>
         /// Casts <paramref name="ray"/> against active zone obstacle meshes (rooftops, walls, trees, streetlamps, props),
         /// returning the nearest valid 3D surface hit within <paramref name="maxRangeMeters"/> of <paramref name="casterWorld"/>.
         /// </summary>

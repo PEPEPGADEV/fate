@@ -82,8 +82,8 @@ namespace Fbt.View
                     }
                 }
 
-                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.BladeSlash, "Billy/Knives/knife_backstab_metal", 0.46f, allowPositionalWhenHidden: spotVisible);
-                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.CableMotion, "Vespa/vespa_w_dash", 0.32f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.BladeSlash, "Billy/Knives/knife_backstab_metal", 0.64f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.CableMotion, "Vespa/vespa_w_dash", 0.50f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(2.0f, 0.08f);
                 return;
             }
@@ -117,7 +117,7 @@ namespace Fbt.View
                     }
                 }
 
-                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_toss_flick", 0.44f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_toss_flick", 0.62f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(1.4f, 0.06f);
                 return;
             }
@@ -137,7 +137,8 @@ namespace Fbt.View
                 if (spotVisible)
                     SpawnHeiAirComboSlashFx(e, unit, w, airCenter, slashIdx, slashClip);
 
-                PlayHeiCueSfxVariant(e, hv, unit, hidden, airCenter, HeiSfxChannel.BladeSlash, PickHeiKnifeSlashClip, 0.46f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfxVariant(e, hv, unit, hidden, airCenter, HeiSfxChannel.BladeSlash, PickHeiStormSlashClip, 0.68f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfxVariant(e, hv, unit, hidden, airCenter, HeiSfxChannel.BladePlant, PickHeiBladeHitClip, 0.54f, cooldownSec: 0.055f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(1.5f, 0.06f);
                 return;
             }
@@ -156,7 +157,7 @@ namespace Fbt.View
                     SpawnHeiBlinkTrace(airCenter + Vector3.up * 0.40f, plungeGround, duration: 0.26f);
                 }
 
-                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.44f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.62f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(1.8f, 0.07f);
             }
         }
@@ -370,7 +371,7 @@ namespace Fbt.View
                 {
                     Vector3 handPos = hv?.HandBone != null ? hv.HandBone.position : e.Transform.position + Vector3.up * 1.05f;
                     SpawnHeiQElectricSnap(handPos, scale: 1.05f, duration: 0.20f);
-                    PlayHeiCueSfx(e, hv, unit, hidden, handPos, HeiSfxChannel.CableMotion, "Billy/Knives/bknife_spin02", 0.24f, allowPositionalWhenHidden: false);
+                    PlayHeiCueSfx(e, hv, unit, hidden, handPos, HeiSfxChannel.CableMotion, "Billy/Knives/bknife_spin02", 0.38f, allowPositionalWhenHidden: false);
                 }
                 return;
             }
@@ -384,7 +385,7 @@ namespace Fbt.View
                     Vector3 blinkPos = blinkGround + Vector3.up * 1.4f;
                     SpawnHeiQElectricSnap(blinkPos, scale: 1.15f, duration: 0.22f);
                     TriggerHeiShadowDeparture(e, unit, blinkGround);
-                    PlayHeiCueSfx(e, hv, unit, hidden, blinkPos, HeiSfxChannel.BlinkStep, "MetalBat/Sfx/mb_sfx_blink", 0.34f, allowPositionalWhenHidden: spotVis);
+                    PlayHeiCueSfx(e, hv, unit, hidden, blinkPos, HeiSfxChannel.BlinkStep, "MetalBat/Sfx/mb_sfx_blink", 0.58f, allowPositionalWhenHidden: spotVis);
                 }
                 return;
             }
@@ -429,8 +430,8 @@ namespace Fbt.View
                         }
                     }
 
-                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", 0.46f, allowPositionalWhenHidden: true);
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, ground, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.34f, allowPositionalWhenHidden: true);
+                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_crash", 0.76f, allowPositionalWhenHidden: true);
+                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_drop", 0.62f, allowPositionalWhenHidden: true);
                 }
                 if (!hidden) PlayHeiSlamLandingAnim(e, unit, 0.26f);
                 if (own && !hidden) FollowCamera.Shake(3.8f, 0.16f);

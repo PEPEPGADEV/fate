@@ -63,7 +63,7 @@ namespace Fbt.Core
                 w.Write((sbyte)ev.AbilityIndex);
                 if (ev.Kind == SimEventKind.DashEnd) { w.Write((byte)ev.DashEnd); w.Write(ev.SecondaryId); }
                 else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemUse
-                    || ev.Kind == SimEventKind.DefensePierced || ev.Kind == SimEventKind.AttackClash) Write(w, ev.Position);
+                    || ev.Kind == SimEventKind.ItemBroken || ev.Kind == SimEventKind.DefensePierced || ev.Kind == SimEventKind.AttackClash) Write(w, ev.Position);
                 else if (ev.Kind == SimEventKind.HeroKilled || ev.Kind == SimEventKind.FakeHeroKilled || ev.Kind == SimEventKind.DashHit) w.Write((short)ev.SecondaryId);
                 else if (ev.Kind == SimEventKind.AbilityCue || ev.Kind == SimEventKind.ItemEffect) { w.Write((short)ev.SecondaryId); Write(w, ev.Position); }
                 else if (ev.Kind == SimEventKind.CastStart || ev.Kind == SimEventKind.CastExecute) w.Write(ev.SecondaryId);
@@ -235,7 +235,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.PropShocked)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.ItemBroken)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 if (kind == SimEventKind.PropShocked)
@@ -251,7 +251,7 @@ namespace Fbt.Core
                     continue;
                 }
                 int ability;
-                if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired || kind == SimEventKind.ItemEffect)
+                if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired || kind == SimEventKind.ItemEffect || kind == SimEventKind.ItemBroken)
                 {
                     sbyte itemVal = r.ReadSByte();
                     if (itemVal < 1 || itemVal > (int)ItemCatalog.MaxItemId) throw new InvalidDataException("Bad item event.");
@@ -277,7 +277,7 @@ namespace Fbt.Core
                     if (secondaryId < 0) throw new InvalidDataException("Bad event dash seq.");
                 }
                 else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemUse
-                    || kind == SimEventKind.DefensePierced || kind == SimEventKind.AttackClash)
+                    || kind == SimEventKind.ItemBroken || kind == SimEventKind.DefensePierced || kind == SimEventKind.AttackClash)
                 {
                     pos = ReadFiniteVector(r, "event position");
                 }

@@ -762,7 +762,7 @@ namespace Fbt.View
                     break;
                 }
                 case ShiroSwordBarrage:
-                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: мечи LVL 2", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: мечи LVL 1", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Этап 5 + Улучшение: орбита мечей (25 с)", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag("Этап 7: 4 самонаводящихся меча · замедление −30%/меч", CodexTagKind.Upgrade));
                     break;
@@ -824,7 +824,6 @@ namespace Fbt.View
                         CreateItemEntry(ItemId.VanishStep),
                         CreateItemEntry(ItemId.Kaleidoscope),
                         CreateItemEntry(ItemId.DoomShroom, extraTag: new CodexTag("Расходуемый · взрыв при смерти", CodexTagKind.Neutral)),
-                        CreateItemEntry(ItemId.Squash, extraTag: new CodexTag("Расходуемый · ловушка", CodexTagKind.Neutral)),
                     },
                 },
                 new CodexItemGroup

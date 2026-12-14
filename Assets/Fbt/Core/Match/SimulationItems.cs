@@ -65,6 +65,7 @@ namespace Fbt.Core
 
         void ConsumeItemCharge(Unit hero, int slot, ItemId id, float cd)
         {
+            bool breakProjectedBm = hero.inventory[slot].Projected && ItemCatalog.BreaksAfterSingleUseWhenProjected(id);
             int charges = hero.inventory[slot].Charges - 1;
             if (charges <= 0)
             {
@@ -77,6 +78,8 @@ namespace Fbt.Core
                 hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0; hero.inventory[slot].RefundUnitCost = 0;
                 StartItemCooldown(hero, slot, id, cd);
             }
+            if (breakProjectedBm)
+                EmitEvent(hero.Id, SimEventKind.ItemBroken, (int)id, position: hero.Position);
         }
 
         public const float ItemCastTurnToleranceCos = 0.98f;
@@ -847,7 +850,10 @@ namespace Fbt.Core
                     SavedZenitsuCharge = rewindRes != null ? rewindRes.CaptureClockResource() : -1f,
                 });
             }
-            StartItemCooldown(hero, slot, ItemId.DanteClock, ItemCatalog.DanteClockCooldown);
+            if (hero.inventory[slot].Projected)
+                ConsumeItemCharge(hero, slot, ItemId.DanteClock, ItemCatalog.DanteClockCooldown);
+            else
+                StartItemCooldown(hero, slot, ItemId.DanteClock, ItemCatalog.DanteClockCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DanteClock);
         }
 
@@ -911,7 +917,12 @@ namespace Fbt.Core
             if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return;
             for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
                 if (hero.inventory[s].Id == ItemId.BlinkDagger)
+                {
+                    bool projected = hero.inventory[s].Projected;
                     hero.inventory[s].Clear();
+                    if (projected)
+                        EmitEvent(hero.Id, SimEventKind.ItemBroken, (int)ItemId.BlinkDagger, position: hero.Position);
+                }
         }
 
         // ── Kiritsugu Black Market Auction (black_market.lua) ────────────────

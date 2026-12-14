@@ -149,7 +149,7 @@ namespace Fbt.Core
                 }
 
                 int level = Simulation.BoostCombatLevel(caster, recast.CombatLevel, out int clampDelta);
-                float yankRawDmg = caster.Agility * 0.25f;
+                float yankRawDmg = caster.Agility * 0.25f * HeiQ.EffectiveQDamageScale(caster);
                 float estDmg = sim.EstimateHitDamage(caster, victim, yankRawDmg, magical: true);
                 var def = sim.ResolveDefense(victim, level, dirToVictim, caster.Position,
                     canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
@@ -549,7 +549,7 @@ namespace Fbt.Core
                 if (!sim.CanAffect(caster, victim, isDirect: true)) return;
 
                 int level = Simulation.BoostCombatLevel(caster, recast?.CombatLevel ?? 1, out int clampDelta);
-                float rawDmg = caster.Agility * (fromGround ? (recast?.PullDamageAgiMult ?? 0.42f) : TowUnitThrowAgiMult);
+                float rawDmg = caster.Agility * (fromGround ? (recast?.PullDamageAgiMult ?? 0.42f) : TowUnitThrowAgiMult) * HeiQ.EffectiveQDamageScale(caster);
                 float estDmg = sim.EstimateHitDamage(caster, victim, rawDmg, magical: true);
                 var def = sim.ResolveDefense(victim, level, aimDir, caster.Position,
                     canParry: false, out _, isProjectile: false, blockedDamage: estDmg,

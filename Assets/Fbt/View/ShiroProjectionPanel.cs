@@ -46,7 +46,9 @@ namespace Fbt.View
 
         int boundAbilityIndex = 4;
         string builtHeroLoadout, shownBpReject;
+        Label bmGroupTitle;
         int shownSubGoldPerMana = -1, shownSubSecTenths = -1, shownSubBmBonus = -1, shownSubMaxFree = -1;
+        int shownMasterUpgraded = -1;
         ItemId hoveredItem, lastHoveredItem, shownActiveItem, shownInspectedItem = (ItemId)255;
         float feedbackUntil, bpReticleProgress;
         Simulation currentWorld;
@@ -239,6 +241,7 @@ namespace Fbt.View
         void InvalidateCaches()
         {
             shownMana = shownMaxMana = shownFree = shownMaxFree = shownStage = shownDiscount = shownWtf = -1;
+            shownMasterUpgraded = -1;
             shownActiveTenths = shownActiveDone = shownBpCost = shownBpDone = shownBpPlanned = shownBpFreeUsed = shownBpTenths = -1;
             shownActiveItem = ItemId.None;
             shownInspectedItem = (ItemId)255;
@@ -260,8 +263,9 @@ namespace Fbt.View
             cards.Clear();
 
             int bmBonus = proj is ShiroProjection sp ? sp.BlackMarketCostBonusPercent : 75;
+            bmGroupTitle = null;
             AddGroup("Лавка базы", ItemCatalog.BaseShopItems, ItemCategory.BaseShop, isFirst: true, headClass: null);
-            AddGroup($"Чёрный рынок (+{bmBonus}%)", ItemCatalog.BlackMarketExclusives, ItemCategory.BlackMarket, isFirst: false, headClass: "head-market");
+            bmGroupTitle = AddGroup($"Чёрный рынок (+{bmBonus}%)", ItemCatalog.BlackMarketExclusives, ItemCategory.BlackMarket, isFirst: false, headClass: "head-market");
 
             var relic = hero != null ? ItemCatalog.RelicForHero(hero.Loadout) : ItemId.None;
             if (relic != ItemId.None)
@@ -278,18 +282,19 @@ namespace Fbt.View
             InvalidateCaches();
         }
 
-        void AddGroup(string heading, ItemId[] items, ItemCategory defaultCat, bool isFirst, string headClass)
+        Label AddGroup(string heading, ItemId[] items, ItemCategory defaultCat, bool isFirst, string headClass)
         {
             var visible = new List<ItemId>(items.Length);
             for (int i = 0; i < items.Length; i++)
                 if (!ItemCatalog.IsProjectionForbidden(items[i]))
                     visible.Add(items[i]);
-            if (visible.Count == 0) return;
+            if (visible.Count == 0) return null;
 
             var head = El("shiro-group-head");
             if (isFirst) head.AddToClassList("group-first");
             if (headClass != null) head.AddToClassList(headClass);
-            head.Add(Lbl(heading.ToUpperInvariant(), "shiro-group-title"));
+            var titleLbl = Lbl(heading.ToUpperInvariant(), "shiro-group-title");
+            head.Add(titleLbl);
             head.Add(El("shiro-group-line"));
             head.Add(Lbl(visible.Count.ToString(), "shiro-group-count"));
             groupsHost.Add(head);
@@ -305,6 +310,7 @@ namespace Fbt.View
                 cards.Add(card);
             }
             groupsHost.Add(grid);
+            return titleLbl;
         }
 
         ItemCard CreateCard(ItemId item, ItemCategory cat, bool wide)
@@ -406,9 +412,22 @@ namespace Fbt.View
             int mana = master.MasterMana, maxMana = Math.Max(1, master.MasterMaxMana);
             int free = proj.FreeProjections, maxFree = Math.Max(0, proj.MaxFreeProjections);
             int discount = proj.DiscountPercent(master), wtfFlag = world.Wtf ? 1 : 0;
+            int upgFlag = master.MasterUpgraded ? 1 : 0;
             int stage = ShiroEvolutionModifier.Of(master)?.HighestStage ?? ResolveHighestStage(master);
 
             bool detailsDirty = false;
+            if (upgFlag != shownMasterUpgraded)
+            {
+                shownMasterUpgraded = upgFlag;
+                detailsDirty = true;
+                if (bmGroupTitle != null)
+                {
+                    int bmBonus = proj is ShiroProjection spUpg ? spUpg.BlackMarketCostBonusPercent : 75;
+                    bmGroupTitle.text = master.MasterUpgraded
+                        ? $"ЧЁРНЫЙ РЫНОК (+{bmBonus}%)"
+                        : $"ЧЁРНЫЙ РЫНОК (+{bmBonus}% · НУЖНО УЛУЧШЕНИЕ МАСТЕРА)";
+                }
+            }
             if (stage != shownStage) { shownStage = stage; stagePill.text = $"ЭТАП {stage} / 7"; }
             if (discount != shownDiscount)
             {
@@ -551,7 +570,7 @@ namespace Fbt.View
                         .Summary("Наведите на предмет для структурного анализа или нажмите ЛКМ, чтобы Широ появился за спиной героя и влил бесплатные проекции и Командные Печати.")
                         .Stat("Скидка этапов", $"{DescriptionBlocks.Guard("−5%")} за этап {DescriptionBlocks.Muted("(складывается с −25% на 5 этапе)")}")
                         .Stat("Беспл. проекции", $"с 3 этапа: {DescriptionBlocks.Guard("+1")} каждый раунд {DescriptionBlocks.Muted("(до 3, тратятся раньше печатей)")}")
-                        .Note($"Предметы Чёрного рынка стоят на +{idleBmBonus}% дороже · прогресс проекции сохраняется.")
+                        .Note($"Предметы Чёрного рынка требуют Улучшения Мастера, стоят на +{idleBmBonus}% дороже, а активные ломаются после 1 использования · прогресс проекции сохраняется.")
                         .ToString(),
                     compact: true);
                 bpDescScroll.scrollOffset = Vector2.zero;
@@ -629,6 +648,8 @@ namespace Fbt.View
                         .Note("1 заряд · исчезает после использования · нельзя продать за золото.")
                         .ToString()
                     : ItemVisual.DescribeItem(item, currentWorld, currentHero);
+                if (ItemCatalog.BreaksAfterSingleUseWhenProjected(item))
+                    desc = DescriptionBlocks.AppendHint(desc, "Воссозданная копия с Чёрного рынка: 1 использование, затем ломается · требует Улучшения Мастера.");
                 DescriptionBlocks.Populate(bpDescHost, desc, compact: true);
                 bpDescScroll.scrollOffset = Vector2.zero;
             }

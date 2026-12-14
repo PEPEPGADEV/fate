@@ -280,10 +280,28 @@ namespace Fbt.Core
 
             var nav = sim?.Nav;
             float casterGround = GroundAt(sim, caster.Position);
+            float searchSq = ObstacleSearchRadius * ObstacleSearchRadius;
+            float minCasterDist = MinRange * 0.5f;
 
-            // 1. Check nearby dynamic & static street props right around the click.
-            float bestPropDistSq = ObstacleSearchRadius * ObstacleSearchRadius;
-            bool foundProp = false;
+            bool hasBest = false;
+            Vector2 bestXY = default;
+            float bestZ = float.NegativeInfinity;
+            float bestClickDistSq = float.PositiveInfinity;
+
+            void ConsiderCandidate(Vector2 candXY, float candZ, float candClickDistSq)
+            {
+                if (!hasBest
+                    || candZ > bestZ + 1e-2f
+                    || (MathF.Abs(candZ - bestZ) <= 1e-2f && candClickDistSq < bestClickDistSq))
+                {
+                    hasBest = true;
+                    bestXY = candXY;
+                    bestZ = candZ;
+                    bestClickDistSq = candClickDistSq;
+                }
+            }
+
+            // 1. Evaluate all dynamic street props within ObstacleSearchRadius.
             if (sim != null)
             {
                 var dynProps = sim.DynamicProps;
@@ -292,24 +310,25 @@ namespace Fbt.Core
                     var dp = dynProps[i];
                     if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
                     float dToCaster = Vector2.Distance(caster.Position, dp.Position);
-                    if (dToCaster < MinRange * 0.5f || dToCaster > MaxRange) continue;
+                    if (dToCaster < minCasterDist || dToCaster > MaxRange) continue;
                     float dClickSq = Vector2.DistanceSquared(groundPoint, dp.Position);
-                    if (dClickSq < bestPropDistSq)
-                    {
-                        bestPropDistSq = dClickSq;
-                        anchorXY = dp.Position;
-                        float h = nav != null && nav.IsLoaded && dp.Id >= 0 && dp.Id < nav.PropCount
-                            ? nav.Props[dp.Id].Height
-                            : MapPropDef.DefaultHeight(dp.Kind);
-                        anchorZ = GroundAt(sim, dp.Position) + dp.CurrentHeight + MathF.Max(MinAnchorHeightAboveGround, h);
-                        foundProp = true;
-                    }
+                    if (dClickSq > searchSq) continue;
+                    float h = nav != null && nav.IsLoaded && dp.Id >= 0 && dp.Id < nav.PropCount
+                        ? nav.Props[dp.Id].Height
+                        : MapPropDef.DefaultHeight(dp.Kind);
+                    float z = GroundAt(sim, dp.Position) + dp.CurrentHeight + MathF.Max(MinAnchorHeightAboveGround, h);
+                    ConsiderCandidate(dp.Position, z, dClickSq);
                 }
             }
 
             if (nav == null || !nav.IsLoaded)
             {
-                if (foundProp) return true;
+                if (hasBest)
+                {
+                    anchorXY = bestXY;
+                    anchorZ = bestZ;
+                    return true;
+                }
                 if (!Simulation.TryDirection(caster.Position, groundPoint, out var dir, out double dist))
                     return false;
                 float clamped = Math.Clamp((float)dist, MinRange, MaxRange);
@@ -318,6 +337,7 @@ namespace Fbt.Core
                 return true;
             }
 
+            // 2. Evaluate all static street props within ObstacleSearchRadius.
             var props = nav.Props;
             for (int i = 0; i < props.Length; i++)
             {
@@ -325,71 +345,48 @@ namespace Fbt.Core
                 if (sim != null && (sim.FindDynamicProp(prop.Id) != null || !sim.IsMapPropAvailable(prop.Id)))
                     continue;
                 float dToCaster = Vector2.Distance(caster.Position, prop.Position);
-                if (dToCaster < MinRange * 0.5f || dToCaster > MaxRange) continue;
+                if (dToCaster < minCasterDist || dToCaster > MaxRange) continue;
                 float dClickSq = Vector2.DistanceSquared(groundPoint, prop.Position);
-                if (dClickSq < bestPropDistSq)
-                {
-                    bestPropDistSq = dClickSq;
-                    anchorXY = prop.Position;
-                    anchorZ = prop.GroundZ + MathF.Max(MinAnchorHeightAboveGround, prop.Height);
-                    foundProp = true;
-                }
+                if (dClickSq > searchSq) continue;
+                float z = prop.GroundZ + MathF.Max(MinAnchorHeightAboveGround, prop.Height);
+                ConsiderCandidate(prop.Position, z, dClickSq);
             }
-            if (foundProp) return true;
 
-            // 2. Check if clicked point (or immediate obstacle perimeter within search radius) is an obstacle cell.
+            // 3. Evaluate all obstacle / building cells within ObstacleSearchRadius and pick the highest elevation overall.
             float clickDist = Vector2.Distance(caster.Position, groundPoint);
-            if (clickDist >= MinRange * 0.5f && clickDist <= MaxRange)
+            if (clickDist <= MaxRange + ObstacleSearchRadius)
             {
-                if (TryFindNearestObstacleCell(nav, caster.Position, groundPoint, ObstacleSearchRadius, out var obsPt, out float obsZ))
+                if (clickDist >= minCasterDist && clickDist <= MaxRange && IsObstaclePoint(nav, groundPoint))
                 {
-                    anchorXY = obsPt;
-                    anchorZ = obsZ;
-                    return true;
+                    float obsZ = MathF.Max(casterGround + 320f, nav.GroundHeight(groundPoint.X, groundPoint.Y) + 280f);
+                    ConsiderCandidate(groundPoint, obsZ, 0f);
                 }
-            }
 
-            return false;
-        }
-
-        bool TryFindNearestObstacleCell(MapNavGrid nav, Vector2 casterPos, Vector2 clickPt, float searchRadius, out Vector2 anchorXY, out float anchorZ)
-        {
-            anchorXY = default;
-            anchorZ = 0f;
-            float casterGround = nav.GroundHeight(casterPos.X, casterPos.Y);
-            if (IsObstaclePoint(nav, clickPt))
-            {
-                anchorXY = clickPt;
-                anchorZ = MathF.Max(casterGround + 320f, nav.GroundHeight(clickPt.X, clickPt.Y) + 280f);
-                return true;
-            }
-
-            int rings = Math.Max(1, (int)MathF.Ceiling(searchRadius / nav.Cell));
-            nav.CellOf(clickPt.X, clickPt.Y, out int c0, out int r0);
-            float bestSq = searchRadius * searchRadius;
-            bool found = false;
-            for (int dr = -rings; dr <= rings; dr++)
-            {
-                for (int dc = -rings; dc <= rings; dc++)
+                int rings = Math.Max(1, (int)MathF.Ceiling(ObstacleSearchRadius / nav.Cell));
+                nav.CellOf(groundPoint.X, groundPoint.Y, out int c0, out int r0);
+                for (int dr = -rings; dr <= rings; dr++)
                 {
-                    int c = c0 + dc, r = r0 + dr;
-                    if (c < 0 || r < 0 || c >= nav.Width || r >= nav.Height) continue;
-                    int idx = r * nav.Width + c;
-                    if (!IsObstacleCellFlag(nav, idx)) continue;
-                    var center = nav.CellCenter(c, r);
-                    float dCaster = Vector2.Distance(casterPos, center);
-                    if (dCaster < MinRange * 0.5f || dCaster > MaxRange) continue;
-                    float dSq = Vector2.DistanceSquared(clickPt, center);
-                    if (dSq < bestSq)
+                    for (int dc = -rings; dc <= rings; dc++)
                     {
-                        bestSq = dSq;
-                        anchorXY = center;
-                        anchorZ = MathF.Max(casterGround + 320f, nav.GroundHeight(center.X, center.Y) + 280f);
-                        found = true;
+                        int c = c0 + dc, r = r0 + dr;
+                        if (c < 0 || r < 0 || c >= nav.Width || r >= nav.Height) continue;
+                        int idx = r * nav.Width + c;
+                        if (!IsObstacleCellFlag(nav, idx)) continue;
+                        var center = nav.CellCenter(c, r);
+                        float dCaster = Vector2.Distance(caster.Position, center);
+                        if (dCaster < minCasterDist || dCaster > MaxRange) continue;
+                        float dSq = Vector2.DistanceSquared(groundPoint, center);
+                        if (dSq > searchSq) continue;
+                        float obsZ = MathF.Max(casterGround + 320f, nav.GroundHeight(center.X, center.Y) + 280f);
+                        ConsiderCandidate(center, obsZ, dSq);
                     }
                 }
             }
-            return found;
+
+            if (!hasBest) return false;
+            anchorXY = bestXY;
+            anchorZ = bestZ;
+            return true;
         }
 
         static bool IsObstacleCellFlag(MapNavGrid nav, int idx)

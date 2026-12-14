@@ -102,14 +102,19 @@ namespace Fbt.View
 
             var vanish = !hidden && unit.IsAlive ? VanishStepModifier.Of(unit) : null;
             float vanishAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
+            float dissolveAlpha = 1f;
+            Color dissolveTint = Color.white;
+            bool hasDissolve = !hidden && unit.IsAlive && e.LoadoutView != null
+                && e.LoadoutView.TryGetDissolveVisual(unit, out dissolveAlpha, out dissolveTint);
+            float combinedAlpha = vanishAlpha * Mathf.Clamp01(dissolveAlpha);
             bool camouflaged = !hidden && unit.IsAlive && unit.IsCamouflaged;
             bool stealth = !hidden && unit.IsAlive && (unit.IsInvisible || (camouflaged && !camoHidden));
             if (unit.Kind != UnitKind.Ward)
             {
                 if (camouflaged && camoHidden)
-                    ApplyUnitAlpha(e, vanishAlpha * StealthAlpha, Color.white, stealth: friendly, chameleon: true);
+                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, hasDissolve ? dissolveTint : Color.white, stealth: friendly, chameleon: true);
                 else
-                    ApplyUnitAlpha(e, vanishAlpha * (stealth ? StealthAlpha : 1f), stealth ? StealthTint : Color.white, stealth: stealth, chameleon: false);
+                    ApplyUnitAlpha(e, combinedAlpha * (stealth ? StealthAlpha : 1f), hasDissolve ? dissolveTint : (stealth ? StealthTint : Color.white), stealth: stealth, chameleon: false);
             }
 
             if (unit.Kind == UnitKind.Ward && unit.IsAlive && e.Renderers != null)

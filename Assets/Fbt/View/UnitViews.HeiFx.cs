@@ -325,12 +325,10 @@ namespace Fbt.View
             SpawnHeiDustPuff(landGround, facingDir, isTakeoff: true);
         }
 
-        const int HeiThrowWireSegs = 12;
-
         sealed class HeiFlyingDagger
         {
             public GameObject Root;
-            public GameObject WireRoot;
+            public GameObject SparkRoot;
             public Transform MeshSpin;
             public Transform RibbonLeft;
             public Transform RibbonRight;
@@ -338,17 +336,10 @@ namespace Fbt.View
             public Transform CoreRight;
             public VfxPlayer.BladeRibbon OuterRibbon;
             public VfxPlayer.BladeRibbon CoreRibbon;
-            public Mesh WireTubeMesh;
-            public Vector3[] WireSpine;
-            public Vector3[] WireVerts;
-            public Vector3[] WireNormals;
-            public ElectricQuadSlot WireArcFront;
-            public ElectricQuadSlot WireArcBack;
             public ElectricQuadSlot TipSpark;
             public int ProjectileId = -1;
             public float Phase;
             public bool Active;
-            public bool ShowWire;
             public bool Boosted;
             public Vector3 LastWorldPos;
             public Vector3 LastForward;
@@ -358,16 +349,13 @@ namespace Fbt.View
         {
             if (dagger == null) return;
             dagger.Active = false;
-            dagger.ShowWire = false;
             dagger.Boosted = false;
             dagger.ProjectileId = -1;
             if (dagger.Root != null) dagger.Root.transform.localScale = Vector3.one;
             if (dagger.OuterRibbon != null) { dagger.OuterRibbon.Emitting = false; dagger.OuterRibbon.Clear(); }
             if (dagger.CoreRibbon != null) { dagger.CoreRibbon.Emitting = false; dagger.CoreRibbon.Clear(); }
-            if (dagger.WireArcFront?.Renderer != null) dagger.WireArcFront.Renderer.enabled = false;
-            if (dagger.WireArcBack?.Renderer != null) dagger.WireArcBack.Renderer.enabled = false;
             if (dagger.TipSpark?.Renderer != null) dagger.TipSpark.Renderer.enabled = false;
-            if (dagger.WireRoot != null && dagger.WireRoot.activeSelf) dagger.WireRoot.SetActive(false);
+            if (dagger.SparkRoot != null && dagger.SparkRoot.activeSelf) dagger.SparkRoot.SetActive(false);
             if (dagger.Root != null && dagger.Root.activeSelf) dagger.Root.SetActive(false);
         }
 
@@ -379,9 +367,8 @@ namespace Fbt.View
             dagger.OuterRibbon = null;
             dagger.CoreRibbon?.Destroy();
             dagger.CoreRibbon = null;
-            DestroyRuntimeObj(ref dagger.WireTubeMesh);
-            if (dagger.WireRoot != null) Destroy(dagger.WireRoot);
-            dagger.WireRoot = null;
+            if (dagger.SparkRoot != null) Destroy(dagger.SparkRoot);
+            dagger.SparkRoot = null;
             if (dagger.Root != null) Destroy(dagger.Root);
             dagger.Root = null;
         }
@@ -396,7 +383,7 @@ namespace Fbt.View
 
                 var meshGo = new GameObject("BladeMesh");
                 meshGo.transform.SetParent(root.transform, false);
-                meshGo.transform.localScale = Vector3.one * 1.38f;
+                meshGo.transform.localScale = Vector3.one * 1.45f;
                 if (hv.BakedDaggerMesh != null)
                 {
                     var mf = meshGo.AddComponent<MeshFilter>();
@@ -436,20 +423,16 @@ namespace Fbt.View
                     coreRibbon.Emitting = false;
                 }
 
-                // World-space 3D braided steel trailing wire + textured zap2x4 surges (matches Q/W steel cable craft).
-                var wireRoot = new GameObject($"HeiDaggerWire_{hv.DaggerPool.Count}");
-                wireRoot.transform.SetParent(transform, false);
-                var wireMesh = CreateHeiSteelTubeMesh($"HeiThrowWireTube_{hv.DaggerPool.Count}", HeiThrowWireSegs, out var wVerts, out var wNorms);
-                CreateHeiTubeChild(wireRoot.transform, "SteelTube", wireMesh, GetHeiSteelCableMaterial());
-                var arcFront = heiElectricBoltMat != null ? CreateElectricQuadSlot(wireRoot.transform, "ThrowArcFront", heiElectricBoltMat) : null;
-                var arcBack = heiElectricBoltMat != null ? CreateElectricQuadSlot(wireRoot.transform, "ThrowArcBack", heiElectricBoltMat) : null;
-                var tipSpark = heiElectricSparkMat != null ? CreateElectricQuadSlot(wireRoot.transform, "ThrowTipSpark", heiElectricSparkMat) : null;
-                wireRoot.SetActive(false);
+                // Pure thrown dagger (no trailing steel wire): crisp blade tip spark only.
+                var sparkRoot = new GameObject($"HeiDaggerSpark_{hv.DaggerPool.Count}");
+                sparkRoot.transform.SetParent(transform, false);
+                var tipSpark = heiElectricSparkMat != null ? CreateElectricQuadSlot(sparkRoot.transform, "ThrowTipSpark", heiElectricSparkMat) : null;
+                sparkRoot.SetActive(false);
 
                 hv.DaggerPool.Add(new HeiFlyingDagger
                 {
                     Root = root,
-                    WireRoot = wireRoot,
+                    SparkRoot = sparkRoot,
                     MeshSpin = meshGo.transform,
                     RibbonLeft = rLeft,
                     RibbonRight = rRight,
@@ -457,12 +440,6 @@ namespace Fbt.View
                     CoreRight = cRight,
                     OuterRibbon = outerRibbon,
                     CoreRibbon = coreRibbon,
-                    WireTubeMesh = wireMesh,
-                    WireSpine = new Vector3[HeiThrowWireSegs + 1],
-                    WireVerts = wVerts,
-                    WireNormals = wNorms,
-                    WireArcFront = arcFront,
-                    WireArcBack = arcBack,
                     TipSpark = tipSpark,
                 });
             }
@@ -473,10 +450,6 @@ namespace Fbt.View
         {
             var f = HeiF.Of(unit);
             int fIndex = f != null ? IndexOfAbility(unit, f) : -1;
-            bool casterVisible = unit.IsAlive && !e.HiddenByFog && !e.MeshHidden && e.Transform != null;
-            Vector3 handPos = casterVisible
-                ? (hv.HandBone != null ? hv.HandBone.position : HitPos(e, 1.05f))
-                : Vector3.zero;
             float ribbonTimeScale = wasWorldPaused ? 0f : Mathf.Max(0.05f, unit.TimeScale);
             var cam = Camera.main;
 
@@ -499,7 +472,6 @@ namespace Fbt.View
                     bool boosted = p.Variant == HeiF.VariantDaggerBoosted;
                     dagger.Active = true;
                     dagger.ProjectileId = p.Id;
-                    dagger.ShowWire = casterVisible;
                     dagger.Boosted = boosted;
                     if (!dagger.Root.activeSelf) dagger.Root.SetActive(true);
                     dagger.Root.transform.localScale = Vector3.one * (boosted ? 1.25f : 1.0f);
@@ -535,7 +507,7 @@ namespace Fbt.View
                         dagger.CoreRibbon.Emitting = true;
                     }
 
-                    UpdateHeiDaggerWire(dagger, casterVisible, handPos, activeCount, cam);
+                    UpdateHeiDaggerTipSpark(dagger, activeCount, cam);
                 }
             }
 
@@ -543,84 +515,19 @@ namespace Fbt.View
                 DeactivateHeiDagger(hv.DaggerPool[i]);
         }
 
-        void UpdateHeiDaggerWires(HeiLoadoutView hv, Entry e)
+        static void UpdateHeiDaggerTipSpark(HeiFlyingDagger dagger, int seedIndex, Camera cam)
         {
-            if (hv.DaggerPool.Count == 0) return;
-            bool casterVisible = e?.Transform != null && !e.HiddenByFog && !e.MeshHidden;
-            Vector3 handPos = casterVisible
-                ? (hv.HandBone != null ? hv.HandBone.position : HitPos(e, 1.05f))
-                : Vector3.zero;
-            var cam = Camera.main;
-            for (int i = 0; i < hv.DaggerPool.Count; i++)
-            {
-                var d = hv.DaggerPool[i];
-                if (d == null || !d.Active) continue;
-                UpdateHeiDaggerWire(d, casterVisible && d.ShowWire, handPos, i + 1, cam);
-            }
-        }
+            if (dagger.SparkRoot == null || dagger.TipSpark == null) return;
+            if (!dagger.SparkRoot.activeSelf) dagger.SparkRoot.SetActive(true);
 
-        static void UpdateHeiDaggerWire(HeiFlyingDagger dagger, bool showWire, Vector3 handPos, int seedIndex, Camera cam)
-        {
-            if (dagger.WireRoot == null || dagger.WireTubeMesh == null) return;
-            Vector3 tailPos = dagger.LastWorldPos - dagger.LastForward * 0.24f;
-            Vector3 startPos = showWire ? handPos : tailPos - dagger.LastForward * 2.2f;
-            Vector3 seg = tailPos - startPos;
-            float len = seg.magnitude;
-            if (len < 0.20f)
-            {
-                if (dagger.WireRoot.activeSelf) dagger.WireRoot.SetActive(false);
-                return;
-            }
-
-            if (!dagger.WireRoot.activeSelf) dagger.WireRoot.SetActive(true);
-            Vector3 dir = seg / len;
-            Vector3 perpA = Vector3.Cross(dir, Vector3.up);
-            if (perpA.sqrMagnitude < 1e-4f) perpA = Vector3.right;
-            else perpA.Normalize();
-
-            var spine = dagger.WireSpine;
-            int rows = spine.Length;
-            float sag = Mathf.Min(0.14f, len * 0.018f);
-            float whipPhase = dagger.Phase * 44f + seedIndex * 2.7f;
-            for (int i = 0; i < rows; i++)
-            {
-                float f = (float)i / (rows - 1);
-                float env = Mathf.Sin(f * Mathf.PI);
-                float whip = Mathf.Sin(f * Mathf.PI * 2.5f - whipPhase) * 0.020f * env;
-                spine[i] = Vector3.Lerp(startPos, tailPos, f) - Vector3.up * (sag * env) + perpA * whip;
-            }
-            FillHeiSteelTubeMesh(dagger.WireTubeMesh, spine, dagger.WireVerts, dagger.WireNormals, dir, perpA, 0.022f, 0.017f);
-
-            Vector3 camPos = cam != null ? cam.transform.position : tailPos + new Vector3(0f, 12f, -10f);
+            Vector3 tipPos = dagger.LastWorldPos + dagger.LastForward * 0.08f;
+            Vector3 camPos = cam != null ? cam.transform.position : tipPos + new Vector3(0f, 12f, -10f);
             Quaternion camRot = cam != null ? cam.transform.rotation : Quaternion.Euler(50f, 0f, 0f);
             int tick = Mathf.FloorToInt(dagger.Phase * 30f) + seedIndex * 7;
-
-            float arcMul = dagger.Boosted ? 1.35f : 1f;
-            float arcWidthMul = dagger.Boosted ? 1.22f : 1f;
             float tipMul = dagger.Boosted ? 1.45f : 1f;
-            if (dagger.WireArcFront != null)
-            {
-                if (len > 0.35f)
-                {
-                    PlaceElectricRibbon(dagger.WireArcFront, SampleSpine(spine, 0.35f), tailPos, 0.48f * arcWidthMul, camPos, pullTowardCam: 0.11f, lengthPad: 1.18f);
-                    ApplyElectricBlock(dagger.WireArcFront, 2f, 4f, (tick * 3 + 1) & 7, (tick & 1) != 0, 1.65f * arcMul, HeiElecArcOuter, HeiElecArcCore);
-                }
-                else dagger.WireArcFront.Renderer.enabled = false;
-            }
-            if (dagger.WireArcBack != null)
-            {
-                if (len > 1.35f)
-                {
-                    PlaceElectricRibbon(dagger.WireArcBack, spine[0], SampleSpine(spine, 0.65f), 0.38f * arcWidthMul, camPos, pullTowardCam: 0.10f, lengthPad: 1.16f);
-                    ApplyElectricBlock(dagger.WireArcBack, 2f, 4f, (tick * 5 + 4) & 7, (tick & 1) == 0, 1.25f * arcMul, HeiElecArcOuter, HeiElecArcCore);
-                }
-                else dagger.WireArcBack.Renderer.enabled = false;
-            }
-            if (dagger.TipSpark != null)
-            {
-                PlaceElectricCard(dagger.TipSpark, dagger.LastWorldPos + dagger.LastForward * 0.08f, 0.48f * tipMul, camPos, camRot, (tick * 73) % 360, pullTowardCam: 0.12f);
-                ApplyElectricBlock(dagger.TipSpark, 2f, 2f, tick & 3, false, 1.35f * tipMul, HeiElecBoltOuter, HeiElecBoltCore);
-            }
+
+            PlaceElectricCard(dagger.TipSpark, tipPos, 0.44f * tipMul, camPos, camRot, (tick * 73) % 360, pullTowardCam: 0.12f);
+            ApplyElectricBlock(dagger.TipSpark, 2f, 2f, tick & 3, false, 1.35f * tipMul, HeiElecBoltOuter, HeiElecBoltCore);
         }
     }
 }

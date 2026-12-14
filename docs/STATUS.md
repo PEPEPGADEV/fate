@@ -10,42 +10,35 @@ Steps 1–7 done: all 9 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei 
 `ItemId.HeiRelic` & porcelain-mask `TalentCatalog.HeiTree`; all 9 Servants have 14-node custom emblem talent trees
 via `TalentCatalog`/`TalentTreePanel`/`TalentVisual`), batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
 `FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`),
-5 Masters & Seals (`Loadouts`, incl. Emiya Shirou stages 1–6), Rounds & Economy (`RoundState` 5×3 capture zones +
-KOTH overtime/shrink, Grail 3 boons, Relics, `Simulation.Rematch`, 14 Base Shop items incl. `ItemId.Kaleidoscope`,
-`ItemId.Squash`, `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` & `ItemId.DoomShroom`, ward stock pools,
-`BlackMarketState` incl. `ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified server-timeline 60 Hz
-netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft + 3D stage & podium
-(`MatchMenu`, `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`, `PatchNotesPanel`,
-`PatchNotesPanel.Archive.cs`, `DescriptionBlocks`), fog of war (`FogOfWarView`), 3-style HUD (`HudStyleEngine`,
-`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `UnitBars.AmmoDrum.cs`, `UnitBars.RoundRule.cs`,
-`FirstPersonAimOverlay`, `PlayerInput`, `ContractTargetPanel`, `StrictRulesPanel`), outline/decals/Sumi-E/NoirAim
-(`HoverOutlineRenderFeature`, `HoverOutlineRenderFeature.NoirAim.cs`, `Assets/Fbt/View/Resources/NoirAim.shader`,
-`Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`), F10 dummy (`TrainingDummyState`,
-`GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines (`VmdlModelImporter`, `BillyFpsImporter`,
-`VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`), Windows delta launcher
+5 Masters & Seals (`Loadouts`, incl. Emiya Shirou stages 1–7 with LVL 1 swords & +10% stats/−10% CDR), Rounds & Economy
+(`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Relics, `Simulation.Rematch`, 13 Base Shop items
+incl. `ItemId.Kaleidoscope`, `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` & `ItemId.DoomShroom`, ward stock pools,
+`BlackMarketState` incl. `ItemId.Squash`, `ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified
+server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft +
+3D stage & podium (`MatchMenu`, `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`,
+`PatchNotesPanel`, `PatchNotesPanel.Archive.cs`, `DescriptionBlocks`), fog of war (`FogOfWarView`), 3-style HUD
+(`HudStyleEngine`, `HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `UnitBars.AmmoDrum.cs`,
+`UnitBars.RoundRule.cs`, `FirstPersonAimOverlay`, `PlayerInput`, `ContractTargetPanel`, `StrictRulesPanel`),
+outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderFeature.NoirAim.cs`,
+`Assets/Fbt/View/Resources/NoirAim.shader`, `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`), F10 dummy
+(`TrainingDummyState`, `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines (`VmdlModelImporter`,
+`BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`), Windows delta launcher
 (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-12-14)
 
-- **Squash 5000 price & Hei balance tuning** (`squash.kv.txt`, `Items.cs`, `hei_abilities.kv.txt`, `HeiTalents.cs`,
-  `HeiQ.cs`, `HeiW.cs`, `HeiW.Tow.cs`, `HeiW.SpinThrow.cs`, `HeiE.cs`, `HeiF.cs`, `HeiT.cs`, `HeiR.cs`, `HeiCombo.cs`,
-  `HeiDaggerNetwork.cs`, `HeiModifiers.cs`, `Modifier.cs`, `Ability.cs`, `SimulationCombat.cs`, `AbilityVisuals.Hei.cs`,
-  `TalentVisuals.Hei.cs`, `HudModifiers.Hei.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `SquashTests.cs`,
-  `HeiComboTests.cs`, `HeiDaggerHoverTests.cs`):
-  raised `ItemId.Squash` cost to `5000`; lowered all Hei AGI damage scales by ~15%; raised `HeiCombo.EnemyVisionCap`
-  `500 → 650` u and replaced G prop micro-stuns with an `80%` (`0.85` s) slow (`HeiComboPropSlowModifier`); wired
-  `Ability.OnEnemyDispelled` so basic dispels cancel targeted Yellow 3 `HeiR` and active Red 1 `HeiR.ShadowBursting`;
-  raised airborne W dagger throw multiplier `HeiTalents.DaggerAirThrowRangeMultiplier` `1.20 → 1.55` (`1178` / `1364` u).
-- **Hei porcelain-mask talent tree & playable release** (`Loadouts.cs`, `Talents.cs`, `TalentVisuals.cs`,
-  `TalentVisuals.Hei.cs`, `HeiW.Anchor.cs`, `UnitViews.HeiCombo.cs`, `HeroVisuals.cs`, `TalentPresentationTests.cs`):
-  promoted `Loadouts.Hei` into `Loadouts.PlayableHeroes`, added 3D visible-only `HeiCombo` music, W damage `HeiGrappleState.StunFall`,
-  and sculpted the 14-zone `Painter2D` porcelain mask emblem (`8` White outer plates, `4` Yellow inner plates + cobalt
-  bolt/fang, `2` Red almond eyes).
-- **Merged `origin/main` (Ricardo, Billy Red 2 Quickdraw, FPS Master/Len-cat & 3D jumps)**:
-  integrated playable `Loadouts.Ricardo` (incl. `15` s Strict Rules pick window, `10` s min delay, dead-owner next-round
-  pre-select via `RoundRuleViewState.PickingForNextRound`, `11` s E & `22` s/`8` s R CDs, `StrictRulesPanel`,
-  `UnitBars.RoundRule.cs`, `TalentVisuals.Ricardo.cs`), `BillyTalents.Quickdraw`, FPS Master/Len-cat (`PlayerInput.FirstPersonMaster.cs`),
-  and `PatchNotesPanel.Archive.cs`.
+- **Hei Red 1 (`HeiTalents.ShadowInfiltration`), dagger prop electrification & F/T trail refresh** (`Ability.cs`, `Dash.cs`, `SimulationDash.cs`, `HeiTalents.cs`, `HeiDaggerNetwork.Props.cs`, `HeiF.cs`, `HeiT.cs`, `HeiR.cs`, `HeiR.Shadow.cs`, `UnitViews.HeiR.cs`, `UnitViews.HeiShadowEnter.cs`, `UnitViews.HeiDaggerHover.cs`, `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`, `TalentVisuals.Hei.cs`, `PatchNotesPanel.cs`, `HeiReworkTests.cs`):
+  shadow charges an ally-only `250 → 2000` u field launching up to 24 conductive props; Red 1 R scatters the 6-dagger ring across AoE, targeted, and shadow burst R; airborne W → Shadow R dissolves smoothly in mid-air (5 s cap); daggers electrify conductive props; `HeiF` flies wire-free; `HeiF` & `HeiT` refresh range/time along dagger trails (anti-pile, 1× `+25%` dmg); removed Zenitsu voice clips from Hei audio.
+- **CraftBeer Blue tier & Master Shirou crafting/F nerfs** (`BlackMarketState.cs`, `craft_beer.kv.txt`, `shiro.kv.txt`,
+  `MasterShiro.cs`, `MasterShiroBarrage.cs`, `Items.cs`, `SimulationMatch.cs`, `SimulationMasters.cs`,
+  `SimulationItems.cs`, `SimEvent.cs`, `SimulationState.cs`, `PredictedEventFilter.cs`, `UnitViews.Events.cs`,
+  `ShiroProjectionPanel.cs`, `HeroPanel.MasterAndTooltips.cs`, `CodexPanel.Items.cs`, `AbilityVisuals.Masters.cs`):
+  moved `ItemId.CraftBeer` (`2000` g base) to `BlackMarketTier.Blue` (`1500` g start, projection forbidden); gated Black Market
+  projection on `Unit.MasterUpgraded`; projected usable BM items (`ItemId.DanteClock`, etc.) break after 1 use via
+  `SimEventKind.ItemBroken` with shatter SFX; nerfed `ShiroSwordBarrage` CD `20 → 25` s & orbit regen `3 → 5` s.
+- **Prior pass (2026-12-14)**: Hei Q/W/D/F/R/T/G rework, W highest-elevation targeting & combined audio;
+  `ItemId.DanteClock` CD `180` s, `ItemId.Squash` Kiritsugu-only (`BlackMarketTier.Purple`), Shirou LVL 1 swords &
+  `+10%` stats / `−10%` CDR.
 
 ## Not committed
 
@@ -54,7 +47,10 @@ netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue
 
 ## Open threads, in order
 
-1. 2-player MPPM feel & Fog-of-War check of **Hei** (playable draft/Codex, spatial 3D combo music, W damage stun-fall,
-   night vision cap, Fake Death, Red 1 shadow), **Ricardo** (W/T/G feel, Strict Rules banner/A-blink, OST) & **Billy the Kid** (Red 1 FPS 3D jumps, Red 2 Quickdraw, FPS Master/Len).
-2. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectile smoothness).
+1. Playtest & feel check of **Hei** (Red 1 shadow electric charge up to 2000 u + flying conductive props, W → Shadow R
+   5 s cap, Q through walls & surviving W landing, W elevation targeting, combined audio), **CraftBeer** Blue tier, and
+   **Master Shirou** (BM Master Upgrade lock, single-use shattering projected BM items like `ItemId.DanteClock`, F 25 s
+   CD & 5 s orbit regen).
+2. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping,
+   projectile smoothness).
 3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX.

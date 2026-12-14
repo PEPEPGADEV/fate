@@ -9,6 +9,7 @@ namespace Fbt.View
         partial interface IUnitLoadoutView
         {
             bool TryGetComboProtectedStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
+            bool TryGetDissolveVisual(Unit unit, out float alphaScale, out Color tint) { alphaScale = 1f; tint = Color.white; return false; }
         }
 
         const float HitFlashDuration = 0.12f;

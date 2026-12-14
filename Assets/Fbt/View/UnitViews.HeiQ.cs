@@ -1028,12 +1028,12 @@ namespace Fbt.View
                 }
                 if (ev.SecondaryId == HeiQ.CueHitUnit)
                 {
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, hitW, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.36f, allowPositionalWhenHidden: posVis);
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, hitW, HeiSfxChannel.BladePlant, PickHeiMetalClackClip, 0.28f, allowPositionalWhenHidden: posVis);
+                    PlayHeiCueSfx(e, hv, unit, hidden, hitW, HeiSfxChannel.BladePlant, "Vespa/vespa_r_hit", 0.68f, allowPositionalWhenHidden: posVis);
+                    PlayHeiCueSfx(e, hv, unit, hidden, hitW, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_d_mark", 0.62f, allowPositionalWhenHidden: posVis);
                 }
                 else
                 {
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, hitW, HeiSfxChannel.BladePlant, PickHeiMetalClackClip, 0.32f, allowPositionalWhenHidden: posVis);
+                    PlayHeiCueSfxVariant(e, hv, unit, hidden, hitW, HeiSfxChannel.BladePlant, PickHeiMetalClackClip, 0.48f, allowPositionalWhenHidden: posVis);
                 }
             }
             else if (ev.SecondaryId == HeiQ.CueShockTick)
@@ -1043,7 +1043,7 @@ namespace Fbt.View
                 Vector3 hitW = ResolveHeiQTargetGround(unit, ev.Position);
                 if (posVis)
                     SpawnHeiQShockTickFx(unit, hitW);
-                PlayHeiCueSfxVariant(e, hv, unit, hidden, hitW, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.26f, allowPositionalWhenHidden: posVis);
+                PlayHeiCueSfxVariant(e, hv, unit, hidden, hitW, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.48f, allowPositionalWhenHidden: posVis);
             }
             else if (ev.SecondaryId == HeiQ.CuePull)
             {
@@ -1065,7 +1065,7 @@ namespace Fbt.View
                     SpawnHeiDustPuff(pullGround, new Vector3(unit.Facing.X, 0f, unit.Facing.Y), isTakeoff: true);
                     SpawnHeiQPullFx(unit, pullGround);
                 }
-                PlayHeiCueSfx(e, hv, unit, hidden, pullGround, HeiSfxChannel.CableMotion, "Vespa/vespa_r_recall", 0.38f, allowPositionalWhenHidden: posVis);
+                PlayHeiCueSfx(e, hv, unit, hidden, pullGround, HeiSfxChannel.CableMotion, "Vespa/vespa_r_recall", 0.66f, allowPositionalWhenHidden: posVis);
                 if (own && !hidden) FollowCamera.Shake(2.0f, 0.08f);
             }
             else if (ev.SecondaryId == HeiQ.CueWebRip)
@@ -1087,8 +1087,8 @@ namespace Fbt.View
                         Quaternion.Euler(0f, Random.Range(0f, 360f), 0f), destroyImmediate: true);
                     if (burst != null) { burst.SetUniformScale(burstScale); burst.BindClock(unit.Id, 1.55f); burst.Mdx?.Step(0.06f); }
                 }
-                PlayHeiCueSfx(e, hv, unit, hidden, hitPos, HeiSfxChannel.BladePlant, "Billy/Knives/knife_backstab_metal", 0.40f, allowPositionalWhenHidden: posVisible);
-                PlayHeiCueSfxVariant(e, hv, unit, hidden, hitPos, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.24f, allowPositionalWhenHidden: posVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, hitPos, HeiSfxChannel.BladePlant, "Billy/Knives/knife_backstab_metal", 0.58f, allowPositionalWhenHidden: posVisible);
+                PlayHeiCueSfxVariant(e, hv, unit, hidden, hitPos, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.42f, allowPositionalWhenHidden: posVisible);
             }
             else if (ev.SecondaryId == HeiQ.CuePropPull)
             {
@@ -1104,7 +1104,7 @@ namespace Fbt.View
                     SpawnHeiQElectricSnap(pullPos + Vector3.up * 0.72f, scale: 1.15f, duration: 0.24f);
                     SpawnHeiDustPuff(pullPos, new Vector3(unit.Facing.X, 0f, unit.Facing.Y), isTakeoff: true);
                 }
-                PlayHeiCueSfx(e, hv, unit, hidden, pullPos, HeiSfxChannel.CableMotion, "Vespa/vespa_r_recall", 0.36f, allowPositionalWhenHidden: posVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, pullPos, HeiSfxChannel.CableMotion, "Vespa/vespa_r_recall", 0.60f, allowPositionalWhenHidden: posVisible);
                 if (own && !hidden) FollowCamera.Shake(1.7f, 0.08f);
             }
             else if (ev.SecondaryId == HeiQ.CuePropImpact)
@@ -1123,13 +1123,13 @@ namespace Fbt.View
                 }
                 if (posVisible)
                 {
-                    PlayHeiPosSfx(hv, unit, chest, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", 0.48f);
-                    PlayHeiPosSfxVariant(hv, unit, chest, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.26f);
+                    PlayHeiPosSfx(hv, unit, chest, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", 0.70f);
+                    PlayHeiPosSfx(hv, unit, chest, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_drop", 0.50f);
                 }
                 else if (!hidden)
                 {
-                    PlayHeiCueSfx(e, hv, unit, hidden: false, chest, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", 0.48f);
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden: false, chest, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.26f);
+                    PlayHeiCueSfx(e, hv, unit, hidden: false, chest, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", 0.70f);
+                    PlayHeiCueSfx(e, hv, unit, hidden: false, chest, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_drop", 0.50f);
                 }
                 if (own) FollowCamera.Shake(2.4f, 0.10f);
             }
@@ -1154,7 +1154,7 @@ namespace Fbt.View
 
                 SpawnHeiQElectricSnap(ripChest, scale: 1.25f, duration: 0.28f);
             }
-            PlayHeiCueSfx(e, hv, unit, hidden, WorldScale.ToWorld(ev.Position), HeiSfxChannel.WebCue, "Vespa/vespa_r_rip", 0.38f, allowPositionalWhenHidden: posVisible);
+            PlayHeiCueSfx(e, hv, unit, hidden, WorldScale.ToWorld(ev.Position), HeiSfxChannel.WebCue, "Vespa/vespa_r_rip", 0.62f, allowPositionalWhenHidden: posVisible);
         }
     }
 }

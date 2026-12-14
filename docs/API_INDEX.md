@@ -125,6 +125,7 @@ protected internal virtual void OnCastInterrupted(Simulation sim, Unit caster)
 protected internal virtual void OnCastStart(Simulation sim, Unit caster)
 protected internal virtual void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
 protected internal virtual void OnDashHit(Simulation sim, Unit caster, Unit target)
+protected internal virtual void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
 protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried)
 protected internal virtual void OnDefenseEnded(Simulation sim, Unit caster)
 protected internal virtual void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel)
@@ -407,12 +408,14 @@ static float ZelretchEmptyCooldown { get; }
 static float ZenitsuRelicMarkChargeGain { get; }
 static float AreaHint(ItemId id)
 static float BaseCooldown(ItemId id)
+static bool BreaksAfterSingleUseWhenProjected(ItemId id)
 static float CastRange(ItemId id)
 static int CombatLevelOf(ItemId id)
 static int Cost(ItemId id)
 static bool GrantsTalentCurrencyOnAcquire(ItemId id)
 static bool HasShopStock(ItemId id)
 static byte InitialCharges(ItemId id)
+static ushort InitialChargesFor(ItemId id, bool projected)
 static bool IsActive(ItemId id)
 static bool IsBaseShopItem(ItemId id)
 static bool IsBlackMarketExclusive(ItemId id)
@@ -725,7 +728,7 @@ readonly int UnitId
 
 ### SimEventKind
 ```csharp
-CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked
+CastStart, CastExecute, DashEnd, Parry, Blink, DefenseBlocked, DefenseParried, DefensePierced, ItemUse, RelicAcquired, ItemEffect, HeroKilled, CastCancel, AttackClash, DashHit, AbilityCue, FakeHeroKilled, PropShocked, ItemBroken
 ```
 
 ### Simulation

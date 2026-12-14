@@ -405,11 +405,11 @@ namespace Fbt.Core
 
     /// <summary>
     /// Hei G combo blackout debuff on opposing heroes: caps personal vision radius to <see cref="VisionCap"/>
-    /// (650 u) for the full blackout round (or sandbox duration), undispellable and surviving death.
+    /// (900 u) for the full blackout round (or sandbox duration), undispellable and surviving death.
     /// </summary>
     public sealed class HeiBlackoutModifier : Modifier
     {
-        public float VisionCap { get; internal set; } = 650f;
+        public float VisionCap { get; internal set; } = 900f;
 
         public override bool InfiniteDuration => true;
         public override bool SurvivesDeath => true;

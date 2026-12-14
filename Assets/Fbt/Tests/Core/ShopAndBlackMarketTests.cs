@@ -631,8 +631,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(savedCharge, zd.StoredCharge, 0.05f);
             Assert.IsFalse(zen.RoundRevivePending);
 
-            // Basic buff dispel cancels Dante Clock without restoring HP (90 s cooldown, Purple tier, 10000 gold).
-            Assert.AreEqual(90f, ItemCatalog.DanteClockCooldown, 0.01f);
+            // Basic buff dispel cancels Dante Clock without restoring HP (180 s cooldown, Purple tier, 10000 gold).
+            Assert.AreEqual(180f, ItemCatalog.DanteClockCooldown, 0.01f);
             Assert.AreEqual(10000, ItemCatalog.Cost(ItemId.DanteClock), "Dante Clock cost must be 10000");
             bool inPurpleTier = false;
             foreach (var tier in BlackMarketState.TierDefinitions)
@@ -641,7 +641,7 @@ namespace Fbt.Core.Tests
                         if (tier.Items[i] == ItemId.DanteClock) inPurpleTier = true;
             Assert.IsTrue(inPurpleTier, "Dante Clock must be in BlackMarketTier.Purple");
             sim.Rounds.NoTimeLimit = true;
-            Run(90.5);
+            Run(180.5);
             sim.Heal(zen, 300f);
             Assert.AreEqual(1500f, zen.Health, 1f);
             Assert.IsTrue(sim.Apply(zen, Order.UseItem(0)));

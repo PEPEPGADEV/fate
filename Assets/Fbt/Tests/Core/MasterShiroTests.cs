@@ -62,7 +62,7 @@ namespace Fbt.Core.Tests
 
             Assert.AreEqual(2, master.MasterMaxMana, "Stage 1 starts at 3 base - 1 penalty = 2 max seals");
             Assert.AreEqual(2, master.MasterMana);
-            Assert.AreEqual(20f, barrage.Cooldown, 1e-4f, "Shirou F base cooldown must be 20 s");
+            Assert.AreEqual(25f, barrage.Cooldown, 1e-4f, "Shirou F base cooldown must be 25 s");
             Assert.AreEqual(0.75f, barrage.CastTime, 1e-4f, "Shirou F base cast time must be 0.75 s");
             Assert.AreEqual(1, HighestStage(master));
             Assert.IsTrue(ShiroEvolution.HasStage(master, 1));
@@ -193,8 +193,8 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(ShiroEvolution.HasStage(master, 2));
             Assert.IsTrue(ShiroEvolution.HasStage(master, 3));
-            // Stage 2: -10% stats/MR, +10% CD; Stage 3: +15% stats -> net +5% stats, -10% MR, +10% CD
-            Assert.AreEqual(baseHero.Strength * 1.05f, hero.Strength, 0.05f);
+            // Stage 2: -10% stats/MR, +10% CD; Stage 3: +10% stats -> net 0% stats, -10% MR, +10% CD
+            Assert.AreEqual(baseHero.Strength * 1.00f, hero.Strength, 0.05f);
             Assert.AreEqual(baseHero.MagicResistance - 0.10f, hero.MagicResistance, 1e-4f);
             Assert.AreEqual(1.10f, hero.CooldownMultiplier, 1e-4f);
             Assert.AreEqual(1.10f, master.CooldownMultiplier, 1e-4f);
@@ -298,7 +298,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Stage4_UnlocksAt20SpentSeals_SwitchesFToLvl2Sword_AndAddsMr()
+        public void Stage4_UnlocksAt20SpentSeals_SwitchesFToLvl1Sword_AndAddsMr()
         {
             var simBase = new Simulation();
             var baseHero = simBase.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
@@ -318,7 +318,7 @@ namespace Fbt.Core.Tests
 
             // Net MR = -10% (Stage 2) + 10% (Stage 4) = 0%
             Assert.AreEqual(baseHero.MagicResistance, hero.MagicResistance, 1e-4f);
-            Assert.AreEqual(2, barrage.EffectiveCombatLevel(master));
+            Assert.AreEqual(1, barrage.EffectiveCombatLevel(master));
 
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(500f, 0f)).WithMaster(true)));
             StepSeconds(sim, barrage.CastTime + 0.02f);
@@ -326,7 +326,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, sim.Projectiles.Count);
             StepSeconds(sim, 0.06f);
             Assert.AreEqual(1, sim.Projectiles.Count);
-            Assert.AreEqual(2, sim.Projectiles[0].Params.Level, "Stage 4 switches F to LVL 2 sword");
+            Assert.AreEqual(1, sim.Projectiles[0].Params.Level, "Stage 4 switches F to LVL 1 sword");
+            Assert.IsTrue(barrage.IsSwordProjectile(sim.Projectiles[0].Params), "Stage 4 LVL 1 projectile must still be recognized as a sword");
         }
 
         [Test]
@@ -355,14 +356,14 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(barrage.AllowsOptionalUnitTarget(master), "Self-orbit must stay locked until Shirou is upgraded");
             Assert.IsFalse(barrage.IsValidTarget(sim, master, CastTarget.On(hero)), "Non-upgraded Stage 5 must reject self-orbit cast");
 
-            // Point-cast F materializes 2 LVL 2 swords (0.05 s) then fires them
+            // Point-cast F materializes 2 LVL 1 swords (0.05 s) then fires them
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(600f, 0f)).WithMaster(true)));
             StepSeconds(sim, barrage.CastTime + 0.02f);
             Assert.AreEqual(2, barrage.MaterializingSwords.Count);
             StepSeconds(sim, 0.06f);
             Assert.AreEqual(2, sim.Projectiles.Count);
-            Assert.AreEqual(2, sim.Projectiles[0].Params.Level);
-            Assert.AreEqual(2, sim.Projectiles[1].Params.Level);
+            Assert.AreEqual(1, sim.Projectiles[0].Params.Level);
+            Assert.AreEqual(1, sim.Projectiles[1].Params.Level);
             StepSeconds(sim, 1.2f); // let projectiles clear
             barrage.CooldownRemaining = 0f;
 
@@ -373,13 +374,13 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ShiroEvolution.HasStage(master, 7));
             Assert.IsTrue(barrage.AllowsOptionalUnitTarget(master));
 
-            // Self-cast F (unit-targeted on own hero) grants 25s orbiting sword shield (2/2 swords, +1 every 3s)
+            // Self-cast F (unit-targeted on own hero) grants 25s orbiting sword shield (2/2 swords, +1 every 5s)
             Assert.IsTrue(sim.Apply(hero, Order.CastOn(fSlot, hero.Id, hero.Position).WithMaster(true)));
             StepSeconds(sim, 1.05f);
             var orbit = ShiroSwordOrbitModifier.Of(hero);
             Assert.IsNotNull(orbit);
             Assert.AreEqual(25f, orbit.TotalDuration, 1e-4f);
-            Assert.AreEqual(3f, orbit.RegenInterval, 1e-4f);
+            Assert.AreEqual(5f, orbit.RegenInterval, 1e-4f);
             Assert.AreEqual(2, orbit.Swords);
             Assert.AreEqual(2, orbit.MaxSwords);
             Assert.IsTrue(orbit.TryGetOverheadBadge(out string prefix, out int cnt, out int max));
@@ -387,19 +388,21 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, cnt);
             Assert.AreEqual(2, max);
 
-            // Enemy dashes diagonally across the wider 880u detect radius -> orbit auto-launches LVL 2 sword & clashes LVL 2 dash!
-            Assert.AreEqual(2, orbit.SwordLevel, "Orbit swords must be LVL 2");
+            // Enemy dashes diagonally across the wider 880u detect radius -> orbit auto-launches LVL 1 sword & clashes LVL 1 dash!
+            Assert.AreEqual(1, orbit.SwordLevel, "Orbit swords must be LVL 1");
             enemy.Position = new Vector2(720f, 180f);
             var dashP = DashParams.Default(60f);
-            dashP.Level = 2;
+            dashP.Level = 1;
             sim.StartDash(enemy, enemy.Abilities[0], new Vector2(-100f, -220f), 1100f, dashP);
             StepSeconds(sim, 0.55f);
             Assert.Less(orbit.Swords, 2, "Orbit shield should spend a sword to intercept enemy dash within expanded radius");
-            Assert.IsNull(enemy.Dash, "LVL 2 orbiting sword must steer into and cancel enemy LVL 2 dash");
+            Assert.IsNull(enemy.Dash, "LVL 1 orbiting sword must steer into and cancel enemy LVL 1 dash");
 
-            // After 3 seconds, sword regenerates back to 2/2
+            // Sword must NOT regenerate after 3.1 s, and MUST regenerate back to 2/2 after 5 s total
             StepSeconds(sim, 3.1f);
-            Assert.AreEqual(2, orbit.Swords, "Orbit regenerates +1 sword every 3 seconds");
+            Assert.Less(orbit.Swords, 2, "Orbit sword must not regenerate at 3.1 s now that interval is 5 s");
+            StepSeconds(sim, 2.0f);
+            Assert.AreEqual(2, orbit.Swords, "Orbit regenerates +1 sword every 5 seconds");
         }
 
         [Test]
@@ -418,11 +421,11 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(ShiroEvolution.HasStage(master, 7));
             Assert.IsFalse(ShiroEvolution.HasAllStages(master));
             Assert.AreEqual(3, ShiroEvolution.SwordCount(master));
-            // All 3 debuffs gone -> net +15% stats, +10% MR, -15% CDR
-            Assert.AreEqual(baseHero.Strength * 1.15f, hero.Strength, 0.05f);
+            // All 3 debuffs gone -> net +10% stats, +10% MR, -10% CDR
+            Assert.AreEqual(baseHero.Strength * 1.10f, hero.Strength, 0.05f);
             Assert.AreEqual(baseHero.MagicResistance + 0.10f, hero.MagicResistance, 1e-4f);
-            Assert.AreEqual(0.85f, hero.CooldownMultiplier, 1e-4f);
-            Assert.AreEqual(0.85f, master.CooldownMultiplier, 1e-4f);
+            Assert.AreEqual(0.90f, hero.CooldownMultiplier, 1e-4f);
+            Assert.AreEqual(0.90f, master.CooldownMultiplier, 1e-4f);
             // -1 max seal penalty still applies until Master Upgrade
             Assert.IsTrue(ShiroEvolutionModifier.Of(hero).HasMaxSealPenalty);
             Assert.AreEqual(5, MasterCore.MaxManaForRound(Loadouts.Shiro, 16, masterUpgraded: false));
@@ -446,7 +449,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(60, proj.DiscountPercent(master));
             Assert.AreEqual(4, ShiroEvolution.SwordCount(master));
 
-            // 1) Clash-loss slow: materialize (0.05 s) then launch 4 LVL 2 swords into an enemy LVL 3 dash -> swords lose clash & slow dash by -30%/sword
+            // 1) Clash-loss slow: materialize (0.05 s) then launch 4 LVL 1 swords into an enemy LVL 3 dash -> swords lose clash & slow dash by -30%/sword
             Assert.IsTrue(sim.Apply(hero, Order.Cast(fSlot, new Vector2(220f, 0f)).WithMaster(true)));
             StepSeconds(sim, barrage.CastTime + 0.08f);
             Assert.AreEqual(4, sim.Projectiles.Count);
@@ -458,7 +461,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.35f);
             Assert.GreaterOrEqual(barrage.LatchedSwords.Count, 1, "Stage 7 swords that lose LVL clash must latch");
             Assert.GreaterOrEqual(barrage.LatchedSwords[0].AttackId, 0,
-                "LVL 2 sword must lose clash and latch onto LVL 3 dash rather than stunning it before clash");
+                "LVL 1 sword must lose clash and latch onto LVL 3 dash rather than stunning it before clash");
             Assert.Less(MathF.Cos(barrage.LatchedSwords[0].OffsetAngle), -0.4f,
                 "Sword flying from -X into enemy dasher at +X must latch on the -X entry side");
             Assert.Greater(MathF.Cos(barrage.LatchedSwords[0].PushAngle), 0.4f,
@@ -491,7 +494,8 @@ namespace Fbt.Core.Tests
 
             StepSeconds(sim, 0.22f); // 1st sword just launched (at 0.50 s), still mid-flight; 2nd waits for 0.70 s
             Assert.AreEqual(1, barrage.PendingHomingFired, "Only 1st sword should have launched before 0.2 s stagger elapses");
-            Assert.IsTrue(sim.Projectiles.Count >= 1 && sim.Projectiles[0].Params.Level == 2, "Enemy-target homing swords must be LVL 2");
+            Assert.IsTrue(sim.Projectiles.Count >= 1 && sim.Projectiles[0].Params.Level == 1, "Enemy-target homing swords must be LVL 1");
+            Assert.IsTrue(barrage.IsSwordProjectile(sim.Projectiles[0].Params), "Enemy-target homing LVL 1 sword must still be recognized as a sword");
             StepSeconds(sim, 0.98f); // remaining 3 swords launch at 0.70 / 0.90 / 1.10 s and hit
             Assert.Less(enemy.Health, hpBefore, "Enemy-target homing swords must deal damage");
             Assert.IsTrue(enemy.IsStunned || enemy.LastDamagedTick > 0, "Enemy-target homing swords must hit & micro-stun");
@@ -511,13 +515,13 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ShiroEvolution.HasAllStages(master));
             Assert.IsTrue(ShiroEvolution.UsesSwords(master));
 
-            // Self-cast F (unit-targeted on own hero) grants 4 LVL 2 swords.
+            // Self-cast F (unit-targeted on own hero) grants 4 LVL 1 swords.
             Assert.IsTrue(sim.Apply(hero, Order.CastOn(fSlot, hero.Id, hero.Position).WithMaster(true)));
             StepSeconds(sim, 1.05f);
             var orbit = ShiroSwordOrbitModifier.Of(hero);
             Assert.IsNotNull(orbit);
             Assert.AreEqual(4, orbit.Swords);
-            Assert.AreEqual(2, orbit.SwordLevel, "Stage 5-7 orbit swords must be LVL 2");
+            Assert.AreEqual(1, orbit.SwordLevel, "Stage 5-7 orbit swords must be LVL 1");
 
             // Enemy fires a LVL 3 projectile toward hero -> Stage 7 launches swords one by one with 0.1 s stagger!
             var pParams = ProjectileParams.Linear(60f, level: 3, destroyOnHit: true);
@@ -608,7 +612,7 @@ namespace Fbt.Core.Tests
 
             // Fire one Stage 7 sword from BELOW (+Y) and one from ABOVE (-Y) into the projectile -> each must stick on ITS OWN side!
             // Projectile moves 800 u/s along +X; sword moves 1800 u/s along +Y from y=-150 -> meets at t=0.083 s, x=67!
-            var pSword = ProjectileParams.Linear(48f, level: 2, destroyOnHit: true);
+            var pSword = ProjectileParams.Linear(48f, level: 1, destroyOnHit: true);
             sim.LaunchProjectile(master, barrage, new Vector2(0f, 1f), 1800f, 1200f, 1.5f, pSword, origin: new Vector2(67f, -150f));
             StepSeconds(sim, 0.16f);
             Assert.AreEqual(1, barrage.LatchedSwords.Count, "Bottom sword must latch onto LVL 3 projectile");
@@ -643,7 +647,7 @@ namespace Fbt.Core.Tests
             StepSeconds(sim, 0.05f);
             enemy.Position = new Vector2(200f, 0f);
             float xBeforeCarry = enemy.Position.X;
-            var pBlade = ProjectileParams.Linear(barrage.SwordRadius, level: 2, destroyOnHit: true);
+            var pBlade = ProjectileParams.Linear(barrage.SwordRadius, level: 1, destroyOnHit: true);
             pBlade.ForwardRadius = barrage.SwordForwardRadius;
             pBlade.CollisionRadius = barrage.SwordCollisionRadius;
             sim.LaunchProjectile(master, barrage, new Vector2(1f, 0f), 1500f, 1200f, 1.0f, pBlade, origin: new Vector2(80f, -22f));
@@ -1022,6 +1026,94 @@ namespace Fbt.Core.Tests
             Assert.AreEqual("НЕДОСТУПНО", reason);
             Assert.IsFalse(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.BlackMarketGuard).WithMaster(true)),
                 "Casting Shirou Projection on BlackMarketGuard must be rejected");
+
+            Assert.IsTrue(ItemCatalog.IsProjectionForbidden(ItemId.CraftBeer));
+            Assert.IsFalse(proj.IsProjectableItem(hero, ItemId.CraftBeer),
+                "CraftBeer must not be projectable via Master Shirou");
+            Assert.IsFalse(proj.CanStartProjection(sim, master, ItemId.CraftBeer, out string beerReason));
+            Assert.AreEqual("НЕДОСТУПНО", beerReason);
+            Assert.IsFalse(sim.Apply(hero, Order.CastLine(rSlot, default, (int)ItemId.CraftBeer).WithMaster(true)),
+                "Casting Shirou Projection on CraftBeer must be rejected");
+        }
+
+        [Test]
+        public void BlackMarketProjection_RequiresMasterUpgrade_AndProjectedUsablesBreakAfterSingleUseWithEvent()
+        {
+            var (sim, hero, master, _, proj, _, rSlot) = SpawnShiro(Loadouts.Ikki);
+            var enemy = sim.Spawn(1, new Vector2(450f, 0f), 3000f, 300f, Loadouts.Proto);
+            master.MasterMaxMana = 5;
+            master.MasterMana = 5;
+            ShiroEvolution.Sync(sim, master);
+
+            // 1) Without Master Upgrade, all Black Market exclusives are locked while Base Shop items remain craftable.
+            Assert.IsFalse(master.MasterUpgraded);
+            Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.GuardCharm, out _), "Base shop projection stays unlocked without upgrade");
+            foreach (var bmItem in new[] { ItemId.DanteClock, ItemId.FatePig, ItemId.BlinkDagger, ItemId.Contract, ItemId.Strashilka, ItemId.Squash })
+            {
+                Assert.IsFalse(proj.CanStartProjection(sim, master, bmItem, out string reason), $"{bmItem} must require Master Upgrade");
+                Assert.AreEqual("НУЖНО УЛУЧШЕНИЕ", reason);
+                Assert.IsFalse(sim.Apply(hero, Order.CastLine(rSlot, default, (int)bmItem).WithMaster(true)),
+                    $"Casting projection on {bmItem} without Master Upgrade must fail");
+            }
+
+            // 2) With Master Upgrade, Black Market items unlock for projection.
+            master.MasterUpgraded = true;
+            ShiroEvolution.Sync(sim, master);
+            Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.DanteClock, out _));
+            Assert.IsTrue(proj.CanStartProjection(sim, master, ItemId.BlinkDagger, out _));
+
+            // 3) Projected Dante's Clock starts with 1 charge, breaks on 1st use with SimEventKind.ItemBroken, keeps 180 s CD, and still revives!
+            Assert.IsTrue(sim.GrantProjectedItem(hero, ItemId.DanteClock));
+            int clockSlot = hero.FindItemSlot(ItemId.DanteClock);
+            Assert.GreaterOrEqual(clockSlot, 0);
+            Assert.IsTrue(hero.Inventory[clockSlot].Projected);
+            Assert.AreEqual(1, hero.Inventory[clockSlot].Charges, "Projected Dante's Clock must have 1 charge");
+
+            Assert.IsTrue(sim.Apply(hero, Order.UseItem(clockSlot)));
+            Assert.IsTrue(hero.Inventory[clockSlot].IsEmpty, "Projected Dante's Clock must shatter and disappear after 1 use");
+            Assert.IsNotNull(DanteClockModifier.Of(hero), "Projected Dante's Clock must still apply its 5 s rewind buff");
+
+            bool sawClockBreak = false;
+            for (int i = 0; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.ItemBroken && sim.Events[i].UnitId == hero.Id && sim.Events[i].AbilityIndex == (int)ItemId.DanteClock)
+                    sawClockBreak = true;
+            Assert.IsTrue(sawClockBreak, "Using a projected Black Market item must emit SimEventKind.ItemBroken");
+
+            // Snapshot round-trip preserves SimEventKind.ItemBroken cleanly.
+            var mirror = new Simulation(isAuthority: false);
+            using (var ms = new System.IO.MemoryStream())
+            {
+                using (var bw = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, leaveOpen: true)) sim.WriteState(bw);
+                ms.Position = 0;
+                using (var br = new System.IO.BinaryReader(ms)) mirror.ReadState(br);
+            }
+            bool mirrorSawBreak = false;
+            for (int i = 0; i < mirror.Events.Count; i++)
+                if (mirror.Events[i].Kind == SimEventKind.ItemBroken && mirror.Events[i].AbilityIndex == (int)ItemId.DanteClock)
+                    mirrorSawBreak = true;
+            Assert.IsTrue(mirrorSawBreak, "Snapshot must round-trip SimEventKind.ItemBroken");
+
+            // Hero dies during the 5 s window -> Dante's Clock still revives hero even though the item broke on activation!
+            sim.ApplyDamage(enemy, hero, 5000f, isDirect: true);
+            Assert.IsFalse(hero.IsAlive);
+            StepSeconds(sim, ItemCatalog.DanteClockDuration + 0.1f);
+            Assert.IsTrue(hero.IsAlive, "Broken projected Dante's Clock must still complete its revival");
+
+            // 4) Real (non-projected) Dante's Clock stays reusable (Charges == 0) and does NOT break on use.
+            Assert.IsTrue(sim.TryAddItem(hero, ItemId.DanteClock));
+            int realSlot = hero.FindItemSlot(ItemId.DanteClock);
+            Assert.AreEqual(0, hero.Inventory[realSlot].Charges);
+            Assert.Greater(hero.Inventory[realSlot].CooldownRemaining, 170f, "Hero 180 s Dante Clock CD persists after broken projection");
+            StepSeconds(sim, 180f);
+            int prevBreakCount = 0;
+            for (int i = 0; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.ItemBroken) prevBreakCount++;
+            Assert.IsTrue(sim.Apply(hero, Order.UseItem(realSlot)));
+            Assert.AreEqual(ItemId.DanteClock, hero.Inventory[realSlot].Id, "Non-projected Dante's Clock must remain in inventory");
+            int afterBreakCount = 0;
+            for (int i = 0; i < sim.Events.Count; i++)
+                if (sim.Events[i].Kind == SimEventKind.ItemBroken) afterBreakCount++;
+            Assert.AreEqual(prevBreakCount, afterBreakCount, "Non-projected Dante's Clock must not emit ItemBroken");
         }
     }
 }

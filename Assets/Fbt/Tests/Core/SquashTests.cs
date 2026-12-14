@@ -43,12 +43,35 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.50f, ItemCatalog.SquashRiseDuration, 0.001f);
             Assert.AreEqual(0.28f, ItemCatalog.SquashFallDuration, 0.001f);
             Assert.AreEqual(0.38f, ItemCatalog.SquashSlamHoldDuration, 0.001f);
-            Assert.IsTrue(ItemCatalog.IsBaseShopItem(ItemId.Squash));
+            Assert.IsFalse(ItemCatalog.IsBaseShopItem(ItemId.Squash));
+            Assert.IsTrue(ItemCatalog.IsBlackMarketExclusive(ItemId.Squash));
             Assert.IsFalse(ItemCatalog.IsBuyableAnywhere(ItemId.Squash));
             Assert.IsTrue(ItemCatalog.IsStackable(ItemId.Squash));
             Assert.AreEqual(1, ItemCatalog.InitialCharges(ItemId.Squash));
             Assert.AreEqual(ItemTargetKind.Point, ItemCatalog.TargetKindOf(ItemId.Squash));
             Assert.IsTrue(BlackMarketState.IsLotItem(ItemId.Squash));
+
+            bool inPurple = false;
+            for (int t = 0; t < BlackMarketState.TierDefinitions.Count; t++)
+            {
+                var info = BlackMarketState.TierDefinitions[t];
+                if (info.Tier != BlackMarketTier.Purple) continue;
+                for (int i = 0; i < info.Items.Count; i++)
+                    if (info.Items[i] == ItemId.Squash) inPurple = true;
+            }
+            Assert.IsTrue(inPurple, "Squash must belong to BlackMarketTier.Purple.");
+
+            var shopSim = new Simulation();
+            var s0 = new Vector2(-2000f, 0f);
+            var s1 = new Vector2(2000f, 0f);
+            var buyer = shopSim.Spawn(0, s0, 2000f, 400f, Loadouts.Ikki);
+            shopSim.Spawn(1, s1, 2000f, 400f, Loadouts.Zenitsu);
+            shopSim.StartMatch(s0, s1, Vector2.Zero);
+            buyer.Gold = 20000;
+            Assert.IsTrue(shopSim.IsInBaseShop(buyer));
+            Assert.IsFalse(shopSim.BuyShopItem(buyer, ItemId.Squash), "Squash must only be obtainable from Kiritsugu's Black Market.");
+            Assert.AreEqual(20000, buyer.Gold);
+            Assert.IsFalse(buyer.HasItem(ItemId.Squash));
         }
 
         [Test]

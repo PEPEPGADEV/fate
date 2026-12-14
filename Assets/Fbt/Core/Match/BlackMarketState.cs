@@ -52,8 +52,8 @@ namespace Fbt.Core
         static readonly BlackMarketTierInfo[] Tiers =
         {
             new BlackMarketTierInfo(BlackMarketTier.Red, 10, 1f, new[] { ItemId.Strashilka }),
-            new BlackMarketTierInfo(BlackMarketTier.Purple, 25, 1f, new[] { ItemId.FatePig, ItemId.DanteClock, ItemId.BlackMarketGuard, ItemId.BlinkDagger, ItemId.Contract, ItemId.CraftBeer }),
-            new BlackMarketTierInfo(BlackMarketTier.Blue, 50, 0.75f, new[] { ItemId.GuardCharm, ItemId.VanishStep, ItemId.Kaleidoscope, ItemId.TohsakaTokiomi, ItemId.Bat, ItemId.Kawarimi, ItemId.DoomShroom, ItemId.Squash }),
+            new BlackMarketTierInfo(BlackMarketTier.Purple, 25, 1f, new[] { ItemId.FatePig, ItemId.DanteClock, ItemId.BlackMarketGuard, ItemId.BlinkDagger, ItemId.Contract, ItemId.Squash }),
+            new BlackMarketTierInfo(BlackMarketTier.Blue, 50, 0.75f, new[] { ItemId.GuardCharm, ItemId.VanishStep, ItemId.Kaleidoscope, ItemId.TohsakaTokiomi, ItemId.Bat, ItemId.Kawarimi, ItemId.DoomShroom, ItemId.CraftBeer }),
             new BlackMarketTierInfo(BlackMarketTier.Green, 100, 0.5f, new[] { ItemId.PigBrick, ItemId.PigBrickPoint, ItemId.WardObserver, ItemId.WardSentry }),
         };
 

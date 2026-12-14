@@ -107,7 +107,7 @@ namespace Fbt.Core
                 if (u.Dash is DashState d)
                 {
                     d.From = u.Position;
-                    d.Moved = d.Arrived = false;
+                    d.Moved = d.Arrived = d.HitTerrain = false;
                     d.PendingEnd = null;
                     d.Segments?.Clear();
                 }
@@ -251,6 +251,7 @@ namespace Fbt.Core
                 }
                 unit.Position = safe;
                 dash.Arrived = true;
+                dash.HitTerrain = true;
                 return;
             }
             unit.Position = desired;
@@ -595,6 +596,16 @@ namespace Fbt.Core
                 }
                 if (u.Dash != d) continue;
                 if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
+                if (IsEffectivelyStunned(u))
+                {
+                    if (d.Arrived || d.Elapsed >= d.Params.Duration - Epsilon) EndDash(u, DashEnd.Stunned);
+                    continue;
+                }
+                if (d.AbilityIndex >= 0 && d.AbilityIndex < u.abilities.Count)
+                    u.abilities[d.AbilityIndex].OnDashStep(this, u, d, d.From, u.Position);
+                if (u.Dash != d) continue;
+                if (!u.IsAlive) { EndDash(u, DashEnd.Interrupted); continue; }
+                if (d.PendingEnd is DashEnd stepEnd) { EndDash(u, stepEnd); continue; }
                 if (IsEffectivelyStunned(u))
                 {
                     if (d.Arrived || d.Elapsed >= d.Params.Duration - Epsilon) EndDash(u, DashEnd.Stunned);

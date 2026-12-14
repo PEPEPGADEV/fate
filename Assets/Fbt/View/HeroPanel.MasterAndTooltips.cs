@@ -603,7 +603,12 @@ namespace Fbt.View
                     .ToString()
                 : ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero) ?? "";
             if (item.Projected && item.Id != ItemId.ZelretchSword)
-                body = DescriptionBlocks.AppendHint(body, "Воссоздано Широ · нельзя продать за золото.");
+            {
+                body = DescriptionBlocks.AppendHint(body,
+                    ItemCatalog.BreaksAfterSingleUseWhenProjected(item.Id)
+                        ? "Воссоздано Широ (Чёрный рынок) · 1 использование, затем ломается · нельзя продать за золото."
+                        : "Воссоздано Широ · нельзя продать за золото.");
+            }
             if (!IsReadOnlyInspect && economyHero != null && world != null)
             {
                 string hint = null;

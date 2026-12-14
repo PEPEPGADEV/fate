@@ -151,9 +151,8 @@ namespace Fbt.View
             if (cam != null && MapWorld.Current != null)
             {
                 var ray = cam.ScreenPointToRay(mousePos);
-                bool hit = useSnap
-                    ? MapWorld.Current.TryRayObstacleWithSnap(ray, casterWorld, maxRangeMeters, out worldHit, out worldNormal)
-                    : MapWorld.Current.TryRayObstacle(ray, casterWorld, maxRangeMeters, out worldHit, out worldNormal);
+                Vector3 clickGroundWorld = WorldScale.ToWorld(groundPoint);
+                bool hit = MapWorld.Current.TryFindHighestObstacleAtClick(ray, clickGroundWorld, casterWorld, maxRangeMeters, useSnap, out worldHit, out worldNormal);
                 if (hit)
                 {
                     anchorXY = WorldScale.ToSim(worldHit);

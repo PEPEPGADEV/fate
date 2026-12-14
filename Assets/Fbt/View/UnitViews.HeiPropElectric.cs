@@ -7,7 +7,110 @@ namespace Fbt.View
     public sealed partial class UnitViews
     {
         readonly HashSet<int> heiElectrifiedIndividualIds = new HashSet<int>();
+        readonly List<Renderer[]> heiShadowChargeRimCaches = new List<Renderer[]>(24);
         float nextPropShockSfxIn;
+
+        void SyncHeiShadowChargeVisuals(Unit heiUnit, HeiR r, bool ownHeroUnit)
+        {
+            if (heiUnit == null || !heiUnit.IsAlive || r == null || !r.ShadowActive || r.ShadowHostId < 0)
+                return;
+            var world = boundClient?.World;
+            if (world == null || world.Rounds.InBuyPhase)
+                return;
+
+            var ownUnit = world.GetUnit(boundClient.OwnUnitId);
+            bool sameTeam = ownHeroUnit || ownUnit == null || ownUnit.Team == heiUnit.Team;
+            if (!sameTeam) return;
+
+            var host = world.GetUnit(r.ShadowHostId);
+            if (host == null || !host.IsAlive) return;
+
+            if (!EnsureHeiComboElectricAssets()) return;
+
+            float chargeRadius = r.CurrentShadowChargeRadius;
+            float frac = r.ShadowChargeFraction;
+            if (chargeRadius <= 1f) return;
+
+            var hostSim = host.Position;
+            Vector3 hostWorld = WorldScale.ToWorld(hostSim);
+            float t = heiComboAmbientTime;
+
+            if (heiComboHazardRingTex != null)
+            {
+                float pulse = 0.84f + 0.16f * Mathf.Sin(t * (4.2f + 2.6f * frac));
+                float alpha = Mathf.Lerp(0.32f, 0.62f, frac) * pulse;
+                Color ringTint = Color.Lerp(
+                    new Color(0.18f, 0.76f, 1.25f, alpha),
+                    new Color(0.45f, 0.96f, 1.50f, alpha),
+                    frac);
+                groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                {
+                    Center = hostWorld,
+                    Diameter = SimRadiusToDecalDiameter(chargeRadius),
+                    Height = 8.0f,
+                    YawDeg = (t * 6.5f) % 360f,
+                    Texture = heiComboHazardRingTex,
+                    Tint = ringTint,
+                    Additive = true,
+                });
+            }
+
+            if (mapPropViews == null) return;
+
+            float rSq = chargeRadius * chargeRadius;
+            int highlighted = 0;
+            const int maxHighlight = 24;
+
+            var dynProps = world.DynamicProps;
+            for (int i = 0; i < dynProps.Count && highlighted < maxHighlight; i++)
+            {
+                var dp = dynProps[i];
+                if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
+                if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
+                if (System.Numerics.Vector2.DistanceSquared(hostSim, dp.Position) > rSq) continue;
+                if (TryAppendShadowChargePropHighlight(dp.Id, dp.Position, dp.Radius, ownUnit, frac, t, highlighted))
+                    highlighted++;
+            }
+
+            if (world.Nav != null && highlighted < maxHighlight)
+            {
+                var staticProps = world.Nav.Props;
+                for (int i = 0; i < staticProps.Length && highlighted < maxHighlight; i++)
+                {
+                    var def = staticProps[i];
+                    if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
+                    if (world.FindDynamicProp(def.Id) != null || !world.IsMapPropAvailable(def.Id)) continue;
+                    if (System.Numerics.Vector2.DistanceSquared(hostSim, def.Position) > rSq) continue;
+                    if (TryAppendShadowChargePropHighlight(def.Id, def.Position, def.Radius, ownUnit, frac, t, highlighted))
+                        highlighted++;
+                }
+            }
+        }
+
+        bool TryAppendShadowChargePropHighlight(
+            int propId, System.Numerics.Vector2 propPos, float propRadius,
+            Unit viewer, float chargeFrac, float time, int cacheIndex)
+        {
+            if (!IsConductivePropVisible(propPos, propRadius, viewer)) return false;
+            if (!mapPropViews.TryGetPropVisual(propId, out var rend, out _, out _, out _) || rend == null)
+                return false;
+
+            while (heiShadowChargeRimCaches.Count <= cacheIndex)
+                heiShadowChargeRimCaches.Add(new Renderer[1]);
+            var cache = heiShadowChargeRimCaches[cacheIndex];
+            cache[0] = rend;
+
+            float pulse = 0.65f + 0.35f * Mathf.Sin(time * 7.5f + propId * 1.13f);
+            float strength = Mathf.Lerp(0.45f, 0.92f, chargeFrac) * pulse;
+            statusDrawList.Add(new HoverOutlineRenderFeature.StatusDrawEntry
+            {
+                Renderers = cache,
+                Fill = new Color(0.06f, 0.42f, 1.00f, 0.015f * strength),
+                Rim = new Color(0.32f, 0.94f, 1.00f, 0.72f * strength),
+                RimPower = 3.2f,
+            });
+            return true;
+        }
 
         void HandleHeiEElectrifyPropCue(HeiLoadoutView hv, Entry e, Unit unit, in SimEvent ev, bool hidden)
         {
@@ -20,7 +123,7 @@ namespace Fbt.View
                 SpawnHeiQElectricSnap(propPos + Vector3.up * 0.72f, scale: 0.78f, duration: 0.20f);
 
             PlayHeiCueSfxVariant(e, hv, unit, hidden, propPos + Vector3.up * 0.72f,
-                HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.22f, allowPositionalWhenHidden: posVis);
+                HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.46f, allowPositionalWhenHidden: posVis);
         }
 
         void HandlePropShockedEvent(Entry e, Unit caster, in SimEvent ev, bool own)
@@ -66,9 +169,9 @@ namespace Fbt.View
 
             bool selfSurge = victimId == ev.UnitId;
             if (selfSurge)
-                PlayHeiPosSfxVariant(null, caster, victimWorld, HeiSfxChannel.SelfSurge, PickHeiElectricClip, 0.22f);
+                PlayHeiPosSfxVariant(null, caster, victimWorld, HeiSfxChannel.SelfSurge, PickHeiElectricClip, 0.36f);
             else
-                PlayHeiPosSfxVariant(null, caster, victimWorld, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.32f);
+                PlayHeiPosSfxVariant(null, caster, victimWorld, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.50f);
 
             bool localVictim = boundClient != null && victimId == boundClient.OwnUnitId;
             if (selfSurge)
