@@ -36,9 +36,11 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
   moved `ItemId.CraftBeer` (`2000` g base) to `BlackMarketTier.Blue` (`1500` g start, projection forbidden); gated Black Market
   projection on `Unit.MasterUpgraded`; projected usable BM items (`ItemId.DanteClock`, etc.) break after 1 use via
   `SimEventKind.ItemBroken` with shatter SFX; nerfed `ShiroSwordBarrage` CD `20 → 25` s & orbit regen `3 → 5` s.
-- **Prior pass (2026-12-14)**: Hei Q/W/D/F/R/T/G rework, W highest-elevation targeting & combined audio;
-  `ItemId.DanteClock` CD `180` s, `ItemId.Squash` Kiritsugu-only (`BlackMarketTier.Purple`), Shirou LVL 1 swords &
-  `+10%` stats / `−10%` CDR.
+- **Ricardo balance, Strict Rules violator portrait & interrupt-safety audit** (`ricardo_abilities.kv.txt`, `RicardoQ.cs`,
+  `RicardoW.cs`, `RicardoE.cs`, `RicardoF.cs`, `RicardoR.cs`, `RicardoT.cs`, `RicardoCombo.cs`, `StrictRulesPanel.cs`,
+  `AbilityVisuals.Ricardo.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `RicardoTests.cs`):
+  cut `RicardoT` dmg 20% and shield to LVL 1 (LVL 2 at 10 stacks); lowered `RicardoD.MarkDuration` `25 → 10` s; Q/E stun
+  strictly on wall slam; cut `RicardoCombo` G ~25%; in-place 10-stack counter T + violator portrait & interrupt audit.
 
 ## Not committed
 

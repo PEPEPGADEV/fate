@@ -6,10 +6,10 @@ namespace Fbt.Core
 {
     /// <summary>
     /// Ricardo T (ricardo_t — My Hair Coupons / «Мои купоны на стрижку!!»): standalone LVL 3
-    /// 0.75 s shielded ground slam (360° LVL 3 defense, dispellable-stun immunity) smashing all
-    /// enemies within 460 u for heavy magical damage, stun, outward push, and 3 bleed stacks.
+    /// 0.75 s shielded ground slam (360° LVL 1 defense, LVL 2 at 10 stacks; stun-immune while shield holds)
+    /// smashing all enemies within 460 u for heavy magical damage, stun, outward push, and 3 bleed stacks.
     /// Empowered targets (Mark of Vengeance or 10 passive stacks) take bonus damage and extended stun.
-    /// Also provides a free unstoppable counter-slam entry point for <see cref="RicardoF"/> at 10 stacks.
+    /// Also provides a free unstoppable in-place counter-slam entry point for <see cref="RicardoF"/> at 10 stacks.
     /// </summary>
     public sealed class RicardoT : Ability
     {
@@ -24,10 +24,11 @@ namespace Fbt.Core
         public const float CounterSlamDelay = 0.26f;
 
         public int CombatLevel { get; set; } = 3;
-        public int DefenseLevel { get; private set; } = 3;
+        public int DefenseLevel { get; private set; } = 1;
+        public int FullStacksDefenseLevel { get; private set; } = 2;
         public float AoeRadius { get; private set; } = 460f;
-        public float DamageMultiplier { get; private set; } = 4.60f;
-        public float MarkedBonusDamageMultiplier { get; private set; } = 1.60f;
+        public float DamageMultiplier { get; private set; } = 3.68f;
+        public float MarkedBonusDamageMultiplier { get; private set; } = 1.28f;
         public float PushDistance { get; private set; } = 180f;
         public float PushDuration { get; private set; } = 0.28f;
         public float StunDuration { get; private set; } = 0.30f;
@@ -54,12 +55,13 @@ namespace Fbt.Core
             return new RicardoT
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 3f)),
-                DefenseLevel = Math.Clamp((int)Kv1.Float(v, "defense_level", 3f), 1, 5),
+                DefenseLevel = Math.Clamp((int)Kv1.Float(v, "defense_level", 1f), 1, 5),
+                FullStacksDefenseLevel = Math.Clamp((int)Kv1.Float(v, "full_stacks_defense_level", 2f), 1, 5),
                 CastTime = Math.Max(0.2f, Kv1.Float(v, "custom_cast_time", 0.75f)),
                 Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 30.0f)),
                 AoeRadius = Math.Max(150f, Kv1.Float(v, "aoe_radius", 460f)),
-                DamageMultiplier = Math.Max(0f, Kv1.Float(v, "damage_multiplier", 4.60f)),
-                MarkedBonusDamageMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_damage_multiplier", 1.60f)),
+                DamageMultiplier = Math.Max(0f, Kv1.Float(v, "damage_multiplier", 3.68f)),
+                MarkedBonusDamageMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_damage_multiplier", 1.28f)),
                 PushDistance = Math.Max(0f, Kv1.Float(v, "push_distance", 180f)),
                 PushDuration = Math.Max(0.05f, Kv1.Float(v, "push_duration", 0.28f)),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 0.30f)),
@@ -68,7 +70,22 @@ namespace Fbt.Core
             };
         }
 
-        public int EffectiveDefenseLevel(Unit caster) => Simulation.BoostDefenseLevel(caster, DefenseLevel);
+        public int BaseDefenseLevelFor(Unit caster) =>
+            RicardoD.Of(caster)?.IsFullStacks == true ? FullStacksDefenseLevel : DefenseLevel;
+
+        public int EffectiveDefenseLevel(Unit caster) =>
+            Simulation.BoostDefenseLevel(caster, BaseDefenseLevelFor(caster));
+
+        bool HasActiveCastDefense(Unit caster)
+        {
+            if (caster == null) return false;
+            int idx = caster.abilities.IndexOf(this);
+            if (idx < 0) return false;
+            for (int i = 0; i < caster.modifiers.Count; i++)
+                if (caster.modifiers[i] is DefenseModifier d && !d.Persistent && d.SourceAbility == idx)
+                    return true;
+            return false;
+        }
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
@@ -79,10 +96,11 @@ namespace Fbt.Core
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Active;
         internal override bool BlocksActions(Unit caster) => Active;
         internal override bool BlocksOrder(Unit caster, Order order) => Active || (caster != null && caster.Casting == this);
-        internal override bool IgnoresStunDuringCast(Unit caster) => true;
+        internal override bool IgnoresStunDuringCast(Unit caster) => HasActiveCastDefense(caster);
         internal override bool IgnoresStunDuringActive(Unit caster) => CounterSlamActive;
         internal override bool IsComboProtectedActive(Unit caster) => CounterSlamActive;
-        internal override bool BlocksTargetKnockback(Unit owner, Unit target) => target != null && IsCounterLocking(target.Id);
+        internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
+            target != null && IsCounterLocking(target.Id) && RicardoGrabHoldModifier.Of(target, owner) != null;
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
@@ -104,10 +122,10 @@ namespace Fbt.Core
         }
 
         /// <summary>
-        /// Invoked by <see cref="RicardoF"/> on a 10-stack counter: snaps close to <paramref name="primaryTarget"/>
-        /// if farther than 150 u and fires a fast unstoppable slam without touching T's cooldown.
+        /// Invoked by <see cref="RicardoF"/> on a 10-stack counter: fires a fast unstoppable ground slam
+        /// in place (never teleports Ricardo) without touching T's cooldown.
         /// </summary>
-        internal void ExecuteFreeCounterSlam(Simulation sim, Unit caster, Unit primaryTarget, bool extendStun, float extraStun)
+        internal void ExecuteFreeCounterSlam(Simulation sim, Unit caster, Unit primaryTarget, bool extendStun, float extraStun, bool lockTarget = false)
         {
             if (sim == null || caster == null || !caster.IsAlive) return;
 
@@ -119,21 +137,13 @@ namespace Fbt.Core
 
             if (primaryTarget != null && primaryTarget.IsAlive)
             {
-                var dir = Simulation.SafeDirection(caster.Position, primaryTarget.Position, caster.Facing, out double dist);
-                if (dist > 150.0)
-                {
-                    var desired = primaryTarget.Position - dir * 105f;
-                    var dest = sim.FindClearSpace(caster, sim.ClampBlink(caster.Position, desired));
-                    sim.RecordBlink(caster, caster.Position);
-                    caster.Position = dest;
-                    dir = Simulation.SafeDirection(caster.Position, primaryTarget.Position, dir, out _);
-                }
+                var dir = Simulation.SafeDirection(caster.Position, primaryTarget.Position, caster.Facing, out _);
                 Simulation.Face(caster, dir, instant: true);
             }
 
             CounterSlamRemaining = CounterSlamDelay;
-            CounterTargetId = primaryTarget != null ? primaryTarget.Id : -1;
-            CounterExtraStun = extendStun && extraStun > 0f ? extraStun : 0f;
+            CounterTargetId = lockTarget && primaryTarget != null ? primaryTarget.Id : -1;
+            CounterExtraStun = extendStun && extraStun > 0f && CounterTargetId >= 0 ? extraStun : 0f;
 
             EmitCue(sim, caster, CueCounterSlamStart, caster.Position);
         }
@@ -168,6 +178,8 @@ namespace Fbt.Core
 
             if (caster.Casting == this && caster.IsAlive)
             {
+                if (sim.IsAuthority)
+                    sim.SyncAbilityDefense(caster, this, EffectiveDefenseLevel(caster), 360f);
                 WindupElapsed += dt;
                 if ((GatherMask & 1) == 0 && WindupElapsed >= 0.33f)
                 {

@@ -33,7 +33,7 @@ namespace Fbt.Core
         public float KickPushDistance { get; private set; } = 420f;
         public float KickPushDuration { get; private set; } = 0.30f;
         public float PunchStun { get; private set; } = 0f;
-        public float KickStun { get; private set; } = 0.45f;
+        public float KickStun { get; private set; } = 0f;
         public float WallSlamDamageMultiplier { get; private set; } = 1.30f;
         public float WallSlamStun { get; private set; } = 0.75f;
 
@@ -75,7 +75,7 @@ namespace Fbt.Core
                 KickPushDistance = Math.Max(0f, Kv1.Float(v, "kick_push_distance", 420f)),
                 KickPushDuration = Math.Max(0.05f, Kv1.Float(v, "kick_push_duration", 0.30f)),
                 PunchStun = Math.Max(0f, Kv1.Float(v, "punch_stun", 0f)),
-                KickStun = Math.Max(0f, Kv1.Float(v, "kick_stun", 0.45f)),
+                KickStun = Math.Max(0f, Kv1.Float(v, "kick_stun", 0f)),
                 WallSlamDamageMultiplier = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_multiplier", 1.30f)),
                 WallSlamStun = Math.Max(0f, Kv1.Float(v, "wall_slam_stun", 0.75f)),
             };

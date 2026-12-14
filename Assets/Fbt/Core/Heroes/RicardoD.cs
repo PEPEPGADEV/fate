@@ -59,7 +59,7 @@ namespace Fbt.Core
         public float DamagePerStack { get; set; } = 200f;
         public float StrengthPerStack { get; set; } = 2f;
         public float AllyMarkRadius { get; set; } = 600f;
-        public float MarkDuration { get; set; } = 25f;
+        public float MarkDuration { get; set; } = 10f;
         public float MaxStackDecayDuration { get; set; } = 10f;
         public float BleedDuration { get; set; } = 9f;
         public int BleedMaxStacks { get; set; } = 10;
@@ -83,7 +83,7 @@ namespace Fbt.Core
                 StrengthPerStack = Math.Max(0f, Kv1.Float(v, "strength_per_stack", 2f)),
                 AllyMarkRadius = Math.Max(100f, Kv1.Float(v, "ally_mark_radius", 600f)),
                 MaxStacks = Math.Clamp((int)Kv1.Float(v, "max_marks", 10f), 1, 20),
-                MarkDuration = Math.Max(5f, Kv1.Float(v, "mark_duration", 25f)),
+                MarkDuration = Math.Max(5f, Kv1.Float(v, "mark_duration", 10f)),
                 MaxStackDecayDuration = Math.Max(2f, Kv1.Float(v, "max_stack_decay", 10f)),
                 BleedDuration = Math.Max(2f, Kv1.Float(v, "bleed_duration", 9f)),
                 BleedMaxStacks = Math.Clamp((int)Kv1.Float(v, "bleed_max_stacks", 10f), 1, 30),
@@ -476,13 +476,14 @@ namespace Fbt.Core
                 float pushDur = FamilyForm?.PushDuration ?? RicardoTalents.TheFamilyPushDuration;
                 sim.ApplyKnockback(allyVictim, owner, pushDir, pushDist, pushDur, height: 65f, isDirect: false, source: FamilyForm ?? (Ability)this);
 
+                float received = 0f;
                 inFamilyGuardRedirect = true;
-                try { sim.ApplyRedirectedDamage(attacker, owner, amount); }
+                try { received = sim.ApplyRedirectedDamage(attacker, owner, amount); }
                 finally { inFamilyGuardRedirect = false; }
 
                 EmitCue(sim, owner, allyPos, EncodeFamilyInterceptCue(allyVictim.Id));
-                if (IsFullStacks && owner.IsAlive && !owner.IsStunned && !owner.IsSilenced)
-                    RicardoF.Of(owner)?.TriggerFreeCounterFromFamily(sim, owner, attacker);
+                if (!isDoT && IsFullStacks && owner.IsAlive && !owner.IsStunned && !owner.IsSilenced)
+                    RicardoF.Of(owner)?.TriggerFreeCounterFromFamily(sim, owner, attacker, received);
                 return true;
             }
 

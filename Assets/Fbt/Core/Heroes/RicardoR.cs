@@ -13,6 +13,12 @@ namespace Fbt.Core
         Recovery = 4,
     }
 
+    internal enum RicardoGrabClash : byte
+    {
+        Proceed = 0,
+        Abort = 1,
+    }
+
     /// <summary>
     /// Ricardo R (ricardo_r — Big Brother's Reprisal / «Расправа Большого брата»): LVL 3 steerable
     /// dash-grab into cursor-steerable Sky-Carry and Meteor Dive slam. Empowered when grabbing a
@@ -118,7 +124,7 @@ namespace Fbt.Core
         internal override bool IsComboProtectedActive(Unit caster) => Protected;
         internal override bool IgnoresStunDuringActive(Unit caster) => Protected;
         internal override bool GrantsFreePathingActive(Unit caster) => Protected;
-        internal override bool IsComboAnchoredActive(Unit caster) => Active;
+        internal override bool IsComboAnchoredActive(Unit caster) => Protected;
         internal override bool RevealsOwnerToEnemiesActive(Unit caster) => Active || (caster != null && caster.Casting == this);
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
             Protected && VictimId >= 0 && target != null && target.Id == VictimId;
@@ -185,7 +191,7 @@ namespace Fbt.Core
                 End(sim, caster);
                 return;
             }
-            if ((Stage == RicardoRStage.Dashing || Stage == RicardoRStage.Recovery) && Simulation.HasUndispellableStun(caster))
+            if ((Stage == RicardoRStage.Dashing || Stage == RicardoRStage.Recovery) && caster.IsStunned)
             {
                 End(sim, caster);
                 return;
@@ -214,19 +220,30 @@ namespace Fbt.Core
             var caught = FindCatchTarget(sim, caster, start, caster.Position, CatchRadius);
             if (caught != null)
             {
+                int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+                if (ResolveGrabDashClash(sim, caster, caught, lvl, clampDelta, MoveDir, isComboGrab: false) == RicardoGrabClash.Abort)
+                {
+                    End(sim, caster);
+                    return;
+                }
+
                 var passive = RicardoD.Of(caster);
                 bool previewEmp = passive != null && passive.IsEmpoweredTarget(caster, caught);
                 bool previewMark = passive != null && passive.HasMark(caster, caught);
                 float rawEst = caster.Strength * (PrimaryDamageMultiplier + (previewEmp ? MarkedPrimaryBonusMultiplier : 0f));
                 float estDmg = passive != null ? passive.ScaleSkillDamage(caster, caught, rawEst, previewMark) : rawEst;
 
-                int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
                 var seen = sim.SeenPosition(caster, caught);
                 var def = sim.ResolveDefense(caught, lvl, MoveDir, caster.Position,
                     canParry: false, out _, seen,
                     blockedDamage: sim.EstimateHitDamage(caster, caught, estDmg, magical: true),
                     attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried) { End(sim, caster); return; }
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried
+                    || !CanGrabNonComboTarget(sim, caster, caught))
+                {
+                    End(sim, caster);
+                    return;
+                }
 
                 bool grabEmp = previewEmp, grabMark = previewMark;
                 if (passive != null && sim.IsAuthority)
@@ -244,7 +261,7 @@ namespace Fbt.Core
                 if (sim.IsAuthority)
                 {
                     float holdDur = CarryDuration + DiveDuration + 0.15f;
-                    ApplyGrabHold(sim, caster, caught, holdDur, this, allowSupportTeleport: true);
+                    ApplyRGrabHold(sim, caster, caught, holdDur, this, allowSupportTeleport: true);
                     sim.ApplyModifier<ProtectionModifier>(caught, caster, holdDur, isDirect: true);
                 }
                 EmitCue(sim, caster, CueGrab, caught.Position);
@@ -433,12 +450,81 @@ namespace Fbt.Core
             return new Vector2(Math.Clamp(pos.X, min.X, max.X), Math.Clamp(pos.Y, min.Y, max.Y));
         }
 
-        internal static void ApplyGrabHold(Simulation sim, Unit caster, Unit target, float duration, Ability source = null,
+        internal static RicardoGrabClash ResolveGrabDashClash(Simulation sim, Unit caster, Unit target,
+            int grabLevel, int grabClampDelta, Vector2 moveDir, bool isComboGrab)
+        {
+            var dash = target?.Dash;
+            if (dash == null || dash.PendingEnd != null) return RicardoGrabClash.Proceed;
+
+            var dashAbility = dash.AbilityIndex >= 0 && dash.AbilityIndex < target.abilities.Count
+                ? target.abilities[dash.AbilityIndex]
+                : null;
+            int ourLevel = Simulation.BoostLevelAgainst(caster, target, grabLevel, grabClampDelta);
+            int enemyLevel = Simulation.BoostLevelAgainst(target, caster, dash.Params.Level, dash.Params.LevelClampDelta,
+                minLevel: dash.Params.ClashesAtZeroLevel ? 0 : 1);
+            bool enemyUnstoppable = !isComboGrab && RicardoF.IsUnstoppableDash(target, dash);
+
+            if (enemyLevel > ourLevel)
+            {
+                sim.EmitEvent(caster.Id, SimEventKind.DefensePierced);
+                return RicardoGrabClash.Abort;
+            }
+            if (enemyLevel == ourLevel)
+            {
+                if (dashAbility != null && dashAbility.DeflectsClashingAttacks(target, dash))
+                {
+                    sim.EndDash(target, DashEnd.Parried);
+                    sim.EmitEvent(target.Id, SimEventKind.DefenseParried);
+                    dashAbility.OnDefenseParried(sim, target, moveDir);
+                    return RicardoGrabClash.Abort;
+                }
+                if (enemyUnstoppable)
+                {
+                    sim.EmitEvent(caster.Id, SimEventKind.AttackClash);
+                    return RicardoGrabClash.Abort;
+                }
+                sim.EndDash(target, DashEnd.Collide);
+                sim.EmitEvent(caster.Id, SimEventKind.AttackClash);
+                sim.EmitEvent(target.Id, SimEventKind.AttackClash);
+                return RicardoGrabClash.Abort;
+            }
+            if (enemyUnstoppable)
+                return RicardoGrabClash.Abort;
+            return RicardoGrabClash.Proceed;
+        }
+
+        internal static bool CanGrabNonComboTarget(Simulation sim, Unit caster, Unit target)
+        {
+            if (sim == null || caster == null || target == null || !target.IsAlive) return false;
+            if (RicardoF.IsUnitInComboAction(target)) return false;
+            if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target)) return false;
+            if (sim.IsKnockbackBlocked(target, caster)) return false;
+            if (Simulation.IgnoresActiveStun(target)) return false;
+            return true;
+        }
+
+        internal static void ApplyRGrabHold(Simulation sim, Unit caster, Unit target, float duration, Ability source = null,
+            bool allowSupportTeleport = true)
+        {
+            if (target.Casting != null && !target.Casting.IsCombo && !target.Casting.IgnoresStunDuringCast(target))
+                sim.CancelCast(target, startCooldown: true);
+            if (target.Dash != null && !RicardoF.IsUnstoppableDash(target, target.Dash))
+                sim.EndDash(target, DashEnd.Stunned);
+            ApplyGrabHoldCommon(sim, caster, target, duration, source, allowSupportTeleport);
+        }
+
+        internal static void ApplyComboGrabHold(Simulation sim, Unit caster, Unit target, float duration, Ability source = null,
             bool allowSupportTeleport = false)
         {
             sim.ForceEndHeroCombos(target);
             if (target.Casting != null) sim.CancelCast(target, startCooldown: true);
             if (target.Dash != null) sim.EndDash(target, DashEnd.Stunned);
+            ApplyGrabHoldCommon(sim, caster, target, duration, source, allowSupportTeleport);
+        }
+
+        static void ApplyGrabHoldCommon(Simulation sim, Unit caster, Unit target, float duration, Ability source,
+            bool allowSupportTeleport)
+        {
             target.MoveTarget = null;
             target.Knockback = null;
             target.ClearPendingCast();
@@ -555,6 +641,11 @@ namespace Fbt.Core
                 ReleaseVictim(displaced, owner);
                 VictimId = -1;
             }
+        }
+
+        internal override void OnOwnerStunned(Simulation sim, Unit owner, bool subTick)
+        {
+            if (Active && !Protected) End(sim, owner);
         }
 
         internal override void CancelActive(Simulation sim, Unit caster) => End(sim, caster);

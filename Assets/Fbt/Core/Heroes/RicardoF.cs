@@ -14,10 +14,11 @@ namespace Fbt.Core
 
     /// <summary>
     /// Ricardo F (ricardo_f — Iron Stance / «Железная стойка»): LVL 2 counter guard granting a missing-HP barrier.
-    /// Intercepting non-DoT enemy hero damage self-dispels debuffs and counters based on current Vengeance stacks:
-    /// 0–4 stacks executes a direct counter-dash punch; 5–9 stacks procs a free E («Береги спину»); 10 stacks
-    /// procs a free T («Мои купоны на стрижку!!»). Countering a marked attacker activates/consumes their mark,
-    /// extends counter stun, and resets F's cooldown to 0.
+    /// Intercepting non-DoT enemy hero damage puts F on cooldown, self-dispels debuffs, and counters based on
+    /// current Vengeance stacks: 0–4 stacks executes a direct counter-dash punch; 5–9 stacks procs a free E
+    /// («Береги спину»); 10 stacks procs a free in-place T («Мои купоны на стрижку!!»), halting interruptible
+    /// non-combo enemy dashes instead of teleporting Ricardo. Countering a marked attacker consumes their mark
+    /// and extends counter stun.
     /// </summary>
     public sealed class RicardoF : Ability
     {
@@ -36,6 +37,7 @@ namespace Fbt.Core
         public float BarrierMissingHpPct { get; private set; } = 18f;
         public float BarrierMinAmount { get; private set; } = 140f;
         public float BarrierDuration { get; private set; } = 3.0f;
+        public float CounterMinDamage { get; private set; } = 100f;
         public float CounterMaxRange { get; private set; } = 950f;
         public float CounterDashSpeed { get; private set; } = 1850f;
         public float CounterDashMaxDuration { get; private set; } = 0.50f;
@@ -72,6 +74,7 @@ namespace Fbt.Core
                 BarrierMissingHpPct = Math.Clamp(Kv1.Float(v, "barrier_missing_hp_pct", 18f), 0f, 80f),
                 BarrierMinAmount = Math.Max(0f, Kv1.Float(v, "barrier_min_amount", 140f)),
                 BarrierDuration = Math.Max(0.5f, Kv1.Float(v, "barrier_duration", 3.0f)),
+                CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", 100f)),
                 CounterMaxRange = Math.Max(200f, Kv1.Float(v, "counter_max_range", 950f)),
                 CounterDashSpeed = Math.Max(500f, Kv1.Float(v, "counter_dash_speed", 1850f)),
                 CounterDashMaxDuration = Math.Max(0.15f, Kv1.Float(v, "counter_dash_max_duration", 0.50f)),
@@ -117,7 +120,8 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) => Active && !(Stage == RicardoFStage.Guard && order.Kind == OrderKind.Stop);
         internal override bool IsComboProtectedActive(Unit caster) => Stage == RicardoFStage.CounterDash;
         internal override bool GrantsFreePathingActive(Unit caster) => Stage == RicardoFStage.CounterDash;
-        internal override bool BlocksTargetKnockback(Unit owner, Unit target) => target != null && IsCounterLocking(target.Id);
+        internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
+            target != null && IsCounterLocking(target.Id) && RicardoGrabHoldModifier.Of(target, owner) != null;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) =>
             sim != null && counterBlockTick == sim.Tick;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
@@ -135,13 +139,19 @@ namespace Fbt.Core
             counterBlockTick = sim.Tick;
 
             ExecuteCounter(sim, owner, attackerHero);
+            if (!sim.Wtf && CooldownRemaining <= 1e-4f)
+                CooldownRemaining = EffectiveCooldown(owner);
             return true;
         }
 
+        bool MeetsCounterDamageThreshold(float amount) =>
+            CounterMinDamage > 0f ? amount > CounterMinDamage + 1e-4f : amount > 0f;
+
         /// <summary>Invoked by Red talent "The Family" («БРАТАААН!») when protecting an ally at 10 stacks.</summary>
-        internal void TriggerFreeCounterFromFamily(Simulation sim, Unit caster, Unit attacker)
+        internal void TriggerFreeCounterFromFamily(Simulation sim, Unit caster, Unit attacker, float receivedDamage)
         {
             if (sim == null || caster == null || !caster.IsAlive || caster.IsStunned || caster.IsSilenced || attacker == null) return;
+            if (!MeetsCounterDamageThreshold(receivedDamage) || sim.activeDamageSource == DamageSourceKind.DamageOverTime) return;
             var attackerHero = attacker.Kind == UnitKind.Hero ? attacker : sim.GetHero(attacker);
             if (attackerHero == null || !attackerHero.IsAlive || attackerHero.Team == caster.Team) return;
             if (!sim.CanHitEnemy(caster, attackerHero, isDirect: true)) return;
@@ -171,52 +181,50 @@ namespace Fbt.Core
             if (!sim.CanHitEnemy(caster, attackerHero, isDirect: true))
                 return;
 
-            // Halt any in-flight dash (e.g. Zenitsu dashing through Ricardo) at contact and lock the attacker
-            // until the counter strike/E/T lands (blocking movement, dashes, and skills, while allowing Master W escape).
-            if (sim.IsAuthority)
-                ApplyCounterLock(sim, caster, attackerHero, 1.50f);
-
-            if (Simulation.TryDirection(caster.Position, attackerHero.Position, out var dir, out _))
-                Simulation.Face(caster, dir, instant: true);
-
             var d = RicardoD.Of(caster);
             int stacks = d?.Stacks ?? 0;
             bool targetHadMark = d != null && d.HasMark(caster, attackerHero);
             int selfIdx = caster.abilities.IndexOf(this);
+            var t = stacks >= 10 ? RicardoT.Of(caster) : null;
+            var e = t == null && stacks >= 5 ? RicardoE.Of(caster) : null;
 
-            if (targetHadMark)
-            {
+            int counterLevel = Simulation.BoostCombatLevel(caster,
+                t != null ? t.CombatLevel : (e != null ? e.CombatLevel : CombatLevel), out int clampDelta);
+            bool isUnitTargeted = t == null;
+            float maxLockRange = t != null ? t.AoeRadius : float.PositiveInfinity;
+            float lockDuration = t != null ? RicardoT.CounterSlamDelay + 0.10f : 1.50f;
+
+            // Halt any interruptible non-combo dash at contact and lock interruptible attackers until
+            // the counter follow-up lands, without overriding combos, stun-immune skills, or blocking shields.
+            bool lockedTarget = sim.IsAuthority
+                && ApplyCounterLock(sim, caster, attackerHero, lockDuration, counterLevel, clampDelta, isUnitTargeted, maxLockRange);
+
+            if (Simulation.TryDirection(caster.Position, attackerHero.Position, out var dir, out _))
+                Simulation.Face(caster, dir, instant: true);
+
+            bool inReachForMark = t == null || lockedTarget
+                || Vector2.DistanceSquared(caster.Position, attackerHero.Position) <= t.AoeRadius * t.AoeRadius;
+            if (targetHadMark && inReachForMark)
                 d.TryConsumeEmpowered(sim, caster, attackerHero, out _, forceConsumeMark: true);
-                CooldownRemaining = 0f;
+
+            float extraStun = targetHadMark && inReachForMark ? MarkBonusStun : 0f;
+
+            if (t != null)
+            {
                 if (selfIdx >= 0)
-                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CueMarkReset);
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CueCounterT);
+                t.ExecuteFreeCounterSlam(sim, caster, attackerHero, extendStun: targetHadMark && lockedTarget,
+                    extraStun: extraStun, lockTarget: lockedTarget);
+                return;
             }
-
-            float extraStun = targetHadMark ? MarkBonusStun : 0f;
-
-            if (stacks >= 10)
+            if (e != null)
             {
-                var t = RicardoT.Of(caster);
-                if (t != null)
-                {
-                    if (selfIdx >= 0)
-                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CueCounterT);
-                    t.ExecuteFreeCounterSlam(sim, caster, attackerHero, extendStun: targetHadMark, extraStun: extraStun);
-                    return;
-                }
-            }
-            else if (stacks >= 5)
-            {
-                var e = RicardoE.Of(caster);
-                if (e != null)
-                {
-                    if (selfIdx >= 0)
-                        sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CueCounterE);
-                    e.ExecuteFreeCounterStrike(sim, caster, attackerHero,
-                        extendStun: targetHadMark,
-                        extraStun: targetHadMark ? extraStun : CounterEBaseStun);
-                    return;
-                }
+                if (selfIdx >= 0)
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, selfIdx, position: caster.Position, secondaryId: CueCounterE);
+                e.ExecuteFreeCounterStrike(sim, caster, attackerHero,
+                    extendStun: targetHadMark,
+                    extraStun: targetHadMark ? extraStun : CounterEBaseStun);
+                return;
             }
 
             Stage = RicardoFStage.CounterDash;
@@ -232,7 +240,7 @@ namespace Fbt.Core
 
         bool CanCounterSource(Simulation sim, Unit owner, Unit source, float amount)
         {
-            if (Stage != RicardoFStage.Guard || owner == null || !owner.IsAlive || source == null || !(amount > 0f)) return false;
+            if (Stage != RicardoFStage.Guard || owner == null || !owner.IsAlive || source == null || !MeetsCounterDamageThreshold(amount)) return false;
             if (sim.activeDamageSource == DamageSourceKind.DamageOverTime) return false;
             if (source.Team == owner.Team) return false;
             var attackerHero = source.Kind == UnitKind.Hero ? source : sim.GetHero(source);
@@ -241,6 +249,69 @@ namespace Fbt.Core
                 return true;
             return TryFindDashInterceptSegment(owner, attackerHero, out _, out _, out float dashDist)
                 && dashDist <= CounterMaxRange;
+        }
+
+        internal static bool IsUnitInComboAction(Unit unit)
+        {
+            if (unit == null) return false;
+            if (unit.IsComboProtected || unit.IsComboAnchored) return true;
+            if (unit.Casting != null && unit.Casting.IsCombo) return true;
+            if (unit.Dash != null && unit.Dash.AbilityIndex >= 0 && unit.Dash.AbilityIndex < unit.abilities.Count
+                && unit.abilities[unit.Dash.AbilityIndex].IsCombo)
+                return true;
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                var a = unit.abilities[i];
+                if (a.IsCombo && a.IgnoresStunDuringActive(unit)) return true;
+            }
+            return false;
+        }
+
+        internal static bool IsUnstoppableDash(Unit target, DashState dash)
+        {
+            if (target == null || dash == null) return false;
+            if (target.IsComboProtected || target.IsComboAnchored || target.IsAnchored) return true;
+            if (dash.AbilityIndex >= 0 && dash.AbilityIndex < target.abilities.Count)
+            {
+                var a = target.abilities[dash.AbilityIndex];
+                if (a.IsCombo || a.IgnoresStunDuringDash(target, dash) || a.IgnoresStunDuringActive(target))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool HasBlockingDefense(Simulation sim, Unit caster, Unit target, int attackLevel, int attackLevelClampDelta, bool isUnitTargeted)
+        {
+            if (sim == null || target == null || attackLevel <= 0) return false;
+            int effectiveAttack = Simulation.BoostLevelAgainst(caster, target, attackLevel, attackLevelClampDelta);
+            var travel = caster != null ? Simulation.SafeDirection(caster.Position, target.Position, caster.Facing, out _) : Vector2.UnitX;
+            for (int i = 0; i < target.modifiers.Count; i++)
+            {
+                if (target.modifiers[i] is not DefenseModifier d || d.ProjectilesOnly) continue;
+                if (d.BypassedByUnitTarget && isUnitTargeted) continue;
+                if (d.Angle < 360f)
+                {
+                    float len = travel.Length() * target.Facing.Length();
+                    if (len < 1e-6f) continue;
+                    float dot = -Vector2.Dot(target.Facing, travel) / len;
+                    if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) continue;
+                }
+                if (effectiveAttack <= Simulation.BoostLevelAgainst(target, caster, d.Level, isItem: d.SourceAbility < 0))
+                    return true;
+            }
+            return false;
+        }
+
+        internal static bool CanBeInterruptedByRicardo(Simulation sim, Unit caster, Unit target, int attackLevel, int attackLevelClampDelta, bool isUnitTargeted)
+        {
+            if (sim == null || caster == null || target == null || !target.IsAlive) return false;
+            if (!sim.CanHitEnemy(caster, target, isDirect: isUnitTargeted)) return false;
+            if (IsUnitInComboAction(target)) return false;
+            if (target.IsAnchored || ReactionCharmModifier.IsStunGuarded(target)) return false;
+            if (sim.IsKnockbackBlocked(target, caster)) return false;
+            if (Simulation.IgnoresActiveStun(target)) return false;
+            if (HasBlockingDefense(sim, caster, target, attackLevel, attackLevelClampDelta, isUnitTargeted)) return false;
+            return true;
         }
 
         static bool TryFindDashInterceptSegment(Unit owner, Unit attacker, out Vector2 segFrom, out Vector2 segTo, out float minDist)
@@ -268,17 +339,26 @@ namespace Fbt.Core
             return true;
         }
 
-        void ApplyCounterLock(Simulation sim, Unit caster, Unit attacker, float duration)
+        bool ApplyCounterLock(Simulation sim, Unit caster, Unit attacker, float duration,
+            int counterLevel, int clampDelta, bool isUnitTargeted, float maxLockRange)
         {
-            if (sim == null || caster == null || attacker == null || !attacker.IsAlive) return;
+            if (!CanBeInterruptedByRicardo(sim, caster, attacker, counterLevel, clampDelta, isUnitTargeted))
+                return false;
 
-            bool snapDashContact = TryFindDashInterceptSegment(caster, attacker, out var segFrom, out _, out float dashDist)
+            bool hasStoppableDash = attacker.Dash != null && !IsUnstoppableDash(attacker, attacker.Dash);
+            Vector2 segFrom = default;
+            bool snapDashContact = hasStoppableDash
+                && TryFindDashInterceptSegment(caster, attacker, out segFrom, out _, out float dashDist)
                 && dashDist <= 240f;
+            if (!snapDashContact && float.IsFinite(maxLockRange)
+                && Vector2.DistanceSquared(caster.Position, attacker.Position) > maxLockRange * maxLockRange)
+                return false;
+
             var fallbackApproach = -Simulation.SafeForward(attacker);
 
-            if (attacker.Casting != null && !attacker.Casting.IsCombo)
+            if (attacker.Casting != null && !attacker.Casting.IsCombo && !attacker.Casting.IgnoresStunDuringCast(attacker))
                 sim.CancelCast(attacker, startCooldown: true);
-            if (attacker.Dash != null)
+            if (hasStoppableDash)
                 sim.EndDash(attacker, DashEnd.Stunned);
             attacker.MoveTarget = null;
             attacker.Knockback = null;
@@ -320,6 +400,7 @@ namespace Fbt.Core
                 for (int i = 0; i < attacker.abilities.Count; i++)
                     attacker.abilities[i].OnOwnerStunned(sim, attacker, subTick: true);
             }
+            return true;
         }
 
         internal static void ReleaseCounterLock(Unit victim, Unit caster)

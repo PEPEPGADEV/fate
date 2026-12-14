@@ -207,6 +207,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(mark1);
             Assert.AreEqual(1, mark1.Stacks);
             Assert.AreEqual(1, mark1.MaxStacks);
+            Assert.AreEqual(10f, mark1.TotalDuration, 0.01f);
 
             sim.ApplyDamage(enemy1, ric, 200f, isDirect: true);
             Assert.AreEqual(3, d.Stacks);
@@ -245,6 +246,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0, d.Stacks, "10 s without taking damage resets full stacks to 0.");
             Assert.AreEqual(0f, d.MaxStackDecayRemaining, 0.01f);
             Assert.AreEqual(72f, ric.Strength, 0.01f);
+            Assert.IsNull(RicardoVendettaModifier.Of(enemy2, ric), "Normal Mark of Vengeance must expire after 10 s.");
 
             // 4. Shared VespaBleedModifier scales with Strength (not Agility) and procs on target skill cast (-2 stacks).
             d.ApplyBleed(sim, ric, enemy1, baseStacks: 4);
@@ -280,14 +282,7 @@ namespace Fbt.Core.Tests
                 {
                     Assert.IsTrue(sim.Apply(ric, Order.Cast(0, enemy.Position)), $"Q cast #{step}/{expectedHits} failed.");
                     Run(sim, 0.12);
-                    if (step < expectedHits)
-                    {
-                        Assert.IsFalse(enemy.IsStunned, $"Non-final Q punch #{step}/{expectedHits} must not stun.");
-                    }
-                    else
-                    {
-                        Assert.IsTrue(enemy.IsStunned, "Final Q finishing kick must stun.");
-                    }
+                    Assert.IsFalse(enemy.IsStunned, $"Q hit #{step}/{expectedHits} must not stun in open space.");
                     Run(sim, 0.22);
                     if (step < expectedHits)
                     {
@@ -355,8 +350,9 @@ namespace Fbt.Core.Tests
             float expectedWallBonus = 72f * qRef.WallSlamDamageMultiplier * ikkiMr;
             float expectedCrushExtra = expectedWallBonus * (RicardoTalents.CrushingImpactWallDamagePct / 100f);
 
+            Assert.AreEqual(0f, qRef.KickStun, 1e-4f);
             Assert.AreEqual(expectedWallBonus, wallDmg - openDmg, 1.5f);
-            Assert.Less(openStun, 0.55f);
+            Assert.AreEqual(0f, openStun, 1e-4f, "Q finishing kick must stun ONLY on wall slam.");
             Assert.GreaterOrEqual(wallStun, qRef.WallSlamStun - 0.05f);
             Assert.AreEqual(expectedCrushExtra, crushDmg - wallDmg, 1.5f);
             Assert.GreaterOrEqual(crushStun, qRef.WallSlamStun + RicardoTalents.CrushingImpactWallStunBonus - 0.06f);
@@ -425,17 +421,19 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(4, VespaBleedModifier.Of(enemy).Stacks);
             }
 
-            // 3. 10-stack E (without Mark) still strikes twice and knocks enemy back.
+            // 3. 10-stack E (without Mark) still strikes twice and knocks enemy back, but does not stun without a wall.
             {
                 var (sim, ric, enemy) = Pair(260f);
                 enemy.Facing = enemy.FacingGoal = new Vector2(-1f, 0f);
                 RicardoD.Of(ric).GrantStacks(sim, ric, 10);
                 var e = RicardoE.Of(ric);
+                Assert.AreEqual(0f, e.Hit2Stun, 1e-4f);
 
                 Assert.IsTrue(sim.Apply(ric, Order.CastOn(2, enemy.Id, enemy.Position)));
-                Run(sim, 1.00);
+                float openPeakStun = SamplePeakStun(sim, enemy, 1.00);
                 float expected = ric.Strength * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier) * (1f - enemy.MagicResistance);
                 Assert.AreEqual(5000f - expected, enemy.Health, 1.5f);
+                Assert.AreEqual(0f, openPeakStun, 1e-4f, "E hit 2 must stun ONLY on wall slam.");
                 Assert.Less(enemy.Position.X, 10f);
             }
 
@@ -470,7 +468,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void F_StackScaledCounter_TiersAt0_5_10_AndMarkedAttackerExtendsStunAndResetsCooldown()
+        public void F_StackScaledCounter_TiersAt0_5_10_MarkedExtendsStunAndAlwaysStartsCooldown()
         {
             // 1. 0..4 stacks: missing-HP barrier, self-dispel, direct weak counter strike; F stays on CD.
             float unmarkedStun;
@@ -485,7 +483,12 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
                 Assert.AreEqual(RicardoFStage.Guard, f.Stage);
+                Assert.AreEqual(100f, f.CounterMinDamage, 1e-4f);
                 Assert.AreEqual(180f, RicardoBarrierModifier.Of(ric).CurrentAmount, 1.0f);
+
+                // Hits <= 100 do not proc counter F (chip damage is absorbed by barrier while Ricardo keeps guarding).
+                Assert.AreEqual(100f, sim.ApplyDamage(enemy, ric, 100f, isDirect: true), 0.01f);
+                Assert.AreEqual(RicardoFStage.Guard, f.Stage, "Exactly 100 damage must not proc counter F (requires > 100).");
 
                 Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 250f, isDirect: true), 0.01f);
                 Assert.AreEqual(RicardoFStage.CounterDash, f.Stage);
@@ -527,25 +530,51 @@ namespace Fbt.Core.Tests
                 Assert.Greater(VespaBleedModifier.Of(enemy).Stacks, unmarkedBleed, "6-stack counter E must apply more bleed stacks than 0-stack counter F.");
             }
 
-            // 3. 10 stacks: executes free T ground slam without putting T on cooldown.
+            // 3. 10 stacks: executes free T ground slam IN PLACE (never teleports Ricardo) without putting T on cooldown.
             {
                 var (sim, ric, enemy) = Pair(380f);
                 RicardoD.Of(ric).GrantStacks(sim, ric, 10);
                 var t = RicardoT.Of(ric);
+                Vector2 ricStart = ric.Position;
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
                 Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 250f, isDirect: true), 0.01f);
                 Assert.IsTrue(t.CounterSlamActive);
                 Assert.AreEqual(0f, t.CooldownRemaining, 0.01f);
+                Assert.AreEqual(0f, Vector2.Distance(ricStart, ric.Position), 1e-3f,
+                    "10-stack counter T must slam in place without teleporting onto the attacker.");
 
                 Run(sim, 0.50);
                 float expectedT = ric.Strength * (t.DamageMultiplier + t.MarkedBonusDamageMultiplier) * (1f - enemy.MagicResistance);
                 Assert.AreEqual(5000f - expectedT, enemy.Health, 1.5f);
                 Assert.AreEqual(0f, t.CooldownRemaining, 0.01f);
+                Assert.AreEqual(0f, Vector2.Distance(ricStart, ric.Position), 1e-3f);
             }
 
-            // 4. Marked attacker: consumes mark, extends stun, and resets F cooldown to 0.
+            // 3b. 10 stacks vs distant ranged attacker (> 460 u): never teleports and never locks the distant attacker.
+            {
+                var (sim, ric, distant) = Pair(700f);
+                RicardoD.Of(ric).GrantStacks(sim, ric, 10);
+                var t = RicardoT.Of(ric);
+                Vector2 ricStart = ric.Position;
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.10);
+                Assert.AreEqual(0f, sim.ApplyDamage(distant, ric, 250f, isDirect: true), 0.01f);
+                Assert.IsTrue(t.CounterSlamActive);
+                Assert.AreEqual(0f, Vector2.Distance(ricStart, ric.Position), 1e-3f,
+                    "10-stack counter T must not teleport onto a distant ranged attacker.");
+                Assert.IsNull(RicardoGrabHoldModifier.Of(distant, ric),
+                    "Distant ranged attacker outside T AoE must not be counter-locked.");
+                Assert.IsFalse(distant.IsStunned);
+
+                float distantHp0 = distant.Health;
+                Run(sim, 0.50);
+                Assert.AreEqual(distantHp0, distant.Health, 0.01f, "In-place counter T must not hit enemies outside 460 u.");
+            }
+
+            // 4. Marked attacker: consumes mark and extends stun, but F ALWAYS stays on cooldown (no CD reset).
             {
                 var (sim, ric, enemy) = Pair(360f, 4000f);
                 RicardoD.Of(ric).ApplyVendettaMark(sim, ric, enemy);
@@ -555,7 +584,7 @@ namespace Fbt.Core.Tests
                 Run(sim, 0.10);
                 Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 250f, isDirect: true), 0.01f);
                 Assert.IsNull(RicardoVendettaModifier.Of(enemy, ric));
-                Assert.AreEqual(0f, f.CooldownRemaining, 0.01f);
+                Assert.Greater(f.CooldownRemaining, 10f, "Activating counter F must always put F on cooldown.");
 
                 float markedStun = SamplePeakStun(sim, enemy, 0.90);
                 Assert.AreEqual(f.CounterStun + f.MarkBonusStun, markedStun, 0.06f);
@@ -603,7 +632,7 @@ namespace Fbt.Core.Tests
                 Assert.Greater(r.CooldownRemaining, r.MissCooldown + 10f);
             }
 
-            // 2. T: standalone LVL 3 shielded slam (no T2 swap); marked target takes extra damage & longer stun.
+            // 2. T: standalone LVL 3 slam (-20% dmg) with LVL 1 shield (LVL 2 at 10 stacks); piercing shield allows stun interrupt.
             {
                 var sim = new Simulation();
                 var ric = SpawnRic(sim, Vector2.Zero);
@@ -612,13 +641,30 @@ namespace Fbt.Core.Tests
                 var d = RicardoD.Of(ric);
                 var t = RicardoT.Of(ric);
 
+                Assert.AreEqual(1, t.DefenseLevel);
+                Assert.AreEqual(2, t.FullStacksDefenseLevel);
+                Assert.AreEqual(3.68f, t.DamageMultiplier, 1e-4f);
+                Assert.AreEqual(1.28f, t.MarkedBonusDamageMultiplier, 1e-4f);
+
                 d.GrantStacks(sim, ric, 10);
                 Assert.AreSame(t, sim.ActiveForm(ric, 6), "T is standalone with no T2 swap.");
+                Assert.AreEqual(2, t.EffectiveDefenseLevel(ric));
                 d.ClearStacksFromSelfViolation();
+                Assert.AreEqual(1, t.EffectiveDefenseLevel(ric));
 
+                static DefenseModifier ActiveDefense(Unit u)
+                {
+                    for (int i = 0; i < u.modifiers.Count; i++)
+                        if (u.modifiers[i] is DefenseModifier dm && !dm.Persistent) return dm;
+                    return null;
+                }
+
+                // 0 stacks: LVL 1 shield protects from raw LVL 0 stun while intact.
                 d.ApplyVendettaMark(sim, ric, marked);
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(6, Vector2.Zero)));
                 Run(sim, 0.25);
+                Assert.AreEqual(1, ActiveDefense(ric).Level);
+                Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ric, 1, Vector2.UnitX, unmarked.Position, false, out _, attacker: unmarked));
                 sim.ApplyModifier<StunModifier>(ric, unmarked, 0.5f, isDirect: true);
                 Run(sim, 0.55);
 
@@ -632,6 +678,203 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(t.MarkedStunDuration, MaxStunRemaining(marked), 0.12f);
                 Assert.IsNull(RicardoVendettaModifier.Of(marked, ric));
                 Assert.AreEqual(3, VespaBleedModifier.Of(marked).Stacks);
+
+                // Piercing T's LVL 1 shield with a LVL 2 hit + stun interrupts T cast.
+                Run(sim, 0.60);
+                t.CooldownRemaining = 0f;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(6, Vector2.Zero)));
+                Run(sim, 0.10);
+                Assert.AreEqual(DefenseResult.Pierced, sim.ResolveDefense(ric, 2, Vector2.UnitX, unmarked.Position, false, out _, attacker: unmarked));
+                sim.ApplyModifier<StunModifier>(ric, unmarked, 0.4f, isDirect: true);
+                sim.Step();
+                Assert.IsNull(ric.Casting, "Piercing T's LVL 1 shield and stunning Ricardo must interrupt T.");
+
+                // At 10 stacks: T's shield is LVL 2 (blocks LVL 2, pierced & interrupted by LVL 3).
+                Run(sim, 0.60);
+                t.CooldownRemaining = 0f;
+                d.GrantStacks(sim, ric, 10);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(6, Vector2.Zero)));
+                Run(sim, 0.10);
+                Assert.AreEqual(2, ActiveDefense(ric).Level);
+                Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ric, 2, Vector2.UnitX, unmarked.Position, false, out _, attacker: unmarked));
+                Assert.AreEqual(DefenseResult.Pierced, sim.ResolveDefense(ric, 3, Vector2.UnitX, unmarked.Position, false, out _, attacker: unmarked));
+                sim.ApplyModifier<StunModifier>(ric, unmarked, 0.4f, isDirect: true);
+                sim.Step();
+                Assert.IsNull(ric.Casting, "Piercing T's 10-stack LVL 2 shield with LVL 3 + stun must interrupt T.");
+            }
+        }
+
+        [Test]
+        public void InterruptSafety_RicardoNeverBreaksCombosStunImmuneHigherDashesOrIgnoresNormalStun()
+        {
+            static int SlotOf(Unit u, Ability a) => u.abilities.IndexOf(a);
+
+            // 1. 10-stack counter F/T does NOT halt ZenitsuCombo dash (combo) and does NOT teleport Ricardo.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var zen = sim.Spawn(1, new Vector2(-900f, 0f), 4000f, 340f, Loadouts.Zenitsu);
+                RicardoD.Of(ric).GrantStacks(sim, ric, 10);
+                var zCombo = ZenitsuCombo.Of(zen);
+                Assert.IsTrue(sim.Apply(zen, Order.Cast(SlotOf(zen, zCombo), zen.Position)));
+                for (int i = 0; i < TestTime.Ticks(12) && !zCombo.Ready; i++) sim.Step();
+                Assert.IsTrue(zCombo.Ready);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.08);
+                Assert.IsTrue(RicardoF.Of(ric).Guarding);
+
+                Vector2 ricStart = ric.Position;
+                Assert.IsTrue(sim.Apply(zen, Order.CastVector(0, Vector2.Zero, 0f)));
+                Run(sim, 0.65);
+                Assert.IsTrue(zCombo.Active, "Ricardo F counter must never end ZenitsuCombo.");
+                Assert.IsNull(RicardoGrabHoldModifier.Of(zen, ric), "ZenitsuCombo must never be grab-locked by Ricardo F.");
+                Assert.AreEqual(0f, Vector2.Distance(ricStart, ric.Position), 1e-3f, "Counter T must not teleport on combo dash.");
+            }
+
+            // 2. Counter F does NOT lock BillyCombo (Aiming), MetalBatCombo (Slamming), Quickdraw BillyR, or Reaction Charm.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var billy = sim.Spawn(1, new Vector2(280f, 0f), 4000f, 320f, Loadouts.Billy);
+                var mb = sim.Spawn(1, new Vector2(-240f, 0f), 4000f, 330f, Loadouts.MetalBat);
+                var charmEnemy = SpawnIkki(sim, new Vector2(0f, 220f), hp: 4000f);
+
+                // BillyCombo aiming
+                var bCombo = billy.FindAbility<BillyCombo>();
+                Assert.IsTrue(sim.Apply(billy, Order.Cast(SlotOf(billy, bCombo), ric.Position)));
+                Run(sim, bCombo.CastTime + bCombo.LeapDuration + 0.08);
+                Assert.AreEqual(BillyComboStage.Aiming, bCombo.Stage);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.08);
+                Assert.AreEqual(0f, sim.ApplyDamage(billy, ric, 200f, isDirect: true), 0.01f);
+                Assert.IsNull(RicardoGrabHoldModifier.Of(billy, ric), "F counter must not lock active BillyCombo.");
+                Assert.AreEqual(BillyComboStage.Aiming, bCombo.Stage);
+                Run(sim, 0.60);
+
+                // MetalBatCombo slamming
+                var mbCombo = mb.FindAbility<MetalBatCombo>();
+                Assert.IsTrue(sim.Apply(mb, Order.Cast(SlotOf(mb, mbCombo), ric.Position)));
+                Run(sim, mbCombo.CastTime + 0.05);
+                Assert.AreEqual(MetalBatComboStage.Slamming, mbCombo.Stage);
+                RicardoF.Of(ric).CooldownRemaining = 0f;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.08);
+                Assert.AreEqual(0f, sim.ApplyDamage(mb, ric, 200f, isDirect: true), 0.01f);
+                Assert.IsNull(RicardoGrabHoldModifier.Of(mb, ric), "F counter must not lock active MetalBatCombo.");
+                Assert.AreEqual(MetalBatComboStage.Slamming, mbCombo.Stage);
+                mbCombo.ForceEndCombo(sim, mb);
+                Run(sim, 0.80);
+
+                // Reaction Charm stun guard
+                var charm = sim.ApplyModifier<ReactionCharmModifier>(charmEnemy, charmEnemy, 3f);
+                charm.StunGuardActive = true;
+                RicardoF.Of(ric).CooldownRemaining = 0f;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.08);
+                Assert.AreEqual(0f, sim.ApplyDamage(charmEnemy, ric, 200f, isDirect: true), 0.01f);
+                Assert.IsNull(RicardoGrabHoldModifier.Of(charmEnemy, ric), "F counter must not lock Reaction Charm target.");
+                Run(sim, 0.80);
+
+                // Quickdraw BillyR cast (IgnoresStunDuringCast)
+                bCombo.ForceEndCombo(sim, billy);
+                Unlock(sim, billy, TalentTier.Red, BillyTalents.Quickdraw);
+                var billyR = billy.FindAbility<BillyR>();
+                Assert.IsTrue(sim.Apply(billy, Order.Cast(SlotOf(billy, billyR), ric.Position)));
+                sim.Step();
+                Assert.IsInstanceOf<BillyR>(billy.Casting);
+                RicardoF.Of(ric).CooldownRemaining = 0f;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
+                Run(sim, 0.08);
+                Assert.AreEqual(0f, sim.ApplyDamage(billy, ric, 200f, isDirect: true), 0.01f);
+                Assert.IsInstanceOf<BillyR>(billy.Casting, "F counter must not cancel stun-immune Quickdraw BillyR.");
+                Assert.IsNull(RicardoGrabHoldModifier.Of(billy, ric));
+            }
+
+            // 3. RicardoR (regular R) never extinguishes HeiCombo Blackout or IkkiCombo buff, and never grabs MetalBatCombo/ReactionCharm.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var hei = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 340f, Loadouts.Hei);
+                var ikki = SpawnIkki(sim, new Vector2(220f, 600f), hp: 4000f);
+                var mb = sim.Spawn(1, new Vector2(220f, -600f), 4000f, 330f, Loadouts.MetalBat);
+                var r = RicardoR.Of(ric);
+
+                var hCombo = HeiCombo.Of(hei);
+                Assert.IsTrue(sim.Apply(hei, Order.Cast(SlotOf(hei, hCombo), Vector2.Zero)));
+                Run(sim, hCombo.CastTime + 0.05);
+                Assert.IsTrue(hCombo.Active);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, hei.Position)));
+                Run(sim, 0.25);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+                Assert.IsTrue(hCombo.Active, "Regular Ricardo R must never extinguish HeiCombo Blackout.");
+                Run(sim, 1.80);
+
+                var iCombo = IkkiCombo.Of(ikki);
+                var iF = IkkiF.Of(ikki);
+                Assert.IsTrue(sim.Apply(ikki, Order.Cast(SlotOf(ikki, iF), Vector2.Zero)));
+                Run(sim, iF.CastTime + 0.05);
+                Assert.IsTrue(sim.Apply(ikki, Order.Cast(SlotOf(ikki, iCombo), Vector2.Zero)));
+                Run(sim, iCombo.CastTime + 0.05);
+                Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki));
+                ric.Position = new Vector2(0f, 600f);
+                r.CooldownRemaining = 0f;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, ikki.Position)));
+                Run(sim, 0.25);
+                Assert.AreEqual(RicardoRStage.SkyCarry, r.Stage);
+                Assert.IsNotNull(IkkiComboTimeSlowModifier.Of(ikki), "Regular Ricardo R must never strip IkkiCombo buff.");
+                Run(sim, 1.80);
+                iCombo.ForceEndCombo(sim, ikki);
+
+                var mbCombo = mb.FindAbility<MetalBatCombo>();
+                Assert.IsTrue(sim.Apply(mb, Order.Cast(SlotOf(mb, mbCombo), Vector2.Zero)));
+                Run(sim, mbCombo.CastTime + 0.05);
+                Assert.AreEqual(MetalBatComboStage.Slamming, mbCombo.Stage);
+                ric.Position = new Vector2(0f, -600f);
+                r.CooldownRemaining = 0f;
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, mb.Position)));
+                Run(sim, 0.25);
+                Assert.AreNotEqual(RicardoRStage.SkyCarry, r.Stage, "Regular Ricardo R must not grab active MetalBatCombo.");
+                Assert.AreEqual(MetalBatComboStage.Slamming, mbCombo.Stage);
+            }
+
+            // 4. LVL 1 RicardoW loses dash clash to LVL 3 dash; normal RicardoE and RicardoR dashes are interruptible by normal stun.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var zen = sim.Spawn(1, new Vector2(220f, 0f), 4000f, 340f, Loadouts.Zenitsu);
+                var w = RicardoW.Of(ric);
+                var dashParams = DashParams.Default(60f);
+                dashParams.Level = 3;
+                dashParams.Duration = 0.5f;
+                sim.StartDash(zen, zen.Abilities[0], new Vector2(-400f, 0f), 1200f, dashParams);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(1, zen.Position)));
+                Run(sim, 0.20);
+                Assert.AreEqual(RicardoWStage.None, w.Stage, "LVL 1 RicardoW must lose dash clash to LVL 3 enemy dash.");
+
+                // Normal E dash and normal R dash are interrupted by a normal StunModifier.
+                var dummy = SpawnIkki(sim, new Vector2(520f, 0f), hp: 4000f);
+                ric.Position = Vector2.Zero;
+                var e = RicardoE.Of(ric);
+                Assert.IsTrue(sim.Apply(ric, Order.CastOn(2, dummy.Id, dummy.Position)));
+                Run(sim, 0.09);
+                Assert.AreEqual(RicardoEStage.BehindDash, e.Stage);
+                Assert.IsFalse(ric.IsComboAnchored, "Normal E dash must not be combo-anchored.");
+                sim.ApplyModifier<StunModifier>(ric, dummy, 0.4f, isDirect: true);
+                sim.Step();
+                Assert.AreEqual(RicardoEStage.None, e.Stage, "Normal E dash must be interrupted by normal stun.");
+
+                Run(sim, 0.50);
+                ric.Position = Vector2.Zero;
+                var r = RicardoR.Of(ric);
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(5, new Vector2(700f, 0f))));
+                Run(sim, 0.11);
+                Assert.AreEqual(RicardoRStage.Dashing, r.Stage);
+                Assert.IsFalse(ric.IsComboAnchored, "Normal R dash must not be combo-anchored.");
+                sim.ApplyModifier<StunModifier>(ric, dummy, 0.4f, isDirect: true);
+                sim.Step();
+                Assert.AreEqual(RicardoRStage.None, r.Stage, "Normal R dash must be interrupted by normal stun.");
             }
         }
 
