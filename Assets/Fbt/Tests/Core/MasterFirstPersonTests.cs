@@ -150,21 +150,21 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(ShiroSwordOrbitModifier.Of(shiroBilly),
                 "Self-targeted Shirou F must grant ShiroSwordOrbitModifier to the owner hero.");
 
-            // 2. Rin: CloseAlternateAimDistance (0 base, 200 upgraded) triggers StonesMode.
+            // 2. Rin: point-targeted Bounded Field clamps aim point within CastRange and deploys crystal cage.
             var rinSim = new Simulation();
             var rinBilly = rinSim.Spawn(0, Vector2.Zero, 1900f, 330f, Loadouts.Billy);
             var rin = rinSim.SpawnMaster(rinBilly, Loadouts.Rin);
-            var rinBarrage = RinBarrage.Of(rin);
-            Assert.IsNotNull(rinBarrage);
+            var rinField = RinBoundedField.Of(rin);
+            Assert.IsNotNull(rinField);
 
-            Assert.AreEqual(0f, rinBarrage.CloseAlternateAimDistance(rin), 1e-4f);
+            Assert.AreEqual(rinField.FieldRadius, rinField.AreaHintFor(rin), 1e-4f);
             rin.MasterUpgraded = true;
-            float closeDist = rinBarrage.CloseAlternateAimDistance(rin);
-            Assert.AreEqual(200f, closeDist, 1e-4f);
-
-            Assert.IsTrue(rinSim.Apply(rinBilly, Order.Cast(4, rinBilly.Position + new Vector2(closeDist, 0f)).WithMaster(true)));
-            Assert.AreSame(rinBarrage, rin.Casting);
-            Assert.IsTrue(rinBarrage.StonesMode, "Upgraded Rin F aimed at CloseAlternateAimDistance (200 u) must engage StonesMode.");
+            Assert.IsTrue(rinSim.Apply(rinBilly, Order.Cast(4, rinBilly.Position + new Vector2(1500f, 0f)).WithMaster(true)));
+            Assert.AreSame(rinField, rin.Casting);
+            Assert.LessOrEqual(Vector2.Distance(rinBilly.Position, rinField.AimCenter), rinField.CastRange + 1e-2f,
+                "Rin F aim center must clamp within CastRange.");
+            Run(rinSim, rinField.CastTime + 0.05);
+            Assert.IsTrue(rinField.FieldActive && rinField.FieldUpgraded, "Upgraded Rin F must deploy active upgraded Bounded Field.");
 
             // 3. Kiritsugu: SnapsToLockedEnemyMaster (false base, true upgraded).
             var kiriSim = new Simulation();

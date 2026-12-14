@@ -15,7 +15,7 @@ namespace Fbt.View
             cinematicHiddenOutlineUnits.Clear();
         }
 
-        void HideCinematicChromeFor(int unitId, bool hideBar = true, bool hideOutline = true)
+        internal void HideCinematicChromeFor(int unitId, bool hideBar = true, bool hideOutline = true)
         {
             if (unitId < 0) return;
             if (hideBar) cinematicHiddenBarUnits.Add(unitId);
@@ -124,10 +124,10 @@ namespace Fbt.View
             return "walk";
         }
 
-        static Vector3 HitPos(Entry e, float fallbackHeight = 0.9f) =>
+        internal static Vector3 HitPos(Entry e, float fallbackHeight = 0.9f) =>
             e.HitLocation != null ? e.HitLocation.position : e.Transform.position + Vector3.up * fallbackHeight;
 
-        static bool SyncLoopEffect(
+        internal static bool SyncLoopEffect(
             ref VfxPlayer.Effect fx, bool active, string path, int clockUnitId,
             Vector3 pos, Quaternion rot, bool destroyOnEnd = false,
             System.Action<VfxPlayer.Effect> onSpawn = null)
@@ -156,7 +156,7 @@ namespace Fbt.View
             return spawned;
         }
 
-        static AudioClip LoadClip(string name, bool defaultIkkiFolder = false)
+        internal static AudioClip LoadClip(string name, bool defaultIkkiFolder = false)
         {
             if (string.IsNullOrEmpty(name)) return null;
             if (!soundClips.TryGetValue(name, out var clip))
@@ -171,7 +171,7 @@ namespace Fbt.View
             return clip;
         }
 
-        static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f)
+        internal static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f)
         {
             source.playOnAwake = false;
             source.spatialBlend = spatial ? 1f : 0f;
@@ -185,7 +185,7 @@ namespace Fbt.View
             return source;
         }
 
-        static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
+        internal static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
             ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist);
 
         static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch

@@ -7,7 +7,7 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        partial interface IUnitLoadoutView
+        internal partial interface IUnitLoadoutView
         {
             void OnCastStart(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) { }
             void OnCastExecute(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) { }
@@ -161,6 +161,7 @@ namespace Fbt.View
                         case SimEventKind.DefensePierced:
                         case SimEventKind.AttackClash:
                         case SimEventKind.ItemUse:
+                        case SimEventKind.ItemBroken:
                         case SimEventKind.RelicAcquired:
                         case SimEventKind.ItemEffect:
                         case SimEventKind.DashHit:
@@ -349,7 +350,7 @@ namespace Fbt.View
                             SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 3f, at, e.Transform.rotation, positionOnly: true);
                             PlaySound(e, "Items/refresher");
                         }
-                        else if (itemId == ItemId.FatePig)
+                        else if (itemId == ItemId.FatePig || itemId == ItemId.MegaPigShroom)
                         {
                             PlaySound(e, "Items/fate_pig_summon");
                         }
@@ -381,13 +382,76 @@ namespace Fbt.View
                         else if (itemId == ItemId.Squash)
                         {
                             var plantPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            var viewerHero = boundClient?.World?.GetUnit(boundUnitId);
+                            bool squashFriendly = viewerHero == null || viewerHero.Team == unit.Team;
                             SpawnTimedAoeRingFlash(
                                 unit.Id, plantPos, 70f, 0.36f,
-                                new Color(0.38f, 0.88f, 0.24f, 0.58f),
-                                new Color(0.68f, 1.00f, 0.36f, 0.86f),
+                                squashFriendly ? new Color(0.38f, 0.88f, 0.24f, 0.58f) : new Color(0.96f, 0.26f, 0.16f, 0.62f),
+                                squashFriendly ? new Color(0.68f, 1.00f, 0.36f, 0.86f) : new Color(1.00f, 0.46f, 0.24f, 0.92f),
                                 dashed: false, endScale: 1.55f);
                             string plantClip = (ev.Id & 1u) == 0u ? "Items/Squash/plant" : "Items/Squash/plant2";
                             PlayPositionalSound(plantClip, plantPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 28f, maxDist: 110f);
+                        }
+                        else if (itemId == ItemId.MegaStrashilkaSquash)
+                        {
+                            var plantPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, plantPos, 75f, 0.38f,
+                                new Color(0.38f, 0.88f, 0.24f, 0.52f),
+                                new Color(0.96f, 0.72f, 0.26f, 0.86f),
+                                dashed: true, endScale: 1.65f);
+                            PlayPositionalSound("Items/Squash/plant", plantPos, unit.TimeScale, unit.Id, volumeScale: 0.95f, minDist: 24f, maxDist: 90f);
+                        }
+                        else if (itemId == ItemId.MegaShadowGuard)
+                        {
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, e.Transform.position, 82f, 0.36f,
+                                new Color(0.36f, 0.84f, 1.00f, 0.55f),
+                                new Color(0.98f, 0.78f, 0.34f, 0.88f),
+                                dashed: false, endScale: 1.50f);
+                        }
+                    }
+                    break;
+                }
+                case SimEventKind.ItemCombined:
+                {
+                    bool hasWorldPos = ev.Position != default;
+                    var worldPos = hasWorldPos ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                    bool posVisible = hasWorldPos ? IsPointVisible(ev.Position) : !hidden;
+                    if (!hidden || own || posVisible)
+                    {
+                        PlayPositionalSound("Items/refresher", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.72f, minDist: 24f, maxDist: 90f);
+                        if (posVisible || own)
+                        {
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 76f, 0.42f,
+                                new Color(0.28f, 0.86f, 1.00f, 0.62f),
+                                new Color(1.00f, 0.78f, 0.30f, 0.92f),
+                                dashed: false, endScale: 1.80f);
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 110f, 0.48f,
+                                new Color(0.98f, 0.60f, 0.22f, 0.44f),
+                                new Color(0.45f, 0.92f, 1.00f, 0.82f),
+                                dashed: true, endScale: 1.25f);
+                        }
+                    }
+                    break;
+                }
+                case SimEventKind.ItemBroken:
+                {
+                    bool hasWorldPos = ev.Position != default;
+                    var worldPos = hasWorldPos ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                    bool posVisible = hasWorldPos ? IsPointVisible(ev.Position) : !hidden;
+                    if (!hidden || own || posVisible)
+                    {
+                        PlayPositionalSound("MetalBat/Sfx/mb_sfx_prop_shatter", worldPos, unit.TimeScale, unit.Id, volumeScale: 0.92f, minDist: 26f, maxDist: 95f);
+                        if (posVisible || own)
+                        {
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, worldPos, 68f, 0.28f,
+                                new Color(0.95f, 0.62f, 0.24f, 0.50f),
+                                new Color(0.45f, 0.88f, 1.00f, 0.82f),
+                                dashed: true, endScale: 1.45f);
                         }
                     }
                     break;
@@ -416,6 +480,29 @@ namespace Fbt.View
                                 PlayPositionalSound("Items/fate_pig_explosion", worldPos, unit.TimeScale, unit.Id);
                             }
                             break;
+                        case ItemId.MegaPigShroom:
+                        {
+                            var boomSimPos = hasWorldPos ? ev.Position : unit.Position;
+                            if (posVisible)
+                            {
+                                var fx = SpawnTimed("particles/valve/techies/techies_land_mine_explode.vpcf", unit, -1, null, 3f, worldPos, Quaternion.identity);
+                                fx?.SetControlPoint(0, worldPos, Quaternion.identity);
+                                fx?.SetControlPoint(1, worldPos, Quaternion.identity);
+                                PlayPositionalSound("Items/fate_pig_explosion", worldPos, unit.TimeScale, unit.Id);
+                            }
+                            if (IsDoomShroomEventVisible(unit, boomSimPos, own, hidden, isDetonation: true))
+                            {
+                                var boom = SpawnTimed(ItemVisual.DoomShroomBoomMdx, unit, -1, null, 5.0f, worldPos, Quaternion.identity);
+                                if (boom != null)
+                                {
+                                    boom.SetUniformScale(1.30f);
+                                    boom.Stop();
+                                }
+                                PlayPositionalSound("Items/doom_shroom_boom", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.15f, minDist: 35f, maxDist: 150f);
+                                FollowCamera.Shake(22f, 0.55f);
+                            }
+                            break;
+                        }
                         case ItemId.DoomShroom:
                         {
                             var boomSimPos = hasWorldPos ? ev.Position : unit.Position;
@@ -602,11 +689,12 @@ namespace Fbt.View
         sealed class ProjectileView
         {
             public VfxPlayer.Effect Effect;
+            public VfxPlayer.Effect RiderEffect;
             public BillyBulletTrail BillyTrail;
             public VfxPlayer.Effect BoostTrailFx;
             public Vector3 LastPos;
             public Quaternion LastRot = Quaternion.identity;
-            public bool NearEnd, Seen, StopOnDestroy, DestroyImmediately, IsRinShot, IsBillyBullet;
+            public bool NearEnd, Seen, StopOnDestroy, DestroyImmediately, IsBillyBullet;
             public BillyTrailStyle BillyTrailStyle;
             public BillyBulletTrajMode BillyMode;
             public Vector3 BillyStartWorld, BillyEndWorld, BillyBarrelOffsetXZ;
@@ -662,6 +750,7 @@ namespace Fbt.View
                 if (target.TryGetValue(id, out var existing))
                 {
                     existing.Effect?.Destroy();
+                    existing.RiderEffect?.Destroy();
                     DetachBillyBulletTrail(existing.BillyTrail);
                     existing.BoostTrailFx?.Destroy();
                 }
@@ -746,24 +835,15 @@ namespace Fbt.View
                     string path = isBillyBullet ? billyBulletPath : p.SourceItem switch
                     {
                         ItemId.PigBrick or ItemId.PigBrickPoint => "particles/main/items/pig_brick/pig_brick.vpcf",
-                        ItemId.FatePig => "particles/main/items/fate_pig/pig_fate.vpcf",
+                        ItemId.FatePig or ItemId.MegaPigShroom => "particles/main/items/fate_pig/pig_fate.vpcf",
                         ItemId.DoomShroom => ItemVisual.DoomShroomMdx,
                         _ => visual?.ProjectileEffect,
                     };
-                    bool isRinShot = false;
-                    if (!isBillyBullet && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.Abilities.Count
-                        && source.Abilities[p.AbilityIndex] is RinBarrage rb)
-                    {
-                        bool stone = Mathf.Abs(p.Params.Radius - rb.StonesRadius) < 0.5f;
-                        path = stone ? AbilityVisual.RinStoneEffect : AbilityVisual.RinShotEffect;
-                        isRinShot = !stone;
-                    }
                     view = new ProjectileView
                     {
                         StopOnDestroy = isBillyBullet || visual?.ProjectileStopOnDestroy == true,
                         // shortcut: stock pig_balloon_fx has no pop clip, so end-cap would freeze the static mesh for 1-2s; switch back to Stop() if animations are imported.
                         DestroyImmediately = p.SourceItem != ItemId.None,
-                        IsRinShot = isRinShot,
                         IsBillyBullet = isBillyBullet,
                         BillyTrailStyle = billyTrailStyle,
                         BillyScale = isBillyBullet ? billyScale : 1f,
@@ -818,6 +898,25 @@ namespace Fbt.View
                     }
                     if (fx != null && spawnHidden) fx.Hidden = true;
                     view.Effect = fx;
+                    if (p.SourceItem == ItemId.MegaPigShroom)
+                    {
+                        var riderPos = spawnPos + Vector3.up * 0.45f;
+                        var rider = VfxPlayer.Play(ItemVisual.DoomShroomMdx, riderPos, Quaternion.LookRotation(Vector3.back));
+                        if (rider != null)
+                        {
+                            rider.SetUniformScale(0.65f);
+                            if (rider.Mdx != null)
+                            {
+                                var seqs = rider.Mdx.Definition.Sequences;
+                                for (int s = 0; s < seqs.Count; s++)
+                                    if (string.Equals(seqs[s].Name, "Spell", System.StringComparison.OrdinalIgnoreCase))
+                                    { rider.Mdx.SetSequence(s); break; }
+                            }
+                            rider.BindClock(p.SourceId, spawnClockMult);
+                            if (spawnHidden) rider.Hidden = true;
+                        }
+                        view.RiderEffect = rider;
+                    }
                     view.LastPos = spawnPos;
                     view.LastRot = spawnRot;
                     projectileViews.Add(p.Id, view);
@@ -944,6 +1043,47 @@ namespace Fbt.View
                     view.Effect.SetControlPoint(1, cp1, Quaternion.identity);
                     VfxPlayer.SetControlPointValue(view.Effect, 2, new Vector3(p.CurrentSpeed * slopeScale, 0f, 0f));
                 }
+
+                if (p.SourceItem == ItemId.MegaPigShroom)
+                {
+                    float frac = p.Duration > 0f ? Mathf.Clamp01(p.Elapsed / p.Duration) : 1f;
+                    if (view.RiderEffect != null && view.RiderEffect.IsAlive)
+                    {
+                        var riderPos = pos + Vector3.up * Mathf.Lerp(0.42f, 0.72f, frac);
+                        view.RiderEffect.SetUniformScale(Mathf.Lerp(0.65f, 2.35f, frac));
+                        view.RiderEffect.ClockMultiplier = clockMult;
+                        view.RiderEffect.TimeScale = scale * 0.75f;
+                        view.RiderEffect.Hidden = projHidden;
+                        if (view.RiderEffect.Mdx != null)
+                        {
+                            float pulse = 0.5f + 0.5f * Mathf.Sin(p.Elapsed * Mathf.Lerp(8f, 24f, frac));
+                            float gb = Mathf.Lerp(1f, 0.18f, frac) * Mathf.Lerp(0.85f, 1f, pulse);
+                            view.RiderEffect.Mdx.Tint = new System.Numerics.Vector4(1.05f + 0.65f * frac, gb, gb, 1f);
+                        }
+                        view.RiderEffect.SetControlPoint(0, riderPos, Quaternion.LookRotation(Vector3.back));
+                    }
+                    if (!projHidden)
+                    {
+                        var groundPos = WorldScale.ToWorldFlat(simPos) + Vector3.up * groundY;
+                        float innerR = ItemCatalog.DoomShroomInnerRadius;
+                        float outerR = ItemCatalog.DoomShroomOuterRadius;
+                        PushAoeZoneDecal(
+                            groundPos, outerR,
+                            new Color(0.58f, 0.16f, 0.85f, 0.24f + 0.14f * frac),
+                            new Color(0.82f, 0.36f, 1.00f, 0.38f + 0.22f * frac),
+                            yawDeg: p.Elapsed * 22f, dashed: true);
+                        PushAoeZoneDecal(
+                            groundPos, innerR,
+                            new Color(0.95f, 0.14f, 0.22f, 0.24f + 0.26f * frac),
+                            new Color(1.00f, 0.30f, 0.32f, 0.48f + 0.36f * frac),
+                            yawDeg: -p.Elapsed * 35f, dashed: false);
+                        PushAoeZoneDecal(
+                            groundPos, Mathf.Lerp(60f, innerR, frac),
+                            new Color(1.00f, 0.26f, 0.16f, 0.22f + 0.24f * frac),
+                            new Color(1.00f, 0.68f, 0.28f, 0.52f + 0.35f * frac),
+                            yawDeg: 0f, dashed: false);
+                    }
+                }
             }
             deadProjectiles.Clear();
             foreach (var kv in projectileViews)
@@ -951,6 +1091,7 @@ namespace Fbt.View
                 if (kv.Value.Seen) continue;
                 deadProjectiles.Add(kv.Key);
                 if (kv.Value.BoostTrailFx != null && kv.Value.BoostTrailFx.IsAlive) kv.Value.BoostTrailFx.Stop();
+                if (kv.Value.RiderEffect != null && kv.Value.RiderEffect.IsAlive) kv.Value.RiderEffect.Destroy();
                 if (kv.Value.IsBillyBullet && TryHandoffBillyGroundTrail(kv.Value)) continue;
                 if (kv.Value.BillyTrail != null)
                 {
@@ -959,8 +1100,6 @@ namespace Fbt.View
                 }
                 var effect = kv.Value.Effect;
                 if (effect == null || !effect.IsAlive) continue;
-                if (kv.Value.IsRinShot && !kv.Value.NearEnd)
-                    effect.SetControlPoint(4, kv.Value.LastPos, kv.Value.LastRot);
                 if (!effect.Hidden && !kv.Value.DestroyImmediately && (kv.Value.NearEnd || kv.Value.StopOnDestroy)) effect.Stop();
                 else effect.Destroy();
             }
@@ -1017,7 +1156,7 @@ namespace Fbt.View
             return clipActing;
         }
 
-        static bool PlayOut(Entry e, Unit unit)
+        internal static bool PlayOut(Entry e, Unit unit)
         {
             if (e.PlayOutRate < 0f) return false;
             var state = e.Animation != null && e.Clip != null ? e.Animation[e.Clip] : null;
@@ -1031,7 +1170,7 @@ namespace Fbt.View
             return true;
         }
 
-        static bool PlayFromStart(Entry e, string clip, float speed, float unitTimeScale = 1f, float fadeOverride = -1f)
+        internal static bool PlayFromStart(Entry e, string clip, float speed, float unitTimeScale = 1f, float fadeOverride = -1f)
         {
             var state = e.Animation != null ? e.Animation[clip] : null;
             if (state == null) return false;
@@ -1048,7 +1187,7 @@ namespace Fbt.View
             return true;
         }
 
-        void Spawn(Entry e, Unit unit, string path, bool follow, System.Action<VfxPlayer.Effect, Unit> setControlPoints, float ahead = 0f)
+        internal void Spawn(Entry e, Unit unit, string path, bool follow, System.Action<VfxPlayer.Effect, Unit> setControlPoints, float ahead = 0f)
         {
             var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
             var at = e.Transform.position + facing.normalized * (ahead * WorldScale.MetersPerUnit);
@@ -1067,21 +1206,21 @@ namespace Fbt.View
         static AbilityVisual Visual(Unit unit, int index) =>
             index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], unit) : null;
 
-        static void PlaySound(Entry entry, string name, float volumeScale = 1f)
+        internal static void PlaySound(Entry entry, string name, float volumeScale = 1f)
         {
             if (name == null || entry == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
             var clip = LoadClip(name, defaultIkkiFolder: true);
             if (clip != null) entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
 
-        static void PlayOneShotOn(AudioSource source, string clipPath)
+        internal static void PlayOneShotOn(AudioSource source, string clipPath)
         {
             if (source == null || string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath);
             if (clip != null) source.PlayOneShot(clip, GameSettings.Current.SfxVolume);
         }
 
-        VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)
+        internal VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)
         {
             var effect = VfxPlayer.Play(path, attachment != null ? attachment.position : position,
                 !positionOnly && attachment != null ? attachment.rotation : rotation, boneAttachment: !positionOnly && attachment != null && boneAttachment);
@@ -1105,7 +1244,7 @@ namespace Fbt.View
             return effect;
         }
 
-        static void BindParticleModel(VfxPlayer.Effect effect, Entry entry)
+        internal static void BindParticleModel(VfxPlayer.Effect effect, Entry entry)
         {
             if (effect == null || !effect.IsAlive || effect.System?.Definition?.UsesControlPointModel != true || entry.ModelPrefab == null) return;
             if (entry.ParticleModel == null) entry.ParticleModel = new SceneModelObject(VfxLibrary.ModelOf(entry.ModelPrefab), entry.Transform.gameObject);

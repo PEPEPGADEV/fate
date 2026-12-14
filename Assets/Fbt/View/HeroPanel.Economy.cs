@@ -1,5 +1,7 @@
+using System;
 using Fbt.Core;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace Fbt.View
@@ -18,8 +20,17 @@ namespace Fbt.View
         void InitEconomyAndPopovers(VisualElement root)
         {
             economyCard = root.Q("economy-card");
+            rightTopActions = root.Q("right-top-actions");
             ChamferFrame.Attach(economyCard, cut: 9f, border: HudTheme.FrameEdge, accent: Color.clear, shadow: 5f, sheen: 0.07f);
             itemDragGhost = root.Q("item-drag-ghost");
+            if (itemDragGhost != null)
+            {
+                itemDragGhost.style.overflow = Overflow.Visible;
+                itemDragHint = new Label { pickingMode = PickingMode.Ignore };
+                itemDragHint.AddToClassList("item-drag-hint");
+                HudChrome.SetDisplay(itemDragHint, DisplayStyle.None);
+                itemDragGhost.Add(itemDragHint);
+            }
             InitItemContextMenu(root);
 
             goldLabel = root.Q<Label>("gold-label");
@@ -180,10 +191,22 @@ namespace Fbt.View
                     var itemId = ItemCatalog.BaseShopItems[i];
                     var card = new VisualElement();
                     card.AddToClassList("shop-item-card");
+                    if (i % 4 == 3) card.AddToClassList("row-end");
                     var icon = new VisualElement { pickingMode = PickingMode.Ignore };
                     icon.AddToClassList("shop-item-icon");
                     var tex = ItemVisual.IconOf(itemId);
                     if (tex != null) icon.style.backgroundImage = new StyleBackground(tex);
+                    if (ItemCatalog.HasShopStock(itemId))
+                    {
+                        var restock = new Label { pickingMode = PickingMode.Ignore };
+                        restock.AddToClassList("shop-item-restock");
+                        var stock = new Label { pickingMode = PickingMode.Ignore };
+                        stock.AddToClassList("shop-item-stock");
+                        icon.Add(restock);
+                        icon.Add(stock);
+                        baseShopRestockLabels[i] = restock;
+                        baseShopStockLabels[i] = stock;
+                    }
                     var texts = new VisualElement { pickingMode = PickingMode.Ignore };
                     texts.AddToClassList("shop-item-texts");
                     var title = new Label(ItemVisual.TitleOf(itemId)) { pickingMode = PickingMode.Ignore };
@@ -208,7 +231,7 @@ namespace Fbt.View
                     baseShopCostLabels[i] = cost;
                     shownShopStockKey[i] = int.MinValue;
                 }
-                InitMasterShopServices();
+                InitMasterShopServices(root);
             }
             relicOffer = root.Q("relic-offer");
             relicOfferIcon = root.Q("relic-offer-icon");
@@ -233,23 +256,28 @@ namespace Fbt.View
             }
         }
 
-        void InitMasterShopServices()
+        void InitMasterShopServices(VisualElement root)
         {
             if (baseShopGrid?.parent == null) return;
+            var footerRow = root?.Q("shop-footer-row");
             masterShopSection = new VisualElement { name = "master-shop-services" };
-
-            var divider = new VisualElement { pickingMode = PickingMode.Ignore };
-            divider.AddToClassList("popover-divider");
-            masterShopSection.Add(divider);
+            if (footerRow != null)
+            {
+                masterShopSection.AddToClassList("shop-master-section");
+            }
+            else
+            {
+                var divider = new VisualElement { pickingMode = PickingMode.Ignore };
+                divider.AddToClassList("popover-divider");
+                masterShopSection.Add(divider);
+            }
 
             var heading = new Label("УСЛУГИ МАСТЕРА") { pickingMode = PickingMode.Ignore };
             heading.AddToClassList("shop-section-title");
             masterShopSection.Add(heading);
 
             var row = new VisualElement();
-            row.style.flexDirection = FlexDirection.Row;
-            row.style.width = 420f;
-            row.style.marginBottom = 2f;
+            row.AddToClassList("shop-master-row");
 
             masterSealCard = CreateMasterServiceCard(
                 "shop-buy-master-seal", "+1 Командная Печать",
@@ -259,21 +287,22 @@ namespace Fbt.View
                 "shop-refresh-master-seals", "Обновить КД печатей",
                 RoundState.MasterRefreshSealsCost, "Hud/master_resonator",
                 isRefresh: true, out masterRefreshCostLabel);
+            masterRefreshCard.AddToClassList("row-end");
 
             row.Add(masterSealCard);
             row.Add(masterRefreshCard);
             masterShopSection.Add(row);
 
-            int insertIdx = baseShopGrid.parent.IndexOf(baseShopGrid) + 1;
-            baseShopGrid.parent.Insert(insertIdx, masterShopSection);
+            if (footerRow != null)
+                footerRow.Insert(0, masterShopSection);
+            else
+                baseShopGrid.parent.Insert(baseShopGrid.parent.IndexOf(baseShopGrid) + 1, masterShopSection);
         }
 
         VisualElement CreateMasterServiceCard(string elementName, string titleText, int baseCost, string iconPath, bool isRefresh, out Label costLabel)
         {
             var card = new VisualElement { name = elementName };
             card.AddToClassList("shop-item-card");
-            card.style.flexGrow = 1f;
-            card.style.width = StyleKeyword.Auto;
 
             var icon = new VisualElement { pickingMode = PickingMode.Ignore };
             icon.AddToClassList("shop-item-icon");
@@ -415,6 +444,9 @@ namespace Fbt.View
                         HudChrome.SetDisplay(stashPanel, DisplayStyle.Flex);
                         UpdateStashDockShift(true);
                     }
+                    HighlightCombineCandidates(slotIndex);
+                    if (playerInput != null && economyHero != null && !economyHero.Inventory[slotIndex].IsEmpty)
+                        playerInput.DraggingShareableItem = ItemCatalog.IsShareable(economyHero.Inventory[slotIndex].Id);
                 }
                 if (draggingItem)
                 {
@@ -439,11 +471,36 @@ namespace Fbt.View
                 e.StopPropagation();
                 bool wasDragging = draggingItem;
                 int target = wasDragging ? FindItemSlotAt(e.position) : -1;
+                int allyTarget = wasDragging && target < 0 ? dropAllyUnitId : -1;
                 CancelItemDrag(slotRoot, e.pointerId);
                 if (wasDragging)
                 {
                     if (target >= 0 && target != slotIndex && net != null)
-                        net.RequestSwapItemSlots(slotIndex, target);
+                    {
+                        if (!e.shiftKey && world != null && economyHero != null
+                            && world.CanCombineItemSlots(economyHero, slotIndex, target, out _, out _))
+                        {
+                            GameAudioManager.PlayUiClick();
+                            net.RequestCombineItems(slotIndex, target);
+                        }
+                        else
+                        {
+                            net.RequestSwapItemSlots(slotIndex, target);
+                        }
+                    }
+                    else if (target < 0 && allyTarget >= 0 && world != null && economyHero != null)
+                    {
+                        var allyUnit = world.GetUnit(allyTarget);
+                        if (world.CanTransferItem(economyHero, slotIndex, allyUnit, out var failReason, wholeStack: e.shiftKey))
+                        {
+                            GameAudioManager.PlayUiClick();
+                            net?.RequestTransferItem(slotIndex, allyTarget, wholeStack: e.shiftKey);
+                        }
+                        else
+                        {
+                            NotifySlotRejected(-1, FormatTransferFailToast(failReason));
+                        }
+                    }
                     else if (target < 0 && shopOpen && relicShopPanel != null && relicShopPanel.worldBound.Contains(e.position)
                         && world != null && economyHero != null && world.GetSellRefund(economyHero, slotIndex) > 0)
                     {
@@ -484,6 +541,7 @@ namespace Fbt.View
 
         void UpdateDragGhostAndDropTarget(Vector2 panelPos)
         {
+            lastDragPanelPos = panelPos;
             if (itemDragGhost != null && hudRoot != null)
             {
                 var rb = hudRoot.worldBound;
@@ -492,14 +550,120 @@ namespace Fbt.View
             }
             int nextTarget = FindItemSlotAt(panelPos);
             if (nextTarget == dragItemSlot) nextTarget = -1;
+            ItemSynthesisRecipe combineRecipe = default;
+            bool canCombineTarget = nextTarget >= 0 && world != null && economyHero != null && dragItemSlot >= 0
+                && world.CanCombineItemSlots(economyHero, dragItemSlot, nextTarget, out combineRecipe, out _);
             if (nextTarget != dropTargetSlot)
             {
                 if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
+                {
                     HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-hot", false);
+                    HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-combine", false);
+                }
                 dropTargetSlot = nextTarget;
                 if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
-                    HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-hot", true);
+                {
+                    HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-hot", !canCombineTarget);
+                    HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-combine", canCombineTarget);
+                }
             }
+            if (canCombineTarget)
+            {
+                ClearAllyDropTarget();
+                if (itemDragHint != null)
+                {
+                    itemDragHint.text = $"Синтез → {ItemVisual.TitleOf(combineRecipe.Result)}";
+                    HudChrome.SetClass(itemDragHint, "valid", true);
+                    HudChrome.SetClass(itemDragHint, "invalid", false);
+                    HudChrome.SetDisplay(itemDragHint, DisplayStyle.Flex);
+                }
+                return;
+            }
+            UpdateAllyDropTarget(panelPos);
+        }
+
+        void HighlightCombineCandidates(int sourceSlot)
+        {
+            if (world == null || economyHero == null || !world.CanUseItemSynthesis(economyHero)) return;
+            for (int i = 0; i < itemSlotViews.Length; i++)
+            {
+                var v = itemSlotViews[i];
+                if (v == null) continue;
+                bool match = i != sourceSlot && world.CanCombineItemSlots(economyHero, sourceSlot, i, out _, out _);
+                HudChrome.SetClass(v.Root, "combine-candidate", match);
+            }
+        }
+
+        void UpdateAllyDropTarget(Vector2 panelPos)
+        {
+            if (dropTargetSlot >= 0 || !draggingItem || dragItemSlot < 0 || world == null || economyHero == null || IsReadOnlyInspect)
+            {
+                ClearAllyDropTarget();
+                return;
+            }
+
+            int nextAlly = topBar != null ? topBar.FindAllyUnitAt(panelPos, economyHero) : -1;
+            bool fromTopBar = nextAlly >= 0;
+            if (!fromTopBar)
+            {
+                bool overShop = shopOpen && relicShopPanel != null && relicShopPanel.worldBound.Contains(panelPos);
+                if (!overShop && Mouse.current != null && playerInput != null)
+                    nextAlly = playerInput.PickAllyHeroUnderScreenPos(world, economyHero, Mouse.current.position.ReadValue());
+            }
+
+            if (nextAlly < 0)
+            {
+                ClearAllyDropTarget();
+                return;
+            }
+
+            var allyUnit = world.GetUnit(nextAlly);
+            var kb = Keyboard.current;
+            bool wholeStack = kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+            bool valid = world.CanTransferItem(economyHero, dragItemSlot, allyUnit, out var failReason, wholeStack: wholeStack);
+
+            if (dropAllyUnitId >= 0 && !dropAllyFromTopBar && (fromTopBar || nextAlly != dropAllyUnitId))
+                unitViews?.ClearHoveredUnit();
+
+            dropAllyUnitId = nextAlly;
+            dropAllyValid = valid;
+            dropAllyFromTopBar = fromTopBar;
+            topBar?.SetItemDropHighlight(fromTopBar ? nextAlly : -1, valid);
+
+            if (!fromTopBar)
+            {
+                if (unitViews == null) unitViews = UnityEngine.Object.FindFirstObjectByType<UnitViews>();
+                unitViews?.SetHoveredUnit(nextAlly, valid
+                    ? new Color(0.32f, 0.94f, 0.56f, 1f)
+                    : new Color(0.95f, 0.34f, 0.36f, 1f));
+            }
+
+            if (itemDragHint != null)
+            {
+                string shortName = allyUnit != null ? HeroVisual.For(allyUnit.Loadout).ShortName : "";
+                var srcSlot = economyHero.Inventory[dragItemSlot];
+                int pack = Math.Max(1, (int)ItemCatalog.InitialCharges(srcSlot.Id));
+                bool stackNote = wholeStack && ItemCatalog.IsStackable(srcSlot.Id) && srcSlot.Charges > pack;
+                itemDragHint.text = valid
+                    ? (stackNote ? $"→ {shortName} (весь стак)" : $"→ {shortName}")
+                    : FormatTransferFailShort(failReason);
+                HudChrome.SetClass(itemDragHint, "valid", valid);
+                HudChrome.SetClass(itemDragHint, "invalid", !valid);
+                HudChrome.SetDisplay(itemDragHint, DisplayStyle.Flex);
+            }
+        }
+
+        void ClearAllyDropTarget()
+        {
+            if (dropAllyUnitId >= 0)
+            {
+                topBar?.SetItemDropHighlight(-1, false);
+                if (!dropAllyFromTopBar) unitViews?.ClearHoveredUnit();
+                dropAllyUnitId = -1;
+                dropAllyValid = false;
+                dropAllyFromTopBar = false;
+            }
+            HudChrome.SetDisplay(itemDragHint, DisplayStyle.None);
         }
 
         int FindItemSlotAt(Vector2 panelPos)
@@ -528,11 +692,18 @@ namespace Fbt.View
             capturedPointerId = -1;
             dragItemSlot = -1;
             draggingItem = false;
+            if (playerInput != null) playerInput.DraggingShareableItem = false;
             if (capturer != null && ptrId >= 0 && capturer.HasPointerCapture(ptrId))
                 capturer.ReleasePointer(ptrId);
             if (dropTargetSlot >= 0 && dropTargetSlot < itemSlotViews.Length)
+            {
                 HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-hot", false);
+                HudChrome.SetClass(itemSlotViews[dropTargetSlot]?.Root, "drop-combine", false);
+            }
+            for (int i = 0; i < itemSlotViews.Length; i++)
+                HudChrome.SetClass(itemSlotViews[i]?.Root, "combine-candidate", false);
             dropTargetSlot = -1;
+            ClearAllyDropTarget();
             HudChrome.SetDisplay(itemDragGhost, DisplayStyle.None);
         }
 
@@ -594,6 +765,13 @@ namespace Fbt.View
                 {
                     shownGold = hero.Gold;
                     if (goldLabel != null) goldLabel.text = $"{hero.Gold:N0}";
+                }
+                if (draggingItem)
+                {
+                    if (dragItemSlot < 0 || dragItemSlot >= ItemCatalog.TotalSlotCount || hero.Inventory[dragItemSlot].IsEmpty)
+                        ClearItemDragVisuals();
+                    else
+                        UpdateAllyDropTarget(lastDragPanelPos);
                 }
             }
 
@@ -678,6 +856,7 @@ namespace Fbt.View
                     HudChrome.SetDisplay(view.Keycap, !readOnly);
 
                 HudChrome.SetClass(view.Root, "filled", !item.IsEmpty);
+                HudChrome.SetClass(view.Root, "mega-item", !item.IsEmpty && ItemCatalog.IsMegaItem(item.Id));
                 HudChrome.SetClass(view.Root, "active-item", !readOnly && !item.IsEmpty && ItemCatalog.IsActive(item.Id) && i < ItemCatalog.MainSlotCount);
                 HudChrome.SetClass(view.Root, "cooling", cdRem > 0f);
                 HudChrome.SetClass(view.Root, "armed", !readOnly && i < ItemCatalog.MainSlotCount
@@ -755,6 +934,7 @@ namespace Fbt.View
             UpdateStashDockShift(showStash);
 
             bool canBlackMarket = BlackMarketPanel.CanOwnHeroUse(world, hero);
+            HudChrome.SetClass(rightTopActions, "has-market", canBlackMarket);
             if (blackMarketBtn != null)
             {
                 HudChrome.SetDisplay(blackMarketBtn, canBlackMarket);
@@ -859,13 +1039,32 @@ namespace Fbt.View
                         inStock = stock > 0;
                         int restockSec = stock < maxStock ? Mathf.Max(1, Mathf.CeilToInt(restockRem)) : 0;
                         int stockKey = (itemCost << 13) ^ (stock << 7) ^ (restockSec << 1) ^ (isRemotePrice ? 1 : 0);
-                        if (stockKey != shownShopStockKey[i] && baseShopCostLabels[i] != null)
+                        if (stockKey != shownShopStockKey[i])
                         {
                             shownShopStockKey[i] = stockKey;
-                            baseShopCostLabels[i].text = restockSec > 0
-                                ? $"{itemCost:N0} · {stock}/{maxStock} ({restockSec}с)"
-                                : $"{itemCost:N0} · {stock}/{maxStock}";
-                            HudChrome.SetClass(baseShopCostLabels[i], "remote-price", isRemotePrice);
+                            if (baseShopCostLabels[i] != null)
+                            {
+                                baseShopCostLabels[i].text = isRemotePrice ? $"{itemCost:N0} ×1.5" : $"{itemCost:N0}";
+                                HudChrome.SetClass(baseShopCostLabels[i], "remote-price", isRemotePrice);
+                            }
+                            var stockLbl = baseShopStockLabels[i];
+                            if (stockLbl != null)
+                            {
+                                stockLbl.text = $"{stock}/{maxStock}";
+                                HudChrome.SetDisplay(stockLbl, DisplayStyle.Flex);
+                                HudChrome.SetClass(stockLbl, "empty", stock <= 0);
+                            }
+                            var restockLbl = baseShopRestockLabels[i];
+                            if (restockLbl != null)
+                            {
+                                bool showTimer = restockSec > 0;
+                                HudChrome.SetDisplay(restockLbl, showTimer ? DisplayStyle.Flex : DisplayStyle.None);
+                                if (showTimer)
+                                {
+                                    restockLbl.text = $"{restockSec}с";
+                                    HudChrome.SetClass(restockLbl, "partial", stock > 0);
+                                }
+                            }
                         }
                     }
                     else

@@ -6,9 +6,10 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        partial interface IUnitLoadoutView
+        internal partial interface IUnitLoadoutView
         {
             bool TryGetComboProtectedStyle(Unit unit, out Color fill, out Color rim, out float rimPower) { fill = rim = default; rimPower = 0f; return false; }
+            bool TryGetDissolveVisual(Unit unit, out float alphaScale, out Color tint) { alphaScale = 1f; tint = Color.white; return false; }
         }
 
         const float HitFlashDuration = 0.12f;
@@ -198,7 +199,7 @@ namespace Fbt.View
             }
         }
 
-        void CollectUnitStatusFx(Entry e, Unit unit, bool hidden, bool downedMaster, bool worldPaused)
+        void CollectUnitStatusFx(Entry e, Unit unit, Unit ownUnit, bool hidden, bool downedMaster, bool worldPaused)
         {
             if (!worldPaused)
             {
@@ -250,6 +251,32 @@ namespace Fbt.View
                 baseFill = new Color(0.92f, 0.36f, 0.68f, 0f);
                 baseRim = new Color(0.92f, 0.36f, 0.68f, 0.65f);
                 baseRimPower = 2.2f;
+            }
+            else if (unit.Loadout == Loadouts.Squash)
+            {
+                HudChrome.ResolveTeamRelation(unit, ownUnit, out bool squashAlly, out bool squashTeamColor);
+                bool localOwned = ownUnit != null && boundClient?.World != null
+                    && (unit.Id == ownUnit.Id || boundClient.World.GetHero(unit)?.Id == ownUnit.Id);
+                bool isEnemySquash = squashTeamColor ? unit.Team != 0 : !squashAlly;
+                hasBase = true;
+                if (isEnemySquash)
+                {
+                    baseFill = new Color(0.95f, 0.14f, 0.10f, 0.16f);
+                    baseRim = new Color(1.00f, 0.24f, 0.16f, 0.92f);
+                    baseRimPower = 1.9f;
+                }
+                else if (localOwned || ownUnit == null)
+                {
+                    baseFill = new Color(0.22f, 0.88f, 0.28f, 0.06f);
+                    baseRim = new Color(0.42f, 1.00f, 0.46f, 0.72f);
+                    baseRimPower = 2.2f;
+                }
+                else
+                {
+                    baseFill = new Color(0.20f, 0.64f, 0.98f, 0.08f);
+                    baseRim = new Color(0.42f, 0.82f, 1.00f, 0.78f);
+                    baseRimPower = 2.1f;
+                }
             }
 
             if (e.HitFlashRemaining > 0f)
@@ -536,8 +563,8 @@ namespace Fbt.View
             FollowCamera.ClearShake();
             FollowCamera.ClearDisorient();
             foreach (var source in lightningPool) if (source != null) source.Stop();
-            foreach (var v in ownProjectiles.Values) { v.Effect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
-            foreach (var v in remoteProjectiles.Values) { v.Effect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
+            foreach (var v in ownProjectiles.Values) { v.Effect?.Destroy(); v.RiderEffect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
+            foreach (var v in remoteProjectiles.Values) { v.Effect?.Destroy(); v.RiderEffect?.Destroy(); v.BillyTrail = null; v.BoostTrailFx?.Destroy(); }
             ownProjectiles.Clear();
             remoteProjectiles.Clear();
             ClearProjectilePoseTracks();
@@ -684,6 +711,7 @@ namespace Fbt.View
                     if (at.name == "attach_gun") mv.Gun = at;
                     if (at.name == "attach_hand_hit") mv.HandHit = at;
                     if (at.name == "attach_hand") mv.Hand = at;
+                    if (at.name == "attach_gems") mv.Gems = at;
                 }
             }
             if (ik != null) WrapIkkiHandAttachments(ik);

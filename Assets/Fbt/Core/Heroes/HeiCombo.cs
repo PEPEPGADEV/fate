@@ -9,9 +9,9 @@ namespace Fbt.Core
     /// Hei G combo (hei_combo — Citywide Blackout): requires <see cref="ItemId.HeiRelic"/> and is once per round
     /// in round matches (usable during Buy Phase to immediately trigger blackout for the entire current round;
     /// in solo/no-buy-phase sandbox activates immediately for <see cref="SandboxDuration"/>). Plunges the entire arena into
-    /// night, strips shared ally vision from opposing teams while capping their personal vision to
-    /// <see cref="EnemyVisionCap"/> via <see cref="HeiBlackoutModifier"/>, grants <see cref="HeiW"/> unlimited
-    /// grapple charges, and electrifies conductive street props to shock nearby enemies.
+    /// night, caps opposing heroes' vision radius to <see cref="EnemyVisionCap"/> via <see cref="HeiBlackoutModifier"/>
+    /// (preserving shared team/ward/base/zone vision), grants <see cref="HeiW"/> unlimited grapple charges, and
+    /// electrifies conductive street props to shock nearby enemies.
     /// </summary>
     public sealed class HeiCombo : Ability
     {
@@ -35,7 +35,7 @@ namespace Fbt.Core
             public float Remaining;
         }
 
-        public float EnemyVisionCap { get; set; } = 650f;
+        public float EnemyVisionCap { get; set; } = 900f;
         public float PropShockRange { get; set; } = 155f;
         public float PropShockAgiMult { get; set; } = 0.64f;
         public float PropShockStun { get; set; } = 0f;
@@ -60,7 +60,7 @@ namespace Fbt.Core
             {
                 CastTime = Math.Max(0f, Kv1.Float(v, "custom_cast_time", 0.50f)),
                 Cooldown = Math.Max(0f, Kv1.Float(v, "custom_cooldown", 500.0f)),
-                EnemyVisionCap = Math.Clamp(Kv1.Float(v, "enemy_vision_cap", 650f), 0f, 5000f),
+                EnemyVisionCap = Math.Clamp(Kv1.Float(v, "enemy_vision_cap", 900f), 0f, 5000f),
                 PropShockRange = Math.Max(0f, Kv1.Float(v, "prop_shock_range", 155f)),
                 PropShockAgiMult = Math.Max(0f, Kv1.Float(v, "prop_shock_agi_mult", 0.64f)),
                 PropShockStun = Math.Max(0f, Kv1.Float(v, "prop_shock_stun", 0f)),
@@ -112,17 +112,6 @@ namespace Fbt.Core
         public override bool ForcesNightSkyActive(Unit owner) => Active;
         public override bool ElectrifiesConductivePropsActive(Unit owner) => Active;
 
-        public override bool IsolatesEnemyVisionActive(Unit owner, out float visionCap)
-        {
-            if (Active)
-            {
-                visionCap = EnemyVisionCap;
-                return true;
-            }
-            visionCap = -1f;
-            return false;
-        }
-
         internal override bool HasSnapshotState =>
             Active || UsedThisRound || SandboxRemaining > 1e-4f
             || propCooldowns.Count > 0 || targetCooldowns.Count > 0;
@@ -131,13 +120,14 @@ namespace Fbt.Core
         {
             if (sim.Rounds.Enabled && !sim.Rounds.HasNoBuyPhase && !sim.Wtf)
                 UsedThisRound = true;
-            // Blackout persists until round end (OnRoundReset / ForceEndCombo) in both match and solo modes.
+            // Round-wide Citywide Blackout persists until round end (OnRoundReset) in both match and solo modes.
+            // Intentionally does NOT override ForceEndCombo or CancelActive so enemy combos calling
+            // ForceEndHeroCombos and Master support teleports never extinguish an active Blackout;
+            // loadout swaps clear HeiBlackoutModifier via RemovedOnCasterLoadoutChange and fresh-match resets clear all state.
             ActivateBlackout(sim, caster, sandboxDuration: 0f);
         }
 
         internal override void OnRoundReset(Simulation sim, Unit caster) => DeactivateBlackout(sim, caster);
-        internal override void ForceEndCombo(Simulation sim, Unit caster) => DeactivateBlackout(sim, caster);
-        internal override void CancelActive(Simulation sim, Unit caster) => DeactivateBlackout(sim, caster);
 
         internal override void ResetRoundUsage() => UsedThisRound = false;
 

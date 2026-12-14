@@ -302,7 +302,9 @@ namespace Fbt.Core
 
         static bool IsTeleportItemBlockedInPortal(Unit caster, ItemId itemId)
         {
-            if (itemId == ItemId.BlinkDagger || itemId == ItemId.VanishStep || itemId == ItemId.Kaleidoscope)
+            if (itemId == ItemId.BlinkDagger || itemId == ItemId.MegaBlinkShroom
+                || itemId == ItemId.VanishStep || itemId == ItemId.MegaShadowGuard
+                || itemId == ItemId.Kaleidoscope)
                 return true;
             if (itemId == ItemId.Bat && BatRecastModifier.Of(caster)?.CanRecastNow == true)
                 return true;

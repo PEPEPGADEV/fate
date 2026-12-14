@@ -130,6 +130,7 @@ namespace Fbt.Core
                         w.Write(u.itemCooldowns[id]);
                     }
                 }
+                u.DeathRecap.Write(w);
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -277,7 +278,12 @@ namespace Fbt.Core
                 w.Write(d.DealtSkillDamage);
                 w.Write(d.IgnoreId);
                 w.Write(d.TargetUnitId);
-                if (d.TargetUnitId >= 0) w.Write(d.TargetStopDistance);
+                if (d.TargetUnitId >= 0)
+                {
+                    w.Write(d.TargetStopDistance);
+                    w.Write(d.TargetBehind);
+                    w.Write(d.MaxTrackDistance);
+                }
                 w.Write(u.Dash.hitIds.Count);
                 foreach (var id in u.Dash.hitIds) w.Write(id);
                 w.Write(d.Waypoints != null);
@@ -467,6 +473,7 @@ namespace Fbt.Core
                         u.itemCooldowns[cdId] = cdRem;
                     }
                 }
+                u.DeathRecap.Read(r, units.Count);
             }
             else if (u.Kind == UnitKind.Master)
             {
@@ -701,6 +708,8 @@ namespace Fbt.Core
                     int targetId = r.ReadInt32();
                     if (targetId != -1 && GetUnit(targetId) == null) throw new InvalidDataException("Bad dash target.");
                     float targetStopDistance = targetId >= 0 ? ReadFiniteNonNegative(r, "dash target stop distance") : 0f;
+                    bool targetBehind = targetId >= 0 && r.ReadBoolean();
+                    float maxTrackDistance = targetId >= 0 ? ReadFiniteNonNegative(r, "dash max track distance") : 0f;
 
                     var dash = u.Dash;
                     if (dash == null) dash = new DashState(destination, speed, ability, p) { Elapsed = elapsed, HitSegmentIndex = hitSegment };
@@ -713,6 +722,8 @@ namespace Fbt.Core
                     dash.IgnoreId = ignore;
                     dash.TargetUnitId = targetId;
                     dash.TargetStopDistance = targetStopDistance;
+                    dash.TargetBehind = targetBehind;
+                    dash.MaxTrackDistance = maxTrackDistance;
                     ReadTargetIds(r, this, dash.hitIds, strictLessThanUnitCount: false, errMsg: "Bad dash hit target.");
                     if (r.ReadBoolean())
                     {

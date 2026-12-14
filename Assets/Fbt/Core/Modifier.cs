@@ -12,6 +12,9 @@ namespace Fbt.Core
         public Unit Caster { get; internal set; }
         /// <summary>Simulated seconds left, on the parent's clock.</summary>
         public float Remaining { get; internal set; }
+        /// <summary>Optional caster ability index attributed to damage dealt by this modifier (for Death Recap).</summary>
+        internal virtual int DamageRecapAbilityIndex(Unit caster) => -1;
+
         public virtual bool Stuns => false;
         /// <summary>Blocks movement and dash abilities while active without stunning (targets can still cast non-dash skills, shields, and items).</summary>
         public virtual bool Roots => false;
@@ -862,6 +865,8 @@ namespace Fbt.Core
             Register<KaleidoscopeModifier>();
             Register<SquashFlattenedModifier>();
             Register<HeiComboPropSlowModifier>();
+            Register<IkkiBookEmpowerModifier>();
+            Register<RinFieldLockModifier>();
             Register<BrunoZipperGrabModifier>();
             Register<BrunoZipperHookModifier>();
             Register<BrunoSlamHoldModifier>();

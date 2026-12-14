@@ -94,10 +94,17 @@ namespace Fbt.Core
 
         public const float ShadowDoubleDamageRatio = 0.45f;
         public const float ShadowDoubleElectrifyRadius = 145f;
-        public const float ShadowDoubleElectrifyDuration = 5.0f;
+        public const float ShadowDoubleElectrifyDuration = 6.0f;
         public const float ShadowDoubleElectrifyShockRange = 155f;
         public const float ShadowDoubleElectrifyAgiMult = 0.55f;
         public const float ShadowDoubleElectrifyStun = 0.20f;
+        public const int ShadowDoubleBonusQCharges = 1;
+        public const float ShadowDoubleQDamageMult = 1.25f;
+        public const float ShadowDoubleQTetherDurationBonus = 1.0f;
+
+        // AoE R dagger ring scatter tuning
+        public const int AoERDaggerRingCount = 6;
+        public const float AoERDaggerRingRadius = 330f;
 
         public const float FakeDeathArmDuration = 4.0f;
         public const float FakeDeathCooldown = 150.0f;
@@ -120,13 +127,14 @@ namespace Fbt.Core
         public const float DaggerThrowRange = 760f;
         public const float DaggerTalentRangeBonus = 120f;
         public const float DaggerProjectileSpeed = 2800f;
-        public const float DaggerLifetime = 16.0f;
+        public const float DaggerLifetime = 7.0f;
         public const float DaggerMaxLinkRange = 560f;
         public const float DaggerNodeRadius = 110f;
         public const float DaggerWireTouchRadius = 56f;
         public const float DaggerWireSlowPercent = 72f;
         public const float DaggerWireSlowDuration = 0.55f;
         public const float DaggerWireShockInterval = 0.40f;
+        public const float DaggerHitAgiMult = 0.50f;
         public const float DaggerWireShockAgiMult = 0.38f;
         public const float DaggerTalentShockBonusAgiMult = 0.17f;
         public const float DaggerAttackInterval = 0.42f;
@@ -135,6 +143,7 @@ namespace Fbt.Core
         public const float DaggerNetworkFRangeBonus = 240f;
         public const float DaggerNetworkFWebDuration = 2.0f;
         public const float DaggerVolleyThrowInterval = 0.068f;
+        public const float DaggerVolleyCooldown = 30.0f;
         public const float DaggerVolleyGravityScale = 0.14f;
         public const float DaggerVolleyMaxFallSpeed = -140f;
         public const float DaggerVolleyMinHeight = 160f;
@@ -151,10 +160,11 @@ namespace Fbt.Core
         public const float DaggerAirThrowRangeMultiplier = 1.55f;
         public const float DaggerQAirTargetRangeMultiplier = 1.45f;
         public const float DaggerAirMoveMaxRange = 1400f;
-        public const float DaggerConsumeFRangeMultiplier = 1.25f;
-        public const float DaggerConsumeFDurationBonus = 0.12f;
-        public const float DaggerConsumeTRangeMultiplier = 1.50f;
         public const float DaggerConsumeDamageMultiplier = 1.25f;
+        public const float DaggerPropElectrifyDuration = 6.0f;
+        public const float DaggerPropElectrifyShockRange = 155f;
+        public const float DaggerPropElectrifyAgiMult = 0.55f;
+        public const float DaggerPropElectrifyStun = 0.20f;
 
         // Aerial W prop spin-throw empowerment (vs ground Q2 prop throw)
         public const float AirPropThrowDamageMultiplier = 1.40f;
@@ -167,6 +177,22 @@ namespace Fbt.Core
         // Red 1 tuning
         public const float ShadowEnterDuration = 0.55f;
         public const float ShadowFollowMaxDuration = 30.0f;
+        public const float ShadowFromWMaxDuration = 5.0f;
+        public const float ShadowChargeDuration = 3.5f;
+        public const float ShadowChargeMinRadius = 250f;
+        public const float ShadowAutoElectrifyRadius = 450f;
+        public const float ShadowChargeMaxRadius = 1000f;
+        public const int ShadowPropMaxLaunchCount = 24;
+        public const float ShadowPropSpeedMin = 1350f;
+        public const float ShadowPropSpeedMax = 2150f;
+        public const float ShadowPropHeavyAgiMult = 0.42f;
+        public const float ShadowPropLightAgiMult = 0.30f;
+        public const float ShadowPropHeavyStun = 0.25f;
+        public const float ShadowPropLightStun = 0.15f;
+        public const float ShadowPropElectrifyDuration = 5.0f;
+        public const float ShadowPropShockRange = 155f;
+        public const float ShadowPropShockAgiMult = 0.64f;
+        public const float ShadowPropShockStun = 0.22f;
         public const int ShadowExitStrikeCount = 5;
         public const float ShadowExitStrikeInterval = 0.075f;
         public const float ShadowExitStrikeAgiMult = 0.38f;
@@ -190,8 +216,8 @@ namespace Fbt.Core
         public const float SkyReaperPeakHeight = 530f;
         public const int SkyReaperSlashCount = 4;
         public const float SkyReaperSlashInterval = 0.145f;
-        public const float SkyReaperSlashAgiMult = 0.47f;
-        public const float SkyReaperSlamVictimAgiMult = 0.98f;
+        public const float SkyReaperSlashAgiMult = 0.78f;
+        public const float SkyReaperSlamVictimAgiMult = 1.58f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Hei && unit.HasTalent(index);
@@ -215,6 +241,7 @@ namespace Fbt.Core
         internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNode)
         {
             if (hero == null || hero.Loadout != Loadouts.Hei) return;
+            HeiQ.Of(hero)?.OnTalentsChanged(hero, unlockedNode);
             HeiW.Of(hero)?.OnTalentsChanged(hero, unlockedNode);
             HeiDaggerNetwork.Of(hero)?.OnTalentsChanged(hero, unlockedNode);
         }

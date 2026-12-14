@@ -11,8 +11,7 @@ namespace Fbt.Core
             if (!sim.IsAuthority || target == null || !target.IsAlive || !(rawAmount > 0f)) return;
             if (target.IsProtected || target.IsComboProtected) return;
 
-            sim.activeDamageAbilityCode = caster.abilities.IndexOf(this);
-            try
+            using (sim.BeginAbilityDamageScope(caster, this))
             {
                 if (!lethal && !sim.Dummy.IsInfiniteHpTarget(sim, target))
                 {
@@ -39,7 +38,6 @@ namespace Fbt.Core
                     if (!lethal && target.IsAlive && target.Health < 1f) target.Health = 1f;
                 }
             }
-            finally { sim.activeDamageAbilityCode = int.MinValue; }
         }
 
         static void ApplyPreyToVictim(Simulation sim, Unit caster, Unit target)

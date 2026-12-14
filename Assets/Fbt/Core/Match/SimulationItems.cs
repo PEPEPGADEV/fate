@@ -65,6 +65,9 @@ namespace Fbt.Core
 
         void ConsumeItemCharge(Unit hero, int slot, ItemId id, float cd)
         {
+            bool breakProjectedBm = hero.inventory[slot].Projected
+                && (ItemCatalog.BreaksAfterSingleUseWhenProjected(id)
+                    || (ItemCatalog.IsMegaItem(id) && ItemCatalog.InitialCharges(id) > 0));
             int charges = hero.inventory[slot].Charges - 1;
             if (charges <= 0)
             {
@@ -77,6 +80,8 @@ namespace Fbt.Core
                 hero.inventory[slot].RefundRemaining = 0f; hero.inventory[slot].RefundCharges = 0; hero.inventory[slot].RefundUnitCost = 0;
                 StartItemCooldown(hero, slot, id, cd);
             }
+            if (breakProjectedBm)
+                EmitEvent(hero.Id, SimEventKind.ItemBroken, (int)id, position: hero.Position);
         }
 
         public const float ItemCastTurnToleranceCos = 0.98f;
@@ -261,10 +266,20 @@ namespace Fbt.Core
                     ExecuteFatePig(unit, slot, point, originOverride, defaultForward);
                     executed = true;
                     break;
+                case ItemId.MegaPigShroom:
+                    BreakInvisForItem(unit);
+                    ExecuteMegaPigShroom(unit, slot, point, originOverride, defaultForward);
+                    executed = true;
+                    break;
                 case ItemId.VanishStep:
                     if (unit.IsComboAnchored || unit.IsTeleportLocked || unit.Casting?.IsCombo == true) return false;
                     BreakInvisForItem(unit);
                     ExecuteVanishStep(unit, slot, point);
+                    return true;
+                case ItemId.MegaShadowGuard:
+                    if (unit.IsComboAnchored || unit.IsTeleportLocked || unit.Casting?.IsCombo == true) return false;
+                    BreakInvisForItem(unit);
+                    ExecuteMegaShadowGuard(unit, slot, point);
                     return true;
                 case ItemId.WardObserver:
                 case ItemId.WardSentry:
@@ -277,6 +292,11 @@ namespace Fbt.Core
                     ExecuteStrashilka(unit, slot, point, originOverride);
                     executed = true;
                     break;
+                case ItemId.MegaStrashilkaSquash:
+                    BreakInvisForItem(unit);
+                    ExecuteMegaStrashilkaSquash(unit, slot, point, originOverride);
+                    executed = true;
+                    break;
                 case ItemId.Squash:
                     BreakInvisForItem(unit);
                     ExecutePlantSquash(unit, slot, point, originOverride);
@@ -284,6 +304,8 @@ namespace Fbt.Core
                     break;
                 case ItemId.BlinkDagger:
                     return ExecuteBlinkDagger(unit, slot, point);
+                case ItemId.MegaBlinkShroom:
+                    return ExecuteMegaBlinkShroom(unit, slot, point);
                 default:
                     return false;
             }
@@ -483,17 +505,23 @@ namespace Fbt.Core
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.PigBrickPoint, position: origin);
         }
 
-        void ExecuteFatePig(Unit hero, int slot, Vector2 point, Vector2? originOverride = null, Vector2 defaultForward = default)
+        void ExecuteFatePig(Unit hero, int slot, Vector2 point, Vector2? originOverride = null, Vector2 defaultForward = default) =>
+            LaunchFatePigItem(hero, slot, point, ItemId.FatePig, originOverride, defaultForward);
+
+        void ExecuteMegaPigShroom(Unit hero, int slot, Vector2 point, Vector2? originOverride = null, Vector2 defaultForward = default) =>
+            LaunchFatePigItem(hero, slot, point, ItemId.MegaPigShroom, originOverride, defaultForward);
+
+        void LaunchFatePigItem(Unit hero, int slot, Vector2 point, ItemId itemId, Vector2? originOverride = null, Vector2 defaultForward = default)
         {
             var origin = originOverride ?? hero.Position;
             var fallback = defaultForward.LengthSquared() > 1e-4f ? defaultForward : MasterCore.SafeForward(hero);
             var dir = TryDirection(origin, point, out var d, out _) ? d : fallback;
             float speed = ItemCatalog.FatePigSpeed;
             float duration = ItemCatalog.FatePigChargeTime;
-            var p = ProjectileParams.Linear(64f, ItemCatalog.CombatLevelOf(ItemId.FatePig), destroyOnHit: false);
-            LaunchProjectile(hero, null, dir, speed, speed * duration * 2f, duration, p, origin: origin, sourceItem: ItemId.FatePig);
-            ConsumeItemCharge(hero, slot, ItemId.FatePig, ItemCatalog.FatePigCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.FatePig, position: origin);
+            var p = ProjectileParams.Linear(64f, ItemCatalog.CombatLevelOf(itemId), destroyOnHit: false);
+            LaunchProjectile(hero, null, dir, speed, speed * duration * 2f, duration, p, origin: origin, sourceItem: itemId);
+            ConsumeItemCharge(hero, slot, itemId, ItemCatalog.FatePigCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)itemId, position: origin);
         }
 
         float EstimateItemProjectileHitDamage(Unit source, Projectile p, Unit target)
@@ -513,9 +541,11 @@ namespace Fbt.Core
                 Dispel(target, strong: false, buffs: true, debuffs: false);
             var prevSource = activeDamageSource;
             activeDamageSource = DamageSourceKind.Item;
-            activeDamageAbilityCode = -(int)p.SourceItem - 2;
-            try { ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
-            finally { activeDamageAbilityCode = int.MinValue; activeDamageSource = prevSource; }
+            using (BeginDamageScope(-(int)p.SourceItem - 2))
+            {
+                try { ApplyMagicalDamage(attacker, target, ItemCatalog.PigBrickDamage, isDirect: direct); }
+                finally { activeDamageSource = prevSource; }
+            }
             if (!target.IsAlive || !target.IsTargetable) return;
             ApplyModifier<StunModifier>(target, attacker, ItemCatalog.PigBrickStunDuration, isDirect: direct);
             ApplyKnockback(target, attacker, p.Direction, ItemCatalog.PigBrickKnockbackDistance, ItemCatalog.PigBrickKnockbackDuration, isDirect: direct);
@@ -528,45 +558,50 @@ namespace Fbt.Core
             if (reason == ProjectileEnd.Manual) return;
             if (p.SourceItem == ItemId.DoomShroom)
             {
-                DetonateDoomShroom(source, p);
+                var shroomSource = p.Variant == 1 ? ItemId.MegaBlinkShroom : ItemId.DoomShroom;
+                DetonateDoomShroom(source, p, damageSourceOverride: shroomSource, emitEvent: true, chargeScale: 1f);
                 return;
             }
-            if (p.SourceItem != ItemId.FatePig) return;
+            bool isMegaPig = p.SourceItem == ItemId.MegaPigShroom;
+            if (p.SourceItem != ItemId.FatePig && !isMegaPig) return;
             float charge = p.Duration > 0f ? Math.Clamp(p.Elapsed / p.Duration, 0f, 1f) : 1f;
             float radius = ItemCatalog.FatePigMaxRadius * charge;
             if (radius <= 0f) return;
 
             var attacker = EffectiveProjectileAttacker(p, source);
-            EmitEvent(attacker?.Id ?? 0, SimEventKind.ItemEffect, (int)ItemId.FatePig, position: p.Position);
+            var damageItem = isMegaPig ? ItemId.MegaPigShroom : ItemId.FatePig;
+            EmitEvent(attacker?.Id ?? 0, SimEventKind.ItemEffect, (int)damageItem, position: p.Position);
 
             float maxDmg = ItemCatalog.FatePigMaxDamage * charge;
             float maxStun = ItemCatalog.FatePigMaxStun * charge;
             float r2 = radius * radius;
             var prevSource = activeDamageSource;
             activeDamageSource = DamageSourceKind.Item;
-            activeDamageAbilityCode = -(int)ItemId.FatePig - 2;
-            try
+            using (BeginDamageScope(-(int)damageItem - 2))
             {
-                for (int i = 0; i < units.Count; i++)
+                try
                 {
-                    var u = units[i];
-                    if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
-                    var uPos = attacker != null && !p.Parried && u.Team != attacker.Team ? SeenPosition(attacker, u) : u.Position;
-                    float d2 = Vector2.DistanceSquared(uPos, p.Position);
-                    if (d2 > r2) continue;
-                    float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
-                    if (falloff <= 0f) continue;
-                    ApplyMagicalDamage(attacker, u, maxDmg * falloff);
-                    float stun = maxStun * falloff;
-                    if (stun > 0f && u.IsAlive && u.IsTargetable)
-                        ApplyModifier<StunModifier>(u, attacker, stun);
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var u = units[i];
+                        if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
+                        var uPos = attacker != null && !p.Parried && u.Team != attacker.Team ? SeenPosition(attacker, u) : u.Position;
+                        float d2 = Vector2.DistanceSquared(uPos, p.Position);
+                        if (d2 > r2) continue;
+                        float falloff = Math.Max(0f, 1f - MathF.Sqrt(d2) / radius);
+                        if (falloff <= 0f) continue;
+                        ApplyMagicalDamage(attacker, u, maxDmg * falloff);
+                        float stun = maxStun * falloff;
+                        if (stun > 0f && u.IsAlive && u.IsTargetable)
+                            ApplyModifier<StunModifier>(u, attacker, stun);
+                    }
                 }
+                finally { activeDamageSource = prevSource; }
             }
-            finally
-            {
-                activeDamageAbilityCode = int.MinValue;
-                activeDamageSource = prevSource;
-            }
+
+            // MegaPigShroom carries a growing Doom Shroom on its back that detonates together with the pig.
+            if (isMegaPig)
+                DetonateDoomShroom(source, p, damageSourceOverride: ItemId.MegaPigShroom, emitEvent: false, chargeScale: charge);
         }
 
         void TryTriggerDeathItems(Unit hero)
@@ -590,40 +625,42 @@ namespace Fbt.Core
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DoomShroom, position: hero.Position);
         }
 
-        void DetonateDoomShroom(Unit source, Projectile p)
+        void DetonateDoomShroom(Unit source, Projectile p, ItemId damageSourceOverride = ItemId.DoomShroom, bool emitEvent = true, float chargeScale = 1f)
         {
             var attacker = EffectiveProjectileAttacker(p, source);
-            EmitEvent(attacker?.Id ?? 0, SimEventKind.ItemEffect, (int)ItemId.DoomShroom, position: p.Position);
+            if (emitEvent)
+                EmitEvent(attacker?.Id ?? 0, SimEventKind.ItemEffect, (int)ItemId.DoomShroom, position: p.Position);
 
+            float scale = Math.Clamp(chargeScale, 0f, 1f);
+            if (scale <= 0f) return;
             float innerR = ItemCatalog.DoomShroomInnerRadius;
             float outerR = ItemCatalog.DoomShroomOuterRadius;
             float innerR2 = innerR * innerR;
             float outerR2 = outerR * outerR;
+            var damageItem = damageSourceOverride != ItemId.None ? damageSourceOverride : ItemId.DoomShroom;
             var prevSource = activeDamageSource;
             activeDamageSource = DamageSourceKind.Item;
-            activeDamageAbilityCode = -(int)ItemId.DoomShroom - 2;
-            try
+            using (BeginDamageScope(-(int)damageItem - 2))
             {
-                for (int i = 0; i < units.Count; i++)
+                try
                 {
-                    var u = units[i];
-                    if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.Kind == UnitKind.Ward) continue;
-                    if (attacker != null && u.Team == attacker.Team) continue;
-                    if (IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
-                    float d2 = Vector2.DistanceSquared(u.Position, p.Position);
-                    if (d2 > outerR2) continue;
-                    bool inner = d2 <= innerR2;
-                    float dmg = inner ? ItemCatalog.DoomShroomInnerDamage : ItemCatalog.DoomShroomOuterDamage;
-                    float stun = inner ? ItemCatalog.DoomShroomInnerStun : ItemCatalog.DoomShroomOuterStun;
-                    ApplyMagicalDamage(attacker, u, dmg);
-                    if (stun > 0f && u.IsAlive && u.IsTargetable)
-                        ApplyModifier<StunModifier>(u, attacker, stun);
+                    for (int i = 0; i < units.Count; i++)
+                    {
+                        var u = units[i];
+                        if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.Kind == UnitKind.Ward) continue;
+                        if (attacker != null && u.Team == attacker.Team) continue;
+                        if (IsDirectOnlyFrom(u, attacker?.Team ?? -1)) continue;
+                        float d2 = Vector2.DistanceSquared(u.Position, p.Position);
+                        if (d2 > outerR2) continue;
+                        bool inner = d2 <= innerR2;
+                        float dmg = (inner ? ItemCatalog.DoomShroomInnerDamage : ItemCatalog.DoomShroomOuterDamage) * scale;
+                        float stun = (inner ? ItemCatalog.DoomShroomInnerStun : ItemCatalog.DoomShroomOuterStun) * scale;
+                        ApplyMagicalDamage(attacker, u, dmg);
+                        if (stun > 0f && u.IsAlive && u.IsTargetable)
+                            ApplyModifier<StunModifier>(u, attacker, stun);
+                    }
                 }
-            }
-            finally
-            {
-                activeDamageAbilityCode = int.MinValue;
-                activeDamageSource = prevSource;
+                finally { activeDamageSource = prevSource; }
             }
         }
 
@@ -685,14 +722,29 @@ namespace Fbt.Core
 
         void ExecuteVanishStep(Unit hero, int slot, Vector2 point)
         {
-            float delay = ItemCatalog.VanishStepHideDelay;
-            float duration = ItemCatalog.VanishStepHideDuration;
-            float range = ItemCatalog.VanishStepBlinkRange;
-
             StartItemCooldown(hero, slot, ItemId.VanishStep, ItemCatalog.VanishStepCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.VanishStep);
             NotifyItemUsed(hero, ItemId.VanishStep);
             if (!hero.IsAlive) return;
+            BeginVanishStep(hero, point);
+        }
+
+        void ExecuteMegaShadowGuard(Unit hero, int slot, Vector2 point)
+        {
+            int lvl = BoostItemDefenseLevel(hero, ItemCatalog.GuardCharmLevel);
+            ApplyDefense(hero, hero, lvl, ItemCatalog.MegaShadowGuardDefenseDuration, 360f, ParryKind.None, persistent: true);
+            StartItemCooldown(hero, slot, ItemId.MegaShadowGuard, ItemCatalog.MegaShadowGuardCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.MegaShadowGuard);
+            NotifyItemUsed(hero, ItemId.MegaShadowGuard);
+            if (!hero.IsAlive) return;
+            BeginVanishStep(hero, point);
+        }
+
+        void BeginVanishStep(Unit hero, Vector2 point)
+        {
+            float delay = ItemCatalog.VanishStepHideDelay;
+            float duration = ItemCatalog.VanishStepHideDuration;
+            float range = ItemCatalog.VanishStepBlinkRange;
 
             if (hero.Casting != null) CancelCast(hero, startCooldown: true);
             if (hero.Dash != null) EndDash(hero, DashEnd.Interrupted);
@@ -898,7 +950,10 @@ namespace Fbt.Core
                     SavedZenitsuCharge = rewindRes != null ? rewindRes.CaptureClockResource() : -1f,
                 });
             }
-            StartItemCooldown(hero, slot, ItemId.DanteClock, ItemCatalog.DanteClockCooldown);
+            if (hero.inventory[slot].Projected)
+                ConsumeItemCharge(hero, slot, ItemId.DanteClock, ItemCatalog.DanteClockCooldown);
+            else
+                StartItemCooldown(hero, slot, ItemId.DanteClock, ItemCatalog.DanteClockCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DanteClock);
         }
 
@@ -938,16 +993,30 @@ namespace Fbt.Core
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DanteClock, position: hero.Position);
         }
 
-        // ── Blink Dagger (Black Market purple tier) ──────────────────────────
+        // ── Blink Dagger (Black Market purple tier) & Mega Blink-Shroom ──────
 
-        bool ExecuteBlinkDagger(Unit hero, int slot, Vector2 point)
+        bool ExecuteBlinkDagger(Unit hero, int slot, Vector2 point) =>
+            ExecuteBlinkItem(hero, slot, point, ItemId.BlinkDagger, spawnDoomShroomAtOrigin: false);
+
+        bool ExecuteMegaBlinkShroom(Unit hero, int slot, Vector2 point) =>
+            ExecuteBlinkItem(hero, slot, point, ItemId.MegaBlinkShroom, spawnDoomShroomAtOrigin: true);
+
+        bool ExecuteBlinkItem(Unit hero, int slot, Vector2 point, ItemId itemId, bool spawnDoomShroomAtOrigin)
         {
             if (!hero.IsAlive || hero.IsComboProtected || hero.IsAnchored || hero.IsTeleportLocked) return false;
             var oldPos = hero.Position;
             var dest = MasterCore.ClampTeleportLocation(hero, point, ItemCatalog.BlinkDaggerRange);
-            ConsumeItemCharge(hero, slot, ItemId.BlinkDagger, ItemCatalog.BlinkDaggerCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.BlinkDagger);
-            NotifyItemUsed(hero, ItemId.BlinkDagger);
+            ConsumeItemCharge(hero, slot, itemId, ItemCatalog.BlinkDaggerCooldown);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)itemId, position: oldPos);
+            NotifyItemUsed(hero, itemId);
+            if (spawnDoomShroomAtOrigin)
+            {
+                var marker = ProjectileParams.Marker;
+                marker.DieWithSource = false;
+                var shroom = LaunchProjectile(hero, null, Vector2.UnitX, speed: 0f, distance: 1f, duration: ItemCatalog.DoomShroomFuseDuration,
+                    marker, slowImmune: true, origin: oldPos, sourceItem: ItemId.DoomShroom);
+                if (shroom != null) shroom.Variant = 1;
+            }
             if (!hero.IsAlive || !MasterCore.TryTeleportHero(this, hero, dest)) return true;
             if (TryDirection(oldPos, dest, out var dir, out _))
                 Face(hero, dir, instant: true);
@@ -955,14 +1024,6 @@ namespace Fbt.Core
             hero.modifiers.Add(new InvisibleModifier { Parent = hero, Caster = hero, Remaining = ItemCatalog.BlinkDaggerInvisDuration });
             EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.BlinkDagger, position: oldPos);
             return true;
-        }
-
-        internal void BreakFragileItemsOnDamage(Unit hero)
-        {
-            if (!IsAuthority || hero == null || hero.Kind != UnitKind.Hero) return;
-            for (int s = 0; s < ItemCatalog.MainSlotCount; s++)
-                if (hero.inventory[s].Id == ItemId.BlinkDagger)
-                    hero.inventory[s].Clear();
         }
 
         // ── Kiritsugu Black Market Auction (black_market.lua) ────────────────

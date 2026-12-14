@@ -330,20 +330,26 @@ namespace Fbt.Core
 
         // ── Strashilka (items/strashilka.lua) ────────────────────────────────
 
-        void ExecuteStrashilka(Unit hero, int slot, Vector2 point, Vector2? originOverride = null)
+        void ExecuteStrashilka(Unit hero, int slot, Vector2 point, Vector2? originOverride = null) =>
+            PlantStrashilkaMine(hero, slot, point, ItemId.Strashilka, hasSquashPayload: false, originOverride);
+
+        void ExecuteMegaStrashilkaSquash(Unit hero, int slot, Vector2 point, Vector2? originOverride = null) =>
+            PlantStrashilkaMine(hero, slot, point, ItemId.MegaStrashilkaSquash, hasSquashPayload: true, originOverride);
+
+        void PlantStrashilkaMine(Unit hero, int slot, Vector2 point, ItemId itemId, bool hasSquashPayload, Vector2? originOverride = null)
         {
-            float range = ItemCatalog.CastRange(ItemId.Strashilka);
+            float range = ItemCatalog.CastRange(itemId);
             var origin = originOverride ?? hero.Position;
             var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
             if (Nav != null && Nav.IsLoaded) pos = Nav.NearestFree(pos, MapNavGrid.ZoneArena);
 
-            ConsumeItemCharge(hero, slot, ItemId.Strashilka, 0f);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.Strashilka, position: pos);
+            ConsumeItemCharge(hero, slot, itemId, 0f);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)itemId, position: pos);
             if (!IsAuthority) return;
 
             var mine = SpawnOrReuseStrashilkaUnit(hero, Loadouts.StrashilkaMine, pos);
             Face(mine, new Vector2(0f, -1f), instant: true);
-            StrashilkaMineAbility.Of(mine)?.Arm();
+            StrashilkaMineAbility.Of(mine)?.Arm(hasSquashPayload);
         }
 
         // ── PvZ Squash ("Кабачок") ───────────────────────────────────────────
@@ -377,47 +383,47 @@ namespace Fbt.Core
             int combatLevel = BoostItemCombatLevel(ownerHero, ItemCatalog.CombatLevelOf(ItemId.Squash));
             bool directHitAny = false;
 
+            bool fromChest = SquashAbility.Of(squash)?.LaunchedFromChest == true;
+            var damageItem = fromChest ? ItemId.MegaStrashilkaSquash : ItemId.Squash;
             var prevSource = activeDamageSource;
             activeDamageSource = DamageSourceKind.Item;
-            activeDamageAbilityCode = -(int)ItemId.Squash - 2;
-            try
+            using (BeginDamageScope(-(int)damageItem - 2))
             {
-                for (int i = 0; i < units.Count; i++)
+                try
                 {
-                    var u = units[i];
-                    if (u.Kind == UnitKind.Ward || !CanHitEnemy(squash, u, isDirect: false)) continue;
-                    float d2 = Vector2.DistanceSquared(u.Position, landPos);
-                    if (d2 > outerR2) continue;
-
-                    bool direct = d2 <= directR2;
-                    float dmg = direct ? ItemCatalog.SquashDirectDamage : ItemCatalog.SquashDamage;
-                    float stun = direct ? ItemCatalog.SquashDirectStunDuration : ItemCatalog.SquashStunDuration;
-
-                    var travel = TryDirection(landPos, u.Position, out var dir, out _) ? dir : MasterCore.SafeForward(squash);
-                    float estDmg = EstimateHitDamage(ownerHero, u, dmg, magical: true);
-                    var def = ResolveDefense(u, combatLevel, travel, landPos, canParry: false, out _, blockedDamage: estDmg, attacker: ownerHero);
-                    if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
-
-                    if (direct) directHitAny = true;
-                    ApplyMagicalDamage(ownerHero, u, dmg);
-                    if (stun > 0f && u.IsAlive && u.IsTargetable)
+                    for (int i = 0; i < units.Count; i++)
                     {
-                        if (direct)
+                        var u = units[i];
+                        if (u.Kind == UnitKind.Ward || !CanHitEnemy(squash, u, isDirect: false)) continue;
+                        float d2 = Vector2.DistanceSquared(u.Position, landPos);
+                        if (d2 > outerR2) continue;
+
+                        bool direct = d2 <= directR2;
+                        float dmg = direct ? ItemCatalog.SquashDirectDamage : ItemCatalog.SquashDamage;
+                        float stun = direct ? ItemCatalog.SquashDirectStunDuration : ItemCatalog.SquashStunDuration;
+
+                        var travel = TryDirection(landPos, u.Position, out var dir, out _) ? dir : MasterCore.SafeForward(squash);
+                        float estDmg = EstimateHitDamage(ownerHero, u, dmg, magical: true);
+                        var def = ResolveDefense(u, combatLevel, travel, landPos, canParry: false, out _, blockedDamage: estDmg, attacker: ownerHero);
+                        if (def == DefenseResult.Blocked || def == DefenseResult.Parried) continue;
+
+                        if (direct) directHitAny = true;
+                        ApplyMagicalDamage(ownerHero, u, dmg);
+                        if (stun > 0f && u.IsAlive && u.IsTargetable)
                         {
-                            var flat = ApplyModifier<SquashFlattenedModifier>(u, ownerHero, stun);
-                            if (flat != null) flat.TotalDuration = stun;
-                        }
-                        else
-                        {
-                            ApplyModifier<StunModifier>(u, ownerHero, stun);
+                            if (direct)
+                            {
+                                var flat = ApplyModifier<SquashFlattenedModifier>(u, ownerHero, stun);
+                                if (flat != null) flat.TotalDuration = stun;
+                            }
+                            else
+                            {
+                                ApplyModifier<StunModifier>(u, ownerHero, stun);
+                            }
                         }
                     }
                 }
-            }
-            finally
-            {
-                activeDamageAbilityCode = int.MinValue;
-                activeDamageSource = prevSource;
+                finally { activeDamageSource = prevSource; }
             }
 
             // SecondaryId 3 = direct pancake crush (clean, no hit VFX); SecondaryId 2 = miss/splash-only (ground crack + rings).
@@ -430,6 +436,13 @@ namespace Fbt.Core
             var spawnPos = victim.Position - MasterCore.SafeForward(victim) * StrashilkaHunterAbility.SpawnBehind;
             var hunter = SpawnOrReuseStrashilkaUnit(ownerHero, Loadouts.StrashilkaHunter, spawnPos);
             StrashilkaHunterAbility.Of(hunter)?.StartHunt(this, hunter, mine, victim);
+        }
+
+        internal void SummonStrashilkaSquash(Unit ownerHero, Unit mine, Unit victim)
+        {
+            if (!IsAuthority || ownerHero == null || mine == null || victim == null) return;
+            var squash = SpawnOrReuseStrashilkaUnit(ownerHero, Loadouts.Squash, mine.Position);
+            SquashAbility.Of(squash)?.ArmFromChest(this, squash, victim);
         }
 
         Unit SpawnOrReuseStrashilkaUnit(Unit ownerHero, string loadout, Vector2 pos)
@@ -491,7 +504,8 @@ namespace Fbt.Core
                 }
                 case ItemTargetKind.Point:
                 {
-                    if (id != ItemId.BlinkDagger && TryDirection(origin, point, out dir, out _))
+                    if (id != ItemId.BlinkDagger && id != ItemId.MegaBlinkShroom
+                        && TryDirection(origin, point, out dir, out _))
                         needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }

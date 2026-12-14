@@ -23,11 +23,11 @@ namespace Fbt.View
         static readonly float[] HeiSfxDefaultCooldowns =
         {
             0.052f, // BladeThrow: allows every staggered 0.068 s dagger flick while preventing same-tick stack
-            0.078f, // BladePlant: crisp sequential metal pins, caps bursts cleanly
+            0.060f, // BladePlant: crisp sequential metal pins & R hit connects without same-frame stack
             0.145f, // WireLink: single clean electric wire lock per link burst
-            0.175f, // ElectricShock: caps multi-target/multi-prop zap overlap
+            0.115f, // ElectricShock: keeps rapid R strikes & Q shocks audible while capping overlap
             0.260f, // SelfSurge: Hei 700 MS surge feedback
-            0.068f, // BladeSlash: rapid R / AirCombo cuts without same-frame doubling
+            0.060f, // BladeSlash: rapid R / AirCombo cuts without same-frame doubling
             0.085f, // CableMotion: grapple shoot/bite/latch/tow/spin whooshes
             0.080f, // BlinkStep: blinks & shadow teleports
             0.110f, // HeavyImpact: slams, wall slams, finishers, T detonation
@@ -58,6 +58,21 @@ namespace Fbt.View
         {
             "Billy/Knives/bknife_clack01",
             "Billy/Knives/bknife_clack02",
+        };
+
+        static readonly string[] HeiStormSlashClips =
+        {
+            "Vespa/vespa_slash_1",
+            "Vespa/vespa_slash_2",
+            "Vespa/vespa_slash_3",
+            "Vespa/vespa_slash_4",
+        };
+
+        static readonly string[] HeiBladeHitClips =
+        {
+            "Vespa/vespa_flurry_hit",
+            "Billy/Knives/knife_hit_light1",
+            "Billy/Knives/knife_hit_light2",
         };
 
         sealed class HeiAudioBus
@@ -146,6 +161,12 @@ namespace Fbt.View
 
         static string PickHeiMetalClackClip(int variant) =>
             HeiMetalClackClips[(variant & 0x7FFFFFFF) % HeiMetalClackClips.Length];
+
+        static string PickHeiStormSlashClip(int variant) =>
+            HeiStormSlashClips[(variant & 0x7FFFFFFF) % HeiStormSlashClips.Length];
+
+        static string PickHeiBladeHitClip(int variant) =>
+            HeiBladeHitClips[(variant & 0x7FFFFFFF) % HeiBladeHitClips.Length];
 
         /// <summary>
         /// Plays a single rate-limited Hei sound: attached to Hei's AudioSource when visible,

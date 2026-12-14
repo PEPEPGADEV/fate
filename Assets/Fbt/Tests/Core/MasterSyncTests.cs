@@ -71,11 +71,11 @@ namespace Fbt.Core.Tests
             var m3 = server.SpawnMaster(h3, Loadouts.Kiritsugu);
             m3.MasterUpgraded = true;
 
-            // Trigger HeraclesCharge on m0, LenCatDash juggle on h0 from m1, RinBarrage curving shots on m2, KiritsuguShot on m3.
-            server.Apply(h0, Order.Cast(0, new Vector2(600f, 0f)).WithMaster());
+            // Trigger HeraclesCharge (R, index 8) on m0, LenCatDash juggle on h0 from m1, RinBoundedField on m2 (around h1), KiritsuguShot on m3.
+            server.Apply(h0, Order.Cast(8, new Vector2(600f, 0f)).WithMaster());
             server.Apply(h1, Order.Cast(4, Vector2.Zero).WithMaster());
             server.Apply(h1, Order.AttackMove(Vector2.Zero).WithMaster());
-            server.Apply(h2, Order.Cast(4, new Vector2(600f, 800f)).WithMaster());
+            server.Apply(h2, Order.Cast(4, new Vector2(500f, 200f)).WithMaster());
             server.Apply(h3, Order.Cast(4, new Vector2(0f, 1600f)).WithMaster());
 
             for (int i = 0; i < Ticks(0.95); i++) server.Step();
@@ -223,7 +223,7 @@ namespace Fbt.Core.Tests
             IkkiD.Of(victim).Radius = 0f;
             var hc = HeraclesCharge.Of(ilya);
 
-            Assert.IsTrue(server.Apply(hero, Order.Cast(0, new Vector2(800f, 0f)).WithMaster()));
+            Assert.IsTrue(server.Apply(hero, Order.Cast(8, new Vector2(800f, 0f)).WithMaster()));
             for (int i = 0; i < Ticks(hc.HoldTime + HeraclesCharge.RoarTime + 0.35); i++) server.Step();
             Assert.AreEqual(HeraclesStage.GrabDrag, hc.Stage);
 
@@ -244,6 +244,32 @@ namespace Fbt.Core.Tests
             Restore(mirror, followupBytes);
             CollectionAssert.AreEqual(followupBytes, Snapshot(mirror), "FollowupSlam snapshot must round-trip byte-identically");
             Assert.AreEqual(victim.Health, mirror.GetUnit(victim.Id).Health, 0.05f);
+        }
+
+        [Test]
+        public void RinF_BreachedSectors_SnapshotRoundTripIsByteIdentical()
+        {
+            var server = new Simulation();
+            var hero = server.Spawn(0, Vector2.Zero, 2000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(hero).Radius = 0f;
+            var rin = server.SpawnMaster(hero, Loadouts.Rin);
+            var enemy = server.Spawn(1, new Vector2(500f, 0f), 2000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(enemy).Radius = 0f;
+
+            var field = RinBoundedField.Of(rin);
+            Assert.IsTrue(server.Apply(hero, Order.Cast(4, new Vector2(500f, 0f)).WithMaster()));
+            for (int i = 0; i < Ticks(field.CastTime + 0.03); i++) server.Step();
+
+            server.StartDash(enemy, null, new Vector2(1300f, 0f), 2400f,
+                new DashParams { Duration = 0.35f, Level = 3, HitRadius = 64f, CollisionRadius = 64f });
+            for (int i = 0; i < Ticks(0.30); i++) server.Step();
+
+            Assert.AreNotEqual(0, field.BreachedSectors);
+            var bytes = Snapshot(server);
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, bytes);
+            CollectionAssert.AreEqual(bytes, Snapshot(mirror), "RinBoundedField BreachedSectors snapshot must round-trip byte-identically");
+            Assert.AreEqual(field.BreachedSectors, RinBoundedField.Of(mirror.GetUnit(rin.Id)).BreachedSectors);
         }
     }
 }

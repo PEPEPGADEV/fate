@@ -26,6 +26,8 @@ namespace Fbt.Core
 
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && BrunoD.Of(caster) is Ability d ? caster.abilities.IndexOf(d) : -1;
 
         public override bool TryGetOverheadBadge(out string prefix, out int count, out int max)
         {

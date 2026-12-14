@@ -258,12 +258,22 @@ namespace Fbt.View
                 kit.PrimaryAbilities.Add(uniqueNode);
             }
 
+            const int masterUpgradeSlot = 5;
+            if (slotIndices.Count > masterUpgradeSlot && slotIndices[masterUpgradeSlot] >= 0 && slotIndices[masterUpgradeSlot] < master.Abilities.Count
+                && master.Abilities[slotIndices[masterUpgradeSlot]] is HeraclesCharge heraclesAb)
+            {
+                var heraclesNode = CreateNode(heraclesAb, master, masterUpgradeSlot, null, "УЛУЧШЕНИЕ МАСТЕРА", CodexLinkKind.MasterUpgrade);
+                heraclesNode.RequiresMasterUpgrade = true;
+                heraclesNode.Tags.Add(new CodexTag("Требует Улучшение Мастера", CodexTagKind.Upgrade));
+                kit.PrimaryAbilities.Add(heraclesNode);
+            }
+
             for (int slot = 0; slot < slotIndices.Count; slot++)
             {
                 int abIdx = slotIndices[slot];
                 if (abIdx < 0 || abIdx >= master.Abilities.Count) continue;
                 var ab = master.Abilities[abIdx];
-                if (ab is MasterProvisionPassive || slot == masterUniqueSlot) continue;
+                if (ab is MasterProvisionPassive || ab is HeraclesCharge || slot == masterUniqueSlot) continue;
 
                 var sealNode = CreateNode(ab, master, slot);
                 EnrichMasterSealNode(sealNode, ab, master, withUpgrade, withEmpowered);
@@ -631,14 +641,14 @@ namespace Fbt.View
                     break;
                 case HeiD:
                     node.Tags.Add(new CodexTag("Скрывает здоровье от врагов · базовые кинжалы (A + ЛКМ)", CodexTagKind.Passive));
-                    node.Tags.Add(new CodexTag("Ж2: Притворная смерть (хамелеон) · импульс от тока 700 СКР +1 с к E", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Ж2: Притворная смерть (хамелеон) · импульс от тока: скорость 700, +1 с к E", CodexTagKind.Synergy));
                     break;
                 case HeiQ hq:
                     node.Tags.Add(new CodexTag($"Привязь {hq.TetherDuration:0.#} с (запрет отхода и телепортов) · бросок Q2 в точку", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Поднимает свои кинжалы в воздух · электризует объекты · ПКМ: фильтр объектов", CodexTagKind.Neutral));
                     break;
                 case HeiW hw:
-                    node.Tags.Add(new CodexTag($"3D-полёт до {hw.MaxRange:0} · SS падение LVL {hw.SlamCombatLevel} · урон сбивает со станом", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"3D-полёт до {hw.MaxRange:0} · SS падение LVL {hw.SlamCombatLevel} · урон сбивает с оглушением", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag("Бесплатный зацеп за парящий кинжал · не снимает невидимость E", CodexTagKind.Synergy));
                     break;
                 case HeiE he:
@@ -647,21 +657,21 @@ namespace Fbt.View
                     break;
                 case HeiF hf:
                     node.Tags.Add(new CodexTag($"Обездвиживание {hf.RootDuration:0.##} с (2 с с Ж4) · в полёте W (Ж4): залп кинжалов и SS", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag("Поглощает свои кинжалы на пути: +25% дальности/длительности и +25% урона", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Подбор кинжалов обновляет дальность и даёт +25% урона", CodexTagKind.Synergy));
                     break;
                 case HeiR hr:
                     node.Tags.Add(new CodexTag($"Неуязвимость · {hr.StrikeCount} ударов + финал (оглушение {hr.FinisherStun:0.##} с)", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag("Ж3: 0.8 с, антистан, в цель · К1: вход в тень врага (развеиваются при ударах)", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag("Ж3: 0.8 с, невосприимчивость к оглушению, в цель · К1: вход в тень врага (развеиваются при ударах)", CodexTagKind.Upgrade));
                     break;
                 case HeiT ht:
                     node.Tags.Add(new CodexTag("Снимает барьеры · урон от недостающего HP · +1 заряд W при убийстве", CodexTagKind.Combo));
-                    node.Tags.Add(new CodexTag($"По тросу/сети: LVL {ht.CombatLevel + 1} · разрыв паутины F (+50% урона) · кинжал: +50% выпада", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"По тросу/сети: LVL {ht.CombatLevel + 1} · разрыв паутины F (+50% урона) · подбор кинжалов обновляет выпад и даёт +25% урона", CodexTagKind.Synergy));
                     break;
                 case HeiCombo hg:
                     node.RequiresRelic = true;
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
-                    node.Tags.Add(new CodexTag($"Ночь · личный обзор врагов ≤ {hg.EnemyVisionCap:0} (без союзников и вардов)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Ночь · обзор вражеских героев ≤ {hg.EnemyVisionCap:0}", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Бесконечные заряды W · разряды от проводящих объектов (замедление {hg.PropShockSlowPercent:0}% на {hg.PropShockSlowDuration:0.##} с)", CodexTagKind.Synergy));
                     break;
                 case RicardoD rd:
@@ -793,8 +803,12 @@ namespace Fbt.View
                 case KiritsuguShot:
                     node.Tags.Add(new CodexTag(withUpgrade ? "Пробивает неуязвимость · засада на Мастера" : "Улучшение: пробитие неуязвимости и засада", CodexTagKind.Upgrade));
                     break;
-                case RinBarrage r:
-                    node.Tags.Add(new CodexTag(withUpgrade ? $"LVL {r.UpgradedCombatLevel} · веер из {r.StonesCount} самоцветов (≤ {r.StonesRange:0})" : "Улучшение: LVL 2 и веер самоцветов", CodexTagKind.Upgrade));
+                case RinBoundedField r:
+                    node.Tags.Add(new CodexTag("Ловушка для рывков · проламывается превосходящим LVL", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag(withUpgrade
+                        ? $"LVL {r.UpgradedCombatLevel} · {r.UpgradedDuration:0.#} с · истинное зрение · щит от снарядов LVL {r.UpgradedProjectileBlockLevel}"
+                        : $"Улучшение: LVL {r.UpgradedCombatLevel}, {r.UpgradedDuration:0.#} с, истинное зрение и щит от снарядов",
+                        CodexTagKind.Upgrade));
                     break;
                 case IlyasvielBlessing:
                     node.Tags.Add(new CodexTag("Работает в оглушении героя", CodexTagKind.Synergy));
@@ -825,7 +839,7 @@ namespace Fbt.View
                     break;
                 }
                 case ShiroSwordBarrage:
-                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: мечи LVL 2", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Этап 1: труба LVL 1 → Этап 4+: мечи LVL 1", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Этап 5 + Улучшение: орбита мечей (25 с)", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag("Этап 7: 4 самонаводящихся меча · замедление −30%/меч", CodexTagKind.Upgrade));
                     break;
@@ -839,15 +853,6 @@ namespace Fbt.View
 
             switch (ability)
             {
-                case SealDelayedTeleport q:
-                    if (q.UpgradedQ != null)
-                    {
-                        var heracles = CreateNode(q.UpgradedQ, master, -1, "УЛУЧШ. Q", "ЗАМЕНА Q · Улучшение Мастера", CodexLinkKind.MasterUpgrade);
-                        heracles.RequiresMasterUpgrade = true;
-                        heracles.Tags.Add(new CodexTag("Заменяет Q при Улучшении Мастера", CodexTagKind.Upgrade));
-                        node.Children.Add(heracles);
-                    }
-                    break;
                 case SealShortTeleport:
                     node.Tags.Add(new CodexTag("Работает при оглушении, если перенос разрешён", CodexTagKind.Synergy));
                     break;
@@ -887,7 +892,6 @@ namespace Fbt.View
                         CreateItemEntry(ItemId.VanishStep),
                         CreateItemEntry(ItemId.Kaleidoscope),
                         CreateItemEntry(ItemId.DoomShroom, extraTag: new CodexTag("Расходуемый · взрыв при смерти", CodexTagKind.Neutral)),
-                        CreateItemEntry(ItemId.Squash, extraTag: new CodexTag("Расходуемый · ловушка", CodexTagKind.Neutral)),
                     },
                 },
                 new CodexItemGroup
@@ -1001,6 +1005,22 @@ namespace Fbt.View
             zelretch.Tags.Add(new CodexTag($"Мастер: {HeroVisual.For(Loadouts.Rin).ShortName}", CodexTagKind.Upgrade));
 
             return new List<CodexItemEntry> { zelretch };
+        }
+
+        public static List<CodexItemEntry> GetMegaItems()
+        {
+            var recipes = ItemCatalog.SynthesisRecipes;
+            var list = new List<CodexItemEntry>(recipes.Length);
+            string shiroName = HeroVisual.For(Loadouts.Shiro).ShortName;
+            for (int i = 0; i < recipes.Length; i++)
+            {
+                var r = recipes[i];
+                var entry = CreateItemEntry(r.Result);
+                entry.Tags.Add(new CodexTag($"Мастер: {shiroName}", CodexTagKind.Upgrade));
+                entry.Tags.Add(new CodexTag($"{ItemVisual.TitleOf(r.First)} + {ItemVisual.TitleOf(r.Second)}", CodexTagKind.Synergy));
+                list.Add(entry);
+            }
+            return list;
         }
 
         public static List<CodexGrailBoonEntry> GetGrailBoons()

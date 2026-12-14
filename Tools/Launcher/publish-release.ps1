@@ -534,5 +534,22 @@ foreach ($oldCached in Get-ChildItem $cacheDir -File -ErrorAction SilentlyContin
 }
 
 Remove-Item $stagingDir -Recurse -Force
+
+# 8. Mark the top PatchNotesPanel entry as released so the next balance/mechanics edit automatically starts a new patch.
+$patchNotesPath = Join-Path $repoRoot "Assets\Fbt\View\PatchNotesPanel.cs"
+if (Test-Path $patchNotesPath) {
+    $patchNotesText = [System.IO.File]::ReadAllText($patchNotesPath, [System.Text.Encoding]::UTF8)
+    $updatedPatchNotes = [regex]::Replace(
+        $patchNotesText,
+        'internal\s+const\s+bool\s+LatestPatchReleased\s*=\s*false\s*;',
+        'internal const bool LatestPatchReleased = true;',
+        1
+    )
+    if ($updatedPatchNotes -ne $patchNotesText) {
+        [System.IO.File]::WriteAllText($patchNotesPath, $updatedPatchNotes, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "PatchNotesPanel.LatestPatchReleased -> true (следующая правка баланса автоматически откроет новый патч)." -ForegroundColor Cyan
+    }
+}
+
 Write-Host "Готово! Релиз $tag опубликован: https://github.com/$Repo/releases/tag/$tag" -ForegroundColor Green
 Write-Host "Файл для друзей (один раз): $launcherExe" -ForegroundColor Green

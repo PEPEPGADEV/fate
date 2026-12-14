@@ -19,8 +19,9 @@ globs: "**/Assets/Fbt/Core/**"
 - New modifier: register append-only in `ModifierTypes` (index = network id); override `Modifier.Write`/`Modifier.Read`.
 - New ability: subclass `Ability`, override `Ability.Execute` (`Ability.OnDashHit` for dashes), wire in `Loadouts`,
   and load KV numbers via `HeroData` (`Assets/Data/Resources/npc` `.kv.txt`).
-- **Core extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and `.cs` line-cap rules):
+- **Core extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and decomposition rules):
   - Search the `Fbt.Core` section of `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `Modifier`, `MapNavGrid`, `SimEventKind`) before adding helpers.
+  - Put rare 1–2-hero role interfaces (`I*`) in `AbilityRoles.cs` rather than adding one-off virtual flags to `Ability.cs`.
   - Shared `Fbt.Core` files outside registries (`Loadouts`, `TalentCatalog`, `ItemCatalog`, `ModifierTypes`) must have zero references to concrete hero classes (`Loadouts.PlayableHeroes`), and hero files must never cross-couple (`DocsFreshnessTests` enforced).
 - Step order: time scales, dash/projectile tick resets, passive & item cooldowns, `Ability.StepAlways`,
   dead-unit `Ability.StepWhileDead` + `Modifier.SurvivesDeath`; live units in spawn order (StepUnit:

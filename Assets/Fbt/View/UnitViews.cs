@@ -44,7 +44,7 @@ namespace Fbt.View
     [DefaultExecutionOrder(-50)]
     public sealed partial class UnitViews : MonoBehaviour
     {
-        partial interface IUnitLoadoutView
+        internal partial interface IUnitLoadoutView
         {
             void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive);
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
@@ -68,7 +68,7 @@ namespace Fbt.View
             bool IsPassiveHeroMusic => false;
         }
 
-        sealed class Entry
+        internal sealed class Entry
         {
             public Transform Transform, HitLocation;
             public Animation Animation;
@@ -304,6 +304,7 @@ namespace Fbt.View
             {
                 anchorH = e.CurrentUnit.Kind == UnitKind.Ward
                     ? 0.95f
+                    : e.CurrentUnit.Loadout == Loadouts.Squash ? 1.55f
                     : Mathf.Clamp(Loadouts.HeadHeight(e.CurrentUnit.Loadout) * WorldScale.MetersPerUnit + 0.36f, 1.65f, 2.45f);
             }
             headPosition = e.Transform.position + Vector3.up * anchorH;
@@ -489,6 +490,7 @@ namespace Fbt.View
             mapPropViews.Dispose();
             FogOfWarView.Clear();
             BaseZoneView.HideAll();
+            RinBoundedFieldView.HideAll();
             Bind(null);
             VfxPlayer.UnitClockResolver = null;
             ViewClock.GlobalTimeScale = 1f;
@@ -501,6 +503,7 @@ namespace Fbt.View
             mapPropViews.Dispose();
             FogOfWarView.Dispose();
             BaseZoneView.Dispose();
+            RinBoundedFieldView.Dispose();
             DisposeIkkiAfterimages();
             DisposeHeroTranslucentMaterials();
             DisposeSharedMangAssets();
@@ -563,6 +566,7 @@ namespace Fbt.View
                 HoverOutlineRenderFeature.ClearNoirAim();
                 FogOfWarView.Clear();
                 BaseZoneView.HideAll();
+                RinBoundedFieldView.HideAll();
                 Bind(null);
                 ViewClock.GlobalTimeScale = 1f;
                 ViewClock.OwnTimeScale = 1f;
@@ -892,8 +896,12 @@ namespace Fbt.View
                 if (loadout == Loadouts.Vespa) SyncVespaHandHarpoon(e, unit);
                 else if (loadout == Loadouts.LiShuwen) SyncLiShuwenGlassesRenderers(e, unit);
                 else if (loadout == Loadouts.Hei) SyncHeiHandDagger(e, unit);
-                bool canShowRing = !hidden && !firstPersonOwnHidden && !e.HiddenInSky && unit.IsAlive && unit.Kind != UnitKind.Summon && !downedMaster && !hideCamoChrome;
-                bool steadyRing = canShowRing && GameSettings.Current.SelectionRings;
+                var squashForRing = loadout == Loadouts.Squash ? SquashAbility.Of(unit) : null;
+                bool isGroundedSquash = squashForRing != null
+                    && (squashForRing.Stage == SquashStage.Armed || squashForRing.Stage == SquashStage.Looking || squashForRing.Stage == SquashStage.PreLaunch);
+                bool canShowRing = !hidden && !firstPersonOwnHidden && !e.HiddenInSky && unit.IsAlive
+                    && (unit.Kind != UnitKind.Summon || isGroundedSquash) && !downedMaster && !hideCamoChrome;
+                bool steadyRing = canShowRing && (GameSettings.Current.SelectionRings || isGroundedSquash);
                 bool flashingRing = canShowRing && flashAlpha > 0.01f;
                 e.Ring.enabled = steadyRing || flashingRing;
                 bool nonSpatialComboMusic = e.ComboMusic == null || e.ComboMusic.spatialBlend < 0.5f;
@@ -941,7 +949,7 @@ namespace Fbt.View
                 {
                     ShowVespaAfterimages(e, i, unit, hidden);
                 }
-                CollectUnitStatusFx(e, unit, hidden, downedMaster, worldPaused);
+                CollectUnitStatusFx(e, unit, ownUnit, hidden, downedMaster, worldPaused);
             }
             StepIkkiAfterimages(worldPaused);
             StepPendingIkkiFFHits();
@@ -958,6 +966,7 @@ namespace Fbt.View
             bool inMatchWorld = net.CurrentLobbyPhase == LobbyPhase.InMatch && !podiumActive;
             FogOfWarView.Update(world, ownUnit, this, inMatchWorld);
             BaseZoneView.Update(world, ownUnit, this, inMatchWorld, frameDt);
+            RinBoundedFieldView.Update(world, ownUnit, this, inMatchWorld, frameDt);
             otherNonPassiveComboMusicActive = nextNonPassiveComboMusicActive;
             GameAudioManager.SuppressMatchMusic = ownComboMusicPlaying;
 

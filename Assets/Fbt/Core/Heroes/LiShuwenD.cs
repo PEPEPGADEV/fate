@@ -57,7 +57,7 @@ namespace Fbt.Core
         public float DestructionGainPer100Damage { get; private set; } = 3.75f;
         public float DestructionLossPerSecondMeditation { get; private set; } = 12.5f;
         public float DestructionLossPer100DamageTaken { get; private set; } = 1.25f;
-        public float DestructionStatsPerPoint { get; private set; } = 0.2f;
+        public float DestructionStatsPerPoint { get; private set; } = 0.15f;
         public float DestructionMoveSpeedPerPoint { get; private set; } = 2.0f;
         public float DestructionIncomingDamagePercentPerPoint { get; private set; } = 1.0f;
 
@@ -136,6 +136,7 @@ namespace Fbt.Core
             if (owner == null || owner.ArePassivesDisabled) return 0f;
             float bonus = 0f;
             if (HasHarmonyBar(owner)) bonus += Harmony * HarmonyStatsPerPoint;
+            if (HasDestructionBar(owner)) bonus += Destruction * DestructionStatsPerPoint;
             return bonus;
         }
 
@@ -146,10 +147,7 @@ namespace Fbt.Core
             LiShuwenTalents.HasIronFist(owner) ? LiShuwenTalents.IronFistStrengthBonus : 0f;
 
         float IPassiveStatsAbility.AgilityBonus(Unit owner) =>
-            (LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepAgilityBonus : 0f)
-            + (owner != null && !owner.ArePassivesDisabled && HasDestructionBar(owner)
-                ? Destruction * DestructionStatsPerPoint
-                : 0f);
+            LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepAgilityBonus : 0f;
 
         float IPassiveStatsAbility.MoveSpeedBonus(Unit owner) =>
             (LiShuwenTalents.HasSwiftStep(owner) ? LiShuwenTalents.SwiftStepMoveSpeedBonus : 0f)
@@ -319,7 +317,7 @@ namespace Fbt.Core
                 DestructionGainPer100Damage = Math.Max(0f, Kv1.Float(values, "destruction_gain_per_100_damage", 3.75f)),
                 DestructionLossPerSecondMeditation = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_second_meditation", 12.5f)),
                 DestructionLossPer100DamageTaken = Math.Max(0f, Kv1.Float(values, "destruction_loss_per_100_damage_taken", 1.25f)),
-                DestructionStatsPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_stats_per_point", 0.2f)),
+                DestructionStatsPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_stats_per_point", 0.15f)),
                 DestructionMoveSpeedPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_ms_per_point", 2.0f)),
                 DestructionIncomingDamagePercentPerPoint = Math.Max(0f, Kv1.Float(values, "destruction_incoming_damage_percent_per_point", 1.0f)),
             };

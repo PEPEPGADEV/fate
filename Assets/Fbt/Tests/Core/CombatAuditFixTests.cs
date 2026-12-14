@@ -119,9 +119,9 @@ namespace Fbt.Core.Tests
             LoadSnapshot(mirror, Snapshot(sim));
             int baseCount = mirror.Units.Count;
 
-            // Mirror predicts upgraded Ilya Q (HeraclesCharge) and upgraded Len F -> Swap before server snapshot arrives.
+            // Mirror predicts upgraded Ilya R (HeraclesCharge, index 8) and upgraded Len F -> Swap before server snapshot arrives.
             var mirrorHeroA = mirror.GetUnit(heroA.Id);
-            Assert.IsTrue(mirror.Apply(mirrorHeroA, Order.Cast(0, new Vector2(300f, 0f)).WithMaster(true)));
+            Assert.IsTrue(mirror.Apply(mirrorHeroA, Order.Cast(8, new Vector2(300f, 0f)).WithMaster(true)));
             mirror.Step();
             Assert.AreEqual(baseCount, mirror.Units.Count, "Client mirror must not spawn new Heracles unit locally.");
 
@@ -560,12 +560,13 @@ namespace Fbt.Core.Tests
 
             var hero = sim.Spawn(0, new Vector2(200f, 320f), 2000f, 300f, Loadouts.Ikki);
             var ilya = sim.SpawnMaster(hero, Loadouts.Ilyasviel);
+            ilya.MasterUpgraded = true;
             ilya.Position = hero.Position;
             var victim = sim.Spawn(1, new Vector2(560f, 320f), 4000f, 300f, Loadouts.Ikki);
             IkkiD.Of(victim).Radius = 0f;
 
             var hCharge = HeraclesCharge.Of(ilya);
-            Assert.IsTrue(sim.Apply(hero, Order.Cast(0, victim.Position).WithMaster()));
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(8, victim.Position).WithMaster()));
             Run(hCharge.HoldTime + HeraclesCharge.RoarTime + 0.05);
             for (int i = 0; i < Ticks(2.5) && hCharge.Stage != HeraclesStage.None; i++) sim.Step();
 

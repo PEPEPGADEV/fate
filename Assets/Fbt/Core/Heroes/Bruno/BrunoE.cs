@@ -25,6 +25,8 @@ namespace Fbt.Core
         public override float MoveSpeedPercent => IsDetonating ? 0f : -SlowPercent;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            caster != null && BrunoE.Of(caster) is Ability e ? caster.abilities.IndexOf(e) : -1;
 
         public static BrunoBodyZipperModifier Of(Unit unit, Unit caster = null)
         {

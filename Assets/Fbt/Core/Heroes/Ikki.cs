@@ -10,7 +10,7 @@ namespace Fbt.Core
     /// and pushed along his facing. The caster gets a short frontal deflecting defense and a post-cast
     /// control lock. The hit ignores defenses (Lua: neither blocked nor breaking one).
     /// </summary>
-    public sealed class IkkiQ : Ability, IRightClickToggleAbility
+    public sealed class IkkiQ : Ability, IRightClickToggleAbility, IParryRedirectAbility
     {
         public const string Name = "ikki_q";
         /// <summary>
@@ -96,6 +96,9 @@ namespace Fbt.Core
         protected internal override void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) =>
             IkkiTalents.OnParry(caster);
 
+        bool IParryRedirectAbility.TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget) =>
+            IkkiTalents.TryChooseParryRedirectTarget(sim, defender, attacker, attackPosition, out redirectTarget);
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var boost = CombatBoostModifier.Of(caster);
@@ -104,6 +107,11 @@ namespace Fbt.Core
 
             var forward = IkkiCommon.Forward(caster);
             float raw = caster.Agility * EffectiveDamageMultiplier(caster);
+            if (IkkiBookEmpowerModifier.Of(caster) is IkkiBookEmpowerModifier empower)
+            {
+                raw *= 1f + IkkiTalents.BookMasteryEmpoweredQDamageBonusPct / 100f;
+                caster.modifiers.Remove(empower);
+            }
             bool magical = !IkkiTalents.HasBladeParry(caster);
             bool comboReduced = false;
             foreach (var u in IkkiCommon.StrikeTargets(sim, caster, EffectiveHitRadius(caster), HitAngle, bothTeams: false))
@@ -134,7 +142,7 @@ namespace Fbt.Core
     /// then a short pause.
     /// </summary>
     // shortcut: Len's CustomCastVisual takeover is not ported.
-    public sealed class IkkiW : Ability, IRightClickToggleAbility
+    public sealed class IkkiW : Ability, IRightClickToggleAbility, IParryRedirectAbility
     {
         public const string Name = "ikki_w";
         /// <summary>
@@ -241,6 +249,9 @@ namespace Fbt.Core
             counter = false;
         }
 
+        bool IParryRedirectAbility.TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget) =>
+            IkkiTalents.TryChooseParryRedirectTarget(sim, defender, attacker, attackPosition, out redirectTarget);
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             sim.RemoveDefense(caster, this);
@@ -343,7 +354,7 @@ namespace Fbt.Core
     /// the cast; then an area strike around the blade: enemies within HitRadius take Agility *
     /// DamageMultiplier and a stun, unless their defense blocks it. Then a short pause.
     /// </summary>
-    public sealed class IkkiEE : Ability
+    public sealed class IkkiEE : Ability, IParryRedirectAbility
     {
         public const string Name = "ikki_e_e";
         /// <summary>Strike from the cast start, from the WC3 original (Trig_YH_E2: strike at 0.28; the Dota copy's custom_cast_time is 0.32).</summary>
@@ -424,6 +435,9 @@ namespace Fbt.Core
 
         protected internal override void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) =>
             IkkiTalents.OnParry(caster);
+
+        bool IParryRedirectAbility.TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget) =>
+            IkkiTalents.TryChooseParryRedirectTarget(sim, defender, attacker, attackPosition, out redirectTarget);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -753,11 +767,9 @@ namespace Fbt.Core
             return Simulation.BoostCombatLevel(caster, v);
         }
 
-        /// <summary>Defense LVL: any active parry (<see cref="ParryKind"/> != None) becomes max LVL 5 with Yellow 4.</summary>
+        /// <summary>Defense LVL: ability's LVL raised by Combat Boost and Master buffs, capped at LVL 5.</summary>
         public static int DefenseLevel(Unit caster, int level, ParryKind parry) =>
-            parry != ParryKind.None && IkkiTalents.HasBookMastery(caster)
-                ? TrainingDummyState.ApplyLevelMode(caster, 5)
-                : Simulation.BoostDefenseLevel(caster, CombatBoostModifier.Of(caster) is CombatBoostModifier b ? Math.Min(5, level + b.LevelBonus) : level);
+            Simulation.BoostDefenseLevel(caster, CombatBoostModifier.Of(caster) is CombatBoostModifier b ? Math.Min(5, level + b.LevelBonus) : level);
 
         public static float ApplyCastReduction(Unit caster, float baseCastTime, bool includeDrainPenalty = true)
         {

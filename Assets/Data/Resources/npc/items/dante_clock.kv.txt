@@ -20,7 +20,7 @@
 		"ItemStackable" "0"
 		"AbilityValues"
 		{
-			"custom_cooldown" "90"
+			"custom_cooldown" "180"
 			"duration" "5"
 		}
 	}

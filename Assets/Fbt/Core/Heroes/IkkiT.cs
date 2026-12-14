@@ -7,7 +7,7 @@ namespace Fbt.Core
 {
     public enum HeavySlashStage : byte { None, Preparing, Windup, Swing, Recovery, Tail }
 
-    public sealed class IkkiT : Ability, IRightClickToggleAbility, IEnemyCastReactionAbility
+    public sealed class IkkiT : Ability, IRightClickToggleAbility, IEnemyCastReactionAbility, IParryRedirectAbility
     {
         public const string Name = "ikki_t";
         public const float Windup = 0.5f, BoostedWindup = 0.2f, HitDelay = 0.16f;
@@ -197,6 +197,9 @@ namespace Fbt.Core
 
         protected internal override void OnDefenseParried(Simulation sim, Unit caster, Vector2 travel) =>
             IkkiTalents.OnParry(caster);
+
+        bool IParryRedirectAbility.TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget) =>
+            IkkiTalents.TryChooseParryRedirectTarget(sim, defender, attacker, attackPosition, out redirectTarget);
 
         void TryTeleportBehindEnemy(Simulation sim, Unit caster, float searchRadius)
         {

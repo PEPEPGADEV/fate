@@ -82,8 +82,8 @@ namespace Fbt.View
                     }
                 }
 
-                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.BladeSlash, "Billy/Knives/knife_backstab_metal", 0.46f, allowPositionalWhenHidden: spotVisible);
-                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.CableMotion, "Vespa/vespa_w_dash", 0.32f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.BladeSlash, "Billy/Knives/knife_backstab_metal", 0.64f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, grabW, HeiSfxChannel.CableMotion, "Vespa/vespa_w_dash", 0.50f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(2.0f, 0.08f);
                 return;
             }
@@ -117,7 +117,7 @@ namespace Fbt.View
                     }
                 }
 
-                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_toss_flick", 0.44f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_toss_flick", 0.62f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(1.4f, 0.06f);
                 return;
             }
@@ -137,7 +137,8 @@ namespace Fbt.View
                 if (spotVisible)
                     SpawnHeiAirComboSlashFx(e, unit, w, airCenter, slashIdx, slashClip);
 
-                PlayHeiCueSfxVariant(e, hv, unit, hidden, airCenter, HeiSfxChannel.BladeSlash, PickHeiKnifeSlashClip, 0.46f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfxVariant(e, hv, unit, hidden, airCenter, HeiSfxChannel.BladeSlash, PickHeiStormSlashClip, 0.68f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfxVariant(e, hv, unit, hidden, airCenter, HeiSfxChannel.BladePlant, PickHeiBladeHitClip, 0.54f, cooldownSec: 0.055f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(1.5f, 0.06f);
                 return;
             }
@@ -156,7 +157,7 @@ namespace Fbt.View
                     SpawnHeiBlinkTrace(airCenter + Vector3.up * 0.40f, plungeGround, duration: 0.26f);
                 }
 
-                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.44f, allowPositionalWhenHidden: spotVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, airCenter, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_dash_wind", 0.62f, allowPositionalWhenHidden: spotVisible);
                 if (own && !hidden) FollowCamera.Shake(1.8f, 0.07f);
             }
         }
@@ -370,7 +371,7 @@ namespace Fbt.View
                 {
                     Vector3 handPos = hv?.HandBone != null ? hv.HandBone.position : e.Transform.position + Vector3.up * 1.05f;
                     SpawnHeiQElectricSnap(handPos, scale: 1.05f, duration: 0.20f);
-                    PlayHeiCueSfx(e, hv, unit, hidden, handPos, HeiSfxChannel.CableMotion, "Billy/Knives/bknife_spin02", 0.24f, allowPositionalWhenHidden: false);
+                    PlayHeiCueSfx(e, hv, unit, hidden, handPos, HeiSfxChannel.CableMotion, "Billy/Knives/bknife_spin02", 0.38f, allowPositionalWhenHidden: false);
                 }
                 return;
             }
@@ -384,7 +385,7 @@ namespace Fbt.View
                     Vector3 blinkPos = blinkGround + Vector3.up * 1.4f;
                     SpawnHeiQElectricSnap(blinkPos, scale: 1.15f, duration: 0.22f);
                     TriggerHeiShadowDeparture(e, unit, blinkGround);
-                    PlayHeiCueSfx(e, hv, unit, hidden, blinkPos, HeiSfxChannel.BlinkStep, "MetalBat/Sfx/mb_sfx_blink", 0.34f, allowPositionalWhenHidden: spotVis);
+                    PlayHeiCueSfx(e, hv, unit, hidden, blinkPos, HeiSfxChannel.BlinkStep, "MetalBat/Sfx/mb_sfx_blink", 0.58f, allowPositionalWhenHidden: spotVis);
                 }
                 return;
             }
@@ -429,81 +430,73 @@ namespace Fbt.View
                         }
                     }
 
-                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", 0.46f, allowPositionalWhenHidden: true);
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, ground, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.34f, allowPositionalWhenHidden: true);
+                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_crash", 0.76f, allowPositionalWhenHidden: true);
+                    PlayHeiCueSfx(e, hv, unit, hidden, ground, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_e_drop", 0.62f, allowPositionalWhenHidden: true);
                 }
                 if (!hidden) PlayHeiSlamLandingAnim(e, unit, 0.26f);
                 if (own && !hidden) FollowCamera.Shake(3.8f, 0.16f);
             }
         }
 
-        const string HeiRunThrowClip1 = "hei_run_throw_1";
-        const string HeiRunThrowClip2 = "hei_run_throw_2";
-        const float HeiRunThrowRate = 2.05f;
-        const float HeiRunThrowDuration = 0.34f;
-        const float HeiRunThrowFadeOut = 0.085f;
+        const float HeiRunThrowDuration = 0.36f;
 
         sealed class HeiRunThrowRig
         {
-            public bool ClipsRegistered;
             public float Elapsed = 99f;
             public float LastUnitSpeed;
-            public string ActiveClip;
-            public bool BlendingOut;
             public bool Toggle;
+            public bool WasPendingGroundSwing;
+            public bool StartedFromSwing;
+            public bool Released;
             public Vector3 AimWorldDir = Vector3.forward;
         }
 
-        static bool EnsureHeiRunThrowClips(Entry e, HeiLoadoutView hv)
-        {
-            if (e?.Animation == null || hv == null) return false;
-            hv.RunThrowRig ??= new HeiRunThrowRig();
-            if (hv.RunThrowRig.ClipsRegistered) return true;
-            EnsureHeiPoseBones(e, hv);
-            var spine = hv.PoseRig?.Spine;
-            if (spine == null) return false;
-
-            hv.RunThrowRig.ClipsRegistered = true;
-            RegisterHeiRunThrowClip(e.Animation, "attack_1", HeiRunThrowClip1, spine);
-            RegisterHeiRunThrowClip(e.Animation, "attack_2", HeiRunThrowClip2, spine);
-            return e.Animation[HeiRunThrowClip1] != null || e.Animation[HeiRunThrowClip2] != null;
-        }
-
-        static void RegisterHeiRunThrowClip(Animation anim, string srcName, string dstName, Transform spine)
-        {
-            if (anim == null || spine == null) return;
-            if (anim[dstName] == null)
-            {
-                string resolved = ResolveClip(anim, srcName);
-                var src = resolved != null ? anim[resolved]?.clip : null;
-                if (src == null) return;
-                anim.AddClip(src, dstName);
-            }
-            if (anim[dstName] is AnimationState st)
-            {
-                st.layer = 1;
-                st.blendMode = AnimationBlendMode.Blend;
-                st.wrapMode = WrapMode.Once;
-                st.AddMixingTransform(spine, recursive: true);
-            }
-        }
-
-        static void StopHeiRunThrowAnim(Entry e, HeiLoadoutView hv)
+        static void StopHeiRunThrowAnim(HeiLoadoutView hv)
         {
             var rt = hv?.RunThrowRig;
             if (rt == null) return;
-            if (e?.Animation != null)
-            {
-                if (e.Animation[HeiRunThrowClip1] is AnimationState s1 && s1.enabled) s1.enabled = false;
-                if (e.Animation[HeiRunThrowClip2] is AnimationState s2 && s2.enabled) s2.enabled = false;
-            }
             rt.Elapsed = 99f;
-            rt.ActiveClip = null;
-            rt.BlendingOut = false;
+            rt.StartedFromSwing = false;
+            rt.Released = false;
+        }
+
+        static Vector3 ResolveHeiGroundThrowAimDir(Simulation drawnWorld, Entry e, Unit unit)
+        {
+            var net = HeiDaggerNetwork.Of(unit);
+            if (net != null && net.PendingGroundThrow)
+            {
+                var d = net.PendingThrowPoint - unit.Position;
+                if (d.LengthSquared() > 16f)
+                    return new Vector3(d.X, 0f, d.Y).normalized;
+            }
+            if (drawnWorld != null && net != null)
+            {
+                int netIdx = IndexOfAbility(unit, net);
+                if (netIdx >= 0)
+                {
+                    var projs = drawnWorld.Projectiles;
+                    Projectile newest = null;
+                    for (int i = projs.Count - 1; i >= 0; i--)
+                    {
+                        var p = projs[i];
+                        if (p.SourceId == unit.Id && p.AbilityIndex == netIdx && (newest == null || p.Id > newest.Id))
+                            newest = p;
+                    }
+                    if (newest != null && newest.Direction.LengthSquared() > 1e-4f)
+                        return new Vector3(newest.Direction.X, 0f, newest.Direction.Y).normalized;
+                }
+            }
+            if (e?.Transform != null)
+            {
+                Vector3 fwd = e.Transform.forward;
+                fwd.y = 0f;
+                if (fwd.sqrMagnitude > 1e-4f) return fwd.normalized;
+            }
+            return Vector3.forward;
         }
 
         static void TriggerHeiGroundDaggerThrowAnim(
-            Entry e, HeiLoadoutView hv, Unit unit, bool fromSwing, float standDuration, bool forceRestart)
+            Simulation drawnWorld, Entry e, HeiLoadoutView hv, Unit unit, bool fromSwing, float standDuration, bool forceRestart)
         {
             if (e?.Animation == null || hv == null || unit == null || !unit.IsAlive || unit.Casting != null || unit.Dash != null)
                 return;
@@ -512,36 +505,36 @@ namespace Fbt.View
             bool moving = unit.MoveTarget.HasValue || rt.LastUnitSpeed > RunThreshold;
             if (!moving)
             {
-                StopHeiRunThrowAnim(e, hv);
+                if (!forceRestart && rt.Elapsed < HeiRunThrowDuration)
+                {
+                    if (!fromSwing) rt.Released = true;
+                    return;
+                }
+                StopHeiRunThrowAnim(hv);
                 PlayHeiDaggerThrowAnim(e, unit, fromSwing ? 0.04f : 0.08f, standDuration, forceRestart);
                 return;
             }
 
-            if (!EnsureHeiRunThrowClips(e, hv)) return;
-            if (!forceRestart && rt.Elapsed < (fromSwing ? 0.08f : 0.22f)) return;
-
-            rt.Toggle = !rt.Toggle;
-            string clipName = rt.Toggle ? HeiRunThrowClip1 : HeiRunThrowClip2;
-            if (e.Animation[clipName] == null)
-                clipName = e.Animation[HeiRunThrowClip1] != null ? HeiRunThrowClip1 : HeiRunThrowClip2;
-            if (!(e.Animation[clipName] is AnimationState st)) return;
-
-            Vector3 aimDir = e.Transform != null ? e.Transform.forward : Vector3.forward;
-            var net = HeiDaggerNetwork.Of(unit);
-            if (net != null && net.PendingGroundThrow)
+            if (!fromSwing) rt.Released = true;
+            Vector3 aimDir = ResolveHeiGroundThrowAimDir(drawnWorld, e, unit);
+            if (!forceRestart && rt.Elapsed < (fromSwing ? 0.08f : 0.24f))
             {
-                var d = net.PendingThrowPoint - unit.Position;
-                if (d.LengthSquared() > 16f)
-                    aimDir = new Vector3(d.X, 0f, d.Y).normalized;
+                if (fromSwing) rt.AimWorldDir = aimDir;
+                return;
             }
-            rt.AimWorldDir = aimDir;
-            rt.Elapsed = 0f;
-            rt.ActiveClip = clipName;
-            rt.BlendingOut = false;
 
-            st.time = 0f;
-            st.speed = HeiRunThrowRate * Mathf.Max(0.05f, unit.TimeScale);
-            e.Animation.CrossFade(clipName, ViewClock.ScaledCrossFade(0.045f, unit.TimeScale));
+            EnsureHeiPoseBones(e, hv);
+            rt.Toggle = !rt.Toggle;
+            rt.AimWorldDir = aimDir;
+            rt.StartedFromSwing = fromSwing;
+            rt.Released = !fromSwing;
+            // When triggered from swing start, run full 0.14s windup into release; if Cue arrived without swing, jump straight into whip-release.
+            rt.Elapsed = fromSwing ? 0f : 0.065f;
+            if (e.Clip == "attack_1" || e.Clip == "attack_2")
+            {
+                e.ActionRemaining = 0f;
+                e.PlayOutRate = -1f;
+            }
         }
 
         void StepHeiRunThrowAnim(Entry e, HeiLoadoutView hv, Unit unit, bool hidden, float unitSpeed)
@@ -550,63 +543,122 @@ namespace Fbt.View
             hv.RunThrowRig ??= new HeiRunThrowRig();
             var rt = hv.RunThrowRig;
             rt.LastUnitSpeed = unitSpeed;
-            if (string.IsNullOrEmpty(rt.ActiveClip)) return;
+            if (rt.Elapsed >= HeiRunThrowDuration) return;
 
             var w = HeiW.Of(unit);
-            bool blocked = unit == null || !unit.IsAlive || hidden || unit.Casting != null || unit.Dash != null
-                || (w != null && (w.IsAirborne || w.TowSpinActive));
+            bool blocked = unit == null || !unit.IsAlive || hidden || unit.Casting != null || unit.Dash != null || unit.IsStunned
+                || (w != null && (w.IsAirborne || w.TowSpinActive || w.IsGroundSpinning));
             if (blocked)
             {
-                StopHeiRunThrowAnim(e, hv);
+                StopHeiRunThrowAnim(hv);
                 return;
             }
 
-            float scale = Mathf.Max(0.05f, unit.TimeScale);
-            if (e?.Animation != null && e.Animation[rt.ActiveClip] is AnimationState st)
-                st.speed = wasWorldPaused ? 0f : HeiRunThrowRate * scale;
             if (wasWorldPaused) return;
-
+            float scale = Mathf.Max(0.05f, unit.TimeScale);
             rt.Elapsed += frameDt * scale;
-            if (!rt.BlendingOut && rt.Elapsed >= HeiRunThrowDuration - HeiRunThrowFadeOut && e?.Animation != null)
-            {
-                rt.BlendingOut = true;
-                e.Animation.Blend(rt.ActiveClip, 0f, ViewClock.ScaledCrossFade(HeiRunThrowFadeOut, scale));
-            }
-            if (rt.Elapsed >= HeiRunThrowDuration + 0.04f)
-                StopHeiRunThrowAnim(e, hv);
+            if (rt.Elapsed >= HeiRunThrowDuration)
+                StopHeiRunThrowAnim(hv);
         }
 
-        void ApplyHeiRunThrowUpperTwist(HeiLoadoutView hv, Entry e, Unit unit)
+        /// <summary>
+        /// Pure upper-body procedural run-throw applied strictly above Bip01 Spine (Spine1, Head, both arms via 2-bone IK).
+        /// Leaves Bip01, Pelvis, Spine, legs, and trenchcoat tails 100% driven by the walk cycle (in hei.fbx both thighs are
+        /// children of Bip01 Spine, so Layer-1 mixing or twisting Spine corrupts running legs and pitches the torso into the floor).
+        /// </summary>
+        void ApplyHeiRunThrowPose(HeiLoadoutView hv, Entry e, Unit unit)
         {
+            if (wasWorldPaused) return;
             var rt = hv?.RunThrowRig;
-            if (rt == null || rt.Elapsed >= HeiRunThrowDuration || string.IsNullOrEmpty(rt.ActiveClip)) return;
-            if (e?.Transform == null || unit == null || !unit.IsAlive || unit.Casting != null || unit.Dash != null) return;
-            if (HeiW.Of(unit) is HeiW w && (w.IsAirborne || w.TowSpinActive)) return;
+            if (rt == null || rt.Elapsed >= HeiRunThrowDuration) return;
+            if (e?.Transform == null || e.Animation == null || !e.Animation.enabled || !e.Animation.isPlaying) return;
+            if (unit == null || !unit.IsAlive || unit.IsStunned || unit.Casting != null || unit.Dash != null) return;
+            if (HeiW.Of(unit) is HeiW w && (w.IsAirborne || w.TowSpinActive || w.IsGroundSpinning)) return;
+            if (HeiT.Of(unit)?.Holding == true) return;
 
+            EnsureHeiPoseBones(e, hv);
             var rig = hv.PoseRig;
-            if (rig == null || (rig.Spine == null && rig.Spine1 == null)) return;
+            if (rig == null || rig.Spine1 == null) return;
+            if (rig.CrouchSliding || rig.QPullGrabBlend > 0.005f || rig.QPullElapsed < HeiQPullDuration
+                || rig.TowThrowFollowElapsed < HeiTowThrowFollowDuration)
+                return;
 
-            Vector3 fwd = e.Transform.forward;
-            fwd.y = 0f;
-            Vector3 aim = rt.AimWorldDir;
-            aim.y = 0f;
-            if (fwd.sqrMagnitude < 1e-4f || aim.sqrMagnitude < 1e-4f) return;
+            Vector3 rFwd = e.Transform.forward;
+            rFwd.y = 0f;
+            if (rFwd.sqrMagnitude < 1e-4f) rFwd = Vector3.forward;
+            else rFwd.Normalize();
+            Vector3 rUp = Vector3.up;
+            Vector3 rRight = Vector3.Cross(rUp, rFwd).normalized;
 
-            float signedYaw = Mathf.Clamp(Vector3.SignedAngle(fwd.normalized, aim.normalized, Vector3.up), -52f, 52f);
-            if (Mathf.Abs(signedYaw) < 2f) return;
+            Vector3 aimDir = rt.AimWorldDir;
+            aimDir.y = 0f;
+            if (aimDir.sqrMagnitude < 1e-4f) aimDir = rFwd;
+            else aimDir.Normalize();
+            Vector3 aimRight = Vector3.Cross(rUp, aimDir).normalized;
 
             float t = rt.Elapsed;
-            float rise = Mathf.Clamp01(t / 0.06f);
-            float fall = t > HeiRunThrowDuration - HeiRunThrowFadeOut
-                ? 1f - Mathf.Clamp01((t - (HeiRunThrowDuration - HeiRunThrowFadeOut)) / HeiRunThrowFadeOut)
-                : 1f;
-            float env = rise * fall;
-            if (env <= 0.01f) return;
+            float inW = SmoothStep01(t / 0.050f);
+            float outW = 1f - SmoothStep01((t - 0.23f) / (HeiRunThrowDuration - 0.23f));
+            float env = inW * outW;
+            if (env <= 0.005f) return;
 
-            Vector3 up = e.Transform.up;
-            RotateBoneInWorldAxis(rig.Spine, up, signedYaw * 0.35f * env);
-            RotateBoneInWorldAxis(rig.Spine1, up, signedYaw * 0.65f * env);
-            RotateBoneInWorldAxis(rig.Head, up, -signedYaw * 0.20f * env);
+            float windW = SmoothStep01(t / 0.060f) * (1f - SmoothStep01((t - 0.060f) / 0.075f));
+            float whipU = SmoothStep01((t - 0.050f) / 0.090f); // 0 -> 1 right across AttackPoint (0.14s) release!
+            float followU = SmoothStep01((t - 0.140f) / 0.105f);
+
+            bool sidearm = !rt.Toggle;
+            float yawDeg = Vector3.SignedAngle(rFwd, aimDir, rUp);
+            float baseAimYaw = Mathf.Clamp(yawDeg, -76f, 76f);
+            float strokeYaw = sidearm
+                ? Mathf.Lerp(-32f, 30f, whipU) + 6f * followU
+                : Mathf.Lerp(30f, -22f, whipU) - 6f * followU;
+            float totalSpineYaw = Mathf.Clamp(baseAimYaw + strokeYaw * 0.85f, -90f, 90f) * env;
+            float liftScale = e.Clip == "walk" ? 1f : 0.25f;
+            float chestLiftPitch = (-16f - 5f * windW + 6f * followU) * env * liftScale;
+            float torsoRoll = (sidearm ? -8f : 8f) * (0.35f + 0.65f * whipU) * env;
+
+            RotateBoneInWorldAxis(rig.Spine1, rRight, chestLiftPitch);
+            RotateBoneInWorldAxis(rig.Spine1, rUp, totalSpineYaw);
+            RotateBoneInWorldAxis(rig.Spine1, aimDir, torsoRoll);
+
+            float headTrackYaw = Mathf.Clamp(yawDeg - totalSpineYaw, -56f, 56f) * env;
+            RotateBoneInWorldAxis(rig.Head, rUp, headTrackYaw);
+            RotateBoneInWorldAxis(rig.Head, rRight, -chestLiftPitch * 0.65f);
+
+            if (rig.RUpperArm != null && rig.RForearm != null && rig.RHand != null)
+            {
+                Vector3 rSh = rig.RUpperArm.position;
+                Vector3 rWindPos = sidearm
+                    ? rSh - aimRight * 0.42f + aimDir * 0.14f - rUp * 0.08f
+                    : rSh + aimRight * 0.18f - aimDir * 0.28f + rUp * 0.30f;
+                Vector3 rReleasePos = rSh + aimDir * 0.72f + rUp * (sidearm ? -0.02f : 0.02f);
+                Vector3 rFollowPos = sidearm
+                    ? rSh + aimDir * 0.46f + aimRight * 0.34f - rUp * 0.10f
+                    : rSh + aimDir * 0.50f - aimRight * 0.12f - rUp * 0.22f;
+
+                Vector3 rTarget = whipU < 1f
+                    ? Vector3.Lerp(rWindPos, rReleasePos, whipU)
+                    : Vector3.Lerp(rReleasePos, rFollowPos, followU);
+                Vector3 rPoleStart = sidearm
+                    ? (aimRight * 0.70f - rUp * 0.55f - aimDir * 0.25f).normalized
+                    : (aimRight * 0.65f + rUp * 0.50f - aimDir * 0.25f).normalized;
+                Vector3 rPoleEnd = (aimRight * 0.65f - rUp * 0.65f - aimDir * 0.20f).normalized;
+                Vector3 rPole = Vector3.Slerp(rPoleStart, rPoleEnd, followU).normalized;
+                SolveHeiTwoBoneArmIK(rig.RUpperArm, rig.RForearm, rig.RForeTwist, rig.RHand, rTarget, rPole, env);
+            }
+
+            if (rig.LUpperArm != null && rig.LForearm != null && rig.LHand != null)
+            {
+                Vector3 chestFwd = Quaternion.AngleAxis(totalSpineYaw, rUp) * rFwd;
+                Vector3 chestRight = Vector3.Cross(rUp, chestFwd).normalized;
+                Vector3 lSh = rig.LUpperArm.position;
+                Vector3 lCockPos = lSh + chestFwd * 0.34f - chestRight * 0.10f - rUp * 0.06f;
+                Vector3 lWhipPos = lSh - chestFwd * 0.34f - chestRight * 0.22f - rUp * 0.08f;
+                Vector3 lTarget = Vector3.Lerp(lCockPos, lWhipPos, whipU);
+                Vector3 lPole = (-chestRight * 0.65f - rUp * 0.65f - chestFwd * 0.30f).normalized;
+                float lWeight = env * Mathf.Lerp(0.85f, 0.40f, Mathf.Clamp01((Mathf.Abs(yawDeg) - 85f) / 60f));
+                SolveHeiTwoBoneArmIK(rig.LUpperArm, rig.LForearm, rig.LForeTwist, rig.LHand, lTarget, lPole, lWeight);
+            }
         }
     }
 }

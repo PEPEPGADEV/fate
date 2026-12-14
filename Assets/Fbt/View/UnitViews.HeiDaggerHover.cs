@@ -510,7 +510,7 @@ namespace Fbt.View
                 {
                     SpawnHeiComboPropBolt(fromW, -1, toW);
                     SpawnHeiQElectricSnap(toW, scale: 0.92f, duration: 0.20f);
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, toW, HeiSfxChannel.SelfSurge, PickHeiElectricClip, 0.22f, allowPositionalWhenHidden: true);
+                    PlayHeiCueSfxVariant(e, hv, unit, hidden, toW, HeiSfxChannel.SelfSurge, PickHeiElectricClip, 0.36f, allowPositionalWhenHidden: true);
                 }
                 if (own && !hidden) FollowCamera.Shake(0.65f, 0.06f);
                 return;
@@ -531,13 +531,22 @@ namespace Fbt.View
                         ring.BindClock(unit.Id, 1.8f);
                         ring.Mdx?.Step(0.05f);
                     }
-                    PlayHeiPosSfx(hv, unit, hoverPos, HeiSfxChannel.WireLink, "Billy/Knives/bknife_spin01", 0.26f);
+                    PlayHeiPosSfx(hv, unit, hoverPos, HeiSfxChannel.WireLink, "Billy/Knives/bknife_spin01", 0.44f);
                 }
+                return;
+            }
+
+            if (ev.SecondaryId == HeiDaggerNetwork.CueDaggerPropElectrify)
+            {
+                HandleHeiEElectrifyPropCue(hv, e, unit, in ev, hidden);
                 return;
             }
 
             if (ev.SecondaryId == HeiDaggerNetwork.CueDaggerConsume)
             {
+                if (hv != null && unit.Dash != null && unit.Dash.AbilityIndex >= 0
+                    && unit.Dash.AbilityIndex < unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is HeiT)
+                    hv.DashAfterimageRemaining = Mathf.Max(hv.DashAfterimageRemaining, 0.24f);
                 if (own || !hidden || IsPointVisible(ev.Position))
                 {
                     Vector3 eatPos = WorldScale.ToWorld(ev.Position) + Vector3.up * 0.65f;
@@ -551,8 +560,8 @@ namespace Fbt.View
                         ring.BindClock(unit.Id, 1.9f);
                         ring.Mdx?.Step(0.05f);
                     }
-                    PlayHeiPosSfxVariant(hv, unit, eatPos, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.34f);
-                    PlayHeiPosSfx(hv, unit, eatPos, HeiSfxChannel.BladePlant, "Billy/Knives/bknife_spin01", 0.28f);
+                    PlayHeiPosSfx(hv, unit, eatPos, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_d_mark", 0.58f);
+                    PlayHeiPosSfx(hv, unit, eatPos, HeiSfxChannel.BladePlant, "Billy/Knives/bknife_spin01", 0.48f);
                 }
                 if (own && !hidden) FollowCamera.Shake(1.1f, 0.06f);
             }
@@ -563,10 +572,15 @@ namespace Fbt.View
             if (unit == null) return;
             var hv = e?.LoadoutView as HeiLoadoutView;
 
-            if (!hidden && e?.Transform != null && HeiW.Of(unit)?.IsAirborne != true
-                && HeiQ.Of(unit)?.HasActiveDaggerTether != true)
+            if (!hidden && e?.Transform != null && HeiQ.Of(unit)?.HasActiveDaggerTether != true)
             {
-                if (PlayFromStart(e, "spell_1", 2.4f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.03f))
+                var w = HeiW.Of(unit);
+                if (w != null && w.IsAirborne && !w.IsAirComboActive && !w.TowSpinActive)
+                {
+                    Vector3 aimHint = WorldScale.ToWorld(ev.Position) - e.Transform.position;
+                    TriggerHeiAirQCastAnim(e, hv, unit, w, HeiQ.Of(unit), aimHint);
+                }
+                else if (w?.IsAirborne != true && PlayFromStart(e, "spell_1", 2.4f * unit.TimeScale, unit.TimeScale, fadeOverride: 0.03f))
                 {
                     e.ActionRemaining = 0.24f;
                     e.PlayOutRate = 1.6f;
@@ -578,8 +592,8 @@ namespace Fbt.View
                 Vector3 launchPos = WorldScale.ToWorld(ev.Position) + Vector3.up * 0.55f;
                 SpawnHeiQElectricSnap(launchPos, scale: 1.18f, duration: 0.24f, steelRicochet: true);
                 SpawnHeiComboPropBolt(launchPos, -1, launchPos + Vector3.up * 2.6f);
-                PlayHeiCueSfx(e, hv, unit, hidden, launchPos, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_toss_flick", 0.36f, allowPositionalWhenHidden: true);
-                PlayHeiCueSfxVariant(e, hv, unit, hidden, launchPos, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.20f, allowPositionalWhenHidden: true);
+                PlayHeiCueSfx(e, hv, unit, hidden, launchPos, HeiSfxChannel.CableMotion, "MetalBat/Sfx/mb_sfx_toss_flick", 0.58f, allowPositionalWhenHidden: true);
+                PlayHeiCueSfxVariant(e, hv, unit, hidden, launchPos, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.38f, allowPositionalWhenHidden: true);
             }
 
             if (own && !hidden) FollowCamera.Shake(1.4f, 0.07f);

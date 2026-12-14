@@ -33,6 +33,8 @@ namespace Fbt.Core
         public override bool BlocksActions => IsTowed;
         public override bool DisablesTeleport => true;
         public override float MoveSpeedPercent => ShockSlowRemaining > 1e-4f ? -ShockSlowPercent : 0f;
+        internal override int DamageRecapAbilityIndex(Unit caster) =>
+            SourceAbilityIndex >= 0 ? SourceAbilityIndex : (caster != null && HeiQ.Of(caster) is Ability q ? caster.abilities.IndexOf(q) : -1);
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
 
@@ -322,8 +324,8 @@ namespace Fbt.Core
 
     /// <summary>
     /// Hei F («Стальная паутина»): pins the hit victim in the center of a 3D 5-dagger braided steel-wire web
-    /// anchored to surrounding walls, props, or ground. Immobilizes movement, dashes, and teleports without
-    /// blocking stuns or enemy defenses; dispellable as a debuff.
+    /// anchored to surrounding walls, props, or ground. Immobilizes movement and dashes without blocking
+    /// stuns, enemy defenses, or teleports / Master W seal; dispellable as a debuff.
     /// </summary>
     public sealed class HeiWebTrapModifier : Modifier
     {
@@ -338,7 +340,6 @@ namespace Fbt.Core
         public readonly bool[] AnchorIsWall = new bool[MaxAnchors];
 
         public override float MoveSpeedAbsolute => 0f;
-        public override bool DisablesTeleport => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
 
@@ -405,11 +406,11 @@ namespace Fbt.Core
 
     /// <summary>
     /// Hei G combo blackout debuff on opposing heroes: caps personal vision radius to <see cref="VisionCap"/>
-    /// (650 u) for the full blackout round (or sandbox duration), undispellable and surviving death.
+    /// (900 u) for the full blackout round (or sandbox duration), undispellable and surviving death.
     /// </summary>
     public sealed class HeiBlackoutModifier : Modifier
     {
-        public float VisionCap { get; internal set; } = 650f;
+        public float VisionCap { get; internal set; } = 900f;
 
         public override bool InfiniteDuration => true;
         public override bool SurvivesDeath => true;
@@ -498,7 +499,6 @@ namespace Fbt.Core
 
         public override bool InfiniteDuration => true;
         public override bool BlocksActions => true;
-        public override bool DisablesTeleport => true;
         public override bool PreventsMasterReturn => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         internal override bool RemovedOnCasterLoadoutChange => true;

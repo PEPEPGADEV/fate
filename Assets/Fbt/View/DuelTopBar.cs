@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Fbt.Core;
 using Fbt.Net;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace Fbt.View
@@ -43,12 +44,27 @@ namespace Fbt.View
         static Texture2D bountyHolesTex;
         static bool bountyTexturesLoaded;
 
+        static readonly int[] QuickGoldAmounts = { 100, 500, 1000, -1 };
+        static readonly string[] QuickGoldLabels = { "+100", "+500", "+1К", "ВСЁ" };
+
         readonly GameNet net;
         readonly PlayerInput playerInput;
+        readonly VisualElement hudRoot;
         readonly DuelHeaderChrome headerChrome;
         readonly VisualElement alliesContainer, enemiesContainer, bountyPickBanner;
         readonly Label scoreAlly, scoreEnemy, aliveAlly, aliveEnemy, bountyPickText;
         readonly List<Card> cards = new List<Card>();
+        readonly VisualElement goldPopover;
+        readonly Label goldPopoverTitle, goldPopoverMeta;
+        readonly Button[] goldPopoverBtns = new Button[4];
+        int goldPopoverUnitId = -1;
+        Card goldPopoverAnchor;
+        int goldPopoverOpenedFrame = -1;
+        int shownPopoverSig = int.MinValue;
+        int dropHighlightUnitId = -1;
+        bool dropHighlightValid;
+        Simulation lastWorld;
+        Unit lastSenderHero;
         int shownLeftTeam = -1;
         int shownAllyScore = -1, shownEnemyScore = -1;
         int shownAllyAlive = -1, shownEnemyAlive = -1;
@@ -68,6 +84,7 @@ namespace Fbt.View
         {
             this.net = net;
             this.playerInput = playerInput;
+            hudRoot = root?.Q("hud-root") ?? root;
             headerChrome = root?.Q<DuelHeaderChrome>();
             alliesContainer = root.Q("top-allies");
             enemiesContainer = root.Q("top-enemies");
@@ -77,10 +94,60 @@ namespace Fbt.View
             aliveEnemy = root.Q<Label>("alive-enemy");
             bountyPickBanner = root.Q("bounty-pick-banner");
             bountyPickText = root.Q<Label>("bounty-pick-text");
+
+            goldPopover = BuildAllyGoldPopover(out goldPopoverTitle, out goldPopoverMeta, goldPopoverBtns);
+            if (hudRoot != null && goldPopover != null)
+            {
+                var lobbyEl = hudRoot.Q("lobby");
+                int idx = lobbyEl != null ? hudRoot.IndexOf(lobbyEl) : hudRoot.childCount;
+                hudRoot.Insert(idx, goldPopover);
+            }
         }
 
-        public void Update(Simulation world, Simulation remote, Unit own)
+        internal bool HasOpenPopover => goldPopoverUnitId >= 0;
+
+        internal bool ClosePopover()
         {
+            bool wasOpen = goldPopoverUnitId >= 0;
+            goldPopoverUnitId = -1;
+            goldPopoverAnchor = null;
+            shownPopoverSig = int.MinValue;
+            HudChrome.SetDisplay(goldPopover, DisplayStyle.None);
+            return wasOpen;
+        }
+
+        internal int FindAllyUnitAt(Vector2 panelPos, Unit senderHero)
+        {
+            if (senderHero == null || lastWorld == null) return -1;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                var c = cards[i];
+                if (c.Root.resolvedStyle.display == DisplayStyle.None || c.UnitId == senderHero.Id) continue;
+                var u = lastWorld.GetUnit(c.UnitId);
+                if (u == null || u.Kind != UnitKind.Hero || u.Team != senderHero.Team) continue;
+                if (c.Root.worldBound.Contains(panelPos)) return c.UnitId;
+            }
+            return -1;
+        }
+
+        internal void SetItemDropHighlight(int unitId, bool valid)
+        {
+            if (dropHighlightUnitId == unitId && dropHighlightValid == valid) return;
+            dropHighlightUnitId = unitId;
+            dropHighlightValid = valid;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                var c = cards[i];
+                bool match = unitId >= 0 && c.UnitId == unitId;
+                HudChrome.SetClass(c.Root, "item-drop-valid", match && valid);
+                HudChrome.SetClass(c.Root, "item-drop-invalid", match && !valid);
+            }
+        }
+
+        public void Update(Simulation world, Simulation remote, Unit own, Unit commandHero = null)
+        {
+            lastWorld = world;
+            lastSenderHero = commandHero ?? own;
             if (alliesContainer == null || enemiesContainer == null) return;
 
             int count = world != null ? world.Units.Count : 0;
@@ -142,7 +209,8 @@ namespace Fbt.View
                 HudChrome.SetDisplay(card.Root, DisplayStyle.Flex);
                 bool canPickBounty = ownPickOpen && own != null && ownBounty.CanPickBountyTarget(world, own, predicted);
                 card.CanPickBounty = canPickBounty;
-                var nextPick = (canSelect || playerInput != null || canPickBounty) ? PickingMode.Position : PickingMode.Ignore;
+                bool canRightClickGold = lastSenderHero != null && unit.Team == lastSenderHero.Team && unit.Id != lastSenderHero.Id;
+                var nextPick = (canSelect || playerInput != null || canPickBounty || canRightClickGold) ? PickingMode.Position : PickingMode.Ignore;
                 if (card.Root.pickingMode != nextPick) card.Root.pickingMode = nextPick;
 
                 bool isLeftSide = unit.Team == leftTeam;
@@ -194,7 +262,8 @@ namespace Fbt.View
                         card.Art.style.backgroundImage = tex != null ? new StyleBackground(tex) : StyleKeyword.None;
                         HudChrome.SetDisplay(card.Fallback, tex == null);
                     }
-                    card.Root.tooltip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
+                    string baseTip = disconnected ? $"{vis.Name} · ОТКЛЮЧЁН" : vis.Name;
+                    card.Root.tooltip = canRightClickGold ? $"{baseTip} · ПКМ: передать золото" : baseTip;
                 }
 
                 if (card.ShownDisconnected != disconnected)
@@ -358,6 +427,8 @@ namespace Fbt.View
                 shownEnemyScore = enemyVal;
                 scoreEnemy.text = (useRoundScore || count > 0) ? enemyVal.ToString() : "0";
             }
+
+            UpdateAllyGoldPopover(world);
         }
 
         static void UpdateUltPip(Card card, Simulation sim, Unit unit, bool showUlt)
@@ -484,6 +555,18 @@ namespace Fbt.View
 
             root.RegisterCallback<PointerDownEvent>(e =>
             {
+                if (e.button == 1)
+                {
+                    if (lastWorld != null && lastSenderHero != null && card.UnitId != lastSenderHero.Id
+                        && lastWorld.GetUnit(card.UnitId) is Unit ally && ally.Kind == UnitKind.Hero && ally.Team == lastSenderHero.Team
+                        && !(lastWorld.Rounds.Enabled && lastWorld.Rounds.MatchEnded))
+                    {
+                        e.StopPropagation();
+                        GameAudioManager.PlayUiClick();
+                        ToggleAllyGoldPopover(card);
+                    }
+                    return;
+                }
                 if (e.button != 0) return;
                 if (card.CanPickBounty && net != null)
                 {
@@ -506,6 +589,148 @@ namespace Fbt.View
             });
 
             return card;
+        }
+
+        VisualElement BuildAllyGoldPopover(out Label title, out Label meta, Button[] buttons)
+        {
+            var pop = new VisualElement { name = "ally-gold-popover", pickingMode = PickingMode.Position };
+            pop.style.position = Position.Absolute;
+            pop.style.width = 232f;
+            HudChrome.Pad(pop, 8f, 10f);
+            pop.style.display = DisplayStyle.None;
+            ChamferFrame.Attach(pop, cut: 7f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 7f, sheen: 0.06f);
+            pop.RegisterCallback<PointerDownEvent>(e => e.StopPropagation());
+
+            var head = HudChrome.Row();
+            head.style.justifyContent = Justify.SpaceBetween;
+            head.style.marginBottom = 4f;
+            title = HudChrome.AddLabel(head, "ЗОЛОТО СОЮЗНИКУ", 11f, HudTheme.GoldBright, bold: true);
+            var closeBtn = new Button(() => { GameAudioManager.PlayUiClick(); ClosePopover(); }) { text = "✕" };
+            closeBtn.style.width = 20f; closeBtn.style.height = 18f;
+            closeBtn.style.paddingLeft = closeBtn.style.paddingRight = closeBtn.style.paddingTop = closeBtn.style.paddingBottom = 0f;
+            closeBtn.style.fontSize = 10f;
+            HudChrome.AllowModifierClicks(closeBtn);
+            head.Add(closeBtn);
+            pop.Add(head);
+
+            meta = HudChrome.AddLabel(pop, "", 10f, HudTheme.Muted);
+            meta.style.marginBottom = 6f;
+
+            var btnRow = HudChrome.Row();
+            btnRow.style.justifyContent = Justify.SpaceBetween;
+            for (int i = 0; i < QuickGoldAmounts.Length; i++)
+            {
+                int idx = i;
+                var btn = new Button(() => OnClickQuickGold(idx)) { text = QuickGoldLabels[i] };
+                btn.style.flexGrow = 1f;
+                btn.style.height = 24f;
+                btn.style.fontSize = 10f;
+                btn.style.unityFontStyleAndWeight = FontStyle.Bold;
+                btn.style.paddingLeft = btn.style.paddingRight = 2f;
+                btn.style.marginLeft = i == 0 ? 0f : 3f;
+                btn.style.marginRight = 0f;
+                btn.style.backgroundColor = HudTheme.GoldDark;
+                btn.style.color = HudTheme.GoldBright;
+                HudChrome.Border(btn, 1f, HudTheme.GoldLine, 3f);
+                HudChrome.AllowModifierClicks(btn);
+                buttons[i] = btn;
+                btnRow.Add(btn);
+            }
+            pop.Add(btnRow);
+
+            var hint = HudChrome.AddLabel(pop, "Предмет: перетащите на портрет или героя", 9f, HudTheme.Muted);
+            hint.style.marginTop = 5f;
+            return pop;
+        }
+
+        void OnClickQuickGold(int idx)
+        {
+            if (goldPopoverUnitId < 0 || lastSenderHero == null || net == null) return;
+            int raw = QuickGoldAmounts[idx];
+            int amount = raw < 0 ? lastSenderHero.Gold : raw;
+            if (amount <= 0 || lastSenderHero.Gold < amount) return;
+            GameAudioManager.PlayUiClick();
+            net.RequestTransferGold(goldPopoverUnitId, amount);
+        }
+
+        void ToggleAllyGoldPopover(Card card)
+        {
+            if (goldPopover == null || card == null) return;
+            if (goldPopoverUnitId == card.UnitId)
+            {
+                ClosePopover();
+                return;
+            }
+            goldPopoverUnitId = card.UnitId;
+            goldPopoverAnchor = card;
+            goldPopoverOpenedFrame = Time.frameCount;
+            shownPopoverSig = int.MinValue;
+            HudChrome.SetDisplay(goldPopover, DisplayStyle.Flex);
+            PositionAllyGoldPopover(card.Root);
+            UpdateAllyGoldPopover(lastWorld);
+        }
+
+        void PositionAllyGoldPopover(VisualElement anchor)
+        {
+            if (anchor == null || hudRoot == null || goldPopover == null) return;
+            var rb = hudRoot.worldBound;
+            var ab = anchor.worldBound;
+            if (rb.width <= 0f || ab.width <= 0f) return;
+            float w = 232f;
+            float left = Mathf.Clamp(ab.center.x - rb.xMin - w * 0.5f, 12f, Mathf.Max(12f, rb.width - w - 12f));
+            float top = Mathf.Max(8f, ab.yMax - rb.yMin + 8f);
+            goldPopover.style.left = left;
+            goldPopover.style.top = top;
+        }
+
+        void UpdateAllyGoldPopover(Simulation world)
+        {
+            if (goldPopoverUnitId < 0) return;
+            if (world == null || lastSenderHero == null || (world.Rounds.Enabled && world.Rounds.MatchEnded)
+                || !(world.GetUnit(goldPopoverUnitId) is Unit ally)
+                || ally.Kind != UnitKind.Hero || ally.Team != lastSenderHero.Team || ally.Id == lastSenderHero.Id)
+            {
+                ClosePopover();
+                return;
+            }
+
+            var mouse = Mouse.current;
+            if (Time.frameCount != goldPopoverOpenedFrame && mouse != null
+                && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame)
+                && hudRoot?.panel != null)
+            {
+                var sp = mouse.position.ReadValue();
+                var panelPos = RuntimePanelUtils.ScreenToPanel(hudRoot.panel, new Vector2(sp.x, Screen.height - sp.y));
+                bool insidePop = goldPopover.worldBound.Contains(panelPos);
+                bool onCard = goldPopoverAnchor != null && goldPopoverAnchor.Root.worldBound.Contains(panelPos);
+                if (!insidePop && !onCard)
+                {
+                    ClosePopover();
+                    return;
+                }
+            }
+
+            int sig = 17;
+            unchecked
+            {
+                sig = sig * 31 + ally.Id;
+                sig = sig * 31 + lastSenderHero.Gold;
+                sig = sig * 31 + ally.Gold;
+            }
+            if (sig == shownPopoverSig) return;
+            shownPopoverSig = sig;
+
+            if (goldPopoverAnchor != null) PositionAllyGoldPopover(goldPopoverAnchor.Root);
+            string allyName = HeroVisual.For(ally.Loadout).ShortName;
+            goldPopoverTitle.text = $"ЗОЛОТО → {allyName.ToUpperInvariant()}";
+            goldPopoverMeta.text = $"У вас: {lastSenderHero.Gold:N0} · У союзника: {ally.Gold:N0}";
+            for (int i = 0; i < QuickGoldAmounts.Length; i++)
+            {
+                int req = QuickGoldAmounts[i] < 0 ? 1 : QuickGoldAmounts[i];
+                bool canSend = lastSenderHero.Gold >= req && ally.Gold < Simulation.MaxHeroGold;
+                goldPopoverBtns[i].SetEnabled(canSend);
+                goldPopoverBtns[i].style.opacity = canSend ? 1f : 0.40f;
+            }
         }
 
         static IBountyHunterAbility FindBountyAbility(Unit unit)

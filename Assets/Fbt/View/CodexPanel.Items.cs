@@ -143,6 +143,14 @@ namespace Fbt.View
                 specialGrid.Add(BuildItemCard(specials[i], blackMarketStyle: false));
             itemsContent.Add(specialGrid);
 
+            AddItemSectionHead("СИНТЕЗ ШИРО · МЕГА-ПРЕДМЕТЫ", "Объединение двух предметов в инвентаре при Мастере Эмия Широ (перетаскиванием, ПКМ или в окне R)");
+            var megaGrid = new VisualElement();
+            megaGrid.AddToClassList("codex-items-grid");
+            var megas = CodexCatalog.GetMegaItems();
+            for (int i = 0; i < megas.Count; i++)
+                megaGrid.Add(BuildItemCard(megas[i], blackMarketStyle: false));
+            itemsContent.Add(megaGrid);
+
             AddItemSectionHead("ДАРЫ СВЯТОГО ГРААЛЯ", $"Осколки Грааля выдаются начиная с {RoundState.GrailGrantRound}-го раунда (1 осколок = 1 дар)");
             var grailGrid = new VisualElement();
             grailGrid.AddToClassList("codex-items-grid");
@@ -210,7 +218,8 @@ namespace Fbt.View
             var priceCol = new VisualElement { style = { alignItems = Align.FlexEnd, flexShrink = 0, marginLeft = 6 } };
             if (blackMarketStyle && item.Tier.HasValue && item.AuctionStartPrice > 0 && item.AuctionStartPrice != item.Cost)
             {
-                var oldCost = new Label($"лавка {item.Cost:N0}");
+                string baseLabel = ItemCatalog.IsBaseShopItem(item.Id) ? $"лавка {item.Cost:N0}" : $"цена {item.Cost:N0}";
+                var oldCost = new Label(baseLabel);
                 oldCost.AddToClassList("codex-item-old-cost");
                 var startCost = new Label($"старт {item.AuctionStartPrice:N0} з.");
                 startCost.AddToClassList("codex-item-cost");

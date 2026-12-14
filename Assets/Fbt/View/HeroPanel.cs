@@ -80,12 +80,14 @@ namespace Fbt.View
         readonly VisualElement comboCol, comboDivider, comboBanner, comboArt, comboCurtain;
         readonly AbilityProgress comboProgress;
         readonly VisualElement masterCard, masterCardArt, masterAbilitiesRow;
-        VisualElement economyCard, stashDock, stashPanel, holyGrailBoard, relicShopPanel, relicOffer, relicOfferIcon, baseShopGrid, itemDragGhost;
+        VisualElement economyCard, rightTopActions, stashDock, stashPanel, holyGrailBoard, relicShopPanel, relicOffer, relicOfferIcon, baseShopGrid, itemDragGhost;
         readonly VisualElement[] grailBoonCards = new VisualElement[RoundState.GrailBoonCount];
         readonly Label[] grailBoonStates = new Label[RoundState.GrailBoonCount];
         readonly ItemSlotView[] itemSlotViews = new ItemSlotView[ItemCatalog.TotalSlotCount];
         readonly VisualElement[] baseShopCards = new VisualElement[ItemCatalog.BaseShopItems.Length];
         readonly Label[] baseShopCostLabels = new Label[ItemCatalog.BaseShopItems.Length];
+        readonly Label[] baseShopStockLabels = new Label[ItemCatalog.BaseShopItems.Length];
+        readonly Label[] baseShopRestockLabels = new Label[ItemCatalog.BaseShopItems.Length];
         Button stashToggleBtn, stashTransferBtn, shopToggleBtn, grailToggleBtn, talentToggleBtn, blackMarketBtn, buyRelicBtn;
         Label stashToggleArrow, stashToggleCount, goldLabel, shopZoneLabel, grailShardsLabel, relicOfferTitle, relicOfferCost, relicOfferStatus, baseShopHeader;
         StashTabChrome stashTabChrome;
@@ -104,6 +106,7 @@ namespace Fbt.View
 
         FollowCamera followCam;
         UnitViews unitViews;
+        DuelTopBar topBar;
         Slot comboSlot;
         Slot hoveredSlot;
         MasterSlotView hoveredMasterSlot;
@@ -118,13 +121,19 @@ namespace Fbt.View
         VisualElement hoveredMasterServiceAnchor;
         float lastTooltipLeft = float.NaN;
         float lastTooltipBottom = float.NaN;
-        bool tooltipWidthMeasured;
+        float lastTooltipMeasuredW = -1f;
+        float lastTooltipMeasuredH = -1f;
         VisualElement positionedTooltipAnchor;
         int appliedTooltipLvlIdx = int.MinValue;
         int dragItemSlot = -1;
         int dropTargetSlot = -1;
+        int dropAllyUnitId = -1;
+        bool dropAllyValid;
+        bool dropAllyFromTopBar;
         bool draggingItem;
         Vector2 dragStartPanel;
+        Vector2 lastDragPanelPos;
+        Label itemDragHint;
         bool shopOpen, grailOpen, stashOpen, stashToggleHovered;
         internal bool HasOpenPopover => shopOpen || grailOpen || stashOpen || contextMenuSlot >= 0;
         int shownStashCount = -1, shownStashUiSig = int.MinValue, shownStashTransferState = -1;
@@ -285,6 +294,11 @@ namespace Fbt.View
 
             tooltip = root.Q("ability-tooltip");
             ChamferFrame.Attach(tooltip, cut: 8f, border: HudTheme.Gold, accent: Color.clear, shadow: 8f, sheen: 0.06f);
+            tooltip?.RegisterCallback<GeometryChangedEvent>(_ =>
+            {
+                if (positionedTooltipAnchor != null && tooltip.style.display == DisplayStyle.Flex)
+                    PositionTooltipAbove(positionedTooltipAnchor, isRefresh: true);
+            });
             tooltipTitle = root.Q<Label>("tooltip-title");
             tooltipLvl = root.Q<Label>("tooltip-lvl");
             tooltipKey = root.Q<Label>("tooltip-key");
@@ -325,6 +339,8 @@ namespace Fbt.View
             DecorateHeroChrome(root);
             RefreshKeyLabels();
         }
+
+        internal void SetTopBar(DuelTopBar bar) => topBar = bar;
 
         internal void CenterCameraOnControlled()
         {

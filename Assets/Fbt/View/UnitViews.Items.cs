@@ -102,14 +102,19 @@ namespace Fbt.View
 
             var vanish = !hidden && unit.IsAlive ? VanishStepModifier.Of(unit) : null;
             float vanishAlpha = vanish != null && !vanish.Hidden ? Mathf.Clamp01(1f - vanish.FadeProgress) : 1f;
+            float dissolveAlpha = 1f;
+            Color dissolveTint = Color.white;
+            bool hasDissolve = !hidden && unit.IsAlive && e.LoadoutView != null
+                && e.LoadoutView.TryGetDissolveVisual(unit, out dissolveAlpha, out dissolveTint);
+            float combinedAlpha = vanishAlpha * Mathf.Clamp01(dissolveAlpha);
             bool camouflaged = !hidden && unit.IsAlive && unit.IsCamouflaged;
             bool stealth = !hidden && unit.IsAlive && (unit.IsInvisible || (camouflaged && !camoHidden));
             if (unit.Kind != UnitKind.Ward)
             {
                 if (camouflaged && camoHidden)
-                    ApplyUnitAlpha(e, vanishAlpha * StealthAlpha, Color.white, stealth: friendly, chameleon: true);
+                    ApplyUnitAlpha(e, combinedAlpha * StealthAlpha, hasDissolve ? dissolveTint : Color.white, stealth: friendly, chameleon: true);
                 else
-                    ApplyUnitAlpha(e, vanishAlpha * (stealth ? StealthAlpha : 1f), stealth ? StealthTint : Color.white, stealth: stealth, chameleon: false);
+                    ApplyUnitAlpha(e, combinedAlpha * (stealth ? StealthAlpha : 1f), hasDissolve ? dissolveTint : (stealth ? StealthTint : Color.white), stealth: stealth, chameleon: false);
             }
 
             if (unit.Kind == UnitKind.Ward && unit.IsAlive && e.Renderers != null)
@@ -163,6 +168,16 @@ namespace Fbt.View
                 ComputeStrashilkaBaitPose(e.Transform, out var baitPos, out var baitRot);
                 SyncLoopEffect(ref e.StrashilkaBaitFx, showBait, "particles/main/items/strashilka/strashilka_bait.vpcf",
                     unit.Id, baitPos, baitRot, destroyOnEnd: true);
+
+                if (!hidden && unit.IsAlive && mine.HasSquashPayload && mine.Stage == StrashilkaMineStage.Armed)
+                {
+                    float phase = (wasWorldPaused ? 0f : Time.time) * 3.2f + unit.Id;
+                    PushAoeZoneDecal(
+                        e.Transform.position, 82f,
+                        new Color(0.34f, 0.90f, 0.24f, 0.32f),
+                        new Color(0.76f, 1.00f, 0.40f, 0.68f),
+                        yawDeg: phase * 18f, dashed: true);
+                }
 
                 if (mine.OpenEvent > e.SeenStrashilkaOpen)
                 {
@@ -292,12 +307,16 @@ namespace Fbt.View
                     float phase = (wasWorldPaused ? 0f : Time.time) * 3.8f + unit.Id * 1.17f;
                     float breath = Mathf.Sin(phase);
                     scale = new Vector3(1f - breath * 0.05f, 1f + breath * 0.08f, 1f - breath * 0.05f);
-                    if (!hidden && friendly)
+                    if (!hidden)
                     {
-                        var baseCol = new Color(0.36f, 0.86f, 0.22f, 0.24f);
-                        var glowCol = new Color(0.58f, 0.98f, 0.34f, 0.42f);
+                        var baseCol = friendly
+                            ? new Color(0.36f, 0.86f, 0.22f, 0.26f)
+                            : new Color(0.96f, 0.24f, 0.16f, 0.28f);
+                        var glowCol = friendly
+                            ? new Color(0.58f, 0.98f, 0.34f, 0.46f)
+                            : new Color(1.00f, 0.44f, 0.22f, 0.58f);
                         PushAoeZoneDecal(e.Transform.position, ItemCatalog.SquashDetectionRadius, baseCol, glowCol,
-                            yawDeg: phase * 8f, dashed: true);
+                            yawDeg: friendly ? phase * 8f : -phase * 10f, dashed: true);
                     }
                     break;
                 }
@@ -315,9 +334,29 @@ namespace Fbt.View
                 }
                 case SquashStage.PreLaunch:
                 {
-                    // PvZ STATE_SQUASH_PRE_LAUNCH (0.45 s, anim_jumpup): deep coil crouch -> spring release (matches Rising start).
-                    if (p < 0.60f)
+                    if (squash.LaunchedFromChest)
                     {
+                        // Bursting out of Strashilka chest lid: rapidly pops out & expands into spring launch.
+                        if (p < 0.55f)
+                        {
+                            float popT = p / 0.55f;
+                            float ease = 1f - (1f - popT) * (1f - popT);
+                            float xz = Mathf.Lerp(0.22f, 1.24f, ease);
+                            float y = Mathf.Lerp(0.18f, 0.78f, ease);
+                            scale = new Vector3(xz, y, xz);
+                            jumpY = Mathf.Lerp(0.42f, 0.90f, ease);
+                        }
+                        else
+                        {
+                            float springT = (p - 0.55f) / 0.45f;
+                            float ease = springT * springT * (3f - 2f * springT);
+                            scale = new Vector3(Mathf.Lerp(1.24f, 0.86f, ease), Mathf.Lerp(0.78f, 1.24f, ease), Mathf.Lerp(1.24f, 0.86f, ease));
+                            jumpY = Mathf.Lerp(0.90f, SquashLaunchLiftMeters, ease);
+                        }
+                    }
+                    else if (p < 0.60f)
+                    {
+                        // PvZ STATE_SQUASH_PRE_LAUNCH (0.45 s, anim_jumpup): deep coil crouch -> spring release (matches Rising start).
                         float coilT = p / 0.60f;
                         float ease = coilT * coilT * (3f - 2f * coilT);
                         scale = new Vector3(Mathf.Lerp(1f, 1.26f, ease), Mathf.Lerp(1f, 0.62f, ease), Mathf.Lerp(1f, 1.26f, ease));

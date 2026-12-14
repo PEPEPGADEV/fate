@@ -27,10 +27,10 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Shirou F: Projected Weaponry (player_support_shiro_master_ability) — 0.75 s cast + 0.6 s linger (20 s CD):
+    /// Shirou F: Projected Weaponry (player_support_shiro_master_ability) — 0.75 s cast + 0.6 s linger (25 s CD):
     /// - Base: LVL 1 metal pipe projectile toward point.
-    /// - Stage 4 (20 spent seals, sequential): LVL 2 projected sword.
-    /// - Stage 5 (4 max seals): 2 swords; with Master Upgrade, self/ally-hero cast grants 25 s orbiting sword shield (+1 sword / 3 s) that auto-clashes incoming dashes/projectiles.
+    /// - Stage 4 (20 spent seals, sequential): LVL 1 projected sword.
+    /// - Stage 5 (4 max seals): 2 swords; with Master Upgrade, self/ally-hero cast grants 25 s orbiting sword shield (+1 sword / 5 s) that auto-clashes incoming dashes/projectiles.
     /// - Stage 6 (5 max seals): 3 swords.
     /// - Stage 7 (Master Upgrade after Stage 6): 4 swords; losing a LVL clash latches onto the enemy dash/projectile slowing it -30%/sword;
     ///   enemy-target cast summons 4 homing swords around the enemy that strike after 0.5 s with micro-stuns.
@@ -74,7 +74,7 @@ namespace Fbt.Core
         public float SwordCarryDistance { get; set; } = 360f;
         public float SwordCarryDuration { get; set; } = 0.27f;
         public float OrbitDuration { get; set; } = 25f;
-        public float OrbitRegenInterval { get; set; } = 3f;
+        public float OrbitRegenInterval { get; set; } = 5f;
         public float OrbitDetectRadius { get; set; } = 880f;
         public float OrbitInterceptCollisionRadius { get; set; } = 32f;
         public float EnemyCastRange { get; set; } = 900f;
@@ -137,7 +137,7 @@ namespace Fbt.Core
         }
 
         public override int BaseCombatLevel => 1;
-        public override int EffectiveCombatLevel(Unit caster) => ShiroEvolution.UsesSwords(caster) ? 2 : 1;
+        public override int EffectiveCombatLevel(Unit caster) => 1;
         protected internal override bool EngagesIgnoringHigherClash(Unit source) => ShiroEvolution.HasStage(source, 7);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => Range;
@@ -151,14 +151,14 @@ namespace Fbt.Core
 
             return new ShiroSwordBarrage
             {
-                CastTime = Val("custom_cast_time", 0.75f), LingerDuration = Val("linger_duration", 0.6f), Cooldown = Val("custom_cooldown", 20f),
+                CastTime = Val("custom_cast_time", 0.75f), LingerDuration = Val("linger_duration", 0.6f), Cooldown = Val("custom_cooldown", 25f),
                 Range = Val("range", 1200f), Speed = Val("speed", 1500f),
                 PipeRadius = Val("pipe_radius", 28f), PipeForwardRadius = Val("pipe_forward_radius", 36f), PipeCollisionRadius = Val("pipe_collision_radius", 38f),
                 PipeIntMultiplier = Val("pipe_int_multiplier", 2.5f), PipeStunDuration = Val("pipe_stun", 0.4f),
                 SwordRadius = Val("sword_radius", 16f), SwordForwardRadius = Val("sword_forward_radius", 26f), SwordCollisionRadius = Val("sword_collision_radius", 28f),
                 SwordIntMultiplier = Val("sword_int_multiplier", 2.0f), SwordMicroStun = Val("sword_microstun", 0.27f),
                 SwordCarryDistance = Val("sword_carry_distance", 360f), SwordCarryDuration = Val("sword_carry_duration", 0.27f),
-                OrbitDuration = Val("orbit_duration", 25f), OrbitRegenInterval = Val("orbit_regen_interval", 3f),
+                OrbitDuration = Val("orbit_duration", 25f), OrbitRegenInterval = Val("orbit_regen_interval", 5f),
                 OrbitDetectRadius = Val("orbit_detect_radius", 880f), OrbitInterceptCollisionRadius = Val("orbit_intercept_collision_radius", 32f),
                 EnemyCastRange = Val("enemy_cast_range", 900f), EnemySwordDelay = Val("enemy_sword_delay", 0.5f),
                 EnemySwordRingRadius = Val("enemy_sword_ring_radius", 220f), EnemySwordSpeed = Val("enemy_sword_speed", 1800f),
@@ -270,7 +270,7 @@ namespace Fbt.Core
 
             bool isSword = ShiroEvolution.UsesSwords(caster);
             int swordCount = ShiroEvolution.SwordCount(caster);
-            int level = isSword ? 2 : 1;
+            int level = 1;
 
             if (mode == ShiroCastMode.SelfOrbit)
             {
@@ -286,7 +286,7 @@ namespace Fbt.Core
                     if (mod != null)
                     {
                         mod.InitSlots((byte)swordCount);
-                        mod.SwordLevel = 2;
+                        mod.SwordLevel = 1;
                         mod.RegenInterval = OrbitRegenInterval;
                         mod.RegenTimer = OrbitRegenInterval;
                         mod.TotalDuration = OrbitDuration;
@@ -315,7 +315,7 @@ namespace Fbt.Core
                 return;
             }
 
-            // Point-Shot mode: materialize 1 LVL 1 pipe or N LVL 2 swords in place before launching toward AimPoint.
+            // Point-Shot mode: materialize 1 LVL 1 pipe or N LVL 1 swords in place before launching toward AimPoint.
             var dir = MasterCore.SafeDirection(caster.Position, AimPoint, caster.Facing);
             var right = new Vector2(-dir.Y, dir.X);
             int count = isSword ? swordCount : 1;
@@ -440,7 +440,7 @@ namespace Fbt.Core
             {
                 float angle = PendingHomingBaseAngle + (PendingHomingFired * TwoPi / Math.Max(1, (int)PendingHomingTotal));
                 var origin = enemy.Position + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * EnemySwordRingRadius;
-                var p = ProjectileParams.Tracking(enemy.Id, SwordForwardRadius, level: 2);
+                var p = ProjectileParams.Tracking(enemy.Id, SwordForwardRadius, level: 1);
                 p.CollisionRadius = SwordCollisionRadius;
                 sim.LaunchTrackingProjectile(master, this, enemy, EnemySwordSpeed, 2.5f, p, distance: 3000f, origin: origin);
                 PendingHomingFired++;

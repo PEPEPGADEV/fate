@@ -41,6 +41,7 @@ namespace Fbt.View
             ActionBinding.SelectMaster => selectMasterBind,
             ActionBinding.Scoreboard => scoreboardBind,
             ActionBinding.PauseMatch => pauseMatchBind,
+            ActionBinding.Ping => pingBind,
             _ => InputBind.Empty,
         };
 
@@ -190,6 +191,7 @@ namespace Fbt.View
             ActionBinding.SelectMaster => "Выбрать мастера",
             ActionBinding.Scoreboard => "Таблица счёта",
             ActionBinding.PauseMatch => "Пауза матча",
+            ActionBinding.Ping => "Пинг на карте",
             _ => action.ToString(),
         };
 
@@ -319,6 +321,10 @@ namespace Fbt.View
                 case ActionBinding.PauseMatch:
                     pauseMatchBind = bind;
                     setString(KeyPauseMatchStr, bind.ToString());
+                    break;
+                case ActionBinding.Ping:
+                    pingBind = bind;
+                    setString(KeyPingStr, bind.ToString());
                     break;
             }
         }

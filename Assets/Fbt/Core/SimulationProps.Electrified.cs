@@ -186,9 +186,18 @@ namespace Fbt.Core
                                 if (entry.ShockDamage > 0f)
                                 {
                                     var prevSource = activeDamageSource;
+                                    int prevCode = activeDamageAbilityCode;
+                                    bool prevMaster = activeDamageFromMaster;
                                     activeDamageSource = DamageSourceKind.Ability;
+                                    activeDamageAbilityCode = ElectrifiedPropDamageCode;
+                                    activeDamageFromMaster = false;
                                     try { dealt = ApplyMagicalDamage(caster, bestEnemy, entry.ShockDamage, isDirect: false); }
-                                    finally { activeDamageSource = prevSource; }
+                                    finally
+                                    {
+                                        activeDamageSource = prevSource;
+                                        activeDamageAbilityCode = prevCode;
+                                        activeDamageFromMaster = prevMaster;
+                                    }
                                 }
                                 bool countered = entry.ShockDamage > 0f
                                     ? WasHitCountered(caster, bestEnemy, dealt)

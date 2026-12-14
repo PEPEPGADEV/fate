@@ -66,7 +66,7 @@ namespace Fbt.Core.Tests
             var enemyProj = sim.LaunchProjectile(enemy, enemy.Abilities[0], new Vector2(-1f, 0f), 900f, 1600f, 3f, pp, origin: new Vector2(600f, 0f));
 
             // Launch two center-lane Stage 7 swords straight along +X (y = 0).
-            var swP = ProjectileParams.Linear(barrage.SwordRadius, level: 2, destroyOnHit: true);
+            var swP = ProjectileParams.Linear(barrage.SwordRadius, level: 1, destroyOnHit: true);
             swP.ForwardRadius = barrage.SwordForwardRadius;
             swP.CollisionRadius = barrage.OrbitInterceptCollisionRadius;
             sim.LaunchProjectile(master, barrage, new Vector2(1f, 0f), 2400f, 1400f, 1.5f, swP, origin: new Vector2(100f, 0f));
@@ -202,7 +202,7 @@ namespace Fbt.Core.Tests
             pp.CollisionRadius = 80f;
             var enemyProj = sim.LaunchProjectile(enemy, enemy.Abilities[0], new Vector2(-1f, 0f), 800f, 5000f, 5.0f, pp, origin: new Vector2(600f, 0f));
 
-            var swP = ProjectileParams.Linear(barrage.SwordRadius, level: 2, destroyOnHit: true);
+            var swP = ProjectileParams.Linear(barrage.SwordRadius, level: 1, destroyOnHit: true);
             swP.ForwardRadius = barrage.SwordForwardRadius;
             swP.CollisionRadius = barrage.OrbitInterceptCollisionRadius;
             sim.LaunchProjectile(master, barrage, new Vector2(1f, 0f), 2400f, 1400f, 1.5f, swP, origin: new Vector2(100f, 0f));
@@ -649,8 +649,9 @@ namespace Fbt.Core.Tests
             // EffectiveGoldCost: Black Market exclusives get +75%, others unchanged
             Assert.AreEqual(5250, proj.EffectiveGoldCost(ItemId.BlinkDagger));
             Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.FatePig));
-            Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.DanteClock));
+            Assert.AreEqual(17500, proj.EffectiveGoldCost(ItemId.DanteClock));
             Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.BlackMarketGuard));
+            Assert.AreEqual(8750, proj.EffectiveGoldCost(ItemId.Squash));
             Assert.AreEqual(21875, proj.EffectiveGoldCost(ItemId.Strashilka));
             Assert.AreEqual(5000, proj.EffectiveGoldCost(ItemId.GuardCharm));
             Assert.AreEqual(2500, proj.EffectiveGoldCost(ItemId.WardObserver));
@@ -663,8 +664,9 @@ namespace Fbt.Core.Tests
             // Undiscounted (caster == null) base seal costs
             Assert.AreEqual(6, proj.CostInSeals(ItemId.BlinkDagger), "5250g -> 6 base seals");
             Assert.AreEqual(11, proj.CostInSeals(ItemId.FatePig), "10500g -> 11 base seals");
-            Assert.AreEqual(11, proj.CostInSeals(ItemId.DanteClock), "10500g -> 11 base seals");
+            Assert.AreEqual(18, proj.CostInSeals(ItemId.DanteClock), "17500g -> 18 base seals");
             Assert.AreEqual(11, proj.CostInSeals(ItemId.BlackMarketGuard), "10500g -> 11 base seals");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.Squash), "8750g -> 9 base seals");
             Assert.AreEqual(22, proj.CostInSeals(ItemId.Strashilka), "21875g -> 22 base seals");
             Assert.AreEqual(5, proj.CostInSeals(ItemId.GuardCharm));
             Assert.AreEqual(10, proj.CostInSeals(ItemId.IkkiRelic));
@@ -673,7 +675,7 @@ namespace Fbt.Core.Tests
             // Stage 3 (15% discount)
             AdvanceToEffectiveSeals(sim, master, 3);
             Assert.AreEqual(6, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(6 * 0.85) = 6");
-            Assert.AreEqual(10, proj.CostInSeals(ItemId.DanteClock, master), "ceil(11 * 0.85) = 10");
+            Assert.AreEqual(16, proj.CostInSeals(ItemId.DanteClock, master), "ceil(18 * 0.85) = 16");
             Assert.AreEqual(19, proj.CostInSeals(ItemId.Strashilka, master), "ceil(22 * 0.85) = 19");
 
             // Stage 5 (50% discount)
@@ -681,7 +683,7 @@ namespace Fbt.Core.Tests
             SpendSeals(sim, master, 20);
             AdvanceToEffectiveSeals(sim, master, 4);
             Assert.AreEqual(3, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(6 * 0.50) = 3");
-            Assert.AreEqual(6, proj.CostInSeals(ItemId.DanteClock, master), "ceil(11 * 0.50) = 6");
+            Assert.AreEqual(9, proj.CostInSeals(ItemId.DanteClock, master), "ceil(18 * 0.50) = 9");
             Assert.AreEqual(11, proj.CostInSeals(ItemId.Strashilka, master), "ceil(22 * 0.50) = 11");
 
             // Stage 7 (60% discount)
@@ -689,7 +691,7 @@ namespace Fbt.Core.Tests
             sim.AddHolyGrailShards(hero, 1);
             Assert.IsTrue(sim.SpendHolyGrailShard(hero, RoundState.BoonMasterUpgrade));
             Assert.AreEqual(3, proj.CostInSeals(ItemId.BlinkDagger, master), "ceil(6 * 0.40) = 3");
-            Assert.AreEqual(5, proj.CostInSeals(ItemId.DanteClock, master), "ceil(11 * 0.40) = 5");
+            Assert.AreEqual(8, proj.CostInSeals(ItemId.DanteClock, master), "ceil(18 * 0.40) = 8");
             Assert.AreEqual(9, proj.CostInSeals(ItemId.Strashilka, master), "ceil(22 * 0.40) = 9");
         }
     }

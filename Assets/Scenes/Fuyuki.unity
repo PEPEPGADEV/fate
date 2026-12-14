@@ -584,9 +584,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: de062a1077280954cadb8108057f39f7, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.UnitViews
-  abbacchioModel: {fileID: 0}
-  mistaModel: {fileID: 0}
-  naranciaModel: {fileID: 0}
+  abbacchioModel: {fileID: 919132149155446097, guid: dbeaa72a43f77044f9c005b654535608, type: 3}
+  mistaModel: {fileID: 919132149155446097, guid: 22e9c0b39c61a3f469c0cf1bc4f28cab, type: 3}
+  naranciaModel: {fileID: 919132149155446097, guid: 400b3bcd5526c7a498844e6e50653949, type: 3}
   net: {fileID: 0}
   unitModel: {fileID: 919132149155446097, guid: 0f80616c7b788b241bd9db4dcedf8552, type: 3}
   zenitsuModel: {fileID: 919132149155446097, guid: 470d7f71567cc5e4780685d840582208, type: 3}

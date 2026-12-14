@@ -64,6 +64,7 @@ namespace Fbt.View
             ActionBinding.MatchMenu,
             ActionBinding.Scoreboard,
             ActionBinding.PauseMatch,
+            ActionBinding.Ping,
         };
 
         readonly GameSettings settings;

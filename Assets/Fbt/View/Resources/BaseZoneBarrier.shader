@@ -10,6 +10,7 @@ Shader "Fbt/BaseZoneBarrier"
         _Urgency ("Urgency", Range(0, 1)) = 0.0
         _RadiusMeters ("Radius Meters", Float) = 9.0
         _HeroPosWS ("Hero World Pos (xyz, active)", Vector) = (0, 0, 0, 0)
+        _BreachMask ("Breach Sector Mask", Float) = 0.0
     }
 
     SubShader
@@ -43,6 +44,7 @@ Shader "Fbt/BaseZoneBarrier"
             float _Urgency;
             float _RadiusMeters;
             float4 _HeroPosWS;
+            float _BreachMask;
         CBUFFER_END
 
         struct Attributes
@@ -140,6 +142,37 @@ Shader "Fbt/BaseZoneBarrier"
             float hexEdgeDist = hex.x;
             float cellHash = hex.y;
 
+            // Shattered wall sections (16 sectors aligned with the 16 vertical energy ribs).
+            float breachEdgeGlow = 0.0;
+            uint breachMask = (uint)floor(_BreachMask + 0.5);
+            if (breachMask != 0u)
+            {
+                float secPos = frac(ang / 6.2831853) * 16.0;
+                int sec = (int)floor(secPos) & 15;
+                float secFrac = frac(secPos);
+                bool secBroken = ((breachMask >> sec) & 1u) != 0u;
+                bool prevBroken = ((breachMask >> ((sec + 15) & 15)) & 1u) != 0u;
+                bool nextBroken = ((breachMask >> ((sec + 1) & 15)) & 1u) != 0u;
+                float jag = (sin(hGround * 5.2 + ang * 19.0) * 0.5 + sin(hGround * 11.7 - cellHash * 6.2831853) * 0.5) * 0.055;
+                if (secBroken)
+                {
+                    // Leave tiny jagged crystal shards clinging to an adjacent intact rib; discard the open gap.
+                    float nearPrev = prevBroken ? 1.0 : secFrac;
+                    float nearNext = nextBroken ? 1.0 : (1.0 - secFrac);
+                    float distToIntact = min(nearPrev, nearNext);
+                    if (distToIntact > 0.045 + jag) discard;
+                    breachEdgeGlow = 1.0;
+                }
+                else if (prevBroken || nextBroken)
+                {
+                    float dLeft = prevBroken ? secFrac : 1.0;
+                    float dRight = nextBroken ? (1.0 - secFrac) : 1.0;
+                    float dEdge = min(dLeft, dRight);
+                    if (dEdge < max(0.0, -jag)) discard;
+                    breachEdgeGlow = exp(-pow(max(0.0, dEdge) / 0.085, 2.0));
+                }
+            }
+
             // Smooth downward hex-panel dissolve when Buy Phase ends (_Dissolve 0 -> 1).
             float dissolveMask = 1.0;
             float dissolveFlash = 0.0;
@@ -232,7 +265,7 @@ Shader "Fbt/BaseZoneBarrier"
 
             float impactBoost = heroImpact * (0.35 + 0.95 * hexLine) + heroRipple * 0.65;
 
-            float alpha = (baseCurtain + meshEnergy + frameEnergy * 0.85 + impactBoost + dissolveFlash * 1.15)
+            float alpha = (baseCurtain + meshEnergy + frameEnergy * 0.85 + impactBoost + dissolveFlash * 1.15 + breachEdgeGlow * 0.95)
                 * topFeather * bottomClip * urgencyPulse * dissolveMask * _Visibility * fowMask;
             alpha = saturate(alpha);
             if (alpha < 0.004) discard;
@@ -243,13 +276,13 @@ Shader "Fbt/BaseZoneBarrier"
             float trimMix = saturate(ribLine * 0.78 + topRim * 0.72 + midBelt * 0.65 + groundCore * 0.65 + depthSeam * 0.35);
             half3 rgb = lerp(bodyCol, _TrimColor.rgb, (half)trimMix);
 
-            // Shift toward bright warning amber-gold where hero pushes against the wall.
-            float impMix = saturate(heroImpact * 0.96 + heroRipple * 0.85);
+            // Shift toward bright warning amber-gold where hero pushes against the wall or along shattered fracture rims.
+            float impMix = saturate(heroImpact * 0.96 + heroRipple * 0.85 + breachEdgeGlow * 0.85);
             rgb = lerp(rgb, _ImpactColor.rgb, (half)impMix);
 
-            // White-hot energy sparks along ground core, hex impact edges, and dissolve frontier.
+            // White-hot energy sparks along ground core, hex impact edges, fractured borders, and dissolve frontier.
             half3 hotCore = half3(1.0h, 0.97h, 0.86h);
-            float whiteMix = saturate(groundCore * 0.45 + heroImpact * hexLine * 0.42 + dissolveFlash * 0.85 + ribLine * topRim * 0.50);
+            float whiteMix = saturate(groundCore * 0.45 + heroImpact * hexLine * 0.42 + dissolveFlash * 0.85 + ribLine * topRim * 0.50 + breachEdgeGlow * 0.55);
             rgb = lerp(rgb, hotCore, (half)whiteMix);
 
             return half4(rgb, (half)alpha);

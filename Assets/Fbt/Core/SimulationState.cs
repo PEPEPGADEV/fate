@@ -60,9 +60,16 @@ namespace Fbt.Core
                     Write(w, ev.Position);
                     continue;
                 }
+                if (ev.Kind == SimEventKind.GoldTransferred || ev.Kind == SimEventKind.ItemTransferred)
+                {
+                    w.Write(ev.AbilityIndex);
+                    w.Write((short)ev.SecondaryId);
+                    continue;
+                }
                 w.Write((sbyte)ev.AbilityIndex);
                 if (ev.Kind == SimEventKind.DashEnd) { w.Write((byte)ev.DashEnd); w.Write(ev.SecondaryId); }
                 else if (ev.Kind == SimEventKind.Blink || ev.Kind == SimEventKind.Parry || ev.Kind == SimEventKind.ItemUse
+                    || ev.Kind == SimEventKind.ItemBroken || ev.Kind == SimEventKind.ItemCombined
                     || ev.Kind == SimEventKind.DefensePierced || ev.Kind == SimEventKind.AttackClash) Write(w, ev.Position);
                 else if (ev.Kind == SimEventKind.HeroKilled || ev.Kind == SimEventKind.FakeHeroKilled || ev.Kind == SimEventKind.DashHit) w.Write((short)ev.SecondaryId);
                 else if (ev.Kind == SimEventKind.AbilityCue || ev.Kind == SimEventKind.ItemEffect) { w.Write((short)ev.SecondaryId); Write(w, ev.Position); }
@@ -237,7 +244,7 @@ namespace Fbt.Core
                 long evTick = Tick - r.ReadUInt16();
                 int unitId = r.ReadUInt16();
                 byte kindByte = r.ReadByte();
-                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.PropShocked)
+                if (id < 1 || id >= nextEventId || evTick < 0 || unitId >= units.Count || kindByte > (byte)SimEventKind.ItemCombined)
                     throw new InvalidDataException("Bad event.");
                 var kind = (SimEventKind)kindByte;
                 if (kind == SimEventKind.PropShocked)
@@ -252,8 +259,30 @@ namespace Fbt.Core
                     events.Add(new SimEvent(id, evTick, unitId, kind, propId, default, propPos, victimId));
                     continue;
                 }
+                if (kind == SimEventKind.GoldTransferred || kind == SimEventKind.ItemTransferred)
+                {
+                    int payload = r.ReadInt32();
+                    int recipientId = r.ReadInt16();
+                    if (recipientId < 0 || recipientId >= units.Count)
+                        throw new InvalidDataException("Bad transfer event recipient.");
+                    if (kind == SimEventKind.GoldTransferred)
+                    {
+                        if (payload <= 0 || payload > 10_000_000)
+                            throw new InvalidDataException("Bad gold transfer amount.");
+                    }
+                    else
+                    {
+                        int itemVal = payload & 0xFF;
+                        int charges = (payload >> 8) & 0xFFFF;
+                        if (itemVal < 1 || itemVal > (int)ItemCatalog.MaxItemId || (payload & ~0xFFFFFF) != 0 || charges < 0)
+                            throw new InvalidDataException("Bad item transfer payload.");
+                    }
+                    events.Add(new SimEvent(id, evTick, unitId, kind, payload, default, default, recipientId));
+                    continue;
+                }
                 int ability;
-                if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired || kind == SimEventKind.ItemEffect)
+                if (kind == SimEventKind.ItemUse || kind == SimEventKind.RelicAcquired || kind == SimEventKind.ItemEffect
+                    || kind == SimEventKind.ItemBroken || kind == SimEventKind.ItemCombined)
                 {
                     sbyte itemVal = r.ReadSByte();
                     if (itemVal < 1 || itemVal > (int)ItemCatalog.MaxItemId) throw new InvalidDataException("Bad item event.");
@@ -279,6 +308,7 @@ namespace Fbt.Core
                     if (secondaryId < 0) throw new InvalidDataException("Bad event dash seq.");
                 }
                 else if (kind == SimEventKind.Blink || kind == SimEventKind.Parry || kind == SimEventKind.ItemUse
+                    || kind == SimEventKind.ItemBroken || kind == SimEventKind.ItemCombined
                     || kind == SimEventKind.DefensePierced || kind == SimEventKind.AttackClash)
                 {
                     pos = ReadFiniteVector(r, "event position");

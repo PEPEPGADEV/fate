@@ -39,13 +39,13 @@ namespace Fbt.Core.Tests
             var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
 
             Assert.AreEqual(150.0f, HeiD.Of(hei).Cooldown, 1e-3f, "D cooldown must be 150 s");
-            Assert.AreEqual(12.0f, HeiQ.Of(hei).Cooldown, 1e-3f, "Q cooldown must be 12 s");
+            Assert.AreEqual(10.0f, HeiQ.Of(hei).Cooldown, 1e-3f, "Q cooldown must be 10 s");
             Assert.AreEqual(1, HeiQ.Of(hei).CombatLevel, "Q cable CombatLevel must be 1");
             Assert.AreEqual(1, HeiQRecast.Of(hei).CombatLevel, "Q2 cable recast CombatLevel must be 1");
             Assert.AreEqual(12.0f, HeiW.Of(hei).ChargeRestoreTime, 1e-3f, "W charge restore must be 12 s");
             Assert.AreEqual(15.0f, HeiE.Of(hei).Cooldown, 1e-3f, "E cooldown must be 15 s");
             Assert.AreEqual(36.0f, HeiR.Of(hei).Cooldown, 1e-3f, "R cooldown must be 36 s");
-            Assert.AreEqual(25.0f, HeiF.Of(hei).Cooldown, 1e-3f, "F cooldown must be 25 s");
+            Assert.AreEqual(30.0f, HeiF.Of(hei).Cooldown, 1e-3f, "F cooldown must be 30 s");
             Assert.AreEqual(40.0f, HeiT.Of(hei).Cooldown, 1e-3f, "T cooldown must be 40 s");
             Assert.AreEqual(500.0f, HeiCombo.Of(hei).Cooldown, 1e-3f, "G cooldown must be 500 s");
 
@@ -121,7 +121,10 @@ namespace Fbt.Core.Tests
             float farHpBefore = farFoe.Health;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, farFoe.Position + new Vector2(-300f, 0f))));
             Assert.IsTrue(r.ShadowBursting, "Shadow exit must run 5 R strikes before dashing out");
-            Run(sim, 0.85);
+            Run(sim, 0.35);
+            Assert.IsTrue(r.ShadowBursting);
+            Assert.AreEqual(farHpBefore, farFoe.Health, 1e-2f, "Red 1 burst strikes must accumulate without dealing HP damage before exit");
+            Run(sim, 0.55);
             Assert.IsFalse(r.ShadowBursting);
             Assert.AreEqual(700f, hei.CurrentMoveSpeed, 1e-2f);
             Assert.Less(farFoe.Health, farHpBefore);
@@ -266,13 +269,24 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(chargesBeforeRmb, net.Charges, "RMB AttackUnit on enemy must NOT spend a dagger charge");
             Assert.AreEqual(daggersBeforeRmb, net.Daggers.Count, "RMB AttackUnit on enemy must NOT throw/plant a dagger");
 
-            // A + LMB (Order.AttackMove) aimed at the enemy throws a dagger, deals attack damage, and plants at impact!
+            // A + LMB (Order.AttackMove) aimed at the enemy throws a dagger, deals 0.5x AGI physical damage, and plants at impact!
             float hpBeforeAtk = enemy.Health;
             int chargesBeforeAtk = net.Charges;
             Assert.IsTrue(sim.Apply(hei, Order.AttackMove(enemy.Position)));
-            Run(sim, 0.50);
+            float firstHitDelta = 0f;
+            for (int t = 0; t < TestTime.Ticks(0.50); t++)
+            {
+                sim.Step();
+                if (firstHitDelta <= 0f && enemy.Health < hpBeforeAtk)
+                {
+                    firstHitDelta = hpBeforeAtk - enemy.Health;
+                    break;
+                }
+            }
             Assert.Less(net.Charges, chargesBeforeAtk, "A-click AttackMove must spend 1 dagger charge");
-            Assert.Less(enemy.Health, hpBeforeAtk, "Dagger thrown via A-click AttackMove must damage enemy on hit");
+            float expectedDaggerHit = sim.EstimateHitDamage(hei, enemy, hei.Agility * 0.50f, magical: false);
+            Assert.AreEqual(expectedDaggerHit, firstHitDelta, 1.0f,
+                "Direct dagger throw hit must deal 0.5x AGI physical damage");
             Assert.IsTrue(net.Daggers.Any(d => Vector2.Distance(d.Position, enemy.Position) < 80f),
                 "Dagger thrown via A-click AttackMove must plant an electrified dagger at impact");
         }
@@ -1051,17 +1065,23 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(w.DaggerDiveActive, "mid-air A+LMB must NOT start full volley + Electric SS dive");
             Assert.IsTrue(w.IsAirborne, "mid-air A+LMB must preserve ongoing W flight");
 
-            // Refill to 6 charges & verify mid-air F bypasses F's 25s web cooldown to launch the full staggered volley + Electric SS!
+            // Refill to 6 charges & verify mid-air F switches to HeiFAirVolley with its own independent 15 s cooldown!
             net.RefillCharges(hei);
+            var airVolley = HeiFAirVolley.Of(hei);
+            Assert.IsNotNull(airVolley, "Hei must have separate HeiFAirVolley ability for W+F");
+            Assert.AreSame(airVolley, sim.ActiveForm(hei, fIdx), "Airborne W with Yellow 4 must swap slot F to HeiFAirVolley");
             f.CooldownRemaining = 12.0f;
-            Assert.IsTrue(f.CanBypassCooldown(hei), "airborne Yellow 4 F must bypass F web cooldown");
+            Assert.IsTrue(airVolley.IsReady, "Airborne HeiFAirVolley cooldown must be independent of ground HeiF cooldown");
+            Assert.IsTrue(f.CanBypassCooldown(hei), "airborne Yellow 4 F must bypass F web cooldown while HeiFAirVolley is ready");
             Assert.IsTrue(f.CanUseInCurrentState(sim, hei));
 
             Vector2 targetSpot = enemy.Position;
             float hpBefore = enemy.Health;
             uint lastEvId = sim.Events.Count > 0 ? sim.Events[sim.Events.Count - 1].Id : 0u;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(fIdx, targetSpot)));
-            Assert.AreEqual(12.0f, f.CooldownRemaining, 1e-3f, "airborne F volley must not reset or alter F web cooldown");
+            Assert.AreEqual(12.0f, f.CooldownRemaining, 1e-3f, "airborne F volley must not reset or alter ground F web cooldown");
+            Assert.AreEqual(HeiTalents.DaggerVolleyCooldown, airVolley.CooldownRemaining, 0.05f,
+                "airborne W+F must start its own separate 30 s cooldown on HeiFAirVolley");
             Assert.AreEqual(5, net.Charges, "dagger #0 must fire immediately on airborne F with zero input lag");
             Assert.IsTrue(w.DaggerDiveActive);
             Assert.IsTrue(w.DaggerVolleyThrowing);
@@ -1137,8 +1157,27 @@ namespace Fbt.Core.Tests
             Assert.IsFalse(w.DaggerDiveActive);
             Assert.AreEqual(6, net.Daggers.Count, "all 6 thrown daggers must plant around the target center");
             float expectedBaseSlam = sim.EstimateHitDamage(hei, enemy, w.RawSlamDamage(hei), magical: true);
-            Assert.Greater(hpBefore - enemy.Health, expectedBaseSlam * 2.0f,
+            float expectedElectricSlam = sim.EstimateHitDamage(hei, enemy,
+                w.RawSlamDamage(hei) + hei.Agility * 6 * HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger, magical: true);
+            Assert.GreaterOrEqual(hpBefore - enemy.Health, expectedElectricSlam - 1.5f,
+                "6-dagger electric SS slam must include full 6-dagger bonus damage on top of tripled SS slam");
+            Assert.Greater(hpBefore - enemy.Health, expectedBaseSlam * 1.45f,
                 "6-dagger electric SS slam must deal substantially more damage than a normal SS slam");
+
+            // After landing, ground HeiF is unaffected by HeiFAirVolley's cooldown, while re-entering air still enforces HeiFAirVolley CD!
+            f.CooldownRemaining = 0f;
+            Assert.AreSame(f, sim.ActiveForm(hei, fIdx), "On ground, slot F must show ground HeiF");
+            Assert.IsTrue(f.CanUseInCurrentState(sim, hei), "Ground HeiF must stay usable while HeiFAirVolley is on cooldown");
+            Assert.Greater(airVolley.CooldownRemaining, 10f, "HeiFAirVolley must still be on its own cooldown");
+
+            net.RefillCharges(hei);
+            w.RefillCharges(hei);
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(wIdx, new Vector2(320f, 0f), 260f)));
+            Run(sim, 0.35);
+            Assert.IsTrue(w.IsAirborne);
+            Assert.AreSame(airVolley, sim.ActiveForm(hei, fIdx));
+            Assert.IsFalse(airVolley.CanUseInCurrentState(sim, hei), "Second airborne W+F must be blocked while HeiFAirVolley is on CD");
+            Assert.IsFalse(sim.Apply(hei, Order.Cast(fIdx, enemy.Position)), "Casting W+F while HeiFAirVolley is on CD must fail");
         }
     }
 }

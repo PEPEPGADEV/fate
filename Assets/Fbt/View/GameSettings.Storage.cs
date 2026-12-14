@@ -94,6 +94,7 @@ namespace Fbt.View
             selectMasterBind = LoadActionBind(KeySelectMasterStr, null, Key.None, DefaultSelectMasterBind);
             scoreboardBind = LoadActionBind(KeyScoreboardStr, null, Key.None, DefaultScoreboardBind);
             pauseMatchBind = LoadActionBind(KeyPauseMatchStr, null, Key.None, DefaultPauseMatchBind);
+            pingBind = LoadActionBind(KeyPingStr, null, Key.None, DefaultPingBind);
             SyncLegacyKeyFields();
 
             defaultCastMode = ClampGlobalCastMode((CastMode)getInt(KeyDefaultCastMode, (int)CastMode.Quick));
@@ -256,6 +257,7 @@ namespace Fbt.View
                     WriteActionBind(ActionBinding.SelectMaster, DefaultSelectMasterBind);
                     WriteActionBind(ActionBinding.Scoreboard, DefaultScoreboardBind);
                     WriteActionBind(ActionBinding.PauseMatch, DefaultPauseMatchBind);
+                    WriteActionBind(ActionBinding.Ping, DefaultPingBind);
                     SyncLegacyKeyFields();
                     break;
                 case "firstperson":

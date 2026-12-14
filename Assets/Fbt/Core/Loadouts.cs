@@ -249,6 +249,8 @@ namespace Fbt.Core
         static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
+        // Q W E D F R(HeraclesCharge, unlocked by Master Upgrade) T(Provision) G(ManaRestore).
+        static readonly int[] IlyasvielSlots = { 0, 1, 2, 3, 4, 8, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
         static readonly int[] ShiroSlots = { 0, 1, 2, 3, 4, 5, -1, 6 };
 
@@ -266,7 +268,8 @@ namespace Fbt.Core
             Billy => BillySlots,
             Ricardo => RicardoSlots,
             Bruno => BrunoSlots,
-            Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
+            Kiritsugu or Rin or Len => MasterSlots,
+            Ilyasviel => IlyasvielSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
         };
@@ -419,10 +422,13 @@ namespace Fbt.Core
                     hq.Recast.Primary = hq;
                     hq.Recast.CastFrom = hq;
                     unit.AddAbility(HeiR.FromData());
-                    unit.AddAbility(HeiF.FromData());
+                    var hf = unit.AddAbility(HeiF.FromData());
                     unit.AddAbility(HeiT.FromData());
                     unit.AddAbility(HeiCombo.FromData());
                     unit.AddAbility(HeiDaggerNetwork.FromData());
+                    hf.AirVolley = unit.AddAbility(HeiFAirVolley.FromData());
+                    hf.AirVolley.Primary = hf;
+                    hf.AirVolley.CastFrom = hf;
                     return;
                 case Billy:
                     var billyQ = unit.AddAbility(BillyQ.FromData());
@@ -485,14 +491,14 @@ namespace Fbt.Core
                 case Ilyasviel:
                 case Len:
                 case Shiro:
-                    var q = unit.AddAbility(SealDelayedTeleport.FromData());
+                    unit.AddAbility(SealDelayedTeleport.FromData());
                     unit.AddAbility(SealShortTeleport.FromData());
                     unit.AddAbility(SealRecoveryBurst.FromData());
                     unit.AddAbility(SealProtection.FromData());
                     Ability masterF = unit.Loadout switch
                     {
                         Kiritsugu => KiritsuguShot.FromData(),
-                        Rin => RinBarrage.FromData(),
+                        Rin => RinBoundedField.FromData(),
                         Ilyasviel => IlyasvielBlessing.FromData(),
                         Shiro => ShiroSwordBarrage.FromData(),
                         _ => LenDream.FromData(),
@@ -503,8 +509,7 @@ namespace Fbt.Core
                     unit.AddAbility(new MasterCoreAbility());
                     if (unit.Loadout == Ilyasviel)
                     {
-                        q.UpgradedQ = unit.AddAbility(HeraclesCharge.FromData());
-                        q.UpgradedQ.CastFrom = q;
+                        unit.AddAbility(HeraclesCharge.FromData());
                     }
                     else if (unit.Loadout == Len)
                     {

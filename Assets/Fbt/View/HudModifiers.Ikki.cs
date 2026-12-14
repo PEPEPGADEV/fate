@@ -128,6 +128,28 @@ namespace Fbt.View
                         : null,
                 });
             }
+
+            if (IkkiBookEmpowerModifier.Of(unit) is IkkiBookEmpowerModifier empower)
+            {
+                var qVis = unit.Abilities.Count > 0 ? AbilityVisual.For(unit.Abilities[0]) : null;
+                var icon = qVis?.IconTexture;
+                results.Add(new HudBuffInfo
+                {
+                    Key = "ikki-book-empower",
+                    Kind = HudBuffKind.Buff,
+                    Icon = icon,
+                    Glyph = icon == null ? "Q+" : null,
+                    Badge = $"+{IkkiTalents.BookMasteryEmpoweredQDamageBonusPct:0}%",
+                    Remaining = empower.Remaining,
+                    Fraction = IkkiTalents.BookMasteryEmpoweredQDuration > 0f
+                        ? Mathf.Clamp01(empower.Remaining / IkkiTalents.BookMasteryEmpoweredQDuration)
+                        : -1f,
+                    Title = "Тайны книги — Усиленный удар",
+                    Description = includeTooltipText
+                        ? $"Следующий «Удар» (Q) наносит +{IkkiTalents.BookMasteryEmpoweredQDamageBonusPct:0}% урона."
+                        : null,
+                });
+            }
         }
     }
 }

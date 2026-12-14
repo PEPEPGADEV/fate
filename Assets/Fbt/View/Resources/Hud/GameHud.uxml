@@ -233,20 +233,24 @@
                             </ui:VisualElement>
                             <ui:VisualElement name="base-shop-grid" class="base-shop-grid" />
                             <ui:VisualElement class="popover-divider" picking-mode="Ignore" />
-                            <ui:Label text="РЕЛИКВИЯ ГЕРОЯ" class="shop-section-title" />
-                            <ui:VisualElement name="relic-offer" class="relic-offer">
-                                <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
-                                <ui:VisualElement name="relic-offer-info" picking-mode="Ignore">
-                                    <ui:Label name="relic-offer-title" text="Реликвия героя" class="relic-offer-title" picking-mode="Ignore" />
-                                    <ui:Label name="relic-offer-cost" text="10 000 зол." class="relic-offer-cost" picking-mode="Ignore" />
-                                    <ui:Label name="relic-offer-status" text="" class="relic-offer-status" picking-mode="Ignore" />
+                            <ui:VisualElement name="shop-footer-row" class="shop-footer-row">
+                                <ui:VisualElement name="relic-shop-section" class="shop-relic-section">
+                                    <ui:Label text="РЕЛИКВИЯ ГЕРОЯ" class="shop-section-title" />
+                                    <ui:VisualElement name="relic-offer" class="relic-offer">
+                                        <ui:VisualElement name="relic-offer-icon" class="relic-offer-icon" picking-mode="Ignore" />
+                                        <ui:VisualElement name="relic-offer-info" class="relic-offer-info" picking-mode="Ignore">
+                                            <ui:Label name="relic-offer-title" text="Реликвия героя" class="relic-offer-title" picking-mode="Ignore" />
+                                            <ui:Label name="relic-offer-cost" text="10 000 зол." class="relic-offer-cost" picking-mode="Ignore" />
+                                            <ui:Label name="relic-offer-status" text="" class="relic-offer-status" picking-mode="Ignore" />
+                                        </ui:VisualElement>
+                                        <ui:Button name="buy-relic-btn" text="КУПИТЬ" class="primary relic-buy-btn" />
+                                    </ui:VisualElement>
                                 </ui:VisualElement>
-                                <ui:Button name="buy-relic-btn" text="КУПИТЬ" class="primary relic-buy-btn" />
                             </ui:VisualElement>
                         </ui:VisualElement>
                     </ui:VisualElement>
 
-                    <ui:VisualElement class="right-top-actions">
+                    <ui:VisualElement name="right-top-actions" class="right-top-actions">
                         <ui:Button name="grail-toggle-btn" text="ГРААЛЬ" class="grail-top-btn" />
                         <ui:Button name="talent-toggle-btn" text="ТАЛАНТЫ" class="talent-top-btn" />
                         <ui:Button name="black-market-btn" text="РЫНОК" class="market-top-btn" />

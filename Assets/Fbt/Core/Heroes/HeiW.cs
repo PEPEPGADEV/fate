@@ -76,7 +76,7 @@ namespace Fbt.Core
         public int SlamCombatLevel { get; set; } = 1;
         public float SlamRadius { get; set; } = 260f;
         public float SlamStunDuration { get; set; } = 0.65f;
-        public float SlamDamageAgiMult { get; set; } = 1.15f;
+        public float SlamDamageAgiMult { get; set; } = 2.75f;
 
         struct AirComboTargetCooldown
         {
@@ -238,7 +238,7 @@ namespace Fbt.Core
                 SlamCombatLevel = Math.Max(1, (int)Kv1.Float(v, "slam_combat_level", 1f)),
                 SlamRadius = Math.Max(60f, Kv1.Float(v, "slam_radius", 260f)),
                 SlamStunDuration = Math.Max(0f, Kv1.Float(v, "slam_stun_duration", 0.65f)),
-                SlamDamageAgiMult = Math.Max(0f, Kv1.Float(v, "slam_damage_agi_mult", 1.15f)),
+                SlamDamageAgiMult = Math.Max(0f, Kv1.Float(v, "slam_damage_agi_mult", 2.75f)),
             };
         }
 

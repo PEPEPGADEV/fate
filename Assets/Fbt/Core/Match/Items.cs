@@ -36,6 +36,53 @@ namespace Fbt.Core
         HeiRelic = 30,
         Kaleidoscope = 31,
         Squash = 32,
+        MegaPigShroom = 33,
+        MegaStrashilkaSquash = 34,
+        MegaBlinkShroom = 35,
+        MegaShadowGuard = 36,
+    }
+
+    public enum ItemCombineFailReason : byte
+    {
+        None = 0,
+        NotShiroMaster = 1,
+        NoRecipe = 2,
+        MissingIngredient = 3,
+        StashRequiresBase = 4,
+        NoRoom = 5,
+        Unavailable = 6,
+    }
+
+    public readonly struct ItemSynthesisRecipe
+    {
+        public readonly ItemId First;
+        public readonly ItemId Second;
+        public readonly ItemId Result;
+
+        public ItemSynthesisRecipe(ItemId first, ItemId second, ItemId result)
+        {
+            First = first;
+            Second = second;
+            Result = result;
+        }
+
+        public bool Matches(ItemId a, ItemId b) => (First == a && Second == b) || (First == b && Second == a);
+        public ItemId OtherOf(ItemId id) => First == id ? Second : Second == id ? First : ItemId.None;
+    }
+
+    public enum ItemTransferFailReason : byte
+    {
+        None = 0,
+        InvalidUnit = 1,
+        MatchEnded = 2,
+        InvalidSlot = 3,
+        NotShareable = 4,
+        StashRequiresBase = 5,
+        NotAlive = 6,
+        SenderBlocked = 7,
+        RecipientBlocked = 8,
+        OutOfRange = 9,
+        NoRoom = 10,
     }
 
     public enum ItemTargetKind : byte
@@ -113,11 +160,26 @@ namespace Fbt.Core
         public const string KaleidoscopeKey = "item_kaleidoscope";
         public const string SquashKey = "item_squash";
 
-        public const ItemId MaxItemId = ItemId.Squash;
+        public const ItemId MaxItemId = ItemId.MegaShadowGuard;
+
+        public const float MegaShadowGuardCooldown = 25f;
+        public const float MegaShadowGuardDefenseDuration = 4f;
+        public const float MegaStrashilkaSquashPopDuration = 0.30f;
+
+        /// <summary>Emiya Shirou's item synthesis recipes (2 items → 1 mega-item).</summary>
+        public static readonly ItemSynthesisRecipe[] SynthesisRecipes =
+        {
+            new ItemSynthesisRecipe(ItemId.FatePig, ItemId.DoomShroom, ItemId.MegaPigShroom),
+            new ItemSynthesisRecipe(ItemId.Strashilka, ItemId.Squash, ItemId.MegaStrashilkaSquash),
+            new ItemSynthesisRecipe(ItemId.BlinkDagger, ItemId.DoomShroom, ItemId.MegaBlinkShroom),
+            new ItemSynthesisRecipe(ItemId.GuardCharm, ItemId.VanishStep, ItemId.MegaShadowGuard),
+        };
 
         public const int ObserverWardMaxStock = 5;
         public const int SentryWardMaxStock = 10;
         public const float WardRestockInterval = 60f;
+        /// <summary>Maximum distance (game units) between allies for direct item handoff outside own base.</summary>
+        public const float ItemTransferRange = 600f;
 
         public const float TohsakaGuardHealFraction = 0.25f;
         public const float TohsakaGuardMagicResist = 0.15f;
@@ -140,7 +202,6 @@ namespace Fbt.Core
             ItemId.Bat,
             ItemId.Kawarimi,
             ItemId.DoomShroom,
-            ItemId.Squash,
             ItemId.WardObserver,
             ItemId.WardSentry,
             ItemId.DustOfAppearance,
@@ -156,6 +217,7 @@ namespace Fbt.Core
             ItemId.Contract,
             ItemId.Strashilka,
             ItemId.CraftBeer,
+            ItemId.Squash,
         };
 
         public static readonly ItemId[] ProjectionSpecialItems =
@@ -169,6 +231,7 @@ namespace Fbt.Core
         static readonly int[] combatLevels = new int[(int)MaxItemId + 1];
         static readonly bool[] sellable = new bool[(int)MaxItemId + 1];
         static readonly bool[] droppable = new bool[(int)MaxItemId + 1];
+        static readonly bool[] shareable = new bool[(int)MaxItemId + 1];
 
         static int relicCost;
         static float ikkiRelicDuration, ikkiRelicBonusAgility, zenitsuRelicMarkChargeGain;
@@ -259,11 +322,11 @@ namespace Fbt.Core
             wardSentryLifetime = AbilityVal(WardSentryKey, "lifetime", 420f);
             wardSentryTrueSightRange = AbilityVal(WardSentryKey, "true_sight_range", 1050f);
 
-            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 90f);
+            danteClockCooldown = AbilityVal(DanteClockKey, "custom_cooldown", 180f);
             danteClockDuration = AbilityVal(DanteClockKey, "duration", 5f);
 
             blinkDaggerCooldown = AbilityVal(BlinkDaggerKey, "custom_cooldown", 15f);
-            blinkDaggerRange = AbilityVal(BlinkDaggerKey, "blink_range", 800f);
+            blinkDaggerRange = AbilityVal(BlinkDaggerKey, "blink_range", 700f);
             blinkDaggerInvisDuration = AbilityVal(BlinkDaggerKey, "invisibility_duration", 1f);
 
             strashilkaRadius = AbilityVal(StrashilkaKey, "radius", 300f);
@@ -349,6 +412,11 @@ namespace Fbt.Core
             costs[(int)ItemId.BillyRelic] = relicCost;
             costs[(int)ItemId.RicardoRelic] = relicCost;
             costs[(int)ItemId.HeiRelic] = relicCost;
+            for (int i = 0; i < SynthesisRecipes.Length; i++)
+            {
+                var r = SynthesisRecipes[i];
+                costs[(int)r.Result] = costs[(int)r.First] + costs[(int)r.Second];
+            }
 
             Array.Clear(castRanges, 0, castRanges.Length);
             castRanges[(int)ItemId.PigBrick] = KvFloat(PigBrickKey, "AbilityCastRange", 585f);
@@ -359,6 +427,9 @@ namespace Fbt.Core
             castRanges[(int)ItemId.Strashilka] = KvFloat(StrashilkaKey, "AbilityCastRange", 400f);
             castRanges[(int)ItemId.Squash] = KvFloat(SquashKey, "AbilityCastRange", 450f);
             castRanges[(int)ItemId.BlinkDagger] = blinkDaggerRange;
+            castRanges[(int)ItemId.MegaStrashilkaSquash] = castRanges[(int)ItemId.Strashilka];
+            castRanges[(int)ItemId.MegaBlinkShroom] = blinkDaggerRange;
+            castRanges[(int)ItemId.MegaShadowGuard] = vanishStepBlinkRange;
 
             Array.Clear(combatLevels, 0, combatLevels.Length);
             combatLevels[(int)ItemId.PigBrick] = (int)KvFloat(PigBrickKey, "CombatLevel", 1f);
@@ -366,9 +437,13 @@ namespace Fbt.Core
             combatLevels[(int)ItemId.GuardCharm] = (int)KvFloat(GuardCharmKey, "CombatLevel", 1f);
             combatLevels[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "CombatLevel", 3f);
             combatLevels[(int)ItemId.Squash] = (int)KvFloat(SquashKey, "CombatLevel", 2f);
+            combatLevels[(int)ItemId.MegaPigShroom] = combatLevels[(int)ItemId.FatePig];
+            combatLevels[(int)ItemId.MegaStrashilkaSquash] = combatLevels[(int)ItemId.Squash];
+            combatLevels[(int)ItemId.MegaShadowGuard] = combatLevels[(int)ItemId.GuardCharm];
 
             Array.Clear(sellable, 0, sellable.Length);
             Array.Clear(droppable, 0, droppable.Length);
+            Array.Clear(shareable, 0, shareable.Length);
             CacheItemFlags(ItemId.PigBrick, PigBrickKey, defaultDroppable: true);
             CacheItemFlags(ItemId.PigBrickPoint, PigBrickPointKey, defaultDroppable: true);
             CacheItemFlags(ItemId.GuardCharm, GuardCharmKey, defaultDroppable: true);
@@ -386,7 +461,7 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.FatePig, FatePigKey, defaultDroppable: true);
             CacheItemFlags(ItemId.DanteClock, DanteClockKey, defaultDroppable: true);
             CacheItemFlags(ItemId.BlinkDagger, BlinkDaggerKey, defaultDroppable: true);
-            CacheItemFlags(ItemId.Contract, ContractKey, defaultDroppable: true);
+            CacheItemFlags(ItemId.Contract, ContractKey, defaultDroppable: true, defaultShareable: false);
             CacheItemFlags(ItemId.Strashilka, StrashilkaKey, defaultDroppable: true);
             CacheItemFlags(ItemId.CraftBeer, CraftBeerKey, defaultDroppable: true);
             CacheItemFlags(ItemId.IkkiRelic, IkkiRelicKey, defaultDroppable: false);
@@ -400,12 +475,24 @@ namespace Fbt.Core
             CacheItemFlags(ItemId.HeiRelic, HeiRelicKey, defaultDroppable: false);
             CacheItemFlags(ItemId.ZelretchSword, ZelretchSwordKey, defaultDroppable: false);
             CacheItemFlags(ItemId.BlackMarketGuard, BlackMarketGuardKey, defaultDroppable: false);
+            for (int i = 0; i < SynthesisRecipes.Length; i++)
+            {
+                int idx = (int)SynthesisRecipes[i].Result;
+                sellable[idx] = true;
+                droppable[idx] = true;
+                shareable[idx] = true;
+            }
         }
 
-        static void CacheItemFlags(ItemId id, string key, bool defaultDroppable)
+        static void CacheItemFlags(ItemId id, string key, bool defaultDroppable, bool? defaultShareable = null)
         {
             sellable[(int)id] = KvFloat(key, "ItemSellable", defaultDroppable ? 1f : 0f) > 0f;
             droppable[(int)id] = KvFloat(key, "ItemDroppable", defaultDroppable ? 1f : 0f) > 0f;
+            bool fallbackShare = defaultShareable ?? defaultDroppable;
+            if (HeroData.HasAbility(key) && HeroData.Ability(key).TryGetValue("ItemShareability", out var raw) && raw is string s)
+                shareable[(int)id] = string.Equals(s, "ITEM_FULLY_SHAREABLE", StringComparison.OrdinalIgnoreCase);
+            else
+                shareable[(int)id] = fallbackShare;
         }
 
         public static ItemTargetKind TargetKindOf(ItemId id) => id switch
@@ -429,6 +516,10 @@ namespace Fbt.Core
             ItemId.BlinkDagger => ItemTargetKind.Point,
             ItemId.Strashilka => ItemTargetKind.Point,
             ItemId.Squash => ItemTargetKind.Point,
+            ItemId.MegaPigShroom => ItemTargetKind.Point,
+            ItemId.MegaStrashilkaSquash => ItemTargetKind.Point,
+            ItemId.MegaBlinkShroom => ItemTargetKind.Point,
+            ItemId.MegaShadowGuard => ItemTargetKind.Point,
             ItemId.PigBrick => ItemTargetKind.UnitEnemy,
             _ => ItemTargetKind.None,
         };
@@ -456,7 +547,17 @@ namespace Fbt.Core
         public static bool UsableInBuyPhase(ItemId id) => id == ItemId.Contract;
 
         /// <summary>Items forbidden from Emiya Shirou's Projection crafting.</summary>
-        public static bool IsProjectionForbidden(ItemId id) => id == ItemId.BlackMarketGuard;
+        public static bool IsProjectionForbidden(ItemId id) => id == ItemId.BlackMarketGuard || id == ItemId.CraftBeer;
+
+        /// <summary>True for items whose Shirou-projected copy is single-use and shatters with sound after one activation.</summary>
+        public static bool BreaksAfterSingleUseWhenProjected(ItemId id) =>
+            IsBlackMarketExclusive(id) && IsActive(id);
+
+        /// <summary>Starting charge count for an item, granting 1 charge to single-use Shirou projections (Zelretch Sword, Black Market actives).</summary>
+        public static ushort InitialChargesFor(ItemId id, bool projected) =>
+            projected && (id == ItemId.ZelretchSword || BreaksAfterSingleUseWhenProjected(id))
+                ? Math.Max((ushort)1, InitialCharges(id))
+                : InitialCharges(id);
 
         public static bool HasShopStock(ItemId id) => id == ItemId.WardObserver || id == ItemId.WardSentry;
 
@@ -477,7 +578,7 @@ namespace Fbt.Core
         public static bool IsBaseShopItem(ItemId id) => id switch
         {
             ItemId.PigBrick or ItemId.PigBrickPoint or ItemId.GuardCharm or ItemId.VanishStep or ItemId.Kaleidoscope
-                or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi or ItemId.DoomShroom or ItemId.Squash
+                or ItemId.TohsakaTokiomi or ItemId.Bat or ItemId.Kawarimi or ItemId.DoomShroom
                 or ItemId.WardObserver or ItemId.WardSentry or ItemId.DustOfAppearance
                 or ItemId.TeterivBeer => true,
             _ => false,
@@ -492,13 +593,56 @@ namespace Fbt.Core
         public static bool IsBlackMarketExclusive(ItemId id) => id switch
         {
             ItemId.FatePig or ItemId.DanteClock or ItemId.BlackMarketGuard
-                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.CraftBeer => true,
+                or ItemId.BlinkDagger or ItemId.Contract or ItemId.Strashilka or ItemId.CraftBeer
+                or ItemId.Squash => true,
             _ => false,
         };
 
+        public static bool IsMegaItem(ItemId id) => id switch
+        {
+            ItemId.MegaPigShroom or ItemId.MegaStrashilkaSquash or ItemId.MegaBlinkShroom or ItemId.MegaShadowGuard => true,
+            _ => false,
+        };
+
+        public static bool TryFindSynthesisRecipe(ItemId a, ItemId b, out ItemSynthesisRecipe recipe)
+        {
+            for (int i = 0; i < SynthesisRecipes.Length; i++)
+            {
+                if (SynthesisRecipes[i].Matches(a, b))
+                {
+                    recipe = SynthesisRecipes[i];
+                    return true;
+                }
+            }
+            recipe = default;
+            return false;
+        }
+
+        public static bool TryGetSynthesisRecipeForResult(ItemId result, out ItemSynthesisRecipe recipe)
+        {
+            for (int i = 0; i < SynthesisRecipes.Length; i++)
+            {
+                if (SynthesisRecipes[i].Result == result)
+                {
+                    recipe = SynthesisRecipes[i];
+                    return true;
+                }
+            }
+            recipe = default;
+            return false;
+        }
+
+        public static bool HasSynthesisRecipeForIngredient(ItemId id)
+        {
+            for (int i = 0; i < SynthesisRecipes.Length; i++)
+                if (SynthesisRecipes[i].First == id || SynthesisRecipes[i].Second == id) return true;
+            return false;
+        }
+
         public static bool IsStackable(ItemId id) =>
             id == ItemId.WardObserver || id == ItemId.WardSentry || id == ItemId.DustOfAppearance || id == ItemId.TeterivBeer
-            || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig || id == ItemId.Squash;
+            || id == ItemId.PigBrick || id == ItemId.PigBrickPoint || id == ItemId.FatePig || id == ItemId.Squash
+            || id == ItemId.MegaPigShroom;
 
         public static ushort MaxStackCharges(ItemId id) => IsStackable(id) ? ushort.MaxValue : InitialCharges(id);
 
@@ -528,12 +672,14 @@ namespace Fbt.Core
         public static int CombatLevelOf(ItemId id) { EnsureCache(); return (uint)id < (uint)combatLevels.Length ? combatLevels[(int)id] : 0; }
         public static bool IsSellable(ItemId id) { EnsureCache(); return (uint)id < (uint)sellable.Length && sellable[(int)id]; }
         public static bool IsDroppable(ItemId id) { EnsureCache(); return (uint)id < (uint)droppable.Length && droppable[(int)id]; }
+        public static bool IsShareable(ItemId id) { EnsureCache(); return (uint)id < (uint)shareable.Length && shareable[(int)id]; }
 
         public static float AreaHint(ItemId id) => id switch
         {
             ItemId.WardSentry => WardSentryTrueSightRange,
             ItemId.Strashilka => StrashilkaRadius,
             ItemId.Squash => SquashDetectionRadius,
+            ItemId.MegaStrashilkaSquash => StrashilkaRadius,
             _ => 0f,
         };
 
@@ -655,6 +801,9 @@ namespace Fbt.Core
             ItemId.DoomShroom => 1,
             ItemId.Squash => 1,
             ItemId.CraftBeer => 1,
+            ItemId.MegaPigShroom => 1,
+            ItemId.MegaStrashilkaSquash => 1,
+            ItemId.MegaBlinkShroom => 1,
             _ => 0,
         };
 
@@ -678,6 +827,9 @@ namespace Fbt.Core
             ItemId.DoomShroom => DoomShroomCooldown,
             ItemId.Squash => SquashCooldown,
             ItemId.CraftBeer => CraftBeerCooldown,
+            ItemId.MegaPigShroom => FatePigCooldown,
+            ItemId.MegaBlinkShroom => BlinkDaggerCooldown,
+            ItemId.MegaShadowGuard => MegaShadowGuardCooldown,
             _ => 0f,
         };
     }

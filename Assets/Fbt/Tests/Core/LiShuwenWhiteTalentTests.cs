@@ -51,7 +51,7 @@ namespace Fbt.Core.Tests
             return null;
         }
 
-        static float ExpectedShreddedDamage(Unit li, float startStat, float startMr, bool scalesWithAgi, params float[] multipliers)
+        static float ExpectedShreddedDamage(Unit li, float startStat, float startMr, int statCount, params float[] multipliers)
         {
             var d = LiShuwenD.Of(li);
             float mrStep = d?.ShredMagicResistPerTick ?? 0f;
@@ -59,10 +59,9 @@ namespace Fbt.Core.Tests
             float statPerDest = d?.DestructionStatsPerPoint ?? 0f;
             float dest = 0f;
             float total = 0f;
-            float destMult = scalesWithAgi ? 1f : 0f;
             for (int i = 0; i < multipliers.Length; i++)
             {
-                float stat = startStat + dest * statPerDest * destMult;
+                float stat = startStat + dest * statPerDest * statCount;
                 float hit = stat * multipliers[i] * (1f - (startMr - i * mrStep));
                 total += hit;
                 dest = Math.Min(d.DestructionMax, dest + (hit / 100f) * destGain);
@@ -186,7 +185,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(qStun, "Q wall-slam must stun target");
             Assert.AreEqual(q.WallStunDuration + 0.35f, qStun.Remaining, 1e-3f);
             Assert.AreEqual(
-                ExpectedShreddedDamage(qLi, qLi.BaseStrength, qEnemy.BaseMagicResistance, false, q.MaxDamageMultiplier, q.WallDamageMultiplier + 1.0f),
+                ExpectedShreddedDamage(qLi, qLi.BaseStrength, qEnemy.BaseMagicResistance, 1, q.MaxDamageMultiplier, q.WallDamageMultiplier + 1.0f),
                 qStartHp - qEnemy.Health, 1.0f);
 
             // 2. W wall-slam.
@@ -204,7 +203,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(wStun);
             Assert.AreEqual(w.WallStunDuration + 0.35f, wStun.Remaining, 1e-3f);
             Assert.AreEqual(
-                ExpectedShreddedDamage(wLi, wLi.BaseStrength, wEnemy.BaseMagicResistance, false, w.DamageMultiplier, w.WallDamageMultiplier + 1.0f),
+                ExpectedShreddedDamage(wLi, wLi.BaseStrength, wEnemy.BaseMagicResistance, 1, w.DamageMultiplier, w.WallDamageMultiplier + 1.0f),
                 wStartHp - wEnemy.Health, 1.0f);
 
             // 3. E wall-slam.
@@ -222,7 +221,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(eStun);
             Assert.AreEqual(e.WallStunDuration + 0.35f, eStun.Remaining, 1e-3f);
             Assert.AreEqual(
-                ExpectedShreddedDamage(eLi, eLi.BaseStrength, eEnemy.BaseMagicResistance, false, e.DamageMultiplier, e.WallDamageMultiplier + 1.0f),
+                ExpectedShreddedDamage(eLi, eLi.BaseStrength, eEnemy.BaseMagicResistance, 1, e.DamageMultiplier, e.WallDamageMultiplier + 1.0f),
                 eStartHp - eEnemy.Health, 1.0f);
 
             // 4. E + TwinBarge sandwich wall-slam in open space (no nav wall).
@@ -242,7 +241,7 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(sStun);
             Assert.AreEqual(sE.WallStunDuration + 0.35f, sStun.Remaining, 1e-3f);
             Assert.AreEqual(
-                ExpectedShreddedDamage(sLi, sLi.BaseStrength, sEnemy.BaseMagicResistance, false, sE.DamageMultiplier, sE.WallDamageMultiplier + 1.0f),
+                ExpectedShreddedDamage(sLi, sLi.BaseStrength, sEnemy.BaseMagicResistance, 1, sE.DamageMultiplier, sE.WallDamageMultiplier + 1.0f),
                 sStartHp - sEnemy.Health, 1.0f);
 
             // 5. TwinBarge sandwich defense blockedDamage estimate reflects WallCrusher in both clone-second and real-second paths.
@@ -336,7 +335,7 @@ namespace Fbt.Core.Tests
             float baseDealt = baseHp - baseEnemy.Health;
             float talDealt = talHp - talEnemy.Health;
             float statSum = talLi.BaseStrength + talLi.BaseAgility;
-            float expectedTal = ExpectedShreddedDamage(talLi, statSum, talEnemy.BaseMagicResistance, scalesWithAgi: true,
+            float expectedTal = ExpectedShreddedDamage(talLi, statSum, talEnemy.BaseMagicResistance, statCount: 2,
                 2.875f * 0.15f, 2.875f * 0.20f, 2.875f * 0.25f, 2.875f * 0.40f);
             Assert.AreEqual(expectedTal, talDealt, 1.5f);
             Assert.Greater(talDealt, baseDealt + statSum * LiShuwenTalents.OneInchDamageBonus * (1f - talEnemy.BaseMagicResistance),
@@ -448,7 +447,7 @@ namespace Fbt.Core.Tests
 
             for (int i = 0; i < TestTime.Ticks(3.0f) && (rLi.Casting != null || rAb.Active); i++) rSim.Step();
             Assert.IsFalse(rAb.Active);
-            float expectedR = ExpectedShreddedDamage(rLi, rLi.BaseAgility, rEnemy.BaseMagicResistance, true,
+            float expectedR = ExpectedShreddedDamage(rLi, rLi.BaseAgility, rEnemy.BaseMagicResistance, 1,
                 0.845f, 0.845f, 0.845f, 0.845f, 0.845f, 0.845f);
             Assert.AreEqual(expectedR, rStartHp - rEnemy.Health, 1.5f);
 

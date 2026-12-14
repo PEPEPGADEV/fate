@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Numerics;
 
 namespace Fbt.Core
 {
@@ -57,14 +58,20 @@ namespace Fbt.Core
         public const float CursedShuraCastPenaltyStep = 0.05f;
         public const int CursedShuraCastPenaltyIntervalStacks = 10;
 
+        public const float BookMasteryInvisibilityDuration = 1.5f;
+        public const int BookMasteryBookWLevelBonus = 1;
+        public const float BookMasteryBookWParryInvisDuration = 1.0f;
+        public const float BookMasteryEmpoweredQDamageBonusPct = 25f;
+        public const float BookMasteryEmpoweredQDuration = 2.0f;
+
         // Yellow talents (8..11)
         /// <summary>T charges a search radius up to 500 to teleport behind the nearest enemy at strike range; D becomes clickable (45s CD, 3s no-CD window, -0.5s/proc; passive CD 20s -> 15s).</summary>
         public const int PhantomStrike = 8;
-        /// <summary>Q deals Pure damage (default Magical); parrying resets Q cooldown; adds deflect parry to W, T, and E2 (default block only).</summary>
+        /// <summary>Q deals Pure damage (default Magical); parrying resets Q cooldown, adds deflect parry to W, T, and E2 (default block only), and redirects parried dashes/projectiles toward the nearest visible ally of the attacker.</summary>
         public const int BladeParry = 9;
         /// <summary>Unlocks F-F boost dash; Shura blink resets on W, E2, and T hits in addition to Q.</summary>
         public const int ShuraMastery = 10;
-        /// <summary>Upgrades Book QWE: adds invisibility to Book E (removed by default) and Book Q, and sets Ikki's parries to max LVL 5.</summary>
+        /// <summary>Upgrades Book QWE: Book Q gets 1.5s invisibility and passes through walls; Book W gains +1 LVL and deflecting resets Book W CD + grants 1s invisibility; Book E gets 1.5s invisibility, lands behind the target, and empowers the next Q (+25% damage for 2s).</summary>
         public const int BookMastery = 11;
 
         // Red talents (12..13, mutually exclusive)
@@ -101,6 +108,33 @@ namespace Fbt.Core
             if (caster.abilities[0] is IkkiQ q) q.CooldownRemaining = 0f;
         }
 
+        internal static bool TryChooseParryRedirectTarget(Simulation sim, Unit defender, Unit attacker, Vector2 attackPosition, out Unit redirectTarget)
+        {
+            redirectTarget = null;
+            if (!HasBladeParry(defender) || sim == null || attacker == null || attacker.Team == defender.Team)
+                return false;
+            var anchor = attacker.Position;
+            float bestDistSq = float.PositiveInfinity;
+            float bestImpactDistSq = float.PositiveInfinity;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == attacker || u == defender || u.Team != attacker.Team || u.Kind != UnitKind.Hero) continue;
+                if (!u.IsAlive || !u.IsTargetable || u.IsProtected || u.IsComboProtected || u.IsHiddenFromMap) continue;
+                if (!sim.IsVisibleTo(u, defender)) continue;
+                float d2 = Vector2.DistanceSquared(anchor, u.Position);
+                float imp2 = Vector2.DistanceSquared(attackPosition, u.Position);
+                if (d2 < bestDistSq - 1e-3f || (MathF.Abs(d2 - bestDistSq) <= 1e-3f && imp2 < bestImpactDistSq))
+                {
+                    bestDistSq = d2;
+                    bestImpactDistSq = imp2;
+                    redirectTarget = u;
+                }
+            }
+            return redirectTarget != null;
+        }
+
         internal static void OnSkillHit(Unit caster, bool isQ)
         {
             if (caster == null) return;
@@ -111,6 +145,8 @@ namespace Fbt.Core
         internal static void OnTalentsChanged(Simulation sim, Unit hero, int unlockedNodeIndex)
         {
             if (hero == null || hero.Loadout != Loadouts.Ikki) return;
+            if (!HasBookMastery(hero))
+                hero.modifiers.RemoveAll(m => m is IkkiBookEmpowerModifier);
             IkkiD.Of(hero)?.SyncTalents(hero, unlockedNodeIndex);
             IkkiF.Of(hero)?.SyncTalents(sim, hero, unlockedNodeIndex);
         }
@@ -153,6 +189,22 @@ namespace Fbt.Core
             Stacks = r.ReadInt32();
             if (Stacks < 0 || Stacks > 10000)
                 throw new InvalidDataException("Bad Ikki Shura drain modifier.");
+        }
+    }
+
+    /// <summary>
+    /// Yellow 4 (<see cref="IkkiTalents.BookMastery"/>) Book E follow-up buff: empowers Ikki's next Q within 2 s for +25% damage.
+    /// </summary>
+    public sealed class IkkiBookEmpowerModifier : Modifier
+    {
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => buffs;
+
+        public static IkkiBookEmpowerModifier Of(Unit unit)
+        {
+            if (unit != null)
+                foreach (var m in unit.modifiers)
+                    if (m is IkkiBookEmpowerModifier e) return e;
+            return null;
         }
     }
 }

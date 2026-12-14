@@ -658,7 +658,7 @@ namespace Fbt.View.Tests
             Assert.IsTrue(sim.TryAddItem(enemyHero, ItemId.GuardCharm));
 
             pinnedField.SetValue(panel, true);
-            void TickHud() => updateMethod.Invoke(panel, new object[] { sim, sim, ownHero, null, null, false, false });
+            void TickHud() => updateMethod.Invoke(panel, new object[] { sim, sim, ownHero, null, null, false, false, ownHero });
 
             TickHud();
             var banners = root.Q("match-banners");
@@ -969,13 +969,14 @@ namespace Fbt.View.Tests
             Assert.IsInstanceOf<VespaTDash>(vespaT.Children[1].Ability);
             Assert.AreEqual("R → D", vespaT.Children[1].KeyOverride);
 
-            // Masters: seals, unique skills, Heracles Q upgrade (Ilya), Cat dash & Swap (Len), Zelretch (Rin).
+            // Masters: seals, unique skills, Heracles R upgrade (Ilya), Cat dash & Swap (Len), Zelretch (Rin).
             foreach (string master in Loadouts.PlayableMasters)
             {
                 var mBase = CodexCatalog.BuildMasterKit(master, withUpgrade: false, withEmpowered: false);
                 var mEmp = CodexCatalog.BuildMasterKit(master, withUpgrade: true, withEmpowered: true);
                 Assert.IsNotNull(mBase, $"Null CodexUnitKit for master {master}");
-                Assert.AreEqual(2, mBase.PrimaryAbilities.Count);
+                int expectedPrimary = master == Loadouts.Ilyasviel ? 3 : 2;
+                Assert.AreEqual(expectedPrimary, mBase.PrimaryAbilities.Count);
                 Assert.AreEqual(5, mBase.SecondaryAbilities.Count);
                 Assert.IsFalse(string.IsNullOrEmpty(mBase.Visual.UpgradeSummary));
 
@@ -986,9 +987,11 @@ namespace Fbt.View.Tests
 
             var ilyaKit = CodexCatalog.BuildMasterKit(Loadouts.Ilyasviel, withUpgrade: true, withEmpowered: false);
             var ilyaQ = ilyaKit.SecondaryAbilities.First(n => n.Ability is SealDelayedTeleport);
-            Assert.AreEqual(1, ilyaQ.Children.Count);
-            Assert.IsInstanceOf<HeraclesCharge>(ilyaQ.Children[0].Ability);
-            Assert.AreEqual(CodexLinkKind.MasterUpgrade, ilyaQ.Children[0].LinkKind);
+            Assert.AreEqual(0, ilyaQ.Children.Count);
+            var ilyaR = ilyaKit.PrimaryAbilities.First(n => n.Ability is HeraclesCharge);
+            Assert.AreEqual(5, ilyaR.SlotIndex);
+            Assert.IsTrue(ilyaR.RequiresMasterUpgrade);
+            Assert.AreEqual(CodexLinkKind.MasterUpgrade, ilyaR.LinkKind);
 
             var lenKit = CodexCatalog.BuildMasterKit(Loadouts.Len, withUpgrade: true, withEmpowered: false);
             var lenF = lenKit.PrimaryAbilities.First(n => n.Ability is LenDream);
@@ -1069,7 +1072,9 @@ namespace Fbt.View.Tests
 
             int expectedRelicCount = Loadouts.PlayableHeroes.Count(h => ItemCatalog.RelicForHero(h) != ItemId.None);
             codex.SelectItemsSubTab(CodexItemsSubTab.RelicsAndGrail);
-            Assert.AreEqual(expectedRelicCount + 1 + RoundState.GrailBoonCount, itemsView.Query(className: "codex-item-card").ToList().Count);
+            Assert.AreEqual(
+                expectedRelicCount + 1 + CodexCatalog.GetMegaItems().Count + RoundState.GrailBoonCount,
+                itemsView.Query(className: "codex-item-card").ToList().Count);
 
             var compactInspector = new KitInspectorView(compact: true);
             compactInspector.ShowHero(Loadouts.Ikki);

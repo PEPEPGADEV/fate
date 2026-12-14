@@ -349,23 +349,25 @@ namespace Fbt.Core.Tests
             float healed = sim.Heal(li, 100f);
             Assert.AreEqual(100f * (1f + d.Harmony * 0.01f), healed, 0.5f, "Harmony must amplify healing by +1% per point");
 
-            // 3. Dealing skill damage drains Harmony and builds Destruction (3.75/100 dmg; up to +20 all stats, +200 MS & +1% incoming damage per point).
+            // 3. Dealing skill damage drains Harmony and builds Destruction (3.75/100 dmg; up to +15 all stats, +200 MS & +1% incoming damage per point).
             float harmBefore = d.Harmony;
             LiShuwenTalents.DealSkillDamage(sim, li, enemy, 400f / (1f - enemy.MagicResistance));
             Assert.Less(d.Harmony, harmBefore, "Dealing skill damage must reduce Harmony");
             Assert.AreEqual(15.0f, d.Destruction, 0.2f, "Dealing 400 skill dmg must grant 15.0 Destruction");
-            Assert.AreEqual(0.2f, d.DestructionStatsPerPoint, 1e-4f);
+            Assert.AreEqual(0.15f, d.DestructionStatsPerPoint, 1e-4f);
             Assert.AreEqual(2.0f, d.DestructionMoveSpeedPerPoint, 1e-4f);
-            Assert.AreEqual(baseAgi + d.Destruction * 0.2f, li.Agility, 1e-2f);
+            Assert.AreEqual(baseStr + d.Destruction * 0.15f, li.Strength, 1e-2f);
+            Assert.AreEqual(baseAgi + d.Destruction * 0.15f, li.Agility, 1e-2f);
+            Assert.AreEqual(baseInt + d.Destruction * 0.15f, li.Intelligence, 1e-2f);
             Assert.AreEqual(350f + d.Destruction * 2.0f, li.CurrentMoveSpeed, 1e-2f);
             Assert.AreEqual(1f + d.Destruction * 0.01f, li.IncomingDamageMultiplier, 1e-3f);
 
-            // Max Destruction (100) grants +20 Agility only, +200 MS (550 total), and doubles incoming damage (+100%, 1:1).
+            // Max Destruction (100) grants +15 to all stats, +200 MS (550 total), and doubles incoming damage (+100%, 1:1).
             LiShuwenTalents.DealSkillDamage(sim, li, enemy, 5000f / (1f - enemy.MagicResistance));
             Assert.AreEqual(100f, d.Destruction, 1e-3f);
-            Assert.AreEqual(baseStr, li.Strength, 1e-2f, "Destruction must NOT boost Strength");
-            Assert.AreEqual(baseAgi + 20f, li.Agility, 1e-2f, "100 Destruction must grant +20 Agility");
-            Assert.AreEqual(baseInt, li.Intelligence, 1e-2f, "Destruction must NOT boost Intelligence");
+            Assert.AreEqual(baseStr + 15f, li.Strength, 1e-2f, "100 Destruction must grant +15 Strength");
+            Assert.AreEqual(baseAgi + 15f, li.Agility, 1e-2f, "100 Destruction must grant +15 Agility");
+            Assert.AreEqual(baseInt + 15f, li.Intelligence, 1e-2f, "100 Destruction must grant +15 Intelligence");
             Assert.AreEqual(550f, li.CurrentMoveSpeed, 1e-2f);
             Assert.AreEqual(2.0f, li.IncomingDamageMultiplier, 1e-3f);
             li.Health = li.MaxHealth;
@@ -969,7 +971,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.0025f, baseD.EffectiveShredMagicResistPerTick(baseWLi), 1e-6f);
             Assert.AreEqual(0.005f, harmD.EffectiveShredMagicResistPerTick(harmWLi), 1e-6f);
             Assert.AreEqual(0f, destD.EffectiveShredMagicResistPerTick(destWLi), 1e-6f);
-            Assert.AreEqual(0.2f, destD.DestructionStatsPerPoint, 1e-5f);
+            Assert.AreEqual(0.15f, destD.DestructionStatsPerPoint, 1e-5f);
             Assert.AreEqual(2.155f, LiShuwenT.Of(baseWLi).DamageMultiplier, 1e-4f);
 
             // EstimateSkillDamage: Base & Harmony use 1.0x magical; Destruction uses 1.0x Pure (and 2x from behind).
@@ -1014,7 +1016,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.25f - 3f * 0.005f, harmWEnemy.MagicResistance, 1e-5f, "Harmony 3-tick W must shred 3 x 0.50% = 1.50% MR");
             Assert.AreEqual(0.25f, destWEnemy.MagicResistance, 1e-5f, "Destruction W must not shred MR");
 
-            // 3. Base T vs Harmony T (1.0x of 2.155x, -0.50% MR/tick) vs Destruction T (1.0x of 2.155x Pure with 0.1 stats/Destruction).
+            // 3. Base T vs Harmony T (1.0x of 2.155x, -0.50% MR/tick) vs Destruction T (1.0x of 2.155x Pure with 0.15 all-stats/Destruction).
             var baseTSim = new Simulation();
             var baseTLi = SpawnLiShuwen(baseTSim, 0, 0f, 0f);
             var baseTEnemy = baseTSim.Spawn(1, new Vector2(120f, 0f), 10000f, 300f, Loadouts.Proto);
@@ -1074,7 +1076,7 @@ namespace Fbt.Core.Tests
             var dInfo = LiShuwenD.Of(destTLi);
             for (int i = 0; i < weights.Length; i++)
             {
-                float curStatSum = statSum + simDest * dInfo.DestructionStatsPerPoint;
+                float curStatSum = statSum + 2f * simDest * dInfo.DestructionStatsPerPoint;
                 float hit = curStatSum * 2.155f * weights[i] * (1f + simStacks * dInfo.Red1ShredDamageAmpPerStack / 100f);
                 expectedDestT += hit;
                 simDest = System.Math.Min(dInfo.DestructionMax, simDest + (hit / 100f) * dInfo.DestructionGainPer100Damage);
@@ -1083,7 +1085,7 @@ namespace Fbt.Core.Tests
                 simStacks = System.Math.Min(dInfo.Red1ShredMaxStacks, simStacks + gained);
                 simRem = System.Math.Max(0f, totalPct - gained);
             }
-            Assert.AreEqual(expectedDestT, destTDealt, 0.5f, "Destruction frontal T must deal 1.0x of 2.155x Pure damage with 0.2 stats/Destruction and +1%/stack amp");
+            Assert.AreEqual(expectedDestT, destTDealt, 0.5f, "Destruction frontal T must deal 1.0x of 2.155x Pure damage with 0.15 all-stats/Destruction and +1%/stack amp");
             Assert.Greater(baseTHp - baseTEnemy.Health, 150f);
         }
     }

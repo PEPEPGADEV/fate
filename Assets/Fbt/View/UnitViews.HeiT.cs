@@ -533,7 +533,7 @@ namespace Fbt.View
                                 duration: Random.Range(0.14f, 0.20f), intensity: 0.90f);
                         }
                     }
-                    PlayHeiCueSfx(e, hv, unit, hidden: false, startW, HeiSfxChannel.CableMotion, "Vespa/vespa_w_dash", 0.32f);
+                    PlayHeiCueSfx(e, hv, unit, hidden: false, startW, HeiSfxChannel.CableMotion, "Vespa/vespa_w_dash", 0.58f);
                 }
                 return;
             }
@@ -557,8 +557,8 @@ namespace Fbt.View
                         blueBurst.SetUniformScale(conductive ? 0.36f : 0.26f);
                         blueBurst.BindClock(unit.Id, 1.85f);
                     }
-                    PlayHeiCueSfx(e, hv, unit, hidden, chest, HeiSfxChannel.BladePlant, "Billy/Knives/knife_backstab_metal", 0.30f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, chest, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.24f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, chest, HeiSfxChannel.BladePlant, "Billy/Knives/knife_backstab_metal", 0.54f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, chest, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_d_mark2", 0.62f, allowPositionalWhenHidden: spotVisible);
                 }
                 if (own && !hidden) FollowCamera.Shake(conductive ? 2.1f : 1.5f, 0.08f);
                 return;
@@ -579,7 +579,7 @@ namespace Fbt.View
                         jolt.SetHueShift(0.38f);
                         jolt.BindClock(unit.Id, 1.55f);
                     }
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, chest, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.20f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfxVariant(e, hv, unit, hidden, chest, HeiSfxChannel.ElectricShock, PickHeiElectricClip, 0.44f, cooldownSec: 0.11f, allowPositionalWhenHidden: spotVisible);
                 }
                 return;
             }
@@ -598,7 +598,7 @@ namespace Fbt.View
                         shatter.BindClock(unit.Id, 1.55f);
                     }
                     SpawnHeiQElectricSnap(chest, scale: 1.26f, duration: 0.24f, steelRicochet: true);
-                    PlayHeiCueSfx(e, hv, unit, hidden, chest, HeiSfxChannel.BladeSlash, "Billy/Knives/karambit_draw", 0.34f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, chest, HeiSfxChannel.WebCue, "MetalBat/Sfx/mb_sfx_prop_shatter", 0.66f, allowPositionalWhenHidden: spotVisible);
                 }
                 return;
             }
@@ -617,7 +617,7 @@ namespace Fbt.View
                     if (ring != null) { ring.SetUniformScale(0.38f); ring.BindClock(unit.Id, 1.85f); ring.Mdx?.Step(0.06f); }
                     SpawnHeiQElectricSnap(ripChest, scale: 1.25f, duration: 0.28f, steelRicochet: true);
                 }
-                PlayHeiCueSfx(e, hv, unit, hidden, ripChest, HeiSfxChannel.WebCue, "Vespa/vespa_r_rip", 0.34f, allowPositionalWhenHidden: posVisible);
+                PlayHeiCueSfx(e, hv, unit, hidden, ripChest, HeiSfxChannel.WebCue, "Vespa/vespa_r_rip", 0.62f, allowPositionalWhenHidden: posVisible);
                 return;
             }
 
@@ -640,8 +640,8 @@ namespace Fbt.View
 
                     Vector3 casterGround = e?.Transform != null ? e.Transform.position : targetGround - blastDir * 1.30f;
                     SpawnHeiTDetonationFx(unit, casterGround, targetGround, blastDir, power, execute || conductive);
-                    PlayHeiCueSfx(e, hv, unit, hidden, targetGround, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", execute ? 0.46f : 0.40f, allowPositionalWhenHidden: spotVisible);
-                    PlayHeiCueSfxVariant(e, hv, unit, hidden, targetGround, HeiSfxChannel.ElectricShock, PickHeiElectricClip, execute ? 0.36f : 0.30f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, targetGround, HeiSfxChannel.HeavyImpact, "MetalBat/Sfx/mb_sfx_slam_r", execute ? 0.78f : 0.68f, allowPositionalWhenHidden: spotVisible);
+                    PlayHeiCueSfx(e, hv, unit, hidden, targetGround, HeiSfxChannel.ElectricShock, "Zenitsu/zenitsu_F_vfx", execute ? 0.74f : 0.62f, allowPositionalWhenHidden: spotVisible);
                 }
 
                 // Seamless single-clip strike impact + recovery: continue spell_1 straight through f=18.5 -> f=20 impact -> f=45 stand.

@@ -85,6 +85,13 @@ namespace Fbt.Core
         internal int LastDamageSourceHeroId = -1;
         internal int LastDamageAbilityCode = -1;
         internal readonly Dictionary<int, long> recentDamageTicks = new Dictionary<int, long>();
+        public DeathRecap DeathRecap { get; } = new DeathRecap();
+        internal readonly List<DeathRecapEntry> rollingDamageLog = new List<DeathRecapEntry>(16);
+        internal long rollingDamageFirstTick = -1;
+        internal long rollingDamageLastTick = -1;
+        internal float rollingBarrierAbsorbed;
+        internal int rollingLastEntryIndex = -1;
+        internal int nextDeathRecapId;
         public bool RoundRevivePending { get; set; }
         public int AttackWardId { get; internal set; } = -1;
         public float WardAttackCooldown { get; internal set; }
@@ -105,6 +112,86 @@ namespace Fbt.Core
             PendingItemId = ItemId.None;
             PendingItemPoint = default;
             PendingItemTargetId = -1;
+        }
+
+        internal void ClearRollingDamageLog()
+        {
+            rollingDamageLog.Clear();
+            rollingDamageFirstTick = -1;
+            rollingDamageLastTick = -1;
+            rollingBarrierAbsorbed = 0f;
+            rollingLastEntryIndex = -1;
+        }
+
+        internal void ClearDeathRecap()
+        {
+            ClearRollingDamageLog();
+            DeathRecap.Clear();
+            nextDeathRecapId = 0;
+        }
+
+        internal void RecordIncomingDamage(
+            int attackerHeroId,
+            DeathRecapSourceKind sourceKind,
+            short sourceIndex,
+            DeathRecapDamageType damageType,
+            float dealt,
+            float barrierAbsorbed,
+            long tick)
+        {
+            if (dealt <= 0f) return;
+            long resetTicks = (long)MathF.Ceiling(DeathRecap.CombatResetIdleSeconds * Simulation.TickRate);
+            if (rollingDamageLog.Count > 0 && rollingDamageLastTick >= 0 && tick - rollingDamageLastTick > resetTicks)
+                ClearRollingDamageLog();
+
+            if (rollingDamageFirstTick < 0) rollingDamageFirstTick = tick;
+            rollingDamageLastTick = tick;
+            if (barrierAbsorbed > 0f) rollingBarrierAbsorbed += barrierAbsorbed;
+
+            for (int i = 0; i < rollingDamageLog.Count; i++)
+            {
+                var existing = rollingDamageLog[i];
+                if (existing.AttackerHeroId == attackerHeroId
+                    && existing.SourceKind == sourceKind
+                    && existing.SourceIndex == sourceIndex
+                    && existing.DamageType == damageType)
+                {
+                    existing.Damage += dealt;
+                    if (existing.Hits < ushort.MaxValue) existing.Hits++;
+                    rollingDamageLog[i] = existing;
+                    rollingLastEntryIndex = i;
+                    return;
+                }
+            }
+
+            rollingLastEntryIndex = rollingDamageLog.Count;
+            rollingDamageLog.Add(new DeathRecapEntry
+            {
+                AttackerHeroId = attackerHeroId,
+                SourceKind = sourceKind,
+                SourceIndex = sourceIndex,
+                DamageType = damageType,
+                Hits = 1,
+                Damage = dealt,
+                KillingBlow = false,
+            });
+        }
+
+        internal void FreezeDeathRecap(int killerHeroId, long tick)
+        {
+            int nextId = ++nextDeathRecapId;
+            if (nextId <= 0) nextId = nextDeathRecapId = 1;
+            float duration = rollingDamageFirstTick >= 0 && tick >= rollingDamageFirstTick
+                ? (tick - rollingDamageFirstTick) * Simulation.TickDt
+                : 0f;
+            DeathRecap.SetFromRolling(
+                nextId,
+                killerHeroId,
+                duration,
+                rollingBarrierAbsorbed,
+                rollingDamageLog,
+                rollingLastEntryIndex);
+            ClearRollingDamageLog();
         }
 
         internal void ClearPendingCast()

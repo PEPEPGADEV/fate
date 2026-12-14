@@ -374,7 +374,8 @@ namespace Fbt.Core
             CurZ = GroundAt(sim, caster.Position);
 
             ApplyGroundSlam(sim, caster, slamCenter, baseCombatLevel: 2, primaryVictimId: victimId,
-                primaryVictimAgiMult: HeiTalents.SkyReaperSlamVictimAgiMult);
+                primaryVictimAgiMult: HeiTalents.SkyReaperSlamVictimAgiMult,
+                splashAgiMultOverride: HeiTalents.SkyReaperSlamVictimAgiMult);
 
             int abIdx = caster.abilities.IndexOf(this);
             if (abIdx >= 0)
@@ -617,7 +618,7 @@ namespace Fbt.Core
 
         void LandFromFastDrop(Simulation sim, Unit caster)
         {
-            ReleaseTow(sim, caster, launchBallistic: true);
+            ReleaseTow(sim, caster, launchBallistic: true, clearQTether: false);
             byte savedZone = StartZone;
             ushort savedComp = StartComponent;
             SettleUnitToWalkable(sim, caster, caster.Position, savedZone, savedComp);
@@ -658,13 +659,17 @@ namespace Fbt.Core
         }
 
         void ApplyGroundSlam(Simulation sim, Unit caster, Vector2 center, int baseCombatLevel,
-            int primaryVictimId, float primaryVictimAgiMult, float radiusBonus = 0f, float bonusSplashAgiMult = 0f)
+            int primaryVictimId, float primaryVictimAgiMult, float radiusBonus = 0f, float bonusSplashAgiMult = 0f,
+            float splashAgiMultOverride = -1f)
         {
             float effRadius = SlamRadius + radiusBonus;
             if (sim == null || caster == null || !caster.IsAlive || effRadius <= 1f) return;
             float rSq = effRadius * effRadius;
             int level = Simulation.BoostCombatLevel(caster, baseCombatLevel, out int clampDelta);
-            float splashRawDmg = RawSlamDamage(caster) + caster.Agility * bonusSplashAgiMult;
+            float baseSplashRaw = splashAgiMultOverride >= 0f
+                ? caster.Agility * splashAgiMultOverride
+                : RawSlamDamage(caster);
+            float splashRawDmg = baseSplashRaw + caster.Agility * bonusSplashAgiMult;
             float victimRawDmg = caster.Agility * primaryVictimAgiMult;
             var fallbackDir = Simulation.SafeForward(caster);
 
@@ -848,7 +853,7 @@ namespace Fbt.Core
 
         void LandWithInertia(Simulation sim, Unit caster)
         {
-            ReleaseTow(sim, caster, launchBallistic: true);
+            ReleaseTow(sim, caster, launchBallistic: true, clearQTether: false);
             if (sim.Nav != null && sim.Nav.IsLoaded)
             {
                 byte zone = StartZone != MapNavGrid.ZoneOutside ? StartZone : ResolveZone(sim, caster.Position);

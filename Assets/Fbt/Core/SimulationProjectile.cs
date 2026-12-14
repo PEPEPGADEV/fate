@@ -224,8 +224,9 @@ namespace Fbt.Core
         {
             if (losing == null || losing.AbilityIndex < 0) return false;
             var source = GetUnit(losing.SourceId);
-            return source != null && losing.AbilityIndex < source.abilities.Count
-                && source.abilities[losing.AbilityIndex].OnProjectileLostClash(this, source, losing, winningProjectile, winningDasher, contactT);
+            if (source == null || losing.AbilityIndex >= source.abilities.Count) return false;
+            using (BeginAbilityDamageScope(source, losing.AbilityIndex))
+                return source.abilities[losing.AbilityIndex].OnProjectileLostClash(this, source, losing, winningProjectile, winningDasher, contactT);
         }
 
         internal bool ProjectileEngagesIgnoringHigherClash(Projectile p)
@@ -383,9 +384,18 @@ namespace Fbt.Core
                         if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                         {
                             var srcAb = source.abilities[p.AbilityIndex];
-                            bool handled = useProp
-                                ? srcAb.OnProjectilePropHit(this, source, p, propHitId, stopPos, stopNormal)
-                                : srcAb.OnProjectileTerrainHit(this, source, p, stopPos, stopNormal);
+                            int prevCode = activeDamageAbilityCode;
+                            bool prevMaster = activeDamageFromMaster;
+                            activeDamageAbilityCode = p.AbilityIndex;
+                            activeDamageFromMaster = source.Kind == UnitKind.Master;
+                            bool handled;
+                            try
+                            {
+                                handled = useProp
+                                    ? srcAb.OnProjectilePropHit(this, source, p, propHitId, stopPos, stopNormal)
+                                    : srcAb.OnProjectileTerrainHit(this, source, p, stopPos, stopNormal);
+                            }
+                            finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                             if (handled)
                                 continue;
                         }
@@ -400,7 +410,12 @@ namespace Fbt.Core
                 if (p.PendingEnd == null && p.SourceItem == ItemId.None && source != null
                     && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
                 {
-                    source.abilities[p.AbilityIndex].OnProjectileStep(this, source, p, p.From, p.Position);
+                    int prevCode = activeDamageAbilityCode;
+                    bool prevMaster = activeDamageFromMaster;
+                    activeDamageAbilityCode = p.AbilityIndex;
+                    activeDamageFromMaster = source.Kind == UnitKind.Master;
+                    try { source.abilities[p.AbilityIndex].OnProjectileStep(this, source, p, p.From, p.Position); }
+                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                 }
             }
         }
@@ -423,40 +438,66 @@ namespace Fbt.Core
             return false;
         }
 
-        // Lua ProjectileManagerEx:Parry: mirrors heading (or re-homes tracking projectile on previous sender),
+        // Lua ProjectileManagerEx:Parry: mirrors heading (or re-homes tracking projectile on previous sender / redirect target),
         // hands team ownership to the defender, resets hit history to only the parrier, and fires OnProjectileParried.
-        internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier)
+        internal bool ParryProjectile(Projectile p, int team, Vector2 normal, Unit parrier, Unit redirectTarget = null)
         {
             if (p == null || p.PendingEnd != null) return false;
-            var n = normal.LengthSquared() >= 1e-6f ? Vector2.Normalize(normal) : -p.Direction;
-            float dot = Vector2.Dot(p.Direction, n);
-            if (dot < 0f)
+            if (redirectTarget != null && redirectTarget != parrier && redirectTarget.IsAlive
+                && TryDirection(p.Position, redirectTarget.Position, out var toRedirect, out double distToRedirect))
             {
-                var reflected = p.Direction - n * (2f * dot);
-                if (reflected.LengthSquared() >= 1e-6f) p.Direction = Vector2.Normalize(reflected);
+                p.Direction = toRedirect;
+                if (p.TargetUnitId >= 0)
+                {
+                    p.TargetUnitId = redirectTarget.Id;
+                    p.Distance = Math.Min(1e9f, p.Traveled + Math.Max(p.Distance, (float)distToRedirect + 200f));
+                    p.Elapsed = 0f;
+                }
+                else
+                {
+                    float remDist = Math.Max(0f, p.Distance - p.Traveled);
+                    float desiredRem = Math.Max(remDist, Math.Min(1200f, (float)distToRedirect + 150f));
+                    if (p.Traveled + desiredRem > p.Distance)
+                        p.Distance = Math.Min(1e9f, p.Traveled + desiredRem);
+                    if (p.Speed > 0f)
+                    {
+                        float neededDur = p.Elapsed + desiredRem / p.Speed;
+                        if (neededDur > p.Duration) p.Duration = neededDur;
+                    }
+                }
             }
             else
             {
-                p.Direction = n;
-            }
+                var n = normal.LengthSquared() >= 1e-6f ? Vector2.Normalize(normal) : -p.Direction;
+                float dot = Vector2.Dot(p.Direction, n);
+                if (dot < 0f)
+                {
+                    var reflected = p.Direction - n * (2f * dot);
+                    if (reflected.LengthSquared() >= 1e-6f) p.Direction = Vector2.Normalize(reflected);
+                }
+                else
+                {
+                    p.Direction = n;
+                }
 
-            var sender = GetUnit(p.SenderId);
-            bool home = p.TargetUnitId >= 0 && sender != null && sender != parrier && sender.IsAlive;
-            if (home)
-            {
-                p.TargetUnitId = sender.Id;
-                if (TryDirection(p.Position, sender.Position, out var toSender, out _)) p.Direction = toSender;
-                p.Distance = Math.Min(1e9f, p.Traveled + p.Distance);
-                p.Elapsed = 0f;
-            }
-            else if (p.TargetUnitId >= 0)
-            {
-                p.TargetUnitId = -1;
-                p.Distance = p.Traveled * 2f;
-                var updated = p.Params;
-                updated.DirectOnly = false;
-                updated.TargetUnitId = -1;
-                p.Params = updated;
+                var sender = GetUnit(p.SenderId);
+                bool home = p.TargetUnitId >= 0 && sender != null && sender != parrier && sender.IsAlive;
+                if (home)
+                {
+                    p.TargetUnitId = sender.Id;
+                    if (TryDirection(p.Position, sender.Position, out var toSender, out _)) p.Direction = toSender;
+                    p.Distance = Math.Min(1e9f, p.Traveled + p.Distance);
+                    p.Elapsed = 0f;
+                }
+                else if (p.TargetUnitId >= 0)
+                {
+                    p.TargetUnitId = -1;
+                    p.Distance = p.Traveled * 2f;
+                    var updated = p.Params;
+                    updated.DirectOnly = false;
+                    updated.TargetUnitId = -1;
+                    p.Params = updated;
+                }
             }
 
             p.From = p.Position;
@@ -476,11 +517,13 @@ namespace Fbt.Core
                 if (OnItemProjectileParried(source, p, parrier) && p.PendingEnd == null)
                     p.PendingEnd = ProjectileEnd.Parried;
             }
-            else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
-                && source.abilities[p.AbilityIndex].OnProjectileParried(this, source, p, parrier)
-                && p.PendingEnd == null)
+            else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
             {
-                p.PendingEnd = ProjectileEnd.Parried;
+                bool destroy;
+                using (BeginAbilityDamageScope(source, p.AbilityIndex))
+                    destroy = source.abilities[p.AbilityIndex].OnProjectileParried(this, source, p, parrier);
+                if (destroy && p.PendingEnd == null)
+                    p.PendingEnd = ProjectileEnd.Parried;
             }
             return true;
         }
@@ -618,7 +661,10 @@ namespace Fbt.Core
 
                 var source = GetUnit(p.SourceId);
                 if (p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                    source.abilities[p.AbilityIndex].OnProjectileBatted(this, source, p, batter);
+                {
+                    using (BeginAbilityDamageScope(source, p.AbilityIndex))
+                        source.abilities[p.AbilityIndex].OnProjectileBatted(this, source, p, batter);
+                }
 
                 outBatted?.Add(p);
                 count++;
@@ -778,7 +824,12 @@ namespace Fbt.Core
                 if (result == DefenseResult.Parried)
                 {
                     p.Position = contact;
-                    if (ParryProjectile(p, target.Team, normal, target)) break;
+                    Unit redirectTarget = null;
+                    if (resolvedDefense != null && resolvedDefense.SourceAbility >= 0
+                        && resolvedDefense.SourceAbility < target.abilities.Count
+                        && target.abilities[resolvedDefense.SourceAbility] is IParryRedirectAbility redirector)
+                        redirector.TryChooseParryRedirectTarget(this, target, EffectiveProjectileAttacker(p, source), contact, out redirectTarget);
+                    if (ParryProjectile(p, target.Team, normal, target, redirectTarget)) break;
                     result = DefenseResult.Blocked;
                 }
                 if (result == DefenseResult.Blocked)
@@ -797,7 +848,14 @@ namespace Fbt.Core
                     if (p.SourceItem != ItemId.None)
                         OnItemProjectileHit(source, p, target);
                     else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                        source.abilities[p.AbilityIndex].OnProjectileHit(this, source, p, target);
+                    {
+                        int prevCode = activeDamageAbilityCode;
+                        bool prevMaster = activeDamageFromMaster;
+                        activeDamageAbilityCode = p.AbilityIndex;
+                        activeDamageFromMaster = source.Kind == UnitKind.Master;
+                        try { source.abilities[p.AbilityIndex].OnProjectileHit(this, source, p, target); }
+                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                    }
                 }
                 finally
                 {
@@ -833,7 +891,14 @@ namespace Fbt.Core
             if (p.SourceItem != ItemId.None)
                 OnItemProjectileFinish(source, p, reason);
             else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                source.abilities[p.AbilityIndex].OnProjectileFinish(this, source, p, reason);
+            {
+                int prevCode = activeDamageAbilityCode;
+                bool prevMaster = activeDamageFromMaster;
+                activeDamageAbilityCode = p.AbilityIndex;
+                activeDamageFromMaster = source.Kind == UnitKind.Master;
+                try { source.abilities[p.AbilityIndex].OnProjectileFinish(this, source, p, reason); }
+                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+            }
         }
     }
 }

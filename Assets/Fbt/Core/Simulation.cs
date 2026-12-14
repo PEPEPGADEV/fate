@@ -19,7 +19,7 @@ namespace Fbt.Core
         public const int EventRetentionTicks = TickRate / 2;
         public const int MaxEvents = 64;
         // Absorbs float drift when a duration is counted down tick by tick (far below one tick).
-        const float Epsilon = 1e-4f;
+        internal const float Epsilon = 1e-4f;
 
         readonly List<Unit> units = new List<Unit>();
         readonly List<SimEvent> events = new List<SimEvent>();
@@ -246,8 +246,16 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
+                bool isMaster = u.Kind == UnitKind.Master;
                 for (int a = 0; a < u.abilities.Count; a++)
-                    u.abilities[a].StepAlways(this, u);
+                {
+                    int prevCode = activeDamageAbilityCode;
+                    bool prevMaster = activeDamageFromMaster;
+                    activeDamageAbilityCode = a;
+                    activeDamageFromMaster = isMaster;
+                    try { u.abilities[a].StepAlways(this, u); }
+                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                }
             }
             for (int i = 0; i < units.Count; i++)
             {
@@ -264,8 +272,16 @@ namespace Fbt.Core
                         if (ab.TicksOrdinaryCooldown && !ab.TicksCooldownWhileDead && ab.CooldownRemaining > 0f)
                             ab.CooldownRemaining = ab.CooldownRemaining - deadCdDt <= Epsilon ? 0f : ab.CooldownRemaining - deadCdDt;
                     }
+                    bool deadMaster = unit.Kind == UnitKind.Master;
                     for (int a = 0; a < unit.abilities.Count; a++)
-                        unit.abilities[a].StepWhileDead(this, unit, deadDt);
+                    {
+                        int prevCode = activeDamageAbilityCode;
+                        bool prevMaster = activeDamageFromMaster;
+                        activeDamageAbilityCode = a;
+                        activeDamageFromMaster = deadMaster;
+                        try { unit.abilities[a].StepWhileDead(this, unit, deadDt); }
+                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                    }
                     if (unit.modifiers.Count > 0)
                     {
                         bool deadSync = false;
@@ -275,8 +291,21 @@ namespace Fbt.Core
                         {
                             var mod = stepModifiers[m];
                             if (!unit.modifiers.Contains(mod)) continue;
-                            if (mod.SurvivesDeath && !mod.InfiniteDuration && mod.StepModifier(this, unit, deadDt, ref deadSync))
-                                unit.modifiers.Remove(mod);
+                            if (mod.SurvivesDeath && !mod.InfiniteDuration)
+                            {
+                                int modAbIdx = mod.DamageRecapAbilityIndex(mod.Caster);
+                                bool remove;
+                                if (modAbIdx >= 0)
+                                {
+                                    using (BeginAbilityDamageScope(mod.Caster, modAbIdx))
+                                        remove = mod.StepModifier(this, unit, deadDt, ref deadSync);
+                                }
+                                else
+                                {
+                                    remove = mod.StepModifier(this, unit, deadDt, ref deadSync);
+                                }
+                                if (remove) unit.modifiers.Remove(mod);
+                            }
                         }
                         stepModifiers.Clear();
                         if (deadSync) SyncTimeScales();
@@ -291,6 +320,7 @@ namespace Fbt.Core
             StepDustTrueSightZones(TickDt);
             StepProjectiles();
             ResolveAirbornePropShields();
+            ResolveSpatialBarriers();
             CheckMovingAttacks();
             ResolveAttackClashes();
             FinishProjectiles();
@@ -300,7 +330,10 @@ namespace Fbt.Core
             {
                 var unit = units[i];
                 for (int a = 0; a < unit.abilities.Count; a++)
-                    unit.abilities[a].FollowAfterDashes(this, unit);
+                {
+                    using (BeginAbilityDamageScope(unit, a))
+                        unit.abilities[a].FollowAfterDashes(this, unit);
+                }
             }
             int drop = 0;
             while (drop < events.Count && Tick - events[drop].Tick > EventRetentionTicks) drop++;
@@ -309,6 +342,22 @@ namespace Fbt.Core
             StepRound();
             if (IsAuthority && (Dummy.Enabled || Dummy.EnemyCombatLevel != TrainingLevelMode.Auto)) Dummy.Step(this);
             RecordHistory();
+        }
+
+        void ResolveSpatialBarriers()
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a] is ISpatialBarrierAbility barrier)
+                    {
+                        using (BeginAbilityDamageScope(u, a))
+                            barrier.ResolveSpatialBarrier(this, u);
+                    }
+                }
+            }
         }
 
         void StepItemCooldowns()
@@ -354,7 +403,19 @@ namespace Fbt.Core
                 {
                     var m = stepModifiers[i];
                     if (m.InfiniteDuration || !unit.modifiers.Contains(m)) continue;
-                    if (m.StepModifier(this, unit, dt, ref syncTime))
+                    int modAbIdx = m.DamageRecapAbilityIndex(m.Caster);
+                    if (modAbIdx >= 0)
+                    {
+                        int prevCode = activeDamageAbilityCode;
+                        bool prevMaster = activeDamageFromMaster;
+                        activeDamageAbilityCode = modAbIdx;
+                        activeDamageFromMaster = m.Caster != null && m.Caster.Kind == UnitKind.Master;
+                        bool remove;
+                        try { remove = m.StepModifier(this, unit, dt, ref syncTime); }
+                        finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                        if (remove) unit.modifiers.Remove(m);
+                    }
+                    else if (m.StepModifier(this, unit, dt, ref syncTime))
                         unit.modifiers.Remove(m);
                 }
                 stepModifiers.Clear();
@@ -372,11 +433,17 @@ namespace Fbt.Core
                 if (i < unit.modifiers.Count) unit.modifiers[i].StepPostCooldown(this, unit);
             if (unit.Kind == UnitKind.Hero && unit.WardAttackCooldown > 0f)
                 unit.WardAttackCooldown = unit.WardAttackCooldown - dt <= Epsilon ? 0f : unit.WardAttackCooldown - dt;
+            bool unitIsMaster = unit.Kind == UnitKind.Master;
             for (int i = 0; i < unit.abilities.Count; i++)
             {
                 var ab = unit.abilities[i];
                 var prePos = unit.Position;
-                ab.StepAbility(this, unit, dt, cdDt);
+                int prevCode = activeDamageAbilityCode;
+                bool prevMaster = activeDamageFromMaster;
+                activeDamageAbilityCode = i;
+                activeDamageFromMaster = unitIsMaster;
+                try { ab.StepAbility(this, unit, dt, cdDt); }
+                finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                 if (unit.IsRooted && !ab.IsCombo && !unit.IsComboAnchored
                     && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
                     && unit.Position != prePos)
@@ -403,7 +470,10 @@ namespace Fbt.Core
                 unit.AttackSwingRemaining = 0f;
                 RemoveVisibleVanishStep(unit);
                 for (int i = 0; i < unit.abilities.Count; i++)
-                    unit.abilities[i].OnOwnerStunned(this, unit, subTick: false);
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        unit.abilities[i].OnOwnerStunned(this, unit, subTick: false);
+                }
                 EndDash(unit, DashEnd.Stunned);
                 return;
             }
@@ -412,7 +482,10 @@ namespace Fbt.Core
 
             if (!unit.MasterCastFacingLocked) Turn(unit, dt);
             for (int i = 0; i < unit.abilities.Count; i++)
-                if (unit.abilities[i].StepPostTurn(this, unit, dt)) return;
+            {
+                using (BeginAbilityDamageScope(unit, i))
+                    if (unit.abilities[i].StepPostTurn(this, unit, dt)) return;
+            }
 
             if (ReplayBufferedOrder(unit)) return;
 
@@ -728,7 +801,11 @@ namespace Fbt.Core
                     unit.Position = SettleOnNav(safe);
                     unit.Knockback = null;
                     SettleUnit(unit);
-                    sourceAbility?.OnKnockbackWallHit(this, owner, unit);
+                    if (sourceAbility != null)
+                    {
+                        using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                            sourceAbility.OnKnockbackWallHit(this, owner, unit);
+                    }
                     return;
                 }
             }
@@ -763,7 +840,8 @@ namespace Fbt.Core
                         var carryDir = SafeDirection(k.Start, k.End, SafeForward(owner), out _);
                         float remDist = Math.Max(90f, Vector2.Distance(desired, k.End));
                         float remDur = Math.Max(TickDt * 2f, k.Duration - k.Elapsed);
-                        sourceAbility.OnKnockbackUnitHit(this, owner, unit, collidedUnit);
+                        using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                            sourceAbility.OnKnockbackUnitHit(this, owner, unit, collidedUnit);
                         if (collidedUnit.IsAlive && !collidedUnit.IsAnchored && CanAffect(owner, collidedUnit, isDirect: true))
                         {
                             ApplyKnockback(collidedUnit, owner, carryDir, remDist, remDur,
@@ -775,7 +853,8 @@ namespace Fbt.Core
                         unit.Position = Nav != null && Nav.IsLoaded ? SettleOnNav(desired) : desired;
                         unit.Knockback = null;
                         SettleUnit(unit);
-                        sourceAbility.OnKnockbackUnitHit(this, owner, unit, collidedUnit);
+                        using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                            sourceAbility.OnKnockbackUnitHit(this, owner, unit, collidedUnit);
                         return;
                     }
                 }
@@ -784,7 +863,8 @@ namespace Fbt.Core
                     unit.Position = Nav != null && Nav.IsLoaded ? SettleOnNav(desired) : desired;
                     unit.Knockback = null;
                     SettleUnit(unit);
-                    sourceAbility.OnKnockbackPropHit(this, owner, unit, hitPropId);
+                    using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                        sourceAbility.OnKnockbackPropHit(this, owner, unit, hitPropId);
                     return;
                 }
             }
@@ -960,7 +1040,11 @@ namespace Fbt.Core
         void Kill(Unit unit)
         {
             if (unit.Casting != null) CancelCast(unit, startCooldown: true);
-            for (int i = 0; i < unit.abilities.Count; i++) unit.abilities[i].OnOwnerKilled(this, unit);
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                using (BeginAbilityDamageScope(unit, i))
+                    unit.abilities[i].OnOwnerKilled(this, unit);
+            }
             DisplaceUnit(unit);
             for (int i = 0; i < projectiles.Count; )
             {
@@ -990,11 +1074,16 @@ namespace Fbt.Core
             {
                 var rawKiller = GetUnit(unit.LastDamageSourceHeroId);
                 var killer = rawKiller != null && IsRoundHero(rawKiller) && rawKiller.Team != unit.Team ? rawKiller : null;
+                unit.FreezeDeathRecap(killer != null ? killer.Id : -1, Tick);
                 RecordHeroKillStats(unit, killer);
                 EmitEvent(unit.Id, SimEventKind.HeroKilled, killer != null ? unit.LastDamageAbilityCode : -1,
                     secondaryId: killer != null ? killer.Id : -1);
                 unit.LastDamageSourceHeroId = -1;
                 unit.LastDamageAbilityCode = -1;
+            }
+            else if (unit.Kind == UnitKind.Hero)
+            {
+                unit.FreezeDeathRecap(unit.LastDamageSourceHeroId, Tick);
             }
             NotifyRoundHeroKilled(unit);
         }

@@ -22,6 +22,10 @@ namespace Fbt.Core
         AbilityCue,
         FakeHeroKilled,
         PropShocked,
+        ItemBroken,
+        GoldTransferred,
+        ItemTransferred,
+        ItemCombined,
     }
 
     /// <summary>

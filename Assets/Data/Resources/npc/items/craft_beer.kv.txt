@@ -1,6 +1,6 @@
 "DOTAAbilities"
 {
-	// Black Market Purple-tier item "Пиво" (2000 g, 30 s shared CD, 1-charge consumable): immediately fills hero-unique resource/charges to maximum.
+	// Black Market Blue-tier item "Пиво" (2000 g base / 1500 g start, 30 s shared CD, 1-charge consumable): immediately fills hero-unique resource/charges to maximum.
 	"item_craft_beer"
 	{
 		"BaseClass" "item_lua"

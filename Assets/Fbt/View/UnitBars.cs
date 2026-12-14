@@ -295,8 +295,17 @@ namespace Fbt.View
         }
 
         internal static bool ShouldShowUnit(Unit unit, Simulation world = null, int viewerTeam = -1) =>
-            unit != null && unit.IsAlive && (unit.IsTargetable || unit.Kind == UnitKind.Ward) && !unit.IsProtected
+            unit != null && unit.IsAlive
+            && (unit.IsTargetable || unit.Kind == UnitKind.Ward || IsGroundedSquash(unit))
+            && !unit.IsProtected
             && (!unit.IsCamouflaged || (world != null && viewerTeam >= 0 && (unit.Team == viewerTeam || !world.IsCamouflagedFrom(unit, viewerTeam))));
+
+        static bool IsGroundedSquash(Unit unit)
+        {
+            if (unit == null || unit.Loadout != Loadouts.Squash) return false;
+            var sq = SquashAbility.Of(unit);
+            return sq != null && (sq.Stage == SquashStage.Armed || sq.Stage == SquashStage.Looking || sq.Stage == SquashStage.PreLaunch);
+        }
 
         static Unit ResolveDrawnUnit(Simulation world, Simulation remote, Unit own, Unit predicted, out Simulation drawnSim) =>
             HudChrome.ResolveDrawnUnit(world, remote, own, predicted, out drawnSim);
@@ -383,13 +392,16 @@ namespace Fbt.View
                 }
             }
 
-            int kindStyle = unit.Kind == UnitKind.Ward ? 2 : unit.Kind == UnitKind.Master ? 1 : 0;
+            bool isSquash = unit.Loadout == Loadouts.Squash;
+            int kindStyle = isSquash ? 3 : unit.Kind == UnitKind.Ward ? 2 : unit.Kind == UnitKind.Master ? 1 : 0;
             if (bar.KindStyle != kindStyle)
             {
                 bar.KindStyle = kindStyle;
                 HudChrome.SetClass(bar.Root, "kind-hero", kindStyle == 0);
                 HudChrome.SetClass(bar.Root, "kind-master", kindStyle == 1);
                 HudChrome.SetClass(bar.Root, "kind-ward", kindStyle == 2);
+                HudChrome.SetClass(bar.Root, "kind-squash", kindStyle == 3);
+                SetDisplay(bar.HpTrack, kindStyle == 3 ? DisplayStyle.None : DisplayStyle.Flex);
             }
 
             UpdateFirstPersonEffects(bar, drawnSim, own, unit, inFirstPerson);
@@ -622,7 +634,11 @@ namespace Fbt.View
 
         static string ResolveDisplayName(Simulation sim, Unit unit)
         {
-            if (unit == null || unit.Kind == UnitKind.Ward || unit.Kind == UnitKind.Summon)
+            if (unit == null || unit.Kind == UnitKind.Ward)
+                return "";
+            if (unit.Loadout == Loadouts.Squash)
+                return "КАБАЧОК";
+            if (unit.Kind == UnitKind.Summon)
                 return "";
             string loadout = unit.Loadout == Loadouts.HeroDecoy
                 ? sim?.GetHero(unit)?.Loadout ?? unit.Loadout
@@ -652,18 +668,22 @@ namespace Fbt.View
             }
 
             bool isWard = unit.Kind == UnitKind.Ward;
+            bool isSquash = unit.Loadout == Loadouts.Squash;
             var hpPool = sim != null ? sim.HealthPoolUnit(unit) : unit;
             float barrierVal = hpPool != null ? hpPool.Barrier : unit.Barrier;
             float maxHealth = hpPool != null ? hpPool.MaxHealth : unit.MaxHealth;
-            bool hideEnemyHp = isEnemy && !isWard && unit.HidesHealthFromEnemies;
+            bool hideEnemyHp = isEnemy && !isWard && !isSquash && unit.HidesHealthFromEnemies;
             WardModifier wardMod = isWard && !isEnemy ? WardModifier.Of(unit) : null;
-            bool showWardTimer = wardMod != null && wardMod.Remaining > 0f;
-            bool showHpLabel = !isWard && !hideEnemyHp && showNumbers;
+            SquashAbility squashMod = isSquash && !isEnemy ? SquashAbility.Of(unit) : null;
+            float timerRemaining = wardMod != null ? wardMod.Remaining
+                : (squashMod != null && squashMod.Stage == SquashStage.Armed ? squashMod.LifetimeRemaining : 0f);
+            bool showWardTimer = timerRemaining > 0f;
+            bool showHpLabel = !isWard && !isSquash && !hideEnemyHp && showNumbers;
             bool showRightLabel = showWardTimer || hideEnemyHp || showHpLabel;
             SetDisplay(bar.HpText, showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
             if (showWardTimer)
             {
-                int sec = Mathf.Max(0, Mathf.CeilToInt(wardMod.Remaining));
+                int sec = Mathf.Max(0, Mathf.CeilToInt(timerRemaining));
                 if (sec != bar.ShownWardSec)
                 {
                     bar.ShownWardSec = sec;
@@ -703,6 +723,7 @@ namespace Fbt.View
                 bar.ShownWardSec = -1;
             }
             SetDisplay(bar.HeaderRow, hasName || showRightLabel ? DisplayStyle.Flex : DisplayStyle.None);
+            if (isSquash) return;
             if (hideEnemyHp)
             {
                 if (!Mathf.Approximately(bar.ShownMaxHp, 0f))
@@ -764,6 +785,15 @@ namespace Fbt.View
                 if (!isEnemy && WardModifier.Of(unit) is WardModifier wm && wm.TotalDuration > 0f && wm.Remaining > 0f)
                 {
                     subFrac = Mathf.Clamp01(wm.Remaining / wm.TotalDuration);
+                    subStyle = 4;
+                }
+            }
+            else if (unit.Loadout == Loadouts.Squash)
+            {
+                if (!isEnemy && SquashAbility.Of(unit) is SquashAbility sq && sq.Stage == SquashStage.Armed
+                    && ItemCatalog.SquashLifetime > 0f && sq.LifetimeRemaining > 0f)
+                {
+                    subFrac = Mathf.Clamp01(sq.LifetimeRemaining / ItemCatalog.SquashLifetime);
                     subStyle = 4;
                 }
             }

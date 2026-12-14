@@ -10,7 +10,6 @@ namespace Fbt.Core
         public const string Name = "player_support_teleport_delayed";
         public float Delay { get; set; }
         public float MaxDistance { get; set; }
-        public HeraclesCharge UpgradedQ { get; internal set; }
 
         public float PendingRemaining { get; private set; }
         public Vector2 Destination { get; private set; }
@@ -24,9 +23,6 @@ namespace Fbt.Core
         public override bool CenterRangeOnOwnerHero => true;
         public override float RangeHint => MaxDistance;
         public override float RangeHintFor(Unit caster) => caster != null && caster.MasterEmpowered ? 0f : MaxDistance;
-
-        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
-            caster != null && caster.Loadout == Loadouts.Ilyasviel && caster.MasterUpgraded && UpgradedQ != null ? (Ability)UpgradedQ : this;
 
         public static SealDelayedTeleport FromData()
         {

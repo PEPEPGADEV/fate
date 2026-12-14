@@ -39,6 +39,8 @@ namespace Fbt.Core
         public float LockAgiMult { get; set; } = 1.15f;
         public float FinishLock { get; set; } = 0.08f;
 
+        public HeiFAirVolley AirVolley { get; internal set; }
+
         public int ActiveProjectileId { get; private set; } = -1;
         public bool Weaving { get; private set; }
         public bool WeaveDaggerBoosted { get; private set; }
@@ -71,8 +73,21 @@ namespace Fbt.Core
             CanAirVolleyFromW(caster) && HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net
                 ? net.EffectiveRange(caster)
                 : EffectiveRange(caster);
-        public override bool CanBypassCooldown(Unit caster) => CanAirVolleyFromW(caster);
+        public override bool CanBypassCooldown(Unit caster) =>
+            CanAirVolleyFromW(caster) && (AirVolley == null || AirVolley.IsReady);
         public override bool AimOnHudClick => true;
+
+        protected internal override Ability ActiveForm(Simulation sim, Unit caster) =>
+            AirVolley != null
+            && HeiTalents.HasDaggerNetwork(caster)
+            && HeiW.Of(caster) is HeiW w
+            && w.IsAirborne
+            && !w.IsGroundPulling
+                ? (Ability)AirVolley
+                : this;
+
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) =>
+            AirVolley != null && HeiTalents.HasDaggerNetwork(caster) ? AirVolley : null;
 
         internal override bool BlocksActions(Unit caster) => Weaving;
         internal override bool HasSnapshotState => Weaving || ActiveProjectileId >= 0;
@@ -85,7 +100,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(data, "CombatLevel", 2f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.20f),
-                Cooldown = Kv1.Float(v, "custom_cooldown", 25.0f),
+                Cooldown = Kv1.Float(v, "custom_cooldown", 30.0f),
                 Range = Math.Max(180f, Kv1.Float(v, "range", 760f)),
                 Speed = Math.Max(400f, Kv1.Float(v, "speed", 1950f)),
                 HitRadius = Math.Max(24f, Kv1.Float(v, "radius", 72f)),
@@ -125,8 +140,12 @@ namespace Fbt.Core
 
         public override bool CanUseInCurrentState(Simulation sim, Unit caster)
         {
-            if (HeiW.Of(caster) is HeiW w && w.CanStartDaggerVolleyDive(sim, caster))
-                return !Weaving && !caster.IsSilenced && !caster.HasModifierActionBlocker;
+            if (HeiW.Of(caster) is HeiW w && w.IsAirborne && !w.IsGroundPulling)
+            {
+                if (AirVolley != null && HeiTalents.HasDaggerNetwork(caster))
+                    return AirVolley.CanUseInCurrentState(sim, caster);
+                return false;
+            }
             return base.CanUseInCurrentState(sim, caster);
         }
 
@@ -134,12 +153,8 @@ namespace Fbt.Core
         {
             if (HeiW.Of(caster) is HeiW w && w.IsAirborne && !w.IsGroundPulling)
             {
-                if (!Weaving && !caster.HasModifierActionBlocker && w.CanStartDaggerVolleyDive(sim, caster))
-                {
-                    var aimPt = target.Unit is Unit u && u.IsAlive ? u.Position : target.Point;
-                    handled = w.TryStartDaggerVolleyDive(sim, caster, aimPt);
-                    return true;
-                }
+                if (AirVolley != null && HeiTalents.HasDaggerNetwork(caster))
+                    return AirVolley.TryInterceptCast(sim, caster, target, out handled);
                 handled = false;
                 return true;
             }
@@ -194,11 +209,16 @@ namespace Fbt.Core
                 return;
 
             bool boosted = projectile != null && projectile.Variant == VariantDaggerBoosted;
-            if (!boosted && source.IsAlive && target.Kind != UnitKind.Ward && projectile != null && !projectile.Parried
-                && HeiDaggerNetwork.Of(source)?.TryConsumeDaggerOnSegment(sim, source, projectile.From, hitPos, MathF.Max(HitRadius, 82f), out _) == true)
+            if (source.IsAlive && target.Kind != UnitKind.Ward && projectile != null && !projectile.Parried
+                && HeiDaggerNetwork.Of(source) is HeiDaggerNetwork net)
             {
-                projectile.Variant = VariantDaggerBoosted;
-                boosted = true;
+                float hitR = MathF.Max(HitRadius, 82f);
+                int guard = 0;
+                while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, source, projectile.From, hitPos, hitR, out _))
+                {
+                    projectile.Variant = VariantDaggerBoosted;
+                    boosted = true;
+                }
             }
 
             float preHp = target.Health;
@@ -233,14 +253,31 @@ namespace Fbt.Core
             var net = HeiDaggerNetwork.Of(source);
             if (net == null) return;
             float hitR = MathF.Max(HitRadius, 82f);
-            float bonusDist = EffectiveRange(source) * (HeiTalents.DaggerConsumeFRangeMultiplier - 1f);
-            float bonusDur = (projectile.Speed > 1e-3f ? bonusDist / projectile.Speed : 0.12f) + HeiTalents.DaggerConsumeFDurationBonus;
-            while (net.TryConsumeDaggerOnSegment(sim, source, fromPos, toPos, hitR, out _))
+            bool consumedAny = false;
+            float furthestTraveledAtDagger = 0f;
+            int guard = 0;
+            while (guard++ < 32 && net.TryConsumeDaggerOnSegment(sim, source, fromPos, toPos, hitR, out var consumedPos))
             {
-                projectile.Variant = VariantDaggerBoosted;
-                projectile.Distance += bonusDist;
-                projectile.Duration += bonusDur;
+                consumedAny = true;
+                float along = Vector2.Dot(consumedPos - toPos, projectile.Direction);
+                float traveledAtDagger = MathF.Max(0f, projectile.Traveled + along);
+                if (traveledAtDagger > furthestTraveledAtDagger)
+                    furthestTraveledAtDagger = traveledAtDagger;
             }
+            if (!consumedAny) return;
+
+            projectile.Variant = VariantDaggerBoosted;
+            float baseRange = EffectiveRange(source);
+            float refreshedDist = furthestTraveledAtDagger + baseRange;
+            if (refreshedDist > projectile.Distance)
+                projectile.Distance = refreshedDist;
+            float speed = projectile.Speed > 1e-3f ? projectile.Speed : EffectiveSpeed(source);
+            float remDist = MathF.Max(0f, projectile.Distance - projectile.Traveled);
+            float baseDur = speed > 1e-3f ? baseRange / speed + 0.1f : 0.45f;
+            float minRemDur = speed > 1e-3f ? remDist / speed + 0.1f : 0.45f;
+            float refreshedDur = projectile.Elapsed + MathF.Max(baseDur, minRemDur);
+            if (refreshedDur > projectile.Duration)
+                projectile.Duration = refreshedDur;
         }
 
         protected internal override bool OnProjectileTerrainHit(Simulation sim, Unit source, Projectile projectile, Vector2 hitPos, Vector2 hitNormal)
@@ -606,6 +643,19 @@ namespace Fbt.Core
             if (Weaving) AbortWeave(sim);
         }
 
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+        {
+            if (displaced == null || source == this) return;
+            if (Weaving && TargetId == displaced.Id)
+                AbortWeave(sim);
+            if (sim != null && sim.IsAuthority)
+            {
+                for (int i = displaced.modifiers.Count - 1; i >= 0; i--)
+                    if (displaced.modifiers[i] is HeiWebTrapModifier trap && trap.Caster == owner)
+                        displaced.modifiers.RemoveAt(i);
+            }
+        }
+
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             if (Weaving) AbortWeave(sim);
@@ -674,5 +724,72 @@ namespace Fbt.Core
         }
 
         internal override void ResetSnapshotState() => ClearAll();
+    }
+
+    /// <summary>
+    /// Separate airborne W + F skill unlocked by Yellow 4 (<see cref="HeiTalents.DaggerNetwork"/>):
+    /// drops all remaining electric daggers into a ring around the cursor, then teleports Hei above the center for
+    /// an empowered LVL 2 electric SS slam. Carries its own independent cooldown separate from ground <see cref="HeiF"/>.
+    /// </summary>
+    public sealed class HeiFAirVolley : Ability
+    {
+        public const string Name = "hei_f_air_volley";
+
+        public HeiF Primary { get; internal set; }
+
+        public override int BaseCombatLevel => HeiTalents.DaggerVolleySlamCombatLevel;
+        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, BaseCombatLevel);
+        public override DamageKind DamageKind => DamageKind.Magical;
+        public override bool AimOnHudClick => true;
+        internal override bool IsHiddenSlot(Unit caster) => true;
+
+        public override float RangeHint => HeiTalents.DaggerThrowRange + HeiTalents.DaggerTalentRangeBonus;
+        public override float RangeHintFor(Unit caster) =>
+            HeiDaggerNetwork.Of(caster) is HeiDaggerNetwork net ? net.EffectiveRange(caster) : RangeHint;
+
+        public override Ability AltSlotAbility(Simulation sim, Unit caster) => Primary;
+
+        public static HeiFAirVolley FromData()
+        {
+            var data = HeroData.Ability(Name);
+            var v = Kv1.Block(data, "AbilityValues");
+            return new HeiFAirVolley
+            {
+                CastTime = Math.Max(0f, Kv1.Float(v, "custom_cast_time", 0f)),
+                Cooldown = Math.Max(0f, Kv1.Float(v, "custom_cooldown", HeiTalents.DaggerVolleyCooldown)),
+            };
+        }
+
+        public static HeiFAirVolley Of(Unit unit) => unit?.FindAbility<HeiFAirVolley>();
+
+        protected internal override bool CanCast(Simulation sim, Unit caster) =>
+            IsReady
+            && (Primary == null || !Primary.Weaving)
+            && HeiW.Of(caster) is HeiW w
+            && w.CanStartDaggerVolleyDive(sim, caster);
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            sim != null && caster != null && caster.IsAlive
+            && !caster.IsSilenced && !caster.HasModifierActionBlocker
+            && CanCast(sim, caster);
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            if (sim != null && caster != null && IsReady
+                && (Primary == null || !Primary.Weaving)
+                && !caster.IsSilenced && !caster.HasModifierActionBlocker
+                && HeiW.Of(caster) is HeiW w && w.CanStartDaggerVolleyDive(sim, caster))
+            {
+                var aimPt = target.Unit is Unit u && u.IsAlive ? u.Position : target.Point;
+                handled = w.TryStartDaggerVolleyDive(sim, caster, aimPt);
+                if (handled)
+                    CooldownRemaining = sim.Wtf ? 0f : EffectiveCooldown(caster);
+                return true;
+            }
+            handled = false;
+            return true;
+        }
+
+        protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
     }
 }

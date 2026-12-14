@@ -44,12 +44,13 @@ namespace Fbt.Core
             if (rawDamage > 0f)
             {
                 var prevSource = sim.activeDamageSource;
+                int prevCode = sim.activeDamageAbilityCode;
                 sim.activeDamageAbilityCode = -(int)ItemId.VespaRelic - 2;
                 sim.activeDamageSource = DamageSourceKind.DamageOverTime;
                 try { sim.ApplyMagicalDamage(Caster, target, rawDamage, isDirect: true); }
                 finally
                 {
-                    sim.activeDamageAbilityCode = int.MinValue;
+                    sim.activeDamageAbilityCode = prevCode;
                     sim.activeDamageSource = prevSource;
                 }
             }

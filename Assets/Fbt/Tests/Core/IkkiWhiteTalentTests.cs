@@ -212,11 +212,12 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(900f, be.UnitCastRangeFor(ikki), 1e-3f);
             Assert.AreEqual(900f, be.RangeHintFor(ikki), 1e-3f);
 
-            // With MasterPages, Book E casts immediately at 850u, sets 7.5 s CD, and uses expanded 1800u tracking leash.
+            // With MasterPages, Book E casts immediately at 850u, sets 7.5 s CD, and uses 1125u (1.25x) tracking leash.
             Assert.IsTrue(sim.Apply(ikki, Order.CastOn(2, enemy.Id, enemy.Position)));
             Assert.IsFalse(ikki.HasPendingCast);
             Assert.IsNotNull(ikki.Dash);
-            Assert.AreEqual(900f * 2f / be.Speed, ikki.Dash.Params.Duration, 1e-3f);
+            Assert.AreEqual(900f * IkkiBookDash.MaxPursuitMultiplier / be.Speed, ikki.Dash.Params.Duration, 1e-3f);
+            Assert.AreEqual(900f * IkkiBookDash.MaxPursuitMultiplier, ikki.Dash.MaxTrackDistance, 1e-3f);
             Assert.AreEqual(7.5f, be.CooldownRemaining, 1e-3f);
             Run(0.8);
 

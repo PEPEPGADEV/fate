@@ -543,6 +543,31 @@ namespace Fbt.View
             return mr;
         }
 
+        internal static bool TryGetSharedMaterials(out Material ground, out Material barrier)
+        {
+            if (!EnsureMaterials())
+            {
+                ground = null;
+                barrier = null;
+                return false;
+            }
+            EnsureSharedTopology();
+            ground = groundMat;
+            barrier = barrierMat;
+            return true;
+        }
+
+        internal static MeshRenderer ConfigureSharedRenderer(MeshRenderer mr, Material mat) =>
+            ConfigureRenderer(mr, mat);
+
+        internal static void BuildBoundedFieldMeshes(
+            MapNavGrid nav, Num.Vector2 centerSim, float radiusSim, float wallHeightM,
+            Mesh groundMesh, Mesh wallMesh)
+        {
+            EnsureSharedTopology();
+            BuildMeshesCore(nav, centerSim, radiusSim, wallHeightM, groundMesh, wallMesh);
+        }
+
         static void RebuildIfNeeded(BaseSlot slot, MapNavGrid nav, Num.Vector2 centerSim, float radiusSim)
         {
             if (slot.HasCachedGeom
@@ -553,6 +578,20 @@ namespace Fbt.View
             {
                 return;
             }
+
+            BuildMeshesCore(nav, centerSim, radiusSim, WallHeightM, slot.GroundMesh, slot.WallMesh);
+
+            slot.HasCachedGeom = true;
+            slot.LastNav = nav;
+            slot.LastCenterX = centerSim.X;
+            slot.LastCenterY = centerSim.Y;
+            slot.LastRadiusSim = radiusSim;
+        }
+
+        static void BuildMeshesCore(
+            MapNavGrid nav, Num.Vector2 centerSim, float radiusSim, float wallHeightM,
+            Mesh groundMesh, Mesh wallMesh)
+        {
 
             float cx = centerSim.X * WorldScale.MetersPerUnit;
             float cz = centerSim.Y * WorldScale.MetersPerUnit;
@@ -642,17 +681,17 @@ namespace Fbt.View
                 }
             }
 
-            slot.GroundMesh.Clear();
-            slot.GroundMesh.SetVertices(gVerts);
-            slot.GroundMesh.SetUVs(0, groundUv0);
-            slot.GroundMesh.SetUVs(1, gUv1);
-            slot.GroundMesh.SetIndices(groundIndices, MeshTopology.Triangles, 0, calculateBounds: false);
+            groundMesh.Clear();
+            groundMesh.SetVertices(gVerts);
+            groundMesh.SetUVs(0, groundUv0);
+            groundMesh.SetUVs(1, gUv1);
+            groundMesh.SetIndices(groundIndices, MeshTopology.Triangles, 0, calculateBounds: false);
             float gExtent = outerM * 2f + 2f;
-            slot.GroundMesh.bounds = new Bounds(
+            groundMesh.bounds = new Bounds(
                 new Vector3(cx, (minY + maxY) * 0.5f, cz),
                 new Vector3(gExtent, Mathf.Max(4f, maxY - minY + 4f), gExtent));
 
-            // 2. Vertical Buy-Phase Bounded Field cylinder (bottom hugs ground/stairs, top forms a clean level crown).
+            // 2. Vertical Bounded Field cylinder (bottom hugs ground/stairs, top forms a clean level crown).
             int wRows = WallHeightRings + 1;
             var wVerts = new Vector3[cols * wRows];
             var wNormals = new Vector3[cols * wRows];
@@ -668,8 +707,7 @@ namespace Fbt.View
                 rimGroundY[a] = gy;
                 if (gy > rimMaxGroundY) rimMaxGroundY = gy;
             }
-            // Smooth rim heights slightly across 1-step jitter only if needed? Keep exact groundY so bottom seam locks cleanly to terrain.
-            float crownY = rimMaxGroundY + WallHeightM;
+            float crownY = rimMaxGroundY + wallHeightM;
 
             for (int a = 0; a < cols; a++)
             {
@@ -682,7 +720,7 @@ namespace Fbt.View
 
                 float gy = rimGroundY[a];
                 float bottomY = gy - WallSinkBelowGroundM;
-                float topY = Mathf.Max(crownY, gy + WallHeightM);
+                float topY = Mathf.Max(crownY, gy + wallHeightM);
 
                 for (int h = 0; h < wRows; h++)
                 {
@@ -695,24 +733,18 @@ namespace Fbt.View
                 }
             }
 
-            slot.WallMesh.Clear();
-            slot.WallMesh.SetVertices(wVerts);
-            slot.WallMesh.SetNormals(wNormals);
-            slot.WallMesh.SetUVs(0, wallUv0);
-            slot.WallMesh.SetUVs(1, wUv1);
-            slot.WallMesh.SetIndices(wallIndices, MeshTopology.Triangles, 0, calculateBounds: false);
+            wallMesh.Clear();
+            wallMesh.SetVertices(wVerts);
+            wallMesh.SetNormals(wNormals);
+            wallMesh.SetUVs(0, wallUv0);
+            wallMesh.SetUVs(1, wUv1);
+            wallMesh.SetIndices(wallIndices, MeshTopology.Triangles, 0, calculateBounds: false);
             float wExtent = radiusM * 2f + 2f;
             float wMinY = minY - WallSinkBelowGroundM;
             float wMaxY = crownY + 0.5f;
-            slot.WallMesh.bounds = new Bounds(
+            wallMesh.bounds = new Bounds(
                 new Vector3(cx, (wMinY + wMaxY) * 0.5f, cz),
                 new Vector3(wExtent, Mathf.Max(6f, wMaxY - wMinY + 2f), wExtent));
-
-            slot.HasCachedGeom = true;
-            slot.LastNav = nav;
-            slot.LastCenterX = centerSim.X;
-            slot.LastCenterY = centerSim.Y;
-            slot.LastRadiusSim = radiusSim;
         }
 
         static float SampleGroundY(MapNavGrid nav, float worldX, float worldZ)

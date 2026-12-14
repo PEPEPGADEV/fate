@@ -1089,5 +1089,104 @@ namespace Fbt.Core.Tests
             Assert.Greater(dmgNoMr, 650f, "Calibrated G combo at 66 AGI must deal ~726 raw damage (11.0x AGI)");
             Assert.AreEqual(dmgNoMr * 0.50f, dmgHalfMr, 4.0f, "Bruno G combo must deal magical damage reduced by MR");
         }
+
+        [Test]
+        public void MergeAudit_Red2BlocksMegaTeleportItems_AllowsMegaPigFromPortal_AndDeathRecapAttributesBrunoModifiers()
+        {
+            // 1. Red 2 (Random bullshit go) blocks MegaBlinkShroom & MegaShadowGuard while hidden, but casts MegaPigShroom from cursor portal.
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(1000f, 0f), 2000f, 330f, Loadouts.Ikki);
+            Unlock(sim, bruno, BrunoTalents.RandomBullshitGo);
+            var d = BrunoD.Of(bruno);
+
+            var p1 = PlacePortal(sim, bruno, new Vector2(60f, 0f));
+            bruno.Position = new Vector2(400f, 0f);
+            var p2 = PlacePortal(sim, bruno, new Vector2(900f, 0f));
+            bruno.Position = new Vector2(60f, 0f);
+
+            Assert.IsTrue(sim.TryAddItem(bruno, ItemId.MegaBlinkShroom));
+            Assert.IsTrue(sim.TryAddItem(bruno, ItemId.MegaShadowGuard));
+            Assert.IsTrue(sim.TryAddItem(bruno, ItemId.MegaPigShroom));
+            EnterPortalUntilHidden(sim, bruno, p1);
+
+            Assert.IsFalse(d.CanCastItemWhileHidden(sim, bruno, ItemId.MegaBlinkShroom));
+            Assert.IsFalse(d.CanCastItemWhileHidden(sim, bruno, ItemId.MegaShadowGuard));
+            Assert.IsTrue(d.CanCastItemWhileHidden(sim, bruno, ItemId.MegaPigShroom));
+            Assert.IsFalse(sim.Apply(bruno, Order.UseItem(0, p2.Position)));
+            Assert.IsFalse(sim.Apply(bruno, Order.UseItem(1, p2.Position)));
+
+            Assert.IsTrue(sim.Apply(bruno, Order.Aim(p2.Position)));
+            Assert.IsTrue(sim.Apply(bruno, Order.UseItem(2, new Vector2(1200f, 0f))));
+            Assert.AreEqual(1, sim.Projectiles.Count, "MegaPigShroom cast from portal must spawn projectile");
+            Assert.Less(Vector2.Distance(sim.Projectiles[0].Position, p2.Position), 60f,
+                "MegaPigShroom must launch from cursor-selected portal p2");
+
+            // 2. BrunoE staggered rifts + UnzipYourAss mark detonation attribute to Bruno's abilities in DeathRecap, not Unknown.
+            var sim2 = new Simulation();
+            var b2 = SpawnBruno(sim2, 0, Vector2.Zero);
+            var victim = sim2.Spawn(1, new Vector2(180f, 0f), 190f, 330f, Loadouts.Ikki);
+            Unlock(sim2, b2, BrunoTalents.UnzipYourAss);
+            var b2E = BrunoE.Of(b2);
+            var b2D = BrunoD.Of(b2);
+            int eIdx = AbilityIndex(b2, b2E);
+            int dIdx = AbilityIndex(b2, b2D);
+
+            // Attach body zippers via BrunoE pass-through, move >600 u away so E2 rifts + UnzipYourAss marks kill victim!
+            Assert.IsTrue(sim2.Apply(b2, Order.Cast(eIdx, new Vector2(360f, 0f))));
+            StepSeconds(sim2, 0.45f);
+            Assert.IsNotNull(BrunoBodyZipperModifier.Of(victim, b2));
+            victim.Position = new Vector2(1100f, 0f);
+            StepSeconds(sim2, 3.5f);
+            Assert.IsFalse(victim.IsAlive);
+            Assert.IsTrue(victim.DeathRecap.HasData);
+            bool sawBrunoE = false;
+            bool sawBrunoMarks = false;
+            for (int i = 0; i < victim.DeathRecap.Entries.Count; i++)
+            {
+                var entry = victim.DeathRecap.Entries[i];
+                if (entry.SourceKind == DeathRecapSourceKind.HeroAbility && entry.SourceIndex == eIdx) sawBrunoE = true;
+                if (entry.SourceKind == DeathRecapSourceKind.HeroAbility && entry.SourceIndex == dIdx) sawBrunoMarks = true;
+                Assert.AreNotEqual(DeathRecapSourceKind.Unknown, entry.SourceKind, "Bruno modifier damage must not appear as Unknown in DeathRecap");
+            }
+            Assert.IsTrue(sawBrunoE, "DeathRecap must attribute BrunoE / E2 staggered rifts to BrunoE");
+            Assert.IsTrue(sawBrunoMarks, "DeathRecap must attribute UnzipYourAss mark detonation to BrunoD");
+        }
+
+        [Test]
+        public void MergeAudit_SharedHealthStandHit_RecordsDeathRecapOnBruno_AndRinFieldInteractsCleanlyWithBrunoQAndF()
+        {
+            var sim = new Simulation();
+            var bruno = SpawnBruno(sim, 0, Vector2.Zero);
+            var enemy = sim.Spawn(1, new Vector2(320f, 0f), 2000f, 330f, Loadouts.Ikki);
+
+            // 1. Killing Bruno via Sticky Fingers (SharesOwnerHealth) must populate Bruno's DeathRecap!
+            var stand = BrunoStandController.Of(bruno).SummonOrCommandStand(sim, bruno, new Vector2(120f, 0f),
+                Vector2.UnitX, BrunoStandAction.Idle, 0f, 5f);
+            Assert.IsNotNull(stand);
+            bruno.Health = 100f;
+            sim.SyncSharedCompanionHealth(bruno);
+            sim.ApplyDamage(enemy, stand, 500f);
+            Assert.IsFalse(bruno.IsAlive);
+            Assert.IsTrue(bruno.DeathRecap.HasData, "Fatal hit onto Sticky Fingers must record DeathRecap on Bruno");
+            Assert.AreEqual(enemy.Id, bruno.DeathRecap.KillerHeroId);
+
+            // 2. Upgraded Rin Bounded Field blocks BrunoQ projectile cleanly (BrunoQ retracts, never stuck Extending).
+            var sim2 = new Simulation();
+            var b2 = SpawnBruno(sim2, 0, new Vector2(-600f, 0f));
+            var e2 = sim2.Spawn(1, new Vector2(0f, 0f), 2000f, 330f, Loadouts.Ikki);
+            var rin2 = sim2.SpawnMaster(e2, Loadouts.Rin);
+            rin2.MasterUpgraded = true;
+            var rinField = RinBoundedField.Of(rin2);
+            Assert.IsTrue(sim2.Apply(rin2, Order.Cast(4, e2.Position).WithMaster()));
+            StepSeconds(sim2, 0.55f);
+            Assert.IsTrue(rinField.FieldActive, "Rin F bounded field must deploy");
+
+            var q2 = BrunoQ.Of(b2);
+            Assert.IsTrue(sim2.Apply(b2, Order.Cast(AbilityIndex(b2, q2), e2.Position)));
+            StepSeconds(sim2, 0.90f);
+            Assert.AreEqual(BrunoQPhase.None, q2.Phase, "Blocked BrunoQ projectile must retract cleanly back to None");
+            Assert.AreEqual(2000f, e2.Health, 1e-3f, "Upgraded Rin field must block exterior LVL 1 BrunoQ projectile");
+        }
     }
 }

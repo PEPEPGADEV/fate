@@ -41,7 +41,8 @@ namespace Fbt.View
         {
             lastTooltipLeft = float.NaN;
             lastTooltipBottom = float.NaN;
-            tooltipWidthMeasured = false;
+            lastTooltipMeasuredW = -1f;
+            lastTooltipMeasuredH = -1f;
             positionedTooltipAnchor = null;
         }
 
@@ -197,6 +198,7 @@ namespace Fbt.View
             sig = unchecked(sig * 31 + (showingHero ? 1 : 0));
             sig = unchecked(sig * 31 + (fpHero ? 1 : 0));
             sig = unchecked(sig * 31 + cardUnit.TalentMask);
+            sig = unchecked(sig * 31 + (cardUnit.MasterUpgraded ? 1 : 0));
             if (cardUnit.Loadout != masterSlotsLoadout || sig != masterSlotsSig)
             {
                 masterSlotsLoadout = cardUnit.Loadout;
@@ -209,7 +211,7 @@ namespace Fbt.View
                     int abIdx = idxs[i];
                     if (abIdx < 0 || abIdx >= cardUnit.Abilities.Count) continue;
                     var initAb = world != null ? world.ActiveForm(cardUnit, abIdx) : cardUnit.Abilities[abIdx];
-                    if (showingHero && (initAb == null || (world != null && !world.IsSlotVisible(cardUnit, abIdx)))) continue;
+                    if (initAb == null || (world != null && !world.IsSlotVisible(cardUnit, abIdx))) continue;
                     if (fpHero && initAb.IsPassiveFor(cardUnit)) continue;
 
                     var slotRoot = new VisualElement();
@@ -581,9 +583,10 @@ namespace Fbt.View
 
             SetDisplay(tooltipMeta, DisplayStyle.Flex);
             SetLabelText(tooltipType, ItemCatalog.IsRelic(item.Id) ? "Реликвия"
+                : ItemCatalog.IsMegaItem(item.Id) ? "Мега-предмет"
                 : ItemCatalog.IsActive(item.Id) ? "Активный предмет" : "Пассивный предмет");
             HudChrome.SetClass(tooltipType, "dmg-magical", false);
-            HudChrome.SetClass(tooltipType, "dmg-pure", ItemCatalog.IsRelic(item.Id));
+            HudChrome.SetClass(tooltipType, "dmg-pure", ItemCatalog.IsRelic(item.Id) || ItemCatalog.IsMegaItem(item.Id));
             HudChrome.SetClass(tooltipType, "dmg-adaptive", false);
 
             SetLabelText(tooltipCast, item.Charges > 0 ? $"Заряды: {item.Charges}" : "");
@@ -603,7 +606,12 @@ namespace Fbt.View
                     .ToString()
                 : ItemVisual.DescribeItem(item.Id, inspectedHeroFogged ? null : world, inspectedHeroFogged ? null : itemHero) ?? "";
             if (item.Projected && item.Id != ItemId.ZelretchSword)
-                body = DescriptionBlocks.AppendHint(body, "Воссоздано Широ · нельзя продать за золото.");
+            {
+                body = DescriptionBlocks.AppendHint(body,
+                    ItemCatalog.BreaksAfterSingleUseWhenProjected(item.Id)
+                        ? "Воссоздано Широ (Чёрный рынок) · 1 использование, затем ломается · нельзя продать за золото."
+                        : "Воссоздано Широ · нельзя продать за золото.");
+            }
             if (!IsReadOnlyInspect && economyHero != null && world != null)
             {
                 string hint = null;
@@ -639,6 +647,37 @@ namespace Fbt.View
                 }
                 if (hint != null)
                     body = DescriptionBlocks.AppendHint(body, hint);
+                if (world.CanUseItemSynthesis(economyHero) && ItemCatalog.HasSynthesisRecipeForIngredient(item.Id))
+                {
+                    var recipes = ItemCatalog.SynthesisRecipes;
+                    int limit = world.IsInOwnBase(economyHero) ? ItemCatalog.TotalSlotCount : ItemCatalog.MainSlotCount;
+                    for (int r = 0; r < recipes.Length; r++)
+                    {
+                        var partner = recipes[r].OtherOf(item.Id);
+                        if (partner == ItemId.None) continue;
+                        bool hasPartner = false;
+                        for (int s = 0; s < limit; s++)
+                            if (s != slotIndex && economyHero.Inventory[s].Id == partner) { hasPartner = true; break; }
+                        body = DescriptionBlocks.AppendHint(body, hasPartner
+                            ? $"Синтез Широ: перетащите на «{ItemVisual.TitleOf(partner)}» или ПКМ → «{ItemVisual.TitleOf(recipes[r].Result)}»."
+                            : $"Синтез Широ: + «{ItemVisual.TitleOf(partner)}» → «{ItemVisual.TitleOf(recipes[r].Result)}».");
+                    }
+                }
+                if (ItemCatalog.IsShareable(item.Id))
+                {
+                    bool hasAlly = false;
+                    for (int i = 0; i < world.Units.Count; i++)
+                    {
+                        var u = world.Units[i];
+                        if (u.Kind == UnitKind.Hero && u.Team == economyHero.Team && u.Id != economyHero.Id)
+                        {
+                            hasAlly = true;
+                            break;
+                        }
+                    }
+                    if (hasAlly)
+                        body = DescriptionBlocks.AppendHint(body, "Передача: перетащите на союзника (Shift — весь стак) или ПКМ.");
+                }
             }
             SetTooltipBody(body);
         }
@@ -878,20 +917,35 @@ namespace Fbt.View
         void PositionTooltipAbove(VisualElement anchor, bool isRefresh = false)
         {
             if (anchor == null || hudRoot == null || tooltip == null) return;
-            if (isRefresh && positionedTooltipAnchor == anchor && !float.IsNaN(lastTooltipLeft) && tooltipWidthMeasured)
+            float resolvedW = tooltip.resolvedStyle.width;
+            float resolvedH = tooltip.resolvedStyle.height;
+            bool measured = resolvedW > 10f && resolvedH > 10f;
+            if (isRefresh && positionedTooltipAnchor == anchor && !float.IsNaN(lastTooltipLeft) && measured
+                && Mathf.Abs(resolvedW - lastTooltipMeasuredW) <= 1f && Mathf.Abs(resolvedH - lastTooltipMeasuredH) <= 1f)
                 return;
 
             var rootBounds = hudRoot.worldBound;
             var anchorBounds = GetUnscaledWorldBound(anchor);
             if (rootBounds.width <= 0f || anchorBounds.width <= 0f) return;
 
-            bool measured = tooltip.resolvedStyle.width > 10f;
-            float tooltipWidth = measured ? tooltip.resolvedStyle.width : 368f;
-            float tooltipHeight = tooltip.resolvedStyle.height > 10f ? tooltip.resolvedStyle.height : 200f;
+            float tooltipWidth = resolvedW > 10f ? resolvedW : 388f;
+            float tooltipHeight = resolvedH > 10f ? resolvedH : 200f;
             float left;
             float bottom;
-            bool leftRailAnchor = shownFpModeHud && (anchorBounds.xMax - rootBounds.xMin) < 220f;
-            if (leftRailAnchor)
+            bool shopPopoverAnchor = shopOpen
+                && (hoveredShopItem != ItemId.None || hoveredMasterService || hoveredRelicOffer)
+                && relicShopPanel != null && relicShopPanel.worldBound.width > 10f;
+            bool leftRailAnchor = !shopPopoverAnchor && shownFpModeHud && (anchorBounds.xMax - rootBounds.xMin) < 220f;
+            if (shopPopoverAnchor)
+            {
+                var shopBounds = relicShopPanel.worldBound;
+                float desiredLeft = shopBounds.xMin - rootBounds.xMin - tooltipWidth - 10f;
+                left = Mathf.Round(Mathf.Clamp(desiredLeft, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f)));
+                float desiredBottom = rootBounds.yMax - (anchorBounds.center.y + tooltipHeight * 0.5f);
+                float maxBottom = Mathf.Max(14f, rootBounds.height - tooltipHeight - 14f);
+                bottom = Mathf.Round(Mathf.Clamp(desiredBottom, 14f, maxBottom));
+            }
+            else if (leftRailAnchor)
             {
                 float railRight = deck != null && deck.worldBound.width > 10f
                     ? Mathf.Max(anchorBounds.xMax, deck.worldBound.xMax)
@@ -905,11 +959,17 @@ namespace Fbt.View
             {
                 float centerX = anchorBounds.center.x - rootBounds.xMin;
                 left = Mathf.Round(Mathf.Clamp(centerX - tooltipWidth * 0.5f, 12f, Mathf.Max(12f, rootBounds.width - tooltipWidth - 12f)));
-                bottom = Mathf.Round(Mathf.Max(140f, rootBounds.yMax - anchorBounds.yMin + 8f));
+                float desiredBottom = Mathf.Max(140f, rootBounds.yMax - anchorBounds.yMin + 8f);
+                float maxBottom = Mathf.Max(14f, rootBounds.height - tooltipHeight - 14f);
+                bottom = Mathf.Round(Mathf.Min(desiredBottom, maxBottom));
             }
 
             positionedTooltipAnchor = anchor;
-            tooltipWidthMeasured = measured;
+            if (measured)
+            {
+                lastTooltipMeasuredW = resolvedW;
+                lastTooltipMeasuredH = resolvedH;
+            }
 
             bool writeLeft = float.IsNaN(lastTooltipLeft) || Mathf.Abs(left - lastTooltipLeft) > 1.5f;
             bool writeBottom = float.IsNaN(lastTooltipBottom) || Mathf.Abs(bottom - lastTooltipBottom) > 1.5f;

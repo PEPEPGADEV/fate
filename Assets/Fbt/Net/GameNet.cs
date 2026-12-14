@@ -58,6 +58,9 @@ namespace Fbt.Net
         ToggleAbilityMode = 13,
         SelectBountyTarget = 14,
         SelectRoundRule = 15,
+        TransferGold = 16,
+        TransferItem = 17,
+        CombineItems = 18,
     }
 
     /// <summary>Low-frequency reliable UI actions (shop purchase, Holy Grail boon, stash transfer/swap).</summary>
@@ -91,6 +94,7 @@ namespace Fbt.Net
             public Unit HomeUnit;
             public ServerInputQueue Inputs = new ServerInputQueue();
             public double LastPauseToggleTime = -10.0;
+            public MapPingRateLimiter PingLimiter = new MapPingRateLimiter();
         }
 
         [SerializeField] NetworkManager network;
@@ -422,6 +426,10 @@ namespace Fbt.Net
         public void RequestToggleAbilityMode(int abilityIndex) => SendMatchAction(MatchActionKind.ToggleAbilityMode, abilityIndex, 0);
         public void RequestSelectBountyTarget(int targetUnitId) => SendMatchAction(MatchActionKind.SelectBountyTarget, targetUnitId, 0);
         public void RequestSelectRoundRule(int ruleId, int activationSeconds) => SendMatchAction(MatchActionKind.SelectRoundRule, ruleId, activationSeconds);
+        public void RequestTransferGold(int recipientUnitId, int amount) => SendMatchAction(MatchActionKind.TransferGold, recipientUnitId, amount);
+        public void RequestTransferItem(int fromSlot, int recipientUnitId, bool wholeStack = false) =>
+            SendMatchAction(MatchActionKind.TransferItem, (fromSlot & 0xFF) | (wholeStack ? 0x100 : 0), recipientUnitId);
+        public void RequestCombineItems(int slotA, int slotB) => SendMatchAction(MatchActionKind.CombineItems, slotA, slotB);
 
         void SendMatchAction(MatchActionKind kind, int arg0, int arg1)
         {
@@ -516,6 +524,7 @@ namespace Fbt.Net
             network.ServerManager.RegisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.RegisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             RegisterLobbyBroadcasts();
+            RegisterPingBroadcasts();
             network.TimeManager.OnUpdate += OnBeforeNetworkTick;
             network.TimeManager.OnTick += OnTick;
         }
@@ -532,6 +541,7 @@ namespace Fbt.Net
             network.ServerManager.UnregisterBroadcast<InputBroadcast>(OnInput);
             network.ClientManager.UnregisterBroadcast<SnapshotBroadcast>(OnSnapshot);
             UnregisterLobbyBroadcasts();
+            UnregisterPingBroadcasts();
             network.TimeManager.OnUpdate -= OnBeforeNetworkTick;
             network.TimeManager.OnTick -= OnTick;
         }
@@ -571,6 +581,11 @@ namespace Fbt.Net
                 MatchActionKind.ToggleAbilityMode => server.ToggleAbilityMode(actionUnit, arg0),
                 MatchActionKind.SelectBountyTarget => server.SelectBountyTarget(actionUnit, arg0),
                 MatchActionKind.SelectRoundRule => server.SelectRoundRule(actionUnit, arg0, arg1),
+                MatchActionKind.TransferGold => server.GetUnit(arg0) is Unit goldTarget
+                    && server.TransferGold(actionUnit, goldTarget, arg1),
+                MatchActionKind.TransferItem => (arg0 & ~0x1FF) == 0 && server.GetUnit(arg1) is Unit itemTarget
+                    && server.TransferItem(actionUnit, arg0 & 0xFF, itemTarget, (arg0 & 0x100) != 0),
+                MatchActionKind.CombineItems => server.CombineItemSlots(actionUnit, arg0, arg1),
                 _ => false,
             };
             if (changed)

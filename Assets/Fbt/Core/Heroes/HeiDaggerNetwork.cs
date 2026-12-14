@@ -13,10 +13,11 @@ namespace Fbt.Core
     /// their radius and stretch conductive wires to every other planted dagger within <see cref="MaxLinkRange"/> in
     /// the same nav zone, heavily slowing and periodically shocking crossing enemies (without micro-stuns).
     /// </summary>
-    public sealed class HeiDaggerNetwork : Ability, IAttackMoveGroundAbility, IChargeAbility
+    public sealed partial class HeiDaggerNetwork : Ability, IAttackMoveGroundAbility, IChargeAbility
     {
         public const string Name = "hei_dagger_network";
         public const byte VariantAirVolley = 1;
+        public const byte VariantAoERRing = 2;
 
         public const int CueDaggerThrow = 1;
         public const int CueDaggerPlant = 2;
@@ -25,6 +26,7 @@ namespace Fbt.Core
         public const int CueDaggerSelfSurge = 5;
         public const int CueDaggerAirHover = 6;
         public const int CueDaggerConsume = 7;
+        public const int CueDaggerPropElectrify = 8;
 
         public struct PlantedDagger
         {
@@ -55,6 +57,7 @@ namespace Fbt.Core
         public float WireSlowPercent { get; set; } = HeiTalents.DaggerWireSlowPercent;
         public float WireSlowDuration { get; set; } = HeiTalents.DaggerWireSlowDuration;
         public float WireShockInterval { get; set; } = HeiTalents.DaggerWireShockInterval;
+        public float HitAgiMult { get; set; } = HeiTalents.DaggerHitAgiMult;
         public float WireShockAgiMult { get; set; } = HeiTalents.DaggerWireShockAgiMult;
         public float AttackInterval { get; set; } = HeiTalents.DaggerAttackInterval;
         public float AttackPoint { get; set; } = HeiTalents.DaggerAttackPoint;
@@ -111,6 +114,7 @@ namespace Fbt.Core
                 WireSlowPercent = Math.Clamp(Kv1.Float(v, "wire_slow_pct", HeiTalents.DaggerWireSlowPercent), 0f, 95f),
                 WireSlowDuration = Math.Max(0.10f, Kv1.Float(v, "wire_slow_duration", HeiTalents.DaggerWireSlowDuration)),
                 WireShockInterval = Math.Max(0.05f, Kv1.Float(v, "wire_shock_interval", HeiTalents.DaggerWireShockInterval)),
+                HitAgiMult = Math.Max(0f, Kv1.Float(v, "hit_agi_mult", HeiTalents.DaggerHitAgiMult)),
                 WireShockAgiMult = Math.Max(0f, Kv1.Float(v, "wire_shock_agi_mult", HeiTalents.DaggerWireShockAgiMult)),
                 AttackInterval = Math.Max(0.10f, Kv1.Float(v, "attack_interval", HeiTalents.DaggerAttackInterval)),
                 AttackPoint = Math.Clamp(Kv1.Float(v, "attack_point", HeiTalents.DaggerAttackPoint), 0.02f, 1.0f),
@@ -134,6 +138,7 @@ namespace Fbt.Core
         public float EffectiveWireShockAgiMult(Unit caster) =>
             WireShockAgiMult + (HeiTalents.HasDaggerNetwork(caster) ? HeiTalents.DaggerTalentShockBonusAgiMult : 0f);
 
+        public float RawHitDamage(Unit caster) => (caster?.Agility ?? 0f) * HitAgiMult;
         public float RawWireShockDamage(Unit caster) => (caster?.Agility ?? 0f) * EffectiveWireShockAgiMult(caster);
 
         public bool CanLinkDaggers(Simulation sim, Vector2 a, Vector2 b)
@@ -578,10 +583,57 @@ namespace Fbt.Core
             return launched;
         }
 
+        internal void ScatterRingFromAoER(Simulation sim, Unit caster, Vector2 center, float radius, int count)
+        {
+            if (sim == null || caster == null || !caster.IsAlive || count <= 0 || radius <= 1f)
+                return;
+            if (!Simulation.IsFinite(center))
+                center = caster.Position;
+
+            var fwd = Simulation.SafeForward(caster);
+            float baseAngle = MathF.Atan2(fwd.Y, fwd.X);
+            float throwSpeed = Speed * 1.15f;
+
+            var pp = ProjectileParams.Linear(radius: 52f, level: 0, destroyOnHit: false, dieWithSource: false);
+            pp.HitUnits = false;
+            pp.CollideWithAttacks = false;
+            pp.StopOnTerrain = false;
+            pp.StopOnProps = false;
+            pp.CanHitWards = false;
+            pp.CollisionRadius = 0f;
+
+            bool launchedAny = false;
+            for (int i = 0; i < count; i++)
+            {
+                float ang = baseAngle + i * (MathF.PI * 2f / count);
+                var rayDir = new Vector2(MathF.Cos(ang), MathF.Sin(ang));
+                var rawDest = center + rayDir * radius;
+                Vector2 dest = sim.Nav != null && sim.Nav.IsLoaded
+                    ? (sim.Nav.TraceSegment(center, rawDest, out var hit) ? rawDest : hit)
+                    : rawDest;
+                var dir = Simulation.SafeDirection(center, dest, rayDir, out double distD);
+                float dist = MathF.Max(4f, (float)distD);
+                float duration = throwSpeed > 1e-3f ? dist / throwSpeed + 0.05f : 0.20f;
+                var proj = sim.LaunchProjectile(caster, this, dir, throwSpeed, dist, duration, pp, origin: center);
+                if (proj != null)
+                {
+                    proj.Variant = VariantAoERRing;
+                    launchedAny = true;
+                }
+            }
+
+            if (launchedAny)
+            {
+                int idx = caster.abilities.IndexOf(this);
+                if (idx >= 0)
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: center, secondaryId: CueDaggerThrow);
+            }
+        }
+
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            float raw = (attacker?.Agility ?? 0f) * (projectile?.DamageScale ?? 1f);
+            float raw = (attacker?.Agility ?? 0f) * HitAgiMult * (projectile?.DamageScale ?? 1f);
             return sim.EstimateHitDamage(attacker, target, raw, magical: false);
         }
 
@@ -596,7 +648,7 @@ namespace Fbt.Core
             }
             else if (sim.IsAuthority && attacker != null)
             {
-                float raw = attacker.Agility * (projectile?.DamageScale ?? 1f);
+                float raw = attacker.Agility * HitAgiMult * (projectile?.DamageScale ?? 1f);
                 var prevSource = sim.activeDamageSource;
                 sim.activeDamageSource = DamageSourceKind.BasicAttack;
                 try { sim.ApplyDamage(attacker, target, raw, isDirect: true); }
@@ -626,10 +678,10 @@ namespace Fbt.Core
         {
             if (sim == null || source == null || projectile == null || projectile.Parried) return;
             if (reason == ProjectileEnd.Distance || reason == ProjectileEnd.Duration)
-                PlantDagger(sim, source, projectile.Position);
+                PlantDagger(sim, source, projectile.Position, allowRingCap: projectile.Variant == VariantAoERRing);
         }
 
-        void PlantDagger(Simulation sim, Unit caster, Vector2 pos)
+        void PlantDagger(Simulation sim, Unit caster, Vector2 pos, bool allowRingCap = false)
         {
             if (sim == null || caster == null || !Simulation.IsFinite(pos)) return;
 
@@ -642,7 +694,9 @@ namespace Fbt.Core
                     pos = nearest;
             }
 
-            int maxCount = Math.Max(1, EffectiveMaxCharges(caster));
+            int maxCount = allowRingCap
+                ? Math.Max(EffectiveMaxCharges(caster), HeiTalents.DaggerMaxCharges)
+                : Math.Max(1, EffectiveMaxCharges(caster));
             while (daggers.Count >= maxCount)
                 daggers.RemoveAt(0);
 
@@ -672,6 +726,8 @@ namespace Fbt.Core
                 if (linked)
                     sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: pos, secondaryId: CueWireLink);
             }
+
+            ElectrifyConductivePropsNearPoint(sim, caster, pos, NodeRadius);
         }
 
         // ── Stepping & Wire Hazards ──────────────────────────────────────────
@@ -797,7 +853,12 @@ namespace Fbt.Core
                     daggers[i] = d;
             }
 
-            if (sim == null || caster == null || !sim.IsAuthority || sim.Rounds.InBuyPhase || daggers.Count == 0)
+            if (sim == null || caster == null || sim.Rounds.InBuyPhase || daggers.Count == 0)
+                return;
+
+            ElectrifyConductivePropsFromNetwork(sim, caster);
+
+            if (!sim.IsAuthority)
                 return;
 
             float nodeRadiusSq = NodeRadius * NodeRadius;

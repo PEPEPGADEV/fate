@@ -9,26 +9,57 @@ namespace Fbt.Core.Tests
         public void LoadData() => TestData.EnsureNpcLoaded();
 
         [Test]
-        public void CraftBeer_IsPurpleBlackMarket2000g30sConsumable_AndRefillsUniqueHeroResources()
+        public void CraftBeer_IsBlueBlackMarket2000g30sConsumable_AndRefillsUniqueHeroResources()
         {
             Assert.AreEqual(2000, ItemCatalog.Cost(ItemId.CraftBeer));
             Assert.AreEqual(30f, ItemCatalog.CraftBeerCooldown, 0.001f);
             Assert.IsTrue(ItemCatalog.IsBlackMarketExclusive(ItemId.CraftBeer));
             Assert.IsFalse(ItemCatalog.IsBaseShopItem(ItemId.CraftBeer));
+            Assert.IsTrue(ItemCatalog.IsProjectionForbidden(ItemId.CraftBeer));
             Assert.IsTrue(ItemCatalog.IsActive(ItemId.CraftBeer));
             Assert.IsTrue(ItemCatalog.IsImmediate(ItemId.CraftBeer));
             Assert.AreEqual(1, ItemCatalog.InitialCharges(ItemId.CraftBeer));
             Assert.IsTrue(BlackMarketState.IsLotItem(ItemId.CraftBeer));
 
+            bool inBlue = false;
             bool inPurple = false;
+            int expectedStartPrice = 0;
             for (int t = 0; t < BlackMarketState.TierDefinitions.Count; t++)
             {
                 var info = BlackMarketState.TierDefinitions[t];
-                if (info.Tier != BlackMarketTier.Purple) continue;
                 for (int i = 0; i < info.Items.Count; i++)
-                    if (info.Items[i] == ItemId.CraftBeer) inPurple = true;
+                {
+                    if (info.Items[i] != ItemId.CraftBeer) continue;
+                    if (info.Tier == BlackMarketTier.Blue)
+                    {
+                        inBlue = true;
+                        expectedStartPrice = (int)(ItemCatalog.Cost(ItemId.CraftBeer) * info.PriceScale);
+                    }
+                    if (info.Tier == BlackMarketTier.Purple) inPurple = true;
+                }
             }
-            Assert.IsTrue(inPurple, "CraftBeer must belong to BlackMarketTier.Purple.");
+            Assert.IsTrue(inBlue, "CraftBeer must belong to BlackMarketTier.Blue.");
+            Assert.IsFalse(inPurple, "CraftBeer must not remain in BlackMarketTier.Purple.");
+            Assert.AreEqual(1500, expectedStartPrice, "Blue-tier CraftBeer auction start price must be 0.75 * 2000 = 1500.");
+
+            // Forbidden from Emiya Shirou's Projection.
+            var projSim = new Simulation();
+            var projHero = projSim.Spawn(0, Vector2.Zero, 2000f, 350f, Loadouts.Ikki);
+            var shiro = projSim.SpawnMaster(projHero, Loadouts.Shiro);
+            shiro.MasterUpgraded = true;
+            shiro.MasterMaxMana = 5;
+            shiro.MasterMana = 5;
+            ShiroEvolution.Sync(projSim, shiro);
+            var proj = ShiroProjection.Of(shiro);
+            int rSlot = -1;
+            for (int i = 0; i < shiro.Abilities.Count; i++)
+                if (shiro.Abilities[i] is MasterProvisionPassive) { rSlot = i; break; }
+            Assert.GreaterOrEqual(rSlot, 0);
+            Assert.IsFalse(proj.IsProjectableItem(projHero, ItemId.CraftBeer), "CraftBeer must not be projectable via Master Shirou.");
+            Assert.IsFalse(proj.CanStartProjection(projSim, shiro, ItemId.CraftBeer, out string reason));
+            Assert.AreEqual("НЕДОСТУПНО", reason);
+            Assert.IsFalse(projSim.Apply(projHero, Order.CastLine(rSlot, default, (int)ItemId.CraftBeer).WithMaster(true)),
+                "Casting Shirou Projection on CraftBeer must be rejected.");
 
             // 1. Zenitsu: fills StoredCharge to EffectiveMaxCharge (10 base), disappears on use, and keeps 30 s shared CD on a second bottle.
             var sim = new Simulation();

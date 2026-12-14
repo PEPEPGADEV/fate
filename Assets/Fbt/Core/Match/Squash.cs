@@ -35,6 +35,7 @@ namespace Fbt.Core
         public int TargetUnitId { get; private set; } = -1;
         public Vector2 StartPosition { get; private set; }
         public Vector2 LandPosition { get; private set; }
+        public bool LaunchedFromChest { get; private set; }
 
         public float StageProgress =>
             StageDuration > 1e-4f ? Math.Clamp(StageElapsed / StageDuration, 0f, 1f) : 1f;
@@ -64,6 +65,25 @@ namespace Fbt.Core
             TargetUnitId = -1;
             StartPosition = squash.Position;
             LandPosition = squash.Position;
+            LaunchedFromChest = false;
+        }
+
+        internal void ArmFromChest(Simulation sim, Unit squash, Unit target)
+        {
+            Stage = SquashStage.PreLaunch;
+            StageElapsed = 0f;
+            StageDuration = Math.Max(0.05f, ItemCatalog.MegaStrashilkaSquashPopDuration);
+            LifetimeRemaining = ItemCatalog.SquashLifetime;
+            ScanTimer = 0f;
+            TargetUnitId = target?.Id ?? -1;
+            StartPosition = squash.Position;
+            LandPosition = target != null
+                ? ClampJumpDestination(sim, squash.Position, target.Position)
+                : squash.Position;
+            LaunchedFromChest = true;
+            if (target != null && Simulation.TryDirection(squash.Position, target.Position, out var dir, out _))
+                Simulation.Face(squash, dir, instant: true);
+            sim.EmitEvent(squash.Id, SimEventKind.ItemEffect, (int)ItemId.Squash, secondaryId: 0, position: squash.Position);
         }
 
         internal void RemoveNow(Unit squash)
@@ -74,6 +94,7 @@ namespace Fbt.Core
             LifetimeRemaining = 0f;
             ScanTimer = 0f;
             TargetUnitId = -1;
+            LaunchedFromChest = false;
             squash.Health = 0f;
         }
 
@@ -215,11 +236,11 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState =>
-            Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f || TargetUnitId >= 0;
+            Stage != SquashStage.Idle || StageElapsed != 0f || StageDuration != 0f || LifetimeRemaining != 0f || TargetUnitId >= 0 || LaunchedFromChest;
 
         internal override void WriteState(BinaryWriter w)
         {
-            w.Write((byte)Stage);
+            w.Write((byte)((byte)Stage | (LaunchedFromChest ? 0x80 : 0)));
             w.Write(StageElapsed);
             w.Write(StageDuration);
             w.Write(LifetimeRemaining);
@@ -233,7 +254,9 @@ namespace Fbt.Core
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
         {
-            byte st = r.ReadByte();
+            byte raw = r.ReadByte();
+            bool fromChest = (raw & 0x80) != 0;
+            byte st = (byte)(raw & 0x7F);
             StageElapsed = r.ReadSingle();
             StageDuration = r.ReadSingle();
             LifetimeRemaining = r.ReadSingle();
@@ -250,6 +273,7 @@ namespace Fbt.Core
                 || !Simulation.IsFinite(StartPosition) || !Simulation.IsFinite(LandPosition))
                 throw new InvalidDataException("Bad squash state.");
             Stage = (SquashStage)st;
+            LaunchedFromChest = fromChest;
         }
 
         internal override void ResetSnapshotState()
@@ -262,6 +286,7 @@ namespace Fbt.Core
             TargetUnitId = -1;
             StartPosition = default;
             LandPosition = default;
+            LaunchedFromChest = false;
         }
     }
 }

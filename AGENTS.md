@@ -10,7 +10,7 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 ## The user
 
 - Writes in Russian: answer in Russian, short; link files instead of retelling them.
-- Make design decisions yourself and record them in `docs/DECISIONS.md`. Ask only when genuinely unsure or hard to undo.
+- Make design decisions yourself and record non-obvious architectural ones in `docs/DECISIONS.md`. Ask only when genuinely unsure or hard to undo.
 - Before porting an ability's effects from Dota (.vpcf import, new particle classes), ask whether to port them or whether the user will make the particles in Unity themselves.
 - Visual, feel, HUD, and presentation checks are the user's; write tests only for critical logic. Give a short checklist for eyes.
 - A port is finished before the user looks, not after. Read the whole reference (every field the source parses, every branch, the shader it feeds), then diff it against the port field by field and against real data files. Every field is either ported or a `shortcut:` named in the report.
@@ -22,30 +22,71 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
   - Mechanics (what a skill does, LVL, defenses, dashes) come from the Dota addon.
   - Staging comes from WC3: cast times, timings, pauses, animations and their rates, pose durations, facing during casts, camera shake (`docs/WC3_IKKI.md` for Ikki), etc.
   - Engine workarounds in Dota (Stop() keeping a turn, override timers cutting poses, CustomModel tricks) are not mechanics: look at what WC3 does instead.
-  - Compare every ported skill with WC3, take the better one, and record choices in `docs/DECISIONS.md`.
+  - Compare every ported skill with WC3, take the better one, and record non-obvious design choices in `docs/DECISIONS.md`.
 
 ## Architecture & knowledge map (one place per fact)
 
 - Layers, enforced by asmdef references pointing down: `Fbt.Core` (pure C#, no UnityEngine) → `Fbt.Vfx` (pure C# particle/MDX runtime) & `Fbt.Net` (FishNet glue) → `Fbt.View` (Unity presentation); `Fbt.Tools` holds editor importers; `Fbt.Core.Tests` and `Fbt.View.Tests` hold EditMode tests. Numbers live in data, behavior in C#.
 - At task start: read `docs/STATUS.md` and run `git status --short`.
-- Before planning or editing any layer: explicitly read its `.agents/rules/*.md` file (`.agents/rules/core.md`, `.agents/rules/view.md`, `.agents/rules/net.md`, `.agents/rules/vfx.md`, `.agents/rules/map.md`, `.agents/rules/tests.md` — `trigger: glob` rules are NOT loaded before file access or inside subagents) and the matching section of `docs/ARCHITECTURE.md`, and search `docs/API_INDEX.md` (or read its matching layer section — never read the whole file blindly).
-- Detailed references (search by section/keyword rather than reading end-to-end): VFX internals in `docs/VFX_RUNTIME.md`, rationale in `docs/DECISIONS.md`, plan in `docs/ROADMAP.md`, per-ability specs in `docs/ABILITIES.md`. Never rely on agent memory.
-- `DocsFreshnessTests` verifies every backticked identifier/path/filename in docs and rules, `docs/API_INDEX.md` freshness, rule/status byte & line budgets, `.cs` line caps, and hero isolation in shared `Fbt.Core` and shared View/HUD.
+- Before planning or editing any layer: explicitly read its `.agents/rules/*.md` file
+  (`.agents/rules/core.md`, `.agents/rules/view.md`, `.agents/rules/net.md`, `.agents/rules/vfx.md`,
+  `.agents/rules/map.md`, `.agents/rules/tests.md` — `trigger: glob` rules are NOT loaded before
+  file access or inside subagents) and the matching section of `docs/ARCHITECTURE.md`; search
+  `docs/API_INDEX.md` by layer section when working with shared facades (never read it end-to-end).
+- Detailed references (search by section/keyword rather than reading end-to-end): VFX internals in
+  `docs/VFX_RUNTIME.md`, architectural rationale in `docs/DECISIONS.md`, plan in `docs/ROADMAP.md`,
+  per-ability specs in `docs/ABILITIES.md`. Never rely on agent memory.
+- `DocsFreshnessTests` verifies backticked identifiers/paths in live docs (`docs/archive/` is
+  excluded), `docs/API_INDEX.md` freshness, byte budgets on rules/`STATUS.md`/`ARCHITECTURE.md`,
+  the emergency `.cs` line brake (`2400`), and hero isolation in shared `Fbt.Core` and shared View/HUD.
 
 ## Anti-duplication & extension rules
 
 - **Search facades before writing helpers**: check `docs/API_INDEX.md` (`Simulation`, `Unit`, `Ability`, `Modifier`, `MapNavGrid`, `WorldScale`, `UnitViews`, `HudChrome`, `PredictedEventFilter`) first. Never wrap or copy an existing helper (e.g. `WorldScale.ToWorld` already samples `WorldScale.GroundY`; `UnitViews` already has `UnitViews.SyncLoopEffect`, `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`).
-- **Polymorphism & role interfaces over hero checks**: shared files in `Assets/Fbt/Core` (outside registries `Loadouts`, `TalentCatalog`, `ItemCatalog`, and `ModifierTypes`) and shared View/HUD (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput`) must never add references to concrete hero types (from `Loadouts.PlayableHeroes`) or cross-check another hero's skill. Put general contracts on `Ability`, `Modifier`, `AbilityVisual`, or `IUnitLoadoutView` (named by game mechanic, never after one skill), and use narrow role interfaces (`I*`) for rare 1–2-skill gimmicks so `Ability.cs` never bloats with one-off flags.
+- **Polymorphism & role interfaces over hero checks**: shared files in `Assets/Fbt/Core` (outside
+  registries `Loadouts`, `TalentCatalog`, `ItemCatalog`, and `ModifierTypes`) and shared View/HUD
+  (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput`) must never add references to
+  concrete hero types (from `Loadouts.PlayableHeroes`) or cross-check another hero's skill.
+  Put general contracts on `Ability`, `Modifier`, `AbilityVisual`, or `UnitViews.IUnitLoadoutView`
+  (named by game mechanic, never after one skill), and put narrow `I*` role interfaces for rare
+  1–2-hero mechanics in `AbilityRoles.cs` so `Ability.cs` never bloats with one-off flags.
 - **Single event pipeline (`SimEvent`)**: never add new serialized `*Seq` or `Last*Tick` counters on abilities for one-shot View cues, and never guess hits in View from `Unit.LastDamagedTick` + distance. Emit `SimEvent` via `Simulation.EmitEvent` (`SimEventKind` + `PredictedEventFilter`).
-- **No God-partial dumping**: aim for ~700–800 lines per `.cs` file (hard cap 1200 in `DocsFreshnessTests`; prefer readable formatting over cramming lines or artificial splits), and never dump a hero's view code or shared helpers into another hero's or skill's partial file. Put new hero views in dedicated `IUnitLoadoutView` classes and shared helpers in neutral shared facades.
+- **Cohesive classes over line-count hacks**: split files by responsibility into dedicated classes —
+  never cram multiple statements onto one line or carve artificial `partial` fragments to dodge a
+  cap (`DocsFreshnessTests` enforces only a `2400`-line emergency brake), and never dump hero/shared
+  code into another hero's file. Put **new** hero views in standalone non-`partial` classes under
+  `Assets/Fbt/View/Heroes/<Hero>/` implementing `UnitViews.IUnitLoadoutView` (taking `UnitViews` by
+  reference rather than adding another `partial class UnitViews`), and shared helpers in neutral facades.
 - **Coordinator-first subagents**: if parallel `self` subagents need a new shared hook or helper, add it in the coordinator first, then delegate disjoint hero files so subagents never invent local workarounds.
 
 ## Working rules
 
 - Use PowerShell, never the Bash tool (Git Bash is slow and stalls here). Smallest change that solves the task.
+- **Context discipline (token budget)**:
+  - Check `docs/API_INDEX.md` (matching layer section) for shared signatures before opening large Core/Net/View files.
+  - For files >300 lines, locate symbols with `Select-String` first and read only targeted `read_file` line ranges — never bulk-read 800-line files end-to-end in the main chat just for exploration.
+  - For broad cross-layer discovery touching 6+ files, delegate exploration to a `research` subagent asking for a compact summary (paths, line ranges, signatures) instead of pulling full files into the main chat.
 - Write EditMode tests only for critical logic: netcode/snapshot sync, prediction, core combat/tick-order invariants, nav/FoW geometry, and complex multi-step Core mechanics prone to silent regressions. Skip new tests for View/HUD/VFX/animation presentation or trivial tweaks unless asked.
-- After finishing a feature, fix, or architectural change, update affected docs (`docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/VFX_RUNTIME.md`, `docs/ABILITIES.md`, `.agents/rules`) and rewrite `docs/STATUS.md` in place keeping it compact (**≤ 6500 bytes**, readable wrapped bullets, 2–5 items in "Last session"; history belongs in git).
-- **Patch Notes & Codex**: for any balance or gameplay-mechanics change (heroes, talents, masters, items, rounds/economy), append/update the entry in the top patch (`PatchNotesPanel.Versions` `[0]` in `PatchNotesPanel.cs`, which also drives Codex `"НОВОЕ"` badges) and keep Codex/tooltip descriptions in sync (`AbilityVisual`, `TalentVisual`, `ItemVisual`, `CodexCatalog`). Bump the patch version number only right before a release (or when asked).
+- **Doc sync scaled by task size**:
+  - *Small fix or balance tweak*: update `PatchNotesPanel.cs` + Codex/tooltips (if gameplay/balance
+    changed), update `docs/STATUS.md` (≤ 6500 B, 2–5 items in "Last session"), and run affected
+    tests + `DocsFreshnessTests`. Skip `DECISIONS.md` / `ARCHITECTURE.md` / `API_INDEX.md` unless
+    architecture or public facades changed.
+  - *Feature or architectural change*: also record **only** non-obvious architectural/design
+    trade-offs ("why X over Y") in the matching topic section of `docs/DECISIONS.md` (never log
+    balance tweaks or bugfixes there — those live in git and `PatchNotesPanel.cs`), update
+    `docs/ARCHITECTURE.md` (compact system map, ≤ 36 KB, no file/field inventories) /
+    `docs/VFX_RUNTIME.md` / `docs/ABILITIES.md` / `.agents/rules` if affected, and regenerate
+    `docs/API_INDEX.md` if public facades changed.
+- **Patch Notes & Codex**: for any balance or gameplay-mechanics change (heroes, talents, masters,
+  items, rounds/economy), check `PatchNotesPanel.LatestPatchReleased` in `PatchNotesPanel.cs`:
+  - if `true`, first archive `PatchNotesPanel.BuildLatestVersion` into `PatchNotesPanel.Archive.cs`,
+    open `+0.0.1` (today's date) in `PatchNotesPanel.BuildLatestVersion`, and reset
+    `LatestPatchReleased = false`;
+  - if `false`, append/update `PatchNotesPanel.BuildLatestVersion` (`PatchNotesPanel.Versions` `[0]`,
+    driving Codex `"НОВОЕ"` badges) in place without bumping the version unless asked.
+  Always keep Codex/tooltip descriptions in sync (`AbilityVisual`, `TalentVisual`, `ItemVisual`,
+  `CodexCatalog`). (`Tools/Launcher/publish-release.ps1` sets `LatestPatchReleased = true` on release.)
 - Collaboration: feature branches (`feat/...`, `fix/...`), merge into `main` via PR/rebase; avoid parallel edits to `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity` is fallback); do not commit noisy `ProjectSettings/` diffs.
 
 ## Unity editor: commands and traps

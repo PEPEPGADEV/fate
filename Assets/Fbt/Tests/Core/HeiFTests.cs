@@ -136,7 +136,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1.25f, trap.Remaining, 0.05f);
             Assert.AreEqual(HeiF.StakeCount, trap.ActiveStakes);
             Assert.AreEqual(0f, victim.CurrentMoveSpeed, 1e-3f);
-            Assert.IsTrue(victim.IsTeleportLocked);
+            Assert.IsFalse(victim.IsTeleportLocked, "Hei F web must NOT block teleports / Master W seal");
 
             bool hasWallAnchor = false;
             bool hasGroundAnchor = false;

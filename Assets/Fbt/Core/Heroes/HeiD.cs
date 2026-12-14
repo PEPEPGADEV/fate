@@ -31,6 +31,7 @@ namespace Fbt.Core
         public override bool IsPassiveFor(Unit caster) => !HeiTalents.HasFakeDeath(caster);
         public override bool AimOnHudClick => false;
         public override bool IsToggleOn(Unit caster) => IsArmed;
+        public override bool CanUseWhileStunned => true;
         internal override bool PreservesMoveOnCast => true;
         internal override bool IgnoresStunDuringDash(Unit caster, DashState dash) => true;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => LastFakeDeathTick == sim.Tick;
@@ -94,6 +95,51 @@ namespace Fbt.Core
 
         protected internal override bool CanCast(Simulation sim, Unit caster) =>
             HeiTalents.HasFakeDeath(caster) && !IsArmed;
+
+        public override bool CanUseInCurrentState(Simulation sim, Unit caster) =>
+            HeiTalents.HasFakeDeath(caster)
+            && caster != null
+            && caster.IsAlive
+            && !caster.IsSilenced
+            && !caster.HasModifierActionBlocker
+            && IsReady
+            && CanCast(sim, caster)
+            && !(HeiR.Of(caster)?.BlocksActions(caster) == true);
+
+        protected internal override bool TryInterceptCast(Simulation sim, Unit caster, CastTarget target, out bool handled)
+        {
+            handled = false;
+            if (sim == null || caster == null || !HeiTalents.HasFakeDeath(caster))
+                return false;
+            bool stunned = caster.IsStunned
+                || Simulation.IsEffectivelyStunned(caster)
+                || HeiW.Of(caster)?.State == HeiGrappleState.StunFall;
+            if (!stunned)
+                return false;
+            if (!CanUseInCurrentState(sim, caster))
+                return false;
+
+            for (int i = caster.modifiers.Count - 1; i >= 0; i--)
+                if (caster.modifiers[i] is InvisibleModifier)
+                    caster.modifiers.RemoveAt(i);
+
+            int idx = caster.abilities.IndexOf(this);
+            ApplyCompleteCooldown(sim, caster);
+            if (idx >= 0)
+                sim.RecordCastStart(caster, idx);
+            sim.NotifyCastObservers(caster, this);
+            sim.TriggerBleedOnSkillCast(caster);
+            if (!caster.IsAlive)
+            {
+                handled = true;
+                return true;
+            }
+            if (idx >= 0)
+                sim.RecordCastExecute(caster, idx);
+            Execute(sim, caster, target);
+            handled = true;
+            return true;
+        }
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

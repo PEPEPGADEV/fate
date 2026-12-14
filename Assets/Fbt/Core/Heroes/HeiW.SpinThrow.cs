@@ -92,6 +92,15 @@ namespace Fbt.Core
             TowSpinActive = true;
             TowSpinElapsed = 0f;
             TowSpinDuration = TowSpinDurationConst;
+            var q = HeiQ.Of(caster);
+            if (q != null)
+            {
+                float spinFloor = TowSpinDurationConst + 0.15f;
+                if (TowTargetId >= 0 && sim.IsAuthority && sim.GetUnit(TowTargetId) is Unit spinVictim
+                    && HeiWireTetherModifier.Of(spinVictim, caster) is HeiWireTetherModifier spinTether)
+                    spinTether.Remaining = MathF.Max(spinTether.Remaining, spinFloor);
+                q.RecastRemaining = MathF.Max(q.RecastRemaining, spinFloor);
+            }
             TowSpinStartAngle = startAngle;
             TowSpinTotalArc = totalArc;
             TowSpinStartRadius = startRadius;
@@ -149,7 +158,7 @@ namespace Fbt.Core
                 }
 
                 int level = Simulation.BoostCombatLevel(caster, recast.CombatLevel, out int clampDelta);
-                float yankRawDmg = caster.Agility * 0.25f;
+                float yankRawDmg = caster.Agility * 0.25f * HeiQ.EffectiveQDamageScale(caster);
                 float estDmg = sim.EstimateHitDamage(caster, victim, yankRawDmg, magical: true);
                 var def = sim.ResolveDefense(victim, level, dirToVictim, caster.Position,
                     canParry: false, out _, isProjectile: false, blockedDamage: estDmg,
@@ -549,7 +558,7 @@ namespace Fbt.Core
                 if (!sim.CanAffect(caster, victim, isDirect: true)) return;
 
                 int level = Simulation.BoostCombatLevel(caster, recast?.CombatLevel ?? 1, out int clampDelta);
-                float rawDmg = caster.Agility * (fromGround ? (recast?.PullDamageAgiMult ?? 0.42f) : TowUnitThrowAgiMult);
+                float rawDmg = caster.Agility * (fromGround ? (recast?.PullDamageAgiMult ?? 0.42f) : TowUnitThrowAgiMult) * HeiQ.EffectiveQDamageScale(caster);
                 float estDmg = sim.EstimateHitDamage(caster, victim, rawDmg, magical: true);
                 var def = sim.ResolveDefense(victim, level, aimDir, caster.Position,
                     canParry: false, out _, isProjectile: false, blockedDamage: estDmg,

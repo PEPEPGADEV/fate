@@ -133,7 +133,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Ilyasviel Upgraded Q: Heracles' Charge (player_support_ilyasviel_upgraded_q) — spawns invulnerable Heracles
+    /// Ilyasviel Upgraded R: Heracles' Charge (player_support_ilyasviel_upgraded_q) — spawns invulnerable Heracles
     /// (0.75 s fire appear -> 1.0 s 10-pulse roar -> LVL 3 grab charge -> on grab, 0.50 s WC3 E drag -> E-W charged slam;
     /// on miss, WC3 R ground slam: 0.40 s windup + 0.40 s hitstop).
     /// </summary>
@@ -215,6 +215,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => MaxDistance;
+        internal override bool IsHiddenSlot(Unit caster) => caster != null && !caster.MasterUpgraded;
 
         public static HeraclesCharge FromData()
         {
