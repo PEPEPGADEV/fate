@@ -134,6 +134,7 @@ namespace Fbt.Core
         public const float DaggerWireSlowPercent = 72f;
         public const float DaggerWireSlowDuration = 0.55f;
         public const float DaggerWireShockInterval = 0.40f;
+        public const float DaggerHitAgiMult = 0.50f;
         public const float DaggerWireShockAgiMult = 0.38f;
         public const float DaggerTalentShockBonusAgiMult = 0.17f;
         public const float DaggerAttackInterval = 0.42f;
@@ -142,6 +143,7 @@ namespace Fbt.Core
         public const float DaggerNetworkFRangeBonus = 240f;
         public const float DaggerNetworkFWebDuration = 2.0f;
         public const float DaggerVolleyThrowInterval = 0.068f;
+        public const float DaggerVolleyCooldown = 30.0f;
         public const float DaggerVolleyGravityScale = 0.14f;
         public const float DaggerVolleyMaxFallSpeed = -140f;
         public const float DaggerVolleyMinHeight = 160f;
@@ -214,8 +216,8 @@ namespace Fbt.Core
         public const float SkyReaperPeakHeight = 530f;
         public const int SkyReaperSlashCount = 4;
         public const float SkyReaperSlashInterval = 0.145f;
-        public const float SkyReaperSlashAgiMult = 0.94f;
-        public const float SkyReaperSlamVictimAgiMult = 1.96f;
+        public const float SkyReaperSlashAgiMult = 0.78f;
+        public const float SkyReaperSlamVictimAgiMult = 1.58f;
 
         public static bool Has(Unit unit, int index) =>
             unit != null && unit.Loadout == Loadouts.Hei && unit.HasTalent(index);

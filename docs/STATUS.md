@@ -27,26 +27,26 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Last session (2026-12-14)
 
-- **Hei Red 1 R prop launch, F/W teleport unlock & durations, Rin F CD** (`HeiR.cs`, `HeiR.Shadow.cs`,
-  `HeiTalents.cs`, `HeiQ.cs`, `HeiF.cs`, `HeiModifiers.cs`, `hei_abilities.kv.txt`, `MasterRin.cs`, `rin.kv.txt`,
-  `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`, `TalentVisuals.Hei.cs`, `PatchNotesPanel.cs`,
-  `HeiReworkTests.cs`, `HeiFTests.cs`): Red 1 Shadow R outer search ring is constant `2000` u, auto-electrifies
-  only within `450` u (`5` s), pulls already-electrified props in `2000` u linearly once; removed `DisablesTeleport`
-  from `HeiWebTrapModifier` (F) & `HeiAirComboModifier` (Red 2 W); daggers `7` s, other electrified props `6` s; Rin F CD `60` s; patch `0.6.5`.
+- **Hei Red 1 R, F/W unlock, separate W+F CD, G shared vision & Rin F CD** (`HeiR.cs`, `HeiR.Shadow.cs`,
+  `HeiTalents.cs`, `HeiF.cs`, `HeiDaggerNetwork.cs`, `HeiCombo.cs`, `HeiModifiers.cs`, `hei_abilities.kv.txt`,
+  `MasterRin.cs`, `rin.kv.txt`, `Loadouts.cs`, `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`,
+  `PatchNotesPanel.cs`, `HeiReworkTests.cs`, `HeiComboTests.cs`, `HeiTalentsTests.cs`): Red 1 Shadow R outer ring
+  `2000` u, auto-electrify `450` u (`5` s), linear flight; `HeiF` & separate `HeiFAirVolley` CD `30` s; direct dagger hit `0.5×`;
+  removed `Modifier.DisablesTeleport` on F & Red 2 W; W SS `2.75×`, Red 2 W `0.78/1.58×`; daggers `7` s, props `6` s;
+  `HeiCombo` keeps `900` cap without vision isolation; Rin F CD `70 / 60` s + ally cyan/enemy red colors; patch `0.6.5`.
 - **Hei G persistence, W Q-tether tick, E slash SFX & run-throw/W+Q anims** (`HeiCombo.cs`, `HeiW.Tow.cs`,
   `HeiW.SpinThrow.cs`, `UnitViews.Hei.cs`, `UnitViews.HeiAirCombo.cs`, `UnitViews.HeiDaggerNet.cs`,
   `UnitViews.HeiPose.cs`, `UnitViews.HeiQ.cs`, `UnitViews.HeiDaggerHover.cs`, `HeiComboTests.cs`,
   `HeiReworkTests.cs`): `HeiCombo` Blackout no longer ends on enemy combos (`Simulation.ForceEndHeroCombos`)
   or Master teleports; Q tether ticks down naturally in normal `HeiW` flight (keeping spin-throw guard only
   during `HeiW.TowSpinActive`); E strikes use R's slash audio; upper-body IK run-throw & mid-air W+Q throw/brace.
-- **Master Rin F rework — Tohsaka's Bounded Field** (`MasterRin.cs`, `rin.kv.txt`, `AbilityRoles.cs`,
-  `Modifier.cs`, `Simulation.cs`, `Loadouts.cs`, `BaseZoneView.cs`, `RinBoundedFieldView.cs`,
-  `UnitViews.Masters.cs`, `AbilityVisuals.Masters.cs`, `HudModifiers.Masters.cs`, `PatchNotesPanel.cs`,
-  `MasterAbilitiesTests.cs`, `MasterSyncTests.cs`): replaced Gandr barrage with `RinBoundedField`
-  (`ISpatialBarrierAbility`, `0.45` s cast, `60` s CD, `900` range, `425` radius, `3.5 / 4.5` s crystal cage):
-  locks teleports & slows (`-15% / -20%`) via `RinFieldLockModifier`, contains walking inside, detonates
-  `<= LVL 2 / LVL 3` enemy dashes crossing the rim (`2.5 / 3.5 × INT`, `0.7` s stun, `150` knockback);
-  upgraded adds True Sight inside + destroys exterior enemy projectiles `<= LVL 2`.
+- **Master Rin F rework — Tohsaka's Bounded Field** (`MasterRin.cs`, `rin.kv.txt`, `BaseZoneView.cs`,
+  `RinBoundedFieldView.cs`, `BaseZoneBarrier.shader`, `BaseZoneGround.shader`, `UnitViews.Masters.cs`,
+  `AbilityVisuals.Masters.cs`, `MasterAbilitiesTests.cs`): replaced Gandr with `RinBoundedField`
+  (`ISpatialBarrierAbility`, `0.45` s cast, `70 / 60` s CD, `900` range, `425` radius, `3.5 / 4.5` s crystal cage):
+  slows (`-15% / -20%`), contains walking (teleports/blinks allowed), detonates `<= LVL 2 / LVL 3` enemy dashes
+  (`2.5 / 3.5 × INT`, `0.7` s stun, `150` KB); superior-LVL dashes/projectiles shatter a `45°` wall sector
+  (`RinBoundedField.BreachedSectors`), opening a visual/physical gap; upgraded adds True Sight + blocks intact exterior projectiles `<= LVL 2`.
 - **Master Shirou mega-item synthesis, Squash team display & Blink Dagger** (`Items.cs`, `SimulationMatch.cs`,
   `SimulationItems.cs`, `Strashilka.cs`, `Squash.cs`, `ShiroProjectionPanel.cs`, `ItemVisuals.cs`,
   `PatchNotesPanel.cs`, `ShiroSynthesisTests.cs`, `blink_dagger.kv.txt`): 4 mega-items (`ItemId.MegaPigShroom`,

@@ -87,7 +87,9 @@ namespace Fbt.View
             }
 
             float daggerLifetime = net != null ? net.Lifetime : HeiTalents.DaggerLifetime;
-            b.Stat("Кинжалы (A + ЛКМ)", $"{DescriptionBlocks.Val($"{maxDaggers} {chargeWord}")} · заряд за {DescriptionBlocks.Sec(restoreTime, "0.#")} · дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(daggerRange, "0"))} · лежат {DescriptionBlocks.Sec(daggerLifetime, "0.#")}")
+            float daggerHitMult = net != null ? net.HitAgiMult : HeiTalents.DaggerHitAgiMult;
+            float daggerHitRaw = (u?.Agility ?? 0f) * daggerHitMult;
+            b.Stat("Кинжалы (A + ЛКМ)", $"{DescriptionBlocks.Val($"{maxDaggers} {chargeWord}")} · заряд за {DescriptionBlocks.Sec(restoreTime, "0.#")} · дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(daggerRange, "0"))} · попадание {DescriptionBlocks.Damage(daggerHitRaw, $"{DescriptionBlocks.Num(daggerHitMult, "0.##")} × ЛОВ", isPure: false)} · лежат {DescriptionBlocks.Sec(daggerLifetime, "0.#")}")
              .Stat("Электросеть", $"связь до {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.DaggerMaxLinkRange, "0"))} · {DescriptionBlocks.Ctrl($"замедление передвижения и рывков {slowPct}%")} · {DescriptionBlocks.Damage(shockRaw, $"{DescriptionBlocks.Num(shockMult, "0.##")} × ЛОВ", isPure: false)} каждые {DescriptionBlocks.Sec(HeiTalents.DaggerWireShockInterval, "0.##")}")
              .Stat("Проводящие объекты", $"электризуются кинжалами и проводами на {DescriptionBlocks.Sec(HeiTalents.DaggerPropElectrifyDuration, "0.#")}: радиус {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(HeiTalents.DaggerPropElectrifyShockRange, "0")}")} · {DescriptionBlocks.Damage(propShockRaw, $"{DescriptionBlocks.Num(HeiTalents.DaggerPropElectrifyAgiMult, "0.##")} × ЛОВ", isPure: false)} · {DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(HeiTalents.DaggerPropElectrifyStun, "0.##")}")}")
              .Stat("Электрический импульс", $"от своих кинжалов, проводов и объектов: скорость {DescriptionBlocks.Guard(surgeMs.ToString())} на {surgeDurText} без снятия невидимости и {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(HeiTalents.ElectricPropSurgeExtendEDuration, "0.#")}")} к активному {DescriptionBlocks.Val("E")} {DescriptionBlocks.Muted($"(до +{DescriptionBlocks.Sec(HeiTalents.ElectricPropSurgeExtendEMaxTotal, "0.#")})")}");
@@ -234,7 +236,7 @@ namespace Fbt.View
                     float perDaggerRaw = (u?.Agility ?? 0f) * HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger;
                     float elecSlamRadius = w.SlamRadius + HeiTalents.DaggerVolleySlamRadiusBonus;
                     b.Talent("yellow", "СЕТЬ КЛИНКОВ",
-                        $"В полёте {DescriptionBlocks.Val("W")} нажатие {DescriptionBlocks.Val("F")} обрушивает в точку все оставшиеся кинжалы, затем телепортирует Хэя над центром для усиленного {DescriptionBlocks.Val("SS")} (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(elecSlamRadius, "0"))}, {DescriptionBlocks.Val($"LVL {Simulation.BoostCombatLevel(u, HeiTalents.DaggerVolleySlamCombatLevel)}")}, {DescriptionBlocks.Damage(perDaggerRaw, $"+{DescriptionBlocks.Num(HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger, "0.##")} × ЛОВ", isPure: false)} за клинок).");
+                        $"В полёте {DescriptionBlocks.Val("W")} нажатие {DescriptionBlocks.Val("F")} (отдельная перезарядка {DescriptionBlocks.Sec(HeiTalents.DaggerVolleyCooldown, "0.#")}) обрушивает в точку все оставшиеся кинжалы, затем телепортирует Хэя над центром для усиленного {DescriptionBlocks.Val("SS")} (радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(elecSlamRadius, "0"))}, {DescriptionBlocks.Val($"LVL {Simulation.BoostCombatLevel(u, HeiTalents.DaggerVolleySlamCombatLevel)}")}, {DescriptionBlocks.Damage(perDaggerRaw, $"+{DescriptionBlocks.Num(HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger, "0.##")} × ЛОВ", isPure: false)} за клинок).");
                 }
                 if (HeiTalents.HasSkyReaper(u))
                 {
@@ -328,9 +330,39 @@ namespace Fbt.View
                     int spdPct = Mathf.RoundToInt((HeiTalents.DaggerNetworkFSpeedMultiplier - 1f) * 100f);
                     b.TalentPoints("yellow", "СЕТЬ КЛИНКОВ", null,
                         $"Дальность {DescriptionBlocks.Val($"{DescriptionBlocks.Num(f.Range, "0")} → {DescriptionBlocks.Num(range, "0")}")}, скорость {DescriptionBlocks.Accent($"+{spdPct}%")}, паутина до {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(HeiTalents.DaggerNetworkFWebDuration, "0.#"))}.",
-                        $"В полёте {DescriptionBlocks.Val("W")} нажатие {DescriptionBlocks.Val("F")} обрушивает все оставшиеся клинки с телепортом и усиленным падением {DescriptionBlocks.Val("SS")}.");
+                        $"В полёте {DescriptionBlocks.Val("W")} открывает отдельную способность {DescriptionBlocks.Val("F")} (отдельная перезарядка {DescriptionBlocks.Sec(f.AirVolley != null ? f.AirVolley.EffectiveCooldown(u) : HeiTalents.DaggerVolleyCooldown, "0.#")}): обрушивает все оставшиеся клинки с телепортом и усиленным падением {DescriptionBlocks.Val("SS")}.");
                 }
                 return b.ToString();
+            },
+        };
+
+        static readonly AbilityVisual HeiFAirVolley = new AbilityVisual
+        {
+            Title = "Залп клинков",
+            Icon = "Hud/hei_f",
+            RejectReason = (sim, hero, _, ability) =>
+                HeiDaggerNetwork.Of(hero) is Core.HeiDaggerNetwork net && !(sim?.Wtf ?? false) && net.Charges <= 0
+                    ? "НЕТ КИНЖАЛОВ"
+                    : null,
+            DescribeWithUnit = (a, u) =>
+            {
+                if (!(a is Core.HeiFAirVolley av)) return null;
+                var w = Core.HeiW.Of(u);
+                var net = Core.HeiDaggerNetwork.Of(u);
+                float range = av.RangeHintFor(u);
+                float baseSlamMult = w?.SlamDamageAgiMult ?? 2.75f;
+                float perDaggerMult = HeiTalents.DaggerVolleySlamBonusAgiMultPerDagger;
+                float perDaggerRaw = (u?.Agility ?? 0f) * perDaggerMult;
+                float slamRadius = (w?.SlamRadius ?? 260f) + HeiTalents.DaggerVolleySlamRadiusBonus;
+                int charges = net != null ? net.Charges : 0;
+                float hitMult = net?.HitAgiMult ?? HeiTalents.DaggerHitAgiMult;
+                float hitRaw = (u?.Agility ?? 0f) * hitMult;
+                return DescriptionBlocks.Create()
+                    .Summary("В полёте W обрушивает в выбранную точку все оставшиеся электрические кинжалы, затем мгновенно переносит Хэя над центром для усиленного падения SS.")
+                    .Stat("Залп", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(range, "0"))} · сейчас зарядов {DescriptionBlocks.Val(charges.ToString())} · попадание кинжала {DescriptionBlocks.Damage(hitRaw, $"{DescriptionBlocks.Num(hitMult, "0.##")} × ЛОВ", isPure: false)}")
+                    .Stat("Усиленный SS", $"радиус {DescriptionBlocks.Val(DescriptionBlocks.Num(slamRadius, "0"))} · {DescriptionBlocks.Val($"LVL {av.EffectiveCombatLevel(u)}")} · база {DescriptionBlocks.Accent($"{DescriptionBlocks.Num(baseSlamMult, "0.##")} × ЛОВ")} + {DescriptionBlocks.Damage(perDaggerRaw, $"{DescriptionBlocks.Num(perDaggerMult, "0.##")} × ЛОВ", isPure: false)} за клинок · {DescriptionBlocks.Ctrl($"оглушение {DescriptionBlocks.Sec(w?.SlamStunDuration ?? 0.65f, "0.##")}")}")
+                    .Note("Имеет собственную перезарядку, не зависящую от наземной «Стальной паутины» (F).")
+                    .ToString();
             },
         };
 
@@ -514,8 +546,8 @@ namespace Fbt.View
         {
             if (!(a is Core.HeiCombo g)) return null;
             var b = DescriptionBlocks.Create()
-                .Summary($"Погружает арену в ночь {DescriptionBlocks.Guard("до конца раунда")}, лишая врагов общего обзора и электризуя проводящие объекты карты.")
-                .Stat("Обзор врагов", $"только личный обзор (без союзников, вардов, базы и зоны) · радиус {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(g.EnemyVisionCap, "0"))}")
+                .Summary($"Погружает арену в ночь {DescriptionBlocks.Guard("до конца раунда")}, ограничивая радиус обзора вражеских героев и электризуя проводящие объекты карты.")
+                .Stat("Обзор врагов", $"радиус обзора героев ограничен до {DescriptionBlocks.Ctrl(DescriptionBlocks.Num(g.EnemyVisionCap, "0"))} {DescriptionBlocks.Muted("(общий обзор союзников, вардов, базы и зоны сохраняется)")}")
                 .Stat("Проводящие объекты", $"бьют врагов в радиусе {DescriptionBlocks.Val($"+{DescriptionBlocks.Num(g.PropShockRange, "0")}")} на {DescriptionBlocks.Damage(g.RawPropShockDamage(u), $"{DescriptionBlocks.Num(g.PropShockAgiMult, "0.##")} × ЛОВ", isPure: false)} и {DescriptionBlocks.Ctrl($"замедляют на {Mathf.RoundToInt(g.PropShockSlowPercent)}% ({DescriptionBlocks.Sec(g.PropShockSlowDuration, "0.##")})")} · Хэю дают импульс ({DescriptionBlocks.Val("D")})")
                 .Stat("Заряды W", $"{DescriptionBlocks.Guard("без ограничения зарядов")} до конца раунда")
                 .Note("Требует личную реликвию. В раундовом матче применяется только в фазе закупок. Активная ночь не сбивается вражескими комбо.");

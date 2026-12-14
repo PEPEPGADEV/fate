@@ -35,23 +35,24 @@ namespace Fbt.View
         static readonly int IdDissolve = Shader.PropertyToID("_Dissolve");
         static readonly int IdUrgency = Shader.PropertyToID("_Urgency");
         static readonly int IdRadiusMeters = Shader.PropertyToID("_RadiusMeters");
+        static readonly int IdBreachMask = Shader.PropertyToID("_BreachMask");
 
-        // Friendly Rin Bounded Field: Ruby-Rose & Tohsaka Gold (upgraded shifts toward luminous Ruby-Amethyst & Diamond Gold).
-        static readonly Color AllyGroundPri = new Color(0.98f, 0.24f, 0.46f, 0.96f);
-        static readonly Color AllyGroundAcc = new Color(1.00f, 0.80f, 0.32f, 0.94f);
-        static readonly Color AllyBarrierBase = new Color(0.95f, 0.16f, 0.40f, 1.00f);
-        static readonly Color AllyBarrierUp = new Color(0.86f, 0.18f, 0.72f, 1.00f);
-        static readonly Color AllyTrimBase = new Color(1.00f, 0.82f, 0.38f, 1.00f);
-        static readonly Color AllyTrimUp = new Color(1.00f, 0.92f, 0.60f, 1.00f);
-        static readonly Color AllyImpact = new Color(1.00f, 0.86f, 0.48f, 1.00f);
+        // Friendly Rin Bounded Field: Sapphire-Cyan Jewel & Gold trim (clearly distinct from enemy crimson; upgraded shifts to luminous Aquamarine & Diamond-Gold).
+        static readonly Color AllyGroundPri = new Color(0.18f, 0.76f, 0.98f, 0.96f);
+        static readonly Color AllyGroundAcc = new Color(0.32f, 0.94f, 0.76f, 0.94f);
+        static readonly Color AllyBarrierBase = new Color(0.16f, 0.70f, 1.00f, 1.00f);
+        static readonly Color AllyBarrierUp = new Color(0.24f, 0.90f, 0.92f, 1.00f);
+        static readonly Color AllyTrimBase = new Color(1.00f, 0.86f, 0.40f, 1.00f);
+        static readonly Color AllyTrimUp = new Color(0.84f, 0.98f, 1.00f, 1.00f);
+        static readonly Color AllyImpact = new Color(0.56f, 0.95f, 1.00f, 1.00f);
 
-        // Enemy Rin Bounded Field: Deep Blood-Crimson & Amber warning trim.
-        static readonly Color EnemyGroundPri = new Color(0.98f, 0.18f, 0.22f, 0.96f);
-        static readonly Color EnemyGroundAcc = new Color(1.00f, 0.56f, 0.22f, 0.92f);
-        static readonly Color EnemyBarrierBase = new Color(0.98f, 0.16f, 0.20f, 1.00f);
-        static readonly Color EnemyBarrierUp = new Color(1.00f, 0.10f, 0.34f, 1.00f);
-        static readonly Color EnemyTrim = new Color(1.00f, 0.60f, 0.28f, 1.00f);
-        static readonly Color EnemyImpact = new Color(1.00f, 0.86f, 0.42f, 1.00f);
+        // Enemy Rin Bounded Field: Deep Blood-Crimson & Scarlet-Amber warning trim.
+        static readonly Color EnemyGroundPri = new Color(0.98f, 0.14f, 0.18f, 0.96f);
+        static readonly Color EnemyGroundAcc = new Color(1.00f, 0.46f, 0.16f, 0.94f);
+        static readonly Color EnemyBarrierBase = new Color(0.98f, 0.12f, 0.16f, 1.00f);
+        static readonly Color EnemyBarrierUp = new Color(1.00f, 0.08f, 0.28f, 1.00f);
+        static readonly Color EnemyTrim = new Color(1.00f, 0.50f, 0.22f, 1.00f);
+        static readonly Color EnemyImpact = new Color(1.00f, 0.72f, 0.30f, 1.00f);
 
         sealed class FieldSlot
         {
@@ -74,6 +75,7 @@ namespace Fbt.View
             public bool WasActive;
             public bool LastFriendly;
             public bool LastUpgraded;
+            public ushort LastBreachedSectors;
             public float EnterT = 1f;
             public float DissolveT = -1f;
             public float DeployPulseT = -1f;
@@ -132,6 +134,7 @@ namespace Fbt.View
                     kv.Value.DissolveT = -1f;
                     kv.Value.DeployPulseT = -1f;
                     kv.Value.ImpactRemaining = 0f;
+                    kv.Value.LastBreachedSectors = 0;
                 }
             }
 
@@ -189,6 +192,7 @@ namespace Fbt.View
                     slot.WasActive = true;
                     slot.LastFriendly = isFriendly;
                     slot.LastUpgraded = field.FieldUpgraded;
+                    slot.LastBreachedSectors = field.BreachedSectors;
 
                     if (slot.EnterT < 1f && dt > 0f)
                         slot.EnterT = Mathf.Min(1f, slot.EnterT + dt / EnterDuration);
@@ -256,6 +260,10 @@ namespace Fbt.View
                 gPri.a *= groundAlphaScale;
                 gAcc.a *= groundAlphaScale;
 
+                float breachMask = active
+                    ? field.BreachedSectors
+                    : (castingTelegraph ? 0f : slot.LastBreachedSectors);
+
                 slot.GroundProps.Clear();
                 slot.GroundProps.SetColor(IdPrimaryColor, gPri);
                 slot.GroundProps.SetColor(IdAccentColor, gAcc);
@@ -263,6 +271,7 @@ namespace Fbt.View
                 slot.GroundProps.SetFloat(IdLockWeight, lockWeight);
                 slot.GroundProps.SetFloat(IdUnlockPulse, pulseVal);
                 slot.GroundProps.SetVector(IdHeroPosWS, impactWs);
+                slot.GroundProps.SetFloat(IdBreachMask, breachMask);
                 slot.GroundRenderer.SetPropertyBlock(slot.GroundProps);
                 if (!slot.GroundGo.activeSelf) slot.GroundGo.SetActive(true);
 
@@ -291,6 +300,7 @@ namespace Fbt.View
                     slot.WallProps.SetFloat(IdUrgency, wallUrgency);
                     slot.WallProps.SetFloat(IdRadiusMeters, radiusM);
                     slot.WallProps.SetVector(IdHeroPosWS, impactWs);
+                    slot.WallProps.SetFloat(IdBreachMask, breachMask);
                     slot.WallRenderer.SetPropertyBlock(slot.WallProps);
                     if (!slot.WallGo.activeSelf) slot.WallGo.SetActive(true);
                 }

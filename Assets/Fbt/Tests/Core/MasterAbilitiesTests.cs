@@ -133,26 +133,44 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void RinF_BoundedField_LocksTeleportWalkOutStopsLowDashAndLetsHighDashBreak()
+        public void RinF_BoundedField_AllowsTeleportContainsWalkOutStopsLowDashAndLetsHighDashBreak()
         {
             var (hero, rin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin);
             var (enemy, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 500f);
+            var (teleporter, _) = SpawnPair(Loadouts.Ikki, Loadouts.Rin, team: 1, x: 500f);
+            var blinker = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 300f, Loadouts.Ikki);
+            Assert.IsTrue(sim.TryAddItem(blinker, ItemId.BlinkDagger));
             hero.BaseIntelligence = 50f;
             IkkiD.Of(enemy).Radius = 0f;
+            IkkiD.Of(teleporter).Radius = 0f;
+            IkkiD.Of(blinker).Radius = 0f;
 
             var field = RinBoundedField.Of(rin);
             Assert.IsNotNull(field);
             Assert.AreEqual(2, field.EffectiveCombatLevel(rin));
+            Assert.AreEqual(70f, field.EffectiveCooldown(rin), 1e-3f, "Base Rin F cooldown must be 70 s");
+            rin.MasterUpgraded = true;
+            Assert.AreEqual(60f, field.EffectiveCooldown(rin), 1e-3f, "Upgraded Rin F cooldown must be 60 s");
+            rin.MasterUpgraded = false;
 
-            // Cast Rin F onto enemy (within 900 range) -> 0.40 s cast deploys 425-radius crystal cage.
+            // Cast Rin F onto enemy (within 900 range) -> 0.45 s cast deploys 425-radius crystal cage.
             Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(500f, 0f)).WithMaster()));
             Run(field.CastTime + 0.03);
             Assert.IsTrue(field.FieldActive, "Bounded Field must activate on cast completion");
-            Assert.IsTrue(enemy.IsTeleportLocked, "Enemy inside Bounded Field must be teleport-locked");
+            Assert.IsFalse(enemy.IsTeleportLocked, "Bounded Field must allow teleports and blinks");
             Assert.IsNotNull(RinFieldLockModifier.Of(enemy, rin));
 
-            // Command Seal W teleport is blocked inside the cage.
-            Assert.IsFalse(sim.Apply(enemy, Order.Cast(1, new Vector2(1200f, 0f)).WithMaster()), "Seal W must be rejected while teleport-locked");
+            // Command Seal W teleport escapes the cage cleanly without being snapped back inside.
+            Assert.IsTrue(sim.Apply(teleporter, Order.Cast(1, new Vector2(1200f, 0f)).WithMaster()), "Seal W must be usable inside Bounded Field");
+            Run(0.10);
+            Assert.Greater(Vector2.Distance(teleporter.Position, field.FieldCenter), field.FieldRadius + 50f, "Seal W must escape outside the cage");
+            Assert.IsNull(RinFieldLockModifier.Of(teleporter, rin), "Lock modifier clears after teleporting out");
+
+            // Blink Dagger escapes the cage cleanly too.
+            Assert.IsTrue(sim.Apply(blinker, Order.UseItem(blinker.FindItemSlot(ItemId.BlinkDagger), new Vector2(1200f, 0f))), "Blink Dagger must be usable inside Bounded Field");
+            Run(0.10);
+            Assert.Greater(Vector2.Distance(blinker.Position, field.FieldCenter), field.FieldRadius + 50f, "Blink Dagger must escape outside the cage");
+            Assert.IsNull(RinFieldLockModifier.Of(blinker, rin), "Lock modifier clears after blinking out");
 
             // Walking outward past the rim stays contained inside FieldRadius.
             sim.Apply(enemy, Order.Move(new Vector2(1200f, 0f)));
@@ -232,6 +250,122 @@ namespace Fbt.Core.Tests
                 ProjectileParams.Linear(radius: 40f, level: 3, destroyOnHit: false), origin: new Vector2(700f, 0f));
             Run(0.35);
             Assert.Less(lvl3Proj.Position.X, 250f, "Exterior LVL 3 projectile must pass through the LVL 2 projectile shield");
+            Assert.AreEqual(0, field.BreachedSectors, "LVL 3 projectile must not shatter an upgraded LVL 3 barrier wall");
+        }
+
+        [Test]
+        public void RinF_SuperiorLevelDash_ShattersWallSection_LettingWalkAndLowDashPassWhileIntactSideBlocks()
+        {
+            var (hero, rin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin);
+            hero.BaseIntelligence = 50f;
+            IkkiD.Of(hero).Radius = 0f;
+
+            var breaker = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 350f, Loadouts.Ikki);
+            var walker = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 350f, Loadouts.Ikki);
+            var lowDasherGap = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 350f, Loadouts.Ikki);
+            var lowDasherIntact = sim.Spawn(1, new Vector2(500f, 0f), 2000f, 350f, Loadouts.Ikki);
+            IkkiD.Of(breaker).Radius = 0f;
+            IkkiD.Of(walker).Radius = 0f;
+            IkkiD.Of(lowDasherGap).Radius = 0f;
+            IkkiD.Of(lowDasherIntact).Radius = 0f;
+
+            var field = RinBoundedField.Of(rin);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, new Vector2(500f, 0f)).WithMaster()));
+            Run(field.CastTime + 0.03);
+            Assert.IsTrue(field.FieldActive);
+            Assert.AreEqual(0, field.BreachedSectors);
+
+            // Breaker shatters the east (+X) side of the base LVL 2 barrier with a LVL 3 dash.
+            var lvl3Dash = new DashParams { Duration = 0.35f, Level = 3, HitRadius = 64f, CollisionRadius = 64f };
+            sim.StartDash(breaker, null, new Vector2(1300f, 0f), 2400f, lvl3Dash);
+            Run(0.30);
+            Assert.AreNotEqual(0, field.BreachedSectors, "LVL 3 dash must shatter a section of the LVL 2 barrier");
+            Assert.IsTrue(field.IsDirectionBreached(Vector2.UnitX), "East (+X) wall sector must be breached");
+            Assert.IsFalse(field.IsDirectionBreached(-Vector2.UnitX), "Opposite west (-X) wall sector must stay intact");
+
+            // Intact west (-X) side still blocks a LVL 1 dash with detonation & stun.
+            float intactHpBefore = lowDasherIntact.Health;
+            var lvl1Dash = new DashParams { Duration = 0.35f, Level = 1, HitRadius = 64f, CollisionRadius = 64f };
+            sim.StartDash(lowDasherIntact, null, new Vector2(-300f, 0f), 2200f, lvl1Dash);
+            Run(0.20);
+            Assert.Less(lowDasherIntact.Health, intactHpBefore, "Intact west wall must still detonate LVL 1 dash");
+            Assert.IsTrue(lowDasherIntact.IsStunned, "Intact west wall must still stun blocked dash");
+            Assert.Less(Vector2.Distance(lowDasherIntact.Position, field.FieldCenter), field.FieldRadius);
+
+            // Breached east (+X) side lets a LVL 1 dash pass through unharmed!
+            float gapHpBefore = lowDasherGap.Health;
+            sim.StartDash(lowDasherGap, null, new Vector2(1300f, 0f), 2200f, lvl1Dash);
+            Run(0.30);
+            Assert.AreEqual(gapHpBefore, lowDasherGap.Health, 1e-3f, "LVL 1 dash through breached sector takes no damage");
+            Assert.IsFalse(lowDasherGap.IsStunned);
+            Assert.Greater(Vector2.Distance(lowDasherGap.Position, field.FieldCenter), field.FieldRadius + 50f, "LVL 1 dash escapes through breach");
+            Assert.IsNull(RinFieldLockModifier.Of(lowDasherGap, rin));
+
+            // Walker tries walking west (intact): stays contained; then walks east (breached): walks out freely!
+            walker.Position = new Vector2(120f, 0f); // near intact west rim
+            sim.Apply(walker, Order.Move(new Vector2(-300f, 0f)));
+            Run(0.6);
+            Assert.LessOrEqual(Vector2.Distance(walker.Position, field.FieldCenter), field.FieldRadius + 1f, "Walking into intact west wall stays contained");
+
+            walker.Position = new Vector2(880f, 0f); // near breached east rim
+            sim.Apply(walker, Order.Move(new Vector2(1400f, 0f)));
+            Run(0.6);
+            Assert.Greater(Vector2.Distance(walker.Position, field.FieldCenter), field.FieldRadius + 40f, "Enemy walks freely out through breached east sector");
+            Assert.IsNull(RinFieldLockModifier.Of(walker, rin), "Lock modifier clears after walking out through breach");
+        }
+
+        [Test]
+        public void RinF_SuperiorLevelProjectile_ShattersWallSection_AndUpgradedBreachLetsLowProjectilesPass()
+        {
+            var (hero, rin) = SpawnPair(Loadouts.Ikki, Loadouts.Rin);
+            rin.MasterUpgraded = true;
+            hero.BaseIntelligence = 50f;
+            IkkiD.Of(hero).Radius = 0f;
+
+            var enemyEast = sim.Spawn(1, new Vector2(900f, 0f), 2000f, 300f, Loadouts.Ikki);
+            var enemyWest = sim.Spawn(1, new Vector2(-900f, 0f), 2000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(enemyEast).Radius = 0f;
+            IkkiD.Of(enemyWest).Radius = 0f;
+
+            var field = RinBoundedField.Of(rin);
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Run(field.CastTime + 0.03);
+            Assert.IsTrue(field.FieldActive && field.FieldUpgraded);
+
+            // Exterior LVL 4 projectile (> upgraded LVL 3 wall) shatters the east (+X) wall.
+            var lvl4Proj = sim.LaunchProjectile(enemyEast, null, -Vector2.UnitX, 1800f, 550f, 1.0f,
+                ProjectileParams.Linear(radius: 40f, level: 4, destroyOnHit: false), origin: new Vector2(700f, 0f));
+            Run(0.30);
+            Assert.IsTrue(field.IsDirectionBreached(Vector2.UnitX), "LVL 4 projectile must shatter east wall of upgraded LVL 3 barrier");
+            Assert.IsFalse(field.IsDirectionBreached(-Vector2.UnitX), "West wall must remain intact");
+
+            // Now an exterior LVL 2 projectile from the breached east side passes straight through!
+            var lvl2ThroughGap = sim.LaunchProjectile(enemyEast, null, -Vector2.UnitX, 1800f, 650f, 1.0f,
+                ProjectileParams.Linear(radius: 36f, level: 2, destroyOnHit: false), origin: new Vector2(700f, 0f));
+            // Meanwhile an exterior LVL 2 projectile from the intact west side is still blocked!
+            var lvl2BlockedWest = sim.LaunchProjectile(enemyWest, null, Vector2.UnitX, 1800f, 650f, 1.0f,
+                ProjectileParams.Linear(radius: 36f, level: 2, destroyOnHit: true), origin: new Vector2(-700f, 0f));
+            Run(0.32);
+            Assert.Less(lvl2ThroughGap.Position.X, 200f, "Exterior LVL 2 projectile must fly freely through breached east gap");
+            Assert.IsFalse(sim.Projectiles.Contains(lvl2BlockedWest), "Exterior LVL 2 projectile must still be blocked on intact west side");
+
+            // Also verify interior LVL 3 projectile shatters base LVL 2 wall from inside.
+            Run(field.UpgradedDuration);
+            Assert.IsFalse(field.FieldActive);
+            rin.MasterUpgraded = false;
+            ClearCooldowns();
+            var enemyIn = sim.Spawn(1, new Vector2(0f, 0f), 2000f, 300f, Loadouts.Ikki);
+            IkkiD.Of(enemyIn).Radius = 0f;
+            Assert.IsTrue(sim.Apply(hero, Order.Cast(4, Vector2.Zero).WithMaster()));
+            Run(field.CastTime + 0.03);
+            Assert.IsTrue(field.FieldActive && !field.FieldUpgraded);
+            Assert.AreEqual(0, field.BreachedSectors);
+
+            sim.LaunchProjectile(enemyIn, null, Vector2.UnitY, 2000f, 800f, 1.0f,
+                ProjectileParams.Linear(radius: 36f, level: 3, destroyOnHit: false), origin: Vector2.Zero);
+            Run(0.30);
+            Assert.IsTrue(field.IsDirectionBreached(Vector2.UnitY), "Interior LVL 3 projectile must shatter north (+Y) wall of base LVL 2 barrier");
+            Assert.IsFalse(field.IsDirectionBreached(-Vector2.UnitY), "South (-Y) wall must stay intact");
         }
 
         [Test]

@@ -235,6 +235,7 @@ namespace Fbt.View
                 Core.HeiW _ => HeiW,
                 Core.HeiE _ => HeiE,
                 Core.HeiF _ => HeiF,
+                Core.HeiFAirVolley _ => HeiFAirVolley,
                 Core.HeiR _ => HeiR,
                 Core.HeiT _ => HeiT,
                 Core.HeiCombo _ => HeiCombo,

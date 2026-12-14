@@ -411,10 +411,13 @@ namespace Fbt.Core
                     hq.Recast.Primary = hq;
                     hq.Recast.CastFrom = hq;
                     unit.AddAbility(HeiR.FromData());
-                    unit.AddAbility(HeiF.FromData());
+                    var hf = unit.AddAbility(HeiF.FromData());
                     unit.AddAbility(HeiT.FromData());
                     unit.AddAbility(HeiCombo.FromData());
                     unit.AddAbility(HeiDaggerNetwork.FromData());
+                    hf.AirVolley = unit.AddAbility(HeiFAirVolley.FromData());
+                    hf.AirVolley.Primary = hf;
+                    hf.AirVolley.CastFrom = hf;
                     return;
                 case Billy:
                     var billyQ = unit.AddAbility(BillyQ.FromData());

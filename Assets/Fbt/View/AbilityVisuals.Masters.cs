@@ -362,17 +362,17 @@ namespace Fbt.View
                 .Stat("Длительность", upgraded
                     ? DescriptionBlocks.Guard(DescriptionBlocks.Sec(dur, "0.#"))
                     : DescriptionBlocks.Val(DescriptionBlocks.Sec(dur, "0.#")))
-                .Stat("Внутри барьера", $"запрещает телепортацию и замедляет передвижение на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(slow, "0")}%")}; враги не могут выйти пешком")
+                .Stat("Внутри барьера", $"замедляет передвижение на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(slow, "0")}%")}; враги не могут выйти пешком сквозь целую стену")
                 .Stat("Граница барьера", $"останавливает вражеские рывки до {DescriptionBlocks.Accent($"LVL {lvl}")} (наружу и внутрь): взрыв самоцвета наносит {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(mult, "0.#")} × ИНТ героя", isPure: false)}, оглушает на {DescriptionBlocks.Ctrl(DescriptionBlocks.Sec(r.BoundaryStunDuration, "0.##"))} и отбрасывает на {DescriptionBlocks.Val(DescriptionBlocks.Num(r.BoundaryKnockbackDistance, "0"))}");
 
             if (upgraded)
             {
                 b.TalentPoints("yellow", "УЛУЧШЕНИЕ МАСТЕРА", "Hud/rin_f",
-                    $"Граница усилена до {DescriptionBlocks.Accent($"LVL {r.UpgradedCombatLevel}")}, длительность увеличена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(r.UpgradedDuration, "0.#"))}, замедление — {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(r.UpgradedMoveSlowPct, "0")}%")}, урон взрыва — {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.UpgradedBoundaryIntMultiplier, "0.#")} × ИНТ героя", isPure: false)}.",
+                    $"Граница усилена до {DescriptionBlocks.Accent($"LVL {r.UpgradedCombatLevel}")}, перезарядка снижена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(r.UpgradedCooldown, "0.#"))}, длительность увеличена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(r.UpgradedDuration, "0.#"))}, замедление — {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(r.UpgradedMoveSlowPct, "0")}%")}, урон взрыва — {DescriptionBlocks.Damage(0f, $"{DescriptionBlocks.Num(r.UpgradedBoundaryIntMultiplier, "0.#")} × ИНТ героя", isPure: false)}.",
                     "Раскрывает невидимых врагов внутри барьера истинным зрением и сквозь туман войны.",
                     $"Уничтожает на границе вражеские снаряды до {DescriptionBlocks.Accent($"LVL {r.UpgradedProjectileBlockLevel}")}, летящие снаружи.");
             }
-            return b.Note("Союзники свободно пересекают барьер. Вражеские рывки выше боевого уровня границы пробивают её насквозь.").ToString();
+            return b.Note("Союзники свободно пересекают барьер; телепортация и скачки позволяют выбраться наружу. Вражеский рывок или снаряд выше боевого уровня границы проламывает её в месте удара — сквозь образовавшуюся брешь враги могут свободно выходить пешком, проходить рывками и стрелять.").ToString();
         }
 
         static readonly AbilityVisual IlyaF = new AbilityVisual

@@ -198,6 +198,21 @@ namespace Fbt.View
                 FollowCamera.Shake(1.4f, 0.08f);
         }
 
+        static bool IsEnemyOfGlobalPropElectrifier(Simulation world, Unit viewer)
+        {
+            if (world == null || viewer == null) return false;
+            var units = world.Units;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u == null || u.Kind != UnitKind.Hero || u.Team == viewer.Team) continue;
+                for (int a = 0; a < u.Abilities.Count; a++)
+                    if (u.Abilities[a].ElectrifiesConductivePropsActive(u))
+                        return true;
+            }
+            return false;
+        }
+
         static Projectile FindLivePropProjectile(Simulation drawnWorld, int propId)
         {
             if (drawnWorld == null || propId < 0) return null;
@@ -307,7 +322,7 @@ namespace Fbt.View
             if (globalBlackout)
             {
                 float globalShockRange = ResolveActivePropShockRange(drawnWorld);
-                bool globalEnemyHighlight = viewer != null && drawnWorld.IsVisionIsolated(viewer);
+                bool globalEnemyHighlight = IsEnemyOfGlobalPropElectrifier(drawnWorld, viewer);
 
                 var dynProps = drawnWorld.DynamicProps;
                 for (int i = 0; i < dynProps.Count; i++)

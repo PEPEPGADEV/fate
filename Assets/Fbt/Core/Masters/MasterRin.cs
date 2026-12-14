@@ -5,9 +5,9 @@ using System.Numerics;
 namespace Fbt.Core
 {
     /// <summary>
-    /// Spatial lock aura maintained by <see cref="RinBoundedField"/> on enemy heroes and active Masters inside
-    /// the crystal barrier: disables teleports/blinks, slows movement, and (when upgraded) reveals through fog
-    /// and invisibility with True Sight.
+    /// Spatial containment aura maintained by <see cref="RinBoundedField"/> on enemy heroes and active Masters
+    /// inside the crystal barrier: slows movement, prevents walking out through intact wall sections, and (when
+    /// upgraded) reveals through fog and invisibility with True Sight. Teleports and blinks remain allowed.
     /// </summary>
     public sealed class RinFieldLockModifier : Modifier
     {
@@ -16,7 +16,6 @@ namespace Fbt.Core
         public sbyte ViewerTeam { get; internal set; } = -1;
         public float TotalDuration { get; internal set; } = 3.5f;
 
-        public override bool DisablesTeleport => true;
         public override float MoveSpeedPercent => -MoveSlowPercent;
         public override bool RevealsParentWithTrueSightToTeam(int viewerTeam) =>
             RevealsTrueSight && ViewerTeam >= 0 && viewerTeam == ViewerTeam;
@@ -59,10 +58,11 @@ namespace Fbt.Core
 
     /// <summary>
     /// Rin F: Tohsaka's Bounded Field (player_support_rin_master_ability) — deploys a crystal anti-mobility cage
-    /// at the aimed point after a 0.45 s cast. Enemies inside cannot teleport/blink or walk out and are slowed;
-    /// enemy dashes crossing the perimeter up to LVL 2 (LVL 3 upgraded) detonate a gem barrier for magical damage,
-    /// stun, and recoil; higher-LVL dashes shatter through. Upgraded field lasts longer, reveals invisible/fogged
-    /// enemies inside with True Sight, and destroys incoming exterior enemy projectiles up to LVL 2.
+    /// at the aimed point after a 0.45 s cast. Enemies inside cannot walk out through intact walls and are slowed
+    /// (teleports and blinks can still escape); enemy dashes crossing intact perimeter up to LVL 2 (LVL 3 upgraded)
+    /// detonate a gem barrier for magical damage, stun, and recoil; superior-LVL dashes or projectiles shatter a
+    /// 45° wall section. Upgraded field lasts longer, reveals invisible/fogged enemies inside with True Sight, and
+    /// destroys incoming exterior enemy projectiles up to LVL 2 on intact wall sections.
     /// </summary>
     public sealed class RinBoundedField : MasterCastAbility, ISpatialBarrierAbility
     {
@@ -81,6 +81,7 @@ namespace Fbt.Core
         public int UpgradedCombatLevel { get; set; } = 3;
         public int UpgradedProjectileBlockLevel { get; set; } = 2;
         public float LingerDuration { get; set; } = 0.4f;
+        public float UpgradedCooldown { get; set; } = 60f;
         public float CastRange { get; set; } = 900f;
         public float FieldRadius { get; set; } = 425f;
         public float Duration { get; set; } = 3.5f;
@@ -93,12 +94,20 @@ namespace Fbt.Core
         public float BoundaryKnockbackDistance { get; set; } = 150f;
         public float BoundaryKnockbackDuration { get; set; } = 0.18f;
 
+        /// <summary>Number of angular wall panels aligned with BaseZoneBarrier's 16 vertical ribs.</summary>
+        public const int BreachSectorCount = 16;
+
+        /// <summary>Adjacent panels shattered per superior-LVL breach (2 × 22.5° = 45°, ~334 u opening).</summary>
+        public const int BreachSpanSectors = 2;
+
         public Vector2 AimCenter { get; private set; }
         public bool FieldActive { get; private set; }
         public Vector2 FieldCenter { get; private set; }
         public float FieldRemaining { get; private set; }
         public float FieldTotalDuration { get; private set; }
         public bool FieldUpgraded { get; private set; }
+        /// <summary>16-bit bitmask of shattered angular wall panels; sector k spans [k·2π/16, (k+1)·2π/16).</summary>
+        public ushort BreachedSectors { get; private set; }
 
         public int ActiveFieldLevel => FieldUpgraded ? UpgradedCombatLevel : CombatLevel;
         public float ActiveSlowPct => FieldUpgraded ? UpgradedMoveSlowPct : MoveSlowPct;
@@ -111,6 +120,11 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) =>
             caster != null && caster.MasterUpgraded ? UpgradedCombatLevel : CombatLevel;
+        public override float EffectiveCooldown(Unit master)
+        {
+            float cd = master != null && master.MasterUpgraded ? UpgradedCooldown : Cooldown;
+            return master != null ? cd * master.CooldownMultiplier : cd;
+        }
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => CastRange;
         public override float AreaHint => FieldRadius;
@@ -153,7 +167,8 @@ namespace Fbt.Core
                 CombatLevel = kv != null ? (int)Kv1.Float(kv, "CombatLevel", 2f) : 2,
                 CastTime = Val("custom_cast_time", 0.45f),
                 LingerDuration = Val("linger_duration", 0.4f),
-                Cooldown = Val("custom_cooldown", 60f),
+                Cooldown = Val("custom_cooldown", 70f),
+                UpgradedCooldown = Val("upgraded_cooldown", 60f),
                 CastRange = Val("cast_range", 900f),
                 FieldRadius = Val("field_radius", 425f),
                 Duration = Val("duration", 3.5f),
@@ -233,6 +248,7 @@ namespace Fbt.Core
             FieldUpgraded = caster.MasterUpgraded;
             FieldTotalDuration = FieldUpgraded ? UpgradedDuration : Duration;
             FieldRemaining = FieldTotalDuration;
+            BreachedSectors = 0;
 
             SyncFieldModifiers(sim, caster, clampInside: false);
             sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, caster.abilities.IndexOf(this), position: FieldCenter, secondaryId: CueFieldDeploy);
@@ -281,76 +297,109 @@ namespace Fbt.Core
                     var rimPos = TryIntersectSegmentCircleExit(dash.From, enemy.Position, FieldCenter, r, out var hit)
                         ? hit
                         : FieldCenter + outDir * r;
-                    int effDashLvl = EffectiveDashLevel(enemy, attackerRef, dash);
 
-                    if (enemy.IsComboProtected || effDashLvl > ActiveFieldLevel)
+                    if (IsPointOnRimBreached(rimPos))
                     {
                         if (existingLock != null) enemy.modifiers.Remove(existingLock);
-                        sim.EmitEvent(enemy.Id, SimEventKind.DefensePierced, position: rimPos);
-                        sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: rimPos, secondaryId: CueBoundaryBreak);
                     }
                     else
                     {
-                        var safeAnchor = Vector2.DistanceSquared(dash.From, FieldCenter) <= r * r ? dash.From : FieldCenter;
-                        var safeInside = sim.ClampBlink(safeAnchor, FieldCenter + outDir * MathF.Max(0f, r - RimBounceOffset));
-                        enemy.Position = safeInside;
-                        sim.EndDash(enemy, DashEnd.Collide);
-                        if (effDashLvl == ActiveFieldLevel)
-                            sim.EmitEvent(enemy.Id, SimEventKind.AttackClash, position: rimPos);
-                        sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: rimPos, secondaryId: CueBoundaryBlast);
-                        ApplyBoundaryDetonation(sim, owner, hero, enemy, knockDir: -outDir);
+                        int effDashLvl = EffectiveDashLevel(enemy, attackerRef, dash);
+                        if (enemy.IsComboProtected || effDashLvl > ActiveFieldLevel)
+                        {
+                            BreachAtRim(rimPos);
+                            if (existingLock != null) enemy.modifiers.Remove(existingLock);
+                            sim.EmitEvent(enemy.Id, SimEventKind.DefensePierced, position: rimPos);
+                            sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: rimPos, secondaryId: CueBoundaryBreak);
+                        }
+                        else
+                        {
+                            var safeAnchor = Vector2.DistanceSquared(dash.From, FieldCenter) <= r * r ? dash.From : FieldCenter;
+                            var safeInside = sim.ClampBlink(safeAnchor, FieldCenter + outDir * MathF.Max(0f, r - RimBounceOffset));
+                            enemy.Position = safeInside;
+                            sim.EndDash(enemy, DashEnd.Collide);
+                            if (effDashLvl == ActiveFieldLevel)
+                                sim.EmitEvent(enemy.Id, SimEventKind.AttackClash, position: rimPos);
+                            sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: rimPos, secondaryId: CueBoundaryBlast);
+                            ApplyBoundaryDetonation(sim, owner, hero, enemy, knockDir: -outDir);
+                        }
                     }
                 }
                 else if (!wasInside && TryIntersectSegmentCircleEntry(dash.From, enemy.Position, FieldCenter, r, out var entryRimPos))
                 {
                     // Diving inward from outside across the perimeter.
-                    int effDashLvl = EffectiveDashLevel(enemy, attackerRef, dash);
-                    if (enemy.IsComboProtected || effDashLvl > ActiveFieldLevel)
+                    if (!IsPointOnRimBreached(entryRimPos))
                     {
-                        sim.EmitEvent(enemy.Id, SimEventKind.DefensePierced, position: entryRimPos);
-                        sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: entryRimPos, secondaryId: CueBoundaryBreak);
-                    }
-                    else
-                    {
-                        var outDir = MasterCore.SafeDirection(FieldCenter, entryRimPos, MasterCore.SafeDirection(FieldCenter, dash.From, Vector2.UnitX));
-                        var safeOutside = sim.ClampBlink(dash.From, FieldCenter + outDir * (r + RimBounceOffset));
-                        enemy.Position = safeOutside;
-                        sim.EndDash(enemy, DashEnd.Collide);
-                        if (effDashLvl == ActiveFieldLevel)
-                            sim.EmitEvent(enemy.Id, SimEventKind.AttackClash, position: entryRimPos);
-                        sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: entryRimPos, secondaryId: CueBoundaryBlast);
-                        ApplyBoundaryDetonation(sim, owner, hero, enemy, knockDir: outDir);
+                        int effDashLvl = EffectiveDashLevel(enemy, attackerRef, dash);
+                        if (enemy.IsComboProtected || effDashLvl > ActiveFieldLevel)
+                        {
+                            BreachAtRim(entryRimPos);
+                            sim.EmitEvent(enemy.Id, SimEventKind.DefensePierced, position: entryRimPos);
+                            sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: entryRimPos, secondaryId: CueBoundaryBreak);
+                        }
+                        else
+                        {
+                            var outDir = MasterCore.SafeDirection(FieldCenter, entryRimPos, MasterCore.SafeDirection(FieldCenter, dash.From, Vector2.UnitX));
+                            var safeOutside = sim.ClampBlink(dash.From, FieldCenter + outDir * (r + RimBounceOffset));
+                            enemy.Position = safeOutside;
+                            sim.EndDash(enemy, DashEnd.Collide);
+                            if (effDashLvl == ActiveFieldLevel)
+                                sim.EmitEvent(enemy.Id, SimEventKind.AttackClash, position: entryRimPos);
+                            sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: entryRimPos, secondaryId: CueBoundaryBlast);
+                            ApplyBoundaryDetonation(sim, owner, hero, enemy, knockDir: outDir);
+                        }
                     }
                 }
             }
 
-            // 2. Upgraded field: destroy incoming exterior enemy projectiles up to UpgradedProjectileBlockLevel.
-            if (!FieldUpgraded) return;
+            // 2. Enemy projectiles crossing the rim:
+            //    - Superior-LVL projectiles (> ActiveFieldLevel) shatter that section of the barrier (inward or outward).
+            //    - Upgraded field destroys incoming exterior enemy projectiles <= UpgradedProjectileBlockLevel on intact sections.
             for (int i = 0; i < sim.Projectiles.Count; i++)
             {
                 var p = sim.Projectiles[i];
                 if (p.PendingEnd != null || p.Team == owner.Team) continue;
-                if (!p.Params.HitUnits || !p.Params.CollideWithAttacks || p.Params.Level <= 0 || p.Params.BypassInvulnerability) continue;
-                float fromDistSq = Vector2.DistanceSquared(p.From, FieldCenter);
-                if (fromDistSq <= rSq) continue;
+                if (!p.Params.HitUnits || !p.Params.CollideWithAttacks || p.Params.Level <= 0) continue;
 
-                float hitR = r + MathF.Min(24f, p.Params.Radius * 0.35f);
+                float fromDistSq = Vector2.DistanceSquared(p.From, FieldCenter);
+                bool fromOutside = fromDistSq > rSq;
                 Vector2 rimHit;
-                if (fromDistSq <= hitR * hitR)
+                if (fromOutside)
                 {
-                    // Spawned just outside the crystal rim within projectile radius: block only if travelling inward.
-                    if (Vector2.Dot(p.Position - p.From, FieldCenter - p.From) <= 0f) continue;
-                    rimHit = FieldCenter + MasterCore.SafeDirection(FieldCenter, p.From, Vector2.UnitX) * r;
+                    float hitR = r + MathF.Min(24f, p.Params.Radius * 0.35f);
+                    if (fromDistSq <= hitR * hitR)
+                    {
+                        // Spawned just outside the crystal rim within projectile radius: interact only if travelling inward.
+                        if (Vector2.Dot(p.Position - p.From, FieldCenter - p.From) <= 0f) continue;
+                        rimHit = FieldCenter + MasterCore.SafeDirection(FieldCenter, p.From, Vector2.UnitX) * r;
+                    }
+                    else if (!TryIntersectSegmentCircleEntry(p.From, p.Position, FieldCenter, hitR, out rimHit))
+                    {
+                        continue;
+                    }
                 }
-                else if (!TryIntersectSegmentCircleEntry(p.From, p.Position, FieldCenter, hitR, out rimHit))
+                else
                 {
-                    continue;
+                    if (!TryIntersectSegmentCircleExit(p.From, p.Position, FieldCenter, r, out rimHit))
+                        continue;
                 }
+
+                if (IsPointOnRimBreached(rimHit)) continue;
 
                 var source = sim.GetUnit(p.SourceId);
                 var attacker = sim.EffectiveProjectileAttacker(p, source);
                 int effProjLvl = Simulation.BoostLevelAgainst(attacker, attackerRef, p.Params.Level, 0,
                     minLevel: 1, isItem: p.SourceItem != ItemId.None);
+
+                if (effProjLvl > ActiveFieldLevel)
+                {
+                    BreachAtRim(rimHit);
+                    sim.EmitEvent(p.SourceId >= 0 ? p.SourceId : owner.Id, SimEventKind.DefensePierced, position: rimHit);
+                    sim.EmitEvent(owner.Id, SimEventKind.AbilityCue, abilityIdx, position: rimHit, secondaryId: CueBoundaryBreak);
+                    continue;
+                }
+
+                if (!FieldUpgraded || !fromOutside || p.Params.BypassInvulnerability) continue;
                 if (effProjLvl > UpgradedProjectileBlockLevel) continue;
 
                 p.Position = rimHit;
@@ -391,16 +440,21 @@ namespace Fbt.Core
                 }
 
                 float distSq = Vector2.DistanceSquared(u.Position, FieldCenter);
-                if (clampInside && existing != null && u.LastTeleportTick != sim.Tick && u.Dash == null && distSq > maxWalkRSq)
+                bool teleportedOut = (u.LastTeleportTick >= 0 && (u.LastTeleportTick == sim.Tick || u.LastTeleportTick == sim.Tick - 1))
+                    || (u.LastBlinkTick >= 0 && (u.LastBlinkTick == sim.Tick || u.LastBlinkTick == sim.Tick - 1));
+                if (clampInside && existing != null && !teleportedOut && u.Dash == null && distSq > maxWalkRSq)
                 {
                     var outDir = MasterCore.SafeDirection(FieldCenter, u.Position, Vector2.UnitX);
-                    var clamped = FieldCenter + outDir * maxWalkR;
-                    var prevPos = PreviousPosition(sim, u);
-                    var anchor = Vector2.DistanceSquared(prevPos, FieldCenter) <= rSq ? prevPos : FieldCenter;
-                    u.Position = sim.ClampBlink(anchor, clamped);
-                    if (u.Knockback is KnockbackState kb && Vector2.DistanceSquared(kb.End, FieldCenter) > maxWalkRSq)
-                        u.Knockback = null;
-                    distSq = Vector2.DistanceSquared(u.Position, FieldCenter);
+                    if (!IsDirectionBreached(outDir))
+                    {
+                        var clamped = FieldCenter + outDir * maxWalkR;
+                        var prevPos = PreviousPosition(sim, u);
+                        var anchor = Vector2.DistanceSquared(prevPos, FieldCenter) <= rSq ? prevPos : FieldCenter;
+                        u.Position = sim.ClampBlink(anchor, clamped);
+                        if (u.Knockback is KnockbackState kb && Vector2.DistanceSquared(kb.End, FieldCenter) > maxWalkRSq)
+                            u.Knockback = null;
+                        distSq = Vector2.DistanceSquared(u.Position, FieldCenter);
+                    }
                 }
 
                 if (distSq <= rSq)
@@ -443,12 +497,42 @@ namespace Fbt.Core
             sim.ApplyKnockback(enemy, attackerHero, knockDir, BoundaryKnockbackDistance, BoundaryKnockbackDuration);
         }
 
+        public static int DirectionToSector(Vector2 dir)
+        {
+            float ang = MathF.Atan2(dir.Y, dir.X);
+            if (ang < 0f) ang += MathF.PI * 2f;
+            int sector = (int)MathF.Floor(ang * (BreachSectorCount / (MathF.PI * 2f)));
+            return sector & (BreachSectorCount - 1);
+        }
+
+        public bool IsDirectionBreached(Vector2 dir) =>
+            BreachedSectors != 0 && (BreachedSectors & (1 << DirectionToSector(dir))) != 0;
+
+        public bool IsPointOnRimBreached(Vector2 rimPos) =>
+            IsDirectionBreached(rimPos - FieldCenter);
+
+        bool BreachAtRim(Vector2 rimPos)
+        {
+            var dir = rimPos - FieldCenter;
+            if (dir.LengthSquared() <= 1e-6f) dir = Vector2.UnitX;
+            float ang = MathF.Atan2(dir.Y, dir.X);
+            if (ang < 0f) ang += MathF.PI * 2f;
+            // Snap symmetrically onto the nearest vertical rib so the 2-sector (45°) gap straddles the impact point.
+            int nearestRib = ((int)MathF.Floor(ang * (BreachSectorCount / (MathF.PI * 2f)) + 0.5f)) & (BreachSectorCount - 1);
+            int leftSec = (nearestRib + BreachSectorCount - 1) & (BreachSectorCount - 1);
+            ushort addMask = (ushort)((1 << leftSec) | (1 << nearestRib));
+            ushort prev = BreachedSectors;
+            BreachedSectors = (ushort)(prev | addMask);
+            return BreachedSectors != prev;
+        }
+
         void ClearField(Simulation sim, Unit owner)
         {
             FieldActive = false;
             FieldRemaining = 0f;
             FieldTotalDuration = 0f;
             FieldUpgraded = false;
+            BreachedSectors = 0;
             if (sim == null || owner == null) return;
             for (int i = 0; i < sim.Units.Count; i++)
             {
@@ -516,7 +600,8 @@ namespace Fbt.Core
         }
 
         internal override bool HasSnapshotState => AimCenter != default || FieldActive
-            || FieldCenter != default || FieldRemaining > 0f || FieldTotalDuration > 0f || FieldUpgraded;
+            || FieldCenter != default || FieldRemaining > 0f || FieldTotalDuration > 0f || FieldUpgraded
+            || BreachedSectors != 0;
 
         internal override void WriteState(BinaryWriter w)
         {
@@ -528,6 +613,7 @@ namespace Fbt.Core
             w.Write(FieldRemaining);
             w.Write(FieldTotalDuration);
             w.Write(FieldUpgraded);
+            w.Write(BreachedSectors);
         }
 
         internal override void ReadState(BinaryReader r, Simulation sim, Unit caster)
@@ -538,6 +624,7 @@ namespace Fbt.Core
             FieldRemaining = r.ReadSingle();
             FieldTotalDuration = r.ReadSingle();
             FieldUpgraded = r.ReadBoolean();
+            BreachedSectors = r.ReadUInt16();
             if (!Simulation.IsFinite(AimCenter) || !Simulation.IsFinite(FieldCenter)
                 || !(FieldRemaining >= 0f && FieldRemaining <= 60f) || float.IsNaN(FieldRemaining)
                 || !(FieldTotalDuration >= 0f && FieldTotalDuration <= 60f) || float.IsNaN(FieldTotalDuration))
@@ -552,6 +639,7 @@ namespace Fbt.Core
             FieldRemaining = 0f;
             FieldTotalDuration = 0f;
             FieldUpgraded = false;
+            BreachedSectors = 0;
         }
     }
 }

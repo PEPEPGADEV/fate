@@ -670,7 +670,7 @@ namespace Fbt.View
                     node.RequiresRelic = true;
                     node.IsOncePerRound = true;
                     node.Tags.Add(new CodexTag("Требует реликвию · 1× за раунд", CodexTagKind.Relic));
-                    node.Tags.Add(new CodexTag($"Ночь · личный обзор врагов ≤ {hg.EnemyVisionCap:0} (без союзников и вардов)", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Ночь · обзор вражеских героев ≤ {hg.EnemyVisionCap:0}", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Бесконечные заряды W · разряды от проводящих объектов (замедление {hg.PropShockSlowPercent:0}% на {hg.PropShockSlowDuration:0.##} с)", CodexTagKind.Synergy));
                     break;
                 case RicardoD rd:
@@ -741,7 +741,7 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag(withUpgrade ? "Пробивает неуязвимость · засада на Мастера" : "Улучшение: пробитие неуязвимости и засада", CodexTagKind.Upgrade));
                     break;
                 case RinBoundedField r:
-                    node.Tags.Add(new CodexTag("Запрет телепортации · ловушка для рывков", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Ловушка для рывков · проламывается превосходящим LVL", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag(withUpgrade
                         ? $"LVL {r.UpgradedCombatLevel} · {r.UpgradedDuration:0.#} с · истинное зрение · щит от снарядов LVL {r.UpgradedProjectileBlockLevel}"
                         : $"Улучшение: LVL {r.UpgradedCombatLevel}, {r.UpgradedDuration:0.#} с, истинное зрение и щит от снарядов",

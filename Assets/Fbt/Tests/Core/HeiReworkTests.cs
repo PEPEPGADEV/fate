@@ -153,7 +153,7 @@ namespace Fbt.Core.Tests
             var heiSlam = simSlam.Spawn(0, new Vector2(-420f, 0f), 2000f, 330f, Loadouts.Hei);
             var victimSlam = simSlam.Spawn(1, new Vector2(-120f, 0f), 4000f, 300f, Loadouts.Proto);
             var wSlam = HeiW.Of(heiSlam);
-            Assert.AreEqual(3.45f, wSlam.SlamDamageAgiMult, 1e-4f, "SS slam multiplier must be tripled (3.45)");
+            Assert.AreEqual(2.75f, wSlam.SlamDamageAgiMult, 1e-4f, "SS slam multiplier must match 2.75");
 
             Assert.IsTrue(simSlam.Apply(heiSlam, Order.CastVector(1, new Vector2(192f, 0f), 320f)));
             for (int t = 0; t < TestTime.Ticks(0.8) && heiSlam.Position.X < -160f; t++)
@@ -163,7 +163,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simSlam.Apply(heiSlam, Order.Stop()));
             Run(simSlam, 0.55);
 
-            float expectedSS = simSlam.EstimateHitDamage(heiSlam, victimSlam, heiSlam.Agility * 3.45f, magical: true);
+            float expectedSS = simSlam.EstimateHitDamage(heiSlam, victimSlam, heiSlam.Agility * 2.75f, magical: true);
             Assert.AreEqual(expectedSS, 4000f - victimSlam.Health, 1.5f, "normal SS slam must deal 3.45 x AGI");
 
             // 2) Red 2 SkyReaper deals 4 * 0.94 + 1.96 AGI to primary victim, and 1.96 AGI (<= primary slam!) to bystander.
@@ -175,8 +175,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simRed2.UnlockTalent(hei, HeiTalents.SkyReaper));
             var w = HeiW.Of(hei);
 
-            Assert.AreEqual(0.94f, HeiTalents.SkyReaperSlashAgiMult, 1e-4f);
-            Assert.AreEqual(1.96f, HeiTalents.SkyReaperSlamVictimAgiMult, 1e-4f);
+            Assert.AreEqual(0.78f, HeiTalents.SkyReaperSlashAgiMult, 1e-4f);
+            Assert.AreEqual(1.58f, HeiTalents.SkyReaperSlamVictimAgiMult, 1e-4f);
 
             Assert.IsTrue(simRed2.Apply(hei, Order.CastVector(1, new Vector2(192f, 0f), 280f)));
             bool movedBystander = false;
@@ -192,9 +192,9 @@ namespace Fbt.Core.Tests
             }
             Assert.IsTrue(movedBystander);
 
-            float expectedSlash = simRed2.EstimateHitDamage(hei, primary, hei.Agility * 0.94f, magical: true);
-            float expectedPrimarySlam = simRed2.EstimateHitDamage(hei, primary, hei.Agility * 1.96f, magical: true);
-            float expectedBystanderSlam = simRed2.EstimateHitDamage(hei, bystander, hei.Agility * 1.96f, magical: true);
+            float expectedSlash = simRed2.EstimateHitDamage(hei, primary, hei.Agility * 0.78f, magical: true);
+            float expectedPrimarySlam = simRed2.EstimateHitDamage(hei, primary, hei.Agility * 1.58f, magical: true);
+            float expectedBystanderSlam = simRed2.EstimateHitDamage(hei, bystander, hei.Agility * 1.58f, magical: true);
             Assert.AreEqual(expectedSlash * 4f + expectedPrimarySlam, 4000f - primary.Health, 2.0f,
                 "Red 2 SkyReaper primary victim must take doubled 4 x 0.94 + 1.96 AGI damage");
             Assert.AreEqual(expectedBystanderSlam, 4000f - bystander.Health, 1.5f,

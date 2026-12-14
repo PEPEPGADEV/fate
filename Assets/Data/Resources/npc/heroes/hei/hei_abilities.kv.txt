@@ -96,7 +96,7 @@
 			"slam_combat_level"			"1"
 			"slam_radius"				"260"
 			"slam_stun_duration"		"0.65"
-			"slam_damage_agi_mult"		"3.45"
+			"slam_damage_agi_mult"		"2.75"
 		}
 	}
 
@@ -153,7 +153,7 @@
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.20"
-			"custom_cooldown"			"25.0"
+			"custom_cooldown"			"30.0"
 			"range"						"760"
 			"speed"						"1950"
 			"radius"					"72"
@@ -167,6 +167,18 @@
 			"stake_agi_mult"			"0.19"
 			"lock_agi_mult"				"1.15"
 			"finish_lock"				"0.08"
+		}
+	}
+
+	"hei_f_air_volley"
+	{
+		"BaseClass"						"ability_lua"
+		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_POINT"
+		"CombatLevel"					"2"
+		"AbilityValues"
+		{
+			"custom_cast_time"			"0.0"
+			"custom_cooldown"			"30.0"
 		}
 	}
 
@@ -239,6 +251,7 @@
 			"wire_slow_pct"				"72"
 			"wire_slow_duration"		"0.55"
 			"wire_shock_interval"		"0.40"
+			"hit_agi_mult"				"0.50"
 			"wire_shock_agi_mult"		"0.38"
 			"attack_interval"			"0.42"
 			"attack_point"				"0.14"

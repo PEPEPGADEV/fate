@@ -234,7 +234,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(combo.Active, "HeiCombo must activate immediately in Buy Phase for the current round");
             Assert.IsTrue(sim.IsNightForced);
             Assert.IsTrue(sim.AreConductivePropsElectrified);
-            Assert.IsTrue(sim.IsVisionIsolated(enemy));
+            Assert.IsFalse(sim.IsVisionIsolated(enemy), "HeiCombo must no longer isolate enemy team vision");
             Assert.IsFalse(sim.IsVisionIsolated(hei));
 
             var blackoutMod = HeiBlackoutModifier.Of(enemy);
@@ -361,7 +361,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Combo_IsolatesEnemyVisionTo500Personal_NoAllyWardZoneOrBaseSharing()
+        public void Combo_CapsEnemyHeroVisionTo900_WhilePreservingSharedTeamAndWardVision()
         {
             var nav = CreateArenaGrid();
             var sim = new Simulation(isAuthority: true, nav: nav);
@@ -400,27 +400,30 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(enemyB, Order.UseItem(enemyB.FindItemSlot(ItemId.WardObserver), new Vector2(1150f, 60f))));
             Run(sim, 0.25);
 
-            // 1) Enemy vision radius is strictly capped to 900 (even with Billy EagleEye +300).
+            // 1) Enemy hero vision radius is still strictly capped to 900 (even with Billy EagleEye +300).
             Assert.AreEqual(900f, sim.GetUnitVision(enemyA).Radius, 1e-3f);
             Assert.AreEqual(900f, sim.GetUnitVision(enemyB).Radius, 1e-3f);
+            Assert.IsFalse(sim.IsVisionIsolated(enemyA), "HeiCombo must NOT strip shared team vision");
 
             // 2) enemyB is right next to Hei (150 u) -> enemyB personally sees Hei.
             Assert.IsTrue(sim.HasSightFor(enemyB, hei.Position));
             Assert.IsTrue(sim.IsVisibleTo(hei, enemyB));
 
-            // 3) enemyA is 1100 u from Hei (> 900 u) -> MUST NOT see Hei despite enemyB, Observer Ward, and team 1 base at (1100, 0)!
-            Assert.IsFalse(sim.HasSightFor(enemyA, hei.Position),
-                "isolated enemy must NOT inherit sight from teammate, Observer Ward, or base spawn");
-            Assert.IsFalse(sim.IsVisibleTo(hei, enemyA),
-                "isolated enemy must NOT see enemy hero spotted only by teammate or ward");
+            // 3) enemyA is 1100 u from Hei (> 900 u), yet STILL sees Hei via shared teammate/ward/base vision!
+            Assert.IsTrue(sim.HasSightFor(enemyA, hei.Position),
+                "enemy hero must retain shared sight from teammate, Observer Ward, and base spawn during Blackout");
+            Assert.IsTrue(sim.IsVisibleTo(hei, enemyA),
+                "enemy hero must see Hei when spotted by teammate or Observer Ward");
 
-            // 4) enemyA DOES see closeHeiAlly at 440 u (< 900 u personal vision).
+            // 4) Move enemyB far away and place Hei at (-1050, 0) (1050 u from enemyA, far from ward/base/zone/enemyB) -> enemyA cannot see Hei!
+            enemyB.Position = new Vector2(1500f, 1500f);
+            hei.Position = new Vector2(-1050f, 0f);
+            Assert.IsFalse(sim.IsVisibleTo(hei, enemyA),
+                "Hei at 1050 u from enemyA (with no teammate/ward/zone nearby) must remain hidden beyond the 900 vision cap");
+
+            // 5) enemyA DOES see closeHeiAlly at 440 u (< 900 u).
             Assert.IsTrue(sim.HasSightFor(enemyA, closeHeiAlly.Position));
             Assert.IsTrue(sim.IsVisibleTo(closeHeiAlly, enemyA));
-
-            // 5) Isolated enemyA cannot issue unit-targeted attack onto Hei spotted only by enemyB.
-            Assert.IsFalse(sim.Apply(enemyA, Order.AttackUnit(hei.Id, hei.Position)),
-                "isolated enemy must not target an enemy outside their personal 900 vision");
 
             // 6) Hei's own team retains normal un-capped shared vision (1800 u).
             Assert.IsFalse(sim.IsVisionIsolated(hei));
@@ -747,7 +750,8 @@ namespace Fbt.Core.Tests
             Assert.Greater(combo.CooldownRemaining, 495f);
             Assert.IsFalse(combo.IsExhausted(sim, hei));
 
-            // 2) Outside Buy Phase (incl. solo), Red 1 R casts directly on a visible enemy hero.
+            // 2) Outside Buy Phase (incl. solo), Red 1 R casts directly on a visible enemy hero while Hei is outside enemy 900 vision & capture zone.
+            hei.Position = new Vector2(-700f, 0f);
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
             Assert.IsFalse(r.UsesEnemyHeroPicker(sim, hei));

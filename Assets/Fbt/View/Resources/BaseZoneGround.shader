@@ -8,6 +8,7 @@ Shader "Fbt/BaseZoneGround"
         _LockWeight ("Lock Weight", Range(0, 1)) = 0.0
         _UnlockPulse ("Unlock Pulse", Range(0, 1)) = 0.0
         _HeroPosWS ("Hero World Pos (xyz, active)", Vector) = (0, 0, 0, 0)
+        _BreachMask ("Breach Sector Mask", Float) = 0.0
     }
 
     SubShader
@@ -50,6 +51,7 @@ Shader "Fbt/BaseZoneGround"
                 float _LockWeight;
                 float _UnlockPulse;
                 float4 _HeroPosWS;
+                float _BreachMask;
             CBUFFER_END
 
             struct Attributes
@@ -110,6 +112,32 @@ Shader "Fbt/BaseZoneGround"
                 float ang = input.uv1.x;
                 float tNow = _FbtMapTimeActive > 0.5 ? _FbtMapTime : _Time.y;
 
+                // Open ground doorway on breached 16-sector wall segments.
+                float breachCut = 1.0;
+                float breachEdge = 0.0;
+                uint breachMask = (uint)floor(_BreachMask + 0.5);
+                if (breachMask != 0u)
+                {
+                    float secPos = frac(ang / 6.2831853) * 16.0;
+                    int sec = (int)floor(secPos) & 15;
+                    float secFrac = frac(secPos);
+                    bool secBroken = ((breachMask >> sec) & 1u) != 0u;
+                    bool prevBroken = ((breachMask >> ((sec + 15) & 15)) & 1u) != 0u;
+                    bool nextBroken = ((breachMask >> ((sec + 1) & 15)) & 1u) != 0u;
+                    if (secBroken)
+                    {
+                        float nearPrev = prevBroken ? 1.0 : secFrac;
+                        float nearNext = nextBroken ? 1.0 : (1.0 - secFrac);
+                        breachCut = 1.0 - smoothstep(0.0, 0.09, min(nearPrev, nearNext));
+                    }
+                    else if (prevBroken || nextBroken)
+                    {
+                        float dLeft = prevBroken ? secFrac : 1.0;
+                        float dRight = nextBroken ? (1.0 - secFrac) : 1.0;
+                        breachEdge = exp(-pow(min(dLeft, dRight) / 0.08, 2.0));
+                    }
+                }
+
                 // Exact BaseShopRadius sits at r = 0.88.
                 const float rimPos = 0.88;
                 const float innerRailPos = 0.68;
@@ -164,6 +192,13 @@ Shader "Fbt/BaseZoneGround"
                     unlockWave = exp(-dWave * dWave / 0.008) * env * 1.15;
                 }
 
+                shadowAlpha *= breachCut;
+                outerRim *= breachCut;
+                outerCore *= breachCut;
+                innerRail *= breachCut;
+                ticks *= breachCut;
+                floorWash *= lerp(0.32, 1.0, breachCut);
+
                 float fgMask = saturate(
                     outerRim * lerp(0.84, 0.98, max(_ShopActive * 0.7, _LockWeight))
                     + innerRail * lerp(0.55, 0.78, max(_ShopActive, _LockWeight))
@@ -181,7 +216,7 @@ Shader "Fbt/BaseZoneGround"
                 float railFactor = saturate(outerRim + innerRail * 0.8 + ticks * 0.7);
                 half3 fgRgb = lerp(_AccentColor.rgb, _PrimaryColor.rgb, (half)railFactor);
                 half3 hotCore = half3(1.0h, 0.97h, 0.86h);
-                float hotMix = saturate(outerCore * 0.55 + heroProx * 0.35 + unlockWave * 0.65);
+                float hotMix = saturate(outerCore * 0.55 + heroProx * 0.35 + unlockWave * 0.65 + breachEdge * outerRim * 0.55);
                 fgRgb = lerp(fgRgb, hotCore, (half)hotMix);
 
                 half3 shadowRgb = half3(0.025h, 0.035h, 0.055h);

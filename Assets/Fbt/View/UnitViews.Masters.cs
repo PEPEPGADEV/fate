@@ -79,6 +79,9 @@ namespace Fbt.View
             {
                 bool posVisible = own || ev.Position == default || owner.IsPointVisible(ev.Position);
                 var worldPos = ev.Position != default ? WorldScale.ToWorld(ev.Position) : e.Transform.position;
+                var ownUnit = owner.boundClient?.World?.GetUnit(owner.boundClient.OwnUnitId);
+                int ownTeam = ownUnit != null ? ownUnit.Team : (HudChrome.SpectatorTeam >= 0 ? HudChrome.SpectatorTeam : 0);
+                bool friendly = own || unit.Team == ownTeam;
 
                 switch (ev.SecondaryId)
                 {
@@ -90,8 +93,8 @@ namespace Fbt.View
                         {
                             owner.SpawnTimedAoeRingFlash(
                                 unit.Id, worldPos, rf.FieldRadius, Mathf.Max(0.25f, rf.CastTimeFor(unit)),
-                                new Color(0.96f, 0.22f, 0.40f, 0.48f),
-                                new Color(1.00f, 0.80f, 0.34f, 0.82f),
+                                friendly ? new Color(0.18f, 0.76f, 1.00f, 0.48f) : new Color(0.98f, 0.16f, 0.22f, 0.48f),
+                                friendly ? new Color(0.42f, 0.96f, 0.88f, 0.84f) : new Color(1.00f, 0.54f, 0.22f, 0.84f),
                                 dashed: true, endScale: 1.0f);
                         }
                         break;
@@ -110,8 +113,8 @@ namespace Fbt.View
                             owner.PlayPositionalSound("Masters/rin_f_gem", worldPos, unit.TimeScale, unit.Id, volumeScale: 1.0f, minDist: 22f, maxDist: 105f);
                             owner.SpawnTimedAoeRingFlash(
                                 unit.Id, worldPos, rf.FieldRadius, 0.42f,
-                                new Color(0.98f, 0.20f, 0.42f, 0.62f),
-                                new Color(1.00f, 0.84f, 0.42f, 0.92f),
+                                friendly ? new Color(0.18f, 0.76f, 1.00f, 0.62f) : new Color(0.98f, 0.14f, 0.18f, 0.62f),
+                                friendly ? new Color(0.98f, 0.88f, 0.44f, 0.92f) : new Color(1.00f, 0.56f, 0.24f, 0.92f),
                                 dashed: false, endScale: 1.08f);
                         }
                         break;
@@ -125,8 +128,8 @@ namespace Fbt.View
                             SpawnRinGemExplosion(owner, unit, worldPos + Vector3.up * 0.85f);
                             owner.SpawnTimedAoeRingFlash(
                                 unit.Id, worldPos, 115f, 0.36f,
-                                new Color(1.00f, 0.24f, 0.40f, 0.70f),
-                                new Color(1.00f, 0.88f, 0.44f, 0.96f),
+                                friendly ? new Color(0.22f, 0.82f, 1.00f, 0.70f) : new Color(1.00f, 0.18f, 0.22f, 0.70f),
+                                friendly ? new Color(0.96f, 0.92f, 0.54f, 0.96f) : new Color(1.00f, 0.62f, 0.26f, 0.96f),
                                 dashed: false, endScale: 1.45f);
                         }
                         break;
@@ -136,11 +139,13 @@ namespace Fbt.View
                         RinBoundedFieldView.NotifyImpact(unit.Id, worldPos);
                         if (posVisible)
                         {
+                            owner.PlayPositionalSound("Masters/rin_f_hit", worldPos, unit.TimeScale * 1.15f, unit.Id, volumeScale: 0.92f, minDist: 20f, maxDist: 95f);
+                            owner.SpawnTimed(AbilityVisual.RinShotStartEffect, unit, -1, null, 0.45f, worldPos + Vector3.up * 1.10f, Quaternion.identity, destroyImmediate: false);
                             owner.SpawnTimedAoeRingFlash(
-                                unit.Id, worldPos, 95f, 0.32f,
-                                new Color(1.00f, 0.84f, 0.44f, 0.52f),
-                                new Color(1.00f, 0.96f, 0.78f, 0.92f),
-                                dashed: true, endScale: 1.55f);
+                                unit.Id, worldPos, 110f, 0.36f,
+                                new Color(1.00f, 0.84f, 0.44f, 0.58f),
+                                new Color(1.00f, 0.96f, 0.78f, 0.94f),
+                                dashed: true, endScale: 1.60f);
                         }
                         break;
                     }
@@ -153,8 +158,8 @@ namespace Fbt.View
                             owner.SpawnTimed(AbilityVisual.RinShotStartEffect, unit, -1, null, 0.40f, worldPos + Vector3.up * 1.15f, Quaternion.identity, destroyImmediate: false);
                             owner.SpawnTimedAoeRingFlash(
                                 unit.Id, worldPos, 72f, 0.26f,
-                                new Color(0.92f, 0.24f, 0.68f, 0.55f),
-                                new Color(1.00f, 0.90f, 0.56f, 0.90f),
+                                friendly ? new Color(0.24f, 0.90f, 0.94f, 0.55f) : new Color(0.98f, 0.14f, 0.28f, 0.55f),
+                                friendly ? new Color(0.86f, 0.98f, 1.00f, 0.90f) : new Color(1.00f, 0.60f, 0.30f, 0.90f),
                                 dashed: false, endScale: 1.35f);
                         }
                         break;

@@ -57,6 +57,7 @@ namespace Fbt.Core
         public float WireSlowPercent { get; set; } = HeiTalents.DaggerWireSlowPercent;
         public float WireSlowDuration { get; set; } = HeiTalents.DaggerWireSlowDuration;
         public float WireShockInterval { get; set; } = HeiTalents.DaggerWireShockInterval;
+        public float HitAgiMult { get; set; } = HeiTalents.DaggerHitAgiMult;
         public float WireShockAgiMult { get; set; } = HeiTalents.DaggerWireShockAgiMult;
         public float AttackInterval { get; set; } = HeiTalents.DaggerAttackInterval;
         public float AttackPoint { get; set; } = HeiTalents.DaggerAttackPoint;
@@ -113,6 +114,7 @@ namespace Fbt.Core
                 WireSlowPercent = Math.Clamp(Kv1.Float(v, "wire_slow_pct", HeiTalents.DaggerWireSlowPercent), 0f, 95f),
                 WireSlowDuration = Math.Max(0.10f, Kv1.Float(v, "wire_slow_duration", HeiTalents.DaggerWireSlowDuration)),
                 WireShockInterval = Math.Max(0.05f, Kv1.Float(v, "wire_shock_interval", HeiTalents.DaggerWireShockInterval)),
+                HitAgiMult = Math.Max(0f, Kv1.Float(v, "hit_agi_mult", HeiTalents.DaggerHitAgiMult)),
                 WireShockAgiMult = Math.Max(0f, Kv1.Float(v, "wire_shock_agi_mult", HeiTalents.DaggerWireShockAgiMult)),
                 AttackInterval = Math.Max(0.10f, Kv1.Float(v, "attack_interval", HeiTalents.DaggerAttackInterval)),
                 AttackPoint = Math.Clamp(Kv1.Float(v, "attack_point", HeiTalents.DaggerAttackPoint), 0.02f, 1.0f),
@@ -136,6 +138,7 @@ namespace Fbt.Core
         public float EffectiveWireShockAgiMult(Unit caster) =>
             WireShockAgiMult + (HeiTalents.HasDaggerNetwork(caster) ? HeiTalents.DaggerTalentShockBonusAgiMult : 0f);
 
+        public float RawHitDamage(Unit caster) => (caster?.Agility ?? 0f) * HitAgiMult;
         public float RawWireShockDamage(Unit caster) => (caster?.Agility ?? 0f) * EffectiveWireShockAgiMult(caster);
 
         public bool CanLinkDaggers(Simulation sim, Vector2 a, Vector2 b)
@@ -630,7 +633,7 @@ namespace Fbt.Core
         protected internal override float EstimateProjectileHitDamage(Simulation sim, Unit source, Projectile projectile, Unit target)
         {
             var attacker = sim.EffectiveProjectileAttacker(projectile, source);
-            float raw = (attacker?.Agility ?? 0f) * (projectile?.DamageScale ?? 1f);
+            float raw = (attacker?.Agility ?? 0f) * HitAgiMult * (projectile?.DamageScale ?? 1f);
             return sim.EstimateHitDamage(attacker, target, raw, magical: false);
         }
 
@@ -645,7 +648,7 @@ namespace Fbt.Core
             }
             else if (sim.IsAuthority && attacker != null)
             {
-                float raw = attacker.Agility * (projectile?.DamageScale ?? 1f);
+                float raw = attacker.Agility * HitAgiMult * (projectile?.DamageScale ?? 1f);
                 var prevSource = sim.activeDamageSource;
                 sim.activeDamageSource = DamageSourceKind.BasicAttack;
                 try { sim.ApplyDamage(attacker, target, raw, isDirect: true); }

@@ -9,9 +9,9 @@ namespace Fbt.Core
     /// Hei G combo (hei_combo — Citywide Blackout): requires <see cref="ItemId.HeiRelic"/> and is once per round
     /// in round matches (usable during Buy Phase to immediately trigger blackout for the entire current round;
     /// in solo/no-buy-phase sandbox activates immediately for <see cref="SandboxDuration"/>). Plunges the entire arena into
-    /// night, strips shared ally vision from opposing teams while capping their personal vision to
-    /// <see cref="EnemyVisionCap"/> via <see cref="HeiBlackoutModifier"/>, grants <see cref="HeiW"/> unlimited
-    /// grapple charges, and electrifies conductive street props to shock nearby enemies.
+    /// night, caps opposing heroes' vision radius to <see cref="EnemyVisionCap"/> via <see cref="HeiBlackoutModifier"/>
+    /// (preserving shared team/ward/base/zone vision), grants <see cref="HeiW"/> unlimited grapple charges, and
+    /// electrifies conductive street props to shock nearby enemies.
     /// </summary>
     public sealed class HeiCombo : Ability
     {
@@ -111,17 +111,6 @@ namespace Fbt.Core
 
         public override bool ForcesNightSkyActive(Unit owner) => Active;
         public override bool ElectrifiesConductivePropsActive(Unit owner) => Active;
-
-        public override bool IsolatesEnemyVisionActive(Unit owner, out float visionCap)
-        {
-            if (Active)
-            {
-                visionCap = EnemyVisionCap;
-                return true;
-            }
-            visionCap = -1f;
-            return false;
-        }
 
         internal override bool HasSnapshotState =>
             Active || UsedThisRound || SandboxRemaining > 1e-4f
