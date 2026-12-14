@@ -24,10 +24,11 @@ globs: "**/Assets/Fbt/Tests/**"
   check, step to the ceiling of the cast time in ticks.
 - Network behavior is tested headless: the Link helper in `SyncTests` runs a client and a
   server with a fixed delay. Use it for any prediction or snapshot change.
-- `DocsFreshnessTests` checks backticked identifiers, filenames, and paths in `AGENTS.md`, `README.md`,
-  `docs/`, and `.agents/`, `docs/API_INDEX.md` freshness, expanded rule/`docs/STATUS.md` size caps, `.cs` line caps,
-  and shared-`Fbt.Core` hero isolation. Bare `*.cs` filenames resolve only under `Assets/` (never backtick bare
-  filenames from `Tools/Launcher/` or shader keywords). Fix stale docs/code or run `Fbt/Docs/Regenerate API Index`, never weaken the test.
+- `DocsFreshnessTests` checks backticked identifiers, filenames, and paths in live docs (`AGENTS.md`, `README.md`,
+  `docs/` excluding `docs/archive/`, and `.agents/`), `docs/API_INDEX.md` freshness, expanded rule/`docs/STATUS.md`/
+  `docs/ARCHITECTURE.md` byte caps, the `2400`-line emergency `.cs` safety brake, and shared-`Fbt.Core`/shared-View
+  hero isolation. Bare `*.cs` filenames resolve only under `Assets/` (never backtick bare filenames from
+  `Tools/Launcher/` or shader keywords). Fix stale docs/code or run `Fbt/Docs/Regenerate API Index`, never weaken the test.
 - Snapshot directions are normalized on read; angled circle facing may change by an
   ULP. Compare motion with tolerance and hero-specific serialized state exactly.
 - Legacy BakeMesh includes skeleton scale even with useScale=false; compare its output

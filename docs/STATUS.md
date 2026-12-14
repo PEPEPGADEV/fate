@@ -27,25 +27,36 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Last session (2026-12-14)
 
-- **Hei Red 1 (`HeiTalents.ShadowInfiltration`), dagger prop electrification & F/T trail refresh** (`Ability.cs`, `Dash.cs`, `SimulationDash.cs`, `HeiTalents.cs`, `HeiDaggerNetwork.Props.cs`, `HeiF.cs`, `HeiT.cs`, `HeiR.cs`, `HeiR.Shadow.cs`, `UnitViews.HeiR.cs`, `UnitViews.HeiShadowEnter.cs`, `UnitViews.HeiDaggerHover.cs`, `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`, `TalentVisuals.Hei.cs`, `PatchNotesPanel.cs`, `HeiReworkTests.cs`):
-  shadow charges an ally-only `250 → 2000` u field launching up to 24 conductive props; Red 1 R scatters the 6-dagger ring across AoE, targeted, and shadow burst R; airborne W → Shadow R dissolves smoothly in mid-air (5 s cap); daggers electrify conductive props; `HeiF` flies wire-free; `HeiF` & `HeiT` refresh range/time along dagger trails (anti-pile, 1× `+25%` dmg); removed Zenitsu voice clips from Hei audio.
-- **CraftBeer Blue tier & Master Shirou crafting/F nerfs** (`BlackMarketState.cs`, `craft_beer.kv.txt`, `shiro.kv.txt`,
-  `MasterShiro.cs`, `MasterShiroBarrage.cs`, `Items.cs`, `SimulationMatch.cs`, `SimulationMasters.cs`,
-  `SimulationItems.cs`, `SimEvent.cs`, `SimulationState.cs`, `PredictedEventFilter.cs`, `UnitViews.Events.cs`,
-  `ShiroProjectionPanel.cs`, `HeroPanel.MasterAndTooltips.cs`, `CodexPanel.Items.cs`, `AbilityVisuals.Masters.cs`):
-  moved `ItemId.CraftBeer` (`2000` g base) to `BlackMarketTier.Blue` (`1500` g start, projection forbidden); gated Black Market
-  projection on `Unit.MasterUpgraded`; projected usable BM items (`ItemId.DanteClock`, etc.) break after 1 use via
-  `SimEventKind.ItemBroken` with shatter SFX; nerfed `ShiroSwordBarrage` CD `20 → 25` s & orbit regen `3 → 5` s.
-- **Ricardo balance, Strict Rules violator portrait & interrupt-safety audit** (`ricardo_abilities.kv.txt`, `RicardoQ.cs`,
-  `RicardoW.cs`, `RicardoE.cs`, `RicardoF.cs`, `RicardoR.cs`, `RicardoT.cs`, `RicardoCombo.cs`, `StrictRulesPanel.cs`,
-  `AbilityVisuals.Ricardo.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `RicardoTests.cs`):
-  cut `RicardoT` dmg 20% and shield to LVL 1 (LVL 2 at 10 stacks); lowered `RicardoD.MarkDuration` `25 → 10` s; Q/E stun
-  strictly on wall slam; cut `RicardoCombo` G ~25%; in-place 10-stack counter T + violator portrait & interrupt audit.
+- **Agent instructions, doc budgets & extension cleanup** (`AGENTS.md`, `.agents/rules/core.md`,
+  `.agents/rules/view.md`, `.agents/rules/tests.md`, `.agents/skills/handoff/SKILL.md`,
+  `DocsFreshnessTests.cs`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md`,
+  `docs/archive/DECISIONS_2026_12_LOG.md`, `AbilityRoles.cs`, `Ability.cs`, `UnitViews.cs`,
+  `UnitViews.Events.cs`, `UnitViews.FxHelpers.cs`, `UnitViews.StatusFx.cs`):
+  switched rule/status/architecture budgets to byte-only (`ARCHITECTURE.md` trimmed from 25.7 → 10.3 KB,
+  cap 36 KB), relaxed `.cs` safety brake `1200 → 2400` lines, scaled doc ceremony by task size, archived
+  the 439 KB Dec 2026 session log out of `DECISIONS.md` (distilling key architecture entries into topic
+  sections and skipping `docs/archive/` in `DocsFreshnessTests`), extracted 30 `I*` role interfaces into
+  `AbilityRoles.cs`, and made `UnitViews.IUnitLoadoutView`, `UnitViews.Entry`, and shared `UnitViews`
+  helpers `internal` so new hero views can live in standalone classes under `Assets/Fbt/View/Heroes/<Hero>/`.
+- **Hei Red 1 (`HeiTalents.ShadowInfiltration`), dagger prop electrification & F/T trail refresh**
+  (`Ability.cs`, `Dash.cs`, `SimulationDash.cs`, `HeiTalents.cs`, `HeiDaggerNetwork.Props.cs`, `HeiF.cs`,
+  `HeiT.cs`, `HeiR.cs`, `HeiR.Shadow.cs`, `UnitViews.HeiR.cs`, `UnitViews.HeiShadowEnter.cs`,
+  `UnitViews.HeiDaggerHover.cs`, `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`,
+  `TalentVisuals.Hei.cs`, `PatchNotesPanel.cs`, `HeiReworkTests.cs`):
+  shadow charges an ally-only `250 → 2000` u field launching up to 24 conductive props; Red 1 R scatters
+  the 6-dagger ring across all R variants; airborne W → Shadow R dissolves mid-air (5 s cap); daggers
+  electrify conductive props; wire-free `HeiF` & `HeiT` refresh range along dagger trails (1× `+25%` dmg).
+- **CraftBeer Blue tier, Master Shirou nerfs & Ricardo balance/interrupt audit** (`BlackMarketState.cs`,
+  `MasterShiro.cs`, `MasterShiroBarrage.cs`, `Items.cs`, `SimulationItems.cs`, `SimEvent.cs`,
+  `RicardoQ.cs`..`RicardoCombo.cs`, `StrictRulesPanel.cs`, `PatchNotesPanel.cs`):
+  moved `ItemId.CraftBeer` to Blue tier (projection forbidden), gated BM projection on `Unit.MasterUpgraded`
+  with 1-use `SimEventKind.ItemBroken` shatter, nerfed `ShiroSwordBarrage` CD `20 → 25` s & orbit `3 → 5` s;
+  trimmed `RicardoT` dmg/shield, `RicardoD.MarkDuration` `25 → 10` s, wall-only Q/E stun, in-place 10-stack T.
 
 ## Not committed
 
 - Pre-existing local `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`, `Assets/Settings/PC_RPAsset.asset`,
-  `Packages/packages-lock.json`, and `ProjectSettings/`.
+  `Packages/packages-lock.json`, `Assets/Art/Heroes/billy_kid/*.fbx.meta`, and `ProjectSettings/`.
 
 ## Open threads, in order
 

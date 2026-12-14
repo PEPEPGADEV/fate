@@ -7,7 +7,7 @@ namespace Fbt.View
 {
     public sealed partial class UnitViews
     {
-        partial interface IUnitLoadoutView
+        internal partial interface IUnitLoadoutView
         {
             void OnCastStart(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) { }
             void OnCastExecute(UnitViews owner, Entry e, Unit unit, int abilityIndex, bool hidden) { }
@@ -1037,7 +1037,7 @@ namespace Fbt.View
             return clipActing;
         }
 
-        static bool PlayOut(Entry e, Unit unit)
+        internal static bool PlayOut(Entry e, Unit unit)
         {
             if (e.PlayOutRate < 0f) return false;
             var state = e.Animation != null && e.Clip != null ? e.Animation[e.Clip] : null;
@@ -1051,7 +1051,7 @@ namespace Fbt.View
             return true;
         }
 
-        static bool PlayFromStart(Entry e, string clip, float speed, float unitTimeScale = 1f, float fadeOverride = -1f)
+        internal static bool PlayFromStart(Entry e, string clip, float speed, float unitTimeScale = 1f, float fadeOverride = -1f)
         {
             var state = e.Animation != null ? e.Animation[clip] : null;
             if (state == null) return false;
@@ -1068,7 +1068,7 @@ namespace Fbt.View
             return true;
         }
 
-        void Spawn(Entry e, Unit unit, string path, bool follow, System.Action<VfxPlayer.Effect, Unit> setControlPoints, float ahead = 0f)
+        internal void Spawn(Entry e, Unit unit, string path, bool follow, System.Action<VfxPlayer.Effect, Unit> setControlPoints, float ahead = 0f)
         {
             var facing = new Vector3(unit.Facing.X, 0f, unit.Facing.Y);
             var at = e.Transform.position + facing.normalized * (ahead * WorldScale.MetersPerUnit);
@@ -1087,21 +1087,21 @@ namespace Fbt.View
         static AbilityVisual Visual(Unit unit, int index) =>
             index >= 0 && index < unit.Abilities.Count ? AbilityVisual.For(unit.Abilities[index], unit) : null;
 
-        static void PlaySound(Entry entry, string name, float volumeScale = 1f)
+        internal static void PlaySound(Entry entry, string name, float volumeScale = 1f)
         {
             if (name == null || entry == null || entry.Audio == null || !entry.Audio.isActiveAndEnabled) return;
             var clip = LoadClip(name, defaultIkkiFolder: true);
             if (clip != null) entry.Audio.PlayOneShot(clip, GameSettings.Current.SfxVolume * volumeScale);
         }
 
-        static void PlayOneShotOn(AudioSource source, string clipPath)
+        internal static void PlayOneShotOn(AudioSource source, string clipPath)
         {
             if (source == null || string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath);
             if (clip != null) source.PlayOneShot(clip, GameSettings.Current.SfxVolume);
         }
 
-        VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)
+        internal VfxPlayer.Effect SpawnTimed(string path, Unit owner, int targetId, Transform attachment, float seconds, Vector3 position, Quaternion rotation, bool boneAttachment = false, bool destroyImmediate = false, bool positionOnly = false, bool followDashClock = false)
         {
             var effect = VfxPlayer.Play(path, attachment != null ? attachment.position : position,
                 !positionOnly && attachment != null ? attachment.rotation : rotation, boneAttachment: !positionOnly && attachment != null && boneAttachment);
@@ -1125,7 +1125,7 @@ namespace Fbt.View
             return effect;
         }
 
-        static void BindParticleModel(VfxPlayer.Effect effect, Entry entry)
+        internal static void BindParticleModel(VfxPlayer.Effect effect, Entry entry)
         {
             if (effect == null || !effect.IsAlive || effect.System?.Definition?.UsesControlPointModel != true || entry.ModelPrefab == null) return;
             if (entry.ParticleModel == null) entry.ParticleModel = new SceneModelObject(VfxLibrary.ModelOf(entry.ModelPrefab), entry.Transform.gameObject);

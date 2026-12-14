@@ -44,7 +44,7 @@ namespace Fbt.View
     [DefaultExecutionOrder(-50)]
     public sealed partial class UnitViews : MonoBehaviour
     {
-        partial interface IUnitLoadoutView
+        internal partial interface IUnitLoadoutView
         {
             void MarkSeen(Simulation drawnWorld, Unit unit, Entry e, bool resetActive);
             void Cleanup(UnitViews owner, Entry e, int entryIndex, bool dropTimed);
@@ -60,7 +60,7 @@ namespace Fbt.View
             bool IsPassiveHeroMusic => false;
         }
 
-        sealed class Entry
+        internal sealed class Entry
         {
             public Transform Transform, HitLocation;
             public Animation Animation;

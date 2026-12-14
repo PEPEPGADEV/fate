@@ -12,13 +12,15 @@ globs: "**/Assets/Fbt/View/**"
   and projectiles via 60 Hz `ClientPrediction.Remote` (`RemoteInterpolation.World` + `RemoteInterpolation.TryGetProjectilePosition`),
   with zero rollback/pose-blend hacks. Show real RTT via `GameNet.PingMs` (`0 ms` on host) and buffer
   delay separately via `UnitViews.RemoteDelayMs`.
-- **View extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and `.cs` line-cap rules):
-  - Search the `Fbt.View` section of `docs/API_INDEX.md` and `UnitViews.Events.cs` helpers (`UnitViews.SyncLoopEffect`,
+- **View extension hygiene** (see `AGENTS.md` for global anti-duplication, `SimEvent`, and decomposition rules):
+  - Search the `Fbt.View` section of `docs/API_INDEX.md` and `UnitViews` `internal` helpers (`UnitViews.SyncLoopEffect`,
     `UnitViews.SpawnTimed`, `UnitViews.PlayFromStart`, `UnitViews.PlayOut`, `UnitViews.PlaySound`, `UnitViews.HitPos`)
     before writing local helpers; deduplicate rollback-safe one-shots via `PredictedEventFilter.IsTracked`.
   - Keep hero types out of shared View/HUD (`HeroPanel`, `GameHud`, `UnitBars`, `FollowCamera`, `PlayerInput` — ratcheted
-    in `DocsFreshnessTests`): drive slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, and bespoke
-    per-hero presentation/hooks via dedicated `IUnitLoadoutView` classes or narrow `I*` role interfaces.
+    in `DocsFreshnessTests`): drive slots from `Loadouts.Slots`, visuals from `AbilityVisual` / `HeroVisual`, and put
+    **new** hero presentation in standalone non-`partial` classes under `Assets/Fbt/View/Heroes/<Hero>/` implementing
+    `internal` `UnitViews.IUnitLoadoutView` (taking `UnitViews` + `UnitViews.Entry` by reference rather than adding more
+    `partial class UnitViews` files).
 - HUD uses UI Toolkit (`Assets/Fbt/View/Resources/Hud`); ignore WASD directional focus moves during combat at the panel root.
 - Models import via `VmdlModelImporter` (`.fbtmodel.json` + `.png`, or `.vmdl`/`.vmat`/`.png` beside FBX; portrait cameras stripped).
   Read FBX take metadata in OnPreprocessAnimation and verify clips move skinned bones; prefer exact vmdl parent name before space fallback.

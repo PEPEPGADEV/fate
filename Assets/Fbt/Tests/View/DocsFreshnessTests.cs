@@ -44,15 +44,13 @@ namespace Fbt.View.Tests
         };
 
         // Antigravity truncates any rule file past 24,000 bytes after expanding @[label](path) includes.
+        // Enforce byte budgets (never line counts, which incentivize unreadable single-line walls).
         const int MaxExpandedAgentsRuleBytes = 16000;
-        const int MaxAgentsRuleLines = 120;
         const int MaxExpandedLayerRuleBytes = 8000;
-        const int MaxLayerRuleLines = 60;
-        const int MaxStatusLines = 65;
         const int MaxStatusBytes = 6500;
-        const int MaxArchitectureBytes = 26000;
-        // Safety cap against runaway God-files; soft target in rules is ~700-800 lines (single read_file window).
-        const int DefaultMaxSourceLines = 1200;
+        const int MaxArchitectureBytes = 36000;
+        // Emergency safety brake against runaway God-files; prefer cohesive classes over artificial partials.
+        const int DefaultMaxSourceLines = 2400;
 
         // Shared Fbt.Core files (outside Loadouts*/Talents*/Items*/ModifierTypes) must have ZERO hero references.
         // Use virtual hooks on Ability/Modifier or narrow I* role interfaces instead.
@@ -101,6 +99,8 @@ namespace Fbt.View.Tests
                 foreach (var f in Directory.GetFiles(full, "*.md", SearchOption.AllDirectories))
                 {
                     if (string.Equals(Path.GetFileName(f), "API_INDEX.md", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (RelPath(f).StartsWith("docs/archive/", StringComparison.OrdinalIgnoreCase))
                         continue;
                     yield return f;
                 }
@@ -275,7 +275,6 @@ namespace Fbt.View.Tests
         {
             var agentsPath = Path.Combine(Root, "AGENTS.md");
             string agentsRaw = File.ReadAllText(agentsPath);
-            int agentsLines = File.ReadAllLines(agentsPath).Length;
             int agentsExpandedBytes = Encoding.UTF8.GetByteCount(ExpandRuleIncludes(agentsPath, agentsRaw));
 
             foreach (Match inc in RuleInclude.Matches(StripBackticks(agentsRaw)))
@@ -286,14 +285,9 @@ namespace Fbt.View.Tests
             }
             Assert.LessOrEqual(agentsExpandedBytes, MaxExpandedAgentsRuleBytes,
                 $"AGENTS.md expanded size ({agentsExpandedBytes} B) exceeds {MaxExpandedAgentsRuleBytes} B safety cap (Antigravity truncates past 24,000 B).");
-            Assert.LessOrEqual(agentsLines, MaxAgentsRuleLines,
-                $"AGENTS.md has {agentsLines} lines (max {MaxAgentsRuleLines}). Keep AGENTS.md concise.");
 
             var statusPath = Path.Combine(Root, "docs", "STATUS.md");
-            int statusLines = File.ReadAllLines(statusPath).Length;
             int statusBytes = Encoding.UTF8.GetByteCount(File.ReadAllText(statusPath));
-            Assert.LessOrEqual(statusLines, MaxStatusLines,
-                $"docs/STATUS.md has {statusLines} lines (max {MaxStatusLines}). Rewrite 'Last session' concisely (2-5 bullets); history belongs in git.");
             Assert.LessOrEqual(statusBytes, MaxStatusBytes,
                 $"docs/STATUS.md is {statusBytes} B (max {MaxStatusBytes} B). Keep STATUS.md a compact snapshot.");
 
@@ -312,15 +306,12 @@ namespace Fbt.View.Tests
                 foreach (var rulePath in Directory.GetFiles(rulesDir, "*.md", SearchOption.AllDirectories))
                 {
                     string rel = RelPath(rulePath);
-                    int lines = File.ReadAllLines(rulePath).Length;
                     int bytes = Encoding.UTF8.GetByteCount(ExpandRuleIncludes(rulePath, File.ReadAllText(rulePath)));
-                    if (lines > MaxLayerRuleLines)
-                        violations.Add($"{rel}: {lines} lines (max {MaxLayerRuleLines})");
                     if (bytes > MaxExpandedLayerRuleBytes)
                         violations.Add($"{rel}: {bytes} B expanded (max {MaxExpandedLayerRuleBytes} B)");
                 }
                 Assert.IsEmpty(violations,
-                    "Layer rule files in .agents/rules/ exceeded their compactness budget:\n" + string.Join("\n", violations));
+                    "Layer rule files in .agents/rules/ exceeded their byte budget:\n" + string.Join("\n", violations));
             }
         }
 
@@ -342,8 +333,9 @@ namespace Fbt.View.Tests
             }
 
             Assert.IsEmpty(violations,
-                "Non-test C# files exceeded the line cap. Extract a dedicated class or cohesive shared helper — " +
-                "never dump hero or shared logic into another hero's partial file:\n" + string.Join("\n", violations));
+                "Non-test C# files exceeded the emergency line cap. Split by responsibility into cohesive classes — " +
+                "never via artificial partial splits, single-line cramming, or dumping into another hero's file:\n" +
+                string.Join("\n", violations));
         }
 
         [Test]

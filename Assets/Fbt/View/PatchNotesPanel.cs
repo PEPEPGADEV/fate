@@ -103,6 +103,12 @@ namespace Fbt.View
             return all;
         }
 
+        // Automatically flipped to true by Tools/Launcher/publish-release.ps1 after a GitHub release is published.
+        // While false, gameplay/balance changes update BuildLatestVersion() in place without bumping the version.
+        // When true, the next gameplay/balance change must archive BuildLatestVersion() into
+        // PatchNotesPanel.Archive.cs, start the next patch (+0.0.1) in BuildLatestVersion(), and reset this to false.
+        internal const bool LatestPatchReleased = false;
+
         static PatchVersion BuildLatestVersion() => new PatchVersion(
                 "0.6.4",
                 "2026-12-14",
