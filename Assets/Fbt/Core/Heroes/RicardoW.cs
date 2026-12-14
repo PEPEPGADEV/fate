@@ -205,6 +205,13 @@ namespace Fbt.Core
             var caught = RicardoR.FindCatchTarget(sim, caster, start, caster.Position, CatchRadius);
             if (caught != null)
             {
+                int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+                if (RicardoR.ResolveGrabDashClash(sim, caster, caught, lvl, clampDelta, MoveDir, isComboGrab: false) == RicardoGrabClash.Abort)
+                {
+                    End(sim, caster);
+                    return;
+                }
+
                 var d = RicardoD.Of(caster);
                 bool previewEmp = d != null && d.IsEmpoweredTarget(caster, caught);
                 bool previewMarked = d != null && d.HasMark(caster, caught);
@@ -212,12 +219,12 @@ namespace Fbt.Core
                 float estRaw = caster.Strength * ((Hit12DamageMultiplier + brawlerBonus) * 2f + (Hit3DamageMultiplier + brawlerBonus) + (previewEmp ? MarkedBonusMultiplier : 0f));
                 float estScaled = d != null ? d.ScaleSkillDamage(caster, caught, estRaw, previewMarked) : estRaw;
 
-                int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
                 var def = sim.ResolveDefense(caught, lvl, MoveDir, caster.Position, canParry: false, out _,
                     targetPosition: sim.SeenPosition(caster, caught),
                     blockedDamage: sim.EstimateHitDamage(caster, caught, estScaled, magical: true),
                     attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried)
+                if (def == DefenseResult.Blocked || def == DefenseResult.Parried
+                    || !RicardoR.CanGrabNonComboTarget(sim, caster, caught))
                 {
                     End(sim, caster);
                     return;
@@ -229,6 +236,12 @@ namespace Fbt.Core
                 {
                     DriveEmpowered = true;
                     DriveHadMark = hadMark;
+                }
+
+                if (caught.Dash != null && !RicardoF.IsUnstoppableDash(caught, caught.Dash))
+                {
+                    sim.EndDash(caught, DashEnd.Collide);
+                    sim.EmitEvent(caught.Id, SimEventKind.DefensePierced);
                 }
 
                 VictimId = caught.Id;
@@ -254,7 +267,8 @@ namespace Fbt.Core
         void StepDrive(Simulation sim, Unit caster, float dt)
         {
             var victim = sim.GetUnit(VictimId);
-            if (!RicardoR.CanCarry(victim) || victim.IsComboProtected)
+            if (!RicardoR.CanCarry(victim) || victim.IsComboProtected
+                || victim.IsAnchored || sim.IsKnockbackBlocked(victim, caster))
             {
                 End(sim, caster);
                 return;

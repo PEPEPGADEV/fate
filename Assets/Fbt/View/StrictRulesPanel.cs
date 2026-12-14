@@ -30,7 +30,7 @@ namespace Fbt.View
         const float DefaultSafeTop = 46f, TopClearanceGap = 8f, TopRightMargin = 16f, MinBannerButtonOffset = 78f;
         const float CompactFaceW = 84f, CompactFaceH = 26f, ExpandedFaceW = 108f, ExpandedFaceH = 52f;
         const float ViolatedFaceW = 104f, ViolatedFaceH = 74f;
-        const float CompactPlacardW = 296f, ExpandedPlacardW = 324f;
+        const float CompactPlacardW = 296f, ExpandedPlacardW = 336f;
 
         static readonly RuleOption[] Rules =
         {
@@ -70,8 +70,8 @@ namespace Fbt.View
         Button confirmBtn;
         string shownModalSubtitle, shownConfirmBtnText;
 
-        VisualElement bannerRoot, bannerStack, faceFrame, goldTrimBar, placard, bannerBadge, progressTrack, progressFill;
-        Image faceImage;
+        VisualElement bannerRoot, bannerStack, faceFrame, goldTrimBar, placard, bannerBadge, violatorIconFrame, progressTrack, progressFill;
+        Image faceImage, violatorIconImage;
         Label bannerHeader, bannerBadgeLabel, bannerDesc;
 
         int selectedRule = 1, selectedSeconds = DefaultActivationSeconds, activeMinSeconds = MinActivationSeconds;
@@ -79,7 +79,8 @@ namespace Fbt.View
         RoundRuleViewState lastPickerState;
 
         BannerMode shownMode = BannerMode.None;
-        int shownRuleId = -1, shownWaitSec = -1, shownActivationSec = -1, shownActiveTenths = -1, shownViolatorKind = -1;
+        int shownRuleId = -1, shownWaitSec = -1, shownActivationSec = -1, shownActiveTenths = -1, shownViolatorKind = -1, shownViolatorUnitId = -1;
+        string shownViolatorLoadout;
         bool shownIsFriendly, shownInBuyPhase;
         float shownProgressPct = -1f;
 
@@ -160,7 +161,7 @@ namespace Fbt.View
 
             float safeTop = ComputeSafeTopAnchor();
             BannerMode targetMode = hasBannerState ? ClassifyBannerMode(bannerState) : BannerMode.None;
-            UpdateBanner(targetMode, bannerState, ownHero, safeTop);
+            UpdateBanner(world, targetMode, bannerState, ownHero, safeTop);
             bool bannerShown = targetMode != BannerMode.None || slideProgress > 0.005f;
             UpdateFloatingButton(hasPicker && !IsOpen, pickerState, bannerShown, safeTop);
         }
@@ -301,7 +302,7 @@ namespace Fbt.View
             : s.SelectedRule > 0 && !s.IsActive && !s.Violated && !s.Expired && s.ActiveRemaining <= 0f ? BannerMode.Waiting
             : BannerMode.None;
 
-        void UpdateBanner(BannerMode mode, in RoundRuleViewState s, Unit ownHero, float safeTop)
+        void UpdateBanner(Simulation world, BannerMode mode, in RoundRuleViewState s, Unit ownHero, float safeTop)
         {
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             if (mode == BannerMode.None)
@@ -323,7 +324,7 @@ namespace Fbt.View
             pulseTime += dt;
 
             if (mode != shownMode) ApplyBannerModeStyle(mode);
-            UpdateBannerContent(mode, s, ownHero);
+            UpdateBannerContent(world, mode, s, ownHero);
 
             float fadeMult = mode == BannerMode.Violated && s.BannerRemaining < 1.0f ? Mathf.Clamp01(s.BannerRemaining) : 1f;
             ApplyBannerAnimation(slideProgress, expandProgress, fadeMult, mode);
@@ -332,9 +333,15 @@ namespace Fbt.View
         void ApplyBannerModeStyle(BannerMode mode)
         {
             shownMode = mode;
-            shownRuleId = shownWaitSec = shownActivationSec = shownActiveTenths = shownViolatorKind = -1;
+            shownRuleId = shownWaitSec = shownActivationSec = shownActiveTenths = shownViolatorKind = shownViolatorUnitId = -1;
+            shownViolatorLoadout = null;
             shownProgressPct = -1f;
             HudChrome.SetDisplay(progressTrack, mode == BannerMode.Active);
+            if (mode != BannerMode.Violated)
+            {
+                HudChrome.SetDisplay(violatorIconFrame, false);
+                if (violatorIconImage != null) violatorIconImage.image = null;
+            }
 
             bool violated = mode == BannerMode.Violated;
             bool active = mode == BannerMode.Active;
@@ -354,7 +361,7 @@ namespace Fbt.View
             bannerDesc.style.color = violated ? HudTheme.Hex(0xFFF0F4) : active ? HudTheme.Hex(0xEFE4FF) : HudTheme.Hex(0xDDD0F0);
         }
 
-        void UpdateBannerContent(BannerMode mode, in RoundRuleViewState s, Unit ownHero)
+        void UpdateBannerContent(Simulation world, BannerMode mode, in RoundRuleViewState s, Unit ownHero)
         {
             var rule = GetRuleOption(s.SelectedRule);
             if (mode == BannerMode.Waiting)
@@ -417,16 +424,33 @@ namespace Fbt.View
             else if (mode == BannerMode.Violated)
             {
                 int kind = s.ViolatorIsOwner ? 0 : (s.ViolatorTeam == s.OwnerTeam ? 1 : 2);
-                if (shownViolatorKind != kind)
+                var violator = world != null && s.ViolatorUnitId >= 0 ? world.GetUnit(s.ViolatorUnitId) : null;
+                var violatorLoadout = violator?.Loadout;
+                if (shownViolatorKind != kind || shownViolatorUnitId != s.ViolatorUnitId
+                    || !string.Equals(shownViolatorLoadout, violatorLoadout, StringComparison.Ordinal))
                 {
                     shownViolatorKind = kind;
+                    shownViolatorUnitId = s.ViolatorUnitId;
+                    shownViolatorLoadout = violatorLoadout;
+                    var visual = violatorLoadout != null ? HeroVisual.For(violatorLoadout) : null;
+                    var portrait = visual?.PortraitTexture;
+                    if (violatorIconImage != null) violatorIconImage.image = portrait;
+                    HudChrome.SetDisplay(violatorIconFrame, portrait != null);
+                    if (violatorIconFrame != null)
+                        HudChrome.BorderColor(violatorIconFrame, kind == 2 ? ViolationCrimson : GoldTrim);
+
+                    string heroName = visual != null && !string.IsNullOrEmpty(visual.ShortName) ? visual.ShortName : null;
                     bannerHeader.text = "ПРАВИЛО НАРУШЕНО!";
                     bannerBadgeLabel.text = "КАРА СРЕДНЕГО";
                     bannerDesc.text = kind == 0
                         ? "Рикардо нарушил собственное правило — стаки сброшены, оглушение 3 с!"
                         : kind == 1
-                            ? "Союзник нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления!"
-                            : "Враг нарушил правило — неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 700)!";
+                            ? (heroName != null
+                                ? $"{heroName} (союзник) нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления!"
+                                : "Союзник нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления!")
+                            : (heroName != null
+                                ? $"{heroName} нарушил правило — неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 700)!"
+                                : "Враг нарушил правило — неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 700)!");
                 }
             }
         }
@@ -475,7 +499,10 @@ namespace Fbt.View
         {
             slideProgress = expandProgress = 0f;
             shownMode = BannerMode.None;
+            shownViolatorKind = shownViolatorUnitId = -1;
+            shownViolatorLoadout = null;
             appliedTranslateY = appliedOpacity = float.NaN;
+            HudChrome.SetDisplay(violatorIconFrame, false);
             HudChrome.SetDisplay(bannerRoot, false);
         }
 
@@ -605,8 +632,30 @@ namespace Fbt.View
             topRow.Add(bannerBadge);
             placard.Add(topRow);
 
-            bannerDesc = HudChrome.AddLabel(placard, "", 11f, HudTheme.Hex(0xE8DCF8));
-            bannerDesc.style.marginTop = 2f; bannerDesc.style.whiteSpace = WhiteSpace.Normal;
+            var bodyRow = HudChrome.Row();
+            bodyRow.style.alignItems = Align.Center;
+            bodyRow.style.marginTop = 3f;
+
+            violatorIconFrame = MakeBox(ignorePick: true, name: "strict-rules-violator-icon");
+            violatorIconFrame.style.width = 44f;
+            violatorIconFrame.style.height = 44f;
+            violatorIconFrame.style.marginRight = 9f;
+            violatorIconFrame.style.flexShrink = 0f;
+            violatorIconFrame.style.overflow = Overflow.Hidden;
+            violatorIconFrame.style.backgroundColor = new Color(0.07f, 0.02f, 0.05f, 0.96f);
+            HudChrome.Border(violatorIconFrame, 1.5f, ViolationCrimson, 4f);
+            violatorIconFrame.style.display = DisplayStyle.None;
+
+            violatorIconImage = new Image { scaleMode = ScaleMode.ScaleAndCrop, pickingMode = PickingMode.Ignore };
+            violatorIconImage.style.width = Length.Percent(100f);
+            violatorIconImage.style.height = Length.Percent(100f);
+            violatorIconFrame.Add(violatorIconImage);
+            bodyRow.Add(violatorIconFrame);
+
+            bannerDesc = HudChrome.AddLabel(bodyRow, "", 11f, HudTheme.Hex(0xE8DCF8));
+            bannerDesc.style.flexGrow = bannerDesc.style.flexShrink = 1f;
+            bannerDesc.style.whiteSpace = WhiteSpace.Normal;
+            placard.Add(bodyRow);
 
             progressTrack = MakeBox(ignorePick: true);
             progressTrack.style.height = 5f; progressTrack.style.marginTop = 5f;

@@ -672,7 +672,7 @@ namespace Fbt.View
                         var fam = CreateNode(rd.FamilyForm, unit, -1, "D", "ЗАМЕНА D · Красный талант «The Family»", CodexLinkKind.StanceForm);
                         fam.Tags.Add(new CodexTag("Талант: The Family", CodexTagKind.Upgrade));
                         fam.Tags.Add(new CodexTag($"Охрана союзника ({rd.FamilyForm.GuardDuration:0} с) · телепорт и перехват урона", CodexTagKind.Synergy));
-                        fam.Tags.Add(new CodexTag("На 10 зарядах: бесплатная контратака F", CodexTagKind.Combo));
+                        fam.Tags.Add(new CodexTag("На 10 зарядах (урон > 100): бесплатная контратака F", CodexTagKind.Combo));
                         node.Children.Add(fam);
                     }
                     if (rd.MiddleForm != null)
@@ -687,7 +687,7 @@ namespace Fbt.View
                     break;
                 case RicardoQ rq:
                     node.Tags.Add(new CodexTag($"Серия рекастов ({rq.RecastWindow:0.#} с): 2 удара (3 при 5+ зарядах)", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Финальный пинок: отбрасывание + урон и оглушение о стену", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Финальный пинок: отбрасывание · оглушение и доп. урон только о стену", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag("Талант Don't Resist: 3 / 4 / 5 ударов", CodexTagKind.Upgrade));
                     break;
                 case RicardoW rw:
@@ -696,20 +696,20 @@ namespace Fbt.View
                     break;
                 case RicardoE:
                     node.Tags.Add(new CodexTag("Направленный в цель рывок за спину сквозь препятствия", CodexTagKind.Neutral));
-                    node.Tags.Add(new CodexTag("Метка или 10 зарядов: второй удар с отбрасыванием и ударом о стену", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Метка или 10 зарядов: второй удар с отбрасыванием · оглушение только о стену", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Талант Brush it Off: рывок в точку сквозь стены (перезарядка {RicardoTalents.BrushItOffPointDashCooldown:0} с)", CodexTagKind.Upgrade));
                     break;
                 case RicardoF rf:
-                    node.Tags.Add(new CodexTag($"Барьер {rf.BarrierMissingHpPct:0}% недостающего здоровья · очищение при срабатывании", CodexTagKind.Neutral));
-                    node.Tags.Add(new CodexTag("Контратака: 0–4 удар · 5–9 бесплатная E · 10 бесплатная T", CodexTagKind.Synergy));
-                    node.Tags.Add(new CodexTag("Метка на атакующем: доп. оглушение и полный сброс перезарядки F", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Барьер {rf.BarrierMissingHpPct:0}% недостающего здоровья · срабатывает от урона > {rf.CounterMinDamage:0} · очищение", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag("Контратака: 0–4 удар · 5–9 бесплатная E · 10 бесплатная T на месте (останавливает рывки, кроме комбо)", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Метка на атакующем: доп. оглушение · срабатывание всегда уводит F на перезарядку", CodexTagKind.Combo));
                     break;
                 case RicardoR rr:
                     node.Tags.Add(new CodexTag("Управляемый рывок-захват · полёт в небе с выбором точки падения", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Промах: сокращённая перезарядка {rr.MissCooldown:0} с", CodexTagKind.Neutral));
                     break;
                 case RicardoT rt:
-                    node.Tags.Add(new CodexTag($"Круговая защита LVL {rt.EffectiveDefenseLevel(unit)} и стойкость к оглушению во время подготовки", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Круговая защита LVL {rt.DefenseLevel} (LVL {rt.FullStacksDefenseLevel} при 10 зарядах) и стойкость к оглушению, пока щит цел", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Метка или 10 зарядов: бонус урона и оглушение {rt.MarkedStunDuration:0.##} с", CodexTagKind.Combo));
                     break;
                 case RicardoCombo rc:

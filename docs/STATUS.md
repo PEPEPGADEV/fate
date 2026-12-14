@@ -27,6 +27,14 @@ netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue
 
 ## Last session (2026-12-14)
 
+- **Ricardo balance, Strict Rules violator portrait & interrupt-safety audit** (`ricardo_abilities.kv.txt`, `RicardoQ.cs`,
+  `RicardoW.cs`, `RicardoE.cs`, `RicardoF.cs`, `RicardoR.cs`, `RicardoT.cs`, `RicardoCombo.cs`, `StrictRulesPanel.cs`,
+  `AbilityVisuals.Ricardo.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `RicardoTests.cs`):
+  cut `RicardoT` damage 20% (`3.68 / +1.28 × STR`) and cast shield to LVL 1 (LVL 2 at `10` stacks, stun-immune while
+  intact); lowered `RicardoD.MarkDuration` `25 → 10` s; removed `RicardoF` marked CD reset and gated F / `RicardoDFamily`
+  counter proc on `> 100` received damage; Q/E stun strictly on wall slam; cut `RicardoCombo` G multipliers ~25%;
+  10-stack counter T slams in place (no teleport, halts non-combo dashes); added violator portrait to `StrictRulesPanel`,
+  fixed main-menu 9-Servant dock overlap (`GameHud.uss`) and unfair interrupts across `RicardoF`/`RicardoR`/`RicardoW`/`RicardoE`.
 - **Squash 5000 price & Hei balance tuning** (`squash.kv.txt`, `Items.cs`, `hei_abilities.kv.txt`, `HeiTalents.cs`,
   `HeiQ.cs`, `HeiW.cs`, `HeiW.Tow.cs`, `HeiW.SpinThrow.cs`, `HeiE.cs`, `HeiF.cs`, `HeiT.cs`, `HeiR.cs`, `HeiCombo.cs`,
   `HeiDaggerNetwork.cs`, `HeiModifiers.cs`, `Modifier.cs`, `Ability.cs`, `SimulationCombat.cs`, `AbilityVisuals.Hei.cs`,
@@ -41,11 +49,6 @@ netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue
   promoted `Loadouts.Hei` into `Loadouts.PlayableHeroes`, added 3D visible-only `HeiCombo` music, W damage `HeiGrappleState.StunFall`,
   and sculpted the 14-zone `Painter2D` porcelain mask emblem (`8` White outer plates, `4` Yellow inner plates + cobalt
   bolt/fang, `2` Red almond eyes).
-- **Merged `origin/main` (Ricardo, Billy Red 2 Quickdraw, FPS Master/Len-cat & 3D jumps)**:
-  integrated playable `Loadouts.Ricardo` (incl. `15` s Strict Rules pick window, `10` s min delay, dead-owner next-round
-  pre-select via `RoundRuleViewState.PickingForNextRound`, `11` s E & `22` s/`8` s R CDs, `StrictRulesPanel`,
-  `UnitBars.RoundRule.cs`, `TalentVisuals.Ricardo.cs`), `BillyTalents.Quickdraw`, FPS Master/Len-cat (`PlayerInput.FirstPersonMaster.cs`),
-  and `PatchNotesPanel.Archive.cs`.
 
 ## Not committed
 

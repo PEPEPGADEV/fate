@@ -12,7 +12,7 @@ namespace Fbt.Core
     {
         public int Stacks { get; internal set; } = 1;
         public int MaxStacks { get; internal set; } = 1;
-        public float TotalDuration { get; internal set; } = 25f;
+        public float TotalDuration { get; internal set; } = 10f;
         public bool PermanentUntilConsumed { get; internal set; }
 
         public override bool InfiniteDuration => PermanentUntilConsumed;

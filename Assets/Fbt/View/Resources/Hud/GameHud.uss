@@ -1092,10 +1092,10 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 
 /* Left Architectural Editorial Column (NO outer sidebar rectangle box!) */
 .lobby-sidebar {
-    width: 344px; flex-shrink: 0;
+    width: 324px; flex-shrink: 0;
     background-color: rgba(0, 0, 0, 0);
     border-width: 0;
-    padding: 40px 24px 22px 36px;
+    padding: 40px 18px 22px 32px;
     flex-direction: column;
 }
 
@@ -1229,7 +1229,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .lobby-status { font-size: 11px; color: rgb(255, 182, 178); white-space: normal; }
 
 /* Right Main Stage Container */
-.lobby-main { flex-grow: 1; min-width: 0; min-height: 0; padding: 22px 30px 18px 8px; flex-direction: column; }
+.lobby-main { flex-grow: 1; min-width: 0; min-height: 0; padding: 22px 26px 18px 8px; flex-direction: column; }
 .lobby-play-panel { flex-grow: 1; min-height: 0; flex-direction: column; justify-content: space-between; background-color: rgba(0, 0, 0, 0); }
 .lobby-room-card { padding: 20px 24px; flex-direction: column; }
 
@@ -1280,30 +1280,31 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 }
 
 /* Bottom Shelf: Compact Stage/Sandbox Preview Bar + Lobby-First Match Launch Pod */
-.lobby-bottom-shelf { flex-direction: row; align-items: flex-end; justify-content: space-between; flex-shrink: 0; }
+.lobby-bottom-shelf { flex-direction: row; align-items: flex-end; justify-content: space-between; flex-shrink: 0; min-width: 0; }
 .lobby-stage-roster-bar {
-    flex-direction: column; flex-shrink: 1; margin-right: 14px;
-    padding: 8px 12px 9px 12px;
+    flex-direction: column; flex-shrink: 1; min-width: 0; margin-right: 12px;
+    padding: 8px 9px 7px 11px;
     background-color: rgba(8, 11, 19, 0.72);
     border-width: 1px; border-color: var(--border-dim); border-radius: var(--radius-panel);
 }
 #hud-root.theme-nocturne.blade-crimson .lobby-stage-roster-bar { background-color: rgba(18, 7, 11, 0.78); }
 #hud-root.theme-nocturne.blade-sakura .lobby-stage-roster-bar { background-color: rgba(14, 8, 24, 0.78); }
-.lobby-stage-roster-head { flex-direction: row; align-items: center; margin-bottom: 5px; }
+.lobby-stage-roster-head { flex-direction: row; align-items: center; flex-wrap: wrap; margin-bottom: 5px; }
 .lobby-stage-bar-tag {
-    padding: 1px 6px; margin-right: 8px;
+    padding: 1px 6px; margin-right: 8px; flex-shrink: 0;
     background-color: var(--accent-warm-bg); border-width: 1px; border-color: var(--border-gold); border-radius: var(--radius-slot);
     font-size: 8px; -unity-font-style: bold; letter-spacing: 1.2px; color: var(--text-accent-bright);
 }
-.lobby-stage-bar-hint { font-size: 10px; color: var(--text-muted); }
-.lobby-roster-group { flex-direction: row; align-items: flex-end; flex-shrink: 1; }
-.lobby-roster-block { flex-direction: column; }
-.lobby-roster-sep { width: 1px; height: 54px; background-color: rgba(255, 255, 255, 0.14); margin-left: 6px; margin-right: 12px; margin-bottom: 2px; }
+.lobby-stage-bar-hint { font-size: 10px; color: var(--text-muted); flex-shrink: 1; white-space: normal; }
+.lobby-roster-group { flex-direction: row; align-items: flex-end; flex-shrink: 1; min-width: 0; }
+.lobby-roster-block { flex-direction: column; flex-shrink: 1; min-width: 0; }
+.lobby-roster-sep { width: 1px; height: 50px; flex-shrink: 0; background-color: rgba(255, 255, 255, 0.14); margin-left: 5px; margin-right: 8px; margin-bottom: 3px; }
 .lobby-caption { font-size: 9px; -unity-font-style: bold; letter-spacing: 1.5px; color: var(--text-accent); margin-bottom: 4px; text-shadow: 0 1px 2px black; }
 .lobby-cards-grid { flex-direction: row; flex-wrap: nowrap; }
+.lobby-cards-grid.compact-stage-grid { flex-wrap: wrap; }
 
 .lobby-pick-card {
-    width: 96px; height: 86px; margin-right: 6px; padding: 0;
+    width: 96px; height: 86px; margin-right: 6px; padding: 0; flex-shrink: 0;
     background-color: rgba(14, 18, 30, 0.90);
     border-width: 1.5px; border-color: var(--border-dim);
     border-radius: var(--radius-card); overflow: hidden;
@@ -1311,9 +1312,9 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
     transition-duration: 0.13s;
 }
 .lobby-pick-card.master-pick { width: 78px; height: 86px; }
-.compact-stage-grid .lobby-pick-card { width: 58px; height: 52px; margin-right: 4px; }
-.compact-stage-grid .lobby-pick-card.master-pick { width: 52px; height: 52px; }
-.compact-stage-grid .lobby-pick-name { font-size: 8px; bottom: 3px; left: 2px; right: 2px; }
+.compact-stage-grid .lobby-pick-card { width: 51px; height: 50px; margin-right: 3px; margin-bottom: 2px; }
+.compact-stage-grid .lobby-pick-card.master-pick { width: 47px; height: 50px; }
+.compact-stage-grid .lobby-pick-name { font-size: 7.5px; bottom: 3px; left: 2px; right: 2px; }
 .lobby-pick-card:hover { border-color: var(--border-gold); translate: 0 -3px; scale: 1.03 1.03; }
 .lobby-pick-card.active {
     border-width: 2px; border-color: var(--border-bright);
@@ -1332,7 +1333,7 @@ Button:active { background-color: var(--bg-card); scale: 0.97 0.97; }
 .lobby-pick-card.active .lobby-pick-name { color: var(--text-accent-bright); }
 
 /* Right-Bottom Tactical Launch Pod */
-.lobby-launch-pod { width: 382px; flex-shrink: 0; padding: 12px 14px; flex-direction: column; }
+.lobby-launch-pod { width: 374px; flex-shrink: 0; padding: 12px 14px; flex-direction: column; }
 .lobby-launch-top { flex-direction: row; align-items: stretch; justify-content: space-between; margin-bottom: 6px; }
 .lobby-map-card {
     width: 112px; height: 60px; margin-right: 10px; flex-shrink: 0;

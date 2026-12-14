@@ -40,7 +40,7 @@ namespace Fbt.Core
         public float Hit1DamageMultiplier { get; private set; } = 1.65f;
         public float Hit2DamageMultiplier { get; private set; } = 1.65f;
         public float Hit1Stun { get; private set; } = 0f;
-        public float Hit2Stun { get; private set; } = 0.45f;
+        public float Hit2Stun { get; private set; } = 0f;
         public float Hit2Delay { get; private set; } = 0.28f;
         public float Hit2PushDistance { get; private set; } = 430f;
         public float Hit2PushDuration { get; private set; } = 0.30f;
@@ -86,7 +86,7 @@ namespace Fbt.Core
                 Hit1DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit1_damage_multiplier", 1.65f)),
                 Hit2DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit2_damage_multiplier", 1.65f)),
                 Hit1Stun = Math.Max(0f, Kv1.Float(v, "hit1_stun", 0f)),
-                Hit2Stun = Math.Max(0f, Kv1.Float(v, "hit2_stun", 0.45f)),
+                Hit2Stun = Math.Max(0f, Kv1.Float(v, "hit2_stun", 0f)),
                 Hit2Delay = Math.Max(0.08f, Kv1.Float(v, "hit2_delay", 0.28f)),
                 Hit2PushDistance = Math.Max(0f, Kv1.Float(v, "hit2_push_distance", 430f)),
                 Hit2PushDuration = Math.Max(0.05f, Kv1.Float(v, "hit2_push_duration", 0.30f)),
@@ -127,11 +127,11 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) => Active;
         internal override bool IsComboProtectedActive(Unit caster) => CounterDeliveryActive;
         internal override bool IgnoresStunDuringActive(Unit caster) => CounterDeliveryActive;
-        internal override bool BlocksTargetKnockback(Unit owner, Unit target) => target != null && IsCounterLocking(target.Id);
+        internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
+            target != null && IsCounterLocking(target.Id) && RicardoGrabHoldModifier.Of(target, owner) != null;
         internal override bool GrantsFreePathingActive(Unit caster) =>
             Stage == RicardoEStage.PointDash || Stage == RicardoEStage.BehindDash;
-        internal override bool IsComboAnchoredActive(Unit caster) =>
-            Stage == RicardoEStage.BehindDash || Stage == RicardoEStage.Strike1 || Stage == RicardoEStage.Strike2;
+        internal override bool IsComboAnchoredActive(Unit caster) => CounterDeliveryActive;
 
         protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target)
         {
