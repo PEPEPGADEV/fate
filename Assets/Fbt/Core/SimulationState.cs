@@ -73,6 +73,7 @@ namespace Fbt.Core
             w.Write((sbyte)PauseTeam);
             Dummy.Write(w);
             WriteDynamicProps(w);
+            WriteDustTrueSightZones(w);
 
             w.Write(nextProjectileId);
             w.Write(projectiles.Count);
@@ -95,7 +96,7 @@ namespace Fbt.Core
                 bool hasDamageScale = System.MathF.Abs(p.DamageScale - 1f) > 1e-5f;
                 bool hasVariant = p.Variant != 0;
                 bool hasExtra = pr.StopOnTerrain || pr.StopOnProps || pr.CanHitWards
-                    || p.MapPropId >= 0 || p.BatBoostCount > 0 || p.HitEnemy || p.Ricocheted || hasDamageScale || hasVariant;
+                    || p.MapPropId >= 0 || p.BatBoostCount > 0 || p.HitEnemy || p.Ricocheted || p.PortalTeleported || hasDamageScale || hasVariant;
                 bool combat = pr.HitUnits || pr.CollideWithAttacks || pr.Level != 0 || !pr.DieWithSource
                     || pr.BypassInvulnerability || p.Parried || p.TargetUnitId >= 0 || p.TurnRemaining > 0f
                     || p.SourceItem != ItemId.None || hasExtra;
@@ -135,6 +136,7 @@ namespace Fbt.Core
                         if (pr.CanHitWards) exFlags |= 1 << 4;
                         if (hasVariant) exFlags |= 1 << 5;
                         if (pr.StopOnProps) exFlags |= 1 << 6;
+                        if (p.PortalTeleported) exFlags |= 1 << 7;
                         w.Write(exFlags);
                         w.Write(p.MapPropId);
                         w.Write(p.BatBoostCount);
@@ -312,6 +314,7 @@ namespace Fbt.Core
             PauseTeam = pauseTeam;
             Dummy.Read(r);
             ReadDynamicProps(r);
+            ReadDustTrueSightZones(r);
 
             nextProjectileId = r.ReadInt32();
             if (nextProjectileId < 1) throw new InvalidDataException("Bad projectile sequence.");
@@ -372,6 +375,7 @@ namespace Fbt.Core
                 p.Ricocheted = false;
                 p.DamageScale = 1f;
                 p.Variant = 0;
+                p.PortalTeleported = false;
 
                 if (r.ReadBoolean())
                 {
@@ -416,6 +420,7 @@ namespace Fbt.Core
                         pr.CanHitWards = (exFlags & (1 << 4)) != 0;
                         bool hasVariant = (exFlags & (1 << 5)) != 0;
                         pr.StopOnProps = (exFlags & (1 << 6)) != 0;
+                        p.PortalTeleported = (exFlags & (1 << 7)) != 0;
                         int propId = r.ReadInt32();
                         byte batBoost = r.ReadByte();
                         if (propId < -1) throw new InvalidDataException("Bad projectile prop id.");

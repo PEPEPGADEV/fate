@@ -367,7 +367,7 @@ namespace Fbt.Core.Tests
             Run(sim, 0.40);
             Assert.Less(ally.Position.X, 300f, "Ally is pushed far toward Ricardo's old position.");
 
-            // 4. At 10 stacks, Family intercept triggers free F counter (T slam) ONLY if received damage > 100.
+            // 4. At 10 stacks, Family intercept triggers free F counter (T slam) ONLY if received damage >= 75.
             RicardoDFamily.Of(ric).CooldownRemaining = 0f;
             d.GrantStacks(sim, ric, 10);
             ric.Position = Vector2.Zero;
@@ -375,8 +375,8 @@ namespace Fbt.Core.Tests
             enemy.Position = new Vector2(820f, 0f);
             Assert.IsTrue(sim.Apply(ric, Order.CastOn(3, ally.Id, ally.Position)));
             Run(sim, 0.10);
-            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ally, 100f, isDirect: true), 0.01f);
-            Assert.IsFalse(RicardoT.Of(ric).CounterSlamActive, "Family intercept of <= 100 damage must still protect ally without proccing free counter.");
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ally, 74f, isDirect: true), 0.01f);
+            Assert.IsFalse(RicardoT.Of(ric).CounterSlamActive, "Family intercept of < 75 damage must still protect ally without proccing free counter.");
             Assert.IsFalse(RicardoF.Of(ric).Active);
             Run(sim, 0.40);
 
@@ -387,8 +387,8 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ric, Order.CastOn(3, ally.Id, ally.Position)));
             Run(sim, 0.10);
             float enemyHp0 = enemy.Health;
-            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ally, 101f, isDirect: true), 0.01f);
-            Assert.IsTrue(RicardoT.Of(ric).CounterSlamActive, "Family intercept of > 100 damage at 10 stacks must proc free counter T.");
+            Assert.AreEqual(0f, sim.ApplyDamage(enemy, ally, 75f, isDirect: true), 0.01f);
+            Assert.IsTrue(RicardoT.Of(ric).CounterSlamActive, "Family intercept of >= 75 damage at 10 stacks must proc free counter T.");
             Run(sim, 0.40);
             Assert.Less(enemy.Health, enemyHp0 - 300f);
             Assert.AreEqual(0f, RicardoT.Of(ric).CooldownRemaining, 0.01f);

@@ -42,16 +42,24 @@ namespace Fbt.View
         };
 
         readonly List<GrappleObstacleEntry> grappleObstacles = new List<GrappleObstacleEntry>(256);
+        readonly List<GrappleObstacleEntry> groundSurfaceMeshes = new List<GrappleObstacleEntry>(256);
         readonly List<ObstacleCandidate> obstacleCandidates = new List<ObstacleCandidate>(32);
+        readonly Dictionary<long, float> visualGroundCache = new Dictionary<long, float>(1024);
+        string visualGroundCacheZone;
         bool grappleObstaclesBuilt;
+        bool groundSurfacesBuilt;
         int rayStampCounter;
         int[] triStampScratch = Array.Empty<int>();
 
         void ClearGrappleObstacles()
         {
             grappleObstacles.Clear();
+            groundSurfaceMeshes.Clear();
             obstacleCandidates.Clear();
+            visualGroundCache.Clear();
+            visualGroundCacheZone = null;
             grappleObstaclesBuilt = false;
+            groundSurfacesBuilt = false;
         }
 
         void EnsureGrappleObstacles()
@@ -303,7 +311,7 @@ namespace Fbt.View
             for (int i = 0; i < grappleObstacles.Count; i++)
             {
                 var e = grappleObstacles[i];
-                if (e.Renderer == null || e.Mesh == null || e.Zone != activeZone || !e.Renderer.gameObject.activeInHierarchy)
+                if (e.Renderer == null || e.Mesh == null || e.Zone != activeZone || !e.Renderer.enabled || !e.Renderer.gameObject.activeInHierarchy)
                     continue;
                 var closest = e.WorldBounds.ClosestPoint(casterWorld);
                 float dx = closest.x - casterWorld.x, dz = closest.z - casterWorld.z;
@@ -507,6 +515,333 @@ namespace Fbt.View
                 var sim = WorldScale.ToSim(wHit);
                 return !nav.IsWalkablePoint(sim.X, sim.Y);
             }
+            return false;
+        }
+
+        static bool IsVisualGroundSurfaceName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            string n = name.ToLowerInvariant();
+            if (n.Contains("shadow") || n.Contains("proxy") || n.Contains("water") || n.Contains("puddle")
+                || n.Contains("vapor") || n.Contains("petal") || n.Contains("lily") || n.Contains("flower")
+                || n.Contains("bush") || n.Contains("fern") || n.Contains("weed") || n.Contains("leaf")
+                || n.Contains("leaves") || n.Contains("foliage") || n.Contains("pole") || n.Contains("wire")
+                || n.Contains("car") || n.Contains("roof") || n.Contains("lamp") || n.Contains("glow")
+                || n.Contains("lantern") || n.Contains("iron") || n.Contains("fence") || n.Contains("handrail")
+                || n.Contains("railing") || n.Contains("coping") || n.Contains("bench") || n.Contains("toy")
+                || n.Contains("timber") || n.Contains("glass") || n.Contains("ivy") || n.Contains("gear")
+                || n.Contains("sword") || n.Contains("vending") || n.Contains("decal") || n.Contains("wall"))
+                return false;
+
+            return n.StartsWith("m_road_", StringComparison.Ordinal)
+                || n.StartsWith("arenabase_staticbatch", StringComparison.Ordinal)
+                || n.StartsWith("m_mod_", StringComparison.Ordinal)
+                || n.StartsWith("m_ubw_", StringComparison.Ordinal)
+                || n.StartsWith("m_path_", StringComparison.Ordinal)
+                || n.StartsWith("m_bridgepavement", StringComparison.Ordinal)
+                || n.StartsWith("m_bad_stonefloor", StringComparison.Ordinal)
+                || n.StartsWith("m_ryuu", StringComparison.Ordinal)
+                || n.StartsWith("outskirts_ground", StringComparison.Ordinal)
+                || n.StartsWith("outskirts_roads", StringComparison.Ordinal)
+                || n.StartsWith("outskirts_fields", StringComparison.Ordinal)
+                || n.Contains("step") || n.Contains("stair") || n.Contains("kerb") || n.Contains("curb")
+                || n.Contains("sidewalk") || n.Contains("plaza") || n.Contains("flagstone")
+                || n.Contains("turf") || n.Contains("lawn") || n.Contains("sand") || n.Contains("gravel")
+                || n.Contains("sando") || n.Contains("kidan") || n.Contains("pave") || n.Contains("floor")
+                || n.Contains("road") || n.Contains("ground") || n.Contains("terrain") || n.Contains("deck")
+                || n.Contains("court") || n.Contains("bridge");
+        }
+
+        void EnsureGroundSurfaces()
+        {
+            if (groundSurfacesBuilt) return;
+            groundSurfacesBuilt = true;
+            groundSurfaceMeshes.Clear();
+            if (arenaBase != null) CollectGroundSurfacesUnder(arenaBase, ArenaZone, includeAllTerrain: false);
+            if (relief != null) CollectGroundSurfacesUnder(relief, ArenaZone, includeAllTerrain: true);
+            if (cityDress != null) CollectGroundSurfacesUnder(cityDress, ArenaZone, includeAllTerrain: false);
+            if (river != null) CollectGroundSurfacesUnder(river, ArenaZone, includeAllTerrain: false);
+            if (outskirtsPort != null) CollectGroundSurfacesUnder(outskirtsPort, ArenaZone, includeAllTerrain: false);
+            foreach (var kv in extraZones)
+            {
+                if (kv.Value != null) CollectGroundSurfacesUnder(kv.Value, kv.Key, includeAllTerrain: false);
+            }
+        }
+
+        void CollectGroundSurfacesUnder(Transform root, string zoneName, bool includeAllTerrain)
+        {
+            var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var mr = renderers[i];
+                if (mr == null || !mr.enabled || !mr.gameObject.activeSelf) continue;
+                if (mr.shadowCastingMode == ShadowCastingMode.ShadowsOnly) continue;
+                if (IsLeafOrFoliageRenderer(mr)) continue;
+
+                var mf = mr.GetComponent<MeshFilter>();
+                if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+
+                var role = mr.GetComponent<MapSurfaceRole>();
+                if (role != null)
+                {
+                    if (role.Role == MapSurfaceKind.Obstacle || role.Role == MapSurfaceKind.Water
+                        || role.Role == MapSurfaceKind.Tree || role.IsOccluder)
+                        continue;
+                    if (role.Role != MapSurfaceKind.WalkableGround && !IsVisualGroundSurfaceName(mr.gameObject.name))
+                        continue;
+                }
+                else
+                {
+                    if (includeAllTerrain)
+                    {
+                        string ln = mr.gameObject.name.ToLowerInvariant();
+                        if (ln.StartsWith("@meshinstance", StringComparison.Ordinal) || ln.Contains("water") || ln.Contains("shadow"))
+                            continue;
+                    }
+                    else if (!IsVisualGroundSurfaceName(mr.gameObject.name))
+                    {
+                        continue;
+                    }
+                }
+
+                var wb = mr.bounds;
+                if (wb.size.x * wb.size.z < 0.04f) continue;
+
+                groundSurfaceMeshes.Add(new GrappleObstacleEntry
+                {
+                    Renderer = mr,
+                    Mesh = mf.sharedMesh,
+                    Zone = zoneName,
+                    WorldBounds = wb,
+                    LocalBounds = mf.sharedMesh.bounds,
+                });
+            }
+        }
+
+        /// <summary>
+        /// Samples the highest rendered 3D walkable ground/road/sidewalk/curb/stair surface at (<paramref name="worldX"/>, <paramref name="worldZ"/>)
+        /// near <paramref name="navHintY"/>, bridging mismatches between the coarse nav heightmap and rendered road/curb/step meshes.
+        /// </summary>
+        public bool TrySampleVisualGroundY(float worldX, float worldZ, float navHintY, out float hitY)
+        {
+            hitY = navHintY;
+            EnsureGroundSurfaces();
+            if (groundSurfaceMeshes.Count == 0) return false;
+
+            string activeZone = string.IsNullOrEmpty(shownZone) ? ArenaZone : shownZone;
+            if (!string.Equals(visualGroundCacheZone, activeZone, StringComparison.Ordinal))
+            {
+                visualGroundCache.Clear();
+                visualGroundCacheZone = activeZone;
+            }
+            int qx = Mathf.RoundToInt(worldX * 10f);
+            int qz = Mathf.RoundToInt(worldZ * 10f);
+            long cacheKey = ((long)qx << 32) ^ (uint)qz;
+            if (visualGroundCache.TryGetValue(cacheKey, out float cachedY))
+            {
+                if (!float.IsNaN(cachedY))
+                {
+                    hitY = cachedY;
+                    return true;
+                }
+                return false;
+            }
+
+            float minY = navHintY - 0.65f;
+            float maxY = navHintY + 1.35f;
+            float rayStartY = maxY + 0.60f;
+            var worldOrigin = new Vector3(worldX, rayStartY, worldZ);
+
+            float bestY = float.NegativeInfinity;
+            bool found = false;
+
+            for (int i = 0; i < groundSurfaceMeshes.Count; i++)
+            {
+                var e = groundSurfaceMeshes[i];
+                if (e.Zone != activeZone) continue;
+                var wb = e.WorldBounds;
+                if (worldX < wb.min.x - 0.02f || worldX > wb.max.x + 0.02f
+                    || worldZ < wb.min.z - 0.02f || worldZ > wb.max.z + 0.02f)
+                    continue;
+                if (wb.max.y < minY || wb.min.y > maxY) continue;
+                if (found && wb.max.y <= bestY) continue;
+                if (e.Renderer == null || e.Mesh == null || !e.Renderer.gameObject.activeInHierarchy)
+                    continue;
+
+                var tr = e.Renderer.transform;
+                var w2l = tr.worldToLocalMatrix;
+                var l2w = tr.localToWorldMatrix;
+
+                Vector3 localOrigin = w2l.MultiplyPoint3x4(worldOrigin);
+                Vector3 localDir = w2l.MultiplyVector(Vector3.down);
+                float localDirLen = localDir.magnitude;
+                if (localDirLen < 1e-6f) continue;
+                Vector3 localDirNorm = localDir / localDirLen;
+
+                if (!TryClipRayToAabb(localOrigin, localDirNorm, e.LocalBounds.min, e.LocalBounds.max, out float tEnter, out float tExit))
+                    continue;
+
+                if (!e.MeshDataCached) BuildMeshSpatialGrid(e);
+                var verts = e.Verts;
+                var tris = e.Tris;
+                if (verts == null || tris == null || tris.Length < 3) continue;
+
+                if (e.HasGrid)
+                {
+                    int triCount = tris.Length / 3;
+                    if (triStampScratch.Length < triCount)
+                        triStampScratch = new int[Math.Max(triCount, triStampScratch.Length * 2)];
+                    int stamp = ++rayStampCounter;
+                    if (stamp == int.MaxValue)
+                    {
+                        Array.Clear(triStampScratch, 0, triStampScratch.Length);
+                        stamp = rayStampCounter = 1;
+                    }
+
+                    Vector3 p0 = localOrigin + localDirNorm * tEnter;
+                    Vector3 p1 = localOrigin + localDirNorm * tExit;
+                    int cx0 = Math.Clamp((int)((MathF.Min(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
+                    int cx1 = Math.Clamp((int)((MathF.Max(p0.x, p1.x) - e.GridMinX) * e.GridInvCellX), 0, ObstacleGridDim - 1);
+                    int cz0 = Math.Clamp((int)((MathF.Min(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
+                    int cz1 = Math.Clamp((int)((MathF.Max(p0.z, p1.z) - e.GridMinZ) * e.GridInvCellZ), 0, ObstacleGridDim - 1);
+
+                    var offsets = e.CellOffsets;
+                    var cellTris = e.CellTris;
+                    for (int cz = cz0; cz <= cz1; cz++)
+                    {
+                        int row = cz * ObstacleGridDim;
+                        for (int cx = cx0; cx <= cx1; cx++)
+                        {
+                            int cellIdx = row + cx;
+                            int start = offsets[cellIdx];
+                            int end = offsets[cellIdx + 1];
+                            for (int k = start; k < end; k++)
+                            {
+                                int t = cellTris[k];
+                                int triIdx = t / 3;
+                                if (triStampScratch[triIdx] == stamp) continue;
+                                triStampScratch[triIdx] = stamp;
+
+                                if (!IntersectRayTriangle(localOrigin, localDirNorm, verts[tris[t]], verts[tris[t + 1]], verts[tris[t + 2]], out float localT, out var localN))
+                                    continue;
+                                float y = rayStartY - (localT / localDirLen);
+                                if (y < minY || y > maxY || y <= bestY) continue;
+                                Vector3 wn = l2w.MultiplyVector(localN);
+                                float wnSq = wn.sqrMagnitude;
+                                if (wnSq < 1e-8f || (wn.y * wn.y) < 0.35f * 0.35f * wnSq) continue;
+                                bestY = y;
+                                found = true;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    for (int t = 0; t + 2 < tris.Length; t += 3)
+                    {
+                        if (!IntersectRayTriangle(localOrigin, localDirNorm, verts[tris[t]], verts[tris[t + 1]], verts[tris[t + 2]], out float localT, out var localN))
+                            continue;
+                        float y = rayStartY - (localT / localDirLen);
+                        if (y < minY || y > maxY || y <= bestY) continue;
+                        Vector3 wn = l2w.MultiplyVector(localN);
+                        float wnSq = wn.sqrMagnitude;
+                        if (wnSq < 1e-8f || (wn.y * wn.y) < 0.35f * 0.35f * wnSq) continue;
+                        bestY = y;
+                        found = true;
+                    }
+                }
+            }
+
+            if (visualGroundCache.Count >= 16384) visualGroundCache.Clear();
+            visualGroundCache[cacheKey] = found ? bestY : float.NaN;
+            if (found) hitY = bestY;
+            return found;
+        }
+
+        /// <summary>
+        /// Validates that a wall hit lies on a real wide flat vertical wall (not a lamppost, tree trunk, corner cheek,
+        /// or narrow trim) by probing along the wall tangent at <paramref name="groundY"/> + 1.12 m, shifting inward from
+        /// corners when one side extends onto a flat facade.
+        /// </summary>
+        public bool TryValidateFlatWallFace(
+            Vector3 approxHit,
+            Vector3 approxOutNormal,
+            float groundY,
+            float halfWidthMeters,
+            out Vector3 snappedHit,
+            out Vector3 snappedNormal)
+        {
+            snappedHit = approxHit;
+            snappedNormal = approxOutNormal;
+
+            var n = new Vector3(approxOutNormal.x, 0f, approxOutNormal.z);
+            if (n.sqrMagnitude < 1e-5f) return false;
+            n.Normalize();
+
+            var tan = new Vector3(-n.z, 0f, n.x);
+            float probeY = groundY + 1.12f;
+            float standBack = 1.05f;
+            float maxRay = 2.60f;
+            const float minNormalDot = 0.85f;
+            const float maxDepthDelta = 0.28f;
+
+            bool ProbeOffset(float alongTan, out Vector3 hPos, out Vector3 hNrm)
+            {
+                hPos = default;
+                hNrm = n;
+                var start = new Vector3(approxHit.x, probeY, approxHit.z) + tan * alongTan + n * standBack;
+                var ray = new Ray(start, -n);
+                if (!TryRayObstacle(ray, start, maxRay, out var hit, out var rawN)) return false;
+                if (MathF.Abs(rawN.y) >= 0.45f) return false;
+                var horizN = new Vector3(rawN.x, 0f, rawN.z);
+                if (horizN.sqrMagnitude < 1e-4f) return false;
+                horizN.Normalize();
+                if (Vector3.Dot(horizN, n) < minNormalDot) return false;
+                hPos = hit;
+                hNrm = horizN;
+                return true;
+            }
+
+            bool hasC = ProbeOffset(0f, out var hitC, out var nC);
+            if (!hasC) return false;
+
+            float refDepth = Vector3.Dot(hitC, n);
+            bool hasL = ProbeOffset(-halfWidthMeters, out var hitL, out var nL)
+                && MathF.Abs(Vector3.Dot(hitL, n) - refDepth) <= maxDepthDelta;
+            bool hasR = ProbeOffset(halfWidthMeters, out var hitR, out var nR)
+                && MathF.Abs(Vector3.Dot(hitR, n) - refDepth) <= maxDepthDelta;
+
+            if (hasL && hasR)
+            {
+                Vector3 avgN = (nC + nL + nR);
+                avgN = avgN.sqrMagnitude > 1e-5f ? avgN.normalized : nC;
+                // Choose the frontmost plane among the 3 probes so recessed windows/seams never bury the zipper.
+                float maxD = MathF.Max(Vector3.Dot(hitC, avgN), MathF.Max(Vector3.Dot(hitL, avgN), Vector3.Dot(hitR, avgN)));
+                float curD = Vector3.Dot(hitC, avgN);
+                snappedNormal = avgN;
+                snappedHit = new Vector3(hitC.x, probeY, hitC.z) + avgN * MathF.Max(0f, maxD - curD);
+                return true;
+            }
+
+            // Clicked near a building corner: shift inward toward whichever side continues as a flat wall!
+            if (hasL != hasR)
+            {
+                float dirSign = hasR ? 1f : -1f;
+                Vector3 sideHit = hasR ? hitR : hitL;
+                Vector3 sideN = hasR ? nR : nL;
+                if (ProbeOffset(dirSign * (halfWidthMeters * 2f), out var hitFar, out var nFar)
+                    && MathF.Abs(Vector3.Dot(hitFar, n) - refDepth) <= maxDepthDelta)
+                {
+                    Vector3 avgN = (nC + sideN + nFar);
+                    avgN = avgN.sqrMagnitude > 1e-5f ? avgN.normalized : sideN;
+                    float maxD = MathF.Max(Vector3.Dot(sideHit, avgN), MathF.Max(Vector3.Dot(hitC, avgN), Vector3.Dot(hitFar, avgN)));
+                    float curD = Vector3.Dot(sideHit, avgN);
+                    snappedNormal = avgN;
+                    snappedHit = new Vector3(sideHit.x, probeY, sideHit.z) + avgN * MathF.Max(0f, maxD - curD);
+                    return true;
+                }
+            }
+
             return false;
         }
 

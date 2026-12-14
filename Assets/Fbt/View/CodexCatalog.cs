@@ -153,6 +153,7 @@ namespace Fbt.View
                 if (abIdx < 0 || abIdx >= unit.Abilities.Count) continue;
 
                 var ability = unit.Abilities[abIdx];
+                if (ability is BrunoZipperExitAbility) continue;
                 var node = CreateNode(ability, unit, slot);
                 EnrichHeroNode(node, ability, unit, withRelic);
 
@@ -583,7 +584,7 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Запускает до {mbr.EffectiveMaxPropsLaunched(unit)} объектов (радиус {mbr.PropLaunchRadius:0}) · {mbrPop}", CodexTagKind.Synergy));
                     break;
                 case MetalBatTUnbroken mbtu:
-                    node.Tags.Add(new CodexTag("Талант: Несломленный дух · только <50% HP / бессмертие", CodexTagKind.Upgrade));
+                    node.Tags.Add(new CodexTag($"Талант: Несломленный дух · только <50% HP / бессмертие · порог ≥ {mbtu.CounterMinDamage:0} урона", CodexTagKind.Upgrade));
                     node.Tags.Add(new CodexTag($"Тратит весь Дух (+{mbtu.SpiritDamagePctPerPoint:0.##}%/Дух) · {mbtu.MinDamageMultiplier:0.#}–{mbtu.MaxDamageMultiplier:0.#}× СИЛ", CodexTagKind.Combo));
                     break;
                 case MetalBatTCatch mbtc:
@@ -669,10 +670,11 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Кровотечение (до {rd.BleedMaxStacks} зарядов) · урон при применении способностей врагом", CodexTagKind.Synergy));
                     if (rd.FamilyForm != null)
                     {
+                        float ricCounterMin = RicardoF.Of(unit)?.CounterMinDamage ?? RicardoF.DefaultCounterMinDamage;
                         var fam = CreateNode(rd.FamilyForm, unit, -1, "D", "ЗАМЕНА D · Красный талант «The Family»", CodexLinkKind.StanceForm);
                         fam.Tags.Add(new CodexTag("Талант: The Family", CodexTagKind.Upgrade));
                         fam.Tags.Add(new CodexTag($"Охрана союзника ({rd.FamilyForm.GuardDuration:0} с) · телепорт и перехват урона", CodexTagKind.Synergy));
-                        fam.Tags.Add(new CodexTag("На 10 зарядах (урон > 100): бесплатная контратака F", CodexTagKind.Combo));
+                        fam.Tags.Add(new CodexTag($"На 10 зарядах (урон ≥ {ricCounterMin:0}): бесплатная контратака F", CodexTagKind.Combo));
                         node.Children.Add(fam);
                     }
                     if (rd.MiddleForm != null)
@@ -700,13 +702,74 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Талант Brush it Off: рывок в точку сквозь стены (перезарядка {RicardoTalents.BrushItOffPointDashCooldown:0} с)", CodexTagKind.Upgrade));
                     break;
                 case RicardoF rf:
-                    node.Tags.Add(new CodexTag($"Барьер {rf.BarrierMissingHpPct:0}% недостающего здоровья · срабатывает от урона > {rf.CounterMinDamage:0} · очищение", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"Барьер {rf.BarrierMissingHpPct:0}% недостающего здоровья · срабатывает от урона ≥ {rf.CounterMinDamage:0} · очищение", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag("Контратака: 0–4 удар · 5–9 бесплатная E · 10 бесплатная T на месте (останавливает рывки, кроме комбо)", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Метка на атакующем: доп. оглушение · срабатывание всегда уводит F на перезарядку", CodexTagKind.Combo));
                     break;
                 case RicardoR rr:
                     node.Tags.Add(new CodexTag("Управляемый рывок-захват · полёт в небе с выбором точки падения", CodexTagKind.Combo));
                     node.Tags.Add(new CodexTag($"Промах: сокращённая перезарядка {rr.MissCooldown:0} с", CodexTagKind.Neutral));
+                    break;
+                case BrunoQ bq:
+                    node.Tags.Add(new CodexTag($"Дальность {bq.CastRange:0} · быстрая притяжка {bq.PullSpeed:0}", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Подбрасывание {bq.KnockupDuration:0.##} с · через портал F ({bq.PortalReachRadius:0})", CodexTagKind.Synergy));
+                    break;
+                case BrunoW bw:
+                    node.Tags.Add(new CodexTag($"Длина {bw.TrackLength:0} · стоит {bw.TrackDuration:0.#} с · рывок {bw.DashSpeed:0}", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag("В рывке: Q пинок вперёд · W разворот назад", CodexTagKind.Neutral));
+                    if (bw.RideKickForm != null)
+                        node.Children.Add(CreateNode(bw.RideKickForm, unit, -1, "W → Q", "В РЫВКЕ · пинок", CodexLinkKind.StanceForm));
+                    if (bw.RideReverseForm != null)
+                        node.Children.Add(CreateNode(bw.RideReverseForm, unit, -1, "W → W", "В РЫВКЕ · разворот", CodexLinkKind.StanceForm));
+                    break;
+                case BrunoE be:
+                    node.Tags.Add(new CodexTag($"Проскок {be.DashDistance:0} · круговая защита LVL {be.CombatLevel} · без Стенда", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Уклонение: -{be.EvadeCooldownRefund:0.#} с КД · +{be.EvadeBarrierRestorePercent:0}% барьера D", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"{be.RipCount} разрыва на {be.MarkDuration:0.#} с (-{be.MarkSlowPercent:0}%) → взрывы через {be.RipInterval:0.##} с (-{be.RipDashSlowPercent:0}% рывков)", CodexTagKind.Neutral));
+                    if (be.UnzipForm != null)
+                        node.Children.Add(CreateNode(be.UnzipForm, unit, -1, "E → E", "ПОВТОРНО · подрыв 3 разрывов", CodexLinkKind.Recast));
+                    break;
+                case BrunoStandBarrier bsb:
+                    node.Tags.Add(new CodexTag($"Передний барьер {bsb.DefenseAngle:0}° · {bsb.BarrierHpPercent:0.#}% макс. здоровья · LVL {bsb.DefenseLevel}", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Реген через {bsb.RegenDelay:0.#} с без урона · не снимается оглушением Стенда", CodexTagKind.Neutral));
+                    break;
+                case BrunoD bd:
+                    node.Tags.Add(new CodexTag($"До {bd.MaxZippers} молний · связь ≤ {bd.LinkMaxRange:0} · КД входа {bd.ReenterCooldown:0.#} с", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag("Укрытие до 3 с · 3 варианта выхода (Q / W / E)", CodexTagKind.Neutral));
+                    if (bd.ExitQ != null)
+                        node.Children.Add(CreateNode(bd.ExitQ, unit, -1, "F → Q", "ВЫХОД · обычный", CodexLinkKind.StanceForm));
+                    if (bd.ExitW != null)
+                    {
+                        var wn = CreateNode(bd.ExitW, unit, -1, "F → W", "ВЫХОД · апперкот Sticky Fingers", CodexLinkKind.StanceForm);
+                        wn.Tags.Add(new CodexTag($"Подбрасывание + обездвиживание {bd.UppercutStunDuration:0.##} с · LVL {bd.UppercutCombatLevel}", CodexTagKind.Combo));
+                        node.Children.Add(wn);
+                    }
+                    if (bd.ExitE != null)
+                    {
+                        var en = CreateNode(bd.ExitE, unit, -1, "F → E", "ВЫХОД · захват и утягивание к входу", CodexLinkKind.StanceForm);
+                        en.Tags.Add(new CodexTag($"Утягивает жертву в портал входа · LVL {bd.GrabCombatLevel}", CodexTagKind.Combo));
+                        node.Children.Add(en);
+                    }
+                    break;
+                case BrunoR br:
+                    node.Tags.Add(new CodexTag($"Короткий рывок Стенда {br.DashDistance:0} · LVL {br.CombatLevel} · активация по 1-й цели", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Серия {br.BarrageHitCount} ударов с проталкиванием · подбрасывание {br.KnockupDuration:0.##} с под T", CodexTagKind.Synergy));
+                    break;
+                case BrunoT bt:
+                    node.Tags.Add(new CodexTag($"Поиск подброшенного врага вокруг Стенда ({bt.CastRadius:0})", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Вбивание в землю на месте · оглушение {bt.SlamStunDuration:0.##} с · +1 заряд (до {bt.MaxStacks})", CodexTagKind.Synergy));
+                    if (bt.ArrivederciForm != null)
+                    {
+                        var an = CreateNode(bt.ArrivederciForm, unit, -1, "T ×3", "НА 3 ЗАРЯДАХ · Arrivederci", CodexLinkKind.StanceForm);
+                        an.Tags.Add(new CodexTag($"Серия {bt.ArrivederciForm.BarrageDuration:0.#} с снизу вверх · отбрасывание {bt.ArrivederciForm.FinisherKnockbackDistance:0}", CodexTagKind.Combo));
+                        an.Tags.Add(new CodexTag($"LVL {bt.ArrivederciForm.CombatLevel} · добивание разрывает цель на куски", CodexTagKind.Synergy));
+                        node.Children.Add(an);
+                    }
+                    break;
+                case BrunoCombo bc:
+                    node.IsOncePerRound = true;
+                    node.Tags.Add(new CodexTag($"Рывок Стенда {bc.DashDistance:0} · LVL {bc.CombatLevel} · 1× за раунд", CodexTagKind.Combo));
+                    node.Tags.Add(new CodexTag($"Серия {bc.RushHitCount} ударов за {bc.RushTotalDuration:0.##} с → отбрасывание {bc.LaunchDistance:0} к банде", CodexTagKind.Synergy));
                     break;
                 case RicardoT rt:
                     node.Tags.Add(new CodexTag($"Круговая защита LVL {rt.DefenseLevel} (LVL {rt.FullStacksDefenseLevel} при 10 зарядах) и стойкость к оглушению, пока щит цел", CodexTagKind.Synergy));

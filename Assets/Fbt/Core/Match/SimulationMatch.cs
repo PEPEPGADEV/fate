@@ -331,7 +331,7 @@ namespace Fbt.Core
                 hero.recentDamageTicks.Clear();
                 ResetOncePerRound(hero);
                 if (Rounds.RoundNumber > 1)
-                    hero.modifiers.RemoveAll(m => !m.SurvivesDeath || m is DanteClockModifier || m is ContractModifier);
+                    hero.modifiers.RemoveAll(m => !m.SurvivesRoundReset || m is DanteClockModifier || m is ContractModifier);
                 else
                     hero.modifiers.RemoveAll(m => m is ContractModifier);
                 hero.RoundRevivePending = false;

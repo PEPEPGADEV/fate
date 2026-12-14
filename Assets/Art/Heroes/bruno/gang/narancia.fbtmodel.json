@@ -1,0 +1,81 @@
+{
+  "primaryMeshSource": "narancia.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_Narancia",
+      "texture": "narancia.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_NaranciaEye",
+      "texture": "narancia_iris.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "narancia.fbx",
+      "startFrame": 0,
+      "endFrame": 31,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "appeal",
+      "source": "narancia.fbx",
+      "startFrame": 42,
+      "endFrame": 83,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "narancia.fbx",
+      "startFrame": 94,
+      "endFrame": 135,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "kick_axe",
+      "source": "narancia.fbx",
+      "startFrame": 146,
+      "endFrame": 174,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "kick_front",
+      "source": "narancia.fbx",
+      "startFrame": 185,
+      "endFrame": 211,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    }
+  ]
+}

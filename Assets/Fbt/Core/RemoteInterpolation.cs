@@ -56,12 +56,16 @@ namespace Fbt.Core
             public readonly long Tick;
             public readonly Vector2 Position;
             public readonly Vector2 StepEndPos;
+            public readonly bool Teleported;
+            public readonly bool PortalTeleported;
 
-            public ProjectileSamplePoint(long tick, Vector2 position, Vector2 stepEndPos)
+            public ProjectileSamplePoint(long tick, Vector2 position, Vector2 stepEndPos, bool teleported, bool portalTeleported)
             {
                 Tick = tick;
                 Position = position;
                 StepEndPos = stepEndPos;
+                Teleported = teleported;
+                PortalTeleported = portalTeleported;
             }
         }
 
@@ -206,7 +210,16 @@ namespace Fbt.Core
                 float dt = Math.Min(Simulation.TickDt * scale, Math.Max(0f, p.Duration - p.Elapsed));
                 float stepDist = Math.Min(p.CurrentSpeed * dt, Math.Max(0f, p.Distance - p.Traveled));
                 Vector2 stepEndPos = p.Position + p.Direction * stepDist;
-                pSamples.Add(new ProjectileSamplePoint(world.Tick, p.Position, stepEndPos));
+                bool projTeleported = false;
+                if (pSamples.Count > 0)
+                {
+                    var prev = pSamples[pSamples.Count - 1];
+                    long dtTicks = Math.Max(1L, Math.Min(6L, world.Tick - prev.Tick));
+                    float maxMove = Math.Max(220f, p.CurrentSpeed * dtTicks * Simulation.TickDt * 2.5f);
+                    projTeleported = (!prev.PortalTeleported && p.PortalTeleported)
+                        || Vector2.DistanceSquared(prev.Position, p.Position) > maxMove * maxMove;
+                }
+                pSamples.Add(new ProjectileSamplePoint(world.Tick, p.Position, stepEndPos, projTeleported, p.PortalTeleported));
                 if (pSamples.Count > HistoryLength) pSamples.RemoveAt(0);
             }
             if (projectileHistory.Count > 0 && (world.Tick & 15) == 0)
@@ -455,6 +468,11 @@ namespace Fbt.Core
             }
             var s0 = samples[i - 1];
             var s1 = samples[i];
+            if (s1.Teleported)
+            {
+                position = RenderTick >= s1.Tick ? s1.Position : s0.Position;
+                return true;
+            }
             float alpha = (float)((RenderTick - s0.Tick) / (s1.Tick - s0.Tick));
             position = Vector2.Lerp(s0.Position, s1.Position, alpha);
             return true;

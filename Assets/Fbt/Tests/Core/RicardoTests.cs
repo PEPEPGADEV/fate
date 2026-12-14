@@ -483,14 +483,14 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
                 Assert.AreEqual(RicardoFStage.Guard, f.Stage);
-                Assert.AreEqual(100f, f.CounterMinDamage, 1e-4f);
+                Assert.AreEqual(75f, f.CounterMinDamage, 1e-4f);
                 Assert.AreEqual(180f, RicardoBarrierModifier.Of(ric).CurrentAmount, 1.0f);
 
-                // Hits <= 100 do not proc counter F (chip damage is absorbed by barrier while Ricardo keeps guarding).
-                Assert.AreEqual(100f, sim.ApplyDamage(enemy, ric, 100f, isDirect: true), 0.01f);
-                Assert.AreEqual(RicardoFStage.Guard, f.Stage, "Exactly 100 damage must not proc counter F (requires > 100).");
+                // Hits < 75 do not proc counter F (chip damage is absorbed by barrier while Ricardo keeps guarding); >= 75 procs!
+                Assert.AreEqual(74f, sim.ApplyDamage(enemy, ric, 74f, isDirect: true), 0.01f);
+                Assert.AreEqual(RicardoFStage.Guard, f.Stage, "74 damage must not proc counter F (requires >= 75).");
 
-                Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 250f, isDirect: true), 0.01f);
+                Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 75f, isDirect: true), 0.01f);
                 Assert.AreEqual(RicardoFStage.CounterDash, f.Stage);
                 Assert.IsTrue(ric.IsComboProtected);
                 Assert.Greater(f.CooldownRemaining, 10f);

@@ -26,7 +26,7 @@ namespace Fbt.View
         }
 
         readonly GameNet net;
-        readonly VisualElement overlay, edgeCanvas, nodesLayer, currenciesRow;
+        readonly VisualElement overlay, stageBackdrop, edgeCanvas, nodesLayer, currenciesRow;
         readonly VisualElement currWhitePill, currYellowPill, currRedPill;
         readonly Label subtitleLabel, previewBadge, currWhiteLabel, currYellowLabel, currRedLabel;
         readonly Label countWhiteLabel, countYellowLabel, countRedLabel;
@@ -108,11 +108,15 @@ namespace Fbt.View
             body.Add(tierRail);
 
             var stage = El("talent-stage", "talent-tree-stage", ignorePick: false);
+            stageBackdrop = new VisualElement { name = "talent-stage-backdrop", pickingMode = PickingMode.Ignore };
+            stageBackdrop.style.position = Position.Absolute;
+            stageBackdrop.style.display = DisplayStyle.None;
             edgeCanvas = new VisualElement { name = "talent-edge-canvas", pickingMode = PickingMode.Ignore };
             edgeCanvas.StretchToParentSize();
             edgeCanvas.generateVisualContent += DrawEdges;
             nodesLayer = new VisualElement { name = "talent-nodes-layer", pickingMode = PickingMode.Ignore };
             nodesLayer.StretchToParentSize();
+            stage.Add(stageBackdrop);
             stage.Add(edgeCanvas);
             stage.Add(nodesLayer);
             stage.RegisterCallback<GeometryChangedEvent>(e =>
@@ -120,7 +124,7 @@ namespace Fbt.View
                 stageWidth = e.newRect.width;
                 stageHeight = e.newRect.height;
                 LayoutNodes();
-                edgeCanvas.MarkDirtyRepaint();
+                RepaintStage();
             });
             stage.RegisterCallback<PointerMoveEvent>(e =>
             {
@@ -234,6 +238,7 @@ namespace Fbt.View
                 RefreshDetailBar();
             }
             edgeCanvas.MarkDirtyRepaint();
+            SyncStageBackdrop();
         }
 
         public void OpenPreview(string loadout)
@@ -259,7 +264,7 @@ namespace Fbt.View
             }
             LayoutNodes();
             RefreshForPreview(loadout);
-            edgeCanvas.MarkDirtyRepaint();
+            RepaintStage();
         }
 
         public void Close()
@@ -310,7 +315,7 @@ namespace Fbt.View
                     rejectCleared = true;
                 }
             }
-            if (rejectCleared) edgeCanvas.MarkDirtyRepaint();
+            if (rejectCleared) RepaintStage();
             if (feedbackMessage != null && now >= feedbackUntil)
             {
                 ClearFeedback();
@@ -390,7 +395,7 @@ namespace Fbt.View
                 nv.Badge.text = unlocked ? "✓" : excluded ? "✕" : def.Cost.ToString();
             }
 
-            edgeCanvas.MarkDirtyRepaint();
+            RepaintStage();
             RefreshDetailBar();
         }
 
@@ -418,7 +423,7 @@ namespace Fbt.View
                 nv.Badge.text = disabled ? "✕" : nv.Def.Cost.ToString();
             }
 
-            edgeCanvas.MarkDirtyRepaint();
+            RepaintStage();
             RefreshDetailBar();
         }
 
@@ -489,7 +494,7 @@ namespace Fbt.View
             if (hoveredNodeIndex >= 0 && hoveredNodeIndex < nodeViews.Count)
                 nodeViews[hoveredNodeIndex].Root.EnableInClassList("hovered", true);
             RefreshDetailBar();
-            edgeCanvas.MarkDirtyRepaint();
+            RepaintStage();
         }
 
         void ClearStickyInspection()
@@ -497,7 +502,7 @@ namespace Fbt.View
             if (pinnedNodeIndex < 0 && lastHoveredNodeIndex < 0) return;
             lastHoveredNodeIndex = -1;
             if (pinnedNodeIndex >= 0) SetPinned(-1);
-            else { RefreshDetailBar(); edgeCanvas.MarkDirtyRepaint(); }
+            else { RefreshDetailBar(); RepaintStage(); }
         }
 
         void SetPinned(int viewIdx)
@@ -509,7 +514,7 @@ namespace Fbt.View
             if (pinnedNodeIndex >= 0 && pinnedNodeIndex < nodeViews.Count)
                 nodeViews[pinnedNodeIndex].Root.EnableInClassList("pinned", true);
             RefreshDetailBar();
-            edgeCanvas.MarkDirtyRepaint();
+            RepaintStage();
         }
 
         void OnNodeClicked(NodeView nv)
@@ -544,7 +549,7 @@ namespace Fbt.View
             feedbackUntil = Time.unscaledTime + 1.8f;
             nv.RejectUntil = Time.unscaledTime + 0.30f;
             nv.Root.EnableInClassList("rejected", true);
-            edgeCanvas.MarkDirtyRepaint();
+            RepaintStage();
             RefreshDetailBar();
         }
 
@@ -570,19 +575,17 @@ namespace Fbt.View
             (8, 12), (9, 12), (10, 13), (11, 13),
         };
 
-        void DrawEdges(MeshGenerationContext ctx)
+        void RepaintStage()
         {
-            var rect = edgeCanvas.contentRect;
-            float w = rect.width, h = rect.height;
-            if (w <= 4f || h <= 4f || activeTree == null || activeTree.Count == 0) return;
+            SyncStageBackdrop();
+            edgeCanvas.MarkDirtyRepaint();
+        }
 
-            var p = ctx.painter2D;
-            p.lineJoin = LineJoin.Round;
-            p.lineCap = LineCap.Round;
-
-            ushort mask = !IsPreviewMode && currentHero != null ? currentHero.TalentMask : (ushort)0;
-            ushort availMask = IsPreviewMode ? TalentCatalog.ValidMask : (ushort)0;
-            int rejectedDefIdx = -1;
+        void GetStageVisualState(out ushort mask, out ushort availMask, out int hoveredDefIdx, out int rejectedDefIdx)
+        {
+            mask = !IsPreviewMode && currentHero != null ? currentHero.TalentMask : (ushort)0;
+            availMask = IsPreviewMode ? TalentCatalog.ValidMask : (ushort)0;
+            rejectedDefIdx = -1;
             if (!IsPreviewMode)
             {
                 float now = Time.unscaledTime;
@@ -596,7 +599,43 @@ namespace Fbt.View
                 }
             }
             int inspectedIdx = InspectedNodeIndex;
-            int hoveredDefIdx = inspectedIdx >= 0 && inspectedIdx < nodeViews.Count ? nodeViews[inspectedIdx].Def.Index : -1;
+            hoveredDefIdx = inspectedIdx >= 0 && inspectedIdx < nodeViews.Count ? nodeViews[inspectedIdx].Def.Index : -1;
+        }
+
+        void SyncStageBackdrop()
+        {
+            if (stageBackdrop == null) return;
+            var rect = edgeCanvas.contentRect;
+            if (rect.width <= 4f || rect.height <= 4f)
+                rect = new Rect(0f, 0f, stageWidth > 10f ? stageWidth : DefaultStageWidth, stageHeight > 10f ? stageHeight : DefaultStageHeight);
+            GetStageVisualState(out ushort mask, out ushort availMask, out int hoveredDefIdx, out int rejectedDefIdx);
+            if (TalentVisual.TryBuildCustomBackdrop(activeLoadout, rect, mask, availMask, hoveredDefIdx, rejectedDefIdx, out var tex, out var bounds))
+            {
+                stageBackdrop.style.display = DisplayStyle.Flex;
+                stageBackdrop.style.left = bounds.x;
+                stageBackdrop.style.top = bounds.y;
+                stageBackdrop.style.width = bounds.width;
+                stageBackdrop.style.height = bounds.height;
+                stageBackdrop.style.backgroundImage = new StyleBackground(tex);
+            }
+            else
+            {
+                stageBackdrop.style.display = DisplayStyle.None;
+                stageBackdrop.style.backgroundImage = StyleKeyword.None;
+            }
+        }
+
+        void DrawEdges(MeshGenerationContext ctx)
+        {
+            var rect = edgeCanvas.contentRect;
+            float w = rect.width, h = rect.height;
+            if (w <= 4f || h <= 4f || activeTree == null || activeTree.Count == 0) return;
+
+            var p = ctx.painter2D;
+            p.lineJoin = LineJoin.Round;
+            p.lineCap = LineCap.Round;
+
+            GetStageVisualState(out ushort mask, out ushort availMask, out int hoveredDefIdx, out int rejectedDefIdx);
 
             if (TalentVisual.DrawCustomStage(p, rect, activeLoadout, activeTree, mask, availMask, hoveredDefIdx, rejectedDefIdx))
                 return;

@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier }
 
     public readonly struct ResourceBarState
     {
@@ -62,6 +62,8 @@ namespace Fbt.Core
             out Vector2 firstHit, out Vector2 hitNormal, out Vector2 secondEnd);
         /// <summary>When true, any ground/obstacle anchor engages vector aim (not just wall hits).</summary>
         bool AlwaysEngagesVector => false;
+        /// <summary>When true, vector aim engages immediately on anchor press (returning false to skip vector hold when not on an anchor) and previews only the outgoing segment from <c>firstHit</c> to <c>secondEnd</c>.</summary>
+        bool VectorPreviewStartsAtHit => false;
         /// <summary>Optional multi-ray spread fan originating from <c>firstHit</c> along the vector direction.</summary>
         bool TryGetVectorFanPreview(Unit caster, out int rayCount, out float spreadDegrees, out float rayLength)
         {
@@ -102,6 +104,36 @@ namespace Fbt.Core
     {
         int GetPriorityAirPoints(Simulation sim, Unit caster, Span<Vector3> points);
         bool IsAirPointTargetEnabled(Unit caster) => true;
+    }
+
+    /// <summary>Role interface for abilities that can place/anchor on either walkable ground or vertical 3D map walls/obstacles.</summary>
+    public interface ISurfaceAnchorAbility
+    {
+        float SurfaceMaxRange(Unit caster);
+        bool WantsSurfacePreview(Unit caster) => true;
+    }
+
+    /// <summary>Describes an existing anchor whose link radius (or pending eviction marker) should be shown while aiming a new placement.</summary>
+    public readonly struct PlacementLinkAnchor
+    {
+        public readonly Vector2 Center;
+        public readonly float LinkRadius;
+        public readonly float EvictMarkerRadius;
+        public readonly bool WillEvict;
+
+        public PlacementLinkAnchor(Vector2 center, float linkRadius, bool willEvict = false, float evictMarkerRadius = 0f)
+        {
+            Center = center;
+            LinkRadius = linkRadius;
+            WillEvict = willEvict;
+            EvictMarkerRadius = evictMarkerRadius;
+        }
+    }
+
+    /// <summary>Role interface for deployable/portal placement abilities that display link-range circles around existing anchors while aiming.</summary>
+    public interface IPlacementLinkPreviewAbility
+    {
+        int GetPlacementLinkAnchors(Unit caster, Span<PlacementLinkAnchor> anchors);
     }
 
     /// <summary>Role interface for abilities that open an enemy-hero picker modal (e.g. Buy Phase target selection across Fog of War).</summary>
@@ -304,8 +336,15 @@ namespace Fbt.Core
         /// <summary>A defense this ability gave its caster was dispelled or ended externally.</summary>
         protected internal virtual void OnDefenseEnded(Simulation sim, Unit caster) { }
 
+        /// <summary>A defense this ability gave its caster blocked or parried an attack (including zero-damage CC/utility hits).</summary>
+        protected internal virtual void OnDefenseBlocked(Simulation sim, Unit caster, Unit attacker, bool parried) { }
+
         /// <summary>A defense this ability gave its caster blocked or reflected an attack/projectile with the given estimated damage.</summary>
         protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried) { }
+
+        /// <summary>Attacker-aware overload of <see cref="OnDefenseBlockedDamage(Simulation, Unit, float, bool)"/>.</summary>
+        protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried, Unit attacker) =>
+            OnDefenseBlockedDamage(sim, caster, blockedDamage, parried);
 
         /// <summary>An attack or dash from this ability was blocked or parried by <paramref name="defender"/>'s defense.</summary>
         protected internal virtual void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) { }
@@ -366,6 +405,8 @@ namespace Fbt.Core
         internal virtual int VisualSnapCount => 0;
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
         internal virtual bool IsHiddenFromMapActive(Unit caster) => false;
+        /// <summary>True when this unit is a targetable companion that shares its owner hero's HP pool.</summary>
+        internal virtual bool SharesOwnerHealth => false;
         internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool PausesDefeatTimer(Unit caster) => IsComboProtectedActive(caster);
@@ -432,6 +473,12 @@ namespace Fbt.Core
         public virtual float AmbientRangeHintFor(Unit caster) => 0f;
         public virtual float InnerRangeHintFor(Unit caster) => 0f;
         public virtual bool CenterRangeOnOwnerHero => false;
+        /// <summary>Optional custom world-space origin for range indicators (e.g. an active Stand/companion); false uses default caster/owner origin.</summary>
+        public virtual bool TryGetRangeOrigin(Simulation sim, Unit caster, out Vector2 origin)
+        {
+            origin = default;
+            return false;
+        }
         public virtual bool IsCombo => false;
         public virtual bool CanBypassCooldown(Unit caster) => false;
         public virtual bool IsToggleOn(Unit caster) => false;
@@ -510,11 +557,28 @@ namespace Fbt.Core
         bool ToggleRightClickMode(Simulation sim, Unit caster);
     }
 
-    /// <summary>Role interface for abilities that spawn a clickable ground zone the owner can interact with.</summary>
+    /// <summary>Role interface for abilities that spawn a clickable ground/surface zone the owner can interact with.</summary>
     public interface IGroundZoneInteractAbility
     {
         bool UsesAttackMoveInteract(Unit owner) => false;
+        /// <summary>When true, input follows the user's ground-zone interaction setting (RMB by default, or Attack-Move when enabled).</summary>
+        bool UsesUserInteractSetting(Unit owner) => false;
         bool TryGetInteractiveZone(Unit owner, out Vector2 center, out float radius, out float maxClickRange);
+        bool MatchesInteractiveZone(Unit owner, Vector2 point)
+        {
+            return TryGetInteractiveZone(owner, out var center, out float radius, out float maxClickRange)
+                && Vector2.DistanceSquared(point, center) <= radius * radius
+                && (maxClickRange <= 0f || Vector2.DistanceSquared(owner.Position, point) <= maxClickRange * maxClickRange);
+        }
+        /// <summary>Squared 2D distance from <paramref name="point"/> to the nearest matched interactive target, or +infinity when unmatched (resolves overlapping ground zones).</summary>
+        float InteractiveZoneDistanceSq(Unit owner, Vector2 point)
+        {
+            return MatchesInteractiveZone(owner, point) && TryGetInteractiveZone(owner, out var center, out _, out _)
+                ? Vector2.DistanceSquared(point, center)
+                : float.PositiveInfinity;
+        }
+        /// <summary>Optional 3D interactive hit spheres (X, Y in sim XY; Z = height above ground in sim u; W = radius) for elevated wall portals.</summary>
+        int GetInteractiveZones(Unit owner, Span<Vector4> zones) => 0;
         bool TryInteractGroundZone(Simulation sim, Unit owner, Vector2 point);
     }
 
@@ -597,6 +661,18 @@ namespace Fbt.Core
         float BasicAttackInterval(Unit caster);
         float BasicAttackPoint(Unit caster);
         bool TryFireRangedBasicAttack(Simulation sim, Unit caster, Unit target);
+    }
+
+    /// <summary>Role interface for companion/stand controllers whose active companion performs basic attacks on behalf of its owner.</summary>
+    internal interface IBasicAttackProxyAbility
+    {
+        bool IsBasicAttackProxyActive(Simulation sim, Unit owner);
+        bool CanBasicAttackProxyAct(Simulation sim, Unit owner);
+        Unit GetBasicAttackProxyUnit(Simulation sim, Unit owner);
+        float BasicAttackProxyRange(Simulation sim, Unit owner);
+        void PrepareBasicAttackProxy(Simulation sim, Unit owner, Unit target, float swingDuration);
+        void KeepBasicAttackProxyAimed(Simulation sim, Unit owner, Unit target);
+        void OnBasicAttackProxyLanded(Simulation sim, Unit owner, Unit target);
     }
 
     /// <summary>Role interface for revolver-cylinder ammo displays beside a unit's overhead health bar.</summary>
@@ -749,5 +825,40 @@ namespace Fbt.Core
     {
         bool TryGetRoundRuleState(Simulation sim, Unit owner, out RoundRuleViewState state);
         bool TrySelectRoundRule(Simulation sim, Unit owner, int ruleId, int activationSeconds);
+    }
+
+    /// <summary>Role interface for abilities exposing a small segmented charge/cooldown micro-bar near the owner's overhead healthbar.</summary>
+    public interface IOverheadChargeBarAbility
+    {
+        bool HasOverheadChargeBar(Unit owner);
+        int OverheadChargeCount(Unit owner);
+        int OverheadChargeMax(Unit owner);
+        /// <summary>0..1 progress of the next recharging charge (1 when full).</summary>
+        float OverheadChargeProgress(Unit owner);
+        bool OverheadChargeOwnerOnly => true;
+    }
+
+    /// <summary>Role interface for abilities that allow casting non-teleport items while hidden, launching them from an alternate origin.</summary>
+    public interface IHiddenItemCastOriginAbility
+    {
+        bool CanCastItemWhileHidden(Simulation sim, Unit caster, ItemId itemId);
+        bool TryGetHiddenItemCastOrigin(Simulation sim, Unit caster, Vector2 targetPoint, out Vector2 origin, out Vector2 defaultForward);
+        void OnHiddenItemCast(Simulation sim, Unit caster, ItemId itemId, Vector2 origin);
+    }
+
+    /// <summary>Role interface for abilities whose ground/wall zones may also be interacted with by allied heroes.</summary>
+    public interface IAllyGroundZoneInteractAbility
+    {
+        bool UsesUserInteractSettingForAlly(Unit owner) => true;
+        bool CanAllyInteract(Simulation sim, Unit owner, Unit ally);
+        float AllyInteractiveZoneDistanceSq(Simulation sim, Unit owner, Unit ally, Vector2 point);
+        int GetAllyInteractiveZones(Simulation sim, Unit owner, Unit ally, Span<Vector4> zones);
+        bool TryAllyInteractGroundZone(Simulation sim, Unit owner, Unit ally, Vector2 point);
+    }
+
+    /// <summary>Role interface for abilities whose surface portals redirect allied projectiles mid-flight.</summary>
+    internal interface IProjectilePortalRedirectAbility
+    {
+        bool TryRedirectAllyProjectile(Simulation sim, Unit owner, Projectile projectile, Vector2 fromPos, Vector2 toPos, out Vector2 exitPos);
     }
 }

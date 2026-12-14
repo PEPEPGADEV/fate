@@ -164,6 +164,7 @@
 			"custom_cast_time"			"0.0"
 			"custom_cooldown"			"20.0"
 			"stance_duration"			"1.0"
+			"counter_min_damage"		"75"
 			"charge_duration"			"0.58"
 			"charge_defense_level"		"3"
 			"behind_offset"				"92"

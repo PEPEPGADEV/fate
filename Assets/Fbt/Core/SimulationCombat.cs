@@ -22,6 +22,7 @@ namespace Fbt.Core
         internal int activeDamageAbilityCode = int.MinValue;
         internal DamageSourceKind activeDamageSource;
         internal bool activeDamageIsProjectile;
+        internal Vector2? activeDamageTravelDir;
         readonly List<int> killAssisters = new List<int>(8);
 
         void RecordHeroKillStats(Unit victim, Unit killer)
@@ -99,12 +100,17 @@ namespace Fbt.Core
 
         public float Heal(Unit target, float amount)
         {
-            if (!IsAuthority || target == null || !target.IsAlive || target.HealingDisabled || !(amount > 0f))
+            if (!IsAuthority || target == null || !target.IsAlive || !(amount > 0f))
+                return 0f;
+            if (target.SharesOwnerHealth)
+                target = GetHero(target);
+            if (target == null || !target.IsAlive || target.HealingDisabled)
                 return 0f;
             float effAmount = amount * target.HealingMultiplier * target.IncomingHealingMultiplier;
             if (!(effAmount > 0f)) return 0f;
             float before = target.Health;
             target.Health = Math.Min(target.MaxHealth, target.Health + effAmount);
+            SyncSharedCompanionHealth(target);
             return target.Health - before;
         }
 
@@ -363,8 +369,13 @@ namespace Fbt.Core
         {
             if (target == null) return;
             float safeDmg = Math.Max(0f, blockedDamage);
-            if (defense != null && defense.SourceAbility >= 0 && defense.SourceAbility < target.abilities.Count && safeDmg > 0f)
-                target.abilities[defense.SourceAbility].OnDefenseBlockedDamage(this, target, safeDmg, parried);
+            if (defense != null && defense.SourceAbility >= 0 && defense.SourceAbility < target.abilities.Count)
+            {
+                var defAbility = target.abilities[defense.SourceAbility];
+                defAbility.OnDefenseBlocked(this, target, attacker, parried);
+                if (safeDmg > 0f)
+                    defAbility.OnDefenseBlockedDamage(this, target, safeDmg, parried, attacker);
+            }
             if (attackerAbility != null && attacker != null)
                 attackerAbility.OnAttackBlockedByDefense(this, attacker, target, safeDmg, parried);
         }
@@ -467,7 +478,8 @@ namespace Fbt.Core
             if (IsAuthority) return target.IsTargetable;
             if (!target.IsTargetable) return false;
             if ((target.IsComboProtected || target.IsProtected) && caster?.Team != target.Team) return true;
-            if (Dummy.IsInfiniteHpTarget(this, target)) return true;
+            var hpPool = HealthPoolUnit(target);
+            if (Dummy.IsInfiniteHpTarget(this, hpPool)) return true;
             if (target.Kind == UnitKind.Master)
             {
                 float postHp = Math.Max(1f, preHitHealth - finalDamage);
@@ -475,7 +487,7 @@ namespace Fbt.Core
                     return MasterCoreAbility.Of(target)?.KeepsHealth == true && postHp > 1.0001f;
                 return target.MasterState == MasterState.Active && (postHp > 1.0001f || target.Loadout == Loadouts.Len);
             }
-            return preHitHealth + target.Barrier > finalDamage;
+            return preHitHealth + hpPool.Barrier > finalDamage;
         }
 
         /// <summary>Mirror-safe displacement check after a hit (false if a Master dropped into Downed or immovable LenLastStand).</summary>
@@ -580,6 +592,13 @@ namespace Fbt.Core
                     return null;
                 existing.Remaining = Math.Max(existing.Remaining, duration);
                 if (existing is StunModifier existingStun) existingStun.CreatedTick = Tick;
+                if (existing.Roots)
+                {
+                    target.MoveTarget = null;
+                    target.ClearPendingCast();
+                    if (target.Dash != null && !IsRootImmuneDash(target, target.Dash))
+                        EndDash(target, DashEnd.Interrupted);
+                }
                 if (existing.Stuns)
                 {
                     RemoveVisibleVanishStep(target);
@@ -601,6 +620,13 @@ namespace Fbt.Core
             if (modifier.Stuns && IsStunBlocked(target, caster, modifier))
                 return null;
             target.modifiers.Add(modifier);
+            if (modifier.Roots)
+            {
+                target.MoveTarget = null;
+                target.ClearPendingCast();
+                if (target.Dash != null && !IsRootImmuneDash(target, target.Dash))
+                    EndDash(target, DashEnd.Interrupted);
+            }
             if (modifier.Stuns)
             {
                 RemoveVisibleVanishStep(target);
@@ -670,6 +696,142 @@ namespace Fbt.Core
                     return true;
             }
             return false;
+        }
+
+        struct SharedPairHit
+        {
+            public int OwnerId;
+            public int FirstTargetId;
+            public int SourceId;
+            public int AbilityCode;
+            public DamageSourceKind SourceKind;
+            public float FirstDamage;
+            public float FirstHpDealt;
+            public float FirstBarrierDealt;
+            public bool SplitDone;
+        }
+
+        readonly List<SharedPairHit> sharedPairTickHits = new List<SharedPairHit>(4);
+        long sharedPairHitsTick = -1;
+
+        internal Unit GetSharedHealthPartner(Unit unit)
+        {
+            if (unit == null) return null;
+            if (unit.SharesOwnerHealth)
+            {
+                var owner = GetHero(unit);
+                return owner != null && owner != unit && owner.IsAlive ? owner : null;
+            }
+            if (unit.Kind == UnitKind.Hero)
+            {
+                for (int i = 0; i < units.Count; i++)
+                {
+                    var u = units[i];
+                    if (u.IsAlive && u.OwnerUnitId == unit.Id && u.SharesOwnerHealth)
+                        return u;
+                }
+            }
+            return null;
+        }
+
+        internal void SyncSharedCompanionHealth(Unit owner)
+        {
+            if (owner == null || owner.Kind != UnitKind.Hero) return;
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (u.IsAlive && u.OwnerUnitId == owner.Id && u.SharesOwnerHealth)
+                {
+                    u.BaseMaxHealth = owner.MaxHealth;
+                    u.Health = owner.IsAlive ? owner.Health : 0f;
+                }
+            }
+        }
+
+        float SubtractHpPool(Unit hpUnit, Unit source, float amount, out float hpDealt, out float barrierDealt)
+        {
+            bool infiniteHp = Dummy.IsInfiniteHpTarget(this, hpUnit);
+            bool isDoT = activeDamageSource == DamageSourceKind.DamageOverTime;
+            float absorbed = hpUnit.AbsorbBarrierDamage(amount, source, isDoT, activeDamageTravelDir, this);
+            barrierDealt = absorbed;
+            float remaining = Math.Max(0f, amount - absorbed);
+            bool preventDeath = infiniteHp;
+            if (!preventDeath && remaining >= hpUnit.Health - 1e-4f)
+            {
+                for (int i = 0; i < hpUnit.modifiers.Count; i++)
+                    if (hpUnit.modifiers[i].PreventsLethalDamage) { preventDeath = true; break; }
+                if (!preventDeath)
+                {
+                    for (int i = 0; i < hpUnit.abilities.Count; i++)
+                        if (hpUnit.abilities[i].TryPreventLethalDamage(this, hpUnit, source, remaining)) { preventDeath = true; break; }
+                }
+            }
+            if (preventDeath)
+            {
+                hpDealt = infiniteHp ? remaining : Math.Max(0f, hpUnit.Health - 1f);
+                hpUnit.Health = Math.Max(1f, hpUnit.Health - remaining);
+            }
+            else
+            {
+                hpDealt = Math.Min(remaining, hpUnit.Health);
+                hpUnit.Health -= hpDealt;
+            }
+            return absorbed + hpDealt;
+        }
+
+        /// <summary>
+        /// Records damage absorbed by a damageable defense barrier (plus any overflow HP damage when the barrier breaks)
+        /// without double-applying resistances or re-triggering barrier absorption.
+        /// </summary>
+        internal float RecordBlockedBarrierDamage(Unit attacker, Unit hpTarget, float barrierAbsorbed, float overflowDamage)
+        {
+            if (!IsAuthority || hpTarget == null || !hpTarget.IsAlive) return 0f;
+            float absorbed = Math.Max(0f, barrierAbsorbed);
+            float overflow = Math.Max(0f, overflowDamage);
+            float hpDealt = 0f;
+            if (overflow > 1e-4f)
+            {
+                bool infiniteHp = Dummy.IsInfiniteHpTarget(this, hpTarget);
+                bool preventDeath = infiniteHp;
+                if (!preventDeath && overflow >= hpTarget.Health - 1e-4f)
+                {
+                    for (int i = 0; i < hpTarget.modifiers.Count; i++)
+                        if (hpTarget.modifiers[i].PreventsLethalDamage) { preventDeath = true; break; }
+                    if (!preventDeath)
+                    {
+                        for (int i = 0; i < hpTarget.abilities.Count; i++)
+                            if (hpTarget.abilities[i].TryPreventLethalDamage(this, hpTarget, attacker, overflow)) { preventDeath = true; break; }
+                    }
+                }
+                if (preventDeath)
+                {
+                    hpDealt = infiniteHp ? overflow : Math.Max(0f, hpTarget.Health - 1f);
+                    hpTarget.Health = Math.Max(1f, hpTarget.Health - overflow);
+                }
+                else
+                {
+                    hpDealt = Math.Min(overflow, hpTarget.Health);
+                    hpTarget.Health -= hpDealt;
+                }
+                SyncSharedCompanionHealth(hpTarget);
+            }
+
+            float total = absorbed + hpDealt;
+            if (total > 1e-4f)
+            {
+                hpTarget.LastDamagedTick = Tick;
+                var attackerHero = attacker == null ? null : (attacker.Kind == UnitKind.Hero ? attacker : GetHero(attacker));
+                if (hpTarget.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpTarget.Team)
+                {
+                    attackerHero.RoundDamageDealt += total;
+                    attackerHero.TotalDamageDealt += total;
+                    hpTarget.LastDamageSourceHeroId = attackerHero.Id;
+                    hpTarget.recentDamageTicks[attackerHero.Id] = Tick;
+                }
+                if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpTarget, total);
+                if (!hpTarget.IsAlive) Kill(hpTarget);
+            }
+            return total;
         }
 
         bool inContractMirrorDamage;
@@ -765,47 +927,115 @@ namespace Fbt.Core
                 MasterCoreAbility.Of(target)?.OnMasterDamaged(this, target);
                 return masterDealt;
             }
-            bool infiniteHp = Dummy.IsInfiniteHpTarget(this, target);
-            float absorbed = target.AbsorbBarrierDamage(amount);
-            float remaining = Math.Max(0f, amount - absorbed);
-            bool preventDeath = infiniteHp;
-            if (!preventDeath && remaining >= target.Health - 1e-4f)
+
+            bool isSharedCompanion = target.SharesOwnerHealth;
+            Unit hpUnit = isSharedCompanion ? GetHero(target) : target;
+            if (hpUnit == null || !hpUnit.IsAlive) return 0f;
+            Unit sharedPartner = GetSharedHealthPartner(target);
+            var attackerHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
+            int dmgAbilityCode = activeDamageAbilityCode != int.MinValue
+                ? activeDamageAbilityCode
+                : source == attackerHero && source?.Dash != null ? source.Dash.AbilityIndex
+                : source == attackerHero && source?.LastExecuteTick == Tick ? source.LastExecuteAbility
+                : -1;
+
+            bool trackPairSplit = sharedPartner != null && !inContractMirrorDamage && !inAllyRedirectDamage
+                && source != null && source != target && source.Team != target.Team;
+            if (trackPairSplit)
             {
-                for (int i = 0; i < target.modifiers.Count; i++)
-                    if (target.modifiers[i].PreventsLethalDamage) { preventDeath = true; break; }
-                if (!preventDeath)
+                if (sharedPairHitsTick != Tick)
                 {
-                    for (int i = 0; i < target.abilities.Count; i++)
-                        if (target.abilities[i].TryPreventLethalDamage(this, target, source, remaining)) { preventDeath = true; break; }
+                    sharedPairHitsTick = Tick;
+                    sharedPairTickHits.Clear();
+                }
+                int matchedIdx = -1;
+                for (int h = 0; h < sharedPairTickHits.Count; h++)
+                {
+                    var prev = sharedPairTickHits[h];
+                    if (!prev.SplitDone && prev.OwnerId == hpUnit.Id && prev.FirstTargetId == sharedPartner.Id
+                        && prev.SourceId == source.Id && prev.AbilityCode == dmgAbilityCode && prev.SourceKind == activeDamageSource)
+                    {
+                        matchedIdx = h;
+                        break;
+                    }
+                }
+                if (matchedIdx >= 0)
+                {
+                    var prev = sharedPairTickHits[matchedIdx];
+                    prev.SplitDone = true;
+                    sharedPairTickHits[matchedIdx] = prev;
+                    float desiredTotal = 0.5f * prev.FirstDamage + 0.5f * amount;
+                    float delta = desiredTotal - prev.FirstDamage;
+                    if (delta > 1e-4f)
+                    {
+                        float extraDealt = SubtractHpPool(hpUnit, source, delta, out _, out _);
+                        SyncSharedCompanionHealth(hpUnit);
+                        if (extraDealt > 0f && hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
+                        {
+                            attackerHero.RoundDamageDealt += extraDealt;
+                            attackerHero.TotalDamageDealt += extraDealt;
+                        }
+                        if (extraDealt > 0f && Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, extraDealt);
+                        if (!hpUnit.IsAlive) Kill(hpUnit);
+                    }
+                    else if (delta < -1e-4f && hpUnit.IsAlive)
+                    {
+                        float refund = -delta;
+                        float hpRefund = Math.Min(refund, prev.FirstHpDealt);
+                        if (hpRefund > 0f)
+                            hpUnit.Health = Math.Min(hpUnit.MaxHealth, hpUnit.Health + hpRefund);
+                        float barrierRefund = Math.Min(refund - hpRefund, prev.FirstBarrierDealt);
+                        if (barrierRefund > 1e-4f)
+                            hpUnit.RefundBarrierDamage(barrierRefund);
+                        if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
+                        {
+                            attackerHero.RoundDamageDealt = Math.Max(0f, attackerHero.RoundDamageDealt - refund);
+                            attackerHero.TotalDamageDealt = Math.Max(0f, attackerHero.TotalDamageDealt - refund);
+                        }
+                        SyncSharedCompanionHealth(hpUnit);
+                    }
+                    target.LastDamagedTick = Tick;
+                    float halfShare = Math.Max(0f, 0.5f * amount);
+                    if (target.IsAlive)
+                    {
+                        for (int i = target.modifiers.Count - 1; i >= 0; i--)
+                            if (target.modifiers[i].RemovedOnDamage(source, halfShare))
+                                target.modifiers.RemoveAt(i);
+                        for (int i = 0; i < target.abilities.Count; i++)
+                            target.abilities[i].OnOwnerTookDamage(this, target, source, halfShare);
+                    }
+                    return halfShare;
                 }
             }
-            float hpDealt;
-            if (preventDeath)
+
+            float dealt = SubtractHpPool(hpUnit, source, amount, out float hpDealt, out float barrierDealt);
+            SyncSharedCompanionHealth(hpUnit);
+            if (trackPairSplit && dealt > 0f)
             {
-                hpDealt = infiniteHp ? remaining : Math.Max(0f, target.Health - 1f);
-                target.Health = Math.Max(1f, target.Health - remaining);
+                sharedPairTickHits.Add(new SharedPairHit
+                {
+                    OwnerId = hpUnit.Id,
+                    FirstTargetId = target.Id,
+                    SourceId = source.Id,
+                    AbilityCode = dmgAbilityCode,
+                    SourceKind = activeDamageSource,
+                    FirstDamage = dealt,
+                    FirstHpDealt = hpDealt,
+                    FirstBarrierDealt = barrierDealt,
+                    SplitDone = false,
+                });
             }
-            else
-            {
-                hpDealt = Math.Min(remaining, target.Health);
-                target.Health -= hpDealt;
-            }
-            float dealt = absorbed + hpDealt;
             if (dealt > 0f)
             {
                 target.LastDamagedTick = Tick;
-                var attackerHero = source == null ? null : (source.Kind == UnitKind.Hero ? source : GetHero(source));
-                if (target.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != target.Team)
+                hpUnit.LastDamagedTick = Tick;
+                if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
                 {
                     attackerHero.RoundDamageDealt += dealt;
                     attackerHero.TotalDamageDealt += dealt;
-                    target.LastDamageSourceHeroId = attackerHero.Id;
-                    target.recentDamageTicks[attackerHero.Id] = Tick;
-                    target.LastDamageAbilityCode = activeDamageAbilityCode != int.MinValue
-                        ? activeDamageAbilityCode
-                        : source == attackerHero && source.Dash != null ? source.Dash.AbilityIndex
-                        : source == attackerHero && source.LastExecuteTick == Tick ? source.LastExecuteAbility
-                        : -1;
+                    hpUnit.LastDamageSourceHeroId = attackerHero.Id;
+                    hpUnit.recentDamageTicks[attackerHero.Id] = Tick;
+                    hpUnit.LastDamageAbilityCode = dmgAbilityCode;
                 }
                 if (source != null && source != target && source.Team != target.Team)
                 {
@@ -823,25 +1053,33 @@ namespace Fbt.Core
                     for (int i = 0; i < target.abilities.Count; i++)
                         target.abilities[i].OnOwnerTookDamage(this, target, source, dealt);
                 }
-                if (target.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != target.Team)
+                if (hpUnit != target && hpUnit.IsAlive)
+                {
+                    for (int i = hpUnit.modifiers.Count - 1; i >= 0; i--)
+                        if (hpUnit.modifiers[i].RemovedOnDamage(source, dealt))
+                            hpUnit.modifiers.RemoveAt(i);
+                    for (int i = 0; i < hpUnit.abilities.Count; i++)
+                        hpUnit.abilities[i].OnOwnerTookDamage(this, hpUnit, source, dealt);
+                }
+                if (hpUnit.Kind == UnitKind.Hero && attackerHero != null && attackerHero.Team != hpUnit.Team)
                 {
                     for (int i = 0; i < units.Count; i++)
                     {
                         var ally = units[i];
-                        if (ally == target || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != target.Team) continue;
+                        if (ally == hpUnit || ally.Kind != UnitKind.Hero || !ally.IsAlive || ally.Team != hpUnit.Team) continue;
                         for (int a = 0; a < ally.abilities.Count; a++)
                             if (ally.abilities[a] is IAllyDamageListener listener)
-                                listener.OnAllyHeroDamaged(this, ally, target, attackerHero, dealt);
+                                listener.OnAllyHeroDamaged(this, ally, hpUnit, attackerHero, dealt);
                     }
                 }
-                if (target.Kind == UnitKind.Hero) BreakFragileItemsOnDamage(target);
-                if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, target, dealt);
+                if (hpUnit.Kind == UnitKind.Hero) BreakFragileItemsOnDamage(hpUnit);
+                if (Dummy.Enabled) Dummy.RecordHit(this, attackerHero, hpUnit, dealt);
             }
-            if (!target.IsAlive) Kill(target);
-            else if (!inContractMirrorDamage && dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime) OnReactionCharmDamage(source, target, charmAmount);
-            if (!inContractMirrorDamage && dealt > 0f && target.Kind == UnitKind.Hero && sourceHeroForMult != null
-                && sourceHeroForMult != target && sourceHeroForMult.IsAlive
-                && ContractModifier.FindPartnerLink(target, sourceHeroForMult.Id) != null)
+            if (!hpUnit.IsAlive) Kill(hpUnit);
+            else if (!inContractMirrorDamage && dealt > 0f && activeDamageSource != DamageSourceKind.DamageOverTime) OnReactionCharmDamage(source, hpUnit, charmAmount);
+            if (!inContractMirrorDamage && dealt > 0f && hpUnit.Kind == UnitKind.Hero && sourceHeroForMult != null
+                && sourceHeroForMult != hpUnit && sourceHeroForMult.IsAlive
+                && ContractModifier.FindPartnerLink(hpUnit, sourceHeroForMult.Id) != null)
             {
                 var prevKind = activeDamageSource;
                 inContractMirrorDamage = true;
@@ -849,7 +1087,7 @@ namespace Fbt.Core
                 try
                 {
                     float mirrorAmount = dealt * (ItemCatalog.ContractMirrorDamagePercent / 100f);
-                    ApplyDamage(target, sourceHeroForMult, mirrorAmount, bypassInvulnerability: true, preResistanceAmount: 0f, isDirect: false, breaksInvisibility: false);
+                    ApplyDamage(hpUnit, sourceHeroForMult, mirrorAmount, bypassInvulnerability: true, preResistanceAmount: 0f, isDirect: false, breaksInvisibility: false);
                 }
                 finally
                 {

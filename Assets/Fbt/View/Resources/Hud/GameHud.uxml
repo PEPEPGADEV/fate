@@ -380,14 +380,14 @@
                                 <ui:Label text="Предвыбор для лобби и полигона (в драфте можно сменить и подтвердить)" class="lobby-stage-bar-hint" picking-mode="Ignore" />
                             </ui:VisualElement>
                             <ui:VisualElement class="lobby-roster-group">
-                                <ui:VisualElement class="lobby-roster-block">
+                                <ui:VisualElement class="lobby-roster-block lobby-roster-block-heroes">
                                     <ui:Label text="СЛУГА" class="lobby-caption" />
                                     <ui:VisualElement name="lobby-heroes-grid" class="lobby-cards-grid compact-stage-grid" />
                                 </ui:VisualElement>
 
                                 <ui:VisualElement class="lobby-roster-sep" picking-mode="Ignore" />
 
-                                <ui:VisualElement class="lobby-roster-block">
+                                <ui:VisualElement class="lobby-roster-block lobby-roster-block-masters">
                                     <ui:Label text="МАСТЕР" class="lobby-caption" />
                                     <ui:VisualElement name="lobby-masters-grid" class="lobby-cards-grid compact-stage-grid" />
                                 </ui:VisualElement>

@@ -13,6 +13,8 @@ namespace Fbt.Core
         /// <summary>Simulated seconds left, on the parent's clock.</summary>
         public float Remaining { get; internal set; }
         public virtual bool Stuns => false;
+        /// <summary>Blocks movement and dash abilities while active without stunning (targets can still cast non-dash skills, shields, and items).</summary>
+        public virtual bool Roots => false;
         public virtual bool Silences => false;
         public virtual bool Disarms => false;
         public virtual bool DisablesPassives => false;
@@ -26,7 +28,11 @@ namespace Fbt.Core
         public virtual bool GrantsCamouflage => false;
         /// <summary>True while this modifier disguises a living unit as dead to enemies (top bar, fake corpse).</summary>
         public virtual bool FakesDeathToEnemies => false;
+        /// <summary>True while this modifier banishes/hides the unit from the map (untargetable, e.g. dragged into a zipper).</summary>
+        public virtual bool HidesFromMap => false;
         public virtual bool SurvivesDeath => false;
+        /// <summary>False when a modifier that survives hero death must still be cleared on round reset.</summary>
+        public virtual bool SurvivesRoundReset => SurvivesDeath;
         public virtual bool InfiniteDuration => false;
         public virtual float VerticalOffset => 0f;
         public virtual float StrengthBonus => 0f;
@@ -80,6 +86,9 @@ namespace Fbt.Core
         public virtual float BarrierAmount => 0f;
         public virtual float BarrierMaxAmount => 0f;
         internal virtual float AbsorbBarrier(float amount) => 0f;
+        internal virtual float AbsorbBarrier(Simulation sim, float amount, Unit target, Unit source, bool isDamageOverTime, Vector2? attackTravel) =>
+            AbsorbBarrier(amount);
+        internal virtual float RefundBarrier(float amount) => 0f;
         public virtual float ResourceGainPercent => 0f;
         public virtual int CombatLevelBonus => 0;
         public virtual int DefenseLevelBonus => CombatLevelBonus;
@@ -116,6 +125,13 @@ namespace Fbt.Core
         }
         internal virtual void StepPostCooldown(Simulation sim, Unit unit) { }
         internal virtual void OnParentSkillCast(Simulation sim, Unit parent) { }
+        public virtual bool CanSteerParentActive(Unit parent) => false;
+        /// <summary>True when pressing <paramref name="slotIndex"/> must fire an immediate cast order directly to this modifier (bypassing normal aim/cooldown checks, e.g. allied portal Q-exit).</summary>
+        public virtual bool InterceptsDirectSlotCast(Unit parent, int slotIndex) => false;
+        internal virtual bool OnParentAim(Simulation sim, Unit parent, Vector2 point) => false;
+        internal virtual bool OnParentOrder(Simulation sim, Unit parent, Order order) => false;
+        internal virtual bool BlocksParentOrder(Unit parent, Order order) => false;
+        internal virtual bool TryInterceptParentOrder(Simulation sim, Unit parent, Order order) => false;
 
         /// <summary>Extra snapshot state of the modifier type, written after the common fields.</summary>
         internal virtual void Write(BinaryWriter w) { }
@@ -140,6 +156,27 @@ namespace Fbt.Core
         {
             CreatedTick = r.ReadInt64();
             if (CreatedTick < 0) throw new InvalidDataException("Bad stun created tick.");
+        }
+    }
+
+    /// <summary>
+    /// Dispellable root/airborne-lock modifier: blocks walking and stops dashes from moving the unit
+    /// (dash buttons remain pressable like Hei's web trap, but do not displace the target) without stunning.
+    /// </summary>
+    public sealed class RootModifier : Modifier
+    {
+        public override bool Roots => true;
+        public override float MoveSpeedAbsolute => 0f;
+        public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
+
+        internal override bool StepModifier(Simulation sim, Unit unit, float dt, ref bool syncTime)
+        {
+            if (unit == null || !unit.IsAlive) return true;
+            if (unit.Dash != null && !Simulation.IsRootImmuneDash(unit, unit.Dash))
+                sim.EndDash(unit, DashEnd.Interrupted);
+            unit.MoveTarget = null;
+            Remaining -= dt;
+            return Remaining <= 1e-4f;
         }
     }
 
@@ -825,6 +862,19 @@ namespace Fbt.Core
             Register<KaleidoscopeModifier>();
             Register<SquashFlattenedModifier>();
             Register<HeiComboPropSlowModifier>();
+            Register<BrunoZipperGrabModifier>();
+            Register<BrunoZipperHookModifier>();
+            Register<BrunoSlamHoldModifier>();
+            Register<BrunoArrivederciHoldModifier>();
+            Register<BrunoStandBarrierModifier>();
+            Register<BrunoRushHoldModifier>();
+            Register<RootModifier>();
+            Register<BrunoZipperMarkModifier>();
+            Register<BrunoZipperMineModifier>();
+            Register<BrunoAllyPortalModifier>();
+            Register<BrunoAllyPortalCooldownModifier>();
+            Register<BrunoBodyZipperModifier>();
+            Register<BrunoZipperRipSlowModifier>();
         }
 
         static void Register<T>() where T : Modifier, new()

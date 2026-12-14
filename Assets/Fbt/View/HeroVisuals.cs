@@ -489,6 +489,29 @@ namespace Fbt.View
                 AbilityVisual.RicardoShockwaveBMdx,
             },
         };
+        static readonly HeroVisual Bruno = new HeroVisual
+        {
+            Name = "БРУНО БУЧЧАРАТИ",
+            ShortName = "БРУНО",
+            RoleSubtitle = "Стенд Sticky Fingers · Молнии в земле и стенах",
+            AccentColor = new Color(0.24f, 0.56f, 0.96f, 1f),
+            Portrait = "Hud/bruno_portrait",
+            TopBanner = "Hud/bruno_top",
+            Effects = new[]
+            {
+                AbilityVisual.ParryEffect,
+                AbilityVisual.StunEffect,
+            },
+        };
+        static readonly HeroVisual BrunoStand = new HeroVisual
+        {
+            Name = "STICKY FINGERS",
+            ShortName = "STICKY FINGERS",
+            RoleSubtitle = "Стенд Бруно Буччарати",
+            AccentColor = new Color(0.24f, 0.56f, 0.96f, 1f),
+            Portrait = "Hud/bruno_portrait",
+            TopBanner = "Hud/bruno_top",
+        };
         static readonly HeroVisual Unknown = new HeroVisual { Name = "ГЕРОЙ", ShortName = "ГЕРОЙ" };
 
         public static HeroVisual For(string loadout) => loadout switch
@@ -502,6 +525,8 @@ namespace Fbt.View
             Loadouts.Hei => Hei,
             Loadouts.Billy => Billy,
             Loadouts.Ricardo => Ricardo,
+            Loadouts.Bruno => Bruno,
+            Loadouts.BrunoStand => BrunoStand,
             Loadouts.Kiritsugu => Kiritsugu,
             Loadouts.Rin => Rin,
             Loadouts.Ilyasviel => Ilyasviel,

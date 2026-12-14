@@ -131,7 +131,7 @@
 			"barrier_missing_hp_pct" "18"
 			"barrier_min_amount" "140"
 			"barrier_duration" "3.0"
-			"counter_min_damage" "100"
+			"counter_min_damage" "75"
 			"counter_max_range" "950"
 			"counter_dash_speed" "1850"
 			"counter_dash_max_duration" "0.50"

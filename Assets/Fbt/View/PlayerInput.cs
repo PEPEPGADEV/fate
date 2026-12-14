@@ -174,6 +174,7 @@ namespace Fbt.View
                 hud.ClearDashRoute();
                 hud.ClearRangeCircle();
                 hud.ClearCursorRing();
+                hud.ClearPlacementLinkCircles();
             }
         }
 
@@ -311,7 +312,7 @@ namespace Fbt.View
             ConsumedWheelThisFrame = false;
             var settings = GameSettings.Current;
             var mouse = Mouse.current;
-            if (mouse == null || !mouse.rightButton.isPressed)
+            if (mouse == null || !mouse.rightButton.isPressed || mouse.rightButton.wasPressedThisFrame)
                 suppressRmbMoveUntilRelease = false;
 
             // Text entry in a dock setting takes precedence over ability keys.
@@ -646,6 +647,8 @@ namespace Fbt.View
                     if (skipWPress && i == 1) continue;
                     if (i < 0 || i >= slots.Count || slots[i] < 0) continue;
                     int index = slots[i];
+                    if (HasDirectSlotInterceptModifier(controlled, i))
+                    { TryCancelArmedOrder(); QueueCommandOrder(Order.Cast(index, castPoint).WithMaster(forMaster)); continue; }
                     if (!world.IsSlotVisible(controlled, index)) continue;
 
                     var active = world.ActiveForm(controlled, index);
@@ -764,9 +767,14 @@ namespace Fbt.View
 
             bool steeringActive = false;
             if (combatActive && hasAimPoint && controlled != null)
+            {
                 for (int i = 0; i < controlled.Abilities.Count; i++)
                     if (controlled.Abilities[i].CanSteerActive(controlled) && !(controlled.Abilities[i] is IFirstPersonModeAbility))
                     { steeringActive = true; break; }
+                for (int i = 0; !steeringActive && i < controlled.Modifiers.Count; i++)
+                    if (controlled.Modifiers[i].CanSteerParentActive(controlled))
+                    { steeringActive = true; break; }
+            }
 
             bool steeringCast = combatActive && hasAimPoint
                 && ((controlled.Casting != null && controlled.Casting.CanSteerCast)
@@ -839,7 +847,7 @@ namespace Fbt.View
                     }
                     if ((!hadAim || !settings.RightClickCancelsAim) && !suppressRmbMoveUntilRelease)
                     {
-                        if (rmbDown && !forMaster && TryInteractGroundZone(commandHero, point, fromAttackMove: false))
+                        if (rmbDown && !forMaster && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: false))
                         {
                             suppressRmbMoveUntilRelease = true;
                             return;
@@ -936,7 +944,7 @@ namespace Fbt.View
 
         void ExecuteAttackMove(Simulation world, Unit commandHero, System.Numerics.Vector2 point, Vector2 mousePos, bool forMaster)
         {
-            if (!forMaster && TryInteractGroundZone(commandHero, point, fromAttackMove: true))
+            if (!forMaster && TryInteractGroundZone(world, commandHero, point, mousePos, fromAttackMove: true))
                 return;
             bool boostBlinkReady = !forMaster && (CombatBoostModifier.Of(commandHero)?.BlinkReady == true
                 || TryGetAbilityAttackMoveBlinkRange(world, commandHero, out _)
@@ -967,6 +975,7 @@ namespace Fbt.View
             float inputLead = RemoteInputLeadSeconds();
             if (IsHardStunned(commandHero)) { NotifyRejected(-1, "ОГЛУШЕНИЕ"); return; }
             if (IsHardSilenced(commandHero)) { NotifyRejected(-1, "БЕЗМОЛВИЕ"); return; }
+            if (commandHero.IsHiddenFromMap && !world.CanCastHiddenItem(commandHero, item.Id)) { NotifyRejected(-1, "НЕДОСТУПНО"); return; }
             bool batRecastReady = item.Id == ItemId.Bat && BatRecastModifier.Of(commandHero)?.CanRecastNow == true;
             if (!item.IsReady && !batRecastReady && (inputLead <= 0f || item.CooldownRemaining > inputLead)) { NotifyRejected(-1, "ПЕРЕЗАРЯДКА"); return; }
 
@@ -981,7 +990,7 @@ namespace Fbt.View
                 armedItemSlot = -1;
                 releaseAimItemSlot = -1;
                 releaseAimItemKeySlot = -1;
-                QueueCommandOrder(Order.UseItem(slot));
+                QueueCommandOrder(Order.UseItem(slot, point));
                 return;
             }
             var mode = GameSettings.Current.GetEffectiveItemCastMode(slot);
@@ -1061,6 +1070,8 @@ namespace Fbt.View
             var slots = Loadouts.Slots(controlled.Loadout);
             if (slot < 0 || slot >= slots.Count || slots[slot] < 0) return;
             int index = slots[slot];
+            if (HasDirectSlotInterceptModifier(controlled, slot))
+            { TryCancelArmedOrder(); QueueCommandOrder(Order.Cast(index, HasGroundCursor ? GroundCursor : controlled.Position).WithMaster(forMaster)); return; }
             if (!world.IsSlotVisible(controlled, index)) return;
             var active = world.ActiveForm(controlled, index);
             if (active.IsPassiveFor(controlled) || TryOpenProjectionPicker(commandHero, controlled, index, active)
@@ -1160,6 +1171,9 @@ namespace Fbt.View
 
             if (active is IGrappleAnchorAbility grapple)
                 return TryCastGrappleAbility(world, caster, slot, index, grapple, point, mousePos, forMaster);
+
+            if (active is ISurfaceAnchorAbility surfaceAnchor)
+                return TryCastSurfaceAnchorAbility(world, caster, index, surfaceAnchor, point, mousePos, forMaster);
 
             if (active is IPriorityAirPointAbility airPoint && airPoint.IsAirPointTargetEnabled(caster))
                 point = ResolvePriorityAirPointAim(world, caster, airPoint, mousePos, point);

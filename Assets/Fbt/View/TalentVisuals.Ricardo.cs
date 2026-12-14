@@ -824,7 +824,7 @@ namespace Fbt.View
                     .TalentPoints("red", "D · БРАТАААН! (АКТИВНО)", "Hud/ricardo_family",
                         $"Охраняет союзного героя {DescriptionBlocks.Guard(DescriptionBlocks.Sec(RicardoTalents.TheFamilyGuardDuration, "0.#"))}. Дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(RicardoTalents.TheFamilyGuardRange, "0"))} · перезарядка {DescriptionBlocks.Val(DescriptionBlocks.Sec(RicardoTalents.TheFamilyGuardCooldown, "0"))}.",
                         $"При первом вражеском уроне по охраняемому союзнику Рикардо мгновенно телепортируется к нему, отталкивает союзника в безопасную сторону ({DescriptionBlocks.Val(DescriptionBlocks.Num(RicardoTalents.TheFamilyPushDistance, "0"))}) и принимает весь удар на себя.",
-                        $"Если в момент перехвата у Рикардо {DescriptionBlocks.Accent("10 зарядов Мести")}, сразу срабатывает бесплатная контратака {DescriptionBlocks.Val("Стойки Среднего (F)")}.")
+                        $"Если в момент перехвата у Рикардо {DescriptionBlocks.Accent("10 зарядов Мести")} и полученный урон {DescriptionBlocks.Val($"≥ {DescriptionBlocks.Num(RicardoF.DefaultCounterMinDamage, "0")}")}, сразу срабатывает бесплатная контратака {DescriptionBlocks.Val("Стойки Среднего (F)")}.")
                     .TalentPoints("red", "СЕМЕЙНЫЙ ДОЛГ (ПАССИВНО)", "Hud/ricardo_vendetta",
                         $"Урон по союзным героям в радиусе D даёт Рикардо {DescriptionBlocks.Accent($"×{RicardoTalents.TheFamilyAllyStackMultiplier}")} зарядов Мести.",
                         $"Рикардо автоматически перенаправляет на себя {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.TheFamilyPassiveRedirectPct, "0")}%")} урона, получаемого союзниками в радиусе D.",

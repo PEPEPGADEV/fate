@@ -9,7 +9,7 @@ namespace Fbt.Core
     /// Metal Bat D (metal_bat_d — Fighting Spirit &amp; Batter's Eye):
     /// - Passive Fighting Spirit (0..100; 0..150 w/ Unbroken Spirit): builds from taking damage, hitting enemies with
     ///   skills or launched objects, deflecting enemy projectiles, and bowling collisions (never from whiffed casts,
-    ///   empty prop launches, or own/allied bats). Scales Strength (+1.5 per 10 Spirit; +2.5 w/ Unbroken Spirit),
+    ///   empty prop launches, or own/allied bats). Scales Strength (+1.5 per 10 Spirit; +2.0 w/ Unbroken Spirit),
     ///   Move Speed (+95), and cast &amp; animation speed (+30%). Never grants bonus Combat Level.
     /// - Passive Bullet-Time Slow: strongly slows non-own un-batted projectiles in a tight frontal arc (360 u, 160°;
     ///   360° all around with Red 2 Technicality) to 0.12× speed so they can be home-run batted.

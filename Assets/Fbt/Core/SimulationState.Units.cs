@@ -143,6 +143,16 @@ namespace Fbt.Core
                 w.Write((short)u.MasterMana);
                 w.Write((short)u.MasterMaxMana);
             }
+            else if (u.Kind == UnitKind.Decoy)
+            {
+                bool hasAttack = u.AttackSwingRemaining > 0f || u.LastAttackTick >= 0;
+                w.Write(hasAttack);
+                if (hasAttack)
+                {
+                    w.Write(u.AttackSwingRemaining);
+                    w.Write(u.LastAttackTick);
+                }
+            }
             w.Write(u.LockRemaining);
 
             byte evMask = 0;
@@ -474,6 +484,22 @@ namespace Fbt.Core
                     throw new InvalidDataException("Bad master mana.");
                 u.MasterMana = mana;
                 u.MasterMaxMana = maxMana;
+            }
+            else if (u.Kind == UnitKind.Decoy)
+            {
+                if (r.ReadBoolean())
+                {
+                    float swingRem = ReadFiniteNonNegative(r, "decoy attack swing remaining");
+                    long attackTick = r.ReadInt64();
+                    if (attackTick < -1 || attackTick > Tick) throw new InvalidDataException("Bad decoy attack tick.");
+                    u.AttackSwingRemaining = swingRem;
+                    u.LastAttackTick = attackTick;
+                }
+                else
+                {
+                    u.AttackSwingRemaining = 0f;
+                    u.LastAttackTick = -1;
+                }
             }
             u.LockRemaining = ReadFiniteNonNegative(r, "lock");
 
@@ -819,7 +845,7 @@ namespace Fbt.Core
             var point = new Vector2(r.ReadSingle(), r.ReadSingle());
             int target = r.ReadInt32();
             float angle = r.ReadSingle();
-            if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
+            if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast && kind != OrderKind.Interact)
                 || !IsFinite(point) || !float.IsFinite(angle)
                 || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassiveFor(caster) && !caster.Abilities[ability].HasActiveForm)))
                 || (target != -1 && sim.GetUnit(target) == null))

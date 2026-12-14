@@ -53,8 +53,16 @@ namespace Fbt.View
             string ResolveIdleClip(Simulation world, Unit unit, Animation anim) => null;
             string ResolveWalkClip(Simulation world, Unit unit, Animation anim, out float speedMult) { speedMult = 1f; return null; }
             bool SnapsTurn(Unit unit) => false;
+            bool HidesUnitMesh => false;
             float TurnDegreesPerSecondOverride(Unit unit) => -1f;
             bool SuppressBasicAttackClip(Unit unit, float unitSpeed) => false;
+            bool TryResolveBasicAttackAnim(Unit unit, Animation anim, bool toggle, out string clip, out float rate, out float duration)
+            {
+                clip = null;
+                rate = 1.25f;
+                duration = 0.65f;
+                return false;
+            }
             bool IsComboMusicActive => false;
             bool SuppressesMatchMusic => false;
             bool IsPassiveHeroMusic => false;
@@ -134,6 +142,8 @@ namespace Fbt.View
         [SerializeField] GameObject heiModel;
         [SerializeField] GameObject billyModel;
         [SerializeField] GameObject ricardoModel;
+        [SerializeField] GameObject brunoModel;
+        [SerializeField] GameObject brunoStandModel;
         [SerializeField] GameObject kiritsuguModel;
         [SerializeField] GameObject rinModel;
         [SerializeField] GameObject ilyasvielModel;
@@ -344,6 +354,24 @@ namespace Fbt.View
 #endif
                 return unitModel;
             }
+            if (loadout == Loadouts.Bruno)
+            {
+                if (brunoModel != null) return brunoModel;
+#if UNITY_EDITOR
+                brunoModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/bruno/bruno.fbx");
+                if (brunoModel != null) return brunoModel;
+#endif
+                return unitModel;
+            }
+            if (loadout == Loadouts.BrunoStand)
+            {
+                if (brunoStandModel != null) return brunoStandModel;
+#if UNITY_EDITOR
+                brunoStandModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Heroes/bruno/bruno_stand.fbx");
+                if (brunoStandModel != null) return brunoStandModel;
+#endif
+                return unitModel;
+            }
             return loadout switch
             {
                 Loadouts.Zenitsu => zenitsuModel != null ? zenitsuModel : unitModel,
@@ -366,7 +394,7 @@ namespace Fbt.View
             if (unit == null) return unitModel;
             return unit.Loadout switch
             {
-                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo => ResolveHeroPrefab(unit.Loadout),
+                Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno or Loadouts.BrunoStand => ResolveHeroPrefab(unit.Loadout),
                 Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
                 Loadouts.Rin => rinModel != null ? rinModel : unitModel,
                 Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -481,7 +509,7 @@ namespace Fbt.View
             DisposeSharedHarpoonHandAssets();
             DisposeSharedMetalBatAssets();
             DisposeSharedLiShuwenGlassesAssets(); DisposeSharedLiShuwenGComboAssets();
-            DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals(); DisposeSharedHeiAssets();
+            DisposeSharedLeiHengVfxAssets(); DisposeShiroWorldVisuals(); DisposeSharedHeiAssets(); DisposeSharedBrunoAssets();
             DestroyBillyTrailRenderers(); DisposeBillyBulletTrailAssets(); DisposeBillyComboAssets(); DisposeBillyFpRangeRing();
             DisposeSelectionRing(); DisposeBisectionAssets(); DisposeSharedTeterivBeerAssets(); DisposeSharedGroundDecalAssets();
         }
@@ -738,19 +766,26 @@ namespace Fbt.View
                         && !(e.LoadoutView?.SuppressBasicAttackClip(unit, unitSpeed) ?? false))
                     {
                         e.AttackAnimToggle = !e.AttackAnimToggle;
-                        string rawAttackClip = e.AttackAnimToggle ? "attack_1" : "attack_2";
-                        string clip = ResolveClip(e.Animation, rawAttackClip) ?? ResolveClip(e.Animation, "attack_1");
+                        string clip;
+                        float attackRate, attackDur;
+                        if (e.LoadoutView == null || !e.LoadoutView.TryResolveBasicAttackAnim(unit, e.Animation, e.AttackAnimToggle, out clip, out attackRate, out attackDur))
+                        {
+                            string rawAttackClip = e.AttackAnimToggle ? "attack_1" : "attack_2";
+                            clip = ResolveClip(e.Animation, rawAttackClip) ?? ResolveClip(e.Animation, "attack_1");
+                            attackRate = 1.25f;
+                            attackDur = 0.65f;
+                        }
                         if (clip != null)
                         {
-                            e.ActionBaseRate = 1.25f;
-                            e.ActionRemaining = 0.65f;
+                            e.ActionBaseRate = attackRate;
+                            e.ActionRemaining = attackDur;
                             e.PlayOutRate = -1f;
                             PlayFromStart(e, clip, e.ActionBaseRate * unit.TimeScale, unit.TimeScale);
                         }
                     }
                 }
-                if (unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
-                    && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "attack" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
+                if (unit.Kind == UnitKind.Hero && unitSpeed > RunThreshold && unit.Casting == null && unit.Dash == null && unit.AttackSwingRemaining <= 0f
+                    && (e.Clip == "attack_1" || e.Clip == "attack_2" || e.Clip == "attack_3" || e.Clip == "attack_heavy" || e.Clip == "attack" || e.Clip == "lancer2_attack_poke" || e.Clip == "lancer2_attack_thrash"))
                     e.ActionRemaining = 0f;
                 if (hideCamoChrome) HideCinematicChromeFor(unit.Id, hideBar: true, hideOutline: true);
                 ShowItemVisuals(e, drawnWorld, unit, hidden, ownUnit == null || sameTeam, camoShader);
@@ -795,6 +830,12 @@ namespace Fbt.View
                     case Loadouts.Ricardo:
                         heroActing = ShowRicardo(e, i, drawnWorld, unit, rollbackEvents, hidden, ownHeroUnit, ownUnit, lenStealthEnemy);
                         break;
+                    case Loadouts.Bruno:
+                        heroActing = ShowBruno(e, drawnWorld, unit, hidden, ownHeroUnit, ownUnit);
+                        break;
+                    case Loadouts.BrunoStand:
+                        heroActing = ShowBrunoStand(e, drawnWorld, unit, hidden);
+                        break;
                 }
                 SyncBillyThundererMarkFx(e, unit, hidden);
                 SyncRicardoVendettaMarkFx(e, unit, hidden);
@@ -836,10 +877,11 @@ namespace Fbt.View
                 bool fullZenitsuDash = !isDead && ZenitsuChargedDash.IsFullDash(unit)
                     && e.LoadoutView is ZenitsuLoadoutView zkv && zkv.ZenitsuEffect != null;
                 bool firstPersonOwnHidden = unit.Id == FirstPersonHiddenUnitId;
-                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || IsUnitBisected(unit.Id)
+                bool meshHidden = hidden || firstPersonOwnHidden || heraclesHidden || kiritsuguDashHidden || IsUnitBisected(unit.Id) || IsUnitZipperShattered(unit.Id)
                     || fullZenitsuDash
                     || (!isDead && unit.Dash != null && (uint)unit.Dash.AbilityIndex < (uint)unit.Abilities.Count && unit.Abilities[unit.Dash.AbilityIndex] is ZenitsuF)
                     || (!isDead && e.HiddenInSky)
+                    || (!isDead && e.LoadoutView?.HidesUnitMesh == true)
                     || (!isDead && loadout == Loadouts.Zenitsu && ZenitsuE.Of(unit)?.Falling == true);
                 if (meshHidden != e.MeshHidden)
                 {

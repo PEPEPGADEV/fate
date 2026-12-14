@@ -508,6 +508,7 @@ namespace Fbt.View
             ClearActionClip(e);
             e.ActionBaseRate = 1f;
             e.DeathElapsed = -1f;
+            e.Bodygroups?.ResetToDefaults(e.Renderers);
             if (dropTimed)
             {
                 HideIkkiAfterimagesFor(id);
@@ -771,6 +772,8 @@ namespace Fbt.View
                     else
                     {
                         state.speed = rate;
+                        if (bodygroups != null && deathElapsed <= state.length + 0.1f)
+                            bodygroups.ApplyAt(state.clip, state.time);
                     }
                 }
             }
@@ -783,6 +786,8 @@ namespace Fbt.View
         {
             bool revived = e.DeathElapsed >= 0f;
             e.DeathElapsed = -1f;
+            if (revived && e.Bodygroups != null)
+                e.Bodygroups.ResetToDefaults(e.Renderers);
             if (worldPaused) return;
             if (vanishFading)
                 Play(e, ResolveIdleClip(drawnWorld, unit, e.Animation, e.LoadoutView), unit.TimeScale, unit.TimeScale, instant: revived);

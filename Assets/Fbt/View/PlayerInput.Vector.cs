@@ -29,6 +29,14 @@ namespace Fbt.View
 
         bool IsVectorAiming => vectorSlot >= 0;
         bool HasVectorRoutePreview => vectorPreviewHasBounce || (vectorSlot >= 0 && vectorEngaged);
+        internal bool IsVectorAimingAbility(int abilityIndex) =>
+            vectorSlot >= 0 && vectorAbilityIndex == abilityIndex && vectorEngaged;
+
+        internal bool TryGetVectorAnchorPoint(out System.Numerics.Vector2 anchor)
+        {
+            anchor = vectorAnchorPoint;
+            return vectorSlot >= 0 && vectorEngaged;
+        }
 
         bool TryGetVectorBouncePoint(out System.Numerics.Vector2 bouncePoint)
         {
@@ -61,6 +69,8 @@ namespace Fbt.View
             if (forMaster || comboFlight || mode == CastMode.Normal || bind.UsesWheel) return false;
             if (controlled == null || controlled.Casting != null) return false;
             if (!(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled)) return false;
+            if (vb.VectorPreviewStartsAtHit && !vb.ComputeVectorRoute(world, controlled, castPoint, null, out _, out _, out _))
+                return false;
             if (!ValidateSlotBeforeAim(world, commandHero, controlled, abilityIndex, active, slot)) return true;
 
             if (bind.BaseWasReleasedThisFrame(keyboard, mouse) || !IsBaseBindHeld(bind, keyboard, mouse))
@@ -90,6 +100,8 @@ namespace Fbt.View
             if (!world.IsSlotVisible(controlled, index)) return false;
             var active = world.ActiveForm(controlled, index);
             if (!(active is IVectorBounceAbility vb) || !vb.CanVectorCast(controlled))
+                return false;
+            if (vb.VectorPreviewStartsAtHit && !vb.ComputeVectorRoute(world, controlled, point, null, out _, out _, out _))
                 return false;
             if (!ValidateSlotBeforeAim(world, commandHero, controlled, index, active, slot))
             {
@@ -125,6 +137,8 @@ namespace Fbt.View
             vectorStartMouse = mousePos;
             vectorAnchorPoint = castPoint;
             vectorAnchorHitWall = vb.AlwaysEngagesVector || vb.ComputeVectorRoute(world, controlled, castPoint, null, out _, out _, out _);
+            if (vectorAnchorHitWall && vb.VectorPreviewStartsAtHit)
+                vectorEngaged = true;
         }
 
         void UpdateVectorAimAndPreview(Simulation world, Unit commandHero, Unit controlled, IReadOnlyList<int> slots,
@@ -227,6 +241,13 @@ namespace Fbt.View
                             var fanDir = Simulation.SafeDirection(bounceHit, bounceEnd, controlled.Facing, out _);
                             hud.ShowVectorFanPreview(bounceHit, fanDir, rayCount, spreadDeg, rayLen, new Color(1.00f, 0.72f, 0.24f, 0.94f));
                         }
+                        else if (vb.VectorPreviewStartsAtHit)
+                        {
+                            hud.ClearVectorFanPreview();
+                            Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
+                            route[0] = bounceEnd;
+                            hud.ShowDashRoute(bounceHit, route);
+                        }
                         else
                         {
                             hud.ClearVectorFanPreview();
@@ -263,6 +284,13 @@ namespace Fbt.View
                     var fanDir = Simulation.SafeDirection(lockedHit, lockedEnd, controlled.Facing, out _);
                     hud.ShowVectorFanPreview(lockedHit, fanDir, rayCount, spreadDeg, rayLen, new Color(1.00f, 0.72f, 0.24f, 0.94f));
                 }
+                else if (activeVb.VectorPreviewStartsAtHit)
+                {
+                    hud.ClearVectorFanPreview();
+                    Span<System.Numerics.Vector2> route = stackalloc System.Numerics.Vector2[1];
+                    route[0] = lockedEnd;
+                    hud.ShowDashRoute(lockedHit, route);
+                }
                 else
                 {
                     hud.ClearVectorFanPreview();
@@ -287,9 +315,16 @@ namespace Fbt.View
             if (!vb.ComputeVectorRoute(world, controlled, anchor, null, out hit1, out _, out end2))
                 return false;
             float? steerAngle = null;
-            if (System.Numerics.Vector2.DistanceSquared(cursor, anchor) >= VectorSteerMinSimDist * VectorSteerMinSimDist
+            if (vb.VectorPreviewStartsAtHit)
+            {
+                if (System.Numerics.Vector2.DistanceSquared(cursor, hit1) >= 18f * 18f)
+                    steerAngle = MathF.Atan2(cursor.Y - hit1.Y, cursor.X - hit1.X);
+            }
+            else if (System.Numerics.Vector2.DistanceSquared(cursor, anchor) >= VectorSteerMinSimDist * VectorSteerMinSimDist
                 && System.Numerics.Vector2.DistanceSquared(cursor, hit1) >= VectorSteerMinSimDist * VectorSteerMinSimDist)
+            {
                 steerAngle = MathF.Atan2(cursor.Y - hit1.Y, cursor.X - hit1.X);
+            }
             return vb.ComputeVectorRoute(world, controlled, anchor, steerAngle, out hit1, out _, out end2);
         }
 

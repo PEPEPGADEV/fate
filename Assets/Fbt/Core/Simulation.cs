@@ -25,11 +25,27 @@ namespace Fbt.Core
         readonly List<SimEvent> events = new List<SimEvent>();
         readonly List<Modifier> stepModifiers = new List<Modifier>();
         readonly NavPathfinder pathfinder = new NavPathfinder();
+        MapNavGrid baseNav;
+        MapNavGrid dynamicNav;
+        bool dynamicNavActive;
         uint nextEventId = 1;
         bool anyUnitHasHeightAbility;
 
         public IReadOnlyList<SimEvent> Events => events;
-        public MapNavGrid Nav { get; set; }
+        public MapNavGrid Nav
+        {
+            get => dynamicNavActive ? dynamicNav : baseNav;
+            set
+            {
+                var unwrapped = value?.BaseGrid;
+                if (ReferenceEquals(baseNav, unwrapped)) return;
+                baseNav = unwrapped;
+                dynamicNav = null;
+                dynamicNavActive = false;
+                ResetAppliedStaticPropNavMask();
+                SyncDynamicPropNav();
+            }
+        }
         public bool Paused { get; set; }
         public sbyte PauseTeam { get; set; } = -1;
         public TrainingDummyState Dummy { get; } = new TrainingDummyState();
@@ -272,6 +288,7 @@ namespace Fbt.Core
                 if (units[i].IsAlive) StepUnit(units[i]);
             StepDynamicProps();
             StepElectrifiedProps();
+            StepDustTrueSightZones(TickDt);
             StepProjectiles();
             ResolveAirbornePropShields();
             CheckMovingAttacks();
@@ -356,7 +373,15 @@ namespace Fbt.Core
             if (unit.Kind == UnitKind.Hero && unit.WardAttackCooldown > 0f)
                 unit.WardAttackCooldown = unit.WardAttackCooldown - dt <= Epsilon ? 0f : unit.WardAttackCooldown - dt;
             for (int i = 0; i < unit.abilities.Count; i++)
-                unit.abilities[i].StepAbility(this, unit, dt, cdDt);
+            {
+                var ab = unit.abilities[i];
+                var prePos = unit.Position;
+                ab.StepAbility(this, unit, dt, cdDt);
+                if (unit.IsRooted && !ab.IsCombo && !unit.IsComboAnchored
+                    && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
+                    && unit.Position != prePos)
+                    unit.Position = prePos;
+            }
 
             // A knockback moves the unit even while stunned, on its caster's clock.
             bool knocked = unit.Knockback != null;
@@ -391,7 +416,11 @@ namespace Fbt.Core
 
             if (ReplayBufferedOrder(unit)) return;
 
-            if (!knocked && unit.Dash != null)
+            if (unit.IsRooted && unit.Dash != null && !IsRootImmuneDash(unit, unit.Dash))
+            {
+                EndDash(unit, DashEnd.Interrupted);
+            }
+            else if (!knocked && unit.Dash != null)
             {
                 MoveDash(unit, unit.Dash, TickDt * unit.TimeScaleFor(TimeChannel.Dash) * unit.DashSpeedMultiplier * unit.Dash.Clock.Advance(this));
                 return;
@@ -423,7 +452,9 @@ namespace Fbt.Core
                 return;
 
             // shortcut: units move while still turning; Dota waits until they face within ~11 degrees.
-            if (!knocked && unit.MoveTarget.HasValue)
+            if (unit.IsRooted)
+                unit.MoveTarget = null;
+            else if (!knocked && unit.MoveTarget.HasValue)
                 StepMove(unit, dt);
         }
 
@@ -818,12 +849,29 @@ namespace Fbt.Core
             return total;
         }
 
+        /// <summary>Returns the unit owning the shared HP and barrier pool (owner hero when <see cref="Unit.SharesOwnerHealth"/> is true, otherwise <paramref name="unit"/>).</summary>
+        public Unit HealthPoolUnit(Unit unit)
+        {
+            if (unit != null && unit.SharesOwnerHealth)
+            {
+                var owner = GetHero(unit);
+                if (owner != null) return owner;
+            }
+            return unit;
+        }
+
         public bool TryGetResourceBar(Unit unit, out ResourceBarState state)
         {
             state = default;
             if (unit == null) return false;
             for (int i = unit.abilities.Count - 1; i >= 0; i--)
                 if (unit.abilities[i].TryGetResourceBar(unit, out state)) return true;
+            if (unit.SharesOwnerHealth)
+            {
+                var owner = GetHero(unit);
+                if (owner != null && owner != unit)
+                    return TryGetResourceBar(owner, out state);
+            }
             return false;
         }
 

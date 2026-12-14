@@ -4,60 +4,58 @@ Snapshot of the project; history is in git. Last update: 2026-12-14.
 
 ## Where we are
 
-Steps 1–7 done: all 9 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
-`Loadouts.Billy`, **Ricardo** `Loadouts.Ricardo` with `ItemId.RicardoRelic`, `StrictRulesPanel` & custom
-`TalentCatalog.RicardoTree`, and **Hei** `Loadouts.Hei` with full `Q W E D F R T G` kit, `HeiDaggerNetwork`,
-`ItemId.HeiRelic` & porcelain-mask `TalentCatalog.HeiTree`; all 9 Servants have 14-node custom emblem talent trees
-via `TalentCatalog`/`TalentTreePanel`/`TalentVisual`), batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
-`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapPropViews`, `CaptureZoneEditorWindow`, `MapNightLight`),
-5 Masters & Seals (`Loadouts`, incl. Emiya Shirou stages 1–6), Rounds & Economy (`RoundState` 5×3 capture zones +
-KOTH overtime/shrink, Grail 3 boons, Relics, `Simulation.Rematch`, 14 Base Shop items incl. `ItemId.Kaleidoscope`,
-`ItemId.Squash`, `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` & `ItemId.DoomShroom`, ward stock pools,
-`BlackMarketState` incl. `ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified server-timeline 60 Hz
-netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft + 3D stage & podium
-(`MatchMenu`, `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`, `PatchNotesPanel`,
-`PatchNotesPanel.Archive.cs`, `DescriptionBlocks`), fog of war (`FogOfWarView`), 3-style HUD (`HudStyleEngine`,
-`HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `UnitBars.AmmoDrum.cs`, `UnitBars.RoundRule.cs`,
-`FirstPersonAimOverlay`, `PlayerInput`, `ContractTargetPanel`, `StrictRulesPanel`), outline/decals/Sumi-E/NoirAim
-(`HoverOutlineRenderFeature`, `HoverOutlineRenderFeature.NoirAim.cs`, `Assets/Fbt/View/Resources/NoirAim.shader`,
-`Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`), F10 dummy (`TrainingDummyState`,
-`GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines (`VmdlModelImporter`, `BillyFpsImporter`,
-`VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`), Windows delta launcher
+Steps 1–7 done: 10 playable Servants (Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Billy the Kid
+`Loadouts.Billy`, **Ricardo** `Loadouts.Ricardo` (`ItemId.RicardoRelic`, `StrictRulesPanel`, `TalentCatalog.RicardoTree`),
+**Hei** `Loadouts.Hei` (full `Q W E D F R T G`, `HeiDaggerNetwork`, `ItemId.HeiRelic`, `TalentCatalog.HeiTree`), and
+**Bruno Bucciarati** `Loadouts.Bruno` with Sticky Fingers `Loadouts.BrunoStand`, full `Q W E D F R T G` kit — `BrunoQ`,
+`BrunoW`, `BrunoE` / `BrunoEUnzip`, `BrunoStandBarrier`, `BrunoD`, `BrunoR`, `BrunoT` / `BrunoTArrivederci`, `BrunoCombo`,
+and all 14 talents: 8 White + 4 Yellow + 2 Red in `BrunoTalents` / `TalentCatalog.BrunoTree`); all 10 Servants have 14-node
+custom emblem trees via `TalentCatalog`/`TalentTreePanel`/`TalentVisual`, batch-optimized Fuyuki (`Assets/Scenes/Fuyuki.unity`,
+`FuyukiMapOptimizer`, `FuyukiNavBaker`, `MapNavGrid`, `MapPropViews`), 5 Masters & Seals (`Loadouts`, Shirou 1–6),
+Rounds & Economy (`RoundState` 5×3 capture zones + KOTH overtime/shrink, Grail 3 boons, Relics, `Simulation.Rematch`,
+14 Base Shop items incl. `ItemId.Kaleidoscope`, `ItemId.Squash`, `ItemId.DustOfAppearance`, `ItemId.TeterivBeer` &
+`ItemId.DoomShroom`, `BlackMarketState` incl. `ItemId.BlinkDagger`, `ItemId.Contract` & `ItemId.CraftBeer`), unified
+server-timeline 60 Hz netcode (`GameNet`, `ClientPrediction`, `RemoteInterpolation`, `ServerInputQueue`), lobby/draft +
+3D stage & podium (`MatchMenu`, `LobbyStagePreview`, `MatchPodiumStage`), Codex & Patch Notes (`CodexPanel`,
+`PatchNotesPanel`, `PatchNotesPanel.Archive.cs`, `DescriptionBlocks`), FoW (`FogOfWarView`), 3-style HUD
+(`HudStyleEngine`, `HeroPanel`, `DuelTopBar`, `ScoreboardPanel`, `HudMinimap`, `UnitBars`, `UnitBars.AmmoDrum.cs`,
+`UnitBars.ChargeBar.cs`, `UnitBars.RoundRule.cs`, `FirstPersonAimOverlay`, `PlayerInput`, `ContractTargetPanel`,
+`StrictRulesPanel`), outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderFeature.NoirAim.cs`,
+`Assets/Fbt/View/Resources/NoirAim.shader`, `Assets/Fbt/View/Resources/HeroTranslucent.shader`, `GameCursor`), F10 dummy
+(`TrainingDummyState`, `GameNet.ShowHitboxes`, `GameNet.PreviewPodium`), FBX/VFX/MDX pipelines (`VmdlModelImporter`,
+`BillyFpsImporter`, `VfxPlayer`, `MdxInstance`, `VfxCatalogGenerator`, `UnitViews.Bisection.cs`), Windows delta launcher
 (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Core.Tests`, `Fbt.View.Tests`).
 
 ## Last session (2026-12-14)
 
-- **Ricardo balance, Strict Rules violator portrait & interrupt-safety audit** (`ricardo_abilities.kv.txt`, `RicardoQ.cs`,
-  `RicardoW.cs`, `RicardoE.cs`, `RicardoF.cs`, `RicardoR.cs`, `RicardoT.cs`, `RicardoCombo.cs`, `StrictRulesPanel.cs`,
-  `AbilityVisuals.Ricardo.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `RicardoTests.cs`):
-  cut `RicardoT` damage 20% (`3.68 / +1.28 × STR`) and cast shield to LVL 1 (LVL 2 at `10` stacks, stun-immune while
-  intact); lowered `RicardoD.MarkDuration` `25 → 10` s; removed `RicardoF` marked CD reset and gated F / `RicardoDFamily`
-  counter proc on `> 100` received damage; Q/E stun strictly on wall slam; cut `RicardoCombo` G multipliers ~25%;
-  10-stack counter T slams in place (no teleport, halts non-combo dashes); added violator portrait to `StrictRulesPanel`,
-  fixed main-menu 9-Servant dock overlap (`GameHud.uss`) and unfair interrupts across `RicardoF`/`RicardoR`/`RicardoW`/`RicardoE`.
-- **Squash 5000 price & Hei balance tuning** (`squash.kv.txt`, `Items.cs`, `hei_abilities.kv.txt`, `HeiTalents.cs`,
-  `HeiQ.cs`, `HeiW.cs`, `HeiW.Tow.cs`, `HeiW.SpinThrow.cs`, `HeiE.cs`, `HeiF.cs`, `HeiT.cs`, `HeiR.cs`, `HeiCombo.cs`,
-  `HeiDaggerNetwork.cs`, `HeiModifiers.cs`, `Modifier.cs`, `Ability.cs`, `SimulationCombat.cs`, `AbilityVisuals.Hei.cs`,
-  `TalentVisuals.Hei.cs`, `HudModifiers.Hei.cs`, `CodexCatalog.cs`, `PatchNotesPanel.cs`, `SquashTests.cs`,
-  `HeiComboTests.cs`, `HeiDaggerHoverTests.cs`):
-  raised `ItemId.Squash` cost to `5000`; lowered all Hei AGI damage scales by ~15%; raised `HeiCombo.EnemyVisionCap`
-  `500 → 650` u and replaced G prop micro-stuns with an `80%` (`0.85` s) slow (`HeiComboPropSlowModifier`); wired
-  `Ability.OnEnemyDispelled` so basic dispels cancel targeted Yellow 3 `HeiR` and active Red 1 `HeiR.ShadowBursting`;
-  raised airborne W dagger throw multiplier `HeiTalents.DaggerAirThrowRangeMultiplier` `1.20 → 1.55` (`1178` / `1364` u).
-- **Hei porcelain-mask talent tree & playable release** (`Loadouts.cs`, `Talents.cs`, `TalentVisuals.cs`,
-  `TalentVisuals.Hei.cs`, `HeiW.Anchor.cs`, `UnitViews.HeiCombo.cs`, `HeroVisuals.cs`, `TalentPresentationTests.cs`):
-  promoted `Loadouts.Hei` into `Loadouts.PlayableHeroes`, added 3D visible-only `HeiCombo` music, W damage `HeiGrappleState.StunFall`,
-  and sculpted the 14-zone `Painter2D` porcelain mask emblem (`8` White outer plates, `4` Yellow inner plates + cobalt
-  bolt/fang, `2` Red almond eyes).
+- **Bruno Arrivederci Interrupt Stand Cleanup** (`BrunoTArrivederci.cs`, `BrunoStand.cs`, `BrunoT.cs`, `BrunoR.cs`,
+  `UnitViews.Bruno.cs`, `UnitViews.BrunoT.cs`, `UnitViews.BrunoR.cs`, `BrunoTTests.cs`): aborting `BrunoTArrivederci`
+  (or `BrunoT`/`BrunoR`, or stunning Sticky Fingers) resets `BrunoStandCore.Action` to `BrunoStandAction.Idle` and
+  clears `BrunoStandController.AnchorOverrideRemaining`; View clears looping Stand/Bruno action clips on idle/abort.
+- **Metal Bat & Ricardo Counter Threshold (`>= 75`) & Metal Bat Red 1 Balance** (`MetalBatT.cs`, `MetalBatTalents.cs`,
+  `RicardoF.cs`, `metal_bat_abilities.kv.txt`, `ricardo_abilities.kv.txt`, `PatchNotesPanel.cs`, `MetalBatTests.cs`,
+  `RicardoTests.cs`): `>= 75` min damage for `MetalBatTUnbroken.CounterMinDamage` and `RicardoF.CounterMinDamage`
+  (incl. `RicardoDFamily`); trimmed `MetalBatTalents.UnbrokenSpirit` max MR (`15% → 10%`) and STR/10 Spirit (`2.5 → 2.0`).
+- **Displaced Map-Prop Nav Unblocking & Metal Bat Post-Death Bat Fix** (`MapNavGrid.DynamicProps.cs`, `Simulation.cs`,
+  `SimulationProps.cs`, `MapWorld.Obstacles.cs`, `metal_bat.fbtmodel.json`, `Bodygroups.cs`, `UnitViews.StatusFx.cs`,
+  `DynamicPropNavTests.cs`): lazy per-`Simulation` nav overlay clears displaced static-prop footprints; fixed
+  `mesh_bat_dropped` floating after Metal Bat death/respawn via `Bodygroups.ResetToDefaults`.
+- **Bruno E 3-Rift Stagger, `Unzip your ass` Grace & Kit/Talent Audit** (`Bruno*.cs`, `BrunoStand*.cs`,
+  `BrunoTalents.cs`, `BrunoTalentModifiers.cs`, `UnitViews.Bruno*.cs`, `Bruno*Tests.cs`): 3 sequential `BrunoE`
+  zippers (`0.10` s stagger), `0.50` s `BrunoZipperMarkModifier.DetonateGraceRemaining`, all 14 Bruno talents,
+  Magical Q/W damage, `BrunoStandBarrier` shatter fix, and portal/talent edge cases.
 
 ## Not committed
 
-- Pre-existing local `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`, `Assets/Settings/PC_RPAsset.asset`,
-  `Packages/packages-lock.json`, and `ProjectSettings/`.
+- Untracked Bruno assets/VFX/Core/View/tests (`Assets/Art/Heroes/bruno/`, `Assets/Art/Audio/Resources/Audio/Bruno/`,
+  `Assets/Data/Resources/npc/heroes/bruno/`, `Assets/Fbt/Core/Heroes/Bruno/`, `BrunoTalents.cs`, `Bruno*Vfx*`,
+  `UnitViews.Bruno*.cs`, `UnitBars.ChargeBar.cs`, `HudModifiers.Bruno.cs`, `BrunoStandBarrier.shader`,
+  `AbilityVisuals.Bruno.cs`, `TalentVisuals.Bruno.cs`, `Bruno*Tests.cs`), `MapNavGrid.DynamicProps.cs`,
+  `DynamicPropNavTests.cs` + Core/View/model/doc edits.
+- Pre-existing local `Assets/Fbt/View/Resources/Hud/Fonts/*.asset`, `Assets/Settings/PC_RPAsset.asset`, and `ProjectSettings/`.
 
 ## Open threads, in order
 
-1. 2-player MPPM feel & Fog-of-War check of **Hei** (playable draft/Codex, spatial 3D combo music, W damage stun-fall,
-   night vision cap, Fake Death, Red 1 shadow), **Ricardo** (W/T/G feel, Strict Rules banner/A-blink, OST) & **Billy the Kid** (Red 1 FPS 3D jumps, Red 2 Quickdraw, FPS Master/Len).
-2. MPPM / 2-PC feel check of Unified Server Timeline netcode (click responsiveness at 40–100 ms RTT, honest ping, projectile smoothness).
-3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) placeholder WC3 VFX.
+1. Add **Bruno Bucciarati** relic (when designed) + in-game visual/feel verification of Bruno kit & all 14 talents.
+2. 2-player MPPM feel & FoW check of **Bruno**, **Hei**, **Ricardo**, **Billy the Kid**, and Unified Server Timeline.
+3. Design Shirou Stage 7 **Unlimited Blade Works (UBW)** when requested; rework **Vespa F** (`VespaF`) WC3 VFX.

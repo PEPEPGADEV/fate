@@ -31,13 +31,14 @@ namespace Fbt.Core
         public const int CueCounterTrigger = 5;
         public const int CueCounterHitBase = 100;
         public const float CounterEBaseStun = 0.40f;
+        public const float DefaultCounterMinDamage = 75f;
 
         public int CombatLevel { get; set; } = 2;
         public float GuardDuration { get; private set; } = 1.50f;
         public float BarrierMissingHpPct { get; private set; } = 18f;
         public float BarrierMinAmount { get; private set; } = 140f;
         public float BarrierDuration { get; private set; } = 3.0f;
-        public float CounterMinDamage { get; private set; } = 100f;
+        public float CounterMinDamage { get; private set; } = DefaultCounterMinDamage;
         public float CounterMaxRange { get; private set; } = 950f;
         public float CounterDashSpeed { get; private set; } = 1850f;
         public float CounterDashMaxDuration { get; private set; } = 0.50f;
@@ -74,7 +75,7 @@ namespace Fbt.Core
                 BarrierMissingHpPct = Math.Clamp(Kv1.Float(v, "barrier_missing_hp_pct", 18f), 0f, 80f),
                 BarrierMinAmount = Math.Max(0f, Kv1.Float(v, "barrier_min_amount", 140f)),
                 BarrierDuration = Math.Max(0.5f, Kv1.Float(v, "barrier_duration", 3.0f)),
-                CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", 100f)),
+                CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", DefaultCounterMinDamage)),
                 CounterMaxRange = Math.Max(200f, Kv1.Float(v, "counter_max_range", 950f)),
                 CounterDashSpeed = Math.Max(500f, Kv1.Float(v, "counter_dash_speed", 1850f)),
                 CounterDashMaxDuration = Math.Max(0.15f, Kv1.Float(v, "counter_dash_max_duration", 0.50f)),
@@ -145,7 +146,7 @@ namespace Fbt.Core
         }
 
         bool MeetsCounterDamageThreshold(float amount) =>
-            CounterMinDamage > 0f ? amount > CounterMinDamage + 1e-4f : amount > 0f;
+            CounterMinDamage > 0f ? amount >= CounterMinDamage - 1e-4f : amount > 0f;
 
         /// <summary>Invoked by Red talent "The Family" («БРАТАААН!») when protecting an ally at 10 stacks.</summary>
         internal void TriggerFreeCounterFromFamily(Simulation sim, Unit caster, Unit attacker, float receivedDamage)

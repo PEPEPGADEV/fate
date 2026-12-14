@@ -120,8 +120,19 @@ namespace Fbt.Core
             get
             {
                 if (IsHiddenByItem) return true;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].HidesFromMap) return true;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IsHiddenFromMapActive(this)) return true;
+                return false;
+            }
+        }
+        public bool SharesOwnerHealth
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].SharesOwnerHealth) return true;
                 return false;
             }
         }
@@ -615,6 +626,17 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>True when a root/airborne-lock modifier blocks walking and dash abilities without stunning.</summary>
+        public bool IsRooted
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].Roots) return true;
+                return false;
+            }
+        }
+
         public float MaxStunRemaining
         {
             get
@@ -802,14 +824,26 @@ namespace Fbt.Core
             }
         }
 
-        internal float AbsorbBarrierDamage(float amount)
+        internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
         {
             if (!(amount > 0f)) return 0f;
             float remaining = amount;
             for (int i = 0; i < modifiers.Count && remaining > 1e-4f; i++)
             {
-                float absorbed = modifiers[i].AbsorbBarrier(remaining);
+                float absorbed = modifiers[i].AbsorbBarrier(sim, remaining, this, source, isDamageOverTime, attackTravel);
                 if (absorbed > 0f) remaining -= absorbed;
+            }
+            return amount - remaining;
+        }
+
+        internal float RefundBarrierDamage(float amount)
+        {
+            if (!(amount > 0f)) return 0f;
+            float remaining = amount;
+            for (int i = 0; i < modifiers.Count && remaining > 1e-4f; i++)
+            {
+                float refunded = modifiers[i].RefundBarrier(remaining);
+                if (refunded > 0f) remaining -= refunded;
             }
             return amount - remaining;
         }

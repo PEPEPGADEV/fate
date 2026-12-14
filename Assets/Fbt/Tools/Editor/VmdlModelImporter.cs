@@ -68,6 +68,8 @@ namespace Fbt.Tools
             public bool bakeStaticBones;
             public float fadeIn = 0.2f;
             public float fadeOut = 0.2f;
+            public float[] offsetRotation;
+            public float[] offsetTranslation;
             public UnityBodygroupDto[] bodygroups;
             public UnityTimeKeyDto[] timeMap;
         }
@@ -207,6 +209,15 @@ namespace Fbt.Tools
                         FadeIn = c.fadeIn >= 0f ? c.fadeIn : 0.2f,
                         FadeOut = c.fadeOut >= 0f ? c.fadeOut : 0.2f,
                     };
+                    if ((c.offsetRotation != null && c.offsetRotation.Length >= 3)
+                        || (c.offsetTranslation != null && c.offsetTranslation.Length >= 3))
+                    {
+                        clip.HasAnimOffset = true;
+                        if (c.offsetRotation != null && c.offsetRotation.Length >= 3)
+                            clip.OffsetRotationXyz = new System.Numerics.Vector3(c.offsetRotation[0], c.offsetRotation[1], c.offsetRotation[2]);
+                        if (c.offsetTranslation != null && c.offsetTranslation.Length >= 3)
+                            clip.OffsetTranslation = new System.Numerics.Vector3(c.offsetTranslation[0], c.offsetTranslation[1], c.offsetTranslation[2]);
+                    }
                     if (c.bodygroups != null)
                     {
                         foreach (var bg in c.bodygroups)
@@ -665,15 +676,26 @@ namespace Fbt.Tools
         {
             var bindings = AnimationUtility.GetCurveBindings(clip);
             string rootBone = bindings
-                .Where(b => b.type == typeof(Transform) && !string.IsNullOrEmpty(b.path) && !b.path.Contains('/'))
+                .Where(b => b.type == typeof(Transform) && !string.IsNullOrEmpty(b.path)
+                    && b.propertyName == "m_LocalRotation.x")
                 .Select(b => b.path)
+                .Distinct()
+                .OrderBy(p => p.Count(ch => ch == '/'))
                 .FirstOrDefault();
             if (string.IsNullOrEmpty(rootBone)) return;
             var rot = c.OffsetRotationXyz;
-            var qOffset = Quaternion.AngleAxis(-rot.Z, Vector3.up)
+            var qWorld = Quaternion.AngleAxis(-rot.Z, Vector3.up)
                 * Quaternion.AngleAxis(rot.Y, Vector3.right)
                 * Quaternion.AngleAxis(-rot.X, Vector3.forward);
-            var tOffset = new Vector3(-c.OffsetTranslation.Y, c.OffsetTranslation.Z, c.OffsetTranslation.X) * scale;
+            var tWorld = new Vector3(-c.OffsetTranslation.Y, c.OffsetTranslation.Z, c.OffsetTranslation.X) * scale;
+
+            var boneTr = root != null ? root.transform.Find(rootBone) : null;
+            var parentRot = boneTr != null && boneTr.parent != null
+                ? Quaternion.Inverse(root.transform.rotation) * boneTr.parent.rotation
+                : Quaternion.identity;
+            var invParent = Quaternion.Inverse(parentRot);
+            var qOffset = invParent * qWorld * parentRot;
+            var tOffset = invParent * tWorld;
 
             EditorCurveBinding RotB(string prop) => EditorCurveBinding.FloatCurve(rootBone, typeof(Transform), prop);
             var rx = AnimationUtility.GetEditorCurve(clip, RotB("m_LocalRotation.x"));

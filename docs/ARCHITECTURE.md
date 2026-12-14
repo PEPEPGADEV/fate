@@ -26,7 +26,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   SimulationState.cs, SimulationState.Units.cs, SimulationItems.cs,
   SimulationItems.Deployables.cs, `SimulationMatch.cs`), `Strashilka.cs` (`StrashilkaMineAbility`,
   `StrashilkaHunterAbility`), `Unit`, `Ability`, `Modifier`, `Loadouts` (`Loadouts.Ikki`,
-  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`, `Loadouts.Billy`, `Loadouts.Ricardo`, `Loadouts.Hei`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
+  `Loadouts.Zenitsu`, `Loadouts.Vespa`, `Loadouts.LiShuwen`, `Loadouts.LeiHeng`, `Loadouts.MetalBat`, `Loadouts.Billy`, `Loadouts.Ricardo`, `Loadouts.Hei`, `Loadouts.Bruno`, `Loadouts.BrunoStand`), `HeroData`, `TrainingDummyState`, `MapPropDef`.
 - **World & Clocks**: fixed `Simulation.TickRate` (60 Hz), game units (`100 = 1 m`), and
   server-authoritative `Simulation.Paused` (`Simulation.PauseTeam`). Every timer
   decrements by `Simulation.TickDt` × `Unit.TimeScale` (`Unit.BaseTimeScale` ×
@@ -44,7 +44,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `Unit.AttackSwingRemaining`, and `Unit.IsDisarmed`. `IAmmoDrumAbility`, `IEnemyCastReactionAbility`,
   `IFirstPersonAimAbility`, `IFirstPersonModeAbility`, `IBountyHunterAbility`, `IHeroKillListener`,
   `IAllyDamageListener`, `IAllyDamageInterceptor`, `ICastAndItemObserver`, `IRoundRuleAbility`,
-  `IEnemyHeroPickerAbility`, `Ability.IsInstantToggle`, `Ability.CanSteerActive`, `Ability.PrefersAllyTarget`,
+  `IEnemyHeroPickerAbility`, `ISurfaceAnchorAbility`, `IPlacementLinkPreviewAbility`, `IGroundZoneInteractAbility`, `Unit.SharesOwnerHealth`, `Simulation.HealthPoolUnit`,
+  `Ability.IsInstantToggle`, `Ability.CanSteerActive`, `Ability.PrefersAllyTarget`,
   `Ability.OnOwnerOrder`, `Ability.OptionalUnitTargetRangeFor`, `OrderKind.WeaponSwitch`,
   `Modifier.CooldownTickRateMultiplier`, `Modifier.DisablesTeleport` (`Unit.IsTeleportLocked`),
   `Modifier.VisionRadiusBonus`, `Modifier.VisionRadiusCap`, `Modifier.IgnoresMoveSpeedSlows`,
@@ -65,26 +66,21 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   2.0 s unstunned auto-heal, and combo DPS tracking).
 - **Masters & Match (`Assets/Fbt/Core/Masters`, `Assets/Fbt/Core/Match`)**: each hero pairs with
   a `UnitKind.Master` (`MasterCore`, `MasterState.Parked`, `MasterState.Active`, `MasterState.Downed`, `MasterState.LenLastStand`)
-  sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, target
-  `12` wins, `RoundState.DefaultBuyTime` 5 s pre-round buy phase with base-radius movement clamp,
-  round-start full hero health & `RoundStartHasteModifier` `+300` move speed for `15` s paused during
-  Buy Phase via `RoundState.RoundStartMoveSpeedBonus` / `RoundState.RoundStartMoveSpeedDuration`,
-  `RoundState.SellGraceDuration` 10 s full-refund window, `RoundEndReason`, `Simulation.Rematch`,
-  dynamic `5 × 3` score-shifted capture zones with `RoundState.DefaultZoneActivationDelay` (25 s)
-  and `RoundState.ZoneCaptureTime` (20 s), base shop, Grail shards, relic locks via `Ability.IsLocked`),
-  `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`, `ItemCatalog.IsBuyableAnywhere`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle
-  6+6 item slots (no player-to-player transfer), pre-cast turn alignment (`Unit.PendingItemSlot`), stack merging,
-  `Simulation.IsInOwnBase` (stash access/overflow) vs `Simulation.IsInBaseShop` (own or enemy base `1×` shop & main-slot sales; `RoundState.RemoteShopPriceMultiplier` `1.5×` remote consumables into main slots only),
-  `Simulation.SellItem`/`Simulation.DiscardItem`, and `OrderKind.UseItem`,
-  `BlackMarketState` runs Kiritsugu's auction/exclusives, and `TalentCatalog` (`Talents.cs`,
-  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`..`TalentCatalog.RicardoTree`, `TalentCatalog.HeiTree`,
+  sharing Seal economy (`Loadouts.PlayableMasters`). `RoundState` tracks rounds (`120` s, `12` wins,
+  `RoundState.DefaultBuyTime` 5 s buy phase, round-start heal & `RoundStartHasteModifier` via
+  `RoundState.RoundStartMoveSpeedBonus` / `RoundState.RoundStartMoveSpeedDuration`, `RoundState.SellGraceDuration` 10 s refund,
+  `RoundEndReason`, `Simulation.Rematch`, `5 × 3` capture zones with `RoundState.DefaultZoneActivationDelay` / `RoundState.ZoneCaptureTime`,
+  base shop, Grail shards, relic locks via `Ability.IsLocked`), `ItemCatalog` (`ItemCatalog.IsSellable`, `ItemCatalog.IsDroppable`,
+  `ItemCatalog.IsBuyableAnywhere`, `ItemCatalog.MaxStackCharges`) / `Unit.Inventory` handle 6+6 slots, `Unit.PendingItemSlot`,
+  `Simulation.IsInOwnBase`, `Simulation.IsInBaseShop` (`RoundState.RemoteShopPriceMultiplier`), `Simulation.SellItem`/`Simulation.DiscardItem`,
+  and `OrderKind.UseItem`, `BlackMarketState` runs Kiritsugu's auction/exclusives, and `TalentCatalog` (`Talents.cs`,
+  `TalentTier`, `TalentNodeDef`, `TalentCatalog.VespaTree`..`TalentCatalog.BrunoTree`,
   `TalentCatalog.TryGetUnavailableReason`, `Unit.TalentMask`, `Unit.LostRoundWhiteTalentsGranted`,
   `Unit.GrailYellowTalentGranted`, `Simulation.AddTalentCurrency`, `Simulation.UnlockTalent`, `Simulation.ResetTalents`)
-  defines 14-node (8 White / 4 Yellow / 2 Red) trees (`TalentNodeDef.ExclusiveGroup`, +1 White/lost round up to `8`,
-  +1 Yellow on first Grail shard via `Simulation.AddHolyGrailShards`, total `2` Yellow with relic). `Unit.Barrier`,
-  `Unit.IncomingDamageMultiplier`,
-  `Unit.OutgoingDamageMultiplier`, `Unit.PreventsMasterReturn`, `ITremorBurstListener`,
-  and `Simulation.HasTeamTargetReveal` provide shield, damage-amp, Master-lock, Tremor, and reveal hooks.
+  defines 14-node trees (`TalentNodeDef.ExclusiveGroup`, `Simulation.AddHolyGrailShards`). `Unit.Barrier`,
+  `Unit.IncomingDamageMultiplier`, `Unit.OutgoingDamageMultiplier`, `Unit.PreventsMasterReturn`, `ITremorBurstListener`,
+  `IOverheadChargeBarAbility`, `IHiddenItemCastOriginAbility`, `IAllyGroundZoneInteractAbility`,
+  `Simulation.HasTrueSightAtPoint`, and `Simulation.HasTeamTargetReveal` provide combat/UI/portal/reveal hooks.
 - **Replication**: `Simulation.IsAuthority` gates damage/modifiers in mirrors;
   `Simulation.WriteState` and `Simulation.ReadState` serialize full binary state with bitmasks.
   Details: docs/API_INDEX.md, docs/ABILITIES.md.
@@ -131,8 +127,8 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 ## View & HUD (`Assets/Fbt/View`, `Assets/Fbt/View/Resources/Hud`)
 
 - **World View**: `UnitViews` (`UnitViews.cs`, `UnitViews.Events.cs`, `UnitViews.FxHelpers.cs`, `UnitViews.StatusFx.cs`,
-  per-hero `UnitViews.*.cs` incl. Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat + `Assets/Fbt/View/Vfx/MetalBatDemonAura.shader`,
-  Hei, Billy + `Assets/Fbt/View/Vfx/BillyBulletTrail.shader` / `Assets/Fbt/View/Vfx/BillyBullet.shader`, Ricardo + `UnitViews.RicardoVfx.cs` / `UnitViews.RicardoAudio.cs`,
+  per-hero `UnitViews.*.cs` incl. Ikki, Zenitsu, Vespa, Li Shuwen, Lei Heng, Metal Bat, Hei, Billy, Ricardo,
+  Bruno (`UnitViews.Bruno.cs`, `UnitViews.BrunoTalents.cs`, `UnitViews.BrunoE.cs`, `UnitViews.BrunoBarrier.cs`, `BrunoStandBarrier.shader`, `BrunoZipperVfx.cs`, `BrunoKatakanaVfx.cs`, `BrunoBodyZipperVfx.cs`, `BrunoBodyZipperVfx.Geometry.cs`),
   `MapPropViews.cs`, `UnitViews.Decapitation.cs`, `UnitViews.Bisection.cs`, `MeshBisector.cs`, `MeshBisector.Caps.cs`,
   `Assets/Fbt/View/Resources/BisectionCut.shader`, `UnitViews.Masters.cs`, `UnitViews.Items.cs`), `PredictedEventFilter`
   (per-unit predicted `SimEvent` deduplication across rollback tick shifts), `FogOfWarView`
@@ -152,10 +148,9 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   dedicated AfterRenderingTransparents translucent-hero pass (after skybox/water/rings and before
   `VfxRenderFeature`) running the 2-pass `Assets/Fbt/View/Resources/HeroTranslucent.shader`
   (whole-unit depth pre-pass + UniversalFragmentPBR with optical-cloak stealth Fresnel), Pass 5 ("RendSpace") screen shear, Passes 8–9 ("SumiEPass") silhouette mask + sumi-e ink calligraphy / inverted manga impact-frame composite, and `Assets/Fbt/View/Resources/NoirAim.shader` (`NoirAimPass`: monochrome noir world, exposed color-pop & through-wall X-ray enemies, and camera-local first-person revolver viewmodel); stunned units instead show the overhead `AbilityVisual.StunEffect` particle. `WorldScale` converts between
-  simulation and Unity coordinates. `FollowCamera` tracks free pan/edge-pan/lock, wheel zoom, and
-  60 Hz WC3 shake; `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`, `PlayerInput.Grapple.cs`) handles `CastMode`
-  casting, `IVectorBounceAbility` hold-to-vector ricochet preview/casting, `IGrappleAnchorAbility` 3D obstacle/rooftop raycasting (`MapWorld.TryRayObstacleWithSnap`), hover target picking, hardware MOBA cursors (`GameCursor`), range/AoE reticles, and
-  Hero/Master switching.
+  simulation and Unity coordinates. `FollowCamera` tracks free/edge pan, lock, zoom, and 60 Hz WC3 shake;
+  `PlayerInput` (PlayerInput.cs, PlayerInput.Overlays.cs, `PlayerInput.Vector.cs`, `PlayerInput.Grapple.cs`) handles `CastMode`
+  casting, `IVectorBounceAbility`, `IGrappleAnchorAbility` (`MapWorld.TryRayObstacleWithSnap`), `ISurfaceAnchorAbility` (`MapWorld.TryRayObstacle`), `IPlacementLinkPreviewAbility` (`GameHud.AimOverlays.cs`), hover picking, `GameCursor`, reticles, and Hero/Master switching.
 - **Visual Definitions & Settings**: `AbilityVisual` (`AbilityVisuals.cs` and hero/master partials),
   `HeroVisual`, `ItemVisual`, `DescriptionBlocks` (`DescriptionBlocks.cs`: reusable structured tooltip/Codex/talent
   cards with ability-icon chips, 2-column stat grids, blue recast blocks, and tier-colored talent callouts), and
@@ -184,7 +179,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
   `HudSurfaceTextures`; `HudChrome.cs`: `ChamferFrame`; `HudBars.cs`: `GradientBar`, `SealPipsView`;
   SDF fonts in `Assets/Fbt/View/Resources/Hud/Fonts` and fallback crests in `Assets/Fbt/View/Resources/Hud/Icons`),
   `BlackMarketPanel`, fullscreen `TalentTreePanel` (right-column inspector;
-  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`, `TalentVisuals.Billy.cs`, `TalentVisuals.Ricardo.cs`, `TalentVisuals.Hei.cs`), and `UnitBars` (`UnitBars.AmmoDrum.cs` via `IAmmoDrumAbility`, `UnitBars.RoundRule.cs` via `IRoundRuleAbility`), projects
+  `TalentTreePanel.cs`, `TalentTreePanel.Detail.cs`, `TalentVisual`, `TalentVisuals.cs`, `TalentVisuals.Vespa.cs`, `TalentVisuals.LiShuwen.cs`, `TalentVisuals.Ikki.cs`, `TalentVisuals.Zenitsu.cs`, `TalentVisuals.LeiHeng.cs`, `TalentVisuals.LeiHengSword.cs`, `TalentVisuals.MetalBat.cs`, `TalentVisuals.Billy.cs`, `TalentVisuals.Ricardo.cs`, `TalentVisuals.Hei.cs`, `TalentVisuals.Bruno.cs`), and `UnitBars` (`UnitBars.AmmoDrum.cs` via `IAmmoDrumAbility`, `UnitBars.RoundRule.cs` via `IRoundRuleAbility`), projects
   ground/overhead overlays, `GameNet.ShowHitboxes` combat hitboxes, and animated ground click
   indicators (`GameHud.ShowGroundClick`) in `GameHud.LateUpdate`, and exposes `GameNet.PreviewSpeed`
   (0.1–1.0 slow motion).
@@ -227,7 +222,7 @@ Code is in `Assets/Fbt`, one folder and asmdef per assembly.
 ## Map (`Assets/Fbt/Core/Map`, `Assets/Fbt/View/Map`, `Assets/Fbt/Tools/Editor/Map`)
 
 - **Nav Grid (`Fbt.Core`)**: `MapNavGrid` (MapNavGrid.cs, MapNavGrid.Dash.cs, MapNavGrid.Sight.cs,
-  MapNavGrid.Serialization.cs) loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`). The optional JUMP
+  MapNavGrid.Serialization.cs, `MapNavGrid.DynamicProps.cs`) loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`). The optional JUMP
   trailer stores absolute obstacle tops and blocked cells for `MapNavGrid.CanTraverseJump`. Air movement
   sweeps the unit footprint at its simulated foot height. Billy validates the arc to walkable ground in the same connected component before entering a gap. Snapshots carry his exit point and crossing speed. The grid also exposes
   `MapNavGrid.GroundHeight` (32u), walkability/trees/`MapNavGrid.NavSightBlocked`/`MapNavGrid.NavDashPassable` (64u),

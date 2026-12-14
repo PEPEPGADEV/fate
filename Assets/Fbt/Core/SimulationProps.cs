@@ -10,7 +10,86 @@ namespace Fbt.Core
         public const int MaxTemporaryDynamicProps = 32;
 
         readonly List<DynamicMapProp> dynamicProps = new List<DynamicMapProp>(16);
+        readonly ulong[] appliedDisplacedStaticProps = new ulong[MapNavGrid.StaticPropMaskWords];
+        readonly ulong[] scratchDisplacedStaticProps = new ulong[MapNavGrid.StaticPropMaskWords];
         int nextTempPropId = DynamicMapProp.TempIdBase;
+
+        void ResetAppliedStaticPropNavMask() =>
+            Array.Clear(appliedDisplacedStaticProps, 0, appliedDisplacedStaticProps.Length);
+
+        static int TrailingZeroCount64(ulong v)
+        {
+            int count = 0;
+            while ((v & 1UL) == 0UL) { v >>= 1; count++; }
+            return count;
+        }
+
+        internal void SyncDynamicPropNav()
+        {
+            if (baseNav == null || !baseNav.IsLoaded || baseNav.PropCount == 0)
+            {
+                dynamicNavActive = false;
+                return;
+            }
+
+            int staticCount = Math.Min(baseNav.PropCount, MapNavGrid.MaxProps);
+            Array.Clear(scratchDisplacedStaticProps, 0, scratchDisplacedStaticProps.Length);
+            bool anyDisplaced = false;
+            for (int i = 0; i < dynamicProps.Count; i++)
+            {
+                int id = dynamicProps[i].Id;
+                if ((uint)id < (uint)staticCount)
+                {
+                    scratchDisplacedStaticProps[id >> 6] |= 1UL << (id & 63);
+                    anyDisplaced = true;
+                }
+            }
+
+            bool anyRemoved = false;
+            bool anyAdded = false;
+            for (int w = 0; w < appliedDisplacedStaticProps.Length; w++)
+            {
+                ulong oldBits = appliedDisplacedStaticProps[w];
+                ulong newBits = scratchDisplacedStaticProps[w];
+                if ((oldBits & ~newBits) != 0UL) anyRemoved = true;
+                if ((newBits & ~oldBits) != 0UL) anyAdded = true;
+            }
+            if (!anyRemoved && !anyAdded) return;
+
+            if (!anyDisplaced)
+            {
+                dynamicNav?.ResetDynamicOverlay();
+                dynamicNavActive = false;
+                Array.Clear(appliedDisplacedStaticProps, 0, appliedDisplacedStaticProps.Length);
+                return;
+            }
+
+            if (dynamicNav == null)
+                dynamicNav = baseNav.CreateDynamicOverlay();
+
+            if (anyRemoved)
+            {
+                dynamicNav.ResetDynamicOverlay();
+                Array.Clear(appliedDisplacedStaticProps, 0, appliedDisplacedStaticProps.Length);
+            }
+
+            for (int w = 0; w < scratchDisplacedStaticProps.Length; w++)
+            {
+                ulong toApply = anyRemoved
+                    ? scratchDisplacedStaticProps[w]
+                    : (scratchDisplacedStaticProps[w] & ~appliedDisplacedStaticProps[w]);
+                while (toApply != 0UL)
+                {
+                    int bit = TrailingZeroCount64(toApply);
+                    toApply &= toApply - 1UL;
+                    int propId = (w << 6) | bit;
+                    if (propId < staticCount)
+                        dynamicNav.UnblockStaticPropFootprint(propId, scratchDisplacedStaticProps);
+                }
+                appliedDisplacedStaticProps[w] = scratchDisplacedStaticProps[w];
+            }
+            dynamicNavActive = true;
+        }
 
         public IReadOnlyList<DynamicMapProp> DynamicProps => dynamicProps;
 
@@ -126,6 +205,7 @@ namespace Fbt.Core
                 Team = owner?.Team ?? -1,
             };
             dynamicProps.Add(dp);
+            SyncDynamicPropNav();
             return dp;
         }
 
@@ -169,6 +249,7 @@ namespace Fbt.Core
                 Radius = def.Radius,
             };
             dynamicProps.Add(dp);
+            SyncDynamicPropNav();
             return dp;
         }
 
@@ -189,6 +270,7 @@ namespace Fbt.Core
                         Radius = def.Radius,
                     };
                     dynamicProps.Add(dp);
+                    SyncDynamicPropNav();
                 }
                 else
                 {
@@ -234,6 +316,7 @@ namespace Fbt.Core
                     YawRad = def.YawRad,
                     Radius = def.Radius,
                 });
+                SyncDynamicPropNav();
             }
         }
 
@@ -286,7 +369,9 @@ namespace Fbt.Core
         {
             dynamicProps.Clear();
             nextTempPropId = DynamicMapProp.TempIdBase;
+            SyncDynamicPropNav();
             ResetElectrifiedProps();
+            ClearDustTrueSightZones();
         }
 
         void StepDynamicProps()
@@ -686,6 +771,7 @@ namespace Fbt.Core
                 }
                 dynamicProps.Add(dp);
             }
+            SyncDynamicPropNav();
             ReadElectrifiedProps(r);
         }
     }

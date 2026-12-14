@@ -823,6 +823,110 @@ namespace Fbt.View.Tests
         }
 
         [Test]
+        public void TalentTreePanel_BrunoStandEmblemLayoutHasNonOverlappingNodesAndHitTesting()
+        {
+            var uxml = Resources.Load<VisualTreeAsset>("Hud/GameHud");
+            Assert.IsNotNull(uxml);
+            var root = uxml.CloneTree();
+
+            var panel = new TalentTreePanel(root, null);
+            var sim = new Simulation();
+            var bruno = sim.Spawn(0, Vector2.Zero, 2000f, 325f, Loadouts.Bruno);
+
+            panel.Open();
+            panel.Update(sim, bruno);
+
+            var nodesLayer = root.Q("talent-nodes-layer");
+            Assert.IsNotNull(nodesLayer);
+            Assert.IsTrue(nodesLayer.ClassListContains("compact-nodes"), "Bruno Stand emblem should enable compact node styling.");
+            Assert.IsTrue(nodesLayer.ClassListContains("emblem-pins"), "Bruno Stand emblem should render minimal marker pins with direct shape hit-testing.");
+            Assert.IsTrue(TalentVisual.UsesEmblemHitTest(Loadouts.Bruno));
+
+            const float stageW = 778f, stageH = 450f;
+            var stageRect = new Rect(0f, 0f, stageW, stageH);
+            var tree = TalentCatalog.BrunoTree;
+            Assert.AreSame(tree, TalentCatalog.TreeForHero(Loadouts.Bruno));
+            var rects = new Rect[tree.Length];
+            for (int i = 0; i < tree.Length; i++)
+            {
+                var node = root.Q($"talent-node-{i}");
+                Assert.IsNotNull(node, $"Missing Bruno talent node #{i}");
+                Assert.AreEqual(PickingMode.Ignore, node.pickingMode, $"Emblem marker pin {i} should pass pointer events to stage hit-test.");
+                var pos = TalentVisual.MapNodePosition(Loadouts.Bruno, tree[i], stageW, stageH);
+                Assert.AreEqual(i, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, pos), $"HitTest should resolve anchor of Bruno node #{i}.");
+                float size = TalentVisual.NodeSize(Loadouts.Bruno, tree[i].Tier, stageW, stageH);
+                rects[i] = new Rect(pos.x - size * 0.5f, pos.y - size * 0.5f, size, size);
+                Assert.GreaterOrEqual(rects[i].xMin, 0f, $"Bruno node {i} overflows left edge.");
+                Assert.LessOrEqual(rects[i].xMax, stageW, $"Bruno node {i} overflows right edge.");
+                Assert.GreaterOrEqual(rects[i].yMin, 0f, $"Bruno node {i} overflows top edge.");
+                Assert.LessOrEqual(rects[i].yMax, stageH, $"Bruno node {i} overflows bottom edge.");
+            }
+            for (int a = 0; a < rects.Length; a++)
+            {
+                for (int b = a + 1; b < rects.Length; b++)
+                    Assert.IsFalse(rects[a].Overlaps(rects[b]), $"Bruno talent nodes {a} and {b} overlap ({rects[a]} vs {rects[b]}).");
+            }
+
+            // Mirror symmetry around x = 0.5 across all 7 Sticky Fingers bust pairs.
+            int[,] mirrorPairs = { { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }, { 8, 10 }, { 9, 11 }, { 12, 13 } };
+            for (int r = 0; r < mirrorPairs.GetLength(0); r++)
+            {
+                var l = tree[mirrorPairs[r, 0]];
+                var ri = tree[mirrorPairs[r, 1]];
+                Assert.AreEqual(1f, l.LayoutX + ri.LayoutX, 1e-4f, $"Bruno bust pair {l.Index}/{ri.Index} should mirror X.");
+                Assert.AreEqual(l.LayoutY, ri.LayoutY, 1e-4f, $"Bruno bust pair {l.Index}/{ri.Index} should share Y.");
+            }
+
+            // Verify custom textured backdrop builds cleanly inside stage bounds for Bruno and stays off for DefaultTree.
+            Assert.IsTrue(TalentVisual.TryBuildCustomBackdrop(Loadouts.Bruno, stageRect, 0, TalentCatalog.ValidMask, -1, -1, out var brunoTex, out var brunoBounds));
+            Assert.IsNotNull(brunoTex);
+            Assert.Greater(brunoBounds.width, 100f);
+            Assert.Greater(brunoBounds.height, 100f);
+            Assert.IsFalse(TalentVisual.TryBuildCustomBackdrop(Loadouts.Proto, stageRect, 0, TalentCatalog.ValidMask, -1, -1, out _, out _));
+
+            // Direct pixel shape hit-testing away from gem pins: fists, biceps, pauldrons, visor halves, helmet domes, chest/abs/belt, and empty corners.
+            static UnityEngine.Vector2 StandPos(float nx, float ny) =>
+                TalentVisual.MapNodePosition(Loadouts.Bruno, new TalentNodeDef(0, "", TalentTier.White, 1, null, nx, ny), stageW, stageH);
+
+            Assert.AreEqual(0, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.435f, 0.130f)));
+            Assert.AreEqual(4, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.565f, 0.130f)));
+            Assert.AreEqual(1, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.390f, 0.510f)));
+            Assert.AreEqual(5, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.610f, 0.510f)));
+            Assert.AreEqual(2, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.400f, 0.720f)));
+            Assert.AreEqual(6, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.600f, 0.720f)));
+            Assert.AreEqual(3, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.390f, 0.910f)));
+            Assert.AreEqual(7, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.610f, 0.910f)));
+            Assert.AreEqual(8, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.435f, 0.245f)));
+            Assert.AreEqual(10, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.565f, 0.245f)));
+            Assert.AreEqual(9, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.268f, 0.520f)));
+            Assert.AreEqual(11, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.732f, 0.520f)));
+            Assert.AreEqual(12, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.125f, 0.490f)));
+            Assert.AreEqual(12, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.265f, 0.650f)));
+            Assert.AreEqual(13, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.875f, 0.490f)));
+            Assert.AreEqual(13, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, StandPos(0.735f, 0.650f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, new UnityEngine.Vector2(8f, 8f)));
+            Assert.AreEqual(-1, TalentVisual.HitTestCustomStage(Loadouts.Bruno, stageRect, new UnityEngine.Vector2(stageW - 8f, stageH - 8f)));
+
+            // Verify Yellow non-exclusion and Red arm mutual exclusion in UI classes.
+            Assert.IsTrue(sim.AddTalentCurrency(bruno, TalentTier.Yellow, 4));
+            Assert.IsTrue(sim.AddTalentCurrency(bruno, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(bruno, 8));
+            Assert.IsTrue(sim.UnlockTalent(bruno, 12));
+            panel.Update(sim, bruno);
+
+            foreach (int availYellowIdx in new[] { 9, 10, 11 })
+            {
+                var el = root.Q($"talent-node-{availYellowIdx}");
+                Assert.IsFalse(el.ClassListContains("state-excluded"), $"Bruno yellow {availYellowIdx} must NOT be excluded.");
+                Assert.IsTrue(el.ClassListContains("state-available"), $"Bruno yellow {availYellowIdx} should remain state-available.");
+            }
+            var excludedRed = root.Q("talent-node-13");
+            Assert.IsTrue(excludedRed.ClassListContains("state-excluded"), "Bruno right Red arm should show state-excluded.");
+            Assert.IsFalse(excludedRed.ClassListContains("state-available"));
+            Assert.AreEqual("✕", excludedRed.Q<Label>(className: "talent-node-badge").text);
+        }
+
+        [Test]
         public void TalentTreePanel_StaysHeroAgnostic()
         {
             string viewDir = Path.GetFullPath(Path.Combine(Application.dataPath, "Fbt/View"));
@@ -835,6 +939,7 @@ namespace Fbt.View.Tests
             Assert.IsFalse(code.Contains("MetalBat"), "TalentTreePanel.cs must stay hero-agnostic (no MetalBat references).");
             Assert.IsFalse(code.Contains("Billy"), "TalentTreePanel.cs must stay hero-agnostic (no Billy references).");
             Assert.IsFalse(Regex.IsMatch(code, @"\bHei\b") || code.Contains("HeiTalents"), "TalentTreePanel.cs must stay hero-agnostic (no Hei references).");
+            Assert.IsFalse(code.Contains("Bruno"), "TalentTreePanel.cs must stay hero-agnostic (no Bruno references).");
         }
     }
 }

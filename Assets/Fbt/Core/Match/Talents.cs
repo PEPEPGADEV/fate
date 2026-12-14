@@ -337,6 +337,37 @@ namespace Fbt.Core
             new TalentNodeDef(HeiTalents.SkyReaper, "hei_sky_reaper", TalentTier.Red, 1, Array.Empty<int>(), 0.6940f, 0.4181f, RedGroup),
         };
 
+        /// <summary>
+        /// Bruno Bucciarati's Sticky Fingers Stand bust talent tree (torso and upwards in normalized 1.20:1 emblem space,
+        /// mirrored across x = 0.5): 8 White nodes across the upper helmet domes, upper chest pecs, mid-torso abs/flanks,
+        /// and ribbed waist belt (0..3 left, 4..7 right), 4 Yellow nodes on the closed eye-visor halves and ribbed shoulder
+        /// pauldrons (8 left visor, 9 left shoulder, 10 right visor, 11 right shoulder; all 4 learnable), and 2 mutually
+        /// exclusive Red capstones on the Stand's muscular arms (12 left arm, 13 right arm; pick 1).
+        /// </summary>
+        public static readonly TalentNodeDef[] BrunoTree =
+        {
+            // Left bust Whites (0..3): helmet dome, upper chest pec, mid-torso abs/oblique, ribbed waist belt
+            new TalentNodeDef(BrunoTalents.CapoAgility, "bruno_capo_agility", TalentTier.White, 1, Array.Empty<int>(), 0.4515f, 0.1596f),
+            new TalentNodeDef(BrunoTalents.LongZipperArm, "bruno_long_zipper_arm", TalentTier.White, 1, Array.Empty<int>(), 0.4244f, 0.5284f),
+            new TalentNodeDef(BrunoTalents.SwiftZipperGlide, "bruno_swift_zipper_glide", TalentTier.White, 1, Array.Empty<int>(), 0.4457f, 0.7156f),
+            new TalentNodeDef(BrunoTalents.CleanSplit, "bruno_clean_split", TalentTier.White, 1, Array.Empty<int>(), 0.4147f, 0.8990f),
+            // Right bust Whites (4..7): exact symmetric mirror
+            new TalentNodeDef(BrunoTalents.LeaderResolve, "bruno_leader_resolve", TalentTier.White, 1, Array.Empty<int>(), 0.5485f, 0.1596f),
+            new TalentNodeDef(BrunoTalents.SteadfastBarrier, "bruno_steadfast_barrier", TalentTier.White, 1, Array.Empty<int>(), 0.5756f, 0.5284f),
+            new TalentNodeDef(BrunoTalents.DeepPocket, "bruno_deep_pocket", TalentTier.White, 1, Array.Empty<int>(), 0.5543f, 0.7156f),
+            new TalentNodeDef(BrunoTalents.RelentlessAri, "bruno_relentless_ari", TalentTier.White, 1, Array.Empty<int>(), 0.5853f, 0.8990f),
+
+            // Closed eye-visor halves & ribbed white pauldrons Yellows (8..11, all learnable)
+            new TalentNodeDef(BrunoTalents.AreYouPrepared, "bruno_are_you_prepared", TalentTier.Yellow, 1, Array.Empty<int>(), 0.4564f, 0.2599f, NoExclusiveGroup),
+            new TalentNodeDef(BrunoTalents.FreeTaxi, "bruno_free_taxi", TalentTier.Yellow, 1, Array.Empty<int>(), 0.2886f, 0.4953f, NoExclusiveGroup),
+            new TalentNodeDef(BrunoTalents.UnzipYourAss, "bruno_unzip_your_ass", TalentTier.Yellow, 1, Array.Empty<int>(), 0.5436f, 0.2599f, NoExclusiveGroup),
+            new TalentNodeDef(BrunoTalents.ZipperMine, "bruno_zipper_mine", TalentTier.Yellow, 1, Array.Empty<int>(), 0.7114f, 0.4953f, NoExclusiveGroup),
+
+            // Both Stand arms Reds (12..13, pick 1): left arm, right arm
+            new TalentNodeDef(BrunoTalents.OldOpezdalMemories, "bruno_old_opezdal_memories", TalentTier.Red, 1, Array.Empty<int>(), 0.1625f, 0.6844f, RedGroup),
+            new TalentNodeDef(BrunoTalents.RandomBullshitGo, "bruno_random_bullshit_go", TalentTier.Red, 1, Array.Empty<int>(), 0.8375f, 0.6844f, RedGroup),
+        };
+
         public static IReadOnlyList<TalentNodeDef> TreeForHero(string loadout) =>
             loadout == Loadouts.Vespa ? VespaTree
             : loadout == Loadouts.LiShuwen ? LiShuwenTree
@@ -347,6 +378,7 @@ namespace Fbt.Core
             : loadout == Loadouts.Billy ? BillyTree
             : loadout == Loadouts.Ricardo ? RicardoTree
             : loadout == Loadouts.Hei ? HeiTree
+            : loadout == Loadouts.Bruno ? BrunoTree
             : DefaultTree;
 
         public static bool TryGetNode(string loadout, int index, out TalentNodeDef node)
@@ -488,6 +520,7 @@ namespace Fbt.Core
             BillyTalents.OnTalentsChanged(this, hero, nodeIndex);
             RicardoTalents.OnTalentsChanged(this, hero, nodeIndex);
             HeiTalents.OnTalentsChanged(this, hero, nodeIndex);
+            BrunoTalents.OnTalentsChanged(this, hero, nodeIndex);
             return true;
         }
 
@@ -521,6 +554,7 @@ namespace Fbt.Core
             BillyTalents.OnTalentsChanged(this, hero, -1);
             RicardoTalents.OnTalentsChanged(this, hero, -1);
             HeiTalents.OnTalentsChanged(this, hero, -1);
+            BrunoTalents.OnTalentsChanged(this, hero, -1);
             if (hadFreePathing && !hero.HasFreePathing) SettleAfterFreePathing(hero);
             return true;
         }

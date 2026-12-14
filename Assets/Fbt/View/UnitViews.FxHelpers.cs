@@ -67,6 +67,7 @@ namespace Fbt.View
             ClearRicardoWorldFx();
             ClearDecapitations();
             ClearBisections();
+            ClearBrunoArrivederciShatters();
             ClearTeterivBeerFx();
             HideShiroWorldVisuals();
             ClearProjectilePoseTracks();
@@ -78,6 +79,7 @@ namespace Fbt.View
             StepLiShuwenTPoses();
             StepDecapitations();
             StepBisections();
+            StepBrunoArrivederciShatters();
             StepVespaMangRings();
             StepVespaShinAuras();
             StepBillyBulletTrails(wasWorldPaused);
@@ -197,6 +199,8 @@ namespace Fbt.View
             Loadouts.Hei => new HeiLoadoutView(),
             Loadouts.Billy => new BillyLoadoutView(),
             Loadouts.Ricardo => new RicardoLoadoutView(),
+            Loadouts.Bruno => new BrunoLoadoutView(),
+            Loadouts.BrunoStand => new BrunoStandLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -213,6 +217,8 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Hei || HeiD.Of(unit) != null) return new HeiLoadoutView();
             if (unit.Loadout == Loadouts.Billy || BillyD.Of(unit) != null) return new BillyLoadoutView();
             if (unit.Loadout == Loadouts.Ricardo || RicardoD.Of(unit) != null) return new RicardoLoadoutView();
+            if (unit.Loadout == Loadouts.Bruno || BrunoD.Of(unit) != null) return new BrunoLoadoutView();
+            if (unit.Loadout == Loadouts.BrunoStand || BrunoStandCore.Of(unit) != null) return new BrunoStandLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -221,7 +227,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,

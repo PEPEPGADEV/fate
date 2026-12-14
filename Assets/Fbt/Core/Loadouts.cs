@@ -37,6 +37,11 @@ namespace Fbt.Core
         public const string Ricardo = "ricardo";
         public const string RicardoHero = "npc_dota_hero_ricardo";
 
+        /// <summary>Bruno Bucciarati (JoJo Part 5) &amp; Sticky Fingers Stand unit.</summary>
+        public const string Bruno = "bruno";
+        public const string BrunoHero = "npc_dota_hero_bruno_template";
+        public const string BrunoStand = "bruno_stand";
+
         public const string Kiritsugu = "kiritsugu";
         public const string Rin = "rin";
         public const string Ilyasviel = "ilyasviel";
@@ -50,8 +55,8 @@ namespace Fbt.Core
         public const string StrashilkaHunter = "strashilka_hunter";
         public const string Squash = "squash";
 
-        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei };
-        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno };
+        public static readonly System.Collections.Generic.IReadOnlyList<string> SandboxHeroes = new[] { Ikki, Zenitsu, Vespa, LiShuwen, LeiHeng, MetalBat, Billy, Ricardo, Hei, Bruno };
         public static readonly System.Collections.Generic.IReadOnlyList<string> PlayableMasters = new[] { Kiritsugu, Rin, Ilyasviel, Len, Shiro };
 
         public static bool IsSandboxOnly(string loadout) => false;
@@ -61,7 +66,7 @@ namespace Fbt.Core
 
         public static bool IsKnownLoadout(string loadout) =>
             HeroKey(loadout) != null || IsMaster(loadout)
-            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy
+            || loadout == Proto || loadout == HeraclesSummon || loadout == HeroDecoy || loadout == BrunoStand
             || loadout == WardObserver || loadout == WardSentry
             || loadout == StrashilkaMine || loadout == StrashilkaHunter || loadout == Squash;
 
@@ -76,6 +81,7 @@ namespace Fbt.Core
             Hei => HeiHero,
             Billy => BillyHero,
             Ricardo => RicardoHero,
+            Bruno => BrunoHero,
             _ => null,
         };
 
@@ -91,6 +97,8 @@ namespace Fbt.Core
             Billy => 161f,
             Ricardo => 198f,
             Hei => 185f,
+            Bruno => 186f,
+            BrunoStand => 194f,
             Kiritsugu => 180f,
             Rin => 179f,
             Ilyasviel => 153f,
@@ -237,6 +245,8 @@ namespace Fbt.Core
         static readonly int[] BillySlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
         // Q(0), W(1), E(2), D(3), F(4), R(5), T(6), G(7); hidden T2 form at 8 (active form of T).
         static readonly int[] RicardoSlots = { 0, 1, 2, 3, 4, 5, 6, 7 };
+        // Bruno Bucciarati: Q(6 = Zipper Arm, overridden by 3 ExitQ / 9 RideKick), W(7 = Zipper Glide, overridden by 4 ExitW / 8 Recast / 10 RideReverse), E(15 = Zipper Split / 16 = Unzip, overridden by 5 ExitE), D(13 = Stand Barrier), F(0 = Open Zipper), R(14 = Ari Rush), T(11 = Zipper Slam / 12 = Arrivederci at 3 stacks), G(2 = Passione Gang Beatdown); hidden Stand controller at 1.
+        static readonly int[] BrunoSlots = { 6, 7, 15, 13, 0, 14, 11, 2 };
         // Q W E D F [skip R] + passive Provision & ManaRestore.
         static readonly int[] MasterSlots = { 0, 1, 2, 3, 4, -1, 5, 6 };
         // Q W E D F R(Provision/Projection) [skip T] G(ManaRestore).
@@ -255,6 +265,7 @@ namespace Fbt.Core
             Hei => HeiSlots,
             Billy => BillySlots,
             Ricardo => RicardoSlots,
+            Bruno => BrunoSlots,
             Kiritsugu or Rin or Ilyasviel or Len => MasterSlots,
             Shiro => ShiroSlots,
             _ => NoSlots,
@@ -440,6 +451,34 @@ namespace Fbt.Core
                     ricDMiddle.CastFrom = ricD;
                     ricD.FamilyForm = ricDFamily;
                     ricD.MiddleForm = ricDMiddle;
+                    return;
+                case Bruno:
+                    var brunoD = unit.AddAbility(BrunoD.FromData());
+                    unit.AddAbility(BrunoStandController.FromData());
+                    unit.AddAbility(BrunoCombo.FromData());
+                    brunoD.ExitQ = unit.AddAbility(new BrunoZipperExitQ { Source = brunoD });
+                    brunoD.ExitW = unit.AddAbility(new BrunoZipperExitW { Source = brunoD });
+                    brunoD.ExitE = unit.AddAbility(new BrunoZipperExitE { Source = brunoD });
+                    unit.AddAbility(BrunoQ.FromData());
+                    var brunoW = unit.AddAbility(BrunoW.FromData());
+                    brunoW.RecastForm = unit.AddAbility(new BrunoWRecast { Source = brunoW });
+                    brunoW.RideKickForm = unit.AddAbility(new BrunoWRideKick { Source = brunoW });
+                    brunoW.RideReverseForm = unit.AddAbility(new BrunoWRideReverse { Source = brunoW });
+                    var brunoT = unit.AddAbility(BrunoT.FromData());
+                    var brunoArrivederci = unit.AddAbility(BrunoTArrivederci.FromData());
+                    brunoArrivederci.Source = brunoT;
+                    brunoArrivederci.CastFrom = brunoT;
+                    brunoT.ArrivederciForm = brunoArrivederci;
+                    unit.AddAbility(BrunoStandBarrier.FromData());
+                    unit.AddAbility(BrunoR.FromData());
+                    var brunoE = unit.AddAbility(BrunoE.FromData());
+                    var brunoEUnzip = unit.AddAbility(new BrunoEUnzip { Source = brunoE, CastTime = brunoE.UnzipCastTime });
+                    brunoEUnzip.CastFrom = brunoE;
+                    brunoE.UnzipForm = brunoEUnzip;
+                    return;
+                case BrunoStand:
+                    unit.MagicResistance = 0.40f;
+                    unit.AddAbility(new BrunoStandCore());
                     return;
                 case Kiritsugu:
                 case Rin:
