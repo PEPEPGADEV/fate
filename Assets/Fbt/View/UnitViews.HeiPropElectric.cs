@@ -28,7 +28,7 @@ namespace Fbt.View
             if (!EnsureHeiComboElectricAssets()) return;
 
             float chargeRadius = r.CurrentShadowChargeRadius;
-            float frac = r.ShadowChargeFraction;
+            float frac = 0.72f + 0.28f * r.ShadowChargeFraction;
             if (chargeRadius <= 1f) return;
 
             var hostSim = host.Position;
@@ -53,11 +53,24 @@ namespace Fbt.View
                     Tint = ringTint,
                     Additive = true,
                 });
+
+                if (chargeRadius > HeiTalents.ShadowAutoElectrifyRadius + 10f)
+                {
+                    groundDecalDrawList.Add(new HoverOutlineRenderFeature.GroundDecalEntry
+                    {
+                        Center = hostWorld,
+                        Diameter = SimRadiusToDecalDiameter(HeiTalents.ShadowAutoElectrifyRadius),
+                        Height = 8.0f,
+                        YawDeg = (-t * 11.0f) % 360f,
+                        Texture = heiComboHazardRingTex,
+                        Tint = new Color(0.58f, 0.98f, 1.45f, alpha * 0.78f),
+                        Additive = true,
+                    });
+                }
             }
 
             if (mapPropViews == null) return;
 
-            float rSq = chargeRadius * chargeRadius;
             int highlighted = 0;
             const int maxHighlight = 24;
 
@@ -67,7 +80,7 @@ namespace Fbt.View
                 var dp = dynProps[i];
                 if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
                 if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
-                if (System.Numerics.Vector2.DistanceSquared(hostSim, dp.Position) > rSq) continue;
+                if (!HeiR.CanShadowPullProp(world, dp.Id, hostSim, dp.Position, chargeRadius, out _)) continue;
                 if (TryAppendShadowChargePropHighlight(dp.Id, dp.Position, dp.Radius, ownUnit, frac, t, highlighted))
                     highlighted++;
             }
@@ -80,7 +93,7 @@ namespace Fbt.View
                     var def = staticProps[i];
                     if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
                     if (world.FindDynamicProp(def.Id) != null || !world.IsMapPropAvailable(def.Id)) continue;
-                    if (System.Numerics.Vector2.DistanceSquared(hostSim, def.Position) > rSq) continue;
+                    if (!HeiR.CanShadowPullProp(world, def.Id, hostSim, def.Position, chargeRadius, out _)) continue;
                     if (TryAppendShadowChargePropHighlight(def.Id, def.Position, def.Radius, ownUnit, frac, t, highlighted))
                         highlighted++;
                 }

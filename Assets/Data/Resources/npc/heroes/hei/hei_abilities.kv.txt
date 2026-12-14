@@ -232,7 +232,7 @@
 			"charge_restore_time"		"7.0"
 			"range"						"760"
 			"speed"						"2800"
-			"lifetime"					"16.0"
+			"lifetime"					"7.0"
 			"max_link_range"			"560"
 			"node_radius"				"110"
 			"wire_touch_radius"			"56"

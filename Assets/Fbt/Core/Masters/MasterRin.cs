@@ -153,7 +153,7 @@ namespace Fbt.Core
                 CombatLevel = kv != null ? (int)Kv1.Float(kv, "CombatLevel", 2f) : 2,
                 CastTime = Val("custom_cast_time", 0.45f),
                 LingerDuration = Val("linger_duration", 0.4f),
-                Cooldown = Val("custom_cooldown", 28f),
+                Cooldown = Val("custom_cooldown", 60f),
                 CastRange = Val("cast_range", 900f),
                 FieldRadius = Val("field_radius", 425f),
                 Duration = Val("duration", 3.5f),

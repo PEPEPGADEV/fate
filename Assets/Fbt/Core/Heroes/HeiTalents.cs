@@ -94,7 +94,7 @@ namespace Fbt.Core
 
         public const float ShadowDoubleDamageRatio = 0.45f;
         public const float ShadowDoubleElectrifyRadius = 145f;
-        public const float ShadowDoubleElectrifyDuration = 5.0f;
+        public const float ShadowDoubleElectrifyDuration = 6.0f;
         public const float ShadowDoubleElectrifyShockRange = 155f;
         public const float ShadowDoubleElectrifyAgiMult = 0.55f;
         public const float ShadowDoubleElectrifyStun = 0.20f;
@@ -127,7 +127,7 @@ namespace Fbt.Core
         public const float DaggerThrowRange = 760f;
         public const float DaggerTalentRangeBonus = 120f;
         public const float DaggerProjectileSpeed = 2800f;
-        public const float DaggerLifetime = 16.0f;
+        public const float DaggerLifetime = 7.0f;
         public const float DaggerMaxLinkRange = 560f;
         public const float DaggerNodeRadius = 110f;
         public const float DaggerWireTouchRadius = 56f;
@@ -159,7 +159,7 @@ namespace Fbt.Core
         public const float DaggerQAirTargetRangeMultiplier = 1.45f;
         public const float DaggerAirMoveMaxRange = 1400f;
         public const float DaggerConsumeDamageMultiplier = 1.25f;
-        public const float DaggerPropElectrifyDuration = 5.0f;
+        public const float DaggerPropElectrifyDuration = 6.0f;
         public const float DaggerPropElectrifyShockRange = 155f;
         public const float DaggerPropElectrifyAgiMult = 0.55f;
         public const float DaggerPropElectrifyStun = 0.20f;
@@ -178,6 +178,7 @@ namespace Fbt.Core
         public const float ShadowFromWMaxDuration = 5.0f;
         public const float ShadowChargeDuration = 3.5f;
         public const float ShadowChargeMinRadius = 250f;
+        public const float ShadowAutoElectrifyRadius = 450f;
         public const float ShadowChargeMaxRadius = 2000f;
         public const int ShadowPropMaxLaunchCount = 24;
         public const float ShadowPropSpeedMin = 1350f;
@@ -186,7 +187,7 @@ namespace Fbt.Core
         public const float ShadowPropLightAgiMult = 0.30f;
         public const float ShadowPropHeavyStun = 0.25f;
         public const float ShadowPropLightStun = 0.15f;
-        public const float ShadowPropElectrifyDuration = 6.0f;
+        public const float ShadowPropElectrifyDuration = 5.0f;
         public const float ShadowPropShockRange = 155f;
         public const float ShadowPropShockAgiMult = 0.64f;
         public const float ShadowPropShockStun = 0.22f;

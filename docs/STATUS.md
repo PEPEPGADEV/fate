@@ -27,6 +27,12 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Last session (2026-12-14)
 
+- **Hei Red 1 R prop launch, F/W teleport unlock & durations, Rin F CD** (`HeiR.cs`, `HeiR.Shadow.cs`,
+  `HeiTalents.cs`, `HeiQ.cs`, `HeiF.cs`, `HeiModifiers.cs`, `hei_abilities.kv.txt`, `MasterRin.cs`, `rin.kv.txt`,
+  `UnitViews.HeiPropElectric.cs`, `AbilityVisuals.Hei.cs`, `TalentVisuals.Hei.cs`, `PatchNotesPanel.cs`,
+  `HeiReworkTests.cs`, `HeiFTests.cs`): Red 1 Shadow R outer search ring is constant `2000` u, auto-electrifies
+  only within `450` u (`5` s), pulls already-electrified props in `2000` u linearly once; removed `DisablesTeleport`
+  from `HeiWebTrapModifier` (F) & `HeiAirComboModifier` (Red 2 W); daggers `7` s, other electrified props `6` s; Rin F CD `60` s; patch `0.6.5`.
 - **Hei G persistence, W Q-tether tick, E slash SFX & run-throw/W+Q anims** (`HeiCombo.cs`, `HeiW.Tow.cs`,
   `HeiW.SpinThrow.cs`, `UnitViews.Hei.cs`, `UnitViews.HeiAirCombo.cs`, `UnitViews.HeiDaggerNet.cs`,
   `UnitViews.HeiPose.cs`, `UnitViews.HeiQ.cs`, `UnitViews.HeiDaggerHover.cs`, `HeiComboTests.cs`,
@@ -37,7 +43,7 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
   `Modifier.cs`, `Simulation.cs`, `Loadouts.cs`, `BaseZoneView.cs`, `RinBoundedFieldView.cs`,
   `UnitViews.Masters.cs`, `AbilityVisuals.Masters.cs`, `HudModifiers.Masters.cs`, `PatchNotesPanel.cs`,
   `MasterAbilitiesTests.cs`, `MasterSyncTests.cs`): replaced Gandr barrage with `RinBoundedField`
-  (`ISpatialBarrierAbility`, `0.45` s cast, `28` s CD, `900` range, `425` radius, `3.5 / 4.5` s crystal cage):
+  (`ISpatialBarrierAbility`, `0.45` s cast, `60` s CD, `900` range, `425` radius, `3.5 / 4.5` s crystal cage):
   locks teleports & slows (`-15% / -20%`) via `RinFieldLockModifier`, contains walking inside, detonates
   `<= LVL 2 / LVL 3` enemy dashes crossing the rim (`2.5 / 3.5 × INT`, `0.7` s stun, `150` knockback);
   upgraded adds True Sight inside + destroys exterior enemy projectiles `<= LVL 2`.
@@ -48,12 +54,6 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
   (`MatchActionKind.CombineItems`, `SimEventKind.ItemCombined`, composite icons); `Loadouts.Squash` ally/enemy
   visuals; `ItemId.BlinkDagger` range `800 → 700` & survives damage; ally item transfer enforces `600` u
   range via `Simulation.IsPhysicallyInOwnBase` (no `RoundState.UniversalShop` bypass) + drag range ring.
-- **Death Recap HUD, Li Shuwen D & Illya R Heracles** (`DeathRecap.cs`, `DeathRecapPanel.cs`, `LiShuwenD.cs`,
-  `MasterIlyasviel.cs`, `DeathRecapTests.cs`): post-death damage breakdown; `LiShuwenD` Destruction up to `+15`
-  all stats; `HeraclesCharge` moved to Upgraded R (restoring Q Seal `SealDelayedTeleport`).
-- **Shop HUD, Hei/Ikki balance & team pings/transfers** (`HeroPanel.Economy.cs`, `IkkiFF.cs`, `IkkiBook.cs`,
-  `IkkiTalents.cs`, `GameNet.Pings.cs`, `MapPingController.cs`, `TeamTransferTests.cs`, `MapPingTests.cs`):
-  4-column Base Shop, Hei HP `2000 → 1500`, Ikki F2/Book/Y2/Y4 rework, team pings, 1:1 ally gold & KV item transfer.
 
 ## Not committed
 

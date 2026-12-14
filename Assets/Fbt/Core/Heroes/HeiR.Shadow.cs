@@ -572,13 +572,23 @@ namespace Fbt.Core
             }
         }
 
+        public static bool CanShadowPullProp(Simulation sim, int propId, Vector2 hostPos, Vector2 propPos, float chargeRadius, out float distSq)
+        {
+            distSq = Vector2.DistanceSquared(hostPos, propPos);
+            if (sim == null || propId < 0 || chargeRadius <= 1f || distSq > chargeRadius * chargeRadius)
+                return false;
+            float autoR = MathF.Min(chargeRadius, HeiTalents.ShadowAutoElectrifyRadius);
+            if (distSq <= autoR * autoR)
+                return true;
+            return sim.IsPropElectrified(propId) || sim.AreConductivePropsElectrified;
+        }
+
         void LaunchShadowChargedConductiveProps(Simulation sim, Unit caster, Unit host, float chargeRadius)
         {
             if (sim == null || caster == null || host == null || !host.IsAlive || chargeRadius <= 1f)
                 return;
 
             var origin = host.Position;
-            float rSq = chargeRadius * chargeRadius;
             scratchShadowProps.Clear();
 
             var dyn = sim.DynamicProps;
@@ -587,8 +597,7 @@ namespace Fbt.Core
                 var dp = dyn[i];
                 if (dp.State != DynamicPropState.Resting && dp.State != DynamicPropState.Airborne) continue;
                 if (!MapPropDef.IsConductiveKind(dp.Kind)) continue;
-                float dSq = Vector2.DistanceSquared(origin, dp.Position);
-                if (dSq <= rSq)
+                if (CanShadowPullProp(sim, dp.Id, origin, dp.Position, chargeRadius, out float dSq))
                     scratchShadowProps.Add(new ShadowPropCandidate { PropId = dp.Id, DistSq = dSq });
             }
 
@@ -600,8 +609,7 @@ namespace Fbt.Core
                     var def = staticProps[i];
                     if (!MapPropDef.IsConductiveKind(def.Kind)) continue;
                     if (sim.FindDynamicProp(def.Id) != null || !sim.IsMapPropAvailable(def.Id)) continue;
-                    float dSq = Vector2.DistanceSquared(origin, def.Position);
-                    if (dSq <= rSq)
+                    if (CanShadowPullProp(sim, def.Id, origin, def.Position, chargeRadius, out float dSq))
                         scratchShadowProps.Add(new ShadowPropCandidate { PropId = def.Id, DistSq = dSq });
                 }
             }
@@ -628,13 +636,14 @@ namespace Fbt.Core
                 if (dp == null) continue;
 
                 var propPos = dp.Position;
-                float dist = MathF.Sqrt(scratchShadowProps[i].DistSq);
+                var dir = Simulation.SafeDirection(propPos, origin, Simulation.SafeForward(caster), out double rawDist);
+                float dist = (float)rawDist;
                 float speed = Math.Clamp(
                     HeiTalents.ShadowPropSpeedMin + dist * 0.45f,
                     HeiTalents.ShadowPropSpeedMin,
                     HeiTalents.ShadowPropSpeedMax);
-                float maxDist = MathF.Max(dist + 950f, 2600f);
-                float maxDur = MathF.Max(maxDist / speed + 0.40f, 1.9f);
+                float travelDist = MathF.Max(dist, 24f);
+                float maxDur = MathF.Max(travelDist / speed + 0.25f, 0.35f);
                 bool heavy = IsHeavyConductiveProp(dp.Kind);
 
                 sim.ElectrifyMapProp(
@@ -644,21 +653,16 @@ namespace Fbt.Core
                     shockDmg,
                     HeiTalents.ShadowPropShockStun);
 
-                var pp = new ProjectileParams
-                {
-                    Radius = heavy ? 72f : 54f,
-                    ForwardRadius = -1f,
-                    CollisionRadius = heavy ? 56f : 42f,
-                    Level = level,
-                    CollideWithAttacks = true,
-                    HitUnits = true,
-                    DestroyOnHit = true,
-                    DirectOnly = false,
-                    DieWithSource = false,
-                    StopOnTerrain = false,
-                };
+                var pp = ProjectileParams.Linear(
+                    radius: heavy ? 72f : 54f,
+                    level: level,
+                    destroyOnHit: true,
+                    dieWithSource: false);
+                pp.CollisionRadius = heavy ? 56f : 42f;
+                pp.CollideWithAttacks = true;
+                pp.StopOnTerrain = false;
 
-                var proj = sim.LaunchTrackingProjectile(caster, this, host, speed, maxDur, pp, maxDist, origin: propPos);
+                var proj = sim.LaunchProjectile(caster, this, dir, speed, travelDist, maxDur, pp, origin: propPos);
                 if (proj != null)
                 {
                     proj.MapPropId = propId;

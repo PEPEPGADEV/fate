@@ -80,9 +80,7 @@ namespace Fbt.Core
                 : 0f;
 
         public float CurrentShadowChargeRadius =>
-            ShadowActive
-                ? HeiTalents.ShadowChargeMinRadius + (HeiTalents.ShadowChargeMaxRadius - HeiTalents.ShadowChargeMinRadius) * ShadowChargeFraction
-                : 0f;
+            ShadowActive ? HeiTalents.ShadowChargeMaxRadius : 0f;
 
         readonly List<Unit> scratchTargets = new List<Unit>(4);
 

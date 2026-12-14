@@ -877,14 +877,15 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Red1_R_ShadowCharge_ElectrifiesAndLaunchesAllConductivePropsInRadiusOnBurstStart()
+        public void Red1_R_ShadowCharge_AutoElectrifiesWithin450_PullsElectrifiedInRadius_AndFliesLinearlyOnce()
         {
             var props = new[]
             {
-                new MapPropDef(0, MapPropKind.Car, new Vector2(450f, 120f), 0f, 0f, 85f, 85f, 85f, 140f),
-                new MapPropDef(1, MapPropKind.StreetLamp, new Vector2(-1500f, 200f), 0f, 0f, 40f, 40f, 40f, 420f),
-                new MapPropDef(2, MapPropKind.Bench, new Vector2(360f, -80f), 0f, 0f, 60f, 60f, 60f, 90f),
-                new MapPropDef(3, MapPropKind.Manhole, new Vector2(2350f, 0f), 0f, 0f, 45f, 45f, 45f, 12f),
+                new MapPropDef(0, MapPropKind.Car, new Vector2(380f, 100f), 0f, 0f, 85f, 85f, 85f, 140f),            // ~393 u <= 450 u (auto-electrified)
+                new MapPropDef(1, MapPropKind.StreetLamp, new Vector2(-950f, 120f), 0f, 0f, 40f, 40f, 40f, 420f),     // ~958 u > 450 u, NOT electrified -> ignored
+                new MapPropDef(2, MapPropKind.StreetLamp, new Vector2(-1400f, -150f), 0f, 0f, 40f, 40f, 40f, 420f),   // ~1408 u > 450 u, pre-electrified -> pulled!
+                new MapPropDef(3, MapPropKind.Bench, new Vector2(300f, -80f), 0f, 0f, 60f, 60f, 60f, 90f),            // non-conductive within 450 u -> ignored
+                new MapPropDef(4, MapPropKind.Manhole, new Vector2(2350f, 0f), 0f, 0f, 45f, 45f, 45f, 12f),           // > 2000 u even if electrified -> ignored
             };
             var nav = CreateGrid(props: props);
             var sim = new Simulation(isAuthority: true, nav: nav);
@@ -896,53 +897,164 @@ namespace Fbt.Core.Tests
             var r = HeiR.Of(hei);
             int rIdx = hei.Abilities.ToList().IndexOf(r);
 
-            // Enter shadow cleanly while unseen.
+            // Enter shadow cleanly while unseen -> outer search ring is immediately constant at 2000 u!
             sim.ApplyModifier<InvisibleModifier>(hei, hei, 3.0f, isDirect: true);
             Assert.IsTrue(sim.Apply(hei, Order.CastOn(rIdx, host.Id, host.Position)));
             Run(sim, 0.60);
             Assert.IsTrue(r.ShadowActive);
-            Assert.AreEqual(HeiTalents.ShadowChargeMinRadius, r.CurrentShadowChargeRadius, 25f);
-
-            // Sit in shadow for full charge duration (3.5 s) -> radius reaches 2000 u!
-            Run(sim, HeiTalents.ShadowChargeDuration + 0.10);
             Assert.AreEqual(HeiTalents.ShadowChargeMaxRadius, r.CurrentShadowChargeRadius, 1e-2f,
-                "Shadow electric charge must reach 2000 u after full charge time");
+                "Shadow outer search radius must be constant at 2000 u immediately upon entering shadow");
 
-            // Recast R to start exit strikes -> Car (465 u) and StreetLamp (1513 u) electrify and fly into host;
-            // Bench (non-conductive, 369 u) and Manhole (2350 u > 2000 u) stay untouched!
+            // Pre-electrify prop #2 (1408 u) and out-of-range prop #4 (2350 u); leave #0 (393 u) and #1 (958 u) un-electrified.
+            sim.ElectrifyMapProp(2, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0.2f);
+            sim.ElectrifyMapProp(4, hei, HeiTalents.DaggerPropElectrifyDuration, 155f, 30f, 0.2f);
+
+            // Recast R to start exit strikes:
+            // #0 (within 450 u) auto-electrifies & launches; #2 (pre-electrified within 2000 u) launches;
+            // #1 (un-electrified > 450 u), #3 (non-conductive), and #4 (> 2000 u) stay untouched!
+            Vector2 launchOrigin = host.Position;
             Assert.IsTrue(sim.Apply(hei, Order.Cast(rIdx, new Vector2(-300f, 0f))));
             Assert.IsTrue(r.ShadowBursting);
 
-            Assert.IsTrue(sim.IsPropElectrified(0), "Car within 2000 u must be electrified");
-            Assert.IsTrue(sim.IsPropElectrified(1), "StreetLamp within 2000 u must be electrified");
-            Assert.IsFalse(sim.IsPropElectrified(2), "Non-conductive Bench must NOT be electrified or launched");
-            Assert.IsFalse(sim.IsPropElectrified(3), "Manhole outside 2000 u must NOT be electrified or launched");
+            Assert.IsTrue(sim.IsPropElectrified(0), "Car within 450 u must be auto-electrified");
+            Assert.IsFalse(sim.IsPropElectrified(1), "Un-electrified StreetLamp beyond 450 u must NOT be auto-electrified");
+            Assert.IsTrue(sim.IsPropElectrified(2), "Pre-electrified StreetLamp within 2000 u must stay electrified");
+            Assert.IsFalse(sim.IsPropElectrified(3), "Non-conductive Bench must NOT be electrified or launched");
 
-            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(0)?.State, "Car must launch toward host");
-            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(1)?.State, "StreetLamp must launch toward host");
-            Assert.IsNull(sim.FindDynamicProp(2), "Bench must remain untouched");
-            Assert.IsNull(sim.FindDynamicProp(3), "Out-of-range Manhole must remain untouched");
+            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(0)?.State, "Car within 450 u must launch");
+            Assert.IsNull(sim.FindDynamicProp(1), "Un-electrified StreetLamp beyond 450 u must NOT launch");
+            Assert.AreEqual(DynamicPropState.InFlight, sim.FindDynamicProp(2)?.State, "Pre-electrified StreetLamp within 2000 u must launch");
+            Assert.IsNull(sim.FindDynamicProp(3), "Bench must remain untouched");
+            Assert.IsNull(sim.FindDynamicProp(4), "Out-of-range Manhole must remain untouched");
 
             int launchedPropProjectiles = 0;
             for (int i = 0; i < sim.Projectiles.Count; i++)
             {
                 var p = sim.Projectiles[i];
-                if (p.MapPropId == 0 || p.MapPropId == 1)
+                if (p.MapPropId == 0 || p.MapPropId == 2)
                 {
-                    Assert.AreEqual(host.Id, p.TargetUnitId, "Launched conductive props must home onto the shadow host");
+                    Assert.AreEqual(-1, p.TargetUnitId, "Launched conductive props must fly linearly once, NEVER homing/following host");
                     launchedPropProjectiles++;
                 }
             }
             Assert.AreEqual(2, launchedPropProjectiles);
 
-            // Step until both props impact host and land electrified around the battle!
-            float hpStart = host.Health;
+            // Relocate host far away immediately after recast -> props must fly straight to original launchOrigin and NOT follow host!
+            Vector2 escapePos = new Vector2(0f, 1200f);
+            host.Position = escapePos;
             Run(sim, 1.60);
-            Assert.Less(host.Health, hpStart, "Host must take damage from launched conductive props and burst exit");
-            Assert.AreEqual(DynamicPropState.Resting, sim.FindDynamicProp(0)?.State, "Car must land cleanly after impact");
-            Assert.AreEqual(DynamicPropState.Resting, sim.FindDynamicProp(1)?.State, "StreetLamp must land cleanly after impact");
+
+            var landed0 = sim.FindDynamicProp(0);
+            var landed2 = sim.FindDynamicProp(2);
+            Assert.AreEqual(DynamicPropState.Resting, landed0?.State, "Car must land cleanly after single linear flight");
+            Assert.AreEqual(DynamicPropState.Resting, landed2?.State, "StreetLamp must land cleanly after single linear flight");
+            Assert.Less(Vector2.Distance(landed0.Position, launchOrigin), 60f, "Car must land at host's original launch position, not follow escape");
+            Assert.Less(Vector2.Distance(landed2.Position, launchOrigin), 60f, "StreetLamp must land at host's original launch position, not follow escape");
+            Assert.Greater(Vector2.Distance(landed0.Position, escapePos), 900f);
+            Assert.Greater(Vector2.Distance(landed2.Position, escapePos), 900f);
             Assert.IsTrue(sim.IsPropElectrified(0), "Car must stay electrified after landing");
-            Assert.IsTrue(sim.IsPropElectrified(1), "StreetLamp must stay electrified after landing");
+            Assert.IsTrue(sim.IsPropElectrified(2), "StreetLamp must stay electrified after landing");
+        }
+
+        [Test]
+        public void Hei_DaggersLast7Seconds_RedRPropElectrify5s_AndOtherPropElectrify6s()
+        {
+            var props = new[]
+            {
+                new MapPropDef(0, MapPropKind.Car, new Vector2(320f, 0f), 0f, 0f, 85f, 85f, 85f, 140f),
+            };
+            var nav = CreateGrid(props: props);
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hei = sim.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
+
+            var net = HeiDaggerNetwork.Of(hei);
+            var q = HeiQ.Of(hei);
+            Assert.AreEqual(7.0f, net.Lifetime, 1e-4f, "Planted daggers must last 7.0 s");
+            Assert.AreEqual(6.0f, q.PropElectrifyDuration, 1e-4f, "Q prop electrification must last 6.0 s");
+            Assert.AreEqual(6.0f, HeiTalents.DaggerPropElectrifyDuration, 1e-4f, "Dagger prop electrification must last 6.0 s");
+            Assert.AreEqual(6.0f, HeiTalents.ShadowDoubleElectrifyDuration, 1e-4f, "E ShadowDouble prop electrification must last 6.0 s");
+            Assert.AreEqual(5.0f, HeiTalents.ShadowPropElectrifyDuration, 1e-4f, "Red 1 R prop electrification must last 5.0 s");
+
+            // Throw dagger away from Car to check 7.0 s dagger lifetime independently.
+            Assert.IsTrue(sim.Apply(hei, Order.AttackMove(new Vector2(-300f, 0f))));
+            Run(sim, 0.35);
+            Assert.AreEqual(1, net.Daggers.Count, "Dagger must plant");
+            Run(sim, 6.40);
+            Assert.AreEqual(1, net.Daggers.Count, "Dagger must still be alive before 7.0 s");
+            Run(sim, 0.80);
+            Assert.AreEqual(0, net.Daggers.Count, "Dagger must expire after 7.0 s");
+
+            // Electrify Car via Q -> lasts 6.0 s.
+            int qIdx = hei.Abilities.ToList().IndexOf(q);
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, new Vector2(320f, 0f))));
+            Run(sim, 0.40);
+            Assert.IsTrue(sim.IsPropElectrified(0), "Car must be electrified by Q");
+            Run(sim, 5.50);
+            Assert.IsTrue(sim.IsPropElectrified(0), "Car must still be electrified before 6.0 s");
+            Run(sim, 0.80);
+            Assert.IsFalse(sim.IsPropElectrified(0), "Car Q electrification must expire after 6.0 s");
+        }
+
+        [Test]
+        public void F_And_Red2W_AllowMasterWSealEscape_WhileQStillLocksTeleport()
+        {
+            var nav = CreateGrid(addWall: true);
+            var sim = new Simulation(isAuthority: true, nav: nav);
+            var hei = sim.Spawn(0, new Vector2(-320f, 0f), 2000f, 330f, Loadouts.Hei);
+            var victim = sim.Spawn(1, new Vector2(40f, 0f), 4000f, 320f, Loadouts.Ikki);
+            var victimMaster = sim.SpawnMaster(victim, Loadouts.Rin);
+            victimMaster.MasterMana = 10;
+
+            Assert.IsTrue(sim.AddTalentCurrency(hei, TalentTier.Red, 1));
+            Assert.IsTrue(sim.UnlockTalent(hei, HeiTalents.SkyReaper));
+
+            var f = HeiF.Of(hei);
+            var w = HeiW.Of(hei);
+            var q = HeiQ.Of(hei);
+            int fIdx = hei.Abilities.ToList().IndexOf(f);
+            int wIdx = hei.Abilities.ToList().IndexOf(w);
+            int qIdx = hei.Abilities.ToList().IndexOf(q);
+
+            // 1) Locked in Hei F -> victim is NOT teleport-locked and escapes via Master W seal!
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(fIdx, victim.Position)));
+            for (int t = 0; t < TestTime.Ticks(1.2) && (HeiWebTrapModifier.Of(victim) == null || !HeiWebTrapModifier.Of(victim).IsLocked); t++)
+                sim.Step();
+            Assert.IsNotNull(HeiWebTrapModifier.Of(victim));
+            Assert.IsFalse(victim.IsTeleportLocked, "Hei F web must not block Master W seal");
+
+            var fEscape = new Vector2(40f, 450f);
+            Assert.IsTrue(sim.Apply(victim, Order.Cast(1, fEscape).WithMaster()), "Master W seal must be castable while trapped in Hei F");
+            Assert.IsNull(HeiWebTrapModifier.Of(victim), "Master W seal must clear Hei F web");
+            Assert.Greater(Vector2.Distance(victim.Position, new Vector2(40f, 0f)), 250f);
+
+            // 2) Caught in Red 2 W air combo -> victim is NOT teleport-locked and escapes via Master W seal!
+            SealShortTeleport.Of(victimMaster).CooldownRemaining = 0f;
+            hei.Position = new Vector2(-360f, 0f);
+            victim.Position = new Vector2(-120f, 0f);
+            // Wall at x in [320, 448], y in [-384, 384] -> grapple across victim at (-120, 0) to trigger SkyReaper grab.
+            Assert.IsTrue(sim.Apply(hei, Order.CastVector(wIdx, new Vector2(320f, 0f), 260f)));
+            for (int t = 0; t < TestTime.Ticks(1.5) && !w.IsAirComboActive; t++)
+                sim.Step();
+            Assert.IsTrue(w.IsAirComboActive, "Red 2 W must grab victim into air combo");
+            Assert.IsNotNull(HeiAirComboModifier.Of(victim));
+            Assert.IsFalse(victim.IsTeleportLocked, "Red 2 W air combo must not block Master W seal");
+
+            Vector2 grabbedPos = victim.Position;
+            var wEscape = grabbedPos + new Vector2(0f, -450f);
+            Assert.IsTrue(sim.Apply(victim, Order.Cast(1, wEscape).WithMaster()), "Master W seal must be castable during Red 2 W air combo");
+            Assert.IsFalse(w.IsAirComboActive, "Master W seal escape must abort Hei Red 2 W air combo");
+            Assert.IsNull(HeiAirComboModifier.Of(victim), "Master W seal escape must clear HeiAirComboModifier");
+            Assert.Greater(Vector2.Distance(victim.Position, grabbedPos), 250f);
+
+            // 3) Q tether STILL blocks Master W seal.
+            SealShortTeleport.Of(victimMaster).CooldownRemaining = 0f;
+            hei.Position = new Vector2(-300f, 0f);
+            victim.Position = new Vector2(100f, 0f);
+            Assert.IsTrue(sim.Apply(hei, Order.Cast(qIdx, victim.Position)));
+            Run(sim, 0.45);
+            Assert.IsNotNull(HeiWireTetherModifier.Of(victim));
+            Assert.IsTrue(victim.IsTeleportLocked, "Hei Q tether must still block teleports");
+            Assert.IsFalse(sim.Apply(victim, Order.Cast(1, new Vector2(100f, 450f)).WithMaster()), "Master W seal must remain blocked during Q tether");
         }
     }
 }

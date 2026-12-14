@@ -16,7 +16,7 @@
 		{
 			"custom_cast_time"                          "0.45"
 			"linger_duration"                           "0.4"
-			"custom_cooldown"                           "28"
+			"custom_cooldown"                           "60"
 			"cast_range"                                "900"
 			"field_radius"                              "425"
 			"duration"                                  "3.5"

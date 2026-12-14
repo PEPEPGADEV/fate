@@ -628,6 +628,19 @@ namespace Fbt.Core
             if (Weaving) AbortWeave(sim);
         }
 
+        internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
+        {
+            if (displaced == null || source == this) return;
+            if (Weaving && TargetId == displaced.Id)
+                AbortWeave(sim);
+            if (sim != null && sim.IsAuthority)
+            {
+                for (int i = displaced.modifiers.Count - 1; i >= 0; i--)
+                    if (displaced.modifiers[i] is HeiWebTrapModifier trap && trap.Caster == owner)
+                        displaced.modifiers.RemoveAt(i);
+            }
+        }
+
         internal override void OnOwnerKilled(Simulation sim, Unit caster)
         {
             if (Weaving) AbortWeave(sim);

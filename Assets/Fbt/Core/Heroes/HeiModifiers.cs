@@ -324,8 +324,8 @@ namespace Fbt.Core
 
     /// <summary>
     /// Hei F («Стальная паутина»): pins the hit victim in the center of a 3D 5-dagger braided steel-wire web
-    /// anchored to surrounding walls, props, or ground. Immobilizes movement, dashes, and teleports without
-    /// blocking stuns or enemy defenses; dispellable as a debuff.
+    /// anchored to surrounding walls, props, or ground. Immobilizes movement and dashes without blocking
+    /// stuns, enemy defenses, or teleports / Master W seal; dispellable as a debuff.
     /// </summary>
     public sealed class HeiWebTrapModifier : Modifier
     {
@@ -340,7 +340,6 @@ namespace Fbt.Core
         public readonly bool[] AnchorIsWall = new bool[MaxAnchors];
 
         public override float MoveSpeedAbsolute => 0f;
-        public override bool DisablesTeleport => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => debuffs;
         internal override bool RemovedOnCasterLoadoutChange => true;
 
@@ -500,7 +499,6 @@ namespace Fbt.Core
 
         public override bool InfiniteDuration => true;
         public override bool BlocksActions => true;
-        public override bool DisablesTeleport => true;
         public override bool PreventsMasterReturn => true;
         public override bool CanDispel(bool strong, bool buffs, bool debuffs) => false;
         internal override bool RemovedOnCasterLoadoutChange => true;
