@@ -61,7 +61,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void Waspsting_AmplifiesIncomingDamagePerStack_AndStacksIndependentStatDebuffsOnBurst()
+        public void Waspsting_AmplifiesIncomingDamagePerStack_AndRefreshesSingleStrongestStatDebuffOnBurst()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var enemy = SpawnIkki(1, 250f, 0f, mr: 0f);
@@ -83,46 +83,49 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(baseAgi - 10f, enemy.Agility, 1e-3f);
             Assert.AreEqual(baseInt - 10f, enemy.Intelligence, 1e-3f);
 
-            // Wait 4s, then burst 3 more stacks -> independent second debuff (-6 more = -16 total!).
+            // Wait 4s, then burst 3 more stacks -> does NOT stack a second copy; refreshes 9s timer and keeps -10!
             Run(4.0);
             VespaD.ApplyTremor(sim, v, enemy, 3);
             VespaD.TriggerTremorBurst(sim, v, enemy);
-            Assert.AreEqual(baseStr - 16f, enemy.Strength, 1e-3f);
-            Assert.AreEqual(baseAgi - 16f, enemy.Agility, 1e-3f);
-            Assert.AreEqual(baseInt - 16f, enemy.Intelligence, 1e-3f);
-            Assert.AreEqual(2, enemy.Modifiers.OfType<TremorReverbDebuffModifier>().Count());
+            Assert.AreEqual(1, enemy.Modifiers.OfType<TremorReverbDebuffModifier>().Count());
+            Assert.AreEqual(baseStr - 10f, enemy.Strength, 1e-3f);
+            Assert.AreEqual(baseAgi - 10f, enemy.Agility, 1e-3f);
+            Assert.AreEqual(baseInt - 10f, enemy.Intelligence, 1e-3f);
 
-            // Snapshot round-trip preserves both independent Reverb debuff instances.
+            // Snapshot round-trip preserves the single refreshed Reverb debuff.
             var bytes = Snapshot(sim);
             var mirror = new Simulation(isAuthority: false);
             Restore(mirror, bytes);
             CollectionAssert.AreEqual(bytes, Snapshot(mirror));
-            Assert.AreEqual(2, mirror.GetUnit(enemy.Id).Modifiers.OfType<TremorReverbDebuffModifier>().Count());
-            Assert.AreEqual(baseAgi - 16f, mirror.GetUnit(enemy.Id).Agility, 1e-3f);
+            Assert.AreEqual(1, mirror.GetUnit(enemy.Id).Modifiers.OfType<TremorReverbDebuffModifier>().Count());
+            Assert.AreEqual(baseAgi - 10f, mirror.GetUnit(enemy.Id).Agility, 1e-3f);
 
-            // After 5.1s more (total 9.1s since burst #1, 5.1s since burst #2): burst #1 expires, burst #2 (-6) remains!
-            Run(5.1);
+            // Stronger burst (8 stacks) upgrades the single debuff to -16 without adding a second copy.
+            Run(2.0);
+            VespaD.ApplyTremor(sim, v, enemy, 8);
+            VespaD.TriggerTremorBurst(sim, v, enemy);
             Assert.AreEqual(1, enemy.Modifiers.OfType<TremorReverbDebuffModifier>().Count());
-            Assert.AreEqual(baseStr - 6f, enemy.Strength, 1e-3f);
-            Assert.AreEqual(baseAgi - 6f, enemy.Agility, 1e-3f);
-            Assert.AreEqual(baseInt - 6f, enemy.Intelligence, 1e-3f);
+            Assert.AreEqual(baseStr - 16f, enemy.Strength, 1e-3f);
+            Assert.AreEqual(baseAgi - 16f, enemy.Agility, 1e-3f);
+            Assert.AreEqual(baseInt - 16f, enemy.Intelligence, 1e-3f);
 
-            // After 4.0s more: burst #2 expires, stats fully restored.
-            Run(4.0);
+            // Expires cleanly after full 9s duration -> stats fully restored.
+            Run(9.2);
             Assert.AreEqual(0, enemy.Modifiers.OfType<TremorReverbDebuffModifier>().Count());
             Assert.AreEqual(baseStr, enemy.Strength, 1e-3f);
             Assert.AreEqual(baseAgi, enemy.Agility, 1e-3f);
             Assert.AreEqual(baseInt, enemy.Intelligence, 1e-3f);
 
-            // Heavy stacking clamps stats cleanly at 0 (never negative).
+            // Max 10-stack burst caps cleanly at -20 (never stacks multiple copies to 0).
             for (int k = 0; k < 6; k++)
             {
                 VespaD.ApplyTremor(sim, v, enemy, 10);
                 VespaD.TriggerTremorBurst(sim, v, enemy);
             }
-            Assert.AreEqual(0f, enemy.Strength, 1e-4f);
-            Assert.AreEqual(0f, enemy.Agility, 1e-4f);
-            Assert.AreEqual(0f, enemy.Intelligence, 1e-4f);
+            Assert.AreEqual(1, enemy.Modifiers.OfType<TremorReverbDebuffModifier>().Count());
+            Assert.AreEqual(baseStr - 20f, enemy.Strength, 1e-3f);
+            Assert.AreEqual(baseAgi - 20f, enemy.Agility, 1e-3f);
+            Assert.AreEqual(baseInt - 20f, enemy.Intelligence, 1e-3f);
         }
 
         [Test]
@@ -654,16 +657,16 @@ namespace Fbt.Core.Tests
             Unlock(v, VespaTalents.Relic);
             Unlock(v, VespaTalents.MaximizeSpeed);
 
-            Assert.AreEqual(16f, t.EffectiveCooldown(v), 1e-4f);
+            Assert.AreEqual(20f, t.EffectiveCooldown(v), 1e-4f);
             f.CooldownRemaining = 15f;
 
             // 1. Throw R along +X -> pierces e1 and e2 (both burst with 1+2=3 Tremor -> 0.6s stun),
-            //    reduces R CD from 16s by 2s (2 throw hits) and F CD by ONLY 1s, then plants in ground at x=1500.
+            //    reduces R CD from 20s by 2s (2 throw hits) and F CD by ONLY 1s, then plants in ground at x=1500.
             Assert.IsTrue(sim.Apply(v, Order.Cast(6, new Vector2(1500f, 0f))));
             RunCeil(0.31);
             Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
             float cdAtLaunch = t.CooldownRemaining;
-            Assert.AreEqual(16f, cdAtLaunch, 0.1f);
+            Assert.AreEqual(20f, cdAtLaunch, 0.1f);
 
             for (int tick = 0; tick < 35 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
             Assert.AreEqual(VespaHarpoonState.Planted, t.State, "Gungnir R must plant in ground instead of impaling enemy");
@@ -715,8 +718,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0.85f, e1.MaxStunRemaining, 0.08f, "e1 bursted on R2 return for 1.0s (~0.85s left after 0.18s return travel)");
             Assert.IsTrue(e2.IsStunned, "e2 bursted on R2 return");
             Assert.IsTrue(e3.IsStunned, "e3 bursted on R2 return");
-            Assert.AreEqual(4f, t.GungnirCooldownReduced, 1e-4f, "Total R CD reduction capped at 4s (min 12s total CD)");
-            Assert.AreEqual(cdBeforeR2 - 2f - 0.32f, t.CooldownRemaining, 0.12f, "Only 2s more reduced (2 + 2 = 4s cap)");
+            Assert.AreEqual(5f, t.GungnirCooldownReduced, 1e-4f, "Total R CD reduction capped at 5s (min 15s total CD)");
+            Assert.AreEqual(cdBeforeR2 - 3f - 0.32f, t.CooldownRemaining, 0.12f, "All 3 return hits reduce CD up to 5s cap (2 + 3 = 5s)");
         }
 
         [Test]
@@ -888,7 +891,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void GungnirMastery_UnitTargetedRTracksEnemy_AndDCanChaseFlyingSpear()
+        public void GungnirMastery_RIsLinearSkillshotWithoutHoming_AndDCanChaseFlyingSpear()
         {
             var v = SpawnVespa(0, 0f, 0f);
             var target = SpawnIkki(1, 900f, 0f, mr: 0f);
@@ -896,27 +899,26 @@ namespace Fbt.Core.Tests
 
             Assert.IsFalse(t.AllowsOptionalUnitTarget(v));
             Unlock(v, VespaTalents.GungnirMastery);
-            Assert.IsTrue(t.AllowsOptionalUnitTarget(v));
+            Assert.IsFalse(t.AllowsOptionalUnitTarget(v), "Gungnir R must not allow homing unit targeting.");
 
-            // 1. Cast R targeting a UNIT -> spear homes onto moving enemy and impales them!
-            Assert.IsTrue(sim.Apply(v, Order.CastOn(6, target.Id, target.Position)));
+            // 1. Cast R toward an enemy's position -> linear skillshot does NOT home if enemy sidesteps!
+            Assert.IsTrue(sim.Apply(v, Order.Cast(6, target.Position)));
             RunCeil(0.31);
             Assert.AreEqual(VespaHarpoonState.FlyingOut, t.State);
             Assert.AreSame(t.DashAbility, sim.ActiveForm(v, 5), "Slot D offers VespaTDash while spear is still flying");
-            // Sidestep target sharply during flight: tracking projectile must follow and hit!
             target.Position = new Vector2(900f, 500f);
             for (int tick = 0; tick < 40 && t.State == VespaHarpoonState.FlyingOut; tick++) sim.Step();
-            Assert.AreEqual(VespaHarpoonState.Impaled, t.State, "Unit-targeted Gungnir R must impale the tracked unit");
-            Assert.AreEqual(target.Id, t.ImpaledTargetId);
-            Assert.AreEqual(target.MaxHealth - v.Agility * t.ThrowDamageMultiplier, target.Health, 1e-2f);
-            Assert.IsTrue(target.IsStunned);
+            Assert.AreEqual(VespaHarpoonState.Planted, t.State, "Linear Gungnir R must miss sidestepped enemy and plant in ground.");
+            Assert.AreEqual(-1, t.ImpaledTargetId);
+            Assert.AreEqual(target.MaxHealth, target.Health, 1e-2f, "Sidestepped enemy must not be hit by linear R.");
+            Assert.IsFalse(target.IsStunned);
 
             // 2. Throw linear R, then IMMEDIATELY press D while spear is still flying!
             //    Vespa chases the flying spear, both throw AND D-dash hit the enemy in line, and Vespa arrives at x=1500.
             t.ClearHarpoon(sim);
             t.CooldownRemaining = 0f;
             v.Position = Vector2.Zero;
-            Run(0.5); // let stun clear
+            Run(0.5);
             target.Position = new Vector2(700f, 0f);
             target.Health = target.MaxHealth;
 
@@ -948,24 +950,6 @@ namespace Fbt.Core.Tests
             float expectedBoth = v.Agility * (t.ThrowDamageMultiplier + t.ReturnDamageMultiplier);
             Assert.AreEqual(target.MaxHealth - expectedBoth, target.Health, 1e-2f, "Both flying spear AND chasing Vespa D-dash hit target");
             Assert.AreEqual(2f, t.GungnirCooldownReduced, 1e-4f, "Throw hit + D-dash hit both reduce R CD (-2s)");
-
-            // 3. Unit-targeted R + immediate D chase mid-flight!
-            t.CooldownRemaining = 0f;
-            v.Position = Vector2.Zero;
-            Run(0.5);
-            target.Position = new Vector2(1000f, 0f);
-            target.Health = target.MaxHealth;
-
-            Assert.IsTrue(sim.Apply(v, Order.CastOn(6, target.Id, target.Position)));
-            RunCeil(0.31);
-            sim.Step();
-            Assert.IsTrue(sim.Apply(v, Order.Cast(5, Vector2.Zero)), "D chases tracking spear too");
-            target.Position = new Vector2(1000f, 350f);
-            Run(0.50);
-            Assert.AreEqual(VespaHarpoonState.InHand, t.State);
-            Assert.AreEqual(target.MaxHealth - expectedBoth, target.Health, 1e-2f, "Tracking spear + chasing D-dash both hit moving target");
-            Assert.AreEqual(200f, Vector2.Distance(v.Position, target.Position), 20f, "D-dash chasing unit-targeted R overshoots 200u past target");
-            Assert.Greater(v.Position.X, target.Position.X, "Vespa exited behind the tracked target");
         }
 
         [Test]

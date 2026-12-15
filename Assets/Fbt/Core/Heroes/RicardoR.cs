@@ -83,7 +83,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.08f)),
-                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 22.0f)),
+                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 30.0f)),
                 MissCooldown = Math.Max(1f, Kv1.Float(v, "miss_cooldown", 8.0f)),
                 DashDistance = Math.Max(200f, Kv1.Float(v, "dash_distance", 720f)),
                 DashSpeed = Math.Max(600f, Kv1.Float(v, "dash_speed", 2200f)),

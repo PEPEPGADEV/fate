@@ -34,13 +34,12 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Frozen per-hero breakdown of damage taken leading up to the most recent death,
+    /// Frozen per-hero breakdown of damage taken during the round (or current life outside round mode),
     /// replicated to clients in snapshots for the post-death recap HUD.
     /// </summary>
     public sealed class DeathRecap
     {
-        public const int MaxEntries = 16;
-        public const float CombatResetIdleSeconds = 15f;
+        public const int MaxEntries = 64;
 
         readonly List<DeathRecapEntry> entries = new List<DeathRecapEntry>(MaxEntries);
 

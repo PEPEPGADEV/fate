@@ -324,6 +324,7 @@ static readonly ItemId[] ProjectionSpecialItems
 const string RelicTokenKey = "item_hero_relic"
 const string RicardoRelicKey = "item_ricardo_relic"
 const int SentryWardMaxStock = 10
+const float SentryWardRestockInterval = 30f
 const string SquashKey = "item_squash"
 const int StashSlotCount = 6
 const string StrashilkaKey = "item_strashilka"
@@ -376,6 +377,7 @@ static float IkkiRelicDuration { get; }
 static float KaleidoscopeCooldown { get; }
 static float KaleidoscopeDamageAmpPercent { get; }
 static float KaleidoscopeDuration { get; }
+static float KawarimiBaseInvisDuration { get; }
 static float KawarimiMaxRadius { get; }
 static float KawarimiMinRadius { get; }
 static byte PigBrickCharges { get; }
@@ -1320,6 +1322,7 @@ TrainingDummyState TestDummy { get; }
 bool TestNoTimeLimit { get; set; }
 bool Wtf { get; set; }
 void Disconnect()
+string GetPlayerNameForUnit(int unitId)
 bool IsUnitDisconnected(int unitId)
 bool Join(string address = "localhost")
 void QueueOrder(Order order, bool continuous = false, int commandUnitId = -1)

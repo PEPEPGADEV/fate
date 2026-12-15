@@ -565,7 +565,9 @@ namespace Fbt.Core
 
                 if (!sim.CanAffect(caster, victim, isDirect: true)) return;
 
-                int level = Simulation.BoostCombatLevel(caster, recast?.CombatLevel ?? 1, out int clampDelta);
+                int baseLevel = recast?.CombatLevel ?? 0;
+                int clampDelta = 0;
+                int level = baseLevel > 0 ? Simulation.BoostCombatLevel(caster, baseLevel, out clampDelta) : 0;
                 float rawDmg = caster.Agility * (fromGround ? (recast?.PullDamageAgiMult ?? 0.42f) : TowUnitThrowAgiMult) * HeiQ.EffectiveQDamageScale(caster);
                 float estDmg = sim.EstimateHitDamage(caster, victim, rawDmg, magical: true);
                 var def = sim.ResolveDefense(victim, level, aimDir, caster.Position,

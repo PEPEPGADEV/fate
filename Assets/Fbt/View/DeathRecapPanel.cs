@@ -296,7 +296,7 @@ namespace Fbt.View
             float total = Mathf.Max(1f, recap.TotalDamage);
             int totalInt = Mathf.RoundToInt(recap.TotalDamage);
             toggleBtn.text = $"СВОДКА СМЕРТИ · {totalInt:N0}";
-            durationLabel.text = recap.DurationSeconds >= 0.05f ? $"за {recap.DurationSeconds:0.0} с" : "мгновенно";
+            durationLabel.text = FormatDuration(recap.DurationSeconds);
             totalDamageLabel.text = $"Всего урона: {totalInt:N0}";
 
             if (recap.TotalBarrierAbsorbed >= 1f)
@@ -674,6 +674,16 @@ namespace Fbt.View
                 if (slots[s] == targetIdx) return DefaultSlotKeys[s];
             }
             return null;
+        }
+
+        static string FormatDuration(float seconds)
+        {
+            if (seconds < 0.05f) return "мгновенно";
+            if (seconds < 60f) return $"за {seconds:0.0} с";
+            int totalSec = Mathf.FloorToInt(seconds);
+            int mins = totalSec / 60;
+            int secs = totalSec % 60;
+            return $"за {mins}м {secs:00}с";
         }
 
         static int FindAbilityIndex(Unit owner, Ability target)

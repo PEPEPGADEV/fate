@@ -40,9 +40,9 @@ namespace Fbt.Core
         public const float WaspstingDamageAmpPerStack = 2f;
         public const float WaspstingStatReductionPerStack = 2f;
         public const float WaspstingStatDebuffDuration = 9f;
-        public const float GungnirBaseCooldown = 16f;
+        public const float GungnirBaseCooldown = 20f;
         public const float GungnirHitCooldownReduction = 1f;
-        public const float GungnirMinCooldown = 12f;
+        public const float GungnirMinCooldown = 15f;
         public const int InstinctR1ShieldLevel = 1;
         public const float HwandoShinLifestealPercent = 20f;
         public const float HwandoWSlashStartDelay = 0.06f;

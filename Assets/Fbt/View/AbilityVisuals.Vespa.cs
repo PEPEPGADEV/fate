@@ -338,7 +338,7 @@ namespace Fbt.View
                     "AMPLITUDE ENTANGLEMENT · BEESTING + WASPSTING",
                     "Hud/vespa_tremor_entangled",
                     $"Кровотечение ({DescriptionBlocks.Sec(d.BleedDuration, "0.#")}, до {d.BleedMaxStacks} стаков): накладывается вместе с Тремором; каждое применение способности целью наносит {bleedDmg} за стак и снимает {DescriptionBlocks.Val(d.BleedStackDecay.ToString())} стака. Tremor Burst добавляет половину взорванных стаков.",
-                    $"Резонанс: {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack, "0.#")}%")} входящего урона цели за каждый стак Тремора; Tremor Burst снижает все атрибуты цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.WaspstingStatReductionPerStack, "0.#")}")} за стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.WaspstingStatDebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(складывается независимо)")}.");
+                    $"Резонанс: {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack, "0.#")}%")} входящего урона цели за каждый стак Тремора; Tremor Burst снижает все атрибуты цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.WaspstingStatReductionPerStack, "0.#")}")} за стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.WaspstingStatDebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(не складывается; обновляется до наибольшего значения)")}.");
             }
             else if (hasBeesting)
             {
@@ -356,7 +356,7 @@ namespace Fbt.View
                     "WASPSTING · TREMOR - REVERB",
                     "Hud/vespa_tremor_reverb",
                     $"Увеличивает получаемый целью урон на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack, "0.#")}%")} за каждый стак Тремора {DescriptionBlocks.Muted($"(до +{DescriptionBlocks.Num(d.WaspstingDamageAmpPerStack * d.MaxTremorStacks, "0")}%)")}.",
-                    $"Tremor Burst снижает все атрибуты цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.WaspstingStatReductionPerStack, "0.#")}")} за каждый взорванный стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.WaspstingStatDebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(складывается независимо)")}.");
+                    $"Tremor Burst снижает все атрибуты цели на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(d.WaspstingStatReductionPerStack, "0.#")}")} за каждый взорванный стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(d.WaspstingStatDebuffDuration, "0.#"))} {DescriptionBlocks.Muted("(не складывается; обновляется до наибольшего значения)")}.");
             }
         }
 
@@ -418,12 +418,10 @@ namespace Fbt.View
 
             var desc = DescriptionBlocks.Create()
                 .Summary(gungnir
-                    ? "Бросает гарпун с Tremor Burst: по точке пробивает всех на линии и втыкается в землю, а по врагу самонаводится и застревает в цели."
+                    ? "Бросает гарпун по прямой с Tremor Burst, пробивая всех врагов на линии и втыкаясь в землю."
                     : "Бросает гарпун по прямой, вызывая Tremor Burst и оставляя гарпун в первой поражённой цели.")
                 .Stat("Урон броска", $"{DescriptionBlocks.Damage(AgiDmg(u, t.ThrowDamageMultiplier), $"{DescriptionBlocks.Num(t.ThrowDamageMultiplier, "0.##")} × ЛОВ", isPure: false)} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Accent($"+{tremor}")} Тремора {DescriptionBlocks.Muted("+")} {DescriptionBlocks.Ctrl("Tremor Burst")}")
-                .Stat("Бросок", gungnir
-                    ? $"по точке {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRange, "0"))} {DescriptionBlocks.Muted($"(ширина {DescriptionBlocks.Num(t.ProjectileRadius * 2f, "0")})")} · по врагу до {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnMaxRange, "0"))}"
-                    : $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRange, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRadius * 2f, "0"))}")
+                .Stat("Бросок", $"дальность {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRange, "0"))} · ширина {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ProjectileRadius * 2f, "0"))}")
                 .Stat("Застревание", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(t.ImpaleDuration, "0.#"))} {DescriptionBlocks.Muted($"· радиус активации R2{(gungnir ? " / D" : "")}:")} {DescriptionBlocks.Val(DescriptionBlocks.Num(t.ReturnMaxRange, "0"))}");
 
             if (gungnir)

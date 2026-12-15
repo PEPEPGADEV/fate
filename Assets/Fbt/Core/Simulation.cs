@@ -1174,7 +1174,7 @@ namespace Fbt.Core
             {
                 var rawKiller = GetUnit(unit.LastDamageSourceHeroId);
                 var killer = rawKiller != null && IsRoundHero(rawKiller) && rawKiller.Team != unit.Team ? rawKiller : null;
-                unit.FreezeDeathRecap(killer != null ? killer.Id : -1, Tick);
+                unit.FreezeDeathRecap(killer != null ? killer.Id : -1, Tick, clearRollingLog: !Rounds.Enabled);
                 RecordHeroKillStats(unit, killer);
                 EmitEvent(unit.Id, SimEventKind.HeroKilled, killer != null ? unit.LastDamageAbilityCode : -1,
                     secondaryId: killer != null ? killer.Id : -1);
@@ -1183,7 +1183,7 @@ namespace Fbt.Core
             }
             else if (unit.Kind == UnitKind.Hero)
             {
-                unit.FreezeDeathRecap(unit.LastDamageSourceHeroId, Tick);
+                unit.FreezeDeathRecap(unit.LastDamageSourceHeroId, Tick, clearRollingLog: true);
             }
             NotifyRoundHeroKilled(unit);
         }

@@ -588,21 +588,22 @@ namespace Fbt.Core.Tests
                 Assert.Less(enemy.Position.X, 10f);
             }
 
-            // 4. BrushItOff regeneration starts strictly above 75% HP. Point E crosses terrain with an 8 s cooldown.
+            // 4. BrushItOff regenerates constantly at any HP (0.5% max HP/s). Point E crosses terrain with an 8 s cooldown.
             {
                 Assert.IsTrue(TryFindSolidWallPair(fuyukiNav, out var wallStart, out var wallAcross, out float barrierX));
                 var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
                 var ric = SpawnRic(sim, wallStart);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.BrushItOff);
 
-                ric.Health = ric.MaxHealth * 0.75f;
-                float hp75 = ric.Health;
-                Run(sim, 1.5);
-                Assert.AreEqual(hp75, ric.Health, 0.01f);
-
-                ric.Health = hp75 + 1f;
+                float lowHp = ric.MaxHealth * 0.40f;
+                ric.Health = lowHp;
                 Run(sim, 2.0);
-                Assert.AreEqual(hp75 + 1f + ric.MaxHealth * (RicardoTalents.BrushItOffRegenPctPerSec / 100f) * 2.0f, ric.Health, 1.5f);
+                Assert.AreEqual(lowHp + ric.MaxHealth * (RicardoTalents.BrushItOffRegenPctPerSec / 100f) * 2.0f, ric.Health, 1.5f);
+
+                float highHp = ric.MaxHealth * 0.80f;
+                ric.Health = highHp;
+                Run(sim, 2.0);
+                Assert.AreEqual(highHp + ric.MaxHealth * (RicardoTalents.BrushItOffRegenPctPerSec / 100f) * 2.0f, ric.Health, 1.5f);
 
                 var e = RicardoE.Of(ric);
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(2, wallAcross)));
@@ -634,23 +635,28 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
                 Assert.AreEqual(RicardoFStage.Guard, f.Stage);
-                Assert.AreEqual(18.0f, f.Cooldown, 1e-4f);
+                Assert.AreEqual(30.0f, f.Cooldown, 1e-4f);
                 Assert.AreEqual(75f, f.CounterMinDamage, 1e-4f);
-                Assert.AreEqual(180f, RicardoBarrierModifier.Of(ric).CurrentAmount, 1.0f);
+                Assert.IsNull(RicardoBarrierModifier.Of(ric), "F barrier must only be granted when counter procs.");
 
-                // Hits < 75 do not proc counter F (chip damage is absorbed by barrier while Ricardo keeps guarding); >= 75 procs!
+                // Hits < 75 do not proc counter F (no barrier yet while guarding); >= 75 procs and grants barrier!
                 Assert.AreEqual(74f, sim.ApplyDamage(enemy, ric, 74f, isDirect: true), 0.01f);
                 Assert.AreEqual(RicardoFStage.Guard, f.Stage, "74 damage must not proc counter F (requires >= 75).");
+                Assert.IsNull(RicardoBarrierModifier.Of(ric), "Sub-threshold chip must not grant F barrier.");
 
+                ric.Health = 1100f; // 1000 missing HP -> 180 barrier on proc
                 Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 75f, isDirect: true), 0.01f);
                 Assert.AreEqual(RicardoFStage.CounterDash, f.Stage);
+                Assert.AreEqual(180f, RicardoBarrierModifier.Of(ric).CurrentAmount, 1.0f);
                 Assert.IsTrue(ric.IsComboProtected);
-                Assert.Greater(f.CooldownRemaining, 10f);
+                Assert.Greater(f.CooldownRemaining, 25f);
 
                 unmarkedStun = SamplePeakStun(sim, enemy, 0.90);
                 unmarkedDamage = 4000f - enemy.Health;
                 Assert.AreEqual(RicardoFStage.None, f.Stage);
                 Assert.IsNull(RicardoSlowModifier.Of(ric));
+                Assert.AreEqual(0.78f, f.CounterDamageMultiplier, 1e-3f);
+                Assert.AreEqual(0.75f, f.CounterEDamageScale, 1e-3f);
                 Assert.AreEqual(72f * f.CounterDamageMultiplier * (1f - enemy.MagicResistance), unmarkedDamage, 1.0f);
                 Assert.AreEqual(f.CounterStun, unmarkedStun, 0.05f);
                 var bleed = VespaBleedModifier.Of(enemy);
@@ -658,11 +664,12 @@ namespace Fbt.Core.Tests
                 unmarkedBleed = bleed.Stacks;
             }
 
-            // 2. 5..9 stacks: executes free E on attacker without putting E on cooldown — strictly stronger than 0..4 stacks even unmarked.
+            // 2. 5..9 stacks: executes free E on attacker at 75% damage without putting E on cooldown — strictly stronger than 0..4 stacks even unmarked.
             {
                 var (sim, ric, enemy) = Pair(360f, 4000f);
                 RicardoD.Of(ric).GrantStacks(sim, ric, 6);
                 var e = RicardoE.Of(ric);
+                var f = RicardoF.Of(ric);
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
@@ -674,7 +681,7 @@ namespace Fbt.Core.Tests
                 float tier2Damage = 4000f - enemy.Health;
                 Assert.AreEqual(RicardoEStage.None, e.Stage);
                 Assert.AreEqual(0f, e.CooldownRemaining, 0.01f);
-                float expectedE = ric.Strength * e.Hit1DamageMultiplier * (1f - enemy.MagicResistance);
+                float expectedE = ric.Strength * e.Hit1DamageMultiplier * f.CounterEDamageScale * (1f - enemy.MagicResistance);
                 Assert.AreEqual(expectedE, tier2Damage, 1.5f);
                 Assert.AreEqual(RicardoF.CounterEBaseStun, tier2Stun, 0.05f);
                 Assert.Greater(tier2Damage, unmarkedDamage * 1.4f, "6-stack counter E must deal noticeably more damage than 0-stack counter F.");
@@ -795,8 +802,8 @@ namespace Fbt.Core.Tests
 
                 Assert.AreEqual(1, t.DefenseLevel);
                 Assert.AreEqual(2, t.FullStacksDefenseLevel);
-                Assert.AreEqual(3.31f, t.DamageMultiplier, 1e-4f);
-                Assert.AreEqual(1.15f, t.MarkedBonusDamageMultiplier, 1e-4f);
+                Assert.AreEqual(2.12f, t.DamageMultiplier, 1e-4f);
+                Assert.AreEqual(0.72f, t.MarkedBonusDamageMultiplier, 1e-4f);
 
                 d.GrantStacks(sim, ric, 10);
                 Assert.AreSame(t, sim.ActiveForm(ric, 6), "T is standalone with no T2 swap.");
@@ -811,13 +818,12 @@ namespace Fbt.Core.Tests
                     return null;
                 }
 
-                // 0 stacks: LVL 1 shield protects from raw LVL 0 stun while intact.
+                // 0 stacks: LVL 1 shield blocks LVL 1 hits while T completes cleanly.
                 d.ApplyVendettaMark(sim, ric, marked);
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(6, Vector2.Zero)));
                 Run(sim, 0.25);
                 Assert.AreEqual(1, ActiveDefense(ric).Level);
                 Assert.AreEqual(DefenseResult.Blocked, sim.ResolveDefense(ric, 1, Vector2.UnitX, unmarked.Position, false, out _, attacker: unmarked));
-                sim.ApplyModifier<StunModifier>(ric, unmarked, 0.5f, isDirect: true);
                 Run(sim, 0.55);
 
                 float unmarkedDmg = 5000f - unmarked.Health;
@@ -832,17 +838,16 @@ namespace Fbt.Core.Tests
                 Assert.IsNull(RicardoVendettaModifier.Of(marked, ric));
                 Assert.AreEqual(3, VespaBleedModifier.Of(marked).Stacks);
 
-                // Piercing T's LVL 1 shield with a LVL 2 hit + stun interrupts T cast.
+                // Direct stun (without piercing shield) now interrupts T cast immediately.
                 Run(sim, 0.60);
                 t.CooldownRemaining = 0f;
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(6, Vector2.Zero)));
                 Run(sim, 0.10);
-                Assert.AreEqual(DefenseResult.Pierced, sim.ResolveDefense(ric, 2, Vector2.UnitX, unmarked.Position, false, out _, attacker: unmarked));
                 sim.ApplyModifier<StunModifier>(ric, unmarked, 0.4f, isDirect: true);
                 sim.Step();
-                Assert.IsNull(ric.Casting, "Piercing T's LVL 1 shield and stunning Ricardo must interrupt T.");
+                Assert.IsNull(ric.Casting, "Landing a stun during T windup must interrupt T.");
 
-                // At 10 stacks: T's shield is LVL 2 (blocks LVL 2, pierced & interrupted by LVL 3).
+                // At 10 stacks: T's shield is LVL 2 (blocks LVL 2, pierced & interrupted by LVL 3 + stun).
                 Run(sim, 0.60);
                 t.CooldownRemaining = 0f;
                 d.GrantStacks(sim, ric, 10);

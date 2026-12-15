@@ -39,18 +39,22 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(35f, RicardoTalents.CrushingImpactWallDamagePct, 0.01f);
                 Assert.AreEqual(0.25f, RicardoTalents.CrushingImpactWallStunBonus, 0.001f);
 
-                Assert.AreEqual(18f, f.EffectiveCooldown(ric), 0.01f, "IronGuard must not cut F cooldown.");
+                Assert.AreEqual(30f, f.EffectiveCooldown(ric), 0.01f, "IronGuard must not cut F cooldown.");
                 ric.Health = ric.MaxHealth;
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
-                Assert.AreEqual(220f, RicardoBarrierModifier.Of(ric).CurrentAmount, 0.5f, "IronGuard min barrier: 140 + 80.");
-                Assert.IsTrue(sim.Apply(ric, Order.Stop()));
+                Assert.IsNull(RicardoBarrierModifier.Of(ric), "F barrier must not be granted before counter procs.");
+                Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 100f, isDirect: true), 0.01f);
+                Assert.AreEqual(220f, RicardoBarrierModifier.Of(ric).CurrentAmount, 0.5f, "IronGuard min barrier on proc: 140 + 80.");
+                Run(sim, 0.80);
                 ric.modifiers.RemoveAll(m => m is RicardoBarrierModifier);
                 f.CooldownRemaining = 0f;
                 ric.Health = ric.MaxHealth - 1000f;
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
-                Assert.AreEqual(260f, RicardoBarrierModifier.Of(ric).CurrentAmount, 0.5f, "IronGuard barrier: 26% of 1000 missing HP.");
+                Assert.IsNull(RicardoBarrierModifier.Of(ric), "F barrier must not be granted before counter procs.");
+                Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 100f, isDirect: true), 0.01f);
+                Assert.AreEqual(260f, RicardoBarrierModifier.Of(ric).CurrentAmount, 0.5f, "IronGuard barrier on proc: 26% of 1000 missing HP.");
             }
 
             // 2. RelentlessBrawler adds +0.15 * STR to every Q punch/kick and W strike, leaving Q/W cooldowns unchanged.
@@ -59,8 +63,8 @@ namespace Fbt.Core.Tests
                 Unlock(sim, ric, TalentTier.White, RicardoTalents.RelentlessBrawler);
                 var q = RicardoQ.Of(ric);
                 var w = RicardoW.Of(ric);
-                Assert.AreEqual(7.5f, q.EffectiveCooldown(ric), 0.01f, "RelentlessBrawler must not cut Q cooldown.");
-                Assert.AreEqual(11.0f, w.EffectiveCooldown(ric), 0.01f, "RelentlessBrawler must not cut W cooldown.");
+                Assert.AreEqual(10.5f, q.EffectiveCooldown(ric), 0.01f, "RelentlessBrawler must not cut Q cooldown.");
+                Assert.AreEqual(14.0f, w.EffectiveCooldown(ric), 0.01f, "RelentlessBrawler must not cut W cooldown.");
 
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(0, enemy.Position)));
                 Run(sim, 0.34);
@@ -69,7 +73,7 @@ namespace Fbt.Core.Tests
                 float expectedQ = (q.PunchDamageMultiplier + q.KickDamageMultiplier + 2f * RicardoTalents.RelentlessBrawlerStrMult)
                     * 72f * (1f - enemy.MagicResistance);
                 Assert.AreEqual(5000f - expectedQ, enemy.Health, 1.0f);
-                Assert.Greater(q.CooldownRemaining, 6.8f);
+                Assert.Greater(q.CooldownRemaining, 9.8f);
 
                 enemy.Health = 5000f;
                 ric.Position = Vector2.Zero;
@@ -79,7 +83,7 @@ namespace Fbt.Core.Tests
                 float expectedW = ((w.Hit12DamageMultiplier + RicardoTalents.RelentlessBrawlerStrMult) * 2f
                     + (w.Hit3DamageMultiplier + RicardoTalents.RelentlessBrawlerStrMult)) * 72f * (1f - enemy.MagicResistance);
                 Assert.AreEqual(5000f - expectedW, enemy.Health, 1.0f);
-                Assert.Greater(w.CooldownRemaining, 9.2f);
+                Assert.Greater(w.CooldownRemaining, 12.2f);
             }
         }
 
@@ -390,7 +394,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, sim.ApplyDamage(enemy, ally, 75f, isDirect: true), 0.01f);
             Assert.IsTrue(RicardoT.Of(ric).CounterSlamActive, "Family intercept of >= 75 damage at 10 stacks must proc free counter T.");
             Run(sim, 0.40);
-            Assert.Less(enemy.Health, enemyHp0 - 300f);
+            Assert.Less(enemy.Health, enemyHp0 - 200f);
             Assert.AreEqual(0f, RicardoT.Of(ric).CooldownRemaining, 0.01f);
 
             // 5. Guard expires cleanly after 1.1 s without taking a hit.
@@ -1200,9 +1204,10 @@ namespace Fbt.Core.Tests
             else if (stacks >= 5)
             {
                 var e = RicardoE.Of(ric);
+                var f = RicardoF.Of(ric);
                 float markScale = 1f + RicardoD.Of(ric).MarkedDamageBonusPct / 100f;
-                float expectedE = ric.Strength * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier) * markScale * (1f - zen.MagicResistance);
-                Assert.AreEqual(expectedE, hpBeforeFollowUp - zen.Health, 1.5f, "5-stack marked counter E must land both strikes.");
+                float expectedE = ric.Strength * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier) * f.CounterEDamageScale * markScale * (1f - zen.MagicResistance);
+                Assert.AreEqual(expectedE, hpBeforeFollowUp - zen.Health, 1.5f, "5-stack marked counter E must land both strikes at 75% counter damage.");
             }
             else
             {
@@ -1258,7 +1263,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(zenHpAfterEscape, zen.Health, 0.01f, "Escaped attacker outside AoE must avoid counter follow-up damage.");
             if (stacks >= 10)
             {
-                Assert.Less(bystander.Health, bystanderHpBefore - 200f,
+                Assert.Less(bystander.Health, bystanderHpBefore - 150f,
                     "10-stack counter T must still slam the ground in place and hit bystanders.");
             }
         }
@@ -1272,8 +1277,8 @@ namespace Fbt.Core.Tests
             var ally = SpawnIkki(sim, new Vector2(-200f, 0f), team: 0);
             var enemy = SpawnIkki(sim, new Vector2(300f, 0f), team: 1);
 
-            Assert.AreEqual(11.0f, RicardoE.Of(ric).Cooldown, 0.01f);
-            Assert.AreEqual(22.0f, RicardoR.Of(ric).Cooldown, 0.01f);
+            Assert.AreEqual(14.0f, RicardoE.Of(ric).Cooldown, 0.01f);
+            Assert.AreEqual(30.0f, RicardoR.Of(ric).Cooldown, 0.01f);
             Assert.AreEqual(8.0f, RicardoR.Of(ric).MissCooldown, 0.01f);
 
             // Dead Ricardo without StrictRules talent still cannot queue a next-round rule.

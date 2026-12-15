@@ -54,7 +54,7 @@ namespace Fbt.View
             public readonly ItemId[] ShownItemIds = new ItemId[ItemCatalog.MainSlotCount];
             public readonly ushort[] ShownItemCharges = new ushort[ItemCatalog.MainSlotCount];
             public bool ItemsInitialized;
-            public string ShownHeroLoadout, ShownMasterLoadout;
+            public string ShownHeroLoadout, ShownMasterLoadout, ShownPlayerName;
             public int ShownKills = -1, ShownDeaths = -1, ShownAssists = -1, ShownDmgRound = -1, ShownDmgTotal = -1, ShownZoneTenths = -1, ShownGold = int.MinValue;
             public bool ShownGoldAlly;
             public int ShownTransferSig = int.MinValue;
@@ -201,7 +201,7 @@ namespace Fbt.View
 
             scoreboardBackdrop = FullScreenBackdrop("scoreboard-overlay", new Color(0.03f, 0.04f, 0.07f, 0.58f));
             var window = new VisualElement { pickingMode = PickingMode.Ignore };
-            window.style.width = 1020f; Pad(window, 15f, 18f);
+            window.style.width = 1040f; Pad(window, 15f, 18f);
             ChamferFrame.Attach(window, cut: 12f, border: HudTheme.Gold, accent: HudTheme.GoldBright, shadow: 10f, sheen: 0.07f);
             var headerRow = Row();
             headerRow.style.justifyContent = Justify.SpaceBetween; headerRow.style.marginBottom = 10f;
@@ -726,12 +726,16 @@ namespace Fbt.View
                 row.HeroName.style.color = isOwn ? HudTheme.GoldBright : (dead ? HudTheme.Muted : HudTheme.Text);
             }
 
-            if (row.ShownHeroLoadout != unit.Loadout)
+            string playerName = net?.GetPlayerNameForUnit(unit.Id) ?? "";
+            string mLoadout = sim.GetMaster(unit)?.Loadout ?? "";
+            bool heroChanged = row.ShownHeroLoadout != unit.Loadout;
+            bool masterChanged = row.ShownMasterLoadout != mLoadout;
+            bool playerChanged = row.ShownPlayerName != playerName;
+            if (heroChanged)
             {
                 row.ShownHeroLoadout = unit.Loadout;
                 var hv = HeroVisual.For(unit.Loadout);
                 row.HeroPortrait.style.backgroundImage = hv.PortraitTexture != null ? new StyleBackground(hv.PortraitTexture) : StyleKeyword.None;
-                row.HeroName.text = hv.ShortName;
             }
             if (row.ShownDead != deadState)
             {
@@ -751,8 +755,7 @@ namespace Fbt.View
                 }
             }
 
-            string mLoadout = sim.GetMaster(unit)?.Loadout ?? "";
-            if (row.ShownMasterLoadout != mLoadout)
+            if (masterChanged)
             {
                 row.ShownMasterLoadout = mLoadout;
                 if (!string.IsNullOrEmpty(mLoadout))
@@ -760,9 +763,25 @@ namespace Fbt.View
                     var mv = HeroVisual.For(mLoadout);
                     SetDisplay(row.MasterPortrait, DisplayStyle.Flex);
                     row.MasterPortrait.style.backgroundImage = mv.PortraitTexture != null ? new StyleBackground(mv.PortraitTexture) : StyleKeyword.None;
-                    row.MasterName.text = mv.ShortName;
                 }
-                else { SetDisplay(row.MasterPortrait, DisplayStyle.None); row.MasterName.text = "—"; }
+                else SetDisplay(row.MasterPortrait, DisplayStyle.None);
+            }
+
+            if (heroChanged || masterChanged || playerChanged)
+            {
+                row.ShownPlayerName = playerName;
+                var hv = HeroVisual.For(unit.Loadout);
+                string masterShort = !string.IsNullOrEmpty(mLoadout) ? HeroVisual.For(mLoadout).ShortName : null;
+                if (!string.IsNullOrEmpty(playerName))
+                {
+                    row.HeroName.text = playerName;
+                    row.MasterName.text = masterShort != null ? $"{hv.ShortName} · {masterShort}" : hv.ShortName;
+                }
+                else
+                {
+                    row.HeroName.text = hv.ShortName;
+                    row.MasterName.text = masterShort ?? "—";
+                }
             }
 
             if (row.ShownKills != unit.Kills || row.ShownDeaths != unit.Deaths || row.ShownAssists != unit.Assists)
@@ -876,7 +895,7 @@ namespace Fbt.View
             Pad(head, 0f, 6f);
             head.style.paddingBottom = 4f; head.style.marginBottom = 4f;
             head.style.borderBottomWidth = 1f; head.style.borderBottomColor = teamAccent;
-            AddColHeader(head, "Герой / Мастер", 200f, false);
+            AddColHeader(head, "Игрок / Герой", 220f, false);
             AddColHeader(head, "У / С / П", 78f, true);
             AddColHeader(head, "Урон (раунд)", 86f, true);
             AddColHeader(head, "Урон (всего)", 88f, true);
@@ -898,15 +917,19 @@ namespace Fbt.View
             v.Root = r;
 
             var identity = Row();
-            identity.style.width = 200f;
-            v.HeroPortrait = MiniPortrait(null, 30f);
+            identity.style.width = 220f;
+            v.HeroPortrait = MiniPortrait(null, 30f); v.HeroPortrait.style.flexShrink = 0f;
             v.DcTag = AddLabel(v.HeroPortrait, "", 9f, HudTheme.GoldBright, bold: true, center: true);
             v.DcTag.style.position = Position.Absolute; v.DcTag.StretchToParentSize();
             v.DcTag.style.backgroundColor = new Color(0.05f, 0.06f, 0.09f, 0.72f); v.DcTag.style.display = DisplayStyle.None;
-            v.MasterPortrait = MiniPortrait(null, 20f); v.MasterPortrait.style.marginLeft = 4f;
-            var names = new VisualElement { pickingMode = PickingMode.Ignore }; names.style.marginLeft = 7f;
+            v.MasterPortrait = MiniPortrait(null, 20f); v.MasterPortrait.style.marginLeft = 4f; v.MasterPortrait.style.flexShrink = 0f;
+            var names = new VisualElement { pickingMode = PickingMode.Ignore };
+            names.style.marginLeft = 7f; names.style.flexGrow = 1f; names.style.flexShrink = 1f;
+            names.style.minWidth = 0f; names.style.overflow = Overflow.Hidden;
             v.HeroName = AddLabel(names, "", 12f, HudTheme.Text, bold: true);
+            v.HeroName.style.overflow = Overflow.Hidden; v.HeroName.style.textOverflow = TextOverflow.Ellipsis; v.HeroName.style.whiteSpace = WhiteSpace.NoWrap;
             v.MasterName = AddLabel(names, "", 10f, HudTheme.Muted);
+            v.MasterName.style.overflow = Overflow.Hidden; v.MasterName.style.textOverflow = TextOverflow.Ellipsis; v.MasterName.style.whiteSpace = WhiteSpace.NoWrap;
             identity.Add(v.HeroPortrait); identity.Add(v.MasterPortrait); identity.Add(names);
             r.Add(identity);
 

@@ -28,6 +28,16 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
 
 ## Last session (2026-12-15)
 
+- **Full-round Death Recap & Tab Scoreboard Nicknames** (`DeathRecap.cs`, `Unit.cs`, `Simulation.cs`, `DeathRecapPanel.cs`,
+  `DeathRecapTests.cs`, `GameNet.Lobby.cs`, `ScoreboardPanel.cs`, `MatchPodiumOverlay.cs`): removed the 15 s idle combat
+  reset so `DeathRecap` accumulates all incoming damage across the round (incl. Dante's Clock revives), raised
+  `DeathRecap.MaxEntries` to `64`, formatted `>= 60` s durations as `Mм SSс`, and added `GameNet.GetPlayerNameForUnit`
+  to show player nicknames on heroes in `ScoreboardPanel` (Tab).
+- **Patch `0.6.9` — Ricardo, Vespa, Items & Duel balance** (`ricardo_abilities.kv.txt`, `vespa_abilities.kv.txt`,
+  `wards.kv.txt`, `RicardoF.cs`, `RicardoE.cs`, `RicardoT.cs`, `VespaT.cs`, `VespaD.cs`, `RoundState.cs`, `DuelState.cs`,
+  `PatchNotesPanel.cs`): Ricardo Brush it Off `0.5%` always, Q/W/E `+3` s CD, F `30` s CD (barrier on proc, −25% dmg `0.78×STR` & free E `75%`), R `30` s
+  CD, T no cast stun immunity & dmg `2.12/+0.72×STR`; Vespa `VespaTalents.GungnirMastery` no R homing & CD `20/15` s,
+  `VespaTalents.Waspsting` non-stacking; `HeiQRecast` no LVL; `ItemId.WardSentry` `750` g (`30` s), `ItemId.DustOfAppearance` `500` g, `ItemId.Kawarimi` `600–900` blink & `1.5` s stealth; Duel Horses `5k` g, Squash `10k` g (`2×` rain), victim-only Assassin flash.
 - **Patch `0.6.8` — Round 8/16 Briefing sync, Minimap & Hei Red 1 R stealth** (`Prediction.cs`, `RemoteInterpolation.cs`,
   `GameNet.cs`, `HudMesh2D.cs`, `HudMinimap.cs`, `HeiR.cs`, `UnitViews.HeiR.cs`, `PatchNotesPanel.cs`, `PatchNotesPanel.Archive.cs`):
   fixed same-tick `SnapshotBroadcast.Sequence` briefing sync (`ClientPrediction.ApplySameTickUpdate`) and post-briefing
@@ -43,15 +53,6 @@ Windows delta launcher (`ReleasePublisherWindow`), and EditMode suites (`Fbt.Cor
   `LenSnowTransitionFx.cs`, `GameHud.GlassShatter.cs`, `MasterLenSnowstormTests.cs`): cat-only R (`120` s CD, `3` s
   `LenSleepSightModifier` `-75%` & matching `3` s `LenSleepMarkModifier`), R2 (`1000` u, `360` s CD) mirror shatter into
   `MapNavGrid.ZoneSnow` (`1536` u, `20` s, `-35%` MS, `400` u sight, FoW snow & `ViewClock.EnvironmentMuffle`).
-- **Hei Red 1 (`HeiTalents.ContractorJudgment`), Yellow 3 (`HeiTalents.AirVolley`), Yellow 2/4 & balance** (`HeiTalents.cs`,
-  `HeiR.Judgment.cs`, `PlayerInput.cs`, `UnitViews.HeiAirCombo.cs`, `UnitViews.HeiShadow.cs`):
-  base AGI `63`, R dmg `0.44`/`0.98×` AGI, Yellow 3 W+F & W+T `HeiTAirDrop`, Yellow 2 wall-piercing daggers+vision, Red 1
-  `450+50/bolt` range, `800` u isolation, 4+ shadow (`5`/`10` s, 5-bolt `750`/`1500` u rings), `−9%/bolt` `HeiRMarkModifier`;
-  plus Zenitsu/Rin/DoomShroom/BM pity balance & map ping FPS fix.
-- **Merged `origin/main` (Bruno `0.6.7`, Ricardo `RicardoTalents.StrictRules`, Fuyuki 3D vending/lamps & 4v4 FPS pass)** (`Bruno*.cs`,
-  `Ricardo*.cs`, `FuyukiVendingMachinesBuilder.cs`, `MapNavGrid.Sight.cs`, `FogOfWarView.cs`, `PerfSpikeOverlay.cs`):
-  10-Servant roster with Bruno Bucciarati, Ricardo −10% skills / multi-violator `RicardoTalents.StrictRules` (`Ability.IsCounterAbility`),
-  3D 2K PBR vending machines & streetlamp lights, and 4v4 FoW/snapshot/audio optimization pass.
 
 ## Not committed
 

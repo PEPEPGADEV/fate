@@ -95,7 +95,6 @@ namespace Fbt.Core
         public DeathRecap DeathRecap { get; } = new DeathRecap();
         internal readonly List<DeathRecapEntry> rollingDamageLog = new List<DeathRecapEntry>(16);
         internal long rollingDamageFirstTick = -1;
-        internal long rollingDamageLastTick = -1;
         internal float rollingBarrierAbsorbed;
         internal int rollingLastEntryIndex = -1;
         internal int nextDeathRecapId;
@@ -125,7 +124,6 @@ namespace Fbt.Core
         {
             rollingDamageLog.Clear();
             rollingDamageFirstTick = -1;
-            rollingDamageLastTick = -1;
             rollingBarrierAbsorbed = 0f;
             rollingLastEntryIndex = -1;
         }
@@ -147,12 +145,8 @@ namespace Fbt.Core
             long tick)
         {
             if (dealt <= 0f) return;
-            long resetTicks = (long)MathF.Ceiling(DeathRecap.CombatResetIdleSeconds * Simulation.TickRate);
-            if (rollingDamageLog.Count > 0 && rollingDamageLastTick >= 0 && tick - rollingDamageLastTick > resetTicks)
-                ClearRollingDamageLog();
 
             if (rollingDamageFirstTick < 0) rollingDamageFirstTick = tick;
-            rollingDamageLastTick = tick;
             if (barrierAbsorbed > 0f) rollingBarrierAbsorbed += barrierAbsorbed;
 
             for (int i = 0; i < rollingDamageLog.Count; i++)
@@ -184,7 +178,7 @@ namespace Fbt.Core
             });
         }
 
-        internal void FreezeDeathRecap(int killerHeroId, long tick)
+        internal void FreezeDeathRecap(int killerHeroId, long tick, bool clearRollingLog = true)
         {
             int nextId = ++nextDeathRecapId;
             if (nextId <= 0) nextId = nextDeathRecapId = 1;
@@ -198,7 +192,7 @@ namespace Fbt.Core
                 rollingBarrierAbsorbed,
                 rollingDamageLog,
                 rollingLastEntryIndex);
-            ClearRollingDamageLog();
+            if (clearRollingLog) ClearRollingDamageLog();
         }
 
         internal void ClearPendingCast()

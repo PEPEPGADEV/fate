@@ -761,7 +761,7 @@ namespace Fbt.View
                     .ToString(),
                 RicardoTalents.IronGuard => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/ricardo_g", "Стойка Среднего")
-                    .Summary("Увеличивает прочность барьера «Стойки Среднего» (F) и его минимальное значение.")
+                    .Summary("Увеличивает прочность барьера, получаемого при срабатывании «Стойки Среднего» (F), и его минимальное значение.")
                     .Stat("Барьер F", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(RicardoTalents.IronGuardBarrierMissingHpPctBonus, "0")}%")} недостающего здоровья {DescriptionBlocks.Muted("(18% → 26%)")}")
                     .Stat("Мин. барьер F", $"{DescriptionBlocks.Guard($"+{DescriptionBlocks.Num(RicardoTalents.IronGuardBarrierMinBonus, "0")}")} {DescriptionBlocks.Muted("(140 → 220)")}")
                     .ToString(),
@@ -803,10 +803,10 @@ namespace Fbt.View
                     .ToString(),
                 RicardoTalents.BrushItOff => DescriptionBlocks.Create()
                     .AbilityIcon("E", "Hud/ricardo_e", "Watch Your Back")
-                    .Summary("Даёт постоянное восстановление здоровья при высоком запасе сил и открывает свободный рывок способностью E сквозь препятствия.")
+                    .Summary("Даёт постоянное восстановление здоровья и открывает свободный рывок способностью E сквозь препятствия.")
                     .TalentPoints("yellow", "BRUSH IT OFF", "Hud/ricardo_e",
-                        $"Пока здоровье Рикардо выше {DescriptionBlocks.Guard($"{Mathf.RoundToInt(RicardoTalents.BrushItOffHpThreshold * 100f)}%")}, он восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.BrushItOffRegenPctPerSec, "0.#")}%")} макс. здоровья в секунду.",
-                        $"Способность {DescriptionBlocks.Val("E")} можно применять в точку на земле: быстрый рывок на {DescriptionBlocks.Val("560")} сквозь стены и препятствия с сокращённой перезарядкой {DescriptionBlocks.Guard(DescriptionBlocks.Sec(RicardoTalents.BrushItOffPointDashCooldown, "0"))} {DescriptionBlocks.Muted("(вместо 11\u00A0с; направленное в цель применение работает как обычно)")}.")
+                        $"Постоянно восстанавливает {DescriptionBlocks.Guard($"{DescriptionBlocks.Num(RicardoTalents.BrushItOffRegenPctPerSec, "0.#")}%")} макс. здоровья в секунду.",
+                        $"Способность {DescriptionBlocks.Val("E")} можно применять в точку на земле: быстрый рывок на {DescriptionBlocks.Val("560")} сквозь стены и препятствия с сокращённой перезарядкой {DescriptionBlocks.Guard(DescriptionBlocks.Sec(RicardoTalents.BrushItOffPointDashCooldown, "0"))} {DescriptionBlocks.Muted("(вместо 14\u00A0с; направленное в цель применение работает как обычно)")}.")
                     .ToString(),
                 RicardoTalents.StrictRules => DescriptionBlocks.Create()
                     .AbilityIcon("D", "Hud/ricardo_strict_face", "Правило Среднего")

@@ -153,9 +153,11 @@ namespace Fbt.View
                 {
                     float throwMult = Core.HeiW.TowUnitThrowAgiMult * qDmgScale;
                     float throwRaw = (u?.Agility ?? 0f) * throwMult;
+                    int q2Lvl = r.EffectiveCombatLevel(u);
+                    string q2LvlText = q2Lvl > 0 ? $"LVL {q2Lvl}" : "без LVL";
                     b.Recast(
                         $"РЕКАСТ Q2 · {HeiQRecast.Title.ToUpperInvariant()}",
-                        $"Окно {DescriptionBlocks.Val(DescriptionBlocks.Sec(tetherDur, "0.#"))} {DescriptionBlocks.Muted($"(LVL {r.EffectiveCombatLevel(u)})")}: притягивает привязанного врага (вырывая из {DescriptionBlocks.Val("F")}) или объект, раскручивает и швыряет в точку до {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.HeiW.TowThrowMaxRange, "0"))} {DescriptionBlocks.Muted($"(радиус {DescriptionBlocks.Num(Core.HeiW.TowThrowImpactRadius, "0")})")} — враг: {DescriptionBlocks.Damage(throwRaw, $"{DescriptionBlocks.Num(throwMult, "0.##")} × ЛОВ", isPure: false)} + удар о стену; бросок объекта из полёта {DescriptionBlocks.Val("W")} сильнее. Парящий кинжал перемещает в точку до {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.DaggerAirMoveMaxRange, "0"))}.",
+                        $"Окно {DescriptionBlocks.Val(DescriptionBlocks.Sec(tetherDur, "0.#"))} {DescriptionBlocks.Muted($"({q2LvlText})")}: притягивает привязанного врага (вырывая из {DescriptionBlocks.Val("F")}) или объект, раскручивает и швыряет в точку до {DescriptionBlocks.Val(DescriptionBlocks.Num(Core.HeiW.TowThrowMaxRange, "0"))} {DescriptionBlocks.Muted($"(радиус {DescriptionBlocks.Num(Core.HeiW.TowThrowImpactRadius, "0")})")} — враг: {DescriptionBlocks.Damage(throwRaw, $"{DescriptionBlocks.Num(throwMult, "0.##")} × ЛОВ", isPure: false)} + удар о стену; бросок объекта из полёта {DescriptionBlocks.Val("W")} сильнее. Парящий кинжал перемещает в точку до {DescriptionBlocks.Val(DescriptionBlocks.Num(HeiTalents.DaggerAirMoveMaxRange, "0"))}.",
                         "Hud/hei_q2");
                 }
                 if (HeiTalents.HasHighVoltageWire(u))

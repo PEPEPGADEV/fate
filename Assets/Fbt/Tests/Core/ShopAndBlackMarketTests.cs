@@ -90,7 +90,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(ikki.HasItem(ItemId.PigBrick));
             Assert.IsTrue(sim.BuyShopItem(ikki, ItemId.PigBrickPoint));
             Assert.IsTrue(ikki.HasItem(ItemId.PigBrickPoint));
-            Assert.AreEqual(20000 - 3750 - 2250 - 1500 - 750 - 1500 - 900, ikki.Gold);
+            Assert.AreEqual(20000 - 3750 - 1125 - 750 - 750 - 1500 - 900, ikki.Gold);
         }
 
         [Test]
@@ -146,8 +146,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(1200, sim.GetBaseShopItemCost(lei, ItemId.PigBrick));
             Assert.AreEqual(720, sim.GetBaseShopItemCost(lei, ItemId.PigBrickPoint));
             Assert.AreEqual(3000, sim.GetBaseShopItemCost(lei, ItemId.WardObserver));
-            Assert.AreEqual(1800, sim.GetBaseShopItemCost(lei, ItemId.WardSentry));
-            Assert.AreEqual(1200, sim.GetBaseShopItemCost(lei, ItemId.DustOfAppearance));
+            Assert.AreEqual(900, sim.GetBaseShopItemCost(lei, ItemId.WardSentry));
+            Assert.AreEqual(600, sim.GetBaseShopItemCost(lei, ItemId.DustOfAppearance));
             Assert.AreEqual(600, sim.GetBaseShopItemCost(lei, ItemId.TeterivBeer));
 
             // Free 1 main slot via DiscardItem outside base -> now remote consumable buy succeeds at 1.5x into that main slot.
@@ -393,6 +393,22 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(enemy.IsStunned, "Tohsaka Tokiomi stuns enemies within 350u");
             Assert.IsNull(TohsakaGuardBuffModifier.Of(ikki));
 
+            // Base Kawarimi (without Black Market Guard) blinks 600..900u, clears knockback, and grants 1.5s base stealth.
+            Run(21.0);
+            var baseStartPos = ikki.Position;
+            Assert.IsTrue(sim.Apply(ikki, Order.UseItem(2)));
+            sim.ApplyDamage(enemy, ikki, 120f);
+            sim.ApplyKnockback(ikki, enemy, new Vector2(1f, 0f), 400f, 0.4f);
+            Run(0.06);
+            float baseBlinked = Vector2.Distance(baseStartPos, ikki.Position);
+            Assert.GreaterOrEqual(baseBlinked, 599f);
+            Assert.LessOrEqual(baseBlinked, 901f);
+            Assert.IsNull(ikki.Knockback, "Kawarimi teleport must clear active knockback.");
+            Assert.IsTrue(ikki.IsInvisible, "Base Kawarimi must grant short stealth.");
+            Assert.IsNull(KawarimiStealthModifier.Of(ikki));
+            Run(1.6);
+            Assert.IsFalse(ikki.IsInvisible, "Base Kawarimi stealth must expire after 1.5s.");
+
             // With Black Market Guard: Bat no longer blocks pre-trigger stun, instead micro-stuns attacker (0.35s) + marks 5s vision + 1s recast.
             Run(21.0);
             Assert.IsTrue(sim.GiveBlackMarketLot(ikki, ItemId.BlackMarketGuard));
@@ -408,15 +424,15 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(BatMarkModifier.Of(enemy), "Upgraded Bat marks attacker with 5s vision");
             Assert.IsNotNull(BatRecastModifier.Of(ikki), "Upgraded Bat grants recast window");
 
-            // Kawarimi with Black Market Guard blinks 250..550u and grants 3.5s uncancelable stealth + 30% MS & vision.
+            // Kawarimi with Black Market Guard blinks 600..900u and grants 3.5s uncancelable stealth + 30% MS & vision.
             Run(21.0);
             var startPos = ikki.Position;
             Assert.IsTrue(sim.Apply(ikki, Order.UseItem(2)));
             sim.ApplyDamage(enemy, ikki, 120f);
             Run(0.06);
             float blinked = Vector2.Distance(startPos, ikki.Position);
-            Assert.GreaterOrEqual(blinked, 249f);
-            Assert.LessOrEqual(blinked, 551f);
+            Assert.GreaterOrEqual(blinked, 599f);
+            Assert.LessOrEqual(blinked, 901f);
             Assert.IsNotNull(KawarimiStealthModifier.Of(ikki));
             Assert.IsTrue(ikki.IsInvisible);
         }

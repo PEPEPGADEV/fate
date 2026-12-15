@@ -734,7 +734,7 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Талант Brush it Off: рывок в точку сквозь стены (перезарядка {RicardoTalents.BrushItOffPointDashCooldown:0} с)", CodexTagKind.Upgrade));
                     break;
                 case RicardoF rf:
-                    node.Tags.Add(new CodexTag($"Барьер {rf.BarrierMissingHpPct:0}% недостающего здоровья · срабатывает от урона ≥ {rf.CounterMinDamage:0} · очищение", CodexTagKind.Neutral));
+                    node.Tags.Add(new CodexTag($"Срабатывает от урона ≥ {rf.CounterMinDamage:0} · при срабатывании: барьер {rf.BarrierMissingHpPct:0}% недостающего здоровья и очищение", CodexTagKind.Neutral));
                     node.Tags.Add(new CodexTag("Контратака: 0–4 удар · 5–9 бесплатная E · 10 бесплатная T на месте (останавливает рывки, кроме комбо)", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag("Метка на атакующем: доп. оглушение · срабатывание всегда уводит F на перезарядку", CodexTagKind.Combo));
                     break;
@@ -813,7 +813,7 @@ namespace Fbt.View
                     node.Tags.Add(new CodexTag($"Серия {bc.RushHitCount} ударов за {bc.RushTotalDuration:0.##} с → отбрасывание {bc.LaunchDistance:0} к банде", CodexTagKind.Synergy));
                     break;
                 case RicardoT rt:
-                    node.Tags.Add(new CodexTag($"Круговая защита LVL {rt.DefenseLevel} (LVL {rt.FullStacksDefenseLevel} при 10 зарядах) и стойкость к оглушению, пока щит цел", CodexTagKind.Synergy));
+                    node.Tags.Add(new CodexTag($"Круговая защита LVL {rt.DefenseLevel} (LVL {rt.FullStacksDefenseLevel} при 10 зарядах) · сбивается оглушением", CodexTagKind.Synergy));
                     node.Tags.Add(new CodexTag($"Метка или 10 зарядов: бонус урона и оглушение {rt.MarkedStunDuration:0.##} с", CodexTagKind.Combo));
                     break;
                 case RicardoCombo rc:
@@ -944,7 +944,7 @@ namespace Fbt.View
                     {
                         CreateItemEntry(ItemId.TeterivBeer),
                         CreateItemEntry(ItemId.WardObserver, extraTag: new CodexTag($"Пул лавки: {ItemCatalog.ObserverWardMaxStock} (+1/мин)", CodexTagKind.Neutral)),
-                        CreateItemEntry(ItemId.WardSentry, extraTag: new CodexTag($"Пул лавки: {ItemCatalog.SentryWardMaxStock} (+1/мин)", CodexTagKind.Neutral)),
+                        CreateItemEntry(ItemId.WardSentry, extraTag: new CodexTag($"Пул лавки: {ItemCatalog.SentryWardMaxStock} (+1 / {ItemCatalog.SentryWardRestockInterval:0} с)", CodexTagKind.Neutral)),
                         CreateItemEntry(ItemId.DustOfAppearance),
                     },
                 },

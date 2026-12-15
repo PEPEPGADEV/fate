@@ -15,7 +15,7 @@ namespace Fbt.Core
         public static bool IsSpinThrowVariant(byte variant) =>
             variant == VariantAirThrow || variant == VariantGroundThrow;
 
-        public int CombatLevel { get; set; } = 1;
+        public int CombatLevel { get; set; } = 0;
         public float PullSpeed { get; set; } = 4800f;
         public float PullStopDistance { get; set; } = 125f;
         public float MaxPullDistance { get; set; } = 1100f;
@@ -28,7 +28,7 @@ namespace Fbt.Core
         public HeiQ Primary { get; internal set; }
 
         public override int BaseCombatLevel => CombatLevel;
-        public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public override int EffectiveCombatLevel(Unit caster) => CombatLevel > 0 ? Simulation.BoostCombatLevel(caster, CombatLevel) : 0;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool AimOnHudClick => true;
         public override float RangeHint => HeiW.TowThrowMaxRange;
@@ -88,7 +88,7 @@ namespace Fbt.Core
             var v = Kv1.Block(data, "AbilityValues");
             return new HeiQRecast
             {
-                CombatLevel = Math.Max(1, (int)Kv1.Float(data, "CombatLevel", 1f)),
+                CombatLevel = Math.Max(0, (int)Kv1.Float(data, "CombatLevel", 0f)),
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.10f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 0f),
                 PullSpeed = Math.Max(200f, Kv1.Float(v, "pull_speed", 4800f)),

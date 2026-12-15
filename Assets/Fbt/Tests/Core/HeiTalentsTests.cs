@@ -41,7 +41,9 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(150.0f, HeiD.Of(hei).Cooldown, 1e-3f, "D cooldown must be 150 s");
             Assert.AreEqual(10.0f, HeiQ.Of(hei).Cooldown, 1e-3f, "Q cooldown must be 10 s");
             Assert.AreEqual(1, HeiQ.Of(hei).CombatLevel, "Q cable CombatLevel must be 1");
-            Assert.AreEqual(1, HeiQRecast.Of(hei).CombatLevel, "Q2 cable recast CombatLevel must be 1");
+            Assert.AreEqual(0, HeiQRecast.Of(hei).CombatLevel, "Q2 cable recast must have no CombatLevel (0)");
+            Assert.IsFalse(HeiQRecast.Of(hei).HasCombatLevel, "Q2 cable recast must report HasCombatLevel == false");
+            Assert.AreEqual(0, HeiQRecast.Of(hei).EffectiveCombatLevel(hei), "Q2 cable recast EffectiveCombatLevel must stay 0");
             Assert.AreEqual(12.0f, HeiW.Of(hei).ChargeRestoreTime, 1e-3f, "W charge restore must be 12 s");
             Assert.AreEqual(15.0f, HeiE.Of(hei).Cooldown, 1e-3f, "E cooldown must be 15 s");
             Assert.AreEqual(36.0f, HeiR.Of(hei).Cooldown, 1e-3f, "R cooldown must be 36 s");

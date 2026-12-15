@@ -110,7 +110,7 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void DeathRecap_ResetsStaleRollingDamageAfterIdleWindow_AndAttributesRealCastAndMaster()
+        public void DeathRecap_PreservesDamageAcrossLongIdleGap_AndAttributesRealCastAndMaster()
         {
             var sim = new Simulation();
             var victim = sim.Spawn(0, Vector2.Zero, 350f, 320f);
@@ -120,14 +120,14 @@ namespace Fbt.Core.Tests
             ilya.MasterUpgraded = true;
             ilya.MasterMana = 5;
 
-            // Early poke that should expire after > 15 s without taking damage.
+            // Early poke 20 s before lethal burst must remain in the recap (no idle timeout reset).
             sim.activeDamageSource = DamageSourceKind.BasicAttack;
-            sim.ApplyDamage(attacker, victim, 50f);
+            float pokeDealt = sim.ApplyDamage(attacker, victim, 50f);
             sim.activeDamageSource = DamageSourceKind.Ability;
 
-            Run(sim, DeathRecap.CombatResetIdleSeconds + 0.5);
+            Run(sim, 20.0);
 
-            // Real Master R (HeraclesCharge, index 8) cast kills victim after idle gap.
+            // Real Master R (HeraclesCharge, index 8) cast kills victim after long gap.
             Assert.IsTrue(sim.Apply(attacker, Order.Cast(8, Vector2.Zero).WithMaster()));
             Run(sim, 4.0);
 
@@ -135,10 +135,72 @@ namespace Fbt.Core.Tests
             var recap = victim.DeathRecap;
             Assert.IsTrue(recap.HasData);
             Assert.AreEqual(attacker.Id, recap.KillerHeroId);
-            Assert.IsFalse(recap.Entries.Any(e => e.SourceKind == DeathRecapSourceKind.BasicAttack),
-                "Poke older than the idle reset window must not appear in Death Recap");
+            var pokeEntry = recap.Entries.SingleOrDefault(e => e.SourceKind == DeathRecapSourceKind.BasicAttack);
+            Assert.AreEqual(pokeDealt, pokeEntry.Damage, 0.5f,
+                "Earlier round damage must stay in Death Recap even after long idle gaps");
             Assert.IsTrue(recap.Entries.Any(e => e.SourceKind == DeathRecapSourceKind.MasterAbility && e.SourceIndex == 8),
                 "Damage from Ilyasviel's HeraclesCharge (R) must be attributed to MasterAbility index 8");
+            Assert.GreaterOrEqual(recap.DurationSeconds, 20.0f);
+        }
+
+        [Test]
+        public void DeathRecap_TracksWholeRoundAcrossDanteRevive_AndResetsOnNewRound()
+        {
+            var sim = new Simulation();
+            sim.Rounds.Enabled = true;
+            sim.Rounds.BuyTimeDuration = 0f;
+            var victim = sim.Spawn(0, Vector2.Zero, 500f, 320f, Loadouts.Ikki);
+            var attacker = sim.Spawn(1, new Vector2(200f, 0f), 2000f, 320f, Loadouts.Ikki);
+            sim.StartRound();
+
+            // Round 1: victim takes poke, survives (or ends round without dying).
+            sim.activeDamageSource = DamageSourceKind.BasicAttack;
+            sim.ApplyDamage(attacker, victim, 120f);
+            sim.activeDamageSource = DamageSourceKind.Ability;
+
+            // Start Round 2: Round 1 rolling damage must be cleared.
+            sim.EndRound(-1);
+            sim.StartRound();
+
+            // Round 2: early Q hit, wait 20 s, then lethal hit while Dante's Clock is active.
+            sim.activeDamageAbilityCode = 0;
+            sim.activeDamageSource = DamageSourceKind.Ability;
+            float r2Early = sim.ApplyDamage(attacker, victim, 100f);
+            sim.activeDamageAbilityCode = int.MinValue;
+
+            Run(sim, 20.0);
+
+            // Activate Dante's Clock, die once, revive, then die for real in the same round.
+            Assert.IsTrue(sim.TryAddItem(victim, ItemId.DanteClock));
+            int clockSlot = victim.FindItemSlot(ItemId.DanteClock);
+            Assert.IsTrue(sim.Apply(victim, Order.UseItem(clockSlot)));
+            sim.Step();
+
+            sim.activeDamageAbilityCode = 1;
+            sim.activeDamageSource = DamageSourceKind.Ability;
+            float firstKillDmg = sim.ApplyDamage(attacker, victim, 1000f);
+            sim.activeDamageAbilityCode = int.MinValue;
+            Assert.IsFalse(victim.IsAlive);
+
+            // Wait for Dante's Clock rewind revive.
+            Run(sim, ItemCatalog.DanteClockDuration + 0.1);
+            Assert.IsTrue(victim.IsAlive);
+
+            sim.activeDamageAbilityCode = 2;
+            sim.activeDamageSource = DamageSourceKind.Ability;
+            float secondKillDmg = sim.ApplyDamage(attacker, victim, 1000f);
+            sim.activeDamageAbilityCode = int.MinValue;
+            Assert.IsFalse(victim.IsAlive);
+
+            var recap = victim.DeathRecap;
+            Assert.IsTrue(recap.HasData);
+            Assert.IsFalse(recap.Entries.Any(e => e.SourceKind == DeathRecapSourceKind.BasicAttack),
+                "Damage from Round 1 must not leak into Round 2 Death Recap");
+            Assert.AreEqual(r2Early + firstKillDmg + secondKillDmg, recap.TotalDamage, 0.5f,
+                "Second death in the same round after Dante's Clock revive must retain all Round 2 damage");
+            Assert.AreEqual(1, recap.Entries.Count(e => e.KillingBlow), "Exactly one source must be marked KillingBlow");
+            var kb = recap.Entries.Single(e => e.KillingBlow);
+            Assert.AreEqual(2, kb.SourceIndex);
         }
 
         [Test]

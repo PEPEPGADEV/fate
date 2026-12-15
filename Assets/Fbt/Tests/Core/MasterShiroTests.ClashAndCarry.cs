@@ -655,8 +655,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(21875, proj.EffectiveGoldCost(ItemId.Strashilka));
             Assert.AreEqual(5000, proj.EffectiveGoldCost(ItemId.GuardCharm));
             Assert.AreEqual(2500, proj.EffectiveGoldCost(ItemId.WardObserver));
-            Assert.AreEqual(1500, proj.EffectiveGoldCost(ItemId.WardSentry));
-            Assert.AreEqual(1000, proj.EffectiveGoldCost(ItemId.DustOfAppearance));
+            Assert.AreEqual(750, proj.EffectiveGoldCost(ItemId.WardSentry));
+            Assert.AreEqual(500, proj.EffectiveGoldCost(ItemId.DustOfAppearance));
             Assert.AreEqual(10500, proj.EffectiveGoldCost(ItemId.Contract));
             Assert.AreEqual(10000, proj.EffectiveGoldCost(ItemId.IkkiRelic));
             Assert.AreEqual(20000, proj.EffectiveGoldCost(ItemId.ZelretchSword));

@@ -54,7 +54,7 @@
 	{
 		"BaseClass"						"ability_lua"
 		"AbilityBehavior"				"DOTA_ABILITY_BEHAVIOR_NO_TARGET"
-		"CombatLevel"					"1"
+		"CombatLevel"					"0"
 		"AbilityValues"
 		{
 			"custom_cast_time"			"0.10"

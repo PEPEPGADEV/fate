@@ -357,9 +357,9 @@ namespace Fbt.View
                 case ItemId.Kawarimi:
                 {
                     var desc = DescriptionBlocks.Create()
-                        .Summary("При получении существенного урона снимает негативные эффекты и мгновенно переносит героя в случайную точку поблизости.")
+                        .Summary("При получении существенного урона снимает негативные эффекты, мгновенно переносит героя в случайную точку поблизости и даёт короткую невидимость.")
                         .Stat("Окно реакции", $"{DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.ReactionCharmDuration, "0.#"))} {DescriptionBlocks.Muted($"· порог урона > {DescriptionBlocks.Num(ItemCatalog.ReactionCharmThreshold, "0")}")}")
-                        .Stat("Дальность переноса", DescriptionBlocks.Val($"{DescriptionBlocks.Num(ItemCatalog.KawarimiMinRadius, "0")}–{DescriptionBlocks.Num(ItemCatalog.KawarimiMaxRadius, "0")}"))
+                        .Stat("Перенос / невидимость", $"{DescriptionBlocks.Val($"{DescriptionBlocks.Num(ItemCatalog.KawarimiMinRadius, "0")}–{DescriptionBlocks.Num(ItemCatalog.KawarimiMaxRadius, "0")}")} · невидимость {DescriptionBlocks.Guard(DescriptionBlocks.Sec(ItemCatalog.KawarimiBaseInvisDuration, "0.#"))}")
                         .Note($"Общая перезарядка всех талисманов реакции ({DescriptionBlocks.Sec(ItemCatalog.ReactionCharmCooldown, "0")}).");
                     if (hero != null && hero.HasBlackMarketGuard)
                         desc.Talent("yellow", "УСИЛЕНИЕ · СТРАЖ РЕАКЦИИ",
@@ -400,7 +400,7 @@ namespace Fbt.View
                         .Summary("Устанавливает сторожевой вард, раскрывающий невидимых врагов и вражеские варды.")
                         .Stat("Истинное зрение", $"радиус {DescriptionBlocks.Guard(DescriptionBlocks.Num(ItemCatalog.WardSentryTrueSightRange, "0"))}")
                         .Stat("Дальность / жизнь", $"{DescriptionBlocks.Val(DescriptionBlocks.Num(ItemCatalog.CastRange(id), "0"))} {DescriptionBlocks.Muted("·")} {DescriptionBlocks.Val(DescriptionBlocks.Sec(ItemCatalog.WardSentryLifetime, "0"))}")
-                        .Stat("Прочность / запас", $"{DescriptionBlocks.Val("2")} удара · запас {DescriptionBlocks.Val($"{ItemCatalog.SentryWardMaxStock} шт.")} {DescriptionBlocks.Muted($"(+1 / {DescriptionBlocks.Sec(ItemCatalog.WardRestockInterval, "0")})")}")
+                        .Stat("Прочность / запас", $"{DescriptionBlocks.Val("2")} удара · запас {DescriptionBlocks.Val($"{ItemCatalog.SentryWardMaxStock} шт.")} {DescriptionBlocks.Muted($"(+1 / {DescriptionBlocks.Sec(ItemCatalog.SentryWardRestockInterval, "0")})")}")
                         .Note("Пропадает в конце раунда · складывается в стопку · вне базы ×1.5 (только в инвентарь).")
                         .ToString();
                 case ItemId.DustOfAppearance:

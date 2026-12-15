@@ -400,9 +400,8 @@ namespace Fbt.Core
                 AllAlliesInRange = false;
             }
 
-            // Brush it Off heals only while strictly above the health threshold.
+            // Brush it Off constantly heals while alive and passives are not disabled.
             if (sim.IsAuthority && RicardoTalents.HasBrushItOff(caster) && caster.IsAlive && !caster.ArePassivesDisabled
-                && caster.Health > caster.MaxHealth * RicardoTalents.BrushItOffHpThreshold
                 && caster.Health < caster.MaxHealth)
             {
                 sim.Heal(caster, caster.MaxHealth * (RicardoTalents.BrushItOffRegenPctPerSec / 100f) * dt);

@@ -127,6 +127,28 @@ namespace Fbt.Net
 
         public bool IsUnitDisconnected(int unitId) => unitId >= 0 && disconnectedUnitIds.Contains(unitId);
 
+        public string GetPlayerNameForUnit(int unitId)
+        {
+            if (unitId < 0) return null;
+            for (int i = 0; i < clientLobbySlots.Count; i++)
+            {
+                var slot = clientLobbySlots[i];
+                if (slot.UnitId == unitId && !string.IsNullOrWhiteSpace(slot.PlayerName))
+                    return slot.PlayerName;
+            }
+            if (server != null)
+            {
+                for (int i = 0; i < players.Count; i++)
+                {
+                    var p = players[i];
+                    int id = p.HomeUnit?.Id ?? p.Unit?.Id ?? -1;
+                    if (id == unitId && !string.IsNullOrWhiteSpace(p.PlayerName))
+                        return p.PlayerName;
+                }
+            }
+            return null;
+        }
+
         public void RequestSetTeam(byte team) => SendLobbyCommand(LobbyCommandKind.SetTeam, team, "");
         public void RequestSetReady(bool ready) => SendLobbyCommand(LobbyCommandKind.SetReady, ready ? 1 : 0, "");
         public void RequestStartDraft() => SendLobbyCommand(LobbyCommandKind.StartDraft, 0, "");

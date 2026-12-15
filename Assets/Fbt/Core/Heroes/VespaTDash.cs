@@ -10,17 +10,7 @@ namespace Fbt.Core
         {
             if (State == VespaHarpoonState.FlyingOut && FindActiveProjectile(sim) is Projectile proj && !proj.Parried)
             {
-                var tracked = proj.TargetUnitId >= 0 ? sim.GetUnit(proj.TargetUnitId) : null;
-                Vector2 initialDest;
-                if (tracked != null && tracked.IsAlive)
-                {
-                    var passDir = Simulation.SafeDirection(caster.Position, tracked.Position, proj.Direction, out _);
-                    initialDest = tracked.Position + passDir * dashAbility.ImpaledOvershoot;
-                }
-                else
-                {
-                    initialDest = proj.Position + proj.Direction * Math.Max(150f, proj.Distance - proj.Traveled);
-                }
+                Vector2 initialDest = proj.Position + proj.Direction * Math.Max(150f, proj.Distance - proj.Traveled);
                 var dir = Simulation.SafeDirection(caster.Position, initialDest, proj.Direction, out _);
                 State = VespaHarpoonState.DashingTo;
                 ImpaleRemaining = 0f;
@@ -192,18 +182,7 @@ namespace Fbt.Core
                         return;
                     }
                     float maxSpeed = DashAbility != null ? Math.Max(100f, DashAbility.DashSpeed) : 5500f;
-                    if (active.TargetUnitId >= 0 && sim.GetUnit(active.TargetUnitId) is Unit trackTarget && trackTarget.IsAlive)
-                    {
-                        float overshoot = DashAbility?.ImpaledOvershoot ?? 200f;
-                        var passDir = Simulation.SafeDirection(caster.Position, trackTarget.Position, active.Direction, out _);
-                        caster.Dash.TargetUnitId = -1;
-                        caster.Dash.TargetStopDistance = 0f;
-                        caster.Dash.Destination = trackTarget.Position + passDir * overshoot;
-                    }
-                    else
-                    {
-                        caster.Dash.Destination = active.Position + active.Direction * Math.Max(150f, active.Distance - active.Traveled);
-                    }
+                    caster.Dash.Destination = active.Position + active.Direction * Math.Max(150f, active.Distance - active.Traveled);
                     float along = Vector2.Dot(active.Position - caster.Position, active.Direction);
                     float projEffSpeed = active.CurrentSpeed * active.Clock.Scale;
                     caster.Dash.Speed = along <= 140f

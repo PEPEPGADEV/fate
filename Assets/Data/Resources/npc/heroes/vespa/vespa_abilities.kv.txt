@@ -198,9 +198,9 @@
 			"throw_damage_multiplier"	"2.0"
 			"return_damage_multiplier"	"2.3"
 			"tremor_stacks"				"1"
-			"gungnir_cooldown"			"16.0"
+			"gungnir_cooldown"			"20.0"
 			"gungnir_hit_cd_reduction"	"1.0"
-			"gungnir_min_cooldown"		"12.0"
+			"gungnir_min_cooldown"		"15.0"
 		}
 	}
 	"vespa_t_return"

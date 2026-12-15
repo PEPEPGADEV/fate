@@ -187,6 +187,7 @@ namespace Fbt.Core
         public const int ObserverWardMaxStock = 5;
         public const int SentryWardMaxStock = 10;
         public const float WardRestockInterval = 60f;
+        public const float SentryWardRestockInterval = 30f;
         /// <summary>Maximum distance (game units) between allies for direct item handoff outside own base.</summary>
         public const float ItemTransferRange = 600f;
 
@@ -253,7 +254,7 @@ namespace Fbt.Core
         static int guardCharmLevel;
         static float vanishStepCooldown, vanishStepHideDelay, vanishStepHideDuration, vanishStepBlinkRange;
         static float reactionCharmCooldown, reactionCharmDuration, reactionCharmThreshold;
-        static float tohsakaRadius, tohsakaStunDuration, batBehindDistance, kawarimiMinRadius, kawarimiMaxRadius;
+        static float tohsakaRadius, tohsakaStunDuration, batBehindDistance, kawarimiMinRadius, kawarimiMaxRadius, kawarimiBaseInvisDuration;
         static float wardObserverLifetime, wardSentryLifetime, wardSentryTrueSightRange;
         static float danteClockCooldown, danteClockDuration;
         static float blinkDaggerCooldown, blinkDaggerRange, blinkDaggerInvisDuration;
@@ -324,8 +325,9 @@ namespace Fbt.Core
             tohsakaRadius = AbilityVal(TohsakaTokiomiKey, "radius", 350f);
             tohsakaStunDuration = AbilityVal(TohsakaTokiomiKey, "stun_duration", 1f);
             batBehindDistance = AbilityVal(BatKey, "behind_distance", 100f);
-            kawarimiMinRadius = AbilityVal(KawarimiKey, "blink_min_radius", 250f);
-            kawarimiMaxRadius = AbilityVal(KawarimiKey, "blink_radius", 550f);
+            kawarimiMinRadius = AbilityVal(KawarimiKey, "blink_min_radius", 600f);
+            kawarimiMaxRadius = AbilityVal(KawarimiKey, "blink_radius", 900f);
+            kawarimiBaseInvisDuration = AbilityVal(KawarimiKey, "invis_duration", 1.5f);
 
             wardObserverLifetime = AbilityVal(WardObserverKey, "lifetime", 360f);
             wardSentryLifetime = AbilityVal(WardSentryKey, "lifetime", 420f);
@@ -402,8 +404,8 @@ namespace Fbt.Core
             costs[(int)ItemId.DoomShroom] = (int)KvFloat(DoomShroomKey, "ItemCost", 7500f);
             costs[(int)ItemId.Squash] = (int)KvFloat(SquashKey, "ItemCost", 5000f);
             costs[(int)ItemId.WardObserver] = (int)KvFloat(WardObserverKey, "ItemCost", 2500f);
-            costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 1500f);
-            costs[(int)ItemId.DustOfAppearance] = (int)KvFloat(DustOfAppearanceKey, "ItemCost", 1000f);
+            costs[(int)ItemId.WardSentry] = (int)KvFloat(WardSentryKey, "ItemCost", 750f);
+            costs[(int)ItemId.DustOfAppearance] = (int)KvFloat(DustOfAppearanceKey, "ItemCost", 500f);
             costs[(int)ItemId.TeterivBeer] = (int)KvFloat(TeterivBeerKey, "ItemCost", 500f);
             costs[(int)ItemId.FatePig] = (int)KvFloat(FatePigKey, "ItemCost", 6000f);
             costs[(int)ItemId.DanteClock] = (int)KvFloat(DanteClockKey, "ItemCost", 10000f);
@@ -763,6 +765,7 @@ namespace Fbt.Core
         public static float BatBehindDistance { get { EnsureCache(); return batBehindDistance; } }
         public static float KawarimiMinRadius { get { EnsureCache(); return kawarimiMinRadius; } }
         public static float KawarimiMaxRadius { get { EnsureCache(); return kawarimiMaxRadius; } }
+        public static float KawarimiBaseInvisDuration { get { EnsureCache(); return kawarimiBaseInvisDuration; } }
 
         public static float WardObserverLifetime { get { EnsureCache(); return wardObserverLifetime; } }
         public static float WardSentryLifetime { get { EnsureCache(); return wardSentryLifetime; } }

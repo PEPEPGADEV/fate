@@ -453,6 +453,24 @@ namespace Fbt.View
                             SpawnTimed("particles/items2_fx/refresher.vpcf", unit, unit.Id, followAt, 2.2f, at, e.Transform.rotation, positionOnly: true);
                             PlaySound(e, "Items/teteriv_beer");
                         }
+                        else if (itemId == ItemId.Kawarimi || itemId == ItemId.TohsakaTokiomi || itemId == ItemId.Bat)
+                        {
+                            Color ringFill = itemId == ItemId.Kawarimi
+                                ? new Color(0.76f, 0.92f, 0.84f, 0.42f)
+                                : itemId == ItemId.TohsakaTokiomi
+                                    ? new Color(1.00f, 0.72f, 0.26f, 0.44f)
+                                    : new Color(0.72f, 0.42f, 0.98f, 0.44f);
+                            Color ringEdge = itemId == ItemId.Kawarimi
+                                ? new Color(0.92f, 1.00f, 0.96f, 0.86f)
+                                : itemId == ItemId.TohsakaTokiomi
+                                    ? new Color(1.00f, 0.88f, 0.45f, 0.88f)
+                                    : new Color(0.88f, 0.64f, 1.00f, 0.88f);
+                            SpawnTimedAoeRingFlash(
+                                unit.Id, e.Transform.position, 88f, 0.36f,
+                                ringFill, ringEdge,
+                                dashed: true, endScale: 1.35f);
+                            PlayPositionalSound("Items/D_Tick", e.Transform.position, unit.TimeScale, unit.Id, volumeScale: 0.75f, minDist: 20f, maxDist: 75f);
+                        }
                         else if (itemId == ItemId.Contract)
                         {
                             PlaySound(e, "Items/contract");
@@ -805,7 +823,7 @@ namespace Fbt.View
                     HandlePropShockedEvent(e, unit, in ev, own);
                     break;
                 case SimEventKind.DuelCue:
-                    DuelIntroTheaterView.OnDuelCue(this, unit, ev, ResolveHeroPrefab(Loadouts.LiShuwen));
+                    DuelIntroTheaterView.OnDuelCue(this, unit, ev, ResolveHeroPrefab(Loadouts.LiShuwen), own);
                     break;
             }
             e.LoadoutView?.OnSimEvent(this, e, unit, in ev, own, hidden);

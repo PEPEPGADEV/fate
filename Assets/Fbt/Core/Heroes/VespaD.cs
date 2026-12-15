@@ -406,15 +406,27 @@ namespace Fbt.Core
                 var debuffHost = sim.HealthPoolUnit(target);
                 if (statPerStack > 0f && debuffDur > 0f && debuffHost != null && debuffHost.IsAlive)
                 {
-                    debuffHost.modifiers.Add(new TremorReverbDebuffModifier
+                    var existing = debuffHost.FindModifier<TremorReverbDebuffModifier>();
+                    if (existing != null)
                     {
-                        Parent = debuffHost,
-                        Caster = owner,
-                        Remaining = debuffDur,
-                        Stacks = stacks,
-                        StatReductionPerStack = statPerStack,
-                        TotalDuration = debuffDur,
-                    });
+                        existing.Caster = owner;
+                        existing.Stacks = Math.Max(existing.Stacks, stacks);
+                        existing.StatReductionPerStack = Math.Max(existing.StatReductionPerStack, statPerStack);
+                        existing.TotalDuration = Math.Max(existing.TotalDuration, debuffDur);
+                        existing.Remaining = Math.Max(existing.Remaining, debuffDur);
+                    }
+                    else
+                    {
+                        debuffHost.modifiers.Add(new TremorReverbDebuffModifier
+                        {
+                            Parent = debuffHost,
+                            Caster = owner,
+                            Remaining = debuffDur,
+                            Stacks = stacks,
+                            StatReductionPerStack = statPerStack,
+                            TotalDuration = debuffDur,
+                        });
+                    }
                 }
             }
         }

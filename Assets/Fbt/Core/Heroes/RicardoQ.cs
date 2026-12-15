@@ -60,7 +60,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 1f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.06f)),
-                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 7.5f)),
+                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 10.5f)),
                 RecastWindow = Math.Max(0.3f, Kv1.Float(v, "recast_window", 1.20f)),
                 StepLock = Math.Max(0.05f, Kv1.Float(v, "step_lock", 0.22f)),
                 LungeDistance = Math.Max(0f, Kv1.Float(v, "lunge_distance", 135f)),

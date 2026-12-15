@@ -76,7 +76,7 @@ namespace Fbt.Core
 
     /// <summary>
     /// Waspsting (Tremor - Reverb) burst debuff: reduces STR, AGI, and INT by <see cref="StatReductionPerStack"/>
-    /// per detonated Tremor stack. Each burst creates an independent stacking instance with its own timer.
+    /// per detonated Tremor stack. Subsequent bursts refresh duration and keep the strongest reduction (non-stacking).
     /// </summary>
     public sealed class TremorReverbDebuffModifier : Modifier
     {

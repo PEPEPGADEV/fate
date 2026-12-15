@@ -60,6 +60,7 @@ namespace Fbt.Core
         public bool ForcedHadMark { get; private set; }
         public bool IsCounterStrike { get; private set; }
         public float CounterExtraStun { get; private set; }
+        bool lastKnockbackWasCounter;
         byte startZone;
         ushort startComponent;
 
@@ -78,7 +79,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.06f)),
-                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 11.0f)),
+                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 14.0f)),
                 CastRange = Math.Max(150f, Kv1.Float(v, "cast_range", 620f)),
                 BehindOffset = Math.Max(40f, Kv1.Float(v, "behind_offset", 95f)),
                 DashSpeed = Math.Max(600f, Kv1.Float(v, "dash_speed", 2400f)),
@@ -321,6 +322,9 @@ namespace Fbt.Core
             ArriveAndStrike1(sim, caster, victim);
         }
 
+        float CounterDamageScale(Unit caster) =>
+            IsCounterStrike ? (RicardoF.Of(caster)?.CounterEDamageScale ?? 0.75f) : 1f;
+
         void ArriveAndStrike1(Simulation sim, Unit caster, Unit victim)
         {
             var faceDir = Simulation.SafeDirection(caster.Position, victim.Position, caster.Facing, out _);
@@ -328,9 +332,10 @@ namespace Fbt.Core
             Simulation.Face(caster, faceDir, instant: true);
 
             var d = RicardoD.Of(caster);
+            float dmgScale = CounterDamageScale(caster);
             bool previewEmp = ForcedEmpowered || (d != null && d.IsEmpoweredTarget(caster, victim));
             bool previewMarked = ForcedHadMark || (d != null && d.HasMark(caster, victim));
-            float estRaw = caster.Strength * (Hit1DamageMultiplier + (previewEmp ? Hit2DamageMultiplier : 0f));
+            float estRaw = caster.Strength * (Hit1DamageMultiplier + (previewEmp ? Hit2DamageMultiplier : 0f)) * dmgScale;
             float estScaled = d != null ? d.ScaleSkillDamage(caster, victim, estRaw, previewMarked) : estRaw;
 
             int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
@@ -363,7 +368,7 @@ namespace Fbt.Core
                 RicardoF.ReleaseCounterLock(victim, caster);
 
             EmitCue(sim, caster, EncodeHitCue(1, victim.Id), victim.Position);
-            float raw1 = caster.Strength * Hit1DamageMultiplier;
+            float raw1 = caster.Strength * Hit1DamageMultiplier * dmgScale;
             float dmg1 = d != null ? d.ScaleSkillDamage(caster, victim, raw1, EmpoweredHadMark) : raw1;
             float preHp = victim.Health;
             float dealt = sim.ApplyMagicalDamage(caster, victim, dmg1, isDirect: true);
@@ -414,7 +419,7 @@ namespace Fbt.Core
             Simulation.Face(caster, dirFromCaster, instant: true);
 
             var d = RicardoD.Of(caster);
-            float raw2 = caster.Strength * Hit2DamageMultiplier;
+            float raw2 = caster.Strength * Hit2DamageMultiplier * CounterDamageScale(caster);
             float dmg2 = d != null ? d.ScaleSkillDamage(caster, victim, raw2, EmpoweredHadMark) : raw2;
 
             int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
@@ -445,8 +450,11 @@ namespace Fbt.Core
                     d?.ApplyBleed(sim, caster, victim, 2, EmpoweredHadMark);
                 }
                 if (Hit2PushDistance > 0f && Hit2PushDuration > 0f && sim.CanDisplaceAfterHit(caster, victim, preHp, dealt))
+                {
+                    lastKnockbackWasCounter = IsCounterStrike;
                     sim.ApplyKnockback(victim, caster, dirFromCaster, Hit2PushDistance, Hit2PushDuration,
                         height: 38f, isDirect: true, source: this);
+                }
             }
 
             Stage = RicardoEStage.Strike2;
@@ -454,8 +462,11 @@ namespace Fbt.Core
             StageDuration = Strike2Recovery;
         }
 
-        protected internal override void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target) =>
-            RicardoD.Of(caster)?.ApplyWallSlamBonus(sim, caster, target, WallSlamDamageMultiplier, WallSlamStun, EmpoweredHadMark);
+        protected internal override void OnKnockbackWallHit(Simulation sim, Unit caster, Unit target)
+        {
+            float wallMult = WallSlamDamageMultiplier * (lastKnockbackWasCounter ? (RicardoF.Of(caster)?.CounterEDamageScale ?? 0.75f) : 1f);
+            RicardoD.Of(caster)?.ApplyWallSlamBonus(sim, caster, target, wallMult, WallSlamStun, EmpoweredHadMark);
+        }
 
         static Vector2 ResolveBehindSpot(Simulation sim, Unit caster, Unit victim, Vector2 behindDir, float offset)
         {
@@ -564,13 +575,14 @@ namespace Fbt.Core
         internal override void CancelActive(Simulation sim, Unit caster) { if (Active) End(sim, caster); }
         internal override void OnRoundReset(Simulation sim, Unit caster) => ResetSnapshotState();
 
-        internal override bool HasSnapshotState => Stage != RicardoEStage.None || EmpoweredHadMark;
+        internal override bool HasSnapshotState => Stage != RicardoEStage.None || EmpoweredHadMark || lastKnockbackWasCounter;
 
         internal override void ResetSnapshotState()
         {
             ClearActiveFields();
             AttackDir = Vector2.UnitX;
             EmpoweredHadMark = false;
+            lastKnockbackWasCounter = false;
         }
 
         internal override void WriteState(BinaryWriter w)
@@ -586,6 +598,7 @@ namespace Fbt.Core
             w.Write(ForcedEmpowered);
             w.Write(ForcedHadMark);
             w.Write(IsCounterStrike);
+            w.Write(lastKnockbackWasCounter);
             w.Write(CounterExtraStun);
             w.Write(startZone);
             w.Write(startComponent);
@@ -603,6 +616,7 @@ namespace Fbt.Core
             ForcedEmpowered = r.ReadBoolean();
             ForcedHadMark = r.ReadBoolean();
             IsCounterStrike = r.ReadBoolean();
+            lastKnockbackWasCounter = r.ReadBoolean();
             CounterExtraStun = r.ReadSingle();
             startZone = r.ReadByte();
             startComponent = r.ReadUInt16();

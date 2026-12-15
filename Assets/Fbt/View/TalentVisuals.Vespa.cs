@@ -229,7 +229,7 @@ namespace Fbt.View
                     .TalentPoints("yellow", "TREMOR - REVERB", "Hud/vespa_tremor_reverb",
                         $"Каждый стак Тремора увеличивает получаемый целью урон на {DescriptionBlocks.Accent($"+{DescriptionBlocks.Num(VespaTalents.WaspstingDamageAmpPerStack, "0.#")}%")} {DescriptionBlocks.Muted("(до +20% при 10 стаках)")}.",
                         $"Tremor Burst снижает все атрибуты цели {DescriptionBlocks.Muted("(Силу, Ловкость, Интеллект)")} на {DescriptionBlocks.Ctrl($"−{DescriptionBlocks.Num(VespaTalents.WaspstingStatReductionPerStack, "0.#")}")} за каждый взорванный стак на {DescriptionBlocks.Val(DescriptionBlocks.Sec(VespaTalents.WaspstingStatDebuffDuration, "0.#"))}.",
-                        "Ослабления от разных взрывов складываются независимо; совместим с Beesting в Amplitude Entanglement.")
+                        "Повторные взрывы не складывают копии, а обновляют длительность и сохраняют наибольшее ослабление; совместим с Beesting в Amplitude Entanglement.")
                     .ToString(),
                 VespaTalents.MaximizeSpeed => DescriptionBlocks.Create()
                     .AbilityIcon("F", "Hud/vespa_f_maximize", "Lightning Fast")
@@ -247,9 +247,9 @@ namespace Fbt.View
                         $"Повторное нажатие {DescriptionBlocks.Val("T")} отменяет стойку и мгновенно отскакивает назад на {DescriptionBlocks.Val("600")} сквозь препятствия {DescriptionBlocks.Muted("(не срабатывает при пробитии, оглушении или истечении времени)")}.")
                     .ToString(),
                 VespaTalents.GungnirMastery => DescriptionBlocks.Create()
-                    .Summary("Перестраивает стиль Веспы вокруг гарпуна: пробивающий или самонаводящийся бросок, рывок прямо к копью на D и оставление гарпуна после Q и E2.")
+                    .Summary("Перестраивает стиль Веспы вокруг гарпуна: пробивающий бросок по прямой, рывок прямо к копью на D и оставление гарпуна после Q и E2.")
                     .TalentPoints("red", "R · HARPOON IMPALEMENT", "Hud/vespa_t",
-                        $"По точке: пробивает всех на линии {DescriptionBlocks.Muted("(дальность 1500 · ширина 180)")} и втыкается в землю на {DescriptionBlocks.Val("5\u00A0с")}; по врагу {DescriptionBlocks.Muted("(до 2000)")}: самонаводится и застревает в цели.",
+                        $"Бросок по прямой пробивает всех на линии {DescriptionBlocks.Muted("(дальность 1500 · ширина 180)")} и втыкается в землю на {DescriptionBlocks.Val("5\u00A0с")}.",
                         $"Базовая перезарядка снижена до {DescriptionBlocks.Guard(DescriptionBlocks.Sec(VespaTalents.GungnirBaseCooldown, "0.#"))} {DescriptionBlocks.Muted("(вместо 26\u00A0с)")}: {DescriptionBlocks.Guard($"−{DescriptionBlocks.Sec(VespaTalents.GungnirHitCooldownReduction, "0.#")}")} за каждую поражённую цель броском, возвратом R2 и рывком D {DescriptionBlocks.Muted($"(мин. {DescriptionBlocks.Sec(VespaTalents.GungnirMinCooldown, "0.#")})")}.")
                     .TalentPoints("red", "R2 · HARPOON RETURN / D · GUNGNIR RUSH", "Hud/vespa_t2",
                         $"Возврат {DescriptionBlocks.Val("R2")} {DescriptionBlocks.Muted("(радиус 2000 · ширина 200)")} пробивает всех врагов с Tremor Burst и всеми бонусами талантов на R.",

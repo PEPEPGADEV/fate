@@ -379,9 +379,9 @@ namespace Fbt.Core.Tests
             float baseInt0 = t0[0].Intelligence;
             float baseMs0 = t0[0].CurrentMoveSpeed;
 
-            // 1. Horse Motivation (10 000 g, once per team).
-            Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.HorseMotivation), "Team 0 must buy Horse Motivation for 10 000 g.");
-            Assert.AreEqual(20000, t0[1].Gold);
+            // 1. Horse Motivation (5 000 g, once per team).
+            Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.HorseMotivation), "Team 0 must buy Horse Motivation for 5 000 g.");
+            Assert.AreEqual(25000, t0[1].Gold);
             Assert.IsTrue(sim.Rounds.Duel.HasHorseBuff(0));
             Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.HorseMotivation), "Same team cannot buy Horse twice.");
 
@@ -788,9 +788,9 @@ namespace Fbt.Core.Tests
             float baseAgi1 = t1[0].Agility;
             float baseInt1 = t1[0].Intelligence;
 
-            // Team 0 buys Horse Disrespect (10 000 g, once per team) AND Trained Assassin (5 000 g).
+            // Team 0 buys Horse Disrespect (5 000 g, once per team) AND Trained Assassin (5 000 g).
             Assert.IsTrue(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.HorseDisrespect));
-            Assert.AreEqual(20000, t0[0].Gold);
+            Assert.AreEqual(25000, t0[0].Gold);
             Assert.IsTrue(sim.Rounds.Duel.HasHorseDisrespect(0));
             Assert.IsFalse(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.HorseDisrespect), "Same team cannot buy Disrespect twice.");
             Assert.IsTrue(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.TrainedAssassin));
@@ -827,15 +827,16 @@ namespace Fbt.Core.Tests
             t0[1].Gold = 60000;
             t1[0].Gold = 60000;
 
-            // 1. Squash Rain: 20 000 g, max 1 per team (both teams can buy 1).
+            // 1. Squash Rain: 10 000 g, max 1 per team (both teams can buy 1), 2x spawn rate (0.24 s).
+            Assert.AreEqual(0.24f, DuelState.SquashRainSpawnInterval, 1e-4f);
             Assert.IsTrue(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.SquashRain));
-            Assert.AreEqual(40000, t0[1].Gold);
+            Assert.AreEqual(50000, t0[1].Gold);
             Assert.IsFalse(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.SquashRain), "Team 0 cannot buy Squash Rain twice.");
             Assert.IsTrue(sim.BuyDuelOffer(t1[0], DuelMerchantOffer.SquashRain), "Enemy Team 1 must be able to buy its own Squash Rain.");
 
-            // 2. Squash Squad: 20 000 g, max 1 per team, passive team buff (no item in inventory, auto-spawns at duel start!).
+            // 2. Squash Squad: 10 000 g, max 1 per team, passive team buff (no item in inventory, auto-spawns at duel start!).
             Assert.IsTrue(sim.BuyDuelOffer(t0[0], DuelMerchantOffer.SquashSquad));
-            Assert.AreEqual(40000, t0[0].Gold);
+            Assert.AreEqual(50000, t0[0].Gold);
             Assert.AreEqual(-1, t0[0].FindItemSlot(ItemId.DuelSquashSquad), "Squash Squad is an auto-buff, not an inventory item.");
             Assert.IsFalse(sim.BuyDuelOffer(t0[1], DuelMerchantOffer.SquashSquad), "Team 0 cannot buy Squash Squad twice.");
             Assert.IsTrue(sim.BuyDuelOffer(t1[0], DuelMerchantOffer.SquashSquad), "Enemy Team 1 must be able to buy its own Squash Squad.");

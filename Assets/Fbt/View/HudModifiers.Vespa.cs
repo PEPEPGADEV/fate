@@ -258,7 +258,7 @@ namespace Fbt.View
                 Fraction = reverb.TotalDuration > 0f ? Mathf.Clamp01(reverb.Remaining / reverb.TotalDuration) : -1f,
                 Title = "Tremor - Reverb (ослабление)",
                 Description = !includeTooltipText ? null
-                    : $"Снижает Силу, Ловкость и Интеллект на −{reverb.StatReduction:0.#} ({reverb.Stacks} взорванных стаков × {reverb.StatReductionPerStack:0.#}). Складывается с другими взрывами независимо.",
+                    : $"Снижает Силу, Ловкость и Интеллект на −{reverb.StatReduction:0.#} ({reverb.Stacks} взорванных стаков × {reverb.StatReductionPerStack:0.#}). Повторный взрыв обновляет длительность и сохраняет наибольшее ослабление.",
             };
         }
 

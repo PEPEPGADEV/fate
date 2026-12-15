@@ -915,15 +915,32 @@ namespace Fbt.Core
                         var oldPos = parent.Position;
                         uint seed = (uint)(Tick * 2654435761u ^ (uint)(parent.Id * 40503) ^ 0x9E3779B9u);
                         seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
-                        float angle = (seed & 0xFFFFu) / 65536f * (2f * MathF.PI);
+                        float baseAngle = (seed & 0xFFFFu) / 65536f * (2f * MathF.PI);
                         seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
                         float frac = (seed & 0xFFFFu) / 65536f;
                         float minR = ItemCatalog.KawarimiMinRadius;
                         float maxR = ItemCatalog.KawarimiMaxRadius;
                         float dist = minR + (maxR - minR) * frac;
-                        var offset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * dist;
-                        EmitEvent(parent.Id, SimEventKind.ItemEffect, (int)ItemId.Kawarimi, position: oldPos);
-                        MasterCore.TryTeleportHero(this, parent, oldPos + offset);
+
+                        Vector2 bestDest = oldPos + new Vector2(MathF.Cos(baseAngle), MathF.Sin(baseAngle)) * dist;
+                        float bestSq = -1f;
+                        float goodSq = (minR * 0.75f) * (minR * 0.75f);
+                        for (int attempt = 0; attempt < 8; attempt++)
+                        {
+                            float angle = baseAngle + attempt * (MathF.PI * 0.25f);
+                            var candidate = oldPos + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * dist;
+                            var resolved = FindClearSpace(parent, ClampBlink(oldPos, candidate));
+                            float dSq = Vector2.DistanceSquared(oldPos, resolved);
+                            if (dSq > bestSq)
+                            {
+                                bestSq = dSq;
+                                bestDest = resolved;
+                            }
+                            if (dSq >= goodSq) break;
+                        }
+
+                        if (MasterCore.TryTeleportHero(this, parent, bestDest))
+                            EmitEvent(parent.Id, SimEventKind.ItemEffect, (int)ItemId.Kawarimi, position: oldPos);
                     }
                     if (parent.HasBlackMarketGuard)
                     {
@@ -936,6 +953,10 @@ namespace Fbt.Core
                             BonusMoveSpeedPercent = ItemCatalog.KawarimiGuardMoveSpeedPercent,
                             BonusVisionPercent = ItemCatalog.KawarimiGuardVisionPercent,
                         });
+                    }
+                    else if (ItemCatalog.KawarimiBaseInvisDuration > 0f)
+                    {
+                        ApplyModifier<InvisibleModifier>(parent, parent, ItemCatalog.KawarimiBaseInvisDuration, isDirect: true);
                     }
                     break;
                 }

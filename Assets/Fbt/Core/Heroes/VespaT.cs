@@ -16,11 +16,11 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Vespa R (vespa_t — Harpoon Impalement): 0.3s cast, 26s cooldown (16s with Gungnir mastery, -1s per target hit
-    /// down to 12s total), LVL 1 fast projectile up to 1500. Without Gungnir mastery, hitting an enemy impales them
-    /// for up to 5s (R2 rips it back). With Gungnir mastery, ground casts pierce all enemies and plant into the ground
-    /// while unit-targeted casts home onto and impale the chosen enemy; both unlock R2 (piercing Tremor Burst return)
-    /// and D (high-speed Tremor Burst dash to the harpoon, including mid-flight chase).
+    /// Vespa R (vespa_t — Harpoon Impalement): 0.3s cast, 26s cooldown (20s with Gungnir mastery, -1s per target hit
+    /// down to 15s total), LVL 1 fast projectile up to 1500. Without Gungnir mastery, hitting an enemy impales them
+    /// for up to 5s (R2 rips it back). With Gungnir mastery, casts fire a linear piercing skillshot that plants into
+    /// the ground for up to 5s (no homing), unlocking R2 (piercing Tremor Burst return) and D (high-speed Tremor Burst
+    /// dash to the harpoon, including mid-flight chase).
     /// </summary>
     public sealed partial class VespaT : Ability
     {
@@ -100,10 +100,6 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => ProjectileRange;
         public override bool AimOnHudClick => true;
-        public override bool AllowsOptionalUnitTarget(Unit caster) => VespaTalents.HasGungnirMastery(caster);
-        protected internal override bool CanTarget(Simulation sim, Unit caster, CastTarget target) =>
-            target.Unit == null || (sim != null && caster != null && VespaTalents.HasGungnirMastery(caster)
-                && target.Unit.Team != caster.Team && sim.CanHitEnemy(caster, target.Unit, isDirect: true));
 
         protected internal override void ApplyCompleteCooldown(Simulation sim, Unit caster)
         {
@@ -243,8 +239,7 @@ namespace Fbt.Core
 
         protected internal override void OnCastStart(Simulation sim, Unit caster)
         {
-            var aim = caster.CastTarget.Unit is Unit u && u.IsAlive ? u.Position : caster.CastTarget.Point;
-            var dir = Simulation.SafeDirection(caster.Position, aim, caster.Facing, out _);
+            var dir = Simulation.SafeDirection(caster.Position, caster.CastTarget.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
             int shieldLevel = EffectiveCastDefenseLevel(caster);
             if (shieldLevel > 0)
@@ -258,25 +253,12 @@ namespace Fbt.Core
             sim.RemoveDefense(caster, this);
             VespaE.ResetCooldown(caster);
             bool gungnir = VespaTalents.HasGungnirMastery(caster);
-            Unit trackedTarget = gungnir && target.Unit != null && sim.CanHitEnemy(caster, target.Unit, isDirect: true)
-                && Vector2.Distance(caster.Position, target.Unit.Position) <= ReturnMaxRange
-                ? target.Unit : null;
-            var aimPoint = trackedTarget != null ? trackedTarget.Position : target.Point;
-            var dir = Simulation.SafeDirection(caster.Position, aimPoint, caster.Facing, out _);
+            var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
             Simulation.Face(caster, dir, instant: true);
 
-            Projectile proj;
-            if (trackedTarget != null)
-            {
-                var pp = ProjectileParams.Tracking(trackedTarget.Id, ProjectileRadius, EffectiveCombatLevel(caster), dieWithSource: false);
-                proj = sim.LaunchTrackingProjectile(caster, this, trackedTarget, ProjectileSpeed, duration: 2.5f, pp, distance: ReturnMaxRange * 2f);
-            }
-            else
-            {
-                var pp = ProjectileParams.Linear(ProjectileRadius, EffectiveCombatLevel(caster), destroyOnHit: !gungnir, dieWithSource: false);
-                float duration = ProjectileSpeed > 0f ? ProjectileRange / ProjectileSpeed + 0.2f : 1f;
-                proj = sim.LaunchProjectile(caster, this, dir, ProjectileSpeed, ProjectileRange, duration, pp);
-            }
+            var pp = ProjectileParams.Linear(ProjectileRadius, EffectiveCombatLevel(caster), destroyOnHit: !gungnir, dieWithSource: false);
+            float duration = ProjectileSpeed > 0f ? ProjectileRange / ProjectileSpeed + 0.2f : 1f;
+            var proj = sim.LaunchProjectile(caster, this, dir, ProjectileSpeed, ProjectileRange, duration, pp);
             if (proj == null)
             {
                 ResetToHand();
@@ -332,11 +314,10 @@ namespace Fbt.Core
                 VespaD.TriggerTremorBurst(sim, attacker, target);
                 bool gungnir = !projectile.Parried && VespaTalents.HasGungnirMastery(source);
                 if (gungnir)
+                {
                     OnGungnirHitCooldownReduction(sim, source);
-
-                bool isTrackingThrow = projectile.TargetUnitId >= 0;
-                if (gungnir && !isTrackingThrow)
                     return;
+                }
 
                 if (!projectile.Parried && target.IsTargetable)
                 {

@@ -526,15 +526,7 @@ namespace Fbt.View
             }
         }
 
-        string ResolvePlayerName(int unitId)
-        {
-            if (net == null || unitId < 0) return null;
-            var slots = net.LobbySlots;
-            for (int i = 0; i < slots.Count; i++)
-                if (slots[i].UnitId == unitId && !string.IsNullOrWhiteSpace(slots[i].PlayerName))
-                    return slots[i].PlayerName;
-            return null;
-        }
+        string ResolvePlayerName(int unitId) => net?.GetPlayerNameForUnit(unitId);
 
         internal static string FormatZoneDuration(float seconds)
         {

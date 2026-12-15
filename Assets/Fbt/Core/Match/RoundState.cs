@@ -210,7 +210,7 @@ namespace Fbt.Core
                 if (senWardStock[team] <= 0) return false;
                 senWardStock[team]--;
                 if (senWardStock[team] < ItemCatalog.SentryWardMaxStock && senWardRestock[team] <= 0f)
-                    senWardRestock[team] = ItemCatalog.WardRestockInterval;
+                    senWardRestock[team] = ItemCatalog.SentryWardRestockInterval;
                 return true;
             }
             return false;
@@ -236,24 +236,24 @@ namespace Fbt.Core
             if (!(dt > 0f)) return;
             for (int t = 0; t < 2; t++)
             {
-                StepSingleWardStock(ref obsWardStock[t], ref obsWardRestock[t], ItemCatalog.ObserverWardMaxStock, dt);
-                StepSingleWardStock(ref senWardStock[t], ref senWardRestock[t], ItemCatalog.SentryWardMaxStock, dt);
+                StepSingleWardStock(ref obsWardStock[t], ref obsWardRestock[t], ItemCatalog.ObserverWardMaxStock, ItemCatalog.WardRestockInterval, dt);
+                StepSingleWardStock(ref senWardStock[t], ref senWardRestock[t], ItemCatalog.SentryWardMaxStock, ItemCatalog.SentryWardRestockInterval, dt);
             }
         }
 
-        static void StepSingleWardStock(ref int stock, ref float timer, int maxStock, float dt)
+        static void StepSingleWardStock(ref int stock, ref float timer, int maxStock, float restockInterval, float dt)
         {
             if (stock >= maxStock)
             {
                 timer = 0f;
                 return;
             }
-            if (timer <= 0f) timer = ItemCatalog.WardRestockInterval;
+            if (timer <= 0f) timer = restockInterval;
             timer -= dt;
             if (timer <= 1e-4f)
             {
                 stock++;
-                timer = stock < maxStock ? ItemCatalog.WardRestockInterval : 0f;
+                timer = stock < maxStock ? restockInterval : 0f;
             }
         }
 
@@ -579,7 +579,7 @@ namespace Fbt.Core
                 if (obs > ItemCatalog.ObserverWardMaxStock
                     || sen > ItemCatalog.SentryWardMaxStock
                     || !(obsRem >= 0f && obsRem <= ItemCatalog.WardRestockInterval + 1f) || float.IsNaN(obsRem)
-                    || !(senRem >= 0f && senRem <= ItemCatalog.WardRestockInterval + 1f) || float.IsNaN(senRem))
+                    || !(senRem >= 0f && senRem <= ItemCatalog.SentryWardRestockInterval + 1f) || float.IsNaN(senRem))
                     throw new InvalidDataException("Bad ward shop stock state.");
                 obsWardStock[t] = obs;
                 obsWardRestock[t] = obsRem;

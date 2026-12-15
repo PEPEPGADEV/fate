@@ -24,8 +24,9 @@
 			"custom_cooldown" "20"
 			"duration" "1"
 			"damage_threshold" "75"
-			"blink_radius" "550"
-			"blink_min_radius" "250"
+			"blink_radius" "900"
+			"blink_min_radius" "600"
+			"invis_duration" "1.5"
 		}
 	}
 }

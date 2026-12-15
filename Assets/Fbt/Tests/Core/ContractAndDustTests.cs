@@ -185,7 +185,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void DustOfAppearance_BuyableAnywhere_RevealsInvisible10s_15sCd_AndHalvedOnUpgradedLen()
         {
-            Assert.AreEqual(1000, ItemCatalog.Cost(ItemId.DustOfAppearance));
+            Assert.AreEqual(500, ItemCatalog.Cost(ItemId.DustOfAppearance));
             Assert.IsTrue(ItemCatalog.IsBuyableAnywhere(ItemId.DustOfAppearance));
             Assert.AreEqual(15f, ItemCatalog.DustCooldown, 0.01f);
             Assert.AreEqual(10f, ItemCatalog.DustDuration, 0.01f);
@@ -206,14 +206,14 @@ namespace Fbt.Core.Tests
             farEnemy.Position = new Vector2(1500f, 0f);
             Assert.IsFalse(sim.IsInBaseShop(caster));
 
-            // Buy 2 Dust outside base -> costs 1.5x (1500 each) and stacks into 1 main inventory slot.
+            // Buy 2 Dust outside base -> costs 1.5x (750 each) and stacks into 1 main inventory slot.
             caster.Gold = 5000;
-            Assert.AreEqual(1500, sim.GetBaseShopItemCost(caster, ItemId.DustOfAppearance));
+            Assert.AreEqual(750, sim.GetBaseShopItemCost(caster, ItemId.DustOfAppearance));
             Assert.IsTrue(sim.BuyShopItem(caster, ItemId.DustOfAppearance));
             Assert.IsTrue(sim.BuyShopItem(caster, ItemId.DustOfAppearance));
             int dustSlot = caster.FindItemSlot(ItemId.DustOfAppearance);
             Assert.AreEqual(2, caster.Inventory[dustSlot].Charges);
-            Assert.AreEqual(2000, caster.Gold);
+            Assert.AreEqual(3500, caster.Gold);
 
             // Make everyone invisible, then cast Dust: caster stays invisible, nearby enemies get True Sight (10s normal, 5s upgraded Len).
             sim.ApplyModifier<InvisibleModifier>(caster, caster, 10f);
@@ -326,10 +326,15 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(2, sim.GetShopItemStock(0, ItemId.WardObserver, out _, out float remAfterRestock));
             Assert.Greater(remAfterRestock, 59f);
 
-            // Buy all 10 Sentry Wards -> 11th blocked.
+            // Buy all 10 Sentry Wards -> 11th blocked; Sentry restocks in 30 s (2x faster than Observer's 60 s).
             for (int i = 0; i < 10; i++) Assert.IsTrue(sim.BuyShopItem(h0, ItemId.WardSentry));
-            Assert.AreEqual(0, sim.GetShopItemStock(0, ItemId.WardSentry, out _, out _));
+            Assert.AreEqual(0, sim.GetShopItemStock(0, ItemId.WardSentry, out _, out senRestock));
+            Assert.AreEqual(ItemCatalog.SentryWardRestockInterval, senRestock, 0.05f);
             Assert.IsFalse(sim.BuyShopItem(h0, ItemId.WardSentry));
+
+            Run(ItemCatalog.SentryWardRestockInterval + 0.2);
+            Assert.AreEqual(1, sim.GetShopItemStock(0, ItemId.WardSentry, out _, out float senAfterRestock));
+            Assert.Greater(senAfterRestock, ItemCatalog.SentryWardRestockInterval - 1f);
 
             // Rematch resets ward stocks back to full 5 / 10.
             sim.Rematch();

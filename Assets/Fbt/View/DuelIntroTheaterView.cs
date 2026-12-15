@@ -82,7 +82,7 @@ namespace Fbt.View
 
         internal static bool IsSquashRainMusicActive => rainAudio != null && rainAudio.isPlaying && rainAudioFade > 0.01f;
 
-        internal static void OnDuelCue(UnitViews views, Unit subject, SimEvent ev, GameObject assassinPrefab)
+        internal static void OnDuelCue(UnitViews views, Unit subject, SimEvent ev, GameObject assassinPrefab, bool own)
         {
             HookReload();
             short cue = (short)ev.SecondaryId;
@@ -105,7 +105,7 @@ namespace Fbt.View
                     SpawnTrainedAssassin(views, subject, subjectPos, assassinPrefab);
                     break;
                 case DuelState.CueAssassinHit:
-                    TriggerAssassinKneeBreaker(views, subject, subjectPos);
+                    TriggerAssassinKneeBreaker(views, subject, subjectPos, own);
                     break;
                 case DuelState.CueFightStart:
                     CleanupAll();
@@ -260,7 +260,7 @@ namespace Fbt.View
             };
         }
 
-        static void TriggerAssassinKneeBreaker(UnitViews views, Unit victim, Vector3 victimPos)
+        static void TriggerAssassinKneeBreaker(UnitViews views, Unit victim, Vector3 victimPos, bool own)
         {
             Vector3 dir = assassin != null ? assassin.Dir : Vector3.right;
             Vector3 strikeOrigin = assassin != null && assassin.Go != null
@@ -306,9 +306,12 @@ namespace Fbt.View
             views?.PlayPositionalSound("LiShuwen/K-UW-FHit2", victimPos, 1f, victim?.Id ?? -1, 0.95f);
             FollowCamera.Shake(5.5f, 0.16f);
 
-            // Dramatic fullscreen meme flash of Old Li Shuwen on knee-break impact!
-            GameHud.TriggerScreenFlash(new Color(0.95f, 0.14f, 0.14f, 0.28f), Color.clear, 0.35f);
-            GameHud.TriggerMemeFlash(AssassinMemeFlashPath, 0.72f);
+            if (own)
+            {
+                // Dramatic fullscreen meme flash of Old Li Shuwen on knee-break impact (victim's screen only).
+                GameHud.TriggerScreenFlash(new Color(0.95f, 0.14f, 0.14f, 0.28f), Color.clear, 0.35f);
+                GameHud.TriggerMemeFlash(AssassinMemeFlashPath, 0.72f);
+            }
         }
 
         static void SpawnTagInReturnBurst(Vector3 fromPos)

@@ -54,7 +54,7 @@ namespace Fbt.Core
         public const float LobbyShopHalfExtent = MapNavGrid.DuelLobbyHalfSize + 64f;
 
         // Pig Merchant ("БОЛЬШИЕ ВЫИГРЫШИ") tuning.
-        public const int HorseCost = 10000;
+        public const int HorseCost = 5000;
         public const float HorseAllStatsBonus = 15f;
         public const float HorseBuffDuration = 60f;
         public const int AssassinBaseCost = 5000;
@@ -65,11 +65,11 @@ namespace Fbt.Core
         public const int TagInCost = 7500;
         public const float TagInDuration = 3f;
         public const float TagInTeamCooldown = 15f;
-        public const int SquashRainCost = 20000;
+        public const int SquashRainCost = 10000;
         public const float SquashRainDuration = 15f;
-        public const float SquashRainSpawnInterval = 0.48f;
+        public const float SquashRainSpawnInterval = 0.24f;
         public const float SquashRainFallDuration = 0.68f;
-        public const int SquashSquadCost = 20000;
+        public const int SquashSquadCost = 10000;
         public const float SquashSquadDuration = 30f;
         public const int SquashSquadCount = 8;
         public const float SquashSquadRingRadius = 600f;

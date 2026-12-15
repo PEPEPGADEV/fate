@@ -90,6 +90,7 @@ namespace Fbt.Core
         {
             if (hero == null || !hero.IsAlive || hero.IsComboProtected || hero.IsAnchored || hero.IsTeleportLocked) return false;
             if (hero.Dash != null) sim.EndDash(hero, DashEnd.Interrupted);
+            hero.Knockback = null;
             destination = sim.FindClearSpace(hero, sim.ClampBlink(hero.Position, destination));
             sim.DisplaceUnit(hero);
             hero.LastTeleportTick = sim.Tick;

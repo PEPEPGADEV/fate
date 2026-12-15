@@ -13,12 +13,12 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Ricardo F (ricardo_f — Iron Stance / «Железная стойка»): LVL 2 counter guard granting a missing-HP barrier.
-    /// Intercepting non-DoT enemy hero damage puts F on cooldown, self-dispels debuffs, and counters based on
-    /// current Vengeance stacks: 0–4 stacks executes a direct counter-dash punch; 5–9 stacks procs a free E
-    /// («Береги спину»); 10 stacks procs a free in-place T («Мои купоны на стрижку!!»), halting interruptible
-    /// non-combo enemy dashes instead of teleporting Ricardo. Countering a marked attacker consumes their mark
-    /// and extends counter stun.
+    /// Ricardo F (ricardo_f — Iron Stance / «Железная стойка»): LVL 2 counter guard.
+    /// Intercepting non-DoT enemy hero damage puts F on cooldown, grants a missing-HP barrier, self-dispels debuffs,
+    /// and counters based on current Vengeance stacks: 0–4 stacks executes a direct counter-dash punch; 5–9 stacks
+    /// procs a free E («Береги спину»); 10 stacks procs a free in-place T («Мои купоны на стрижку!!»), halting
+    /// interruptible non-combo enemy dashes instead of teleporting Ricardo. Countering a marked attacker consumes
+    /// their mark and extends counter stun.
     /// </summary>
     public sealed class RicardoF : Ability
     {
@@ -43,7 +43,8 @@ namespace Fbt.Core
         public float CounterDashSpeed { get; private set; } = 1850f;
         public float CounterDashMaxDuration { get; private set; } = 0.50f;
         public float CounterContactDistance { get; private set; } = 105f;
-        public float CounterDamageMultiplier { get; private set; } = 1.04f;
+        public float CounterDamageMultiplier { get; private set; } = 0.78f;
+        public float CounterEDamageScale { get; private set; } = 0.75f;
         public float CounterStun { get; private set; } = 0.25f;
         public float MarkBonusStun { get; private set; } = 0.55f;
         public float CounterRecovery { get; private set; } = 0.30f;
@@ -70,7 +71,7 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.05f)),
-                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 18.0f)),
+                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 30.0f)),
                 GuardDuration = Math.Max(0.3f, Kv1.Float(v, "guard_duration", 1.50f)),
                 BarrierMissingHpPct = Math.Clamp(Kv1.Float(v, "barrier_missing_hp_pct", 18f), 0f, 80f),
                 BarrierMinAmount = Math.Max(0f, Kv1.Float(v, "barrier_min_amount", 140f)),
@@ -80,7 +81,8 @@ namespace Fbt.Core
                 CounterDashSpeed = Math.Max(500f, Kv1.Float(v, "counter_dash_speed", 1850f)),
                 CounterDashMaxDuration = Math.Max(0.15f, Kv1.Float(v, "counter_dash_max_duration", 0.50f)),
                 CounterContactDistance = Math.Max(50f, Kv1.Float(v, "counter_contact_distance", 105f)),
-                CounterDamageMultiplier = Math.Max(0f, Kv1.Float(v, "counter_damage_multiplier", 1.04f)),
+                CounterDamageMultiplier = Math.Max(0f, Kv1.Float(v, "counter_damage_multiplier", 0.78f)),
+                CounterEDamageScale = Math.Clamp(Kv1.Float(v, "counter_e_damage_scale", 0.75f), 0f, 2f),
                 CounterStun = Math.Max(0f, Kv1.Float(v, "counter_stun", 0.25f)),
                 MarkBonusStun = Math.Max(0f, Kv1.Float(v, "mark_bonus_stun", 0.55f)),
                 CounterRecovery = Math.Max(0.05f, Kv1.Float(v, "counter_recovery", 0.30f)),
@@ -169,7 +171,10 @@ namespace Fbt.Core
         void ExecuteCounter(Simulation sim, Unit caster, Unit attackerHero)
         {
             if (sim.IsAuthority)
+            {
                 sim.Dispel(caster, strong: false, buffs: false, debuffs: true);
+                GrantCounterBarrier(sim, caster);
+            }
 
             Stage = RicardoFStage.None;
             TargetUnitId = -1;
@@ -424,19 +429,20 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             caster.Knockback = null;
 
-            if (sim.IsAuthority)
-            {
-                bool iron = RicardoTalents.HasIronGuard(caster);
-                float missingPct = BarrierMissingHpPct + (iron ? RicardoTalents.IronGuardBarrierMissingHpPctBonus : 0f);
-                float minBarrier = BarrierMinAmount + (iron ? RicardoTalents.IronGuardBarrierMinBonus : 0f);
-                float missing = Math.Max(0f, caster.MaxHealth - caster.Health);
-                float shield = Math.Max(minBarrier, missing * (missingPct / 100f));
-                GrantBarrier(sim, caster, shield, BarrierDuration);
-            }
-
             int idx = caster.abilities.IndexOf(this);
             if (idx >= 0)
                 sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueGuardStart);
+        }
+
+        void GrantCounterBarrier(Simulation sim, Unit caster)
+        {
+            if (!sim.IsAuthority || caster == null || !caster.IsAlive) return;
+            bool iron = RicardoTalents.HasIronGuard(caster);
+            float missingPct = BarrierMissingHpPct + (iron ? RicardoTalents.IronGuardBarrierMissingHpPctBonus : 0f);
+            float minBarrier = BarrierMinAmount + (iron ? RicardoTalents.IronGuardBarrierMinBonus : 0f);
+            float missing = Math.Max(0f, caster.MaxHealth - caster.Health);
+            float shield = Math.Max(minBarrier, missing * (missingPct / 100f));
+            GrantBarrier(sim, caster, shield, BarrierDuration);
         }
 
         static void GrantBarrier(Simulation sim, Unit owner, float amount, float duration)
