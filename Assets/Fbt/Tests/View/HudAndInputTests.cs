@@ -1079,7 +1079,9 @@ namespace Fbt.View.Tests
 
             int expectedRelicCount = Loadouts.PlayableHeroes.Count(h => ItemCatalog.RelicForHero(h) != ItemId.None);
             codex.SelectItemsSubTab(CodexItemsSubTab.RelicsAndGrail);
-            Assert.AreEqual(expectedRelicCount + 1 + RoundState.GrailBoonCount, itemsView.Query(className: "codex-item-card").ToList().Count);
+            Assert.AreEqual(
+                expectedRelicCount + 1 + CodexCatalog.GetMegaItems().Count + RoundState.GrailBoonCount,
+                itemsView.Query(className: "codex-item-card").ToList().Count);
 
             var compactInspector = new KitInspectorView(compact: true);
             compactInspector.ShowHero(Loadouts.Ikki);

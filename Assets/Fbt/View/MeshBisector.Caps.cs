@@ -6,7 +6,7 @@ namespace Fbt.View
 {
     static partial class MeshBisector
     {
-        static void PruneTinyFloatingIslands(HalfBuilder b, ref List<int> singleSidedTris)
+        static void PruneTinyFloatingIslands(HalfBuilder b, ref List<int> singleSidedTris, bool pruneLowFootChips = true)
         {
             int vCount = b.Verts.Count;
             if (vCount < 3 || b.TotalTris < 3) return;
@@ -71,8 +71,11 @@ namespace Fbt.View
                 int root = kv.Key, tc = kv.Value;
                 Vector3 sz = compMax[root] - compMin[root];
                 float maxSpan = Mathf.Max(sz.x, Mathf.Max(sz.y, sz.z));
-                bool lowFootChip = compMax[root].y < 0.42f && maxSpan < 0.28f && tc < 120;
-                if ((maxSpan < 0.20f && tc < 72 && (compTriCount.Count > 1 || tc < 28)) || lowFootChip)
+                bool lowFootChip = pruneLowFootChips && compMax[root].y < 0.42f && maxSpan < 0.28f && tc < 120;
+                bool tinySliver = pruneLowFootChips
+                    ? (maxSpan < 0.20f && tc < 72 && (compTriCount.Count > 1 || tc < 28))
+                    : (maxSpan < 0.08f && tc < 18 && compTriCount.Count > 1);
+                if (tinySliver || lowFootChip)
                 {
                     dropRoots ??= new HashSet<int>();
                     dropRoots.Add(root);
@@ -112,7 +115,10 @@ namespace Fbt.View
             Vector3 cutRight,
             Material cutMat,
             List<BisectPart> leftParts,
-            List<BisectPart> rightParts)
+            List<BisectPart> rightParts,
+            bool filterLowShin = true,
+            bool centerLoopUvs = false,
+            List<List<Vector3>> outLocalLoops = null)
         {
             const float invCell = 400f; // 2.5 mm weld grid
             var pts2D = new List<Vector2>(directedSegs.Count);
@@ -263,11 +269,14 @@ namespace Fbt.View
                     if (clean.Count < 3 || clean.Count > 1024) continue;
 
                     float area2 = SignedArea2(pts2D, clean);
-                    if (Mathf.Abs(area2) < 0.0032f) continue;
-                    // Skip tiny stray ankle/shoe/toe cap specks below the shin.
-                    float maxV = float.NegativeInfinity;
-                    for (int k = 0; k < clean.Count; k++) if (pts2D[clean[k]].y > maxV) maxV = pts2D[clean[k]].y;
-                    if (maxV < 0.36f && Mathf.Abs(area2) < 0.018f) continue;
+                    if (Mathf.Abs(area2) < 0.0022f) continue;
+                    if (filterLowShin)
+                    {
+                        // Skip tiny stray ankle/shoe/toe cap specks below the shin.
+                        float maxV = float.NegativeInfinity;
+                        for (int k = 0; k < clean.Count; k++) if (pts2D[clean[k]].y > maxV) maxV = pts2D[clean[k]].y;
+                        if (maxV < 0.36f && Mathf.Abs(area2) < 0.018f) continue;
+                    }
 
                     if (area2 < 0f)
                     {
@@ -284,13 +293,34 @@ namespace Fbt.View
             var loopsToCap = solidLoops.Count > 0 ? solidLoops : reversedLoops;
             if (loopsToCap.Count == 0) return;
 
+            // Sort largest enclosed area first so index 0 is always the main torso/head/limb contour.
+            if (loopsToCap.Count > 1)
+                loopsToCap.Sort((a, b) => Mathf.Abs(SignedArea2(pts2D, b)).CompareTo(Mathf.Abs(SignedArea2(pts2D, a))));
+
+            if (outLocalLoops != null)
+            {
+                for (int l = 0; l < loopsToCap.Count; l++)
+                {
+                    var loop = loopsToCap[l];
+                    var worldLoop = new List<Vector3>(loop.Count);
+                    for (int k = 0; k < loop.Count; k++)
+                    {
+                        Vector2 uv = pts2D[loop[k]];
+                        worldLoop.Add(cutFwd * uv.x + cutUp * uv.y);
+                    }
+                    outLocalLoops.Add(worldLoop);
+                }
+            }
+
+            if (cutMat == null || leftParts == null || rightParts == null) return;
+
             var leftCap = new HalfBuilder();
             var rightCap = new HalfBuilder();
             var lCapTris = new List<int>(512);
             var rCapTris = new List<int>(512);
 
             for (int l = 0; l < loopsToCap.Count; l++)
-                EmitSubdividedCapLoop(pts2D, loopsToCap[l], cutFwd, cutUp, cutRight, leftCap, rightCap, lCapTris, rCapTris);
+                EmitSubdividedCapLoop(pts2D, loopsToCap[l], cutFwd, cutUp, cutRight, leftCap, rightCap, lCapTris, rCapTris, centerLoopUvs);
 
             if (lCapTris.Count > 0)
             {
@@ -359,7 +389,8 @@ namespace Fbt.View
             HalfBuilder leftCap,
             HalfBuilder rightCap,
             List<int> lCapTris,
-            List<int> rCapTris)
+            List<int> rCapTris,
+            bool centerLoopUvs = false)
         {
             var earTris = TriangulateLoop2D(allPts, ccwLoop);
             if (earTris == null || earTris.Count < 3) return;
@@ -432,16 +463,33 @@ namespace Fbt.View
                 }
             }
 
+            Vector2 loopCenter = Vector2.zero;
+            float loopRadius = 0.18f;
+            if (centerLoopUvs && n > 0)
+            {
+                for (int i = 0; i < n; i++) loopCenter += loop2D[i];
+                loopCenter /= n;
+                float maxR2 = 0.04f * 0.04f;
+                for (int i = 0; i < n; i++)
+                {
+                    float d2 = (loop2D[i] - loopCenter).sqrMagnitude;
+                    if (d2 > maxR2) maxR2 = d2;
+                }
+                loopRadius = Mathf.Sqrt(maxR2);
+            }
+            byte radiusByte = (byte)Mathf.Clamp(Mathf.RoundToInt(loopRadius * 255f), 8, 255);
+
             int lBase = leftCap.Verts.Count;
             int rBase = rightCap.Verts.Count;
             for (int i = 0; i < local2D.Count; i++)
             {
                 Vector2 uv = local2D[i];
                 Vector3 p3 = cutFwd * uv.x + cutUp * uv.y;
+                Vector2 outUv = centerLoopUvs ? (uv - loopCenter) : uv;
                 byte edgeByte = (byte)Mathf.Clamp(Mathf.RoundToInt(localEdgeMask[i] * 255f), 0, 255);
-                var col = new Color32(edgeByte, 0, 0, 255);
-                leftCap.AddVert(p3, cutRight, uv, col, trackColor: true);
-                rightCap.AddVert(p3, -cutRight, uv, col, trackColor: true);
+                var col = new Color32(edgeByte, 0, centerLoopUvs ? radiusByte : (byte)0, 255);
+                leftCap.AddVert(p3, cutRight, outUv, col, trackColor: true);
+                rightCap.AddVert(p3, -cutRight, outUv, col, trackColor: true);
             }
 
             // Since ccwLoop is CCW in (cutFwd, cutUp), (p1 - p0) x (p2 - p0) points along -cutRight.

@@ -140,6 +140,7 @@ namespace Fbt.Core
                 else electrifiedTargetCooldowns[i] = new ElectrifiedTargetCooldown { UnitId = electrifiedTargetCooldowns[i].UnitId, Remaining = rem };
             }
 
+            bool? allowClutter = null;
             for (int i = electrifiedProps.Count - 1; i >= 0; i--)
             {
                 var entry = electrifiedProps[i];
@@ -157,7 +158,30 @@ namespace Fbt.Core
                 bool propLive = IsAuthority && !Rounds.InBuyPhase
                     && entry.ShockRange > 0f && (dp == null || dp.State == DynamicPropState.Resting || dp.State == DynamicPropState.Airborne);
 
-                if (propLive && TryGetMapPropInfo(entry.PropId, out _, out var propPos, out float propRadius, out _))
+                bool hasPropPos = false;
+                Vector2 propPos = default;
+                float propRadius = 0f;
+                if (propLive)
+                {
+                    if (dp != null)
+                    {
+                        propPos = dp.Position;
+                        propRadius = dp.Radius;
+                        hasPropPos = true;
+                    }
+                    else if (Nav != null && entry.PropId >= 0 && entry.PropId < Nav.PropCount)
+                    {
+                        var def = Nav.Props[entry.PropId];
+                        if (!MapPropDef.IsProceduralClutterKind(def.Kind) || (allowClutter ??= HasInteractivePropBatter()))
+                        {
+                            propPos = def.Position;
+                            propRadius = def.Radius;
+                            hasPropPos = true;
+                        }
+                    }
+                }
+
+                if (hasPropPos)
                 {
                     var caster = GetUnit(entry.CasterId);
                     if (caster != null)
@@ -173,20 +197,17 @@ namespace Fbt.Core
                             for (int u = 0; u < units.Count; u++)
                             {
                                 var enemy = units[u];
-                                if (enemy == null || !enemy.IsAlive || enemy.Team == entry.Team || enemy.Kind == UnitKind.Ward) continue;
-                                if (enemy.Kind != UnitKind.Hero && enemy.Kind != UnitKind.Master) continue;
-                                if (enemy.Kind == UnitKind.Master && enemy.MasterState != MasterState.Active) continue;
+                                if (enemy == null || !enemy.IsAlive || enemy.Team == entry.Team) continue;
+                                if (enemy.Kind != UnitKind.Hero && (enemy.Kind != UnitKind.Master || enemy.MasterState != MasterState.Active)) continue;
+                                float dSq = Vector2.DistanceSquared(enemy.Position, propPos);
+                                if (dSq > reachSq || dSq >= bestDistSq) continue;
                                 if (enemy.IsHiddenFromMap || enemy.IsProtected || enemy.IsComboProtected) continue;
+                                if (IsElectrifiedTargetOnCooldown(enemy.Id)) continue;
                                 if (IsCamouflagedFrom(enemy, entry.Team)) continue;
                                 if (!CanAffect(caster, enemy)) continue;
-                                if (IsElectrifiedTargetOnCooldown(enemy.Id)) continue;
 
-                                float dSq = Vector2.DistanceSquared(enemy.Position, propPos);
-                                if (dSq <= reachSq && dSq < bestDistSq)
-                                {
-                                    bestDistSq = dSq;
-                                    bestEnemy = enemy;
-                                }
+                                bestDistSq = dSq;
+                                bestEnemy = enemy;
                             }
 
                             if (bestEnemy != null)
@@ -236,8 +257,8 @@ namespace Fbt.Core
                         {
                             var unit = units[u];
                             if (unit == null || !unit.IsAlive || unit.Team != entry.Team || unit.Kind != UnitKind.Hero) continue;
-                            if (unit.IsHiddenFromMap || IsElectrifiedTargetOnCooldown(unit.Id)) continue;
                             if (Vector2.DistanceSquared(unit.Position, propPos) > reachSq) continue;
+                            if (unit.IsHiddenFromMap || IsElectrifiedTargetOnCooldown(unit.Id)) continue;
 
                             Ability absorber = null;
                             for (int a = 0; a < unit.abilities.Count; a++)

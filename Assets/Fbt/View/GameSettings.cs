@@ -193,6 +193,7 @@ namespace Fbt.View
         const string KeyRightClickCancelsAim = "Fbt.Input.RightClickCancelsAim";
         const string KeyCancelActionOnlyWithStop = "Fbt.Input.CancelActionOnlyWithStop";
         const string KeyAutoRepeatRmb = "Fbt.Input.AutoRepeatRmb";
+        const string KeyGroundZoneInteractByAttackClick = "Fbt.Input.GroundZoneInteractByAttackClick";
         const string KeyWheelZoom = "Fbt.Camera.WheelZoom";
 
         const string KeyCameraLock = "Fbt.Camera.Lock";
@@ -319,6 +320,13 @@ namespace Fbt.View
         {
             get => autoRepeatRightMouse;
             set => SetBool(ref autoRepeatRightMouse, value, KeyAutoRepeatRmb);
+        }
+
+        bool groundZoneInteractByAttackClick;
+        public bool GroundZoneInteractByAttackClick
+        {
+            get => groundZoneInteractByAttackClick;
+            set => SetBool(ref groundZoneInteractByAttackClick, value, KeyGroundZoneInteractByAttackClick);
         }
 
         bool wheelCameraZoom;

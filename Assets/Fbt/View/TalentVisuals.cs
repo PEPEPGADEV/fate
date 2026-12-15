@@ -32,6 +32,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Billy && TryGetBillyTitle(node, out var billyCustom)) return billyCustom;
             if (loadout == Loadouts.Ricardo && TryGetRicardoTitle(node, out var ricCustom)) return ricCustom;
             if (loadout == Loadouts.Hei && TryGetHeiTitle(node, out var heiCustom)) return heiCustom;
+            if (loadout == Loadouts.Bruno && TryGetBrunoTitle(node, out var brunoCustom)) return brunoCustom;
             int local = LocalIndex(node);
             string num = (uint)local < (uint)Numerals.Length ? Numerals[local] : (local + 1).ToString();
             return $"{TierName(node.Tier)} талант {num}";
@@ -63,6 +64,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Billy && TryGetBillyDescription(node, out var billyCustom)) return billyCustom;
             if (loadout == Loadouts.Ricardo && TryGetRicardoDescription(node, out var ricCustom)) return ricCustom;
             if (loadout == Loadouts.Hei && TryGetHeiDescription(node, out var heiCustom)) return heiCustom;
+            if (loadout == Loadouts.Bruno && TryGetBrunoDescription(node, out var brunoCustom)) return brunoCustom;
             return node.Tier switch
             {
                 TalentTier.Yellow => node.ExclusiveGroup == TalentCatalog.NoExclusiveGroup
@@ -80,6 +82,8 @@ namespace Fbt.View
                 return $"Белые — 8 пуль справа (до 8, +1 за проигранный раунд) · Жёлтые — 4 каморы барабана (Грааль +1, Реликвия +1; любые 2) · Красные — 2 каморы барабана (1 из 2, Реликвия). {action}";
             if (loadout == Loadouts.Ricardo)
                 return $"Белые — 8 пик и огней сверху (до 8, +1 за проигранный раунд) · Жёлтые — 4 нижние пики плаща (Грааль +1, Реликвия +1; любые 2) · Красные — 2 глаза (1 из 2, Реликвия). {action}";
+            if (loadout == Loadouts.Bruno)
+                return $"Белые — 8 сегментов шлема и торса стенда (до 8, +1 за проигранный раунд) · Жёлтые — визор и плечи стенда (Грааль +1, Реликвия +1; любые 2) · Красные — левая и правая руки стенда (1 из 2, Реликвия). {action}";
             return loadout == Loadouts.Vespa || loadout == Loadouts.LiShuwen || loadout == Loadouts.Ikki || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Hei
                 ? $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; можно оба с одного крыла) · Красные (1 из 2, Реликвия). {action}"
                 : $"Белые (до 8, +1 за проигранный раунд) · Жёлтые (Грааль +1, Реликвия +1; по 1 с крыла) · Красные (1 из 2, Реликвия). {action}";
@@ -89,10 +93,10 @@ namespace Fbt.View
             tier == TalentTier.Yellow ? HudTheme.Gold : tier == TalentTier.Red ? HudTheme.Crimson : WhiteTierColor;
 
         public static bool UsesCompactNodes(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno;
 
         public static bool UsesEmblemHitTest(string loadout) =>
-            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei;
+            loadout == Loadouts.Vespa || loadout == Loadouts.Ikki || loadout == Loadouts.LiShuwen || loadout == Loadouts.Zenitsu || loadout == Loadouts.LeiHeng || loadout == Loadouts.MetalBat || loadout == Loadouts.Billy || loadout == Loadouts.Ricardo || loadout == Loadouts.Hei || loadout == Loadouts.Bruno;
 
         public static int HitTestCustomStage(string loadout, Rect rect, Vector2 localPos)
         {
@@ -105,6 +109,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Billy) return HitTestBillyEmblem(rect, localPos);
             if (loadout == Loadouts.Ricardo) return HitTestRicardoEmblem(rect, localPos);
             if (loadout == Loadouts.Hei) return HitTestHeiMask(rect, localPos);
+            if (loadout == Loadouts.Bruno) return HitTestBrunoEmblem(rect, localPos);
             return -1;
         }
 
@@ -119,6 +124,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Billy) return EmblemNodeSize(BillySpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Ricardo) return EmblemNodeSize(RicardoSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             if (loadout == Loadouts.Hei) return EmblemNodeSize(HeiSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
+            if (loadout == Loadouts.Bruno) return EmblemNodeSize(BrunoSpace(stageWidth, stageHeight).NodeScaleNorm, tier);
             return tier == TalentTier.Yellow ? DefaultYellowNodeSize
                 : tier == TalentTier.Red ? DefaultRedNodeSize
                 : DefaultWhiteNodeSize;
@@ -135,6 +141,7 @@ namespace Fbt.View
             if (loadout == Loadouts.Billy) return BillySpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Ricardo) return RicardoSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             if (loadout == Loadouts.Hei) return HeiSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
+            if (loadout == Loadouts.Bruno) return BrunoSpace(stageWidth, stageHeight).Map(node.LayoutX, node.LayoutY);
             return new Vector2(node.LayoutX * stageWidth, node.LayoutY * stageHeight);
         }
 
@@ -188,6 +195,23 @@ namespace Fbt.View
                 DrawHeiMaskStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
                 return true;
             }
+            if (loadout == Loadouts.Bruno)
+            {
+                DrawBrunoEmblemStage(painter, rect, tree, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex);
+                return true;
+            }
+            return false;
+        }
+
+        public static bool TryBuildCustomBackdrop(
+            string loadout, Rect rect,
+            ushort unlockedMask, ushort availableMask, int hoveredNodeIndex, int rejectedNodeIndex,
+            out Texture2D texture, out Rect bounds)
+        {
+            if (loadout == Loadouts.Bruno)
+                return TryBuildBrunoBackdrop(rect, unlockedMask, availableMask, hoveredNodeIndex, rejectedNodeIndex, out texture, out bounds);
+            texture = null;
+            bounds = default;
             return false;
         }
 

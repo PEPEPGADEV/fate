@@ -163,6 +163,7 @@ namespace Fbt.View
             ItemId.BillyRelic => LoadIcon("Hud/item_billy_relic"),
             ItemId.RicardoRelic => LoadIcon("Hud/item_ricardo_relic"),
             ItemId.HeiRelic => LoadIcon("Hud/item_hei_relic") ?? LoadIcon("Hud/item_hero_relic"),
+            ItemId.BrunoRelic => LoadIcon("Hud/item_bruno_relic") ?? LoadIcon("Hud/item_hero_relic"),
             ItemId.ZelretchSword => LoadIcon("Hud/item_zelretch_sword"),
             ItemId.PigBrick => LoadIcon("Hud/item_pig_brick"),
             ItemId.PigBrickPoint => LoadIcon("Hud/item_pig_brick_point"),
@@ -207,6 +208,7 @@ namespace Fbt.View
             ItemId.BillyRelic => "THE THUNDERER",
             ItemId.RicardoRelic => "Книга мести",
             ItemId.HeiRelic => "Маска Чёрного Жнеца",
+            ItemId.BrunoRelic => "Реликвия Бруно",
             ItemId.ZelretchSword => "Меч Зельретча",
             ItemId.PigBrick => "Свиной кирпич (цель)",
             ItemId.PigBrickPoint => "Свиной кирпич (направл.)",
@@ -262,6 +264,8 @@ namespace Fbt.View
                     return DescribeRelic("COMPLETE AND TOTAL EXTERMINATION (G)");
                 case ItemId.HeiRelic:
                     return DescribeRelic("Ночь Чёрного Жнеца (G)");
+                case ItemId.BrunoRelic:
+                    return DescribeRelic("МЫ ТОЖЕ ОДНИ ПРИДЁМ (G)");
                 case ItemId.ZelretchSword:
                 {
                     var master = world?.GetMaster(hero);

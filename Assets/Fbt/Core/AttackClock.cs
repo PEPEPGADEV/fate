@@ -8,8 +8,8 @@ namespace Fbt.Core
     public sealed class AttackClock
     {
         internal AttackClock(int id, bool slowImmune = false) { Id = id; SlowImmune = slowImmune; }
-        public int Id { get; }
-        public bool SlowImmune { get; }
+        public int Id { get; private set; }
+        public bool SlowImmune { get; private set; }
         float multiplier = 1f;
         public float Multiplier
         {
@@ -56,22 +56,33 @@ namespace Fbt.Core
             foreach (int owner in capturedBy) w.Write(owner);
         }
 
-        internal static AttackClock Read(BinaryReader r, Simulation sim, int nextId)
+        internal static AttackClock Read(BinaryReader r, Simulation sim, int nextId) =>
+            ReadInto(r, sim, nextId, existing: null);
+
+        internal static AttackClock ReadInto(BinaryReader r, Simulation sim, int nextId, AttackClock existing)
         {
             int id = r.ReadInt32();
-            var clock = new AttackClock(id, r.ReadBoolean())
-            {
-                multiplier = r.ReadSingle(), SlowOwnerId = r.ReadInt32(),
-                SlowRemaining = r.ReadSingle(), SlowFactor = r.ReadSingle(),
-            };
-            if (id <= 0 || id >= nextId || !(clock.Multiplier > 0f) || float.IsInfinity(clock.Multiplier)
-                || !(clock.SlowRemaining >= 0f) || float.IsInfinity(clock.SlowRemaining)
-                || !(clock.SlowFactor > 0f && clock.SlowFactor <= 1f)
-                || (clock.SlowOwnerId != -1 && !HasAttackClockCaptor(sim.GetUnit(clock.SlowOwnerId)))
-                || (clock.SlowOwnerId == -1 ? clock.SlowRemaining != 0f || clock.SlowFactor != 1f : clock.SlowRemaining <= 0f))
+            bool slowImmune = r.ReadBoolean();
+            float mult = r.ReadSingle();
+            int slowOwnerId = r.ReadInt32();
+            float slowRemaining = r.ReadSingle();
+            float slowFactor = r.ReadSingle();
+            if (id <= 0 || id >= nextId || !(mult > 0f) || float.IsInfinity(mult)
+                || !(slowRemaining >= 0f) || float.IsInfinity(slowRemaining)
+                || !(slowFactor > 0f && slowFactor <= 1f)
+                || (slowOwnerId != -1 && !HasAttackClockCaptor(sim.GetUnit(slowOwnerId)))
+                || (slowOwnerId == -1 ? slowRemaining != 0f || slowFactor != 1f : slowRemaining <= 0f))
                 throw new InvalidDataException("Bad attack clock.");
             int count = r.ReadInt32();
             if (count < 0 || count > sim.Units.Count) throw new InvalidDataException("Bad attack captures.");
+            var clock = existing ?? new AttackClock(id, slowImmune);
+            clock.Id = id;
+            clock.SlowImmune = slowImmune;
+            clock.multiplier = mult;
+            clock.SlowOwnerId = slowOwnerId;
+            clock.SlowRemaining = slowRemaining;
+            clock.SlowFactor = slowFactor;
+            clock.capturedBy.Clear();
             for (int i = 0; i < count; i++)
             {
                 int owner = r.ReadInt32();

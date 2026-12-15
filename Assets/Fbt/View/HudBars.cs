@@ -225,23 +225,27 @@ namespace Fbt.View
                 StrokeClosed(p, trackPts, tc);
             }
 
-            // 7. Health / Resource Ticks
+            // 7. Health / Resource Ticks (batched by stroke style)
             if (maxValue <= 0f) return;
             float tickSlant = isBlade && h >= 10f ? skew * 0.85f : 0f;
+            float halfSlant = tickSlant * 0.5f;
 
             if (healthTicks)
             {
                 if (maxValue > 1.5f && maxValue <= 10f)
                 {
                     int pips = Mathf.RoundToInt(maxValue);
-                    p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
-                    p.lineWidth = 1.3f;
-                    for (int i = 1; i < pips; i++)
+                    if (pips > 1)
                     {
-                        float x = xMin + (i / (float)pips) * usableW;
+                        p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
+                        p.lineWidth = 1.3f;
                         p.BeginPath();
-                        p.MoveTo(new Vector2(x + tickSlant * 0.5f, yMin));
-                        p.LineTo(new Vector2(x - tickSlant * 0.5f, yMax));
+                        for (int i = 1; i < pips; i++)
+                        {
+                            float x = xMin + (i / (float)pips) * usableW;
+                            p.MoveTo(new Vector2(x + halfSlant, yMin));
+                            p.LineTo(new Vector2(x - halfSlant, yMax));
+                        }
                         p.Stroke();
                     }
                 }
@@ -250,16 +254,33 @@ namespace Fbt.View
                     int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
                     if (count > 0 && count < 60)
                     {
+                        // Minor 250-HP ticks (1 batched stroke; i=1 is always minor since count >= 1)
+                        float minorYEnd = yMin + h * 0.44f;
+                        p.strokeColor = new Color(0f, 0f, 0f, 0.45f);
+                        p.lineWidth = 1f;
+                        p.BeginPath();
                         for (int i = 1; i <= count; i++)
                         {
+                            if ((i & 3) == 0) continue;
                             float x = xMin + (i * 250f / maxValue) * usableW;
-                            bool major = i % 4 == 0;
-                            p.strokeColor = major ? new Color(0f, 0f, 0f, 0.78f) : new Color(0f, 0f, 0f, 0.45f);
-                            p.lineWidth = major ? 1.6f : 1f;
-                            float tickH = major ? h : h * 0.44f;
+                            p.MoveTo(new Vector2(x + halfSlant, yMin));
+                            p.LineTo(new Vector2(x, minorYEnd));
+                        }
+                        p.Stroke();
+
+                        // Major 1000-HP ticks (1 batched stroke)
+                        if (count >= 4)
+                        {
+                            float majorYEnd = yMin + h;
+                            p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
+                            p.lineWidth = 1.6f;
                             p.BeginPath();
-                            p.MoveTo(new Vector2(x + tickSlant * 0.5f, yMin));
-                            p.LineTo(new Vector2(x - tickSlant * (major ? 0.5f : 0f), yMin + tickH));
+                            for (int i = 4; i <= count; i += 4)
+                            {
+                                float x = xMin + (i * 250f / maxValue) * usableW;
+                                p.MoveTo(new Vector2(x + halfSlant, yMin));
+                                p.LineTo(new Vector2(x - halfSlant, majorYEnd));
+                            }
                             p.Stroke();
                         }
                     }
@@ -267,22 +288,21 @@ namespace Fbt.View
             }
             else
             {
-                if (stepTick > 0f && maxValue / stepTick <= 24f)
+                if (stepTick > 0f && maxValue / stepTick <= 24f && stepTick < maxValue - 0.01f)
                 {
                     p.strokeColor = new Color(0f, 0.04f, 0.08f, 0.54f);
                     p.lineWidth = 1f;
+                    float yStart = yMin + h * 0.35f;
+                    p.BeginPath();
                     for (float v = stepTick; v < maxValue - 0.01f; v += stepTick)
                     {
                         float x = xMin + (v / maxValue) * usableW;
-                        p.BeginPath();
-                        p.MoveTo(new Vector2(x, yMin + h * 0.35f));
+                        p.MoveTo(new Vector2(x, yStart));
                         p.LineTo(new Vector2(x, yMax));
-                        p.Stroke();
                     }
+                    p.Stroke();
                 }
-                DrawThreshold(p, xMin, usableW, yMin, yMax, t1);
-                DrawThreshold(p, xMin, usableW, yMin, yMax, t2);
-                DrawThreshold(p, xMin, usableW, yMin, yMax, t3);
+                DrawThresholds(p, xMin, usableW, yMin, yMax, t1, t2, t3);
             }
         }
 
@@ -395,21 +415,24 @@ namespace Fbt.View
                 StrokeClosed(p, trackPts, tc);
             }
 
-            // 7. Horizontal Health / Resource Ticks (bottom-up)
+            // 7. Horizontal Health / Resource Ticks (bottom-up, batched by stroke style)
             if (maxValue <= 0f) return;
             if (healthTicks)
             {
                 if (maxValue > 1.5f && maxValue <= 10f)
                 {
                     int pips = Mathf.RoundToInt(maxValue);
-                    p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
-                    p.lineWidth = 1.3f;
-                    for (int i = 1; i < pips; i++)
+                    if (pips > 1)
                     {
-                        float y = yMax - (i / (float)pips) * usableH;
+                        p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
+                        p.lineWidth = 1.3f;
                         p.BeginPath();
-                        p.MoveTo(new Vector2(xMin, y));
-                        p.LineTo(new Vector2(xMax, y));
+                        for (int i = 1; i < pips; i++)
+                        {
+                            float y = yMax - (i / (float)pips) * usableH;
+                            p.MoveTo(new Vector2(xMin, y));
+                            p.LineTo(new Vector2(xMax, y));
+                        }
                         p.Stroke();
                     }
                 }
@@ -418,16 +441,33 @@ namespace Fbt.View
                     int count = Mathf.FloorToInt((maxValue - 1f) / 250f);
                     if (count > 0 && count < 60)
                     {
+                        // Minor 250-HP ticks (1 batched stroke)
+                        float minorXEnd = xMin + w * 0.44f;
+                        p.strokeColor = new Color(0f, 0f, 0f, 0.45f);
+                        p.lineWidth = 1f;
+                        p.BeginPath();
                         for (int i = 1; i <= count; i++)
                         {
+                            if ((i & 3) == 0) continue;
                             float y = yMax - (i * 250f / maxValue) * usableH;
-                            bool major = i % 4 == 0;
-                            p.strokeColor = major ? new Color(0f, 0f, 0f, 0.78f) : new Color(0f, 0f, 0f, 0.45f);
-                            p.lineWidth = major ? 1.6f : 1f;
-                            float tickW = major ? w : w * 0.44f;
-                            p.BeginPath();
                             p.MoveTo(new Vector2(xMin, y));
-                            p.LineTo(new Vector2(xMin + tickW, y));
+                            p.LineTo(new Vector2(minorXEnd, y));
+                        }
+                        p.Stroke();
+
+                        // Major 1000-HP ticks (1 batched stroke)
+                        if (count >= 4)
+                        {
+                            float majorXEnd = xMin + w;
+                            p.strokeColor = new Color(0f, 0f, 0f, 0.78f);
+                            p.lineWidth = 1.6f;
+                            p.BeginPath();
+                            for (int i = 4; i <= count; i += 4)
+                            {
+                                float y = yMax - (i * 250f / maxValue) * usableH;
+                                p.MoveTo(new Vector2(xMin, y));
+                                p.LineTo(new Vector2(majorXEnd, y));
+                            }
                             p.Stroke();
                         }
                     }
@@ -435,22 +475,21 @@ namespace Fbt.View
             }
             else
             {
-                if (stepTick > 0f && maxValue / stepTick <= 24f)
+                if (stepTick > 0f && maxValue / stepTick <= 24f && stepTick < maxValue - 0.01f)
                 {
                     p.strokeColor = new Color(0f, 0.04f, 0.08f, 0.54f);
                     p.lineWidth = 1f;
+                    float xEnd = xMin + w * 0.65f;
+                    p.BeginPath();
                     for (float v = stepTick; v < maxValue - 0.01f; v += stepTick)
                     {
                         float y = yMax - (v / maxValue) * usableH;
-                        p.BeginPath();
                         p.MoveTo(new Vector2(xMin, y));
-                        p.LineTo(new Vector2(xMin + w * 0.65f, y));
-                        p.Stroke();
+                        p.LineTo(new Vector2(xEnd, y));
                     }
+                    p.Stroke();
                 }
-                DrawVerticalThreshold(p, xMin, xMax, yMax, usableH, t1);
-                DrawVerticalThreshold(p, xMin, xMax, yMax, usableH, t2);
-                DrawVerticalThreshold(p, xMin, xMax, yMax, usableH, t3);
+                DrawVerticalThresholds(p, xMin, xMax, yMax, usableH, t1, t2, t3);
             }
         }
 
@@ -493,15 +532,19 @@ namespace Fbt.View
             return 4;
         }
 
-        void DrawVerticalThreshold(Painter2D p, float xMin, float xMax, float yMax, float usableH, float threshold)
+        void DrawVerticalThresholds(Painter2D p, float xMin, float xMax, float yMax, float usableH, float th1, float th2, float th3)
         {
-            if (threshold <= 0f || threshold >= maxValue - 0.01f) return;
-            float y = yMax - (threshold / maxValue) * usableH;
+            float limit = maxValue - 0.01f;
+            bool b1 = th1 > 0f && th1 < limit;
+            bool b2 = th2 > 0f && th2 < limit;
+            bool b3 = th3 > 0f && th3 < limit;
+            if (!b1 && !b2 && !b3) return;
             p.strokeColor = new Color(1f, 0.9f, 0.45f, 0.94f);
             p.lineWidth = 1.7f;
             p.BeginPath();
-            p.MoveTo(new Vector2(xMin, y));
-            p.LineTo(new Vector2(xMax, y));
+            if (b1) { float y = yMax - (th1 / maxValue) * usableH; p.MoveTo(new Vector2(xMin, y)); p.LineTo(new Vector2(xMax, y)); }
+            if (b2) { float y = yMax - (th2 / maxValue) * usableH; p.MoveTo(new Vector2(xMin, y)); p.LineTo(new Vector2(xMax, y)); }
+            if (b3) { float y = yMax - (th3 / maxValue) * usableH; p.MoveTo(new Vector2(xMin, y)); p.LineTo(new Vector2(xMax, y)); }
             p.Stroke();
         }
 
@@ -553,15 +596,19 @@ namespace Fbt.View
             p.Stroke();
         }
 
-        void DrawThreshold(Painter2D p, float xMin, float usableW, float yMin, float yMax, float threshold)
+        void DrawThresholds(Painter2D p, float xMin, float usableW, float yMin, float yMax, float th1, float th2, float th3)
         {
-            if (threshold <= 0f || threshold >= maxValue - 0.01f) return;
-            float x = xMin + (threshold / maxValue) * usableW;
+            float limit = maxValue - 0.01f;
+            bool b1 = th1 > 0f && th1 < limit;
+            bool b2 = th2 > 0f && th2 < limit;
+            bool b3 = th3 > 0f && th3 < limit;
+            if (!b1 && !b2 && !b3) return;
             p.strokeColor = new Color(1f, 0.9f, 0.45f, 0.94f);
             p.lineWidth = 1.7f;
             p.BeginPath();
-            p.MoveTo(new Vector2(x, yMin));
-            p.LineTo(new Vector2(x, yMax));
+            if (b1) { float x = xMin + (th1 / maxValue) * usableW; p.MoveTo(new Vector2(x, yMin)); p.LineTo(new Vector2(x, yMax)); }
+            if (b2) { float x = xMin + (th2 / maxValue) * usableW; p.MoveTo(new Vector2(x, yMin)); p.LineTo(new Vector2(x, yMax)); }
+            if (b3) { float x = xMin + (th3 / maxValue) * usableW; p.MoveTo(new Vector2(x, yMin)); p.LineTo(new Vector2(x, yMax)); }
             p.Stroke();
         }
 

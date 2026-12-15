@@ -11,10 +11,12 @@ namespace Fbt.Tools
     /// <summary>
     /// Map-wide polish pass for Fuyuki:
     /// 1. Disables legacy Dota foliage/rocks/logs/debris clutter in ArenaBase.prefab.
-    /// 2. Enables realtime emission on fuyuki_lantern_glow.mat and registers it in MapSky.glowEntries.
-    /// 3. Adds the missing night light for the cloned SW utility pole.
-    /// 4. Calibrates street/canal/bridge/district lights to URP ground lux >= 0.70 and prunes overlapping
-    ///    micro-porch lights to stay safely under URP Forward+'s 256-light cap (<= 235 active MapNightLights).
+    /// 2. Enables realtime emission on fuyuki_lantern_glow.mat, lit_124.mat, and light_pole_000.mat
+    ///    (via a generated diffuser-lens emission mask) and registers them in MapSky.glowEntries.
+    /// 3. Removes legacy floating StreetLampHeadGlow cubes and aligns StreetLamps/@OmniLight3D* point
+    ///    lights directly under each o_light_pole_* diffuser lens; adds the cloned SW utility pole light.
+    /// 4. Calibrates street/canal/bridge/district lights to URP ground lux >= 0.75 and prunes overlapping
+    ///    micro-porch lights to stay safely under URP Forward+'s 256-light cap (<= 248 active MapNightLights).
     /// </summary>
     public static partial class FuyukiWorldPolishBuilder
     {
@@ -27,14 +29,20 @@ namespace Fbt.Tools
         public const string OutskirtsPortPrefabPath = "Assets/Art/Maps/Fuyuki/Prefabs/Layers/OutskirtsPort.prefab";
         public const string LanternGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/fuyuki_lantern_glow.mat";
         public const string RiverRailGlowMatPath = "Assets/Art/Maps/Fuyuki/Materials/lit_124.mat";
-        public const string StreetLampGlowMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiStreetLampGlow.asset";
+        public const string StreetLampPoleMatPath = "Assets/Art/Maps/Fuyuki/Materials/light_pole_000.mat";
+        public const string StreetLampPoleTexPath = "Assets/Art/Maps/Fuyuki/Textures/tex_000.png";
+        public const string StreetLampPoleEmissionPath = "Assets/Art/Maps/Fuyuki/Textures/light_pole_000_emission.png";
+        public const string LegacyStreetLampGlowMeshesPath = "Assets/Art/Maps/Fuyuki/Meshes/FuyukiStreetLampGlow.asset";
 
         const int MaxActiveNightLights = 248;
         const float MicroPruneRadiusXZ = 7.5f;
         const float TargetGroundLux = 0.75f;
+        const float StreetLampLightDropBelowDiffuser = 0.05f;
+        const float StreetLampPoleMatchMaxDistXZ = 2.5f;
 
         static readonly Color WarmNightLanternEmission = new Color(2.4f, 1.85f, 1.05f, 1f);
         static readonly Color WarmNorthCanalEmission = new Color(2.6f, 2.1f, 1.3f, 1f);
+        static readonly Color WarmNightStreetLampEmission = new Color(2.6f, 2.05f, 1.25f, 1f);
         static readonly Color WarmStreetLampColor = new Color(1.0f, 0.80f, 0.52f, 1f);
         static readonly Vector3 ClonedSWPoleBulbPos = new Vector3(-53.90f, 5.41f, -11.40f);
 
@@ -71,7 +79,7 @@ namespace Fbt.Tools
             int disabledClutter = DisableLegacyArenaClutter();
             int fixedDecals = FixTransparentGroundDecals();
             ConfigureLanternGlowAndSky();
-            BuildStreetLampHeadGlow();
+            int alignedStreetLamps = AlignStreetLampLightsAndRemoveGlowBoxes();
             FuyukiDistrictUtils.UpdateNightLights(
                 StreetLampsPrefabPath,
                 "SWClonedPoleLights",
@@ -86,9 +94,10 @@ namespace Fbt.Tools
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
+            RefreshActiveFuyukiSky();
             Debug.Log(
-                $"FuyukiWorldPolishBuilder: disabledClutter={disabledClutter}, fixedDecals={fixedDecals}, calibratedLights={calibrated}, " +
-                $"prunedMicroLights={pruned}, activeNightLights={finalActive}/{MaxActiveNightLights}.");
+                $"FuyukiWorldPolishBuilder: disabledClutter={disabledClutter}, fixedDecals={fixedDecals}, alignedStreetLamps={alignedStreetLamps}, " +
+                $"calibratedLights={calibrated}, prunedMicroLights={pruned}, activeNightLights={finalActive}/{MaxActiveNightLights}.");
         }
 
         static int DisableLegacyArenaClutter()
@@ -131,6 +140,7 @@ namespace Fbt.Tools
         {
             var glowMat = AssetDatabase.LoadAssetAtPath<Material>(LanternGlowMatPath);
             var canalGlowMat = AssetDatabase.LoadAssetAtPath<Material>(RiverRailGlowMatPath);
+            var poleMat = AssetDatabase.LoadAssetAtPath<Material>(StreetLampPoleMatPath);
             if (glowMat == null)
             {
                 Debug.LogWarning($"FuyukiWorldPolishBuilder: missing {LanternGlowMatPath}.");
@@ -140,6 +150,14 @@ namespace Fbt.Tools
             EnableEmissiveMat(glowMat, WarmNightLanternEmission);
             if (canalGlowMat != null)
                 EnableEmissiveMat(canalGlowMat, WarmNorthCanalEmission);
+
+            if (poleMat != null)
+            {
+                var poleEmissionMask = EnsureStreetLampEmissionMask();
+                if (poleEmissionMask != null)
+                    poleMat.SetTexture("_EmissionMap", poleEmissionMask);
+                EnableEmissiveMat(poleMat, WarmNightStreetLampEmission);
+            }
 
             var mapRoot = PrefabUtility.LoadPrefabContents(MapPrefabPath);
             try
@@ -159,6 +177,8 @@ namespace Fbt.Tools
                     UpsertGlowEntry(arr, glowMat, WarmNightLanternEmission);
                     if (canalGlowMat != null)
                         UpsertGlowEntry(arr, canalGlowMat, WarmNorthCanalEmission);
+                    if (poleMat != null)
+                        UpsertGlowEntry(arr, poleMat, WarmNightStreetLampEmission);
                     so.ApplyModifiedPropertiesWithoutUndo();
                     EditorUtility.SetDirty(sky);
                     PrefabUtility.SaveAsPrefabAsset(mapRoot, MapPrefabPath);
@@ -167,6 +187,84 @@ namespace Fbt.Tools
             finally
             {
                 PrefabUtility.UnloadPrefabContents(mapRoot);
+            }
+            FuyukiVendingMachinesBuilder.ConfigureSkyGlow();
+        }
+
+        static Texture2D EnsureStreetLampEmissionMask()
+        {
+            if (!File.Exists(StreetLampPoleTexPath))
+            {
+                Debug.LogWarning($"FuyukiWorldPolishBuilder: missing {StreetLampPoleTexPath} for streetlamp emission mask.");
+                return AssetDatabase.LoadAssetAtPath<Texture2D>(StreetLampPoleEmissionPath);
+            }
+
+            var src = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            var mask = new Texture2D(2, 2, TextureFormat.RGB24, false);
+            try
+            {
+                if (!src.LoadImage(File.ReadAllBytes(StreetLampPoleTexPath)))
+                    return AssetDatabase.LoadAssetAtPath<Texture2D>(StreetLampPoleEmissionPath);
+
+                int w = src.width;
+                int h = src.height;
+                mask.Reinitialize(w, h, TextureFormat.RGB24, false);
+                var srcPixels = src.GetPixels32();
+                var dstPixels = new Color32[srcPixels.Length];
+                for (int y = 0; y < h; y++)
+                {
+                    float v = (y + 0.5f) / h;
+                    int row = y * w;
+                    for (int x = 0; x < w; x++)
+                    {
+                        float u = (x + 0.5f) / w;
+                        byte m = 0;
+                        if (u >= 0.68f && v >= 0.55f)
+                        {
+                            Color32 c = srcPixels[row + x];
+                            float lum = (c.r * 0.299f + c.g * 0.587f + c.b * 0.114f) / 255f;
+                            float t = Mathf.Clamp01((lum - 0.55f) / 0.30f);
+                            t = t * t * (3f - 2f * t);
+                            m = (byte)Mathf.RoundToInt(t * 255f);
+                        }
+                        dstPixels[row + x] = new Color32(m, m, m, 255);
+                    }
+                }
+                mask.SetPixels32(dstPixels);
+                mask.Apply(false, false);
+
+                byte[] png = mask.EncodeToPNG();
+                bool writeFile = !File.Exists(StreetLampPoleEmissionPath);
+                if (!writeFile)
+                {
+                    byte[] existing = File.ReadAllBytes(StreetLampPoleEmissionPath);
+                    writeFile = existing.Length != png.Length;
+                    for (int i = 0; !writeFile && i < png.Length; i++)
+                        if (existing[i] != png[i]) writeFile = true;
+                }
+                if (writeFile)
+                {
+                    File.WriteAllBytes(StreetLampPoleEmissionPath, png);
+                    AssetDatabase.ImportAsset(StreetLampPoleEmissionPath, ImportAssetOptions.ForceUpdate);
+                }
+
+                if (AssetImporter.GetAtPath(StreetLampPoleEmissionPath) is TextureImporter ti)
+                {
+                    bool dirty = false;
+                    if (ti.sRGBTexture) { ti.sRGBTexture = false; dirty = true; }
+                    if (ti.alphaSource != TextureImporterAlphaSource.None) { ti.alphaSource = TextureImporterAlphaSource.None; dirty = true; }
+                    if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+                    if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+                    if (ti.filterMode != FilterMode.Bilinear) { ti.filterMode = FilterMode.Bilinear; dirty = true; }
+                    if (dirty) ti.SaveAndReimport();
+                }
+
+                return AssetDatabase.LoadAssetAtPath<Texture2D>(StreetLampPoleEmissionPath);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(src);
+                UnityEngine.Object.DestroyImmediate(mask);
             }
         }
 
@@ -204,38 +302,175 @@ namespace Fbt.Tools
             entry.FindPropertyRelative("NightGlow").floatValue = 0f;
         }
 
-        static void BuildStreetLampHeadGlow()
+        struct StreetLampPoleTarget
         {
-            var glowMat = AssetDatabase.LoadAssetAtPath<Material>(LanternGlowMatPath);
-            if (glowMat == null) return;
+            public string Name;
+            public Vector3 BoundsCenter;
+            public Vector3 LightTargetPos;
+        }
 
-            var gen = new FuyukiMeshGen();
-            int count = 0;
+        static List<StreetLampPoleTarget> CollectStreetLampPoleTargets()
+        {
+            var targets = new List<StreetLampPoleTarget>(32);
+            if (!File.Exists(ArenaBasePrefabPath) || !File.Exists(StreetLampPoleTexPath))
+                return targets;
+
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            var arenaRoot = PrefabUtility.LoadPrefabContents(ArenaBasePrefabPath);
+            try
+            {
+                if (!tex.LoadImage(File.ReadAllBytes(StreetLampPoleTexPath)))
+                    return targets;
+
+                foreach (var mf in arenaRoot.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (!mf.gameObject.activeInHierarchy) continue;
+                    if (!mf.gameObject.name.StartsWith("o_light_pole_", StringComparison.Ordinal)) continue;
+                    var mesh = mf.sharedMesh;
+                    if (mesh == null || !mesh.isReadable) continue;
+
+                    var verts = mesh.vertices;
+                    var uvs = mesh.uv;
+                    var tris = mesh.triangles;
+                    if (uvs == null || uvs.Length != verts.Length) continue;
+
+                    Matrix4x4 xf = mf.transform.localToWorldMatrix;
+                    Vector3 lensSum = Vector3.zero;
+                    float lensArea = 0f;
+                    float lensMinY = float.MaxValue;
+                    Vector3 bMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+                    Vector3 bMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+
+                    for (int i = 0; i < verts.Length; i++)
+                    {
+                        Vector3 w = xf.MultiplyPoint3x4(verts[i]);
+                        bMin = Vector3.Min(bMin, w);
+                        bMax = Vector3.Max(bMax, w);
+                    }
+
+                    for (int t = 0; t + 2 < tris.Length; t += 3)
+                    {
+                        int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                        Vector2 uv = (uvs[i0] + uvs[i1] + uvs[i2]) / 3f;
+                        if (uv.x < 0.68f || uv.y < 0.55f) continue;
+
+                        Color col = tex.GetPixelBilinear(uv.x, uv.y);
+                        float lum = col.r * 0.299f + col.g * 0.587f + col.b * 0.114f;
+                        if (lum <= 0.55f) continue;
+
+                        Vector3 a = xf.MultiplyPoint3x4(verts[i0]);
+                        Vector3 b = xf.MultiplyPoint3x4(verts[i1]);
+                        Vector3 c = xf.MultiplyPoint3x4(verts[i2]);
+                        float area = Vector3.Cross(b - a, c - a).magnitude * 0.5f;
+                        if (area <= 1e-7f) continue;
+
+                        lensSum += ((a + b + c) / 3f) * area;
+                        lensArea += area;
+                        lensMinY = Mathf.Min(lensMinY, Mathf.Min(a.y, Mathf.Min(b.y, c.y)));
+                    }
+
+                    if (lensArea <= 1e-6f) continue;
+                    Vector3 lensCenter = lensSum / lensArea;
+                    targets.Add(new StreetLampPoleTarget
+                    {
+                        Name = mf.gameObject.name,
+                        BoundsCenter = (bMin + bMax) * 0.5f,
+                        LightTargetPos = new Vector3(lensCenter.x, lensMinY - StreetLampLightDropBelowDiffuser, lensCenter.z),
+                    });
+                }
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(arenaRoot);
+                UnityEngine.Object.DestroyImmediate(tex);
+            }
+            return targets;
+        }
+
+        static int AlignStreetLampLightsAndRemoveGlowBoxes()
+        {
+            var poles = CollectStreetLampPoleTargets();
+            int aligned = 0;
             var root = PrefabUtility.LoadPrefabContents(StreetLampsPrefabPath);
             try
             {
+                bool changed = false;
                 var old = root.transform.Find("StreetLampHeadGlow");
-                if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+                if (old != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(old.gameObject);
+                    changed = true;
+                }
 
+                var lights = new List<Transform>(32);
                 for (int i = 0; i < root.transform.childCount; i++)
                 {
                     var child = root.transform.GetChild(i);
-                    if (!child.name.StartsWith("@OmniLight3D", StringComparison.Ordinal)) continue;
-                    gen.AddBox(child.position, new Vector3(0.28f, 0.12f, 0.28f));
-                    count++;
+                    if (child.name.StartsWith("@OmniLight3D", StringComparison.Ordinal))
+                        lights.Add(child);
                 }
 
-                if (count == 0) return;
+                // Greedy closest-pair 1-to-1 matching by XZ distance so each road lamp light snaps to its own pole.
+                var pairs = new List<(int lightIdx, int poleIdx, float distSq)>(lights.Count * 2);
+                float maxDistSq = StreetLampPoleMatchMaxDistXZ * StreetLampPoleMatchMaxDistXZ;
+                for (int li = 0; li < lights.Count; li++)
+                {
+                    Vector3 lp = lights[li].position;
+                    for (int pi = 0; pi < poles.Count; pi++)
+                    {
+                        float dx = lp.x - poles[pi].BoundsCenter.x;
+                        float dz = lp.z - poles[pi].BoundsCenter.z;
+                        float d2 = dx * dx + dz * dz;
+                        if (d2 <= maxDistSq)
+                            pairs.Add((li, pi, d2));
+                    }
+                }
+                pairs.Sort((a, b) => a.distSq.CompareTo(b.distSq));
 
-                var mesh = gen.ToMesh("street_lamp_head_glow");
-                FuyukiDistrictUtils.SaveMeshLibrary(StreetLampGlowMeshesPath, mesh);
-                FuyukiDistrictUtils.AddNode(root.transform, "StreetLampHeadGlow", mesh, glowMat, MapSurfaceKind.Ignored, false);
-                PrefabUtility.SaveAsPrefabAsset(root, StreetLampsPrefabPath);
+                var lightUsed = new bool[lights.Count];
+                var poleUsed = new bool[poles.Count];
+                for (int i = 0; i < pairs.Count; i++)
+                {
+                    var (li, pi, _) = pairs[i];
+                    if (lightUsed[li] || poleUsed[pi]) continue;
+                    lightUsed[li] = true;
+                    poleUsed[pi] = true;
+
+                    var tf = lights[li];
+                    Vector3 targetPos = poles[pi].LightTargetPos;
+                    if ((tf.position - targetPos).sqrMagnitude > 1e-6f)
+                    {
+                        tf.position = targetPos;
+                        EditorUtility.SetDirty(tf);
+                        changed = true;
+                    }
+                    aligned++;
+                }
+
+                if (aligned != lights.Count || aligned != poles.Count)
+                    Debug.LogWarning($"FuyukiWorldPolishBuilder: streetlamp alignment mismatch (aligned={aligned}, lights={lights.Count}, poles={poles.Count}).");
+
+                if (changed)
+                    PrefabUtility.SaveAsPrefabAsset(root, StreetLampsPrefabPath);
             }
             finally
             {
                 PrefabUtility.UnloadPrefabContents(root);
             }
+
+            if (File.Exists(LegacyStreetLampGlowMeshesPath))
+                AssetDatabase.DeleteAsset(LegacyStreetLampGlowMeshesPath);
+
+            return aligned;
+        }
+
+        static void RefreshActiveFuyukiSky()
+        {
+            var sky = UnityEngine.Object.FindFirstObjectByType<MapSky>();
+            if (sky == null) return;
+            sky.CollectReferences();
+            if (sky.Presets != null && sky.Presets.Length > 0)
+                sky.ApplyImmediate(sky.Presets[0]);
         }
 
         struct LightRecord

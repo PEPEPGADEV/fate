@@ -536,6 +536,7 @@ namespace Fbt.View
             ClearActionClip(e);
             e.ActionBaseRate = 1f;
             e.DeathElapsed = -1f;
+            e.Bodygroups?.ResetToDefaults(e.Renderers);
             if (dropTimed)
             {
                 HideIkkiAfterimagesFor(id);
@@ -585,6 +586,39 @@ namespace Fbt.View
             pendingFFHits.Clear();
             GameHud.ClearScreenFlash();
             HideAllIkkiAfterimages();
+        }
+
+        static readonly HashSet<string> prewarmedAudioFolders = new HashSet<string>(System.StringComparer.Ordinal);
+        static readonly List<AudioClip> prewarmedAudioClips = new List<AudioClip>(256);
+
+        static string AudioFolderForLoadout(string loadout) => loadout switch
+        {
+            Loadouts.Ikki => "Ikki",
+            Loadouts.Zenitsu => "Zenitsu",
+            Loadouts.Vespa => "Vespa",
+            Loadouts.LiShuwen => "LiShuwen",
+            Loadouts.LeiHeng => "LeiHeng",
+            Loadouts.MetalBat => "MetalBat",
+            Loadouts.Hei => "Hei",
+            Loadouts.Billy => "Billy",
+            Loadouts.Ricardo => "Ricardo",
+            Loadouts.Bruno or Loadouts.BrunoStand => "Bruno",
+            Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => "Masters",
+            _ => null,
+        };
+
+        static void PrewarmAudioFolder(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || !prewarmedAudioFolders.Add(folder)) return;
+            var clips = Resources.LoadAll<AudioClip>("Audio/" + folder);
+            if (clips == null) return;
+            for (int i = 0; i < clips.Length; i++)
+            {
+                var clip = clips[i];
+                if (clip == null || clip.loadType == AudioClipLoadType.Streaming) continue;
+                if (clip.loadState == AudioDataLoadState.Unloaded) clip.LoadAudioData();
+                prewarmedAudioClips.Add(clip);
+            }
         }
 
         Entry Create(int id, string loadout, GameObject modelPrefab)
@@ -646,10 +680,15 @@ namespace Fbt.View
                 VfxPlayer.Precache(ItemVisual.Effects);
                 EnsureSharedGroundDecalAssets();
                 EnsureTeterivBeerAssets();
+                PrewarmAudioFolder("Items");
+                PrewarmAudioFolder("Vfx");
+                PrewarmAudioFolder("KiritsuguShop");
             }
             if (precachedLoadouts.Add(loadout ?? ""))
             {
                 VfxPlayer.Precache(HeroVisual.For(loadout).Effects);
+                string audioFolder = AudioFolderForLoadout(loadout);
+                if (audioFolder != null) PrewarmAudioFolder(audioFolder);
                 if (loadout == Loadouts.Ikki || loadout == Loadouts.Vespa || loadout == Loadouts.LeiHeng || loadout == Loadouts.LiShuwen || loadout == Loadouts.MetalBat)
                     VfxPlayer.PrecacheWc3Texture("textures/ribbonblur1");
                 if (loadout == Loadouts.Zenitsu) PrewarmZenitsuCombo();
@@ -801,6 +840,8 @@ namespace Fbt.View
                     else
                     {
                         state.speed = rate;
+                        if (bodygroups != null && deathElapsed <= state.length + 0.1f)
+                            bodygroups.ApplyAt(state.clip, state.time);
                     }
                 }
             }
@@ -813,6 +854,8 @@ namespace Fbt.View
         {
             bool revived = e.DeathElapsed >= 0f;
             e.DeathElapsed = -1f;
+            if (revived && e.Bodygroups != null)
+                e.Bodygroups.ResetToDefaults(e.Renderers);
             if (worldPaused) return;
             if (vanishFading)
                 Play(e, ResolveIdleClip(drawnWorld, unit, e.Animation, e.LoadoutView), unit.TimeScale, unit.TimeScale, instant: revived);

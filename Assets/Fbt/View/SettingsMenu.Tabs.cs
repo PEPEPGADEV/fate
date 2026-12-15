@@ -41,6 +41,12 @@ namespace Fbt.View
                 null,
                 settings.AutoRepeatRightMouse,
                 v => settings.AutoRepeatRightMouse = v);
+
+            AddToggleRow(
+                "Активация молний и зон на земле через A-клик",
+                "По умолчанию интерактивные объекты на земле (молнии и порталы) активируются простым ПКМ. Включите, чтобы активировать их только через приказ атаки (A-клик).",
+                settings.GroundZoneInteractByAttackClick,
+                v => settings.GroundZoneInteractByAttackClick = v);
         }
 
         void BuildKeysTab()

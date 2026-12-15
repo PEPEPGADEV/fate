@@ -14,6 +14,7 @@ Hero duels on skills, no creeps: closer to a fighting game than a MOBA. Friends-
 - Before porting an ability's effects from Dota (.vpcf import, new particle classes), ask whether to port them or whether the user will make the particles in Unity themselves.
 - Visual, feel, HUD, and presentation checks are the user's; write tests only for critical logic. Give a short checklist for eyes.
 - A port is finished before the user looks, not after. Read the whole reference (every field the source parses, every branch, the shader it feeds), then diff it against the port field by field and against real data files. Every field is either ported or a `shortcut:` named in the report.
+- **Interrupt & clash audit on every skill/counter/grab/dash change**: before finishing any new or modified ability, counter, grab, hold, or custom dash, audit it against the interrupt-safety checklist in `.agents/rules/core.md` (regular skills must never cancel combos, stun-immune skills, Reaction Charm, higher-LVL dashes/shields, or falsely combo-anchor themselves).
 - Delegate independent multi-module C# edits to writing subagents (`self`) with disjoint file scopes (explicitly naming the `.agents/rules` file and `docs/ARCHITECTURE.md` section each must read), keeping Unity MCP / scene operations centralized in the coordinator.
 - Commit only when the user asks.
 - Ports adapt numbers and conventions to this project; never copy Dota or WC3 values blindly. No reference videos: analysis comes from source code and data.

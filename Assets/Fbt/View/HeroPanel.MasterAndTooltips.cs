@@ -1036,12 +1036,14 @@ namespace Fbt.View
                 if (u.MasterState == MasterState.LenLastStand) { buffed = true; return "СОН"; }
                 if (u.IsStunned) { danger = true; return "СТАН"; }
                 if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
+                if (u.IsRooted) { danger = true; return "ОБЕЗДВИЖЕН"; }
                 if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
                 return u.MasterState == MasterState.Active ? "В БОЮ" : "В ЗАПАСЕ";
             }
             if (u.IsComboProtected || u.IsProtected) { buffed = true; return "НЕУЯЗВИМ"; }
             if (u.IsStunned) { danger = true; return "СТАН"; }
             if (u.IsSilenced) { danger = true; return "НЕМОТА"; }
+            if (u.IsRooted) { danger = true; return "ОБЕЗДВИЖЕН"; }
             if (u.IsInvisible) { buffed = true; return "ИНВИЗ"; }
             return null;
         }

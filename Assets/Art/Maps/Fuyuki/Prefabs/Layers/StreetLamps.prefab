@@ -587,7 +587,7 @@ Transform:
   m_GameObject: {fileID: 437406126480052362}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 68.733, y: 7.3515744, z: 63.406}
+  m_LocalPosition: {x: 67.80249, y: 7.3740478, z: 63.349937}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -699,7 +699,7 @@ Transform:
   m_GameObject: {fileID: 484487623185765340}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 32.172, y: 6.3380003, z: 50.889503}
+  m_LocalPosition: {x: 32.461704, y: 6.360848, z: 50.766457}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -923,7 +923,7 @@ Transform:
   m_GameObject: {fileID: 504705665306016510}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 49.461002, y: 6.3380003, z: 47.0725}
+  m_LocalPosition: {x: 49.205025, y: 6.360847, z: 47.287983}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1035,7 +1035,7 @@ Transform:
   m_GameObject: {fileID: 521578162561717521}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 36.913998, y: 6.3380003, z: 4.4395}
+  m_LocalPosition: {x: 36.60863, y: 6.3608418, z: 4.439738}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1343,7 +1343,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
-  maxIntensity: 5
+  maxIntensity: 10.821257
 --- !u!1 &786348891549099082
 GameObject:
   m_ObjectHideFlags: 0
@@ -1483,7 +1483,7 @@ Transform:
   m_GameObject: {fileID: 814345773382392197}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -10.657, y: 6.3399997, z: 23.804}
+  m_LocalPosition: {x: -10.657083, y: 6.362476, z: 24.10894}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1568,6 +1568,38 @@ MonoBehaviour:
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
   maxIntensity: 24
+--- !u!1 &844231128544114384
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4037209525832529629}
+  m_Layer: 0
+  m_Name: SWClonedPoleLights
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4037209525832529629
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 844231128544114384}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 6671442933169249169}
+  m_Father: {fileID: 8361580549342877180}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &887216383616816109
 GameObject:
   m_ObjectHideFlags: 0
@@ -2540,7 +2572,7 @@ Transform:
   m_GameObject: {fileID: 1200754419557845546}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -17.0565, y: 6.3380003, z: 18.555}
+  m_LocalPosition: {x: -17.056461, y: 6.360844, z: 18.249878}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3072,7 +3104,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
-  maxIntensity: 5
+  maxIntensity: 10.850221
 --- !u!1 &1576388320005358625
 GameObject:
   m_ObjectHideFlags: 0
@@ -3246,7 +3278,7 @@ Transform:
   m_GameObject: {fileID: 1596498019682420513}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 28.685997, y: 6.3380003, z: 46.2665}
+  m_LocalPosition: {x: 28.418446, y: 6.360847, z: 46.450756}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3442,7 +3474,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
-  maxIntensity: 5
+  maxIntensity: 8.169317
 --- !u!1 &1673653655054297295
 GameObject:
   m_ObjectHideFlags: 0
@@ -3470,7 +3502,7 @@ Transform:
   m_GameObject: {fileID: 1673653655054297295}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -17.057, y: 6.3380003, z: 23.823}
+  m_LocalPosition: {x: -17.057024, y: 6.360844, z: 24.1283}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3582,7 +3614,7 @@ Transform:
   m_GameObject: {fileID: 1703397525130615179}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 48.198997, y: 6.3380003, z: 59.547497}
+  m_LocalPosition: {x: 48.454918, y: 6.3608484, z: 59.33199}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3806,7 +3838,7 @@ Transform:
   m_GameObject: {fileID: 1814315905006356273}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 54.599, y: 6.3380003, z: 53.1475}
+  m_LocalPosition: {x: 54.854923, y: 6.360848, z: 52.932003}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -3891,38 +3923,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
   maxIntensity: 24
---- !u!1 &1875206854209700414
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 5473661951723813473}
-  m_Layer: 0
-  m_Name: SWClonedPoleLights
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &5473661951723813473
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1875206854209700414}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 3987929304888872619}
-  m_Father: {fileID: 8361580549342877180}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1891752627967694256
 GameObject:
   m_ObjectHideFlags: 0
@@ -4883,7 +4883,7 @@ Transform:
   m_GameObject: {fileID: 2606389562439668652}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 38.32, y: 6.3380003, z: 44.824}
+  m_LocalPosition: {x: 38.10915, y: 6.360847, z: 45.084297}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -5443,7 +5443,7 @@ Transform:
   m_GameObject: {fileID: 2925865112740992243}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 36.745, y: 6.3380003, z: 12.728498}
+  m_LocalPosition: {x: 36.439857, y: 6.360843, z: 12.7285795}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -5779,7 +5779,7 @@ Transform:
   m_GameObject: {fileID: 3101742381907394577}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 41.693996, y: 6.3380003, z: 12.768001}
+  m_LocalPosition: {x: 41.99859, y: 6.360843, z: 12.767523}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -6311,7 +6311,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
-  maxIntensity: 5
+  maxIntensity: 10.850179
 --- !u!1 &3562634212083898748
 GameObject:
   m_ObjectHideFlags: 0
@@ -6787,7 +6787,7 @@ Transform:
   m_GameObject: {fileID: 3829903249743335073}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 36.184998, y: 6.3380003, z: 32.015}
+  m_LocalPosition: {x: 35.880314, y: 6.3608456, z: 32.01487}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -6983,7 +6983,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
-  maxIntensity: 5
+  maxIntensity: 10.850179
 --- !u!1 &3836171462849034553
 GameObject:
   m_ObjectHideFlags: 0
@@ -7386,7 +7386,7 @@ Transform:
   m_GameObject: {fileID: 4233704283920366359}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -24.097, y: 6.3380003, z: 23.844002}
+  m_LocalPosition: {x: -24.097055, y: 6.3608465, z: 24.14957}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -7610,7 +7610,7 @@ Transform:
   m_GameObject: {fileID: 4308830780660172674}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 61.304, y: 6.3380003, z: 12.704499}
+  m_LocalPosition: {x: 61.609177, y: 6.360843, z: 12.704417}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -8026,11 +8026,10 @@ Transform:
   - {fileID: 2324920667126932436}
   - {fileID: 7744833190064785770}
   - {fileID: 2163546283621501544}
-  - {fileID: 5174052062275993988}
-  - {fileID: 5473661951723813473}
   - {fileID: 4230782243720056698}
   - {fileID: 996645698494806264}
   - {fileID: 6831019731191702728}
+  - {fileID: 4037209525832529629}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &4635491560289582237
@@ -8060,7 +8059,7 @@ Transform:
   m_GameObject: {fileID: 4635491560289582237}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 43.061, y: 6.3380003, z: 53.472496}
+  m_LocalPosition: {x: 42.80505, y: 6.360848, z: 53.68801}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -8172,7 +8171,7 @@ Transform:
   m_GameObject: {fileID: 4682600835311890282}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 41.867996, y: 6.3380003, z: 4.18}
+  m_LocalPosition: {x: 42.173412, y: 6.3608418, z: 4.17963}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -8704,7 +8703,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
-  maxIntensity: 5
+  maxIntensity: 10.850181
 --- !u!1 &4807782099564404936
 GameObject:
   m_ObjectHideFlags: 0
@@ -8732,7 +8731,7 @@ Transform:
   m_GameObject: {fileID: 4807782099564404936}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 53.85, y: 6.3509994, z: 4.7464995}
+  m_LocalPosition: {x: 53.544586, y: 6.3734264, z: 4.764887}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -8878,7 +8877,7 @@ Transform:
   m_GameObject: {fileID: 4887076750110678616}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 41.303997, y: 6.3380003, z: 31.946999}
+  m_LocalPosition: {x: 41.6092, y: 6.3608456, z: 31.946968}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -9102,7 +9101,7 @@ Transform:
   m_GameObject: {fileID: 4928173345741455072}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 59.391, y: 6.3380003, z: 47.5985}
+  m_LocalPosition: {x: 59.68013, y: 6.360847, z: 47.472588}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -9299,6 +9298,118 @@ MonoBehaviour:
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
   maxIntensity: 5.5
+--- !u!1 &5073680074163076942
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 6671442933169249169}
+  - component: {fileID: 3934845984902165953}
+  - component: {fileID: 2793287874085952671}
+  m_Layer: 0
+  m_Name: SWClonedPoleLamp_00
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &6671442933169249169
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5073680074163076942}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -53.9, y: 5.41, z: -11.4}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 4037209525832529629}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!108 &3934845984902165953
+Light:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5073680074163076942}
+  m_Enabled: 0
+  serializedVersion: 12
+  m_Type: 2
+  m_Color: {r: 1, g: 0.8, b: 0.52, a: 1}
+  m_Intensity: 0
+  m_Range: 10.5
+  m_SpotAngle: 30
+  m_InnerSpotAngle: 21.80208
+  m_CookieSize2D: {x: 0.5, y: 0.5}
+  m_Shadows:
+    m_Type: 0
+    m_Resolution: -1
+    m_CustomResolution: -1
+    m_Strength: 1
+    m_Bias: 0.05
+    m_NormalBias: 0.4
+    m_NearPlane: 0.2
+    m_CullingMatrixOverride:
+      e00: 1
+      e01: 0
+      e02: 0
+      e03: 0
+      e10: 0
+      e11: 1
+      e12: 0
+      e13: 0
+      e20: 0
+      e21: 0
+      e22: 1
+      e23: 0
+      e30: 0
+      e31: 0
+      e32: 0
+      e33: 1
+    m_UseCullingMatrixOverride: 0
+  m_Cookie: {fileID: 0}
+  m_DrawHalo: 0
+  m_Flare: {fileID: 0}
+  m_RenderMode: 0
+  m_CullingMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_RenderingLayerMask: 1
+  m_Lightmapping: 4
+  m_LightShadowCasterMode: 0
+  m_AreaSize: {x: 1, y: 1}
+  m_BounceIntensity: 1
+  m_ColorTemperature: 6570
+  m_UseColorTemperature: 0
+  m_BoundingSphereOverride: {x: 0, y: 0, z: 0, w: 0}
+  m_UseBoundingSphereOverride: 0
+  m_UseViewFrustumForShadowCasterCull: 1
+  m_ForceVisible: 0
+  m_ShadowRadius: 0
+  m_ShadowAngle: 0
+  m_LightUnit: 1
+  m_LuxAtDistance: 1
+  m_EnableSpotReflector: 1
+--- !u!114 &2793287874085952671
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5073680074163076942}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8cf5cbfeb2b56cd4992772d3091ed339, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
+  targetLight: {fileID: 0}
+  maxIntensity: 14
 --- !u!1 &5224869055066853555
 GameObject:
   m_ObjectHideFlags: 0
@@ -9550,7 +9661,7 @@ Transform:
   m_GameObject: {fileID: 5295173613373295576}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 53.796, y: 6.3380003, z: 12.7085}
+  m_LocalPosition: {x: 53.49083, y: 6.360843, z: 12.708584}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -10677,111 +10788,6 @@ Transform:
   - {fileID: 4852843147397229698}
   m_Father: {fileID: 8361580549342877180}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &5873383347863232848
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 5174052062275993988}
-  - component: {fileID: 4003346149761549852}
-  - component: {fileID: 8751939148739171906}
-  - component: {fileID: 8814372459181268925}
-  m_Layer: 0
-  m_Name: StreetLampHeadGlow
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &5174052062275993988
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5873383347863232848}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 8361580549342877180}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!33 &4003346149761549852
-MeshFilter:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5873383347863232848}
-  m_Mesh: {fileID: 4300000, guid: cf8ffa5b34f329944b2161a35660c6f3, type: 2}
---- !u!23 &8751939148739171906
-MeshRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5873383347863232848}
-  m_Enabled: 1
-  m_CastShadows: 1
-  m_ReceiveShadows: 1
-  m_DynamicOccludee: 1
-  m_StaticShadowCaster: 0
-  m_MotionVectors: 1
-  m_LightProbeUsage: 1
-  m_ReflectionProbeUsage: 1
-  m_RayTracingMode: 2
-  m_RayTraceProcedural: 0
-  m_RayTracingAccelStructBuildFlagsOverride: 0
-  m_RayTracingAccelStructBuildFlags: 1
-  m_SmallMeshCulling: 1
-  m_ForceMeshLod: -1
-  m_MeshLodSelectionBias: 0
-  m_RenderingLayerMask: 1
-  m_RendererPriority: 0
-  m_Materials:
-  - {fileID: 2100000, guid: ad346477ce16e6944be2d39510b6e816, type: 2}
-  m_StaticBatchInfo:
-    firstSubMesh: 0
-    subMeshCount: 0
-  m_StaticBatchRoot: {fileID: 0}
-  m_ProbeAnchor: {fileID: 0}
-  m_LightProbeVolumeOverride: {fileID: 0}
-  m_ScaleInLightmap: 1
-  m_ReceiveGI: 1
-  m_PreserveUVs: 0
-  m_IgnoreNormalsForChartDetection: 0
-  m_ImportantGI: 0
-  m_StitchLightmapSeams: 1
-  m_SelectedEditorRenderState: 3
-  m_MinimumChartSize: 4
-  m_AutoUVMaxDistance: 0.5
-  m_AutoUVMaxAngle: 89
-  m_LightmapParameters: {fileID: 0}
-  m_GlobalIlluminationMeshLod: 0
-  m_SortingLayerID: 0
-  m_SortingLayer: 0
-  m_SortingOrder: 0
-  m_MaskInteraction: 0
-  m_AdditionalVertexStreams: {fileID: 0}
---- !u!114 &8814372459181268925
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5873383347863232848}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ea8bd66ad2fc0684080ccfcc8bc40700, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Fbt.View::Fbt.View.MapSurfaceRole
-  Role: 5
-  IsOccluder: 0
 --- !u!1 &5892102493740306990
 GameObject:
   m_ObjectHideFlags: 0
@@ -11705,7 +11711,7 @@ Transform:
   m_GameObject: {fileID: 6440799062147286574}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 53.634, y: 6.3380003, z: 35.8745}
+  m_LocalPosition: {x: 53.329147, y: 6.3608456, z: 35.874283}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -11817,7 +11823,7 @@ Transform:
   m_GameObject: {fileID: 6722868727858924106}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -24.0965, y: 6.3380003, z: 18.576}
+  m_LocalPosition: {x: -24.096401, y: 6.3608456, z: 18.271132}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -12601,7 +12607,7 @@ Transform:
   m_GameObject: {fileID: 7053625266849360874}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 61.237995, y: 6.352, z: 4.662}
+  m_LocalPosition: {x: 61.543175, y: 6.374573, z: 4.6824727}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -12909,7 +12915,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
-  maxIntensity: 5
+  maxIntensity: 10.652834
 --- !u!1 &7336562593722329098
 GameObject:
   m_ObjectHideFlags: 0
@@ -13049,7 +13055,7 @@ Transform:
   m_GameObject: {fileID: 7371761533689889548}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 61.024998, y: 6.3380003, z: 35.1555}
+  m_LocalPosition: {x: 61.330254, y: 6.3608456, z: 35.15541}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -14169,7 +14175,7 @@ Transform:
   m_GameObject: {fileID: 8253674810920157337}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 33.788998, y: 6.3380003, z: 41.35}
+  m_LocalPosition: {x: 33.999763, y: 6.3608465, z: 41.089928}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -14702,118 +14708,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
   targetLight: {fileID: 0}
   maxIntensity: 4.8
---- !u!1 &8622318455603642826
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 3987929304888872619}
-  - component: {fileID: 6185700171980082280}
-  - component: {fileID: 8496595040914768108}
-  m_Layer: 0
-  m_Name: SWClonedPoleLamp_00
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &3987929304888872619
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8622318455603642826}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -53.9, y: 5.41, z: -11.4}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 5473661951723813473}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!108 &6185700171980082280
-Light:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8622318455603642826}
-  m_Enabled: 0
-  serializedVersion: 12
-  m_Type: 2
-  m_Color: {r: 1, g: 0.8, b: 0.52, a: 1}
-  m_Intensity: 0
-  m_Range: 10.5
-  m_SpotAngle: 30
-  m_InnerSpotAngle: 21.80208
-  m_CookieSize2D: {x: 0.5, y: 0.5}
-  m_Shadows:
-    m_Type: 0
-    m_Resolution: -1
-    m_CustomResolution: -1
-    m_Strength: 1
-    m_Bias: 0.05
-    m_NormalBias: 0.4
-    m_NearPlane: 0.2
-    m_CullingMatrixOverride:
-      e00: 1
-      e01: 0
-      e02: 0
-      e03: 0
-      e10: 0
-      e11: 1
-      e12: 0
-      e13: 0
-      e20: 0
-      e21: 0
-      e22: 1
-      e23: 0
-      e30: 0
-      e31: 0
-      e32: 0
-      e33: 1
-    m_UseCullingMatrixOverride: 0
-  m_Cookie: {fileID: 0}
-  m_DrawHalo: 0
-  m_Flare: {fileID: 0}
-  m_RenderMode: 0
-  m_CullingMask:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_RenderingLayerMask: 1
-  m_Lightmapping: 4
-  m_LightShadowCasterMode: 0
-  m_AreaSize: {x: 1, y: 1}
-  m_BounceIntensity: 1
-  m_ColorTemperature: 6570
-  m_UseColorTemperature: 0
-  m_BoundingSphereOverride: {x: 0, y: 0, z: 0, w: 0}
-  m_UseBoundingSphereOverride: 0
-  m_UseViewFrustumForShadowCasterCull: 1
-  m_ForceVisible: 0
-  m_ShadowRadius: 0
-  m_ShadowAngle: 0
-  m_LightUnit: 1
-  m_LuxAtDistance: 1
-  m_EnableSpotReflector: 1
---- !u!114 &8496595040914768108
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8622318455603642826}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 8cf5cbfeb2b56cd4992772d3091ed339, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Fbt.View::Fbt.View.MapNightLight
-  targetLight: {fileID: 0}
-  maxIntensity: 14
 --- !u!1 &8720337236104104827
 GameObject:
   m_ObjectHideFlags: 0
@@ -15401,7 +15295,7 @@ Transform:
   m_GameObject: {fileID: 9082317177347143624}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -10.6565, y: 6.3359995, z: 18.536}
+  m_LocalPosition: {x: -10.656521, y: 6.3584313, z: 18.23053}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

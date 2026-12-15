@@ -36,7 +36,7 @@ namespace Fbt.Core
         public const int ProAthlete = 11;
 
         // Red talents (12..13, mutually exclusive capstones)
-        /// <summary>Unbroken Spirit («Несломленный дух»): lethal damage enters Undying at 1 HP while Spirit &gt; 0 (drains 20/s for 5 s, 40/s after 5 s, guaranteed death at 10 s or 0 Spirit without Dante's Clock revive); +45% Spirit gain; +1 extra STR per 10 Spirit; up to +15% Magic Resistance; slow &lt;50% HP heal up to 49% (round cap 25% + 0.04% per Spirit gained, hard cap 50% MaxHP); unlocks T «НЕ УПАЛ» (20 s CD, consumes all Spirit for +0.75% damage per Spirit).</summary>
+        /// <summary>Unbroken Spirit («Несломленный дух»): lethal damage enters Undying at 1 HP while Spirit &gt; 0 (drains 20/s for 5 s, 40/s after 5 s, guaranteed death at 10 s or 0 Spirit without Dante's Clock revive); +45% Spirit gain; +0.5 extra STR per 10 Spirit (2.0 total); up to +10% Magic Resistance; slow &lt;50% HP heal up to 49% (round cap 25% + 0.04% per Spirit gained, hard cap 50% MaxHP); unlocks T «НЕ УПАЛ» (20 s CD, procs on &gt;= 75 damage, consumes all Spirit for +0.75% damage per Spirit).</summary>
         public const int UnbrokenSpirit = 12;
         /// <summary>Technicality («Техничность»): unlocks T «ЛОВЛЮ!» (15 s CD); Q CD -1.5 s &amp; Q damage 2.0x STR; E (+1 -&gt; 2) and R (+1 -&gt; 3) launch an extra object; R pops 3 airborne objects (instead of 2); passive D projectile slow works 360° all around.</summary>
         public const int Technicality = 13;
@@ -85,8 +85,8 @@ namespace Fbt.Core
         // Red tuning
         public const float UnbrokenSpiritMaxSpirit = 150f;
         public const float UnbrokenSpiritGainScale = 1.45f;
-        public const float UnbrokenSpiritMaxMagicResist = 0.15f;
-        public const float UnbrokenSpiritExtraStrengthPer10 = 1.0f;
+        public const float UnbrokenSpiritMaxMagicResist = 0.10f;
+        public const float UnbrokenSpiritExtraStrengthPer10 = 0.5f;
         public const float UnbrokenUndyingDrainEarly = 20f;
         public const float UnbrokenUndyingDrainLate = 40f;
         public const float UnbrokenUndyingEscalationTime = 5.0f;

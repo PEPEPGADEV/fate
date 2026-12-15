@@ -20,13 +20,20 @@ namespace Fbt.Core
         public const int MaxBufferedOrders = 2;
 
         internal readonly List<Modifier> modifiers = new List<Modifier>();
+        internal readonly List<Modifier> modifierPool = new List<Modifier>(8);
         internal readonly List<Ability> abilities = new List<Ability>();
         internal readonly List<Vector2> moveWaypoints = new List<Vector2>();
         internal readonly ItemSlot[] inventory = new ItemSlot[ItemCatalog.TotalSlotCount];
         internal readonly float[] itemCooldowns = new float[(int)ItemCatalog.MaxItemId + 1];
         internal readonly float[] channelScales = { 1f, 1f, 1f, 1f, 1f };
         internal readonly List<Order> bufferedOrders = new List<Order>(MaxBufferedOrders);
+        internal Simulation ownerSim;
         internal bool hasHeightAbility;
+        internal bool hasProjectileSpeedModifier;
+        internal bool hasProjectilePortalRedirect;
+        internal bool hasSpatialBarrier;
+        internal bool hasVisionIsolation;
+        internal bool hasPropClutterAbility;
         Vector2? moveTarget;
         float baseTimeScale = 1f;
         float effectiveTimeScale = 1f;
@@ -207,8 +214,19 @@ namespace Fbt.Core
             get
             {
                 if (IsHiddenByItem) return true;
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].HidesFromMap) return true;
                 for (int i = 0; i < abilities.Count; i++)
                     if (abilities[i].IsHiddenFromMapActive(this)) return true;
+                return false;
+            }
+        }
+        public bool SharesOwnerHealth
+        {
+            get
+            {
+                for (int i = 0; i < abilities.Count; i++)
+                    if (abilities[i].SharesOwnerHealth) return true;
                 return false;
             }
         }
@@ -704,6 +722,17 @@ namespace Fbt.Core
             }
         }
 
+        /// <summary>True when a root/airborne-lock modifier blocks walking and dash abilities without stunning.</summary>
+        public bool IsRooted
+        {
+            get
+            {
+                for (int i = 0; i < modifiers.Count; i++)
+                    if (modifiers[i].Roots) return true;
+                return false;
+            }
+        }
+
         public float MaxStunRemaining
         {
             get
@@ -891,14 +920,31 @@ namespace Fbt.Core
             }
         }
 
-        internal float AbsorbBarrierDamage(float amount)
+        internal float AbsorbBarrierDamage(float amount, Unit source = null, bool isDamageOverTime = false, Vector2? attackTravel = null, Simulation sim = null)
         {
             if (!(amount > 0f)) return 0f;
             float remaining = amount;
             for (int i = 0; i < modifiers.Count && remaining > 1e-4f; i++)
             {
-                float absorbed = modifiers[i].AbsorbBarrier(remaining);
+                float absorbed = modifiers[i].AbsorbBarrier(sim, remaining, this, source, isDamageOverTime, attackTravel);
                 if (absorbed > 0f) remaining -= absorbed;
+            }
+            return amount - remaining;
+        }
+
+        internal float RefundBarrierDamage(float amount)
+        {
+            if (!(amount > 0f)) return 0f;
+            float remaining = amount;
+            for (int i = 0; i < modifiers.Count && remaining > 1e-4f; i++)
+            {
+                float refunded = modifiers[i].RefundBarrier(remaining);
+                if (refunded > 0f) remaining -= refunded;
+            }
+            for (int i = 0; i < abilities.Count && remaining > 1e-4f; i++)
+            {
+                float refunded = abilities[i].RefundBarrierCharge(this, remaining);
+                if (refunded > 0f) remaining -= refunded;
             }
             return amount - remaining;
         }
@@ -994,12 +1040,85 @@ namespace Fbt.Core
             }
         }
 
-        internal void ClearAbilities() { abilities.Clear(); hasHeightAbility = false; ClearPendingCast(); }
+        const byte CapProjectileSpeed = 1 << 0;
+        const byte CapVisionIsolation = 1 << 1;
+        const byte CapPropClutter = 1 << 2;
+        const int MaxPooledModifiers = 16;
+
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, byte> AbilityOverrideCaps =
+            new System.Collections.Concurrent.ConcurrentDictionary<Type, byte>();
+
+        static byte GetAbilityOverrideCaps(Type type) => AbilityOverrideCaps.GetOrAdd(type, ComputeAbilityOverrideCaps);
+
+        static byte ComputeAbilityOverrideCaps(Type type)
+        {
+            const System.Reflection.BindingFlags Flags =
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            byte mask = 0;
+            var baseType = typeof(Ability);
+            var methods = type.GetMethods(Flags);
+            for (int i = 0; i < methods.Length; i++)
+            {
+                var m = methods[i];
+                if (m.DeclaringType == baseType) continue;
+                string name = m.Name;
+                if (name == nameof(Ability.ModifyProjectileSpeedScale)) mask |= CapProjectileSpeed;
+                else if (name == nameof(Ability.IsolatesEnemyVisionActive)) mask |= CapVisionIsolation;
+                else if (name == nameof(Ability.EnablesProceduralMapClutter) || name == nameof(Ability.InteractivePropReach)) mask |= CapPropClutter;
+            }
+            return mask;
+        }
+
+        internal Modifier RentPooledModifier(int modTypeId)
+        {
+            for (int i = modifierPool.Count - 1; i >= 0; i--)
+            {
+                if (ModifierTypes.IdOf(modifierPool[i]) == modTypeId)
+                {
+                    var m = modifierPool[i];
+                    int last = modifierPool.Count - 1;
+                    modifierPool[i] = modifierPool[last];
+                    modifierPool.RemoveAt(last);
+                    return m;
+                }
+            }
+            return null;
+        }
+
+        internal void ReturnPooledModifier(Modifier m)
+        {
+            if (m == null) return;
+            m.Parent = null;
+            m.Caster = null;
+            m.Remaining = 0f;
+            if (modifierPool.Count < MaxPooledModifiers)
+                modifierPool.Add(m);
+        }
+
+        internal void ClearAbilities()
+        {
+            abilities.Clear();
+            hasHeightAbility = false;
+            hasProjectileSpeedModifier = false;
+            hasProjectilePortalRedirect = false;
+            hasSpatialBarrier = false;
+            hasVisionIsolation = false;
+            hasPropClutterAbility = false;
+            ClearPendingCast();
+            if (ownerSim != null) ownerSim.abilityTopologyVersion++;
+        }
 
         public T AddAbility<T>(T ability) where T : Ability
         {
             abilities.Add(ability);
             if (ability.AffectsUnitHeight) hasHeightAbility = true;
+            if (ability is IProjectilePortalRedirectAbility) hasProjectilePortalRedirect = true;
+            if (ability is ISpatialBarrierAbility) hasSpatialBarrier = true;
+            byte caps = GetAbilityOverrideCaps(ability.GetType());
+            if ((caps & CapProjectileSpeed) != 0) hasProjectileSpeedModifier = true;
+            if ((caps & CapVisionIsolation) != 0) hasVisionIsolation = true;
+            if ((caps & CapPropClutter) != 0) hasPropClutterAbility = true;
+            if (ownerSim != null) ownerSim.abilityTopologyVersion++;
             return ability;
         }
 

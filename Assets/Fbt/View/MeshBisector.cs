@@ -448,7 +448,8 @@ namespace Fbt.View
             Material cutMat,
             List<(Vector3 a, Vector3 b)> pooledSolidSegs,
             List<BisectPart> leftParts,
-            List<BisectPart> rightParts)
+            List<BisectPart> rightParts,
+            bool pruneLowFootChips = true)
         {
             var worldVerts = it.WorldVerts;
             var worldNorms = it.WorldNorms;
@@ -623,8 +624,8 @@ namespace Fbt.View
             // Prune tiny detached floating slivers (e.g. stray boot heels, fingertips, hem chips) before cavity/build.
             if (hadCut)
             {
-                PruneTinyFloatingIslands(leftB, ref leftSingleSidedTris);
-                PruneTinyFloatingIslands(rightB, ref rightSingleSidedTris);
+                PruneTinyFloatingIslands(leftB, ref leftSingleSidedTris, pruneLowFootChips);
+                PruneTinyFloatingIslands(rightB, ref rightSingleSidedTris, pruneLowFootChips);
             }
 
             // Dark shadow cavity backing ONLY for cut single-sided body renderers (never two-sided coats/hair/weapons!).

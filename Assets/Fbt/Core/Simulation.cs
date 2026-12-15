@@ -25,11 +25,34 @@ namespace Fbt.Core
         readonly List<SimEvent> events = new List<SimEvent>();
         readonly List<Modifier> stepModifiers = new List<Modifier>();
         readonly NavPathfinder pathfinder = new NavPathfinder();
+        MapNavGrid baseNav;
+        MapNavGrid dynamicNav;
+        bool dynamicNavActive;
         uint nextEventId = 1;
+        internal int abilityTopologyVersion;
+        int cachedTopologyVersion = -1;
         bool anyUnitHasHeightAbility;
+        bool anyProjectileSpeedModifier;
+        bool anyProjectilePortalRedirect;
+        bool anySpatialBarrier;
+        bool anyVisionIsolation;
+        bool anyInteractivePropBatter;
 
         public IReadOnlyList<SimEvent> Events => events;
-        public MapNavGrid Nav { get; set; }
+        public MapNavGrid Nav
+        {
+            get => dynamicNavActive ? dynamicNav : baseNav;
+            set
+            {
+                var unwrapped = value?.BaseGrid;
+                if (ReferenceEquals(baseNav, unwrapped)) return;
+                baseNav = unwrapped;
+                dynamicNav = null;
+                dynamicNavActive = false;
+                ResetAppliedStaticPropNavMask();
+                SyncDynamicPropNav();
+            }
+        }
         public bool Paused { get; set; }
         public sbyte PauseTeam { get; set; } = -1;
         /// <summary>Optional bitmask of connected human hero IDs (0..63) set by the network layer so bots never block Event Briefing pauses.</summary>
@@ -154,12 +177,11 @@ namespace Fbt.Core
         /// <summary>Recomputes <see cref="GlobalTimeScale"/> and each unit's effective <see cref="Unit.TimeScale"/>.</summary>
         internal void SyncTimeScales()
         {
+            EnsureAbilityCapabilities();
             float global = 1f;
-            bool anyHeight = false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.hasHeightAbility) anyHeight = true;
                 if (!u.IsAlive)
                 {
                     u.SetEffectiveTimeScale(u.BaseTimeScale);
@@ -190,7 +212,6 @@ namespace Fbt.Core
                     u.SetEffectiveTimeScale(u.BaseTimeScale * modFactor);
                 }
             }
-            anyUnitHasHeightAbility = anyHeight;
             float globalScale = Math.Max(0.0001f, global);
             GlobalTimeScale = globalScale;
             if (globalScale != 1f)
@@ -209,12 +230,37 @@ namespace Fbt.Core
             }
         }
 
+        void EnsureAbilityCapabilities()
+        {
+            if (cachedTopologyVersion != abilityTopologyVersion)
+                RefreshCachedFlags();
+        }
+
         void RefreshCachedFlags()
         {
             bool anyHeight = false;
+            bool anyProjSpeed = false;
+            bool anyPortalRedirect = false;
+            bool anyBarrier = false;
+            bool anyVisIso = false;
+            bool anyPropClutter = false;
             for (int i = 0; i < units.Count; i++)
-                if (units[i].hasHeightAbility) { anyHeight = true; break; }
+            {
+                var u = units[i];
+                if (u.hasHeightAbility) anyHeight = true;
+                if (u.hasProjectileSpeedModifier) anyProjSpeed = true;
+                if (u.hasProjectilePortalRedirect) anyPortalRedirect = true;
+                if (u.hasSpatialBarrier) anyBarrier = true;
+                if (u.hasVisionIsolation) anyVisIso = true;
+                if (u.hasPropClutterAbility) anyPropClutter = true;
+            }
             anyUnitHasHeightAbility = anyHeight;
+            anyProjectileSpeedModifier = anyProjSpeed;
+            anyProjectilePortalRedirect = anyPortalRedirect;
+            anySpatialBarrier = anyBarrier;
+            anyVisionIsolation = anyVisIso;
+            anyInteractivePropBatter = anyPropClutter;
+            cachedTopologyVersion = abilityTopologyVersion;
         }
 
         static IGlobalTimeSlowModifier FindGlobalTimeSlow(Unit unit)
@@ -251,10 +297,11 @@ namespace Fbt.Core
 
         public Unit Spawn(int team, Vector2 position, float maxHealth, float moveSpeed, string loadout = null)
         {
-            var unit = new Unit(units.Count, team, position, maxHealth, moveSpeed, loadout);
+            var unit = new Unit(units.Count, team, position, maxHealth, moveSpeed, loadout) { ownerSim = this };
             units.Add(unit);
             Loadouts.Apply(unit);
-            if (unit.hasHeightAbility) anyUnitHasHeightAbility = true;
+            abilityTopologyVersion++;
+            RefreshCachedFlags();
             return unit;
         }
 
@@ -346,6 +393,7 @@ namespace Fbt.Core
                 if (units[i].IsAlive) StepUnit(units[i]);
             StepDynamicProps();
             StepElectrifiedProps();
+            StepDustTrueSightZones(TickDt);
             StepProjectiles();
             ResolveAirbornePropShields();
             ResolveSpatialBarriers();
@@ -374,9 +422,12 @@ namespace Fbt.Core
 
         void ResolveSpatialBarriers()
         {
+            EnsureAbilityCapabilities();
+            if (!anySpatialBarrier) return;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
+                if (!u.hasSpatialBarrier) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
                     if (u.abilities[a] is ISpatialBarrierAbility barrier)
@@ -465,12 +516,18 @@ namespace Fbt.Core
             bool unitIsMaster = unit.Kind == UnitKind.Master;
             for (int i = 0; i < unit.abilities.Count; i++)
             {
+                var ab = unit.abilities[i];
+                var prePos = unit.Position;
                 int prevCode = activeDamageAbilityCode;
                 bool prevMaster = activeDamageFromMaster;
                 activeDamageAbilityCode = i;
                 activeDamageFromMaster = unitIsMaster;
-                try { unit.abilities[i].StepAbility(this, unit, dt, cdDt); }
+                try { ab.StepAbility(this, unit, dt, cdDt); }
                 finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                if (unit.IsRooted && !ab.IsCombo && !unit.IsComboAnchored
+                    && unit.LastTeleportTick != Tick && unit.LastBlinkTick != Tick
+                    && unit.Position != prePos)
+                    unit.Position = prePos;
             }
 
             // A knockback moves the unit even while stunned, on its caster's clock.
@@ -512,7 +569,11 @@ namespace Fbt.Core
 
             if (ReplayBufferedOrder(unit)) return;
 
-            if (!knocked && unit.Dash != null)
+            if (unit.IsRooted && unit.Dash != null && !IsRootImmuneDash(unit, unit.Dash))
+            {
+                EndDash(unit, DashEnd.Interrupted);
+            }
+            else if (!knocked && unit.Dash != null)
             {
                 MoveDash(unit, unit.Dash, TickDt * unit.TimeScaleFor(TimeChannel.Dash) * unit.DashSpeedMultiplier * unit.Dash.Clock.Advance(this));
                 return;
@@ -544,7 +605,9 @@ namespace Fbt.Core
                 return;
 
             // shortcut: units move while still turning; Dota waits until they face within ~11 degrees.
-            if (!knocked && unit.MoveTarget.HasValue)
+            if (unit.IsRooted)
+                unit.MoveTarget = null;
+            else if (!knocked && unit.MoveTarget.HasValue)
                 StepMove(unit, dt);
         }
 
@@ -818,8 +881,9 @@ namespace Fbt.Core
                     unit.Position = SettleOnNav(safe);
                     unit.Knockback = null;
                     SettleUnit(unit);
-                    if (sourceAbility != null)
+                    if (sourceAbility != null && !k.SuppressImpactCallback)
                     {
+                        SuppressSharedPartnerKnockbackImpact(unit, k);
                         using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
                             sourceAbility.OnKnockbackWallHit(this, owner, unit);
                     }
@@ -830,15 +894,19 @@ namespace Fbt.Core
             {
                 var moveDelta = desired - prevPos;
                 const float unitHitDist = HullRadius * 2f + 22f;
+                var unitPartner = GetSharedHealthPartner(unit);
                 Unit collidedUnit = null;
                 float bestDist = float.MaxValue;
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    if (other == unit || other == owner || other.Team == owner.Team) continue;
+                    if (other == unit || other == unitPartner || other == owner || other.Team == owner.Team) continue;
                     if (!other.IsTargetable || other.Kind == UnitKind.Ward || other.IsComboProtected || other.IsProtected) continue;
-                    // Units already riding together in the same sweeping bowling knockback do not re-collide with one another.
+                    // Units already riding together in the same sweeping bowling knockback (or their shared-health partner) do not re-collide.
                     if (k.SweepEnemies && other.Knockback is KnockbackState okb && okb.ClockOwnerId == k.ClockOwnerId && okb.SweepEnemies) continue;
+                    if (k.SweepEnemies && GetSharedHealthPartner(other) is Unit otherPartner
+                        && otherPartner.Knockback is KnockbackState pkb && pkb.ClockOwnerId == k.ClockOwnerId && pkb.SweepEnemies)
+                        continue;
                     var toOther = other.Position - prevPos;
                     // Only collide with targets ahead along knockback direction (never units standing behind prevPos).
                     if (Vector2.Dot(toOther, moveDelta) <= 0f) continue;
@@ -880,8 +948,12 @@ namespace Fbt.Core
                     unit.Position = Nav != null && Nav.IsLoaded ? SettleOnNav(desired) : desired;
                     unit.Knockback = null;
                     SettleUnit(unit);
-                    using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
-                        sourceAbility.OnKnockbackPropHit(this, owner, unit, hitPropId);
+                    if (!k.SuppressImpactCallback)
+                    {
+                        SuppressSharedPartnerKnockbackImpact(unit, k);
+                        using (BeginAbilityDamageScope(owner, k.SourceAbilityIndex))
+                            sourceAbility.OnKnockbackPropHit(this, owner, unit, hitPropId);
+                    }
                     return;
                 }
             }
@@ -894,6 +966,17 @@ namespace Fbt.Core
                         ? SettleOnNav(unit.Position, k.StartZone, k.StartComponent)
                         : SettleOnNav(unit.Position);
                 SettleUnit(unit);
+            }
+        }
+
+        void SuppressSharedPartnerKnockbackImpact(Unit unit, KnockbackState k)
+        {
+            if (GetSharedHealthPartner(unit) is Unit partner
+                && partner.Knockback is KnockbackState pkb
+                && pkb.ClockOwnerId == k.ClockOwnerId
+                && pkb.SourceAbilityIndex == k.SourceAbilityIndex)
+            {
+                pkb.SuppressImpactCallback = true;
             }
         }
 
@@ -946,12 +1029,29 @@ namespace Fbt.Core
             return total;
         }
 
+        /// <summary>Returns the unit owning the shared HP and barrier pool (owner hero when <see cref="Unit.SharesOwnerHealth"/> is true, otherwise <paramref name="unit"/>).</summary>
+        public Unit HealthPoolUnit(Unit unit)
+        {
+            if (unit != null && unit.SharesOwnerHealth)
+            {
+                var owner = GetHero(unit);
+                if (owner != null) return owner;
+            }
+            return unit;
+        }
+
         public bool TryGetResourceBar(Unit unit, out ResourceBarState state)
         {
             state = default;
             if (unit == null) return false;
             for (int i = unit.abilities.Count - 1; i >= 0; i--)
                 if (unit.abilities[i].TryGetResourceBar(unit, out state)) return true;
+            if (unit.SharesOwnerHealth)
+            {
+                var owner = GetHero(unit);
+                if (owner != null && owner != unit)
+                    return TryGetResourceBar(owner, out state);
+            }
             return false;
         }
 

@@ -472,7 +472,7 @@ namespace Fbt.Core
             if (reason == ProjectileEnd.Blocked && isCar)
             {
                 ComputePropHitStats(attacker, projectile, kind, out float rawDmg, out _, out _, out _);
-                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0.40f, 260f, excludeUnitId: -1);
+                DealPropShrapnelSplash(sim, attacker, projectile.Position, rawDmg * 0.65f, 0.40f, 260f, excludeUnitId: -1, excludeHitTimes: projectile.hitTimes);
             }
 
             MetalBatTCatch.Of(attacker)?.OnProjectileEnded(projectile.Id, projectile.Position);
@@ -493,15 +493,20 @@ namespace Fbt.Core
             }
         }
 
-        void DealPropShrapnelSplash(Simulation sim, Unit attacker, Vector2 center, float rawSplashDmg, float stunDur, float radius, int excludeUnitId)
+        void DealPropShrapnelSplash(Simulation sim, Unit attacker, Vector2 center, float rawSplashDmg, float stunDur, float radius, int excludeUnitId, System.Collections.Generic.Dictionary<int, float> excludeHitTimes = null)
         {
             if (sim == null || attacker == null || !(rawSplashDmg > 0f)) return;
+            int excludePartnerId = excludeUnitId >= 0 && sim.GetUnit(excludeUnitId) is Unit excluded
+                ? (sim.GetSharedHealthPartner(excluded)?.Id ?? -1)
+                : -1;
             float reachSq = (radius + Simulation.HullRadius) * (radius + Simulation.HullRadius);
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Id == excludeUnitId || !sim.CanHitEnemy(attacker, u, isDirect: false)) continue;
+                if (u.Id == excludeUnitId || u.Id == excludePartnerId) continue;
+                if (excludeHitTimes != null && excludeHitTimes.ContainsKey(u.Id)) continue;
+                if (!sim.CanHitEnemy(attacker, u, isDirect: false)) continue;
                 if (Vector2.DistanceSquared(center, sim.SeenPosition(attacker, u)) > reachSq) continue;
                 inOwnPropHit = true;
                 float dealt;

@@ -74,12 +74,26 @@ namespace Fbt.Core
         internal void StartDash(Unit unit, Ability source, Vector2[] waypoints, float speed, DashParams p) =>
             StartDash(unit, source, waypoints[0], speed, p, false, waypoints);
 
+        internal static bool IsRootImmuneDash(Unit unit, DashState dash)
+        {
+            if (unit == null || dash == null) return false;
+            if (unit.IsComboAnchored || unit.IsComboProtected) return true;
+            if (dash.AbilityIndex >= 0 && dash.AbilityIndex < unit.abilities.Count)
+            {
+                var ab = unit.abilities[dash.AbilityIndex];
+                if (ab.IsCombo || ab.IgnoresStunDuringDash(unit, dash)) return true;
+            }
+            return false;
+        }
+
         void StartDash(Unit unit, Ability source, Vector2 destination, float speed, DashParams p, bool slowImmune, Vector2[] waypoints)
         {
             if (!unit.IsAlive || !(speed > 0f) || float.IsInfinity(speed) || !IsFinite(destination)
                 || !float.IsFinite(p.Duration) || (waypoints == null && Vector2.Distance(unit.Position, destination) <= Epsilon)) return;
             if (unit.IsComboAnchored && (source == null || !source.AllowsDashWhileComboAnchored)) return;
-            DisplaceUnit(unit, source);
+            bool rootedCandidate = unit.IsRooted && !unit.IsComboAnchored && !unit.IsComboProtected
+                && (source == null || !source.IsCombo);
+            if (!rootedCandidate) DisplaceUnit(unit, source);
             unit.MoveTarget = null;
             unit.Dash = new DashState(destination, speed, unit.abilities.IndexOf(source), p) { From = unit.Position };
             if (Nav != null && Nav.IsLoaded)
@@ -98,6 +112,8 @@ namespace Fbt.Core
             unit.Dash.Clock = new AttackClock(nextAttackId++, slowImmune);
             TrySlowAttack(unit.Dash.Clock, unit.Team, unit.Position);
             if (!p.KeepFacing) Face(unit, destination - unit.Position, instant: true);
+            if (rootedCandidate && !IsRootImmuneDash(unit, unit.Dash))
+                unit.Dash.PendingEnd = DashEnd.Interrupted;
         }
 
         void BeginDashTick()
@@ -678,17 +694,21 @@ namespace Fbt.Core
             // Lua FindUnitsInLine; its width is taken to reach the target's hull, as Dota's line search does.
             float width = Math.Max(p.HitRadius, p.ForwardRadius) + HullRadius;
             hitCandidates.Clear();
-            foreach (var other in units)
+            if (Rounds.Duel.IsPreFight) return false;
+            for (int i = 0; i < units.Count; i++)
             {
-                if (other == unit || !other.IsTargetable || other.IsProtected || other.Id == dash.IgnoreId) continue;
-                if (other.IsComboProtected || Rounds.Duel.IsPreFight || IsBenchedInDuel(other)) continue;
+                var other = units[i];
+                if (other == unit || !other.IsAlive || other.Id == dash.IgnoreId) continue;
+                if (!dash.Parried && other.Team == unit.Team) continue;
+                if (IsBenchedInDuel(other)) continue;
+                // Targets where the dasher's player saw them (lag compensation).
+                var seen = SeenPosition(unit, other);
+                if (DistanceToSegment(seen, from, to) > width) continue;
+                if (!other.IsTargetable || other.IsProtected || other.IsComboProtected) continue;
                 if (IsDirectOnlyFrom(other, dash.Parried ? (other.Team == 0 ? 1 : 0) : unit.Team)
                     && !(dash.AbilityIndex >= 0 && unit.abilities[dash.AbilityIndex].IsDirectDashHitFor(dash, other.Id)))
                     continue;
-                if (!dash.Parried && other.Team == unit.Team) continue;
-                // Targets where the dasher's player saw them (lag compensation).
-                var seen = SeenPosition(unit, other);
-                if (DistanceToSegment(seen, from, to) <= width) hitCandidates.Add((other, seen));
+                hitCandidates.Add((other, seen));
             }
             if (hitCandidates.Count > 1)
                 SortHitCandidates(hitCandidates, from, delta, lengthSquared);
@@ -698,6 +718,8 @@ namespace Fbt.Core
                 if ((p.ForwardRadius >= 0f || p.FrontOnly) && ContactDistance(p, from, to, at, SafeForward(unit)) == null) continue;
                 if (dash.hitIds.Contains(target.Id)) continue;
                 dash.hitIds.Add(target.Id);
+                if (GetSharedHealthPartner(target) is Unit sharedPartner)
+                    dash.hitIds.Add(sharedPartner.Id);
 
                 var contact = from + delta * HitProgress(at, from, delta, lengthSquared);
                 var travel = lengthSquared < 1e-6f ? SafeForward(unit) : delta;
@@ -758,12 +780,19 @@ namespace Fbt.Core
                 if (p.StopOnHit) PlaceAtContact(unit, p, from, to, at);
                 if (dash.AbilityIndex >= 0)
                 {
+                    var prevTravel = activeDamageTravelDir;
                     int prevCode = activeDamageAbilityCode;
                     bool prevMaster = activeDamageFromMaster;
+                    activeDamageTravelDir = travel;
                     activeDamageAbilityCode = dash.AbilityIndex;
                     activeDamageFromMaster = unit.Kind == UnitKind.Master;
                     try { unit.abilities[dash.AbilityIndex].OnDashHit(this, unit, target); }
-                    finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+                    finally
+                    {
+                        activeDamageTravelDir = prevTravel;
+                        activeDamageAbilityCode = prevCode;
+                        activeDamageFromMaster = prevMaster;
+                    }
                 }
                 if (unit.Dash != dash) return true;
                 if (p.StopOnHit) { EndDash(unit, DashEnd.Hit); return true; }

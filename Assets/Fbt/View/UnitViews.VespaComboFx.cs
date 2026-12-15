@@ -31,8 +31,10 @@ namespace Fbt.View
             public float SmoothRate;
             public bool SnapOnEnter;
             public bool SnapImmediate;
-            public float Fov;
-            public float Roll;
+            public float FieldOfView;
+            public float DutchRollDegrees;
+            public float Fov { get => FieldOfView; set => FieldOfView = value; }
+            public float Roll { get => DutchRollDegrees; set => DutchRollDegrees = value; }
             public float ExitRevealZoom;
             public float ExitRevealFov;
         }

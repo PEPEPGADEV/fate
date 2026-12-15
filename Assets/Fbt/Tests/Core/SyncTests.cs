@@ -1256,5 +1256,136 @@ namespace Fbt.Core.Tests
             Assert.IsNull(new SnapshotAssembler().Add(badChunk, 1, out bool accepted));
             Assert.IsFalse(accepted);
         }
+
+        [Test]
+        public void ReadState_ReusesAttackClocks_DynamicProps_AndShiftedModifiers()
+        {
+            var server = new Simulation();
+            var a = server.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var b = server.Spawn(1, new Vector2(400f, 0f), 1000f, 300f, Loadouts.Proto);
+
+            // Launch a projectile, start a dash, spawn an airborne dynamic prop, and stack 3 distinct modifiers.
+            server.LaunchProjectile(a, a.Abilities[0], Vector2.UnitX, 500f, 2000f, 3f, ProjectileParams.Linear(40f, 1));
+            server.StartDash(a, a.Abilities[0], new Vector2(600f, 0f), 400f, DashParams.Default(60f));
+            var prop = server.SpawnAirborneProp(a, MapPropKind.TrashBin, new Vector2(120f, 0f), 0.5f, 1.5f, 180f, shieldLevel: 2);
+            server.ApplyModifier<StunModifier>(b, a, 0.25f);
+            server.ApplyModifier<RootModifier>(b, a, 2.0f);
+            server.ApplyModifier<RevokeModifier>(b, a, 2.5f);
+
+            var mirror = new Simulation(isAuthority: false);
+            Restore(mirror, Snapshot(server));
+
+            var mirrorA = mirror.GetUnit(a.Id);
+            var mirrorB = mirror.GetUnit(b.Id);
+            var firstProjClock = mirror.Projectiles[0].Clock;
+            var firstDashClock = mirrorA.Dash.Clock;
+            var firstProp = mirror.DynamicProps[0];
+            var firstStun = mirrorB.Modifiers[0];
+            var firstRoot = mirrorB.Modifiers[1];
+            var firstRevoke = mirrorB.Modifiers[2];
+
+            // Step until StunModifier expires so RootModifier + RevokeModifier shift indices down,
+            // while projectile/dash clocks remain active and the airborne prop lands to Resting.
+            for (int t = 0; t < Ticks(0.35); t++) server.Step();
+            server.LandMapProp(prop.Id, new Vector2(150f, 20f), 1.1f);
+            byte[] snap2 = Snapshot(server);
+            Restore(mirror, snap2);
+
+            Assert.AreSame(firstProjClock, mirror.Projectiles[0].Clock, "Projectile AttackClock must be reused across ReadState");
+            Assert.AreSame(firstDashClock, mirrorA.Dash.Clock, "Dash AttackClock must be reused across ReadState");
+            Assert.AreSame(firstProp, mirror.DynamicProps[0], "DynamicMapProp instance must be reused across ReadState");
+            Assert.AreEqual(DynamicPropState.Resting, mirror.DynamicProps[0].State);
+            Assert.AreEqual(0, mirror.DynamicProps[0].ShieldLevel, "Reused DynamicMapProp must clear airborne shield level");
+            Assert.AreEqual(-1, mirror.DynamicProps[0].OwnerId, "Reused DynamicMapProp must reset OwnerId when Resting");
+            Assert.AreEqual(0f, mirror.DynamicProps[0].PeakHeight, "Reused DynamicMapProp must reset PeakHeight when Resting");
+
+            Assert.AreEqual(2, mirrorB.Modifiers.Count);
+            Assert.AreSame(firstRoot, mirrorB.Modifiers[0], "Shifted trailing RootModifier must be swapped & reused without realloc");
+            Assert.AreSame(firstRevoke, mirrorB.Modifiers[1], "Shifted trailing RevokeModifier must be swapped & reused without realloc");
+
+            // Re-apply StunModifier at the tail; mirror must reuse the pooled StunModifier instance cleanly.
+            server.ApplyModifier<StunModifier>(b, a, 1.0f);
+            byte[] snap3 = Snapshot(server);
+            Restore(mirror, snap3);
+
+            Assert.AreEqual(3, mirrorB.Modifiers.Count);
+            Assert.AreSame(firstRoot, mirrorB.Modifiers[0]);
+            Assert.AreSame(firstRevoke, mirrorB.Modifiers[1]);
+            Assert.AreSame(firstStun, mirrorB.Modifiers[2], "Re-applied modifier must be rented from per-unit pool without realloc");
+            CollectionAssert.AreEqual(snap3, Snapshot(mirror), "Reused instances must preserve bit-exact snapshot round-trip");
+        }
+
+        [Test]
+        public void SnapshotChunks_Split_CachesOscillatingLastChunkSizes_AndDecompressIntoReusesBuffer()
+        {
+            var payloadA = new byte[1200];
+            var payloadB = new byte[1235];
+            for (int i = 8; i < payloadA.Length; i++) payloadA[i] = (byte)(i & 7);
+            for (int i = 8; i < payloadB.Length; i++) payloadB[i] = (byte)((i * 3) & 15);
+            BinaryPrimitivesWriteTick(payloadA, 10L);
+            BinaryPrimitivesWriteTick(payloadB, 11L);
+
+            var pool = new List<byte[]>();
+            var chunks = new List<byte[]>();
+
+            SnapshotChunks.Split(payloadA, payloadA.Length, 400, chunks, pool);
+            var lastChunkA = chunks[chunks.Count - 1];
+
+            SnapshotChunks.Split(payloadB, payloadB.Length, 400, chunks, pool);
+            var lastChunkB = chunks[chunks.Count - 1];
+            Assert.AreNotEqual(lastChunkA.Length, lastChunkB.Length);
+
+            // Returning to payloadA's exact last-chunk length must hit the pooled array instead of allocating.
+            SnapshotChunks.Split(payloadA, payloadA.Length, 400, chunks, pool);
+            Assert.AreSame(lastChunkA, chunks[chunks.Count - 1], "Oscillating last-chunk size A must hit chunkPool cache");
+
+            SnapshotChunks.Split(payloadB, payloadB.Length, 400, chunks, pool);
+            Assert.AreSame(lastChunkB, chunks[chunks.Count - 1], "Oscillating last-chunk size B must hit chunkPool cache");
+
+            // Verify SnapshotCompressor.TryDecompressInto reuses buffer cleanly.
+            var comp = new SnapshotCompressor();
+            Assert.IsTrue(comp.TryCompress(payloadA, payloadA.Length, out var compressed, out int compressedLen));
+            byte[] reusable = new byte[2048];
+            Assert.IsTrue(SnapshotCompressor.TryDecompressInto(compressed, 0, compressedLen, ref reusable, out int outLen));
+            Assert.AreEqual(payloadA.Length, outLen);
+            for (int i = 0; i < payloadA.Length; i++) Assert.AreEqual(payloadA[i], reusable[i]);
+        }
+
+        sealed class TestVisionIsolationAbility : Ability
+        {
+            public bool Isolate;
+            protected internal override void Execute(Simulation sim, Unit caster, CastTarget target) { }
+            public override bool IsolatesEnemyVisionActive(Unit owner, out float visionCap)
+            {
+                visionCap = Isolate ? 450f : -1f;
+                return Isolate;
+            }
+        }
+
+        [Test]
+        public void Simulation_CachedAbilityCapabilities_TrackDynamicAbilityAdds()
+        {
+            TestData.EnsureNpcLoaded();
+            var sim = new Simulation();
+            var a = sim.Spawn(0, Vector2.Zero, 1000f, 300f, Loadouts.Proto);
+            var b = sim.Spawn(1, new Vector2(300f, 0f), 1000f, 300f, Loadouts.Proto);
+
+            // Plain Proto duel has none of the specialized capabilities.
+            Assert.IsFalse(sim.HasInteractivePropBatter());
+            Assert.IsFalse(sim.TryGetEnemyVisionIsolation(b.Team, out _));
+            var p = sim.LaunchProjectile(b, b.Abilities[0], -Vector2.UnitX, 600f, 1000f, 2f, ProjectileParams.Linear(40f, 1));
+            Assert.AreEqual(1f, sim.ProjectileSpeedScale(p));
+
+            // Dynamically adding an ability that overrides IsolatesEnemyVisionActive updates the cache immediately.
+            var visAb = a.AddAbility(new TestVisionIsolationAbility { Isolate = true });
+            Assert.IsTrue(sim.TryGetEnemyVisionIsolation(b.Team, out float cap));
+            Assert.AreEqual(450f, cap);
+            visAb.Isolate = false;
+            Assert.IsFalse(sim.TryGetEnemyVisionIsolation(b.Team, out _));
+
+            // Spawning a prop-clutter hero updates HasInteractivePropBatter immediately.
+            sim.Spawn(0, new Vector2(100f, 0f), 1000f, 300f, Loadouts.MetalBat);
+            Assert.IsTrue(sim.HasInteractivePropBatter());
+        }
     }
 }

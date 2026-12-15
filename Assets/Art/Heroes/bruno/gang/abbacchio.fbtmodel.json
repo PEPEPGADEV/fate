@@ -1,0 +1,87 @@
+{
+  "primaryMeshSource": "abbacchio.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_Abbacchio",
+      "texture": "abbacchio.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_AbbacchioEye",
+      "texture": "abbacchio_iris.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_AbbacchioEyelash",
+      "texture": "abbacchio_eyelash.png",
+      "twoSided": true,
+      "alphaClip": true
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "abbacchio.fbx",
+      "startFrame": 0,
+      "endFrame": 71,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "abbacchio.fbx",
+      "startFrame": 82,
+      "endFrame": 121,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "kick_combo",
+      "source": "abbacchio.fbx",
+      "startFrame": 132,
+      "endFrame": 176,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "kick_heavy",
+      "source": "abbacchio.fbx",
+      "startFrame": 187,
+      "endFrame": 212,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "appeal",
+      "source": "abbacchio.fbx",
+      "startFrame": 223,
+      "endFrame": 264,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    }
+  ]
+}

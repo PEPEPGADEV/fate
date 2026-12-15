@@ -222,6 +222,8 @@ namespace Fbt.Core
         float bannerRemaining;
         float sandboxResetRemaining;
         readonly List<(int unitId, Vector2 lastPos, float stillSeconds)> stillTrackers = new List<(int, Vector2, float)>(8);
+        readonly List<int> violatorIds = new List<int>(8);
+        readonly List<(int unitId, float damage)> ruleDamageTrackers = new List<(int, float)>(8);
 
         public bool HasSnapshotState =>
             selectedRule != RicardoTalents.RuleNone
@@ -237,7 +239,9 @@ namespace Fbt.Core
             || violatorIsOwner
             || bannerRemaining > 0f
             || sandboxResetRemaining > 0f
-            || stillTrackers.Count > 0;
+            || stillTrackers.Count > 0
+            || violatorIds.Count > 0
+            || ruleDamageTrackers.Count > 0;
 
         public void Reset()
         {
@@ -273,6 +277,15 @@ namespace Fbt.Core
             violated = expired = violatorIsOwner = false;
             violatorUnitId = violatorTeam = -1;
             stillTrackers.Clear();
+            violatorIds.Clear();
+            ruleDamageTrackers.Clear();
+        }
+
+        bool HasViolated(int unitId)
+        {
+            for (int i = 0; i < violatorIds.Count; i++)
+                if (violatorIds[i] == unitId) return true;
+            return false;
         }
 
         bool IsPickWindowOpen(Simulation sim) =>
@@ -313,7 +326,7 @@ namespace Fbt.Core
                 return true;
             }
 
-            if (selectedRule != RicardoTalents.RuleNone || violated || expired) return false;
+            if (selectedRule != RicardoTalents.RuleNone || expired) return false;
             if (!IsPickWindowOpen(sim)) return false;
             if (activationSeconds < MinActivationSecondsForAuthority(sim, pickingNext: false)) return false;
 
@@ -331,7 +344,7 @@ namespace Fbt.Core
             bool unlocked = RicardoTalents.HasStrictRules(owner);
             bool inBuy = sim != null && sim.Rounds.InBuyPhase;
             bool pickingNext = CanQueueNextRound(sim, owner);
-            bool canPick = pickingNext || (unlocked && selectedRule == RicardoTalents.RuleNone && !violated && !expired
+            bool canPick = pickingNext || (unlocked && selectedRule == RicardoTalents.RuleNone && !expired
                 && IsPickWindowOpen(sim));
             float pickWindowRem = !pickingNext && sim != null && sim.Rounds.Enabled && sim.Rounds.Active && !inBuy
                 ? Math.Max(0f, RicardoTalents.StrictRulePickWindow - roundElapsed)
@@ -340,7 +353,7 @@ namespace Fbt.Core
             state = new RoundRuleViewState(
                 unlocked, canPick, owner?.Id ?? -1, owner?.Team ?? -1,
                 selectedRule, activationSeconds, RicardoTalents.StrictRuleActiveDuration, roundElapsed,
-                activeRemaining > 0f && !violated && !expired, activeRemaining,
+                activeRemaining > 0f && !expired, activeRemaining,
                 violated, expired, violatorUnitId, violatorTeam, violatorIsOwner,
                 bannerRemaining, inBuy, pickWindowRem,
                 pickingNext, nextRoundRule, nextRoundActivationSeconds, minActSec);
@@ -365,7 +378,7 @@ namespace Fbt.Core
                 if (sandboxResetRemaining <= 1e-4f) Reset();
             }
 
-            if (selectedRule == RicardoTalents.RuleNone || violated || expired) return;
+            if (selectedRule == RicardoTalents.RuleNone || expired) return;
             if (sim.Rounds.Enabled && !roundCombat) return;
 
             if (activeRemaining <= 0f)
@@ -376,7 +389,12 @@ namespace Fbt.Core
                 {
                     activeRemaining = RicardoTalents.StrictRuleActiveDuration;
                     bannerRemaining = 3.5f;
+                    violated = false;
+                    violatorUnitId = violatorTeam = -1;
+                    violatorIsOwner = false;
                     stillTrackers.Clear();
+                    violatorIds.Clear();
+                    ruleDamageTrackers.Clear();
                     if (selectedRule == RicardoTalents.RuleNoSlacking) SeedStillTrackers(sim);
                     passive.EmitCue(sim, owner, owner.Position, RicardoD.EncodeStrictRuleActivatedCue(selectedRule));
                 }
@@ -392,31 +410,61 @@ namespace Fbt.Core
                 activeRemaining = 0f;
                 expired = true;
                 stillTrackers.Clear();
-                if (!sim.Rounds.Enabled) sandboxResetRemaining = 3.0f;
+                ruleDamageTrackers.Clear();
+                violatorIds.Clear();
+                if (!sim.Rounds.Enabled) sandboxResetRemaining = Math.Max(bannerRemaining, 3.0f);
             }
         }
 
         public void OnAbilityCastStarted(Simulation sim, Unit owner, Unit caster, Ability ability, RicardoD passive)
         {
             if (!sim.IsAuthority || owner == null || caster == null || ability == null) return;
-            if (activeRemaining <= 0f || violated || expired || !RicardoTalents.HasStrictRules(owner)) return;
+            if (activeRemaining <= 0f || expired || !RicardoTalents.HasStrictRules(owner)) return;
             var hero = caster.Kind == UnitKind.Hero ? caster : sim.GetHero(caster);
-            if (hero == null || hero.Kind != UnitKind.Hero) return;
+            if (hero == null || hero.Kind != UnitKind.Hero || HasViolated(hero.Id)) return;
 
             if ((selectedRule == RicardoTalents.RuleNoMaster && ability is MasterAbilityBase)
-                || (selectedRule == RicardoTalents.RuleNoCombo && ability.IsCombo))
+                || (selectedRule == RicardoTalents.RuleNoCombo && ability.IsCombo)
+                || (selectedRule == RicardoTalents.RuleEndure && ability.IsCounterAbility(caster)))
                 TriggerViolation(sim, owner, hero, passive);
         }
 
         public void OnItemUsed(Simulation sim, Unit owner, Unit user, ItemId itemId, RicardoD passive)
         {
             if (!sim.IsAuthority || owner == null || user == null) return;
-            if (activeRemaining <= 0f || violated || expired || !RicardoTalents.HasStrictRules(owner)) return;
+            if (activeRemaining <= 0f || expired || !RicardoTalents.HasStrictRules(owner)) return;
             var hero = user.Kind == UnitKind.Hero ? user : sim.GetHero(user);
-            if (hero == null || hero.Kind != UnitKind.Hero) return;
+            if (hero == null || hero.Kind != UnitKind.Hero || HasViolated(hero.Id)) return;
 
             if ((selectedRule == RicardoTalents.RuleNoBeer && (itemId == ItemId.CraftBeer || itemId == ItemId.TeterivBeer))
                 || (selectedRule == RicardoTalents.RuleHaram && (itemId == ItemId.PigBrick || itemId == ItemId.PigBrickPoint || itemId == ItemId.FatePig || itemId == ItemId.MegaPigShroom)))
+                TriggerViolation(sim, owner, hero, passive);
+        }
+
+        public void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage, RicardoD passive)
+        {
+            if (!sim.IsAuthority || owner == null || source == null || !(damage > 0f)) return;
+            if (sim.IsInRedirectedDamage) return;
+            if (selectedRule != RicardoTalents.RuleDontTouchDad || activeRemaining <= 0f || expired || !RicardoTalents.HasStrictRules(owner)) return;
+            var hero = source.Kind == UnitKind.Hero ? source : sim.GetHero(source);
+            if (hero == null || hero.Kind != UnitKind.Hero || HasViolated(hero.Id)) return;
+
+            float total = damage;
+            int idx = -1;
+            for (int i = 0; i < ruleDamageTrackers.Count; i++)
+            {
+                if (ruleDamageTrackers[i].unitId == hero.Id)
+                {
+                    idx = i;
+                    total = Math.Min(1_000_000f, ruleDamageTrackers[i].damage + damage);
+                    ruleDamageTrackers[i] = (hero.Id, total);
+                    break;
+                }
+            }
+            if (idx < 0 && ruleDamageTrackers.Count < RicardoD.MaxTrackedUnits)
+                ruleDamageTrackers.Add((hero.Id, Math.Min(1_000_000f, total)));
+
+            if (total > RicardoTalents.StrictRuleDamageThreshold + 1e-4f)
                 TriggerViolation(sim, owner, hero, passive);
         }
 
@@ -432,7 +480,7 @@ namespace Fbt.Core
             for (int i = 0; i < sim.Units.Count; i++)
             {
                 var u = sim.Units[i];
-                if (u.Kind != UnitKind.Hero) continue;
+                if (u.Kind != UnitKind.Hero || HasViolated(u.Id)) continue;
 
                 int idx = -1;
                 for (int j = 0; j < stillTrackers.Count; j++)
@@ -462,7 +510,7 @@ namespace Fbt.Core
                 if (nextStill >= RicardoTalents.StrictRuleStillThreshold - 1e-4f)
                 {
                     TriggerViolation(sim, owner, u, passive);
-                    return true;
+                    if (activeRemaining <= 0f || expired) return true;
                 }
             }
             return false;
@@ -470,19 +518,35 @@ namespace Fbt.Core
 
         void TriggerViolation(Simulation sim, Unit owner, Unit violatorHero, RicardoD passive)
         {
+            if (HasViolated(violatorHero.Id)) return;
+            if (violatorIds.Count < RicardoD.MaxTrackedUnits)
+                violatorIds.Add(violatorHero.Id);
+
             bool isSelf = violatorHero == owner;
             bool isAlly = !isSelf && violatorHero.Team == owner.Team;
             bool hasStrictMark = !isSelf && !isAlly;
             bool revealsToEnemies = !isSelf;
 
             violated = true;
-            activeRemaining = 0f;
             violatorUnitId = violatorHero.Id;
             violatorTeam = violatorHero.Team;
             violatorIsOwner = isSelf;
-            bannerRemaining = 4.5f;
-            stillTrackers.Clear();
-            if (!sim.Rounds.Enabled) sandboxResetRemaining = 5.0f;
+
+            activeRemaining = Math.Max(0f, activeRemaining - RicardoTalents.StrictRuleViolationDurationPenalty);
+            if (activeRemaining <= 1e-4f)
+            {
+                activeRemaining = 0f;
+                expired = true;
+                stillTrackers.Clear();
+                ruleDamageTrackers.Clear();
+                violatorIds.Clear();
+                bannerRemaining = 4.5f;
+                if (!sim.Rounds.Enabled) sandboxResetRemaining = 5.0f;
+            }
+            else
+            {
+                bannerRemaining = 2.5f;
+            }
 
             var penalty = RicardoStrictRulePenaltyModifier.Of(violatorHero);
             if (penalty == null)
@@ -526,6 +590,10 @@ namespace Fbt.Core
                         owner.abilities[i].OnOwnerStunned(sim, owner, subTick: true);
                 }
             }
+            else if (hasStrictMark)
+            {
+                sim.ApplyModifier<StunModifier>(violatorHero, owner, RicardoTalents.StrictRuleEnemyStunDuration, isDirect: true);
+            }
 
             passive.EmitCue(sim, owner, violatorHero.Position, RicardoD.EncodeStrictRuleViolatedCue(violatorHero.Id));
             if (hasStrictMark) passive.RefreshMarkedEnemies(sim, owner);
@@ -555,6 +623,19 @@ namespace Fbt.Core
                 w.Write(stillTrackers[i].lastPos.X);
                 w.Write(stillTrackers[i].lastPos.Y);
                 w.Write(stillTrackers[i].stillSeconds);
+            }
+
+            int vCount = Math.Min(violatorIds.Count, RicardoD.MaxTrackedUnits);
+            w.Write((byte)vCount);
+            for (int i = 0; i < vCount; i++)
+                w.Write(violatorIds[i]);
+
+            int dCount = Math.Min(ruleDamageTrackers.Count, RicardoD.MaxTrackedUnits);
+            w.Write((byte)dCount);
+            for (int i = 0; i < dCount; i++)
+            {
+                w.Write(ruleDamageTrackers[i].unitId);
+                w.Write(ruleDamageTrackers[i].damage);
             }
         }
 
@@ -599,6 +680,31 @@ namespace Fbt.Core
                 if (uid < 0 || !float.IsFinite(px) || !float.IsFinite(py) || !(sec >= 0f && sec <= 60f))
                     throw new InvalidDataException("Bad Ricardo D still tracker entry.");
                 stillTrackers.Add((uid, new Vector2(px, py), sec));
+            }
+
+            int vCount = r.ReadByte();
+            if (vCount > RicardoD.MaxTrackedUnits)
+                throw new InvalidDataException("Bad Ricardo D violator count.");
+            violatorIds.Clear();
+            for (int i = 0; i < vCount; i++)
+            {
+                int uid = r.ReadInt32();
+                if (uid < 0 || uid > 10_000)
+                    throw new InvalidDataException("Bad Ricardo D violator entry.");
+                violatorIds.Add(uid);
+            }
+
+            int dCount = r.ReadByte();
+            if (dCount > RicardoD.MaxTrackedUnits)
+                throw new InvalidDataException("Bad Ricardo D rule damage count.");
+            ruleDamageTrackers.Clear();
+            for (int i = 0; i < dCount; i++)
+            {
+                int uid = r.ReadInt32();
+                float dmg = r.ReadSingle();
+                if (uid < 0 || uid > 10_000 || !(dmg >= 0f && dmg <= 1_000_000f))
+                    throw new InvalidDataException("Bad Ricardo D rule damage entry.");
+                ruleDamageTrackers.Add((uid, dmg));
             }
         }
     }

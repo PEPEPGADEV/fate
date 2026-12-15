@@ -337,6 +337,7 @@ namespace Fbt.View
                             Title = def.Parry == ParryKind.ReflectProjectiles ? "Защитная стойка" : parry ? "Стойка парирования" : "Защитная стойка",
                             Description = includeTooltipText
                                 ? $"Сектор {def.Angle:0}°: {modeDesc} до LVL {def.Level}. Более высокий LVL пробивает защиту."
+                                    + (def.BypassedByUnitTarget ? " Направленные в цель способности проходят сквозь защиту." : "")
                                 : null,
                         });
                         break;

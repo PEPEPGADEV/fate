@@ -285,6 +285,7 @@ namespace Fbt.View
         public static readonly Color DestructionFill = Hex(0xD94238);
         public static readonly Color FightingSpiritFill = Hex(0xC8D8EC);
         public static readonly Color VengeanceFill = Hex(0xA64DFF);
+        public static readonly Color BarrierFill = Hex(0x3DA6FF);
         public static readonly Color LowHealthFill = Hex(0xCF3836);
         public static readonly Color MysteryHealthFill = Hex(0x0B0C10);
 

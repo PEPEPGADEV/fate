@@ -63,15 +63,20 @@ namespace Fbt.Core
         public const int RuleNoBeer = 3;
         public const int RuleNoSlacking = 4;
         public const int RuleHaram = 5;
-        public const int RuleCount = 5;
+        public const int RuleDontTouchDad = 6;
+        public const int RuleEndure = 7;
+        public const int RuleCount = 7;
         public const float StrictRuleActiveDuration = 15.0f;
+        public const float StrictRuleViolationDurationPenalty = 2.0f;
         public const float StrictRulePenaltyDuration = 10.0f;
         public const float StrictRulePenaltyMr = -0.15f;
         public const float StrictRulePenaltyAllStats = -15f;
+        public const float StrictRuleEnemyStunDuration = 0.5f;
         public const float StrictRuleSelfStunDuration = 3.0f;
         public const float StrictRuleStillThreshold = 3.0f;
+        public const float StrictRuleDamageThreshold = 500f;
         public const float StrictRulePickWindow = 15.0f;
-        public const float StrictRuleBlinkRange = 700f;
+        public const float StrictRuleBlinkRange = 1000f;
         public const int StrictRuleMinActivationSeconds = 10;
         public const int StrictRuleMaxActivationSeconds = 90;
 
@@ -90,8 +95,8 @@ namespace Fbt.Core
         public const float TheMiddleOverloadCooldown = 28.0f;
         public const float TheMiddleOverloadMrBonus = 0.15f;
         public const float TheMiddleOverloadCdRate = 2.0f;
-        public const float TheMiddleCrashDuration = 5.0f;
-        public const float TheMiddleCrashAllStats = -30f;
+        public const float TheMiddleCrashDuration = 25.0f;
+        public const float TheMiddleCrashAllStats = -20f;
         public const float TheMiddleCrashMr = -0.30f;
         public const float TheMiddleCrashMs = -50f;
         public const int TheMiddleMaxMarks = 3;

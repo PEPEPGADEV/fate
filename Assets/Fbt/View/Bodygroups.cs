@@ -9,6 +9,7 @@ namespace Fbt.View
     {
         static readonly Dictionary<AnimationClip, AnimationEvent[]> cachedEvents = new Dictionary<AnimationClip, AnimationEvent[]>();
 
+        readonly HashSet<Renderer> defaultHiddenNodes = new HashSet<Renderer>();
         readonly HashSet<Renderer> hiddenNodes = new HashSet<Renderer>();
         // FBX bodygroups may name either the GameObject or its sharedMesh (with or without ModelDoc's _meshXXXX suffix).
         readonly Dictionary<string, Renderer> byName = new Dictionary<string, Renderer>();
@@ -16,12 +17,17 @@ namespace Fbt.View
 
         internal void Init(Renderer[] renderers)
         {
+            defaultHiddenNodes.Clear();
             hiddenNodes.Clear();
             byName.Clear();
             foreach (var r in renderers)
             {
                 if (r == null) continue;
-                if (!r.enabled) hiddenNodes.Add(r);
+                if (!r.enabled)
+                {
+                    defaultHiddenNodes.Add(r);
+                    hiddenNodes.Add(r);
+                }
                 byName[r.name] = r;
                 string strippedObj = VmdlModel.StripMeshSuffix(r.name);
                 if (!string.IsNullOrEmpty(strippedObj)) byName[strippedObj] = r;
@@ -34,6 +40,16 @@ namespace Fbt.View
                     if (!string.IsNullOrEmpty(strippedMesh)) byName[strippedMesh] = r;
                 }
             }
+        }
+
+        internal void ResetToDefaults(Renderer[] renderers)
+        {
+            hiddenNodes.Clear();
+            foreach (var r in defaultHiddenNodes)
+                hiddenNodes.Add(r);
+            if (renderers == null) return;
+            foreach (var r in renderers)
+                if (r != null) r.enabled = !meshHidden && !hiddenNodes.Contains(r);
         }
 
         internal void SetMeshHidden(bool hidden, Renderer[] renderers)
@@ -52,6 +68,7 @@ namespace Fbt.View
             if (clip == null) return;
             if (!cachedEvents.TryGetValue(clip, out var events))
                 cachedEvents[clip] = events = clip.events;
+            if (events.Length == 0) return;
             float limit = time + 0.001f;
             for (int i = 0; i < events.Length; i++)
             {

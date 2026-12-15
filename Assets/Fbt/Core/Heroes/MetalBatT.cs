@@ -127,12 +127,12 @@ namespace Fbt.Core
     /// <summary>
     /// Metal Bat Red 1 T (metal_bat_t_unbroken — «НЕ УПАЛ» / Never Went Down, unlocked by Unbroken Spirit):
     /// Usable ONLY while Undying (<see cref="MetalBatUndyingModifier"/>) or below 50% HP.
-    /// Instant NoTarget 1.0 s counter stance (20 s CD): on any enemy damage, negates the hit, teleports directly behind
-    /// the attacker's back, and enters a slow 0.58 s unstoppable charge (ignores dispellable stuns &amp; knockbacks + 360°
-    /// LVL 3 defense, pausing Undying drain during windup) before consuming ALL Fighting Spirit to crash down with a
-    /// massive 310 u ground-shattering slam (2.2×..5.2× STR missing-HP damage boosted by +0.75% per Spirit spent,
-    /// 1.05 s stun, 320 u bowling knockback, LVL 3). Scoring a kill emits <see cref="CueUnbrokenKill"/> for a brutal
-    /// arterial blood explosion!
+    /// Instant NoTarget 1.0 s counter stance (20 s CD): on enemy damage &gt;= <see cref="CounterMinDamage"/> (75),
+    /// negates the hit, teleports directly behind the attacker's back, and enters a slow 0.58 s unstoppable charge
+    /// (ignores dispellable stuns &amp; knockbacks + 360° LVL 3 defense, pausing Undying drain during windup) before
+    /// consuming ALL Fighting Spirit to crash down with a massive 310 u ground-shattering slam (1.65×..3.9× STR
+    /// missing-HP damage boosted by +0.75% per Spirit spent, 1.05 s stun, 320 u bowling knockback, LVL 3). Scoring
+    /// a kill emits <see cref="CueUnbrokenKill"/> for a brutal arterial blood explosion!
     /// Also acts as the T-slot carrier that delegates to <see cref="MetalBatTCatch"/> when Red 2 Technicality is unlocked.
     /// </summary>
     public sealed class MetalBatTUnbroken : Ability
@@ -142,10 +142,12 @@ namespace Fbt.Core
         public const int CueUnbrokenKill = 2;
         public const int CueStanceStart = 3;
         public const int CueCounterProc = 4;
+        public const float DefaultCounterMinDamage = 75f;
 
         public int CombatLevel { get; set; } = 3;
         public int ChargeDefenseLevel { get; private set; } = 3;
         public float StanceDuration { get; private set; } = 1.0f;
+        public float CounterMinDamage { get; private set; } = DefaultCounterMinDamage;
         public float ChargeDuration { get; private set; } = 0.58f;
         public float BehindOffset { get; private set; } = 92f;
         public float SlamForwardOffset { get; private set; } = 105f;
@@ -181,6 +183,7 @@ namespace Fbt.Core
                 CastTime = Kv1.Float(v, "custom_cast_time", 0.0f),
                 Cooldown = Kv1.Float(v, "custom_cooldown", 20.0f),
                 StanceDuration = Math.Max(0.25f, Kv1.Float(v, "stance_duration", 1.0f)),
+                CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", DefaultCounterMinDamage)),
                 ChargeDuration = Math.Max(0.20f, Kv1.Float(v, "charge_duration", 0.58f)),
                 BehindOffset = Math.Max(40f, Kv1.Float(v, "behind_offset", 92f)),
                 SlamForwardOffset = Math.Max(0f, Kv1.Float(v, "slam_forward_offset", 105f)),
@@ -238,6 +241,7 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => SlamForwardOffset + SlamRadius;
         public override float AreaHint => SlamRadius;
+        public override bool IsCounterAbility(Unit caster) => true;
         internal override bool CollidesKnockbackWithUnits => true;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
@@ -268,8 +272,52 @@ namespace Fbt.Core
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner) => procTick == sim.Tick;
         internal override bool BlocksSameTickCounterHit(Simulation sim, Unit owner, Unit attacker) =>
             procTick == sim.Tick && (attacker == null || attacker.Id == counterTargetId);
+        bool MeetsCounterDamageThreshold(float amount) =>
+            CounterMinDamage > 0f ? amount >= CounterMinDamage - 1e-4f : amount > 0f;
+
+        static bool HasBlockingDefense(Unit caster, Unit target, Vector2 attackPos, int attackLevel, int clampDelta)
+        {
+            if (target == null || attackLevel <= 0) return false;
+            int effectiveAttack = Simulation.BoostLevelAgainst(caster, target, attackLevel, clampDelta);
+            var travel = Simulation.SafeDirection(attackPos, target.Position, caster.Facing, out _);
+            for (int i = 0; i < target.modifiers.Count; i++)
+            {
+                if (target.modifiers[i] is not DefenseModifier d || d.ProjectilesOnly) continue;
+                if (d.Angle < 360f)
+                {
+                    float len = travel.Length() * target.Facing.Length();
+                    if (len < 1e-6f) continue;
+                    float dot = -Vector2.Dot(target.Facing, travel) / len;
+                    if (dot < MathF.Cos(d.Angle * MathF.PI / 360f) - 1e-6f) continue;
+                }
+                if (effectiveAttack <= Simulation.BoostLevelAgainst(target, caster, d.Level, isItem: d.SourceAbility < 0))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool CanStaggerCounterAttacker(Simulation sim, Unit owner, Unit attacker, Vector2 strikePos, int attackLevel, int clampDelta)
+        {
+            if (attacker == null || !attacker.IsAlive) return false;
+            if (attacker.IsComboProtected || attacker.IsComboAnchored || attacker.IsAnchored) return false;
+            if (ReactionCharmModifier.IsStunGuarded(attacker) || Simulation.IgnoresActiveStun(attacker)) return false;
+            if (attacker.Casting != null && (attacker.Casting.IsCombo || attacker.Casting.IgnoresStunDuringCast(attacker))) return false;
+            if (attacker.Dash != null && attacker.Dash.AbilityIndex >= 0 && attacker.Dash.AbilityIndex < attacker.abilities.Count)
+            {
+                var dashAb = attacker.abilities[attacker.Dash.AbilityIndex];
+                if (dashAb.IsCombo || dashAb.IgnoresStunDuringDash(attacker, attacker.Dash) || dashAb.IgnoresStunDuringActive(attacker))
+                    return false;
+            }
+            for (int i = 0; i < attacker.abilities.Count; i++)
+                if (attacker.abilities[i].IsCombo && attacker.abilities[i].IgnoresStunDuringActive(attacker))
+                    return false;
+            if (HasBlockingDefense(owner, attacker, strikePos, attackLevel, clampDelta)) return false;
+            return true;
+        }
+
         internal override bool WillInterceptDamage(Simulation sim, Unit owner, Unit source, float expectedDamage = float.PositiveInfinity) =>
-            Stage == MetalBatUnbrokenStage.Stance && owner.IsAlive && source != null && source != owner && source.Team != owner.Team;
+            Stage == MetalBatUnbrokenStage.Stance && owner.IsAlive && source != null && source != owner && source.Team != owner.Team
+            && MeetsCounterDamageThreshold(expectedDamage);
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
@@ -286,6 +334,8 @@ namespace Fbt.Core
         {
             if (Stage != MetalBatUnbrokenStage.Stance || !owner.IsAlive || source == null || source == owner || source.Team == owner.Team)
                 return false;
+            if (!MeetsCounterDamageThreshold(amount))
+                return false;
 
             Unit attacker = source.IsAlive && source.IsTargetable && !source.IsComboProtected ? source : null;
             if (attacker == null)
@@ -296,18 +346,26 @@ namespace Fbt.Core
             }
             if (attacker == null) return false;
 
-            // Halt any ongoing dash, cast, or momentum immediately so high-speed dashers (e.g. Zenitsu)
-            // cannot zip past the counter; stagger them in shock while Metal Bat looms behind their back!
-            if (attacker.Dash != null) sim.EndDash(attacker, DashEnd.Interrupted);
-            if (attacker.Casting != null) sim.CancelCast(attacker, startCooldown: true);
-            attacker.MoveTarget = null;
-            attacker.Knockback = null;
-            attacker.ClearBufferedOrders();
-
             var fromPos = owner.Position;
             var behindDir = -Simulation.SafeForward(attacker);
             var desiredBehind = attacker.Position + behindDir * BehindOffset;
-            owner.Position = ResolveSafeBlinkPoint(sim, owner, desiredBehind, attacker.Position);
+            var blinkPos = ResolveSafeBlinkPoint(sim, owner, desiredBehind, attacker.Position);
+
+            int attackLvl = Simulation.BoostCombatLevel(owner, CombatLevel, out int clampDelta);
+            bool canStagger = CanStaggerCounterAttacker(sim, owner, attacker, blinkPos, attackLvl, clampDelta);
+
+            // Halt any interruptible non-combo dash, cast, or momentum immediately so high-speed dashers (e.g. Zenitsu)
+            // cannot zip past the counter, while respecting combos, stun-immune skills, Reaction Charm, and equal/higher defenses.
+            if (canStagger)
+            {
+                if (attacker.Dash != null) sim.EndDash(attacker, DashEnd.Interrupted);
+                if (attacker.Casting != null) sim.CancelCast(attacker, startCooldown: true);
+                attacker.MoveTarget = null;
+                if (!sim.IsKnockbackBlocked(attacker, owner)) attacker.Knockback = null;
+                attacker.ClearBufferedOrders();
+            }
+
+            owner.Position = blinkPos;
             owner.LastTeleportTick = sim.Tick;
             owner.MoveTarget = null;
             owner.Knockback = null;
@@ -317,9 +375,10 @@ namespace Fbt.Core
             Simulation.Face(owner, faceDir, instant: true);
             sim.SettleUnit(owner);
 
-            // Counter-stagger stun locks the attacker through the slow menacing windup (counterplay requires
+            // Counter-stagger stun locks interruptible attackers through the slow menacing windup (counterplay requires
             // strong dispel + escape, invulnerability, LVL 3+ defense, or an ally's undispellable stun on Metal Bat).
-            sim.ApplyModifier<StunModifier>(attacker, owner, ChargeDuration + 0.08f, isDirect: true);
+            if (canStagger)
+                sim.ApplyModifier<StunModifier>(attacker, owner, ChargeDuration + 0.08f, isDirect: true);
 
             // Active 360° LVL 3 defense while slowly winding up the devastating overhead slam.
             sim.ApplyDefense(owner, owner, EffectiveChargeDefenseLevel(owner), ChargeDuration + 0.06f, 360f, ParryKind.None, source: this);

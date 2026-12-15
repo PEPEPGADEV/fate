@@ -114,6 +114,10 @@ namespace Fbt.View
                 uiClickClip = CreateClickFallback();
                 ownsClickClip = true;
             }
+            else if (uiClickClip.loadType != AudioClipLoadType.Streaming && uiClickClip.loadState == AudioDataLoadState.Unloaded)
+            {
+                uiClickClip.LoadAudioData();
+            }
             for (int i = 0; i < pingClips.Length; i++)
                 pingClips[i] = CreatePingClip((MapPingKind)i);
 

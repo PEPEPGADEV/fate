@@ -5,17 +5,24 @@ namespace Fbt.Core
 {
     public sealed partial class Simulation
     {
+        static Vector2 ClampDeployOrigin(Vector2 origin, Vector2 target, Vector2 fallbackDir, float maxRange)
+        {
+            if (Vector2.DistanceSquared(origin, target) <= maxRange * maxRange) return target;
+            return origin + SafeDirection(origin, target, fallbackDir, out _) * maxRange;
+        }
+
         // ── Wards & Melee Ward Attacks (items/wards.lua) ─────────────────────
 
-        void ExecutePlantWard(Unit hero, int slot, ItemId id, Vector2 point)
+        void ExecutePlantWard(Unit hero, int slot, ItemId id, Vector2 point, Vector2? originOverride = null)
         {
             bool isSentry = id == ItemId.WardSentry;
             float range = ItemCatalog.CastRange(id);
-            var pos = MasterCore.ClampTeleportLocation(hero, point, range);
-            pos = ResolveNearestInCurrentZone(hero.Position, pos);
+            var origin = originOverride ?? hero.Position;
+            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            pos = ResolveNearestInCurrentZone(origin, pos);
 
             ConsumeItemCharge(hero, slot, id, 0f);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)id);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)id, position: pos);
             if (!IsAuthority) return;
 
             string loadout = isSentry ? Loadouts.WardSentry : Loadouts.WardObserver;
@@ -73,8 +80,22 @@ namespace Fbt.Core
             return null;
         }
 
-        static float EffectiveAttackRange(Unit hero) =>
-            FindRangedBasicAttack(hero) is IRangedBasicAttackAbility r ? r.BasicAttackRange(hero) : WardAttackRange;
+        IBasicAttackProxyAbility FindBasicAttackProxy(Unit hero)
+        {
+            if (hero == null) return null;
+            for (int i = 0; i < hero.abilities.Count; i++)
+                if (hero.abilities[i] is IBasicAttackProxyAbility p && p.IsBasicAttackProxyActive(this, hero)) return p;
+            return null;
+        }
+
+        float EffectiveAttackRange(Unit hero)
+        {
+            if (FindRangedBasicAttack(hero) is IRangedBasicAttackAbility r)
+                return r.BasicAttackRange(hero);
+            if (FindBasicAttackProxy(hero) is IBasicAttackProxyAbility p)
+                return p.BasicAttackProxyRange(this, hero);
+            return WardAttackRange;
+        }
 
         Unit FindAttackMoveTarget(Unit hero, Vector2 point)
         {
@@ -166,17 +187,40 @@ namespace Fbt.Core
             }
             var seen = SeenPosition(hero, target);
             float attackRange = EffectiveAttackRange(hero);
+            var proxy = FindBasicAttackProxy(hero);
             if (hero.AttackSwingRemaining > 0f)
             {
                 hero.MoveTarget = null;
+                Unit proxyUnit = proxy?.GetBasicAttackProxyUnit(this, hero);
+                if (proxy != null)
+                {
+                    if (!proxy.CanBasicAttackProxyAct(this, hero))
+                    {
+                        hero.AttackSwingRemaining = 0f;
+                        if (proxyUnit != null) proxyUnit.AttackSwingRemaining = 0f;
+                        return true;
+                    }
+                    proxy.KeepBasicAttackProxyAimed(this, hero, target);
+                }
                 Face(hero, seen - hero.Position, instant: false);
                 hero.AttackSwingRemaining = Math.Max(0f, hero.AttackSwingRemaining - dt);
+                if (proxyUnit != null) proxyUnit.AttackSwingRemaining = hero.AttackSwingRemaining;
                 if (hero.AttackSwingRemaining <= Epsilon)
                 {
                     hero.AttackSwingRemaining = 0f;
+                    if (proxyUnit != null) proxyUnit.AttackSwingRemaining = 0f;
                     float landRange = attackRange + 60f;
-                    if (Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange)
+                    bool inRange = Vector2.DistanceSquared(hero.Position, seen) <= landRange * landRange;
+                    if (!inRange && proxyUnit != null)
+                    {
+                        float standLand = WardAttackRange + 80f;
+                        inRange = Vector2.DistanceSquared(proxyUnit.Position, seen) <= standLand * standLand;
+                    }
+                    if (inRange)
+                    {
                         LandHeroAttack(hero, target);
+                        proxy?.OnBasicAttackProxyLanded(this, hero, target);
+                    }
                 }
                 return true;
             }
@@ -210,7 +254,22 @@ namespace Fbt.Core
             }
             if (hero.WardAttackCooldown > 0f) return;
             var ranged = FindRangedBasicAttack(hero);
-            hero.AttackSwingRemaining = ranged != null ? ranged.BasicAttackPoint(hero) : HeroAttackPoint;
+            float attackPoint = ranged != null ? ranged.BasicAttackPoint(hero) : HeroAttackPoint;
+            var proxy = FindBasicAttackProxy(hero);
+            if (proxy != null)
+            {
+                if (!proxy.CanBasicAttackProxyAct(this, hero)) return;
+                hero.AttackSwingRemaining = attackPoint;
+                proxy.PrepareBasicAttackProxy(this, hero, target, attackPoint);
+                hero.modifiers.RemoveAll(m => m is InvisibleModifier);
+                if (proxy.GetBasicAttackProxyUnit(this, hero) is Unit proxyUnit)
+                {
+                    proxyUnit.AttackSwingRemaining = attackPoint;
+                    proxyUnit.modifiers.RemoveAll(m => m is InvisibleModifier);
+                }
+                return;
+            }
+            hero.AttackSwingRemaining = attackPoint;
             hero.LastAttackTick = Tick;
             hero.modifiers.RemoveAll(m => m is InvisibleModifier);
         }
@@ -271,17 +330,18 @@ namespace Fbt.Core
 
         // ── Strashilka (items/strashilka.lua) ────────────────────────────────
 
-        void ExecuteStrashilka(Unit hero, int slot, Vector2 point) =>
-            PlantStrashilkaMine(hero, slot, point, ItemId.Strashilka, hasSquashPayload: false);
+        void ExecuteStrashilka(Unit hero, int slot, Vector2 point, Vector2? originOverride = null) =>
+            PlantStrashilkaMine(hero, slot, point, ItemId.Strashilka, hasSquashPayload: false, originOverride);
 
-        void ExecuteMegaStrashilkaSquash(Unit hero, int slot, Vector2 point) =>
-            PlantStrashilkaMine(hero, slot, point, ItemId.MegaStrashilkaSquash, hasSquashPayload: true);
+        void ExecuteMegaStrashilkaSquash(Unit hero, int slot, Vector2 point, Vector2? originOverride = null) =>
+            PlantStrashilkaMine(hero, slot, point, ItemId.MegaStrashilkaSquash, hasSquashPayload: true, originOverride);
 
-        void PlantStrashilkaMine(Unit hero, int slot, Vector2 point, ItemId itemId, bool hasSquashPayload)
+        void PlantStrashilkaMine(Unit hero, int slot, Vector2 point, ItemId itemId, bool hasSquashPayload, Vector2? originOverride = null)
         {
             float range = ItemCatalog.CastRange(itemId);
-            var pos = MasterCore.ClampTeleportLocation(hero, point, range);
-            pos = ResolveNearestInCurrentZone(hero.Position, pos);
+            var origin = originOverride ?? hero.Position;
+            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            pos = ResolveNearestInCurrentZone(origin, pos);
 
             ConsumeItemCharge(hero, slot, itemId, 0f);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)itemId, position: pos);
@@ -294,18 +354,19 @@ namespace Fbt.Core
 
         // ── PvZ Squash ("Кабачок") ───────────────────────────────────────────
 
-        void ExecutePlantSquash(Unit hero, int slot, Vector2 point)
+        void ExecutePlantSquash(Unit hero, int slot, Vector2 point, Vector2? originOverride = null)
         {
             float range = ItemCatalog.CastRange(ItemId.Squash);
-            var pos = MasterCore.ClampTeleportLocation(hero, point, range);
-            pos = ResolveNearestInCurrentZone(hero.Position, pos);
+            var origin = originOverride ?? hero.Position;
+            var pos = ClampDeployOrigin(origin, point, MasterCore.SafeForward(hero), range);
+            pos = ResolveNearestInCurrentZone(origin, pos);
 
             ConsumeItemCharge(hero, slot, ItemId.Squash, ItemCatalog.SquashCooldown);
             EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.Squash, position: pos);
             if (!IsAuthority) return;
 
             var squash = SpawnOrReuseStrashilkaUnit(hero, Loadouts.Squash, pos);
-            var aimDir = TryDirection(hero.Position, pos, out var d, out _) ? d : MasterCore.SafeForward(hero);
+            var aimDir = TryDirection(origin, pos, out var d, out _) ? d : MasterCore.SafeForward(hero);
             Face(squash, aimDir, instant: true);
             SquashAbility.Of(squash)?.Arm(squash);
         }
@@ -416,12 +477,13 @@ namespace Fbt.Core
             return spawned;
         }
 
-        bool TryGetItemCastDirection(Unit hero, ItemId id, Vector2 point, int targetUnitId, out Vector2 dir, out bool needsTurn, out bool outOfRange)
+        bool TryGetItemCastDirection(Unit hero, ItemId id, Vector2 point, int targetUnitId, out Vector2 dir, out bool needsTurn, out bool outOfRange, Vector2? originOverride = null)
         {
             dir = default;
             needsTurn = false;
             outOfRange = false;
-            bool fp = HasFirstPersonMode(hero);
+            var origin = originOverride ?? hero.Position;
+            bool fp = HasFirstPersonMode(hero) || originOverride.HasValue;
             switch (ItemCatalog.TargetKindOf(id))
             {
                 case ItemTargetKind.UnitEnemy:
@@ -431,19 +493,19 @@ namespace Fbt.Core
                         return false;
                     float range = ItemCatalog.CastRange(id);
                     var seen = SeenPosition(hero, target);
-                    if (range > 0f && Vector2.DistanceSquared(hero.Position, seen) > range * range)
+                    if (range > 0f && Vector2.DistanceSquared(origin, seen) > range * range)
                     {
                         outOfRange = true;
                         return true;
                     }
-                    if (TryDirection(hero.Position, seen, out dir, out _))
+                    if (TryDirection(origin, seen, out dir, out _))
                         needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }
                 case ItemTargetKind.Point:
                 {
                     if (id != ItemId.BlinkDagger && id != ItemId.MegaBlinkShroom
-                        && TryDirection(hero.Position, point, out dir, out _))
+                        && TryDirection(origin, point, out dir, out _))
                         needsTurn = !fp && Vector2.Dot(SafeForward(hero), dir) < ItemCastTurnToleranceCos;
                     return true;
                 }
@@ -590,13 +652,15 @@ namespace Fbt.Core
         /// </summary>
         public bool TryGetEnemyVisionIsolation(int team, out float visionCap)
         {
-            bool isolated = false;
             visionCap = -1f;
             if (team < 0) return false;
+            EnsureAbilityCapabilities();
+            if (!anyVisionIsolation) return false;
+            bool isolated = false;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u == null || u.Kind != UnitKind.Hero || u.Team == team) continue;
+                if (u == null || !u.hasVisionIsolation || u.Kind != UnitKind.Hero || u.Team == team) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                 {
                     if (u.abilities[a].IsolatesEnemyVisionActive(u, out float cap))
@@ -769,6 +833,130 @@ namespace Fbt.Core
                 if (!u.IsAlive || u.Team != viewerTeam) continue;
                 for (int a = 0; a < u.abilities.Count; a++)
                     if (u.abilities[a].RevealsTargetWithTrueSight(u, target)) return true;
+            }
+            return false;
+        }
+
+        struct DustTrueSightZone
+        {
+            public Vector2 Center;
+            public float Radius;
+            public int Team;
+            public float Remaining;
+        }
+
+        const int MaxDustTrueSightZones = 6;
+        readonly DustTrueSightZone[] dustTrueSightZones = new DustTrueSightZone[MaxDustTrueSightZones];
+        int dustTrueSightZoneCount;
+
+        internal void RegisterDustTrueSightZone(Vector2 center, float radius, int team, float duration)
+        {
+            if (duration <= 0f || radius <= 0f) return;
+            if (dustTrueSightZoneCount >= MaxDustTrueSightZones)
+            {
+                for (int i = 1; i < dustTrueSightZoneCount; i++)
+                    dustTrueSightZones[i - 1] = dustTrueSightZones[i];
+                dustTrueSightZoneCount--;
+            }
+            dustTrueSightZones[dustTrueSightZoneCount++] = new DustTrueSightZone
+            {
+                Center = center,
+                Radius = radius,
+                Team = team,
+                Remaining = duration,
+            };
+        }
+
+        internal void StepDustTrueSightZones(float dt)
+        {
+            for (int i = dustTrueSightZoneCount - 1; i >= 0; i--)
+            {
+                dustTrueSightZones[i].Remaining -= dt;
+                if (dustTrueSightZones[i].Remaining <= Epsilon)
+                {
+                    for (int j = i + 1; j < dustTrueSightZoneCount; j++)
+                        dustTrueSightZones[j - 1] = dustTrueSightZones[j];
+                    dustTrueSightZoneCount--;
+                }
+            }
+        }
+
+        internal void ClearDustTrueSightZones() => dustTrueSightZoneCount = 0;
+
+        internal void WriteDustTrueSightZones(System.IO.BinaryWriter w)
+        {
+            w.Write((byte)dustTrueSightZoneCount);
+            for (int i = 0; i < dustTrueSightZoneCount; i++)
+            {
+                var z = dustTrueSightZones[i];
+                w.Write(z.Center.X); w.Write(z.Center.Y);
+                w.Write(z.Radius);
+                w.Write((sbyte)z.Team);
+                w.Write(z.Remaining);
+            }
+        }
+
+        internal void ReadDustTrueSightZones(System.IO.BinaryReader r)
+        {
+            byte count = r.ReadByte();
+            if (count > MaxDustTrueSightZones)
+                throw new System.IO.InvalidDataException("Bad dust true-sight zone count.");
+            dustTrueSightZoneCount = count;
+            for (int i = 0; i < count; i++)
+            {
+                float x = r.ReadSingle(), y = r.ReadSingle();
+                float rad = r.ReadSingle();
+                sbyte team = r.ReadSByte();
+                float rem = r.ReadSingle();
+                if (!float.IsFinite(x) || !float.IsFinite(y) || !(rad > 0f && rad <= 5000f)
+                    || team < -1 || team > 2 || !(rem >= 0f && rem <= 120f))
+                    throw new System.IO.InvalidDataException("Bad dust true-sight zone.");
+                dustTrueSightZones[i] = new DustTrueSightZone
+                {
+                    Center = new Vector2(x, y),
+                    Radius = rad,
+                    Team = team,
+                    Remaining = rem,
+                };
+            }
+        }
+
+        /// <summary>True if <paramref name="viewerTeam"/> has True Sight over world point <paramref name="point"/> (Sentry ward, Dust of Appearance zone, or True Sight vision aura).</summary>
+        public bool HasTrueSightAtPoint(Vector2 point, int viewerTeam)
+        {
+            if (viewerTeam < 0) return false;
+            for (int i = 0; i < dustTrueSightZoneCount; i++)
+            {
+                var z = dustTrueSightZones[i];
+                if (z.Team == viewerTeam && Vector2.DistanceSquared(z.Center, point) <= z.Radius * z.Radius)
+                    return true;
+            }
+            for (int i = 0; i < units.Count; i++)
+            {
+                var u = units[i];
+                if (!u.IsAlive || u.Team != viewerTeam || u.IsHiddenByItem) continue;
+                if (u.Kind == UnitKind.Ward)
+                {
+                    var wm = WardModifier.Of(u);
+                    if (wm != null && wm.TrueSightRadius > 0f
+                        && Vector2.DistanceSquared(u.Position, point) <= wm.TrueSightRadius * wm.TrueSightRadius)
+                        return true;
+                    continue;
+                }
+                bool grantsTrueSight = false;
+                for (int a = 0; a < u.abilities.Count; a++)
+                {
+                    if (u.abilities[a].GrantsTrueSightInVision(u))
+                    {
+                        grantsTrueSight = true;
+                        break;
+                    }
+                }
+                if (!grantsTrueSight) continue;
+                var vision = GetUnitVision(u);
+                if (vision.MaxRadius > 0f && vision.Contains(u.Position, point)
+                    && (vision.Unobstructed || Nav == null || !Nav.IsLoaded || Nav.HasLineOfSight(u.Position, point)))
+                    return true;
             }
             return false;
         }

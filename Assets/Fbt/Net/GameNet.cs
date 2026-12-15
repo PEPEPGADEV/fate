@@ -248,7 +248,11 @@ namespace Fbt.Net
             }
             FlushPendingTransportSends();
             if (Client != null && !Client.IsLocalHost && !Client.World.IsSimulationPaused)
-                Client.Remote.Advance(NetNowSeconds);
+            {
+                int perfTok = PerfSpikeTracker.BeginScope(PerfScope.NetRead);
+                try { Client.Remote.Advance(NetNowSeconds); }
+                finally { PerfSpikeTracker.EndScope(PerfScope.NetRead, perfTok); }
+            }
             if (!CanPreview && network != null && network.IsHostStarted)
                 foreach (var player in players)
                     if (player.Unit != player.HomeUnit && player.HomeUnit != null) SwitchTestHero(player, player.HomeUnit);
@@ -871,12 +875,22 @@ namespace Fbt.Net
                 var client = Client;
                 if (client == null) return;
                 clearQueuedOrders ??= queuedOrders.Clear;
-                bool applied = ApplySnapshotPacket(
-                    ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
-                    ref lastServerSnapshotTick, msg, NetNowSeconds, ActiveNav,
-                    out bool enteredMatch, clearQueuedOrders,
-                    requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch,
-                    deferReconcile: false);
+                bool applied;
+                bool enteredMatch;
+                int perfTok = PerfSpikeTracker.BeginScope(PerfScope.NetRead);
+                try
+                {
+                    applied = ApplySnapshotPacket(
+                        ref client, ref snapshots, ref hasClientMatchEpoch, ref clientMatchEpoch,
+                        ref lastServerSnapshotTick, msg, NetNowSeconds, ActiveNav,
+                        out enteredMatch, clearQueuedOrders,
+                        requireEpochAdvance: CurrentLobbyPhase != LobbyPhase.InMatch,
+                        deferReconcile: false);
+                }
+                finally
+                {
+                    PerfSpikeTracker.EndScope(PerfScope.NetRead, perfTok);
+                }
                 Client = client;
                 if (enteredMatch && CurrentLobbyPhase != LobbyPhase.InMatch) CurrentLobbyPhase = LobbyPhase.InMatch;
                 if (applied) SnapshotApplied?.Invoke();
@@ -962,18 +976,35 @@ namespace Fbt.Net
             {
                 pausedNetFrame = 0;
                 serverNetFrame++;
-                for (int i = 0; i < players.Count; i++)
-                    if (players[i].Connected)
-                        players[i].Inputs.ApplyTick(server, players[i].Unit);
-                ApplySoloUnitOrders();
-                server.Step();
+                int simTok = PerfSpikeTracker.BeginScope(PerfScope.Sim);
+                try
+                {
+                    for (int i = 0; i < players.Count; i++)
+                        if (players[i].Connected)
+                            players[i].Inputs.ApplyTick(server, players[i].Unit);
+                    ApplySoloUnitOrders();
+                    server.Step();
+                    PerfSpikeTracker.IncrementSimTicks();
+                }
+                finally
+                {
+                    PerfSpikeTracker.EndScope(PerfScope.Sim, simTok);
+                }
                 var local = FindLocalHostPlayer();
                 bool sendRemote = serverNetFrame % SnapshotChunks.TicksPerSnapshot == 0 && HasRemoteAuthenticatedPlayer();
                 if (local != null || sendRemote)
                 {
-                    SerializeServerState();
-                    if (local != null) SyncLocalHostFromBuffer(local, isTickStep: true);
-                    if (sendRemote) SendRemoteSnapshotChunks();
+                    int netTok = PerfSpikeTracker.BeginScope(PerfScope.NetWrite);
+                    try
+                    {
+                        SerializeServerState();
+                        if (local != null) SyncLocalHostFromBuffer(local, isTickStep: true);
+                        if (sendRemote) SendRemoteSnapshotChunks();
+                    }
+                    finally
+                    {
+                        PerfSpikeTracker.EndScope(PerfScope.NetWrite, netTok);
+                    }
                 }
             }
             else if (++pausedNetFrame % (Simulation.TickRate / 6) == 0)

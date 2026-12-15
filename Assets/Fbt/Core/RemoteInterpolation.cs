@@ -56,27 +56,57 @@ namespace Fbt.Core
             public readonly long Tick;
             public readonly Vector2 Position;
             public readonly Vector2 StepEndPos;
+            public readonly bool Teleported;
+            public readonly bool PortalTeleported;
 
-            public ProjectileSamplePoint(long tick, Vector2 position, Vector2 stepEndPos)
+            public ProjectileSamplePoint(long tick, Vector2 position, Vector2 stepEndPos, bool teleported, bool portalTeleported)
             {
                 Tick = tick;
                 Position = position;
                 StepEndPos = stepEndPos;
+                Teleported = teleported;
+                PortalTeleported = portalTeleported;
             }
         }
 
+        readonly struct StateEntry
+        {
+            public readonly long Tick;
+            public readonly byte[] Bytes;
+            public readonly int Length;
+            public readonly bool Pooled;
+
+            public StateEntry(long tick, byte[] bytes, int length, bool pooled)
+            {
+                Tick = tick;
+                Bytes = bytes;
+                Length = length;
+                Pooled = pooled;
+            }
+        }
+
+        const int StatePoolMinBytes = 2048;
+        const int StatePoolBucketCount = 6;
+        const int StatePoolMaxPerBucket = 8;
+        const int MaxPooledProjectileLists = 64;
+
         readonly Dictionary<int, List<SamplePoint>> history = new Dictionary<int, List<SamplePoint>>();
         readonly Dictionary<int, List<ProjectileSamplePoint>> projectileHistory = new Dictionary<int, List<ProjectileSamplePoint>>();
+        readonly List<List<ProjectileSamplePoint>> projectileListPool = new List<List<ProjectileSamplePoint>>(16);
         readonly List<int> staleProjectileIds = new List<int>(16);
         readonly Dictionary<int, (long blinkTick, long teleportTick, int comboBlink)> lastBlinks =
             new Dictionary<int, (long, long, int)>();
-        // Server states as received, oldest first; World is read from the newest one at or before RenderTick.
-        readonly List<(long tick, byte[] state)> states = new List<(long, byte[])>();
+        // Server states as received, oldest first; World is read from the newest one at or before RenderTick,
+        // and entries strictly older than worldTick are pruned immediately so snapshots don't linger into Gen2.
+        readonly List<StateEntry> states = new List<StateEntry>(16);
+        readonly List<byte[]>[] stateBufferBuckets = new List<byte[]>[StatePoolBucketCount];
         // Arrival time minus the tick's nominal time; P95 - P5 gives outlier-resistant jitter.
         readonly double[] latenessRing = new double[Window];
         readonly double[] latenessSorted = new double[Window];
         readonly ByteArrayReadStream readStream = new ByteArrayReadStream();
         readonly BinaryReader readReader;
+        readonly MemoryStream writeStream = new MemoryStream(4096);
+        readonly BinaryWriter writeWriter;
         int latenessHead;
         int latenessCount;
         int consecutiveShiftSamples;
@@ -90,17 +120,21 @@ namespace Fbt.Core
         bool inFreezeBurst;
         long latestTick = -1;
         long worldTick = -1;
+        int recordedSnapshots;
         bool livePaused;
         sbyte livePauseTeam = -1;
 
         public RemoteInterpolation()
         {
             readReader = new BinaryReader(readStream, System.Text.Encoding.UTF8, leaveOpen: true);
+            writeWriter = new BinaryWriter(writeStream, System.Text.Encoding.UTF8, leaveOpen: true);
         }
 
         public double DelayTicks { get; private set; } = MinDelayTicks + MarginTicks;
         public double RenderTick { get; private set; } = double.NaN;
         public bool IsStarving { get; private set; }
+        internal int BufferedStateCount => states.Count;
+        internal int PooledProjectileListCount => projectileListPool.Count;
 
         /// <summary>
         /// The server state at the render tick (the newest received at or before it): all units on remote clients
@@ -151,13 +185,18 @@ namespace Fbt.Core
         internal void ResetForControlSwitch(Simulation world, int ownUnitId, double now, byte[] rawState)
         {
             history.Clear();
+            foreach (var list in projectileHistory.Values)
+                ReturnProjectileList(list);
             projectileHistory.Clear();
             lastBlinks.Clear();
+            for (int i = 0; i < states.Count; i++)
+                ReleaseStateEntry(states[i]);
             states.Clear();
             NotifyPaused();
             DelayTicks = MinDelayTicks + MarginTicks;
             latestTick = -1;
             worldTick = -1;
+            recordedSnapshots = 0;
             RecordCore(world, now, rawState);
             double targetTick = Math.Max(0.0, world.Tick - DelayTicks);
             RenderTick = double.IsNaN(RenderTick) ? targetTick : Math.Min(world.Tick, Math.Max(RenderTick, targetTick));
@@ -201,12 +240,21 @@ namespace Fbt.Core
             {
                 var p = worldProjectiles[pIdx];
                 if (!projectileHistory.TryGetValue(p.Id, out var pSamples))
-                    projectileHistory[p.Id] = pSamples = new List<ProjectileSamplePoint>(HistoryLength + 1);
+                    projectileHistory[p.Id] = pSamples = RentProjectileList();
                 float scale = (world.GetUnit(p.SourceId)?.TimeScaleFor(TimeChannel.Projectile) ?? world.GlobalTimeScale) * p.Clock.Scale;
                 float dt = Math.Min(Simulation.TickDt * scale, Math.Max(0f, p.Duration - p.Elapsed));
                 float stepDist = Math.Min(p.CurrentSpeed * dt, Math.Max(0f, p.Distance - p.Traveled));
                 Vector2 stepEndPos = p.Position + p.Direction * stepDist;
-                pSamples.Add(new ProjectileSamplePoint(world.Tick, p.Position, stepEndPos));
+                bool projTeleported = false;
+                if (pSamples.Count > 0)
+                {
+                    var prev = pSamples[pSamples.Count - 1];
+                    long dtTicks = Math.Max(1L, Math.Min(6L, world.Tick - prev.Tick));
+                    float maxMove = Math.Max(220f, p.CurrentSpeed * dtTicks * Simulation.TickDt * 2.5f);
+                    projTeleported = (!prev.PortalTeleported && p.PortalTeleported)
+                        || Vector2.DistanceSquared(prev.Position, p.Position) > maxMove * maxMove;
+                }
+                pSamples.Add(new ProjectileSamplePoint(world.Tick, p.Position, stepEndPos, projTeleported, p.PortalTeleported));
                 if (pSamples.Count > HistoryLength) pSamples.RemoveAt(0);
             }
             if (projectileHistory.Count > 0 && (world.Tick & 15) == 0)
@@ -220,21 +268,41 @@ namespace Fbt.Core
                         staleProjectileIds.Add(kv.Key);
                 }
                 for (int i = 0; i < staleProjectileIds.Count; i++)
-                    projectileHistory.Remove(staleProjectileIds[i]);
+                {
+                    int staleId = staleProjectileIds[i];
+                    if (projectileHistory.TryGetValue(staleId, out var staleList))
+                    {
+                        projectileHistory.Remove(staleId);
+                        ReturnProjectileList(staleList);
+                    }
+                }
             }
 
-            byte[] stateBytes = rawState;
-            if (stateBytes == null)
+            StateEntry entry;
+            if (rawState != null)
             {
-                var stream = new MemoryStream();
-                using (var w = new BinaryWriter(stream)) world.WriteState(w);
-                stateBytes = stream.ToArray();
+                entry = new StateEntry(world.Tick, rawState, rawState.Length, pooled: false);
             }
-            states.Add((world.Tick, stateBytes));
-            if (states.Count > HistoryLength) states.RemoveAt(0);
+            else
+            {
+                writeStream.SetLength(0);
+                world.WriteState(writeWriter);
+                writeWriter.Flush();
+                int len = (int)writeStream.Length;
+                byte[] buf = RentStateBuffer(len, out bool pooled);
+                Buffer.BlockCopy(writeStream.GetBuffer(), 0, buf, 0, len);
+                entry = new StateEntry(world.Tick, buf, len, pooled);
+            }
+            states.Add(entry);
+            recordedSnapshots++;
+            if (states.Count > HistoryLength)
+            {
+                ReleaseStateEntry(states[0]);
+                states.RemoveAt(0);
+            }
             // Hydrate Remote.World unconditionally on the first snapshot so joiners, reconnects, and spectators
             // see the world and HUD immediately instead of waiting DelayTicks for RenderTick to cross the first tick.
-            if (worldTick < 0) LoadState(world.Tick, stateBytes);
+            if (worldTick < 0) LoadState(entry.Tick, entry.Bytes, entry.Length);
             // Paused snapshots never advance the jitter window or spike DelayTicks.
             if (world.Paused) return;
 
@@ -363,7 +431,7 @@ namespace Fbt.Core
                 {
                     RenderTick = latestTick;
                     // Only flag starvation once we have at least 2 snapshots and genuinely outran the newest sample.
-                    if (states.Count >= 2 && candidate > latestTick + 0.05)
+                    if (recordedSnapshots >= 2 && candidate > latestTick + 0.05)
                     {
                         starved = true;
                         if (now - lastUnderflowBumpNow >= Simulation.TickDt)
@@ -392,16 +460,16 @@ namespace Fbt.Core
         {
             for (int i = states.Count - 1; i >= 0; i--)
             {
-                var (tick, state) = states[i];
-                if (tick > RenderTick) continue;
-                if (tick > worldTick) LoadState(tick, state);
+                var entry = states[i];
+                if (entry.Tick > RenderTick) continue;
+                if (entry.Tick > worldTick) LoadState(entry.Tick, entry.Bytes, entry.Length);
                 return;
             }
         }
 
-        void LoadState(long tick, byte[] state)
+        void LoadState(long tick, byte[] state, int length)
         {
-            readStream.Reset(state, 0, state.Length);
+            readStream.Reset(state, 0, length);
             try
             {
                 World.ReadState(readReader);
@@ -414,6 +482,82 @@ namespace Fbt.Core
             World.Paused = livePaused;
             World.PauseTeam = livePauseTeam;
             worldTick = tick;
+            PruneStatesBefore(tick);
+        }
+
+        void PruneStatesBefore(long minTick)
+        {
+            int drop = 0;
+            while (drop < states.Count && states[drop].Tick < minTick)
+            {
+                ReleaseStateEntry(states[drop]);
+                drop++;
+            }
+            if (drop > 0)
+                states.RemoveRange(0, drop);
+        }
+
+        static int BucketIndexForSize(int size)
+        {
+            int cap = StatePoolMinBytes;
+            for (int i = 0; i < StatePoolBucketCount; i++)
+            {
+                if (size <= cap) return i;
+                cap <<= 1;
+            }
+            return -1;
+        }
+
+        byte[] RentStateBuffer(int minLength, out bool pooled)
+        {
+            int bucketIdx = BucketIndexForSize(minLength);
+            if (bucketIdx < 0)
+            {
+                pooled = false;
+                return new byte[minLength];
+            }
+            pooled = true;
+            var bucket = stateBufferBuckets[bucketIdx];
+            if (bucket != null && bucket.Count > 0)
+            {
+                int last = bucket.Count - 1;
+                var buf = bucket[last];
+                bucket.RemoveAt(last);
+                return buf;
+            }
+            return new byte[StatePoolMinBytes << bucketIdx];
+        }
+
+        void ReleaseStateEntry(in StateEntry entry)
+        {
+            if (!entry.Pooled || entry.Bytes == null) return;
+            int bucketIdx = BucketIndexForSize(entry.Bytes.Length);
+            if (bucketIdx < 0 || entry.Bytes.Length != (StatePoolMinBytes << bucketIdx)) return;
+            var bucket = stateBufferBuckets[bucketIdx];
+            if (bucket == null) stateBufferBuckets[bucketIdx] = bucket = new List<byte[]>(StatePoolMaxPerBucket);
+            if (bucket.Count < StatePoolMaxPerBucket)
+                bucket.Add(entry.Bytes);
+        }
+
+        List<ProjectileSamplePoint> RentProjectileList()
+        {
+            if (projectileListPool.Count > 0)
+            {
+                int last = projectileListPool.Count - 1;
+                var list = projectileListPool[last];
+                projectileListPool.RemoveAt(last);
+                list.Clear();
+                return list;
+            }
+            return new List<ProjectileSamplePoint>(HistoryLength + 1);
+        }
+
+        void ReturnProjectileList(List<ProjectileSamplePoint> list)
+        {
+            if (list == null) return;
+            list.Clear();
+            if (projectileListPool.Count < MaxPooledProjectileLists)
+                projectileListPool.Add(list);
         }
 
         public bool TryGetPosition(int unitId, out Vector2 position) => Sample(unitId, RenderTick, out position, out _);
@@ -455,6 +599,11 @@ namespace Fbt.Core
             }
             var s0 = samples[i - 1];
             var s1 = samples[i];
+            if (s1.Teleported)
+            {
+                position = RenderTick >= s1.Tick ? s1.Position : s0.Position;
+                return true;
+            }
             float alpha = (float)((RenderTick - s0.Tick) / (s1.Tick - s0.Tick));
             position = Vector2.Lerp(s0.Position, s1.Position, alpha);
             return true;

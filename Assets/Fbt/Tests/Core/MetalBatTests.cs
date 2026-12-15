@@ -610,13 +610,13 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.AddTalentCurrency(mb, TalentTier.Red, 1));
             Assert.IsTrue(sim.UnlockTalent(mb, MetalBatTalents.UnbrokenSpirit));
 
-            // 1. Unbroken Spirit raises Fighting Spirit cap to 150, adds +1 extra STR/10 Spirit (+2.5 total = +37.5 STR),
-            //    and grants up to +15% Magic Resistance (no incoming DR).
+            // 1. Unbroken Spirit raises Fighting Spirit cap to 150, adds +0.5 extra STR/10 Spirit (+2.0 total = +30 STR),
+            //    and grants up to +10% Magic Resistance (no incoming DR).
             Assert.AreEqual(150f, d.MaxSpirit(mb), 1e-3f, "Unbroken Spirit must raise Fighting Spirit cap to 150.");
             d.FillMaxSpirit(sim, mb);
             Assert.AreEqual(150f, d.Spirit, 1e-3f);
-            Assert.AreEqual(72f + 37.5f, mb.Strength, 0.2f, "Unbroken Spirit at 150 Spirit must grant +37.5 STR (+2.5 per 10).");
-            Assert.AreEqual(0.40f, mb.MagicResistance, 1e-3f, "Unbroken Spirit at 150 Spirit must grant +15% MR (0.25 -> 0.40).");
+            Assert.AreEqual(72f + 30f, mb.Strength, 0.2f, "Unbroken Spirit at 150 Spirit must grant +30 STR (+2.0 per 10).");
+            Assert.AreEqual(0.35f, mb.MagicResistance, 1e-3f, "Unbroken Spirit at 150 Spirit must grant +10% MR (0.25 -> 0.35).");
             Assert.AreEqual(0f, mb.IncomingDamageReduction, 1e-4f, "Unbroken Spirit must no longer grant IncomingDamageReduction.");
             Assert.IsTrue(sim.TryGetResourceBar(mb, out var bar));
             Assert.AreEqual(150f, bar.Max, 1e-3f);
@@ -664,10 +664,18 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(MetalBatUnbrokenStage.Stance, MetalBatTUnbroken.Of(mirrorStance.GetUnit(mb.Id)).Stage);
             CollectionAssert.AreEqual(snapStance, Snapshot(mirrorStance));
 
-            // Enemy damages Metal Bat during Stance -> hit negated, teleports behind enemy, starts 0.58 s Windup with LVL 3 defense!
+            // Enemy hits below 75 damage do NOT proc counter stance; exact 75+ damage negates hit, teleports behind enemy, starts 0.58 s Windup with LVL 3 defense!
+            Assert.AreEqual(75f, tUnbroken.CounterMinDamage, 1e-4f);
+            float hpBeforeChip = mb.Health;
+            Assert.AreEqual(74f, sim.ApplyDamage(enemy, mb, 74f), 0.01f, "Hits below 75 damage must pass through without proccing T Unbroken.");
+            Assert.AreEqual(hpBeforeChip - 74f, mb.Health, 0.01f);
+            Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage, "74 damage must leave T Unbroken in Stance.");
+            Assert.AreEqual(0f, mb.Position.X, 1e-3f, "74 damage must not teleport Metal Bat.");
+
+            d.Spirit = 40f;
             float hpBeforeCounter = mb.Health;
-            float dealtCountered = sim.ApplyDamage(enemy, mb, 350f);
-            Assert.AreEqual(0f, dealtCountered, 1e-4f, "Counter stance must negate incoming enemy damage.");
+            float dealtCountered = sim.ApplyDamage(enemy, mb, 75f);
+            Assert.AreEqual(0f, dealtCountered, 1e-4f, "Counter stance must negate incoming enemy damage >= 75.");
             Assert.AreEqual(hpBeforeCounter, mb.Health, 1e-3f);
             Assert.AreEqual(MetalBatUnbrokenStage.Windup, tUnbroken.Stage);
             Assert.Less(mb.Position.X, enemy.Position.X, "Counter proc must teleport Metal Bat behind enemy's back.");

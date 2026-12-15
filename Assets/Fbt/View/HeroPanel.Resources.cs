@@ -78,6 +78,7 @@ namespace Fbt.View
                     : res.Style == ResourceBarStyle.Destruction ? HudTheme.DestructionFill
                     : res.Style == ResourceBarStyle.FightingSpirit ? HudTheme.FightingSpiritFill
                     : res.Style == ResourceBarStyle.Vengeance ? HudTheme.VengeanceFill
+                    : res.Style == ResourceBarStyle.Barrier ? HudTheme.BarrierFill
                     : HudTheme.ManaFill;
                 var reserve = res.Style == ResourceBarStyle.Seals || res.Style == ResourceBarStyle.Destruction
                     ? new Color(0.85f, 0.24f, 0.29f, 0.35f)
@@ -89,7 +90,9 @@ namespace Fbt.View
                                 ? new Color(0.78f, 0.85f, 0.94f, 0.38f)
                                 : res.Style == ResourceBarStyle.Vengeance
                                     ? new Color(0.74f, 0.34f, 1f, 0.42f)
-                                    : new Color(0.27f, 0.60f, 0.84f, 0.35f);
+                                    : res.Style == ResourceBarStyle.Barrier
+                                        ? new Color(0.96f, 0.82f, 0.34f, 0.40f)
+                                        : new Color(0.27f, 0.60f, 0.84f, 0.35f);
                 bar.SetColor(fill, reserve);
             }
 
@@ -128,6 +131,11 @@ namespace Fbt.View
                 else if (res.Style == ResourceBarStyle.Vengeance)
                 {
                     label.text = $"МЕСТЬ   {Mathf.RoundToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
+                }
+                else if (res.Style == ResourceBarStyle.Barrier)
+                {
+                    string barPrefix = res.Threshold1 > 0f ? "БАРЬЕР (СЛОМАН)" : "БАРЬЕР";
+                    label.text = $"{barPrefix}   {Mathf.CeilToInt(res.Value)} / {Mathf.RoundToInt(res.Max)}";
                 }
                 else
                 {

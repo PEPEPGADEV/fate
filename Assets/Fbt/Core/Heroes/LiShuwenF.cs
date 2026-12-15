@@ -122,6 +122,7 @@ namespace Fbt.Core
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => LiShuwenTalents.EffectiveSkillLevel(caster, CombatLevel);
         public override float RangeHint => TornadoLength;
+        public override bool IsCounterAbility(Unit caster) => true;
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
             if (Stage == LiShuwenFStage.Stance && StanceDuration > 1e-4f)

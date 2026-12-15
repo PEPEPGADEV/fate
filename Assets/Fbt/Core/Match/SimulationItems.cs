@@ -86,12 +86,31 @@ namespace Fbt.Core
 
         public const float ItemCastTurnToleranceCos = 0.98f;
 
+        IHiddenItemCastOriginAbility FindHiddenItemCastOrigin(Unit unit, ItemId id)
+        {
+            if (unit == null) return null;
+            for (int i = 0; i < unit.abilities.Count; i++)
+                if (unit.abilities[i] is IHiddenItemCastOriginAbility h && h.CanCastItemWhileHidden(this, unit, id))
+                    return h;
+            return null;
+        }
+
+        public bool CanCastHiddenItem(Unit unit, ItemId id) => FindHiddenItemCastOrigin(unit, id) != null;
+
+        public bool TryGetItemCastOrigin(Unit unit, ItemId id, Vector2 targetPoint, out Vector2 origin)
+        {
+            var hiddenAb = FindHiddenItemCastOrigin(unit, id);
+            if (hiddenAb != null && hiddenAb.TryGetHiddenItemCastOrigin(this, unit, targetPoint, out origin, out _))
+                return true;
+            origin = unit != null ? unit.Position : default;
+            return unit != null;
+        }
+
         public bool UseItem(Unit unit, int slot, Vector2 point = default, int targetUnitId = -1)
         {
             if (IsSimulationPaused) return false;
             if (unit == null || unit.Kind != UnitKind.Hero || !unit.IsAlive || unit.IsStunned
                 || unit.IsSilenced || unit.IsComboProtected
-                || unit.HasActionBlocker || unit.HasOrderBlockingAbility
                 || VanishStepModifier.Of(unit) != null)
                 return false;
             if (slot < 0 || slot >= ItemCatalog.MainSlotCount) return false;
@@ -102,22 +121,41 @@ namespace Fbt.Core
             if (IsBenchedInDuel(unit) && !ItemCatalog.IsDuelExclusiveItem(item.Id)) return false;
             if (Rounds.InBuyPhase && !ItemCatalog.UsableInBuyPhase(item.Id)) return false;
 
+            bool blockedByAction = unit.HasActionBlocker || unit.HasOrderBlockingAbility;
+            IHiddenItemCastOriginAbility hiddenOriginAb = null;
+            bool usingHiddenOrigin = false;
+            Vector2 hiddenOrigin = default;
+            Vector2 hiddenDefaultFwd = default;
+            if (blockedByAction)
+            {
+                hiddenOriginAb = FindHiddenItemCastOrigin(unit, item.Id);
+                if (hiddenOriginAb == null || !hiddenOriginAb.TryGetHiddenItemCastOrigin(this, unit, point, out hiddenOrigin, out hiddenDefaultFwd))
+                    return false;
+                usingHiddenOrigin = true;
+            }
+
             if (item.Id == ItemId.Bat && BatRecastModifier.Of(unit) is BatRecastModifier batRecast && batRecast.CanRecastNow)
-                return ExecuteBatRecast(unit, batRecast);
+                return !usingHiddenOrigin && ExecuteBatRecast(unit, batRecast);
 
             if (!item.IsReady) return false;
 
             if (ItemCatalog.IsImmediate(item.Id))
-                return ExecuteImmediateItem(unit, slot, item.Id, point, targetUnitId);
+            {
+                bool ok = ExecuteImmediateItem(unit, slot, item.Id, point, targetUnitId, usingHiddenOrigin ? hiddenOrigin : (Vector2?)null);
+                if (ok && usingHiddenOrigin) hiddenOriginAb.OnHiddenItemCast(this, unit, item.Id, hiddenOrigin);
+                return ok;
+            }
 
             if (unit.Casting != null || unit.Dash != null || unit.LockRemaining > 0f)
                 return false;
-            if (!TryGetItemCastDirection(unit, item.Id, point, targetUnitId, out var dir, out bool needsTurn, out bool outOfRange))
+            Vector2? originOpt = usingHiddenOrigin ? hiddenOrigin : (Vector2?)null;
+            if (!TryGetItemCastDirection(unit, item.Id, point, targetUnitId, out var dir, out bool needsTurn, out bool outOfRange, originOpt))
                 return false;
+            if (usingHiddenOrigin) needsTurn = false;
 
             if (outOfRange)
             {
-                if (HasFirstPersonMode(unit)) return false;
+                if (usingHiddenOrigin || HasFirstPersonMode(unit)) return false;
                 var target = GetUnit(targetUnitId);
                 if (target == null) return false;
                 if (IssueMove(unit, target.Position) && unit.MoveTarget.HasValue)
@@ -131,10 +169,13 @@ namespace Fbt.Core
                 return false;
             }
 
-            unit.MoveTarget = null;
-            unit.AttackWardId = -1;
-            unit.AttackSwingRemaining = 0f;
-            unit.ClearPendingCast();
+            if (!usingHiddenOrigin)
+            {
+                unit.MoveTarget = null;
+                unit.AttackWardId = -1;
+                unit.AttackSwingRemaining = 0f;
+                unit.ClearPendingCast();
+            }
 
             if (needsTurn)
             {
@@ -147,11 +188,13 @@ namespace Fbt.Core
             }
 
             unit.ClearPendingItem();
-            if (dir != default) Face(unit, dir, instant: HasFirstPersonMode(unit));
-            return ExecuteNonImmediateItem(unit, slot, item.Id, point, targetUnitId);
+            if (!usingHiddenOrigin && dir != default) Face(unit, dir, instant: HasFirstPersonMode(unit));
+            bool nonImmOk = ExecuteNonImmediateItem(unit, slot, item.Id, point, targetUnitId, originOpt, hiddenDefaultFwd);
+            if (nonImmOk && usingHiddenOrigin) hiddenOriginAb.OnHiddenItemCast(this, unit, item.Id, hiddenOrigin);
+            return nonImmOk;
         }
 
-        bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId)
+        bool ExecuteImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId, Vector2? originOverride = null)
         {
             bool executed;
             switch (id)
@@ -197,7 +240,7 @@ namespace Fbt.Core
                     executed = ExecuteContract(unit, slot, targetUnitId);
                     break;
                 case ItemId.DustOfAppearance:
-                    ExecuteDustOfAppearance(unit, slot);
+                    ExecuteDustOfAppearance(unit, slot, originOverride);
                     executed = true;
                     break;
                 case ItemId.DuelTagIn:
@@ -216,27 +259,28 @@ namespace Fbt.Core
             return executed;
         }
 
-        bool ExecuteNonImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId)
+        bool ExecuteNonImmediateItem(Unit unit, int slot, ItemId id, Vector2 point, int targetUnitId,
+            Vector2? originOverride = null, Vector2 defaultForward = default)
         {
             bool executed;
             switch (id)
             {
                 case ItemId.PigBrick:
-                    executed = ExecutePigBrick(unit, slot, targetUnitId);
+                    executed = ExecutePigBrick(unit, slot, targetUnitId, originOverride);
                     break;
                 case ItemId.PigBrickPoint:
                     BreakInvisForItem(unit);
-                    ExecutePigBrickPoint(unit, slot, point);
+                    ExecutePigBrickPoint(unit, slot, point, originOverride, defaultForward);
                     executed = true;
                     break;
                 case ItemId.FatePig:
                     BreakInvisForItem(unit);
-                    ExecuteFatePig(unit, slot, point);
+                    ExecuteFatePig(unit, slot, point, originOverride, defaultForward);
                     executed = true;
                     break;
                 case ItemId.MegaPigShroom:
                     BreakInvisForItem(unit);
-                    ExecuteMegaPigShroom(unit, slot, point);
+                    ExecuteMegaPigShroom(unit, slot, point, originOverride, defaultForward);
                     executed = true;
                     break;
                 case ItemId.VanishStep:
@@ -252,22 +296,22 @@ namespace Fbt.Core
                 case ItemId.WardObserver:
                 case ItemId.WardSentry:
                     BreakInvisForItem(unit);
-                    ExecutePlantWard(unit, slot, id, point);
+                    ExecutePlantWard(unit, slot, id, point, originOverride);
                     executed = true;
                     break;
                 case ItemId.Strashilka:
                     BreakInvisForItem(unit);
-                    ExecuteStrashilka(unit, slot, point);
+                    ExecuteStrashilka(unit, slot, point, originOverride);
                     executed = true;
                     break;
                 case ItemId.MegaStrashilkaSquash:
                     BreakInvisForItem(unit);
-                    ExecuteMegaStrashilkaSquash(unit, slot, point);
+                    ExecuteMegaStrashilkaSquash(unit, slot, point, originOverride);
                     executed = true;
                     break;
                 case ItemId.Squash:
                     BreakInvisForItem(unit);
-                    ExecutePlantSquash(unit, slot, point);
+                    ExecutePlantSquash(unit, slot, point, originOverride);
                     executed = true;
                     break;
                 case ItemId.BlinkDagger:
@@ -374,19 +418,21 @@ namespace Fbt.Core
             return true;
         }
 
-        void ExecuteDustOfAppearance(Unit hero, int slot)
+        void ExecuteDustOfAppearance(Unit hero, int slot, Vector2? originOverride = null)
         {
+            var origin = originOverride ?? hero.Position;
             ConsumeItemCharge(hero, slot, ItemId.DustOfAppearance, ItemCatalog.DustCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DustOfAppearance, position: hero.Position);
-            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DustOfAppearance, position: hero.Position);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.DustOfAppearance, position: origin);
+            EmitEvent(hero.Id, SimEventKind.ItemEffect, (int)ItemId.DustOfAppearance, position: origin);
             if (!IsAuthority) return;
 
+            RegisterDustTrueSightZone(origin, ItemCatalog.DustRadius, hero.Team, ItemCatalog.DustDuration);
             float r2 = ItemCatalog.DustRadius * ItemCatalog.DustRadius;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
                 if (!u.IsTargetable || u.Team == hero.Team) continue;
-                if (Vector2.DistanceSquared(hero.Position, SeenPosition(hero, u)) > r2) continue;
+                if (Vector2.DistanceSquared(origin, SeenPosition(hero, u)) > r2) continue;
                 float dur = ItemCatalog.DustDuration * (HasUpgradedLenStealth(u) ? 0.5f : 1f);
                 DustRevealModifier existing = null;
                 for (int m = 0; m < u.modifiers.Count; m++)
@@ -437,52 +483,57 @@ namespace Fbt.Core
         }
         // ── Pig Brick / Point / Fate Pig (items/pig_brick.lua) ───────────────
 
-        bool ExecutePigBrick(Unit hero, int slot, int targetUnitId)
+        bool ExecutePigBrick(Unit hero, int slot, int targetUnitId, Vector2? originOverride = null)
         {
+            var origin = originOverride ?? hero.Position;
             var target = GetUnit(targetUnitId);
             if (!CanHitEnemy(hero, target, isDirect: true) || IsCamouflagedFrom(target, hero) || !IsVisibleTo(target, hero))
                 return false;
             float range = ItemCatalog.CastRange(ItemId.PigBrick);
-            if (Vector2.DistanceSquared(hero.Position, SeenPosition(hero, target)) > range * range)
+            if (Vector2.DistanceSquared(origin, SeenPosition(hero, target)) > range * range)
                 return false;
 
             BreakInvisForItem(hero);
             var p = ProjectileParams.Tracking(target.Id, ItemCatalog.PigBrickRadius,
                 BoostItemCombatLevel(hero, ItemCatalog.CombatLevelOf(ItemId.PigBrick)));
             LaunchTrackingProjectile(hero, null, target, ItemCatalog.PigBrickSpeed,
-                ItemCatalog.PigBrickLifetime, p, sourceItem: ItemId.PigBrick);
+                ItemCatalog.PigBrickLifetime, p, origin: origin, sourceItem: ItemId.PigBrick);
             ConsumeItemCharge(hero, slot, ItemId.PigBrick, ItemCatalog.PigBrickCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.PigBrick);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.PigBrick, position: origin);
             return true;
         }
 
-        void ExecutePigBrickPoint(Unit hero, int slot, Vector2 point)
+        void ExecutePigBrickPoint(Unit hero, int slot, Vector2 point, Vector2? originOverride = null, Vector2 defaultForward = default)
         {
-            var dir = TryDirection(hero.Position, point, out var d, out _) ? d : MasterCore.SafeForward(hero);
+            var origin = originOverride ?? hero.Position;
+            var fallback = defaultForward.LengthSquared() > 1e-4f ? defaultForward : MasterCore.SafeForward(hero);
+            var dir = TryDirection(origin, point, out var d, out _) ? d : fallback;
             float dist = ItemCatalog.PigBrickPointDistance;
             float speed = ItemCatalog.PigBrickSpeed;
             var p = ProjectileParams.Linear(ItemCatalog.PigBrickRadius,
                 BoostItemCombatLevel(hero, ItemCatalog.CombatLevelOf(ItemId.PigBrickPoint)), destroyOnHit: true);
-            LaunchProjectile(hero, null, dir, speed, dist, dist / Math.Max(1f, speed) + 0.1f, p, sourceItem: ItemId.PigBrickPoint);
+            LaunchProjectile(hero, null, dir, speed, dist, dist / Math.Max(1f, speed) + 0.1f, p, origin: origin, sourceItem: ItemId.PigBrickPoint);
             ConsumeItemCharge(hero, slot, ItemId.PigBrickPoint, ItemCatalog.PigBrickCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.PigBrickPoint);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)ItemId.PigBrickPoint, position: origin);
         }
 
-        void ExecuteFatePig(Unit hero, int slot, Vector2 point) =>
-            LaunchFatePigItem(hero, slot, point, ItemId.FatePig);
+        void ExecuteFatePig(Unit hero, int slot, Vector2 point, Vector2? originOverride = null, Vector2 defaultForward = default) =>
+            LaunchFatePigItem(hero, slot, point, ItemId.FatePig, originOverride, defaultForward);
 
-        void ExecuteMegaPigShroom(Unit hero, int slot, Vector2 point) =>
-            LaunchFatePigItem(hero, slot, point, ItemId.MegaPigShroom);
+        void ExecuteMegaPigShroom(Unit hero, int slot, Vector2 point, Vector2? originOverride = null, Vector2 defaultForward = default) =>
+            LaunchFatePigItem(hero, slot, point, ItemId.MegaPigShroom, originOverride, defaultForward);
 
-        void LaunchFatePigItem(Unit hero, int slot, Vector2 point, ItemId itemId)
+        void LaunchFatePigItem(Unit hero, int slot, Vector2 point, ItemId itemId, Vector2? originOverride = null, Vector2 defaultForward = default)
         {
-            var dir = TryDirection(hero.Position, point, out var d, out _) ? d : MasterCore.SafeForward(hero);
+            var origin = originOverride ?? hero.Position;
+            var fallback = defaultForward.LengthSquared() > 1e-4f ? defaultForward : MasterCore.SafeForward(hero);
+            var dir = TryDirection(origin, point, out var d, out _) ? d : fallback;
             float speed = ItemCatalog.FatePigSpeed;
             float duration = ItemCatalog.FatePigChargeTime;
             var p = ProjectileParams.Linear(64f, ItemCatalog.CombatLevelOf(itemId), destroyOnHit: false);
-            LaunchProjectile(hero, null, dir, speed, speed * duration * 2f, duration, p, sourceItem: itemId);
+            LaunchProjectile(hero, null, dir, speed, speed * duration * 2f, duration, p, origin: origin, sourceItem: itemId);
             ConsumeItemCharge(hero, slot, itemId, ItemCatalog.FatePigCooldown);
-            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)itemId);
+            EmitEvent(hero.Id, SimEventKind.ItemUse, (int)itemId, position: origin);
         }
 
         float EstimateItemProjectileHitDamage(Unit source, Projectile p, Unit target)

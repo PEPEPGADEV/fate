@@ -853,12 +853,40 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     without an extra ID list while removing the modifier on `> LVL` dash break lets high-LVL dashes escape
     cleanly. View reuses `BaseZoneView`'s terrain-draped `Fbt/BaseZoneGround` and `Fbt/BaseZoneBarrier`
     meshes/shaders instead of duplicating cylinder geometry.
+- 2026-12-14 — Playable Bruno Bucciarati, Sticky Fingers Stand, full Q–G kit & 14-node talent tree
+  (`Loadouts.Bruno`, `Loadouts.BrunoStand`, `BrunoStand.cs`, `BrunoStandBarrier.cs`, `BrunoQ.cs`,
+  `BrunoW.cs`, `BrunoE.cs`, `BrunoD.cs`, `BrunoR.cs`, `BrunoT.cs`, `BrunoTArrivederci.cs`,
+  `BrunoCombo.cs`, `BrunoTalents.cs`, `BrunoTalentModifiers.cs`, `AbilityRoles.cs`,
+  `UnitViews.Bruno.cs`, `BrunoZipperVfx.cs`, `BrunoBodyZipperVfx.cs`):
+  - **Shared-HP Stand companion (`Unit.SharesOwnerHealth`, `IBasicAttackProxyAbility`)**: Sticky
+    Fingers spawns as a targetable `UnitKind.Decoy` (`40%` MR vs Bruno's `0%` MR, `500` u leash,
+    independent stuns, unified teleports) sharing Bruno's HP pool; dashes/projectiles hit only the
+    first contacted member while same-tick simultaneous AoE splits `50% / 50%` across both (incl.
+    `Simulation.TrySplitSharedPairBlockedHit`), and Sticky Fingers executes melee
+    auto-attacks while active.
+  - **Surface portals, vector Q/W, staggered E, frontal D barrier & Arrivederci**: `BrunoD` (slot F)
+    anchors up to `3` (`4` with `BrunoTalents.DeepPocket`) ground/3D-wall portals via
+    `ISurfaceAnchorAbility` / `IGroundZoneInteractAbility` / `IAllyGroundZoneInteractAbility` /
+    `IProjectilePortalRedirectAbility` / `IHiddenItemCastOriginAbility`; `BrunoQ` supports portal-to-portal
+    vector casts (`IVectorBounceAbility.VectorPreviewStartsAtHit`); `BrunoW` lays an interactive
+    ground track with mid-ride Q kick / W reverse; `BrunoE` / `BrunoEUnzip` attach 3 staggered rifts
+    (`0.10` s apart); `BrunoStandBarrier` (slot D) provides a `180`-degree LVL 1 frontal barrier
+    (`25%` Max HP) whose barrier pool still absorbs frontal LVL 2+ hits before overflow via
+    `Simulation.RecordBlockedBarrierDamage`; `BrunoT` punishes airborne enemies (`3` stacks →
+    `BrunoTArrivederci` with non-lethal upward barrage + lethal zipper shatter); `BrunoZipperMarkModifier`
+    uses `0.50` s `BrunoZipperMarkModifier.DetonateGraceRemaining` before distance detonation.
+- 2026-12-14 — Metal Bat & Ricardo `>= 75` counter threshold, Metal Bat Red 1 tuning & post-death bat fix
+  (`MetalBatT.cs`, `MetalBatTalents.cs`, `RicardoF.cs`, `metal_bat.fbtmodel.json`, `Bodygroups.cs`,
+  `UnitViews.StatusFx.cs`): unified `>= 75` minimum damage for `MetalBatTUnbroken.CounterMinDamage`
+  and `RicardoF.CounterMinDamage` (incl. `RicardoDFamily`), trimmed `MetalBatTalents.UnbrokenSpirit`
+  (`15% → 10%` max MR, `2.5 → 2.0` STR per 10 Spirit), and added `Bodygroups.ResetToDefaults` plus
+  frame-0 bat visibility in `metal_bat.fbtmodel.json` so `mesh_bat_dropped` never floats after respawn.
 - 2026-12-15 — Master Len upgraded R (`LenSleepOrb`, `LenSnowstorm`, `LenSleepMarkModifier`,
   `LenSleepSightModifier`, `LenSnowstormDebuffModifier`, `MapNavGrid.ZoneSnow`, `LenSnowArenaView`): adapted WC3
   `jo_fbt` White Len Fantasy·Bubble (`'A048'`, `TX_paomo1.mdx`, `tx_paomo2213.mdx`, `SleepSpecialArt.mdx`,
   `SleepTarget.mdx`, `0.70` s windup synced to `spell8` hand-thrust frame `f=439`, wall/enemy-piercing orb) into Len's
   Master-Upgrade slot R (cat-only cast that exits cat form, `120` s CD, `0` seals) with a `3` s `-75%` per-target sight
-  debuff against Len's Hero (`LenSleepSightModifier`), styled "Zzz" mark (`Ability.TargetMarkLabel` /
+  debuff against Len's Hero (`LenSleepSightModifier`), matching `3` s "Zzz" mark (`Ability.TargetMarkLabel` /
   `Ability.TargetMarkStyleClass`), and an R2 recast (`1000` u range centered on Len's Hero, `360` s separate CD)
   playing a `1.25` s mirror-shatter cinematic (`LenSnowstormStage.Intro`, `LenSnowstormIntroModifier` via
   `Modifier.GrantsComboProtection` + `LenSnowstormIntroModifier.RevealToTeam` so both duelists' `FollowCamera` push in onto Len, crisp
@@ -903,7 +931,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
     "enemy did not see Hei" while still breaking stealth on cast start.
   - **Target-aware range & `Simulation.IsNight`**: extended `Ability.UnitCastRangeFor(Simulation, Unit, Unit)`
     (defaulting to `UnitCastRangeFor(Unit)`) so 4+ lightning conditions unlock global (`0` = unlimited) targeted R
-    range while 0–3 stay at `450` u; centralized `Simulation.IsNight` (`IsNightForced || ((RoundNumber - 1) % 4 == 1)`
+    range while 0–3 scale `450 + 50/bolt` u; centralized `Simulation.IsNight` (`IsNightForced || ((RoundNumber - 1) % 4 == 1)`
     matching `MapSky.RoundOrder`) and `IPassiveStatsAbility.VisionRadiusBonus(Simulation, Unit)` so Hei's `+200` u
     night passive and Condition 4 share one deterministic Core check.
   - **Hero-agnostic caster-only overhead condition bar**: added `ITargetConditionBarAbility` /
@@ -913,7 +941,7 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
   - **Per-round Condition 5 & single-impact pure strikes**: `HeiR` tracks targeted-R victim IDs within the current round
     (cleared on `Ability.OnRoundReset` and `Ability.ResetSnapshotState`, serialized in snapshots); at 2+ bolts the 7 strikes
     accumulate as `DamageKind.Pure` and resolve together with the magical finisher in one impact; `HeiRMarkModifier`
-    reuses `Modifier.TryGetPersonalTargetVisionMultiplier` (`-7.5%`/stack, returning `false` at `0` stacks so shared
+    reuses `Modifier.TryGetPersonalTargetVisionMultiplier` (`-9%`/stack, returning `false` at `0` stacks so shared
     team sight stays intact at 0 bolts). Airborne W→R is target-only, while `HeiE` supports smooth airborne launches
     from W via `HeiE.LaunchHeight` + `HeiW.CancelActiveWithoutSettle`.
   - **4+ bolt shadow infiltration**: at 4–5 lightning stacks, `HeiR` reuses the `0.8` s cast window
@@ -1512,3 +1540,9 @@ Sections: **Engine and tools** · **Agent workflow and knowledge** · **Core sim
 - 2026-12-13 — Optional FNAV JUMP trailer (`FuyukiNavBaker`, `MapNavGrid.CanTraverseJump`)
   stores absolute obstacle heights and blocked cells so 3D jump/air movement sweeps unit
   footprints cleanly over low obstacles and roofs without getting stuck.
+- 2026-12-14 — Lazy per-`Simulation` dynamic prop nav overlay (`MapNavGrid.DynamicProps.cs`,
+  `Simulation.cs`, `SimulationProps.cs`, `MapWorld.Obstacles.cs`): displacing baked static map
+  props (`MapPropKind.Car`, vending machines, benches, lamps/signs, trees) lazily clones only the
+  mutable nav walkability/step/component arrays on first displacement and unblocks vacated
+  dash-passable/`MapNavGrid.NavTree` cells (synced across snapshots in `Simulation.ReadDynamicProps`,
+  restored on `Simulation.ResetMapProps`) without blocking landed prop spots.

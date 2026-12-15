@@ -9,6 +9,25 @@ namespace Fbt.View
     {
         const int MaxOverheadFpEffects = 8;
 
+        static readonly string[] TenthStrings = BuildTenthStrings();
+        static readonly string[] IntStrings = BuildIntStrings();
+
+        static string[] BuildTenthStrings()
+        {
+            var arr = new string[101]; // 0.0 .. 10.0
+            for (int i = 0; i < arr.Length; i++)
+                arr[i] = (i * 0.1f).ToString("0.#");
+            return arr;
+        }
+
+        static string[] BuildIntStrings()
+        {
+            var arr = new string[121]; // 0 .. 120
+            for (int i = 0; i < arr.Length; i++)
+                arr[i] = i.ToString();
+            return arr;
+        }
+
         sealed class OverheadEffectChip
         {
             public VisualElement Root;
@@ -21,6 +40,7 @@ namespace Fbt.View
             public Texture2D ShownIcon;
             public string ShownGlyph;
             public string ShownBadge;
+            public int ShownTimeKey = int.MinValue;
             public HudBuffKind ShownKind = (HudBuffKind)255;
         }
 
@@ -160,10 +180,46 @@ namespace Fbt.View
                         : new StyleBackground(StyleKeyword.None);
                 }
 
-                string label = !string.IsNullOrEmpty(info.Badge)
-                    ? info.Badge
-                    : (info.Remaining >= 10f ? Mathf.CeilToInt(info.Remaining).ToString()
-                        : info.Remaining > 0.05f ? info.Remaining.ToString("0.#") : "");
+                string label;
+                if (!string.IsNullOrEmpty(info.Badge))
+                {
+                    chip.ShownTimeKey = int.MinValue;
+                    label = info.Badge;
+                }
+                else if (info.Remaining >= 10f)
+                {
+                    int sec = Mathf.CeilToInt(info.Remaining);
+                    int timeKey = 10000 + sec;
+                    if (chip.ShownTimeKey == timeKey)
+                    {
+                        label = chip.ShownBadge;
+                    }
+                    else
+                    {
+                        chip.ShownTimeKey = timeKey;
+                        label = (uint)sec < (uint)IntStrings.Length ? IntStrings[sec] : sec.ToString();
+                    }
+                }
+                else if (info.Remaining > 0.05f)
+                {
+                    int tenths = Mathf.RoundToInt(info.Remaining * 10f);
+                    if (chip.ShownTimeKey == tenths)
+                    {
+                        label = chip.ShownBadge;
+                    }
+                    else
+                    {
+                        chip.ShownTimeKey = tenths;
+                        label = (uint)tenths < (uint)TenthStrings.Length
+                            ? TenthStrings[tenths]
+                            : info.Remaining.ToString("0.#");
+                    }
+                }
+                else
+                {
+                    chip.ShownTimeKey = -1;
+                    label = "";
+                }
                 if (chip.ShownBadge != label)
                 {
                     chip.ShownBadge = label;

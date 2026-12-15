@@ -26,6 +26,8 @@ namespace Fbt.Core
         public const int CueEmpoweredFinisher = 3;
         public const int CueHitBase = 100; // 100 + hitIndex(0..2)*64 + (victimId & 63)
 
+        const float CarryOffset = 85f;
+        const float DashCollisionRadius = 85f;
         static readonly float[] HitTimes = { 0.21f, 0.57f, 0.90f };
 
         public static float TimeToNextHit(int hitIndex) =>
@@ -38,9 +40,9 @@ namespace Fbt.Core
         public float SteerTurnRate { get; private set; } = 2.8f;
         public float DriveDuration { get; private set; } = 1.14f;
         public float DriveSpeed { get; private set; } = 420f;
-        public float Hit12DamageMultiplier { get; private set; } = 0.95f;
-        public float Hit3DamageMultiplier { get; private set; } = 1.30f;
-        public float MarkedBonusMultiplier { get; private set; } = 0.65f;
+        public float Hit12DamageMultiplier { get; private set; } = 0.85f;
+        public float Hit3DamageMultiplier { get; private set; } = 1.17f;
+        public float MarkedBonusMultiplier { get; private set; } = 0.58f;
         public float HitStun { get; private set; } = 0.40f;
         public float Hit3Stun { get; private set; } = 0.25f;
         public float EmpoweredBonusStun { get; private set; } = 0.25f;
@@ -78,9 +80,9 @@ namespace Fbt.Core
                 SteerTurnRate = Math.Max(0.5f, Kv1.Float(v, "steer_turn_rate", 2.8f)),
                 DriveDuration = Math.Max(0.4f, Kv1.Float(v, "drive_duration", 1.14f)),
                 DriveSpeed = Math.Max(100f, Kv1.Float(v, "drive_speed", 420f)),
-                Hit12DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit12_damage_multiplier", 0.95f)),
-                Hit3DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit3_damage_multiplier", 1.30f)),
-                MarkedBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_multiplier", 0.65f)),
+                Hit12DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit12_damage_multiplier", 0.85f)),
+                Hit3DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit3_damage_multiplier", 1.17f)),
+                MarkedBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_multiplier", 0.58f)),
                 HitStun = Math.Max(0f, Kv1.Float(v, "hit_stun", 0.40f)),
                 Hit3Stun = Math.Max(0f, Kv1.Float(v, "hit3_stun", 0.25f)),
                 EmpoweredBonusStun = Math.Max(0f, Kv1.Float(v, "empowered_bonus_stun", 0.25f)),
@@ -116,8 +118,12 @@ namespace Fbt.Core
         public override bool CanSteerActive(Unit caster) => Active;
 
         protected internal override bool CanCast(Simulation sim, Unit caster) => !Active;
-        internal override bool BlocksActions(Unit caster) => Active;
-        internal override bool BlocksOrder(Unit caster, Order order) => Active && order.Kind != OrderKind.Aim;
+        internal override bool BlocksActions(Unit caster) => Stage == RicardoWStage.Driving;
+        internal override bool BlocksOrder(Unit caster, Order order) => Stage == RicardoWStage.Driving && order.Kind != OrderKind.Aim;
+
+        bool IsOwnDash(Unit caster) =>
+            caster?.Dash is DashState d && d.AbilityIndex >= 0
+            && d.AbilityIndex < caster.abilities.Count && caster.abilities[d.AbilityIndex] == this;
 
         protected internal override bool OnActiveAim(Simulation sim, Unit caster, Vector2 point)
         {
@@ -135,9 +141,10 @@ namespace Fbt.Core
 
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
-            MoveDir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
+            var dir = Simulation.SafeDirection(caster.Position, target.Point, caster.Facing, out _);
+            MoveDir = dir;
             AimPoint = target.Point;
-            Simulation.Face(caster, MoveDir, instant: true);
+            Simulation.Face(caster, dir, instant: true);
             Stage = RicardoWStage.Dashing;
             VictimId = -1;
             Elapsed = 0f;
@@ -148,27 +155,67 @@ namespace Fbt.Core
             caster.MoveTarget = null;
             caster.Knockback = null;
 
-            int idx = caster.abilities.IndexOf(this);
-            if (idx >= 0)
-                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueDashStart);
+            int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
+            var dp = new DashParams
+            {
+                Duration = DashDistance / Math.Max(1f, DashSpeed),
+                HitRadius = Math.Max(1f, CatchRadius - Simulation.HullRadius),
+                ForwardRadius = -1f,
+                FrontOnly = false,
+                CollisionRadius = DashCollisionRadius,
+                Level = lvl,
+                LevelClampDelta = (sbyte)clampDelta,
+                StopOnHit = false,
+                NoUnitHits = false,
+                KeepFacing = false,
+                TerrainMode = DashTerrainMode.Slide,
+            };
+            sim.StartDash(caster, this, caster.Position + dir * DashDistance, DashSpeed, dp);
+            if (IsOwnDash(caster))
+            {
+                int idx = caster.abilities.IndexOf(this);
+                if (idx >= 0)
+                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caster.Position, secondaryId: CueDashStart);
+            }
+            else
+            {
+                End(sim, caster);
+            }
         }
 
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
             if (!Active) return;
-            if (!caster.IsAlive || caster.IsStunned)
+            if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
             {
-                End(sim, caster);
+                End(sim, caster, caster.IsAlive ? DashEnd.Stunned : DashEnd.Interrupted);
+                return;
+            }
+
+            if (Stage == RicardoWStage.Dashing)
+            {
+                if (!IsOwnDash(caster))
+                {
+                    End(sim, caster);
+                    return;
+                }
+                var dash = caster.Dash;
+                if (!dash.Parried && !caster.IsRooted)
+                {
+                    float dashScale = caster.TimeScaleFor(TimeChannel.Dash) * caster.DashSpeedMultiplier * dash.Clock.Scale;
+                    SteerMoveDir(caster, Simulation.TickDt * dashScale);
+                    float remainingDist = Math.Max(1f, DashDistance - dash.Elapsed * dash.Speed);
+                    dash.Destination = caster.Position + MoveDir * remainingDist;
+                    Simulation.Face(caster, MoveDir, instant: true);
+                }
+                Traveled = Math.Min(DashDistance, dash.Elapsed * dash.Speed);
+                Elapsed += dt;
                 return;
             }
 
             SteerMoveDir(caster, dt);
             Elapsed += dt;
-
-            if (Stage == RicardoWStage.Dashing)
-                StepDash(sim, caster, dt);
-            else
-                StepDrive(sim, caster, dt);
+            StepDrive(sim, caster, dt);
         }
 
         void SteerMoveDir(Unit caster, float dt)
@@ -186,81 +233,87 @@ namespace Fbt.Core
             Simulation.Face(caster, MoveDir, instant: true);
         }
 
-        void StepDash(Simulation sim, Unit caster, float dt)
+        protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
-            float step = Math.Min(DashSpeed * dt, Math.Max(0f, DashDistance - Traveled));
-            var start = caster.Position;
-            bool hitWall = false;
-            if (sim.Nav != null && sim.Nav.IsLoaded)
+            if (sim == null || caster == null || target == null) return 0f;
+            var d = RicardoD.Of(caster);
+            bool previewEmp = d != null && d.IsEmpoweredTarget(caster, target);
+            bool previewMarked = d != null && d.HasMark(caster, target);
+            float brawlerBonus = RicardoTalents.HasRelentlessBrawler(caster) ? RicardoTalents.RelentlessBrawlerStrMult : 0f;
+            float estRaw = caster.Strength * ((Hit12DamageMultiplier + brawlerBonus) * 2f + (Hit3DamageMultiplier + brawlerBonus) + (previewEmp ? MarkedBonusMultiplier : 0f));
+            float estScaled = d != null ? d.ScaleSkillDamage(caster, target, estRaw, previewMarked) : estRaw;
+            return sim.EstimateHitDamage(caster, target, estScaled, magical: true);
+        }
+
+        protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
+        {
+            if (Stage != RicardoWStage.Dashing || sim == null || caster == null || !caster.IsAlive || target == null || !target.IsAlive)
+                return;
+            if (caster.Dash?.Parried == true && target.Team == caster.Team)
+                return;
+            if (!RicardoR.CanCarry(target) || RicardoGrabHoldModifier.Of(target) != null)
+                return;
+            if (!RicardoR.CanGrabNonComboTarget(sim, caster, target))
             {
-                caster.Position = Simulation.SlideStep(sim.Nav, start, MoveDir, step);
-                hitWall = step > 1e-3f && Vector2.Distance(start, caster.Position) < Math.Min(step * 0.15f, 1.5f);
-            }
-            else
-            {
-                caster.Position = start + MoveDir * step;
-            }
-            Traveled += step;
-
-            var caught = RicardoR.FindCatchTarget(sim, caster, start, caster.Position, CatchRadius);
-            if (caught != null)
-            {
-                int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
-                if (RicardoR.ResolveGrabDashClash(sim, caster, caught, lvl, clampDelta, MoveDir, isComboGrab: false) == RicardoGrabClash.Abort)
-                {
-                    End(sim, caster);
-                    return;
-                }
-
-                var d = RicardoD.Of(caster);
-                bool previewEmp = d != null && d.IsEmpoweredTarget(caster, caught);
-                bool previewMarked = d != null && d.HasMark(caster, caught);
-                float brawlerBonus = RicardoTalents.HasRelentlessBrawler(caster) ? RicardoTalents.RelentlessBrawlerStrMult : 0f;
-                float estRaw = caster.Strength * ((Hit12DamageMultiplier + brawlerBonus) * 2f + (Hit3DamageMultiplier + brawlerBonus) + (previewEmp ? MarkedBonusMultiplier : 0f));
-                float estScaled = d != null ? d.ScaleSkillDamage(caster, caught, estRaw, previewMarked) : estRaw;
-
-                var def = sim.ResolveDefense(caught, lvl, MoveDir, caster.Position, canParry: false, out _,
-                    targetPosition: sim.SeenPosition(caster, caught),
-                    blockedDamage: sim.EstimateHitDamage(caster, caught, estScaled, magical: true),
-                    attackerAbility: this, attacker: caster, attackLevelClampDelta: clampDelta);
-                if (def == DefenseResult.Blocked || def == DefenseResult.Parried
-                    || !RicardoR.CanGrabNonComboTarget(sim, caster, caught))
-                {
-                    End(sim, caster);
-                    return;
-                }
-
-                DriveEmpowered = false;
-                DriveHadMark = false;
-                if (d != null && d.TryConsumeEmpowered(sim, caster, caught, out bool hadMark))
-                {
-                    DriveEmpowered = true;
-                    DriveHadMark = hadMark;
-                }
-
-                if (caught.Dash != null && !RicardoF.IsUnstoppableDash(caught, caught.Dash))
-                {
-                    sim.EndDash(caught, DashEnd.Collide);
-                    sim.EmitEvent(caught.Id, SimEventKind.DefensePierced);
-                }
-
-                VictimId = caught.Id;
-                Stage = RicardoWStage.Driving;
-                Elapsed = 0f;
-                HitMask = 0;
-                caught.MoveTarget = null;
-                caught.Knockback = null;
-                sim.DisplaceUnit(caught, this);
-                if (sim.IsAuthority)
-                    sim.ApplyModifier<StunModifier>(caught, caster, 0.35f, isDirect: true);
-
-                int idx = caster.abilities.IndexOf(this);
-                if (idx >= 0)
-                    sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: caught.Position, secondaryId: CueGrab);
+                End(sim, caster);
                 return;
             }
 
-            if (hitWall || Traveled >= DashDistance - 1f)
+            var d = RicardoD.Of(caster);
+            DriveEmpowered = false;
+            DriveHadMark = false;
+            if (d != null && d.TryConsumeEmpowered(sim, caster, target, out bool hadMark))
+            {
+                DriveEmpowered = true;
+                DriveHadMark = hadMark;
+            }
+
+            if (target.Dash != null && !RicardoF.IsUnstoppableDash(target, target.Dash))
+            {
+                sim.EndDash(target, DashEnd.Collide);
+                sim.EmitEvent(target.Id, SimEventKind.DefensePierced);
+            }
+
+            MoveDir = caster.Dash?.Parried == true
+                ? Simulation.SafeForwardOr(caster.Facing, MoveDir)
+                : Simulation.SafeForwardOr(MoveDir, caster.Facing);
+            VictimId = target.Id;
+            Stage = RicardoWStage.Driving;
+            Elapsed = 0f;
+            HitMask = 0;
+
+            sim.EndDash(caster, DashEnd.Hit);
+
+            target.MoveTarget = null;
+            target.Knockback = null;
+            sim.DisplaceUnit(target, this);
+            if (sim.IsAuthority)
+                sim.ApplyModifier<StunModifier>(target, caster, 0.35f, isDirect: true);
+
+            var desiredVictim = caster.Position + MoveDir * CarryOffset;
+            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(target.Position, desiredVictim, out var vStop))
+                target.Position = vStop;
+            else
+                target.Position = desiredVictim;
+
+            int idx = caster.abilities.IndexOf(this);
+            if (idx >= 0)
+                sim.EmitEvent(caster.Id, SimEventKind.AbilityCue, idx, position: target.Position, secondaryId: CueGrab);
+        }
+
+        protected internal override void OnDashStep(Simulation sim, Unit caster, DashState dash, Vector2 fromPos, Vector2 toPos)
+        {
+            if (Stage != RicardoWStage.Dashing || dash == null || dash.Parried || sim?.Nav == null || !sim.Nav.IsLoaded)
+                return;
+            float expectedStep = dash.Speed * Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Dash) * caster.DashSpeedMultiplier * dash.Clock.Scale;
+            if (expectedStep > 2f && Vector2.Distance(fromPos, toPos) < Math.Min(expectedStep * 0.15f, 1.5f)
+                && !sim.Nav.TraceDashSegment(fromPos, fromPos + MoveDir * Math.Max(expectedStep, 4f), out _))
+                sim.EndDash(caster, DashEnd.Completed);
+        }
+
+        protected internal override void OnDashFinish(Simulation sim, Unit caster, DashState dash, DashEnd reason)
+        {
+            if (Stage == RicardoWStage.Dashing)
                 End(sim, caster);
         }
 
@@ -291,7 +344,7 @@ namespace Fbt.Core
 
                 if (!victim.IsAnchored)
                 {
-                    var desiredVictim = caster.Position + MoveDir * 85f;
+                    var desiredVictim = caster.Position + MoveDir * CarryOffset;
                     if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.TraceDashSegment(victim.Position, desiredVictim, out var vStop))
                         victim.Position = vStop;
                     else
@@ -367,7 +420,7 @@ namespace Fbt.Core
                 End(sim, caster);
         }
 
-        void End(Simulation sim, Unit caster)
+        void End(Simulation sim, Unit caster, DashEnd dashReason = DashEnd.Interrupted)
         {
             if (VictimId >= 0 && sim.Nav != null && sim.Nav.IsLoaded)
             {
@@ -382,13 +435,18 @@ namespace Fbt.Core
             HitMask = 0;
             DriveEmpowered = false;
             DriveHadMark = false;
+            if (IsOwnDash(caster))
+                sim.EndDash(caster, dashReason);
             if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
                 caster.Position = sim.SettleOnNav(caster.Position);
         }
 
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displacedUnit, Ability byAbility)
         {
-            if (Stage == RicardoWStage.Driving && displacedUnit != null && displacedUnit.Id == VictimId && byAbility != this)
+            if (displacedUnit == null || byAbility == this) return;
+            if (Stage == RicardoWStage.Dashing && owner != null && displacedUnit.Id == owner.Id)
+                End(sim, owner);
+            else if (Stage == RicardoWStage.Driving && displacedUnit.Id == VictimId)
                 End(sim, owner);
         }
 
@@ -399,7 +457,7 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit owner, bool subTick)
         {
-            if (Active) End(sim, owner);
+            if (Active && Simulation.IsEffectivelyStunned(owner)) End(sim, owner, DashEnd.Stunned);
         }
 
         internal override void OnOwnerKilled(Simulation sim, Unit owner) => End(sim, owner);
@@ -446,7 +504,7 @@ namespace Fbt.Core
             HitMask = r.ReadByte();
             DriveEmpowered = r.ReadBoolean();
             DriveHadMark = r.ReadBoolean();
-            if ((byte)Stage > (byte)RicardoWStage.Driving || !(Elapsed >= 0f && Elapsed <= 10f)
+            if ((byte)Stage > (byte)RicardoWStage.Driving || !(Elapsed >= 0f && Elapsed <= 60f)
                 || !(Traveled >= 0f && Traveled <= 5000f)
                 || !Simulation.IsFinite(MoveDir) || !Simulation.IsFinite(AimPoint))
                 throw new InvalidDataException("Bad Ricardo W state.");

@@ -454,9 +454,11 @@ namespace Fbt.View
                 float sideDt = camDt;
                 var sc = units.ActiveSideCamera;
                 float alpha = 1f - Mathf.Exp(-Mathf.Max(1f, sc.SmoothRate) * sideDt);
-                if (!wasVespaSide)
+                bool enteredSide = !wasVespaSide;
+                bool snapNow = (enteredSide && sc.SnapOnEnter) || sc.SnapImmediate;
+                if (enteredSide)
                 {
-                    basePosition = (sc.SnapOnEnter || sc.SnapImmediate) ? sc.Position : transform.position;
+                    basePosition = snapNow ? sc.Position : transform.position;
                     wasVespaSide = true;
                 }
                 else if (sc.SnapImmediate)
@@ -471,18 +473,18 @@ namespace Fbt.View
                 Quaternion targetRot = lookDir.sqrMagnitude > 1e-4f
                     ? Quaternion.LookRotation(lookDir.normalized, Vector3.up)
                     : transform.rotation;
-                if (Mathf.Abs(sc.Roll) > 0.001f)
-                    targetRot *= Quaternion.AngleAxis(sc.Roll, Vector3.forward);
-                transform.rotation = (sc.SnapOnEnter || sc.SnapImmediate)
+                if (Mathf.Abs(sc.DutchRollDegrees) > 0.001f)
+                    targetRot *= Quaternion.AngleAxis(sc.DutchRollDegrees, Vector3.forward);
+                transform.rotation = snapNow
                     ? targetRot
                     : Quaternion.Slerp(transform.rotation, targetRot, alpha);
                 baseRotation = transform.rotation;
                 if (cam != null)
                 {
-                    float targetFov = sc.Fov > 1f ? sc.Fov : normalFov;
-                    cam.fieldOfView = (sc.SnapOnEnter || sc.SnapImmediate)
-                        ? targetFov
-                        : Mathf.Lerp(cam.fieldOfView, targetFov, alpha);
+                    float desiredFov = sc.FieldOfView > 1f ? sc.FieldOfView : normalFov;
+                    cam.fieldOfView = snapNow
+                        ? desiredFov
+                        : Mathf.Lerp(cam.fieldOfView, desiredFov, alpha);
                 }
                 sideExitRevealZoom = sc.ExitRevealZoom;
                 sideExitRevealFov = sc.ExitRevealFov;
@@ -527,6 +529,8 @@ namespace Fbt.View
             }
 
             bool cinematic = combo?.Stage >= Fbt.Core.ThunderComboStage.Cinematic;
+            if (cinematic && cam != null && Mathf.Abs(cam.fieldOfView - normalFov) > 0.05f)
+                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, normalFov, 1f - Mathf.Exp(-10f * camDt));
             if (cinematic)
             {
                 if (!wasCinematic) { cinematicPosition = transform.position; cinematicRotation = transform.rotation; }

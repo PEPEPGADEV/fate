@@ -320,7 +320,8 @@ namespace Fbt.View
         {
             if (ev.SecondaryId == RicardoW.CueDashStart)
             {
-                PlayRicardoClip(e, unit, "walk", 1.55f, 0.55f);
+                float dashScale = Mathf.Max(0.10f, unit.DashSpeedMultiplier * (unit.Dash?.Clock.Scale ?? 1f));
+                PlayRicardoClip(e, unit, "walk", 1.65f * dashScale, 0.25f, ignoresStun: true, ignoresInterrupt: true);
                 PlayRicardoWAudio(e, rv, unit, ev.SecondaryId, origin, hidden, posVisible);
                 return;
             }
@@ -517,7 +518,7 @@ namespace Fbt.View
                     }
                     break;
                 case RicardoR.CueGrab:
-                    PlayRicardoClip(e, unit, "spell_four_one", 0.68f, 1.65f, ignoresStun: true, ignoresInterrupt: true, fade: 0.04f);
+                    PlayRicardoClip(e, unit, "spell_four_one", 0.68f, 0.25f, ignoresStun: false, ignoresInterrupt: false, fade: 0.04f);
                     var grabPos = RicardoEventWorldPos(e, ev.Position, 0.95f);
                     PlayRicardoRAudio(e, rv, unit, r, ev.SecondaryId, grabPos, origin, hidden, posVisible);
                     if (posVisible)

@@ -23,6 +23,7 @@ namespace Fbt.View
         }
 
         public const float ArenaLightMarginUnits = 650f;
+        const float FowNightLightInterval = 0.05f;
         public static readonly string[] RoundOrder = { "sunset", "night", "dawn", "day" };
 
         static readonly int GlowId = Shader.PropertyToID("_Glow");
@@ -36,6 +37,7 @@ namespace Fbt.View
 
         readonly List<MapNightLight> allNightLights = new List<MapNightLight>();
         readonly List<MapNightLight> nightLights = new List<MapNightLight>();
+        readonly List<System.Numerics.Vector2> nightLightSimPos = new List<System.Numerics.Vector2>();
         readonly Dictionary<Material, (bool hasGlow, float glow, bool hasEmission, Color emission, bool wasDirty)> savedMaterialGlow =
             new Dictionary<Material, (bool, float, bool, Color, bool)>();
         readonly Dictionary<Material, Material> runtimeGlowMaterials = new Dictionary<Material, Material>();
@@ -57,6 +59,7 @@ namespace Fbt.View
         float lampScaleDuration;
         int lastAppliedFowVersion = -1;
         bool lastAppliedFowActive;
+        double lastFowLightTime = -100.0;
 
         Vector2 curAngles, startAngles;
         Color curSunColor, startSunColor;
@@ -82,6 +85,8 @@ namespace Fbt.View
                 UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += CleanupAllGlowOverrides;
             }
 #endif
+            lastAppliedFowVersion = -1;
+            lastFowLightTime = -100.0;
             CollectReferences();
             var p = FindPreset(initialPreset);
             if (p != null) ApplyImmediate(p);
@@ -111,6 +116,13 @@ namespace Fbt.View
         }
 
         void Update()
+        {
+            int perfTok = Fbt.Core.PerfSpikeTracker.BeginScope(Fbt.Core.PerfScope.Map);
+            try { UpdateCore(); }
+            finally { Fbt.Core.PerfSpikeTracker.EndScope(Fbt.Core.PerfScope.Map, perfTok); }
+        }
+
+        void UpdateCore()
         {
             bool dirty = false;
             float dt = Application.isPlaying ? (VfxPlayer.Paused ? 0f : Time.deltaTime * ViewClock.GlobalTimeScale) : 0.016f;
@@ -154,8 +166,11 @@ namespace Fbt.View
             {
                 bool fowActive = FogOfWarView.IsActive;
                 int fowVer = fowActive ? FogOfWarView.TextureVersion : -1;
-                if (fowActive != lastAppliedFowActive || fowVer != lastAppliedFowVersion)
+                if (fowActive != lastAppliedFowActive
+                    || (fowVer != lastAppliedFowVersion && Math.Abs(Time.unscaledTimeAsDouble - lastFowLightTime) >= FowNightLightInterval))
+                {
                     ApplyNightLightsWithFog(currentNightShare * curLampScale);
+                }
             }
         }
 
@@ -199,6 +214,7 @@ namespace Fbt.View
 
             allNightLights.Clear();
             nightLights.Clear();
+            nightLightSimPos.Clear();
             GetComponentsInChildren(true, allNightLights);
 
             var mw = GetComponent<MapWorld>();
@@ -236,6 +252,7 @@ namespace Fbt.View
                     continue;
                 }
                 nightLights.Add(nl);
+                nightLightSimPos.Add(sim);
             }
         }
 
@@ -394,12 +411,15 @@ namespace Fbt.View
             bool useFog = Application.isPlaying && FogOfWarView.IsActive;
             lastAppliedFowActive = useFog;
             lastAppliedFowVersion = useFog ? FogOfWarView.TextureVersion : -1;
+            if (Application.isPlaying)
+                lastFowLightTime = Time.unscaledTimeAsDouble;
+            bool sampleFog = useFog && effectiveLampShare > 0.005f;
             for (int i = 0; i < nightLights.Count; i++)
             {
                 var nl = nightLights[i];
                 if (nl == null) continue;
-                float vis = useFog && effectiveLampShare > 0.005f
-                    ? FogOfWarView.SampleSmoothVisibility(WorldScale.ToSim(nl.transform.position))
+                float vis = sampleFog
+                    ? FogOfWarView.SampleSmoothVisibility(nightLightSimPos[i])
                     : 1f;
                 nl.ApplyNightShare(effectiveLampShare * vis);
             }

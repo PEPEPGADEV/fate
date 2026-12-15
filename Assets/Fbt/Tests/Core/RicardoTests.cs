@@ -30,13 +30,20 @@ namespace Fbt.Core.Tests
         static (Simulation sim, Unit ric, Unit enemy) Pair(float enemyX = 200f, float enemyHp = 5000f)
         {
             var sim = new Simulation();
-            return (sim, SpawnRic(sim, Vector2.Zero), SpawnIkki(sim, new Vector2(enemyX, 0f), hp: enemyHp));
+            var ric = SpawnRic(sim, Vector2.Zero);
+            var enemy = SpawnIkki(sim, new Vector2(enemyX, 0f), hp: enemyHp);
+            // Generic test target: keep Ikki's passive attack-slow zone off cooldown only in explicit IkkiD tests.
+            IkkiD.Of(enemy).CooldownRemaining = 20f;
+            return (sim, ric, enemy);
         }
 
         static (Simulation sim, Unit ric, Unit enemy) NavPair(Vector2 ricPos, Vector2 enemyPos, float enemyHp = 5000f)
         {
             var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
-            return (sim, SpawnRic(sim, ricPos), SpawnIkki(sim, enemyPos, hp: enemyHp));
+            var ric = SpawnRic(sim, ricPos);
+            var enemy = SpawnIkki(sim, enemyPos, hp: enemyHp);
+            IkkiD.Of(enemy).CooldownRemaining = 20f;
+            return (sim, ric, enemy);
         }
 
         static byte[] Snapshot(Simulation sim)
@@ -379,6 +386,149 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
+        public void W_UsesStandardDash_SlowedByDashSpeedPercentAndIkkiAttackClock_AndCancelledByRoot()
+        {
+            // 1. Standard Unit.Dash is slowed by DashSpeedPercent (BrunoZipperRipSlowModifier -50%) and covers full distance slower.
+            {
+                var simBase = new Simulation();
+                var ricBase = SpawnRic(simBase, Vector2.Zero);
+                var wBase = RicardoW.Of(ricBase);
+
+                var simSlow = new Simulation();
+                var ricSlow = SpawnRic(simSlow, Vector2.Zero);
+                var bruno = simSlow.Spawn(1, new Vector2(-500f, 500f), 3000f, 330f, Loadouts.Bruno);
+                var slowMod = simSlow.ApplyModifier<BrunoZipperRipSlowModifier>(ricSlow, bruno, 3.0f, isDirect: true);
+                Assert.IsNotNull(slowMod);
+                slowMod.DashSlowPercent = 50f;
+                slowMod.TotalDuration = 3.0f;
+                var wSlow = RicardoW.Of(ricSlow);
+
+                Assert.IsTrue(simBase.Apply(ricBase, Order.Cast(1, new Vector2(1000f, 0f))));
+                Assert.IsTrue(simSlow.Apply(ricSlow, Order.Cast(1, new Vector2(1000f, 0f))));
+                Run(simBase, 0.15);
+                Run(simSlow, 0.15);
+
+                Assert.AreEqual(RicardoWStage.Dashing, wBase.Stage);
+                Assert.IsNotNull(ricBase.Dash, "RicardoW must run as a standard Unit.Dash.");
+                Assert.AreEqual(RicardoWStage.Dashing, wSlow.Stage);
+                Assert.IsNotNull(ricSlow.Dash, "Slowed RicardoW must run as a standard Unit.Dash.");
+                Assert.AreEqual(0.5f, ricSlow.DashSpeedMultiplier, 1e-4f);
+
+                Run(simBase, 0.25);
+                Run(simSlow, 0.25);
+                Assert.AreEqual(RicardoWStage.Dashing, wBase.Stage);
+                Assert.AreEqual(RicardoWStage.Dashing, wSlow.Stage);
+                Assert.AreEqual(0.5f, ricSlow.Position.X / ricBase.Position.X, 0.06f,
+                    "50% dash slow must halve RicardoW dash progress over equal elapsed time.");
+
+                Run(simBase, 0.20);
+                Run(simSlow, 0.20);
+                Assert.AreEqual(RicardoWStage.None, wBase.Stage, "Unslowed W dash must already finish by 0.60 s.");
+                Assert.IsNull(ricBase.Dash);
+                Assert.AreEqual(wBase.DashDistance, ricBase.Position.X, 5f);
+                Assert.AreEqual(RicardoWStage.Dashing, wSlow.Stage, "Slowed W dash must still be dashing at 0.60 s.");
+                Assert.IsNotNull(ricSlow.Dash);
+                Assert.Less(ricSlow.Position.X, 550f);
+
+                Run(simSlow, 0.60);
+                Assert.AreEqual(RicardoWStage.None, wSlow.Stage);
+                Assert.IsNull(ricSlow.Dash);
+                Assert.AreEqual(wSlow.DashDistance, ricSlow.Position.X, 5f,
+                    "Slowed W dash must still complete its full 680u distance once its slowed clock finishes.");
+            }
+
+            // 2. IkkiD AttackClock slow zone captures and slows RicardoW dash.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                // Sideways offset 240u > CatchRadius (125u), total distance 312u <= IkkiD radius (750u).
+                var ikki = SpawnIkki(sim, new Vector2(200f, 240f), hp: 4000f);
+                var w = RicardoW.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(1, new Vector2(1000f, 0f))));
+                Run(sim, 0.12);
+
+                Assert.AreEqual(RicardoWStage.Dashing, w.Stage);
+                Assert.IsNotNull(ric.Dash);
+                Assert.AreEqual(ikki.Id, ric.Dash.Clock.SlowOwnerId, "IkkiD must capture RicardoW standard Dash AttackClock.");
+                Assert.Less(ric.Dash.Clock.Scale, 0.25f, "IkkiD 85% slow must throttle RicardoW dash AttackClock.");
+
+                Run(sim, 0.45);
+                Assert.AreEqual(RicardoWStage.Dashing, w.Stage, "IkkiD-slowed W dash must still be dashing at 0.57 s.");
+                Assert.Less(ric.Position.X, 250f, "IkkiD slow must sharply reduce distance traveled during slow window.");
+
+                Run(sim, 1.20);
+                Assert.AreEqual(RicardoWStage.None, w.Stage);
+                Assert.IsNull(ric.Dash);
+                Assert.AreEqual(w.DashDistance, ric.Position.X, 8f);
+            }
+
+            // 3. RootModifier immediately cancels an in-flight RicardoW dash.
+            {
+                var sim = new Simulation();
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var bruno = sim.Spawn(1, new Vector2(-500f, 500f), 3000f, 330f, Loadouts.Bruno);
+                var w = RicardoW.Of(ric);
+
+                Assert.IsTrue(sim.Apply(ric, Order.Cast(1, new Vector2(1000f, 0f))));
+                Run(sim, 0.15);
+                Assert.AreEqual(RicardoWStage.Dashing, w.Stage);
+                Assert.IsNotNull(ric.Dash);
+                var posAtRoot = ric.Position;
+
+                sim.ApplyModifier<RootModifier>(ric, bruno, 1.5f, isDirect: true);
+                Assert.AreEqual(RicardoWStage.None, w.Stage, "RootModifier must immediately cancel RicardoW dash.");
+                Assert.IsNull(ric.Dash, "RootModifier must immediately clear Unit.Dash.");
+
+                Run(sim, 0.20);
+                Assert.AreEqual(0f, Vector2.Distance(posAtRoot, ric.Position), 1e-3f,
+                    "Rooted Ricardo must not move after W dash cancellation.");
+            }
+        }
+
+        [Test]
+        public void W_ParriedByDeflectShield_ReflectsWithoutSteeringBackOrGrabbingAllies()
+        {
+            var sim = new Simulation();
+            var ric = SpawnRic(sim, Vector2.Zero, team: 0);
+            var allyStart = new Vector2(-140f, 0f);
+            var ally = SpawnIkki(sim, allyStart, team: 0, hp: 3000f);
+            var ikki = SpawnIkki(sim, new Vector2(240f, 0f), team: 1, hp: 3000f);
+            IkkiD.Of(ikki).CooldownRemaining = 20f;
+            IkkiD.Of(ally).CooldownRemaining = 20f;
+            var w = RicardoW.Of(ric);
+
+            sim.ApplyDefense(ikki, ikki, level: 1, duration: 2.0f, angle: 360f, parry: ParryKind.Reflect);
+            Assert.IsTrue(sim.Apply(ric, Order.Cast(1, new Vector2(700f, 0f))));
+
+            bool sawParried = false;
+            bool sawDriving = false;
+            for (int i = 0; i < TestTime.Ticks(0.80); i++)
+            {
+                sim.Step();
+                if (ric.Dash != null && ric.Dash.Parried)
+                {
+                    sawParried = true;
+                    // Repeatedly attempt to steer back toward Ikki after deflect.
+                    sim.Apply(ric, Order.Aim(new Vector2(800f, 250f)));
+                }
+                if (w.Stage == RicardoWStage.Driving)
+                    sawDriving = true;
+            }
+
+            Assert.IsTrue(sawParried, "LVL 1 RicardoW dash must be deflected by ParryKind.Deflect shield.");
+            Assert.IsFalse(sawDriving, "Parried RicardoW dash must not grab the parrying enemy or own ally.");
+            Assert.AreEqual(RicardoWStage.None, w.Stage);
+            Assert.IsNull(ric.Dash);
+            Assert.Less(ric.Position.X, -150f, "Parried RicardoW dash must continue along reflected heading without steering back.");
+            Assert.AreEqual(0f, ric.Position.Y, 1f, "Parried RicardoW dash must ignore Aim steering.");
+            Assert.AreEqual(3000f, ikki.Health, 1e-3f);
+            Assert.AreEqual(3000f, ally.Health, 1e-3f);
+            Assert.AreEqual(0f, Vector2.Distance(allyStart, ally.Position), 1e-3f,
+                "Parried RicardoW dash must not grab or displace an ally.");
+        }
+
+        [Test]
         public void E_BehindDashAndEmpoweredWallSlam_AndBrushItOffRegenAndTerrainPointDash()
         {
             // 1. Base unit-target E dashes behind enemy, strikes once, and rejects ground point without BrushItOff.
@@ -413,8 +563,9 @@ namespace Fbt.Core.Tests
 
                 Assert.AreEqual(RicardoEStage.None, e.Stage);
                 Assert.IsNull(RicardoVendettaModifier.Of(enemy, ric), "Marked E at < 10 stacks consumes mark.");
+                float markScale = 1f + RicardoD.Of(ric).MarkedDamageBonusPct / 100f;
                 float expected = 72f * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier + e.WallSlamDamageMultiplier)
-                    * (1f - enemy.MagicResistance);
+                    * markScale * (1f - enemy.MagicResistance);
                 Assert.AreEqual(5000f - expected, enemy.Health, 1.5f);
                 Assert.GreaterOrEqual(peakStun, e.WallSlamStun - 0.05f);
                 Assert.Less(enemy.Position.X, wallEnemyPos.X - 20f);
@@ -483,14 +634,15 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(4, Vector2.Zero)));
                 Run(sim, 0.10);
                 Assert.AreEqual(RicardoFStage.Guard, f.Stage);
-                Assert.AreEqual(100f, f.CounterMinDamage, 1e-4f);
+                Assert.AreEqual(18.0f, f.Cooldown, 1e-4f);
+                Assert.AreEqual(75f, f.CounterMinDamage, 1e-4f);
                 Assert.AreEqual(180f, RicardoBarrierModifier.Of(ric).CurrentAmount, 1.0f);
 
-                // Hits <= 100 do not proc counter F (chip damage is absorbed by barrier while Ricardo keeps guarding).
-                Assert.AreEqual(100f, sim.ApplyDamage(enemy, ric, 100f, isDirect: true), 0.01f);
-                Assert.AreEqual(RicardoFStage.Guard, f.Stage, "Exactly 100 damage must not proc counter F (requires > 100).");
+                // Hits < 75 do not proc counter F (chip damage is absorbed by barrier while Ricardo keeps guarding); >= 75 procs!
+                Assert.AreEqual(74f, sim.ApplyDamage(enemy, ric, 74f, isDirect: true), 0.01f);
+                Assert.AreEqual(RicardoFStage.Guard, f.Stage, "74 damage must not proc counter F (requires >= 75).");
 
-                Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 250f, isDirect: true), 0.01f);
+                Assert.AreEqual(0f, sim.ApplyDamage(enemy, ric, 75f, isDirect: true), 0.01f);
                 Assert.AreEqual(RicardoFStage.CounterDash, f.Stage);
                 Assert.IsTrue(ric.IsComboProtected);
                 Assert.Greater(f.CooldownRemaining, 10f);
@@ -643,8 +795,8 @@ namespace Fbt.Core.Tests
 
                 Assert.AreEqual(1, t.DefenseLevel);
                 Assert.AreEqual(2, t.FullStacksDefenseLevel);
-                Assert.AreEqual(3.68f, t.DamageMultiplier, 1e-4f);
-                Assert.AreEqual(1.28f, t.MarkedBonusDamageMultiplier, 1e-4f);
+                Assert.AreEqual(3.31f, t.DamageMultiplier, 1e-4f);
+                Assert.AreEqual(1.15f, t.MarkedBonusDamageMultiplier, 1e-4f);
 
                 d.GrantStacks(sim, ric, 10);
                 Assert.AreSame(t, sim.ActiveForm(ric, 6), "T is standalone with no T2 swap.");
@@ -670,8 +822,9 @@ namespace Fbt.Core.Tests
 
                 float unmarkedDmg = 5000f - unmarked.Health;
                 float markedDmg = 5000f - marked.Health;
+                float markScale = 1f + d.MarkedDamageBonusPct / 100f;
                 Assert.AreEqual(72f * t.DamageMultiplier * (1f - unmarked.MagicResistance), unmarkedDmg, 1.5f);
-                Assert.AreEqual(72f * (t.DamageMultiplier + t.MarkedBonusDamageMultiplier) * (1f - marked.MagicResistance), markedDmg, 1.5f);
+                Assert.AreEqual(72f * (t.DamageMultiplier + t.MarkedBonusDamageMultiplier) * markScale * (1f - marked.MagicResistance), markedDmg, 1.5f);
                 Assert.AreEqual(0.30f, t.StunDuration, 1e-4f);
                 Assert.AreEqual(1.00f, t.MarkedStunDuration, 1e-4f);
                 Assert.AreEqual(t.StunDuration, MaxStunRemaining(unmarked), 0.12f);
@@ -930,6 +1083,7 @@ namespace Fbt.Core.Tests
             var ric6 = SpawnRic(sim, new Vector2(0f, 20000f));
             var enemy6 = SpawnIkki(sim, new Vector2(550f, 20000f));
             RicardoD.Of(ric6).ApplyVendettaMark(sim, ric6, enemy6);
+            var ric7 = SpawnRic(sim, new Vector2(0f, 24000f));
 
             Assert.IsTrue(sim.Apply(ric1, Order.Cast(0, enemy1.Position)));
             Assert.IsTrue(sim.Apply(ric2, Order.CastOn(2, enemy2.Id, enemy2.Position)));
@@ -937,20 +1091,25 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(sim.Apply(ric5, Order.Cast(7, enemy5.Position)));
             Run(sim, 0.16);
             Assert.IsTrue(sim.Apply(ric6, Order.Cast(4, Vector2.Zero)));
+            Assert.IsTrue(sim.Apply(ric7, Order.Cast(1, new Vector2(900f, 24300f))));
             Run(sim, 0.08);
             Assert.AreEqual(0f, sim.ApplyDamage(enemy6, ric6, 200f, isDirect: true), 0.01f);
             Run(sim, 0.04);
+            Assert.IsTrue(sim.Apply(ric7, Order.Aim(new Vector2(900f, 24700f))));
 
             var q1 = RicardoQ.Of(ric1);
             var e2 = RicardoE.Of(ric2);
             var r4 = RicardoR.Of(ric4);
             var g5 = RicardoCombo.Of(ric5);
             var f6 = RicardoF.Of(ric6);
+            var w7 = RicardoW.Of(ric7);
             Assert.AreEqual(1, q1.ChainStep);
             Assert.AreEqual(RicardoEStage.Strike1, e2.Stage);
             Assert.AreEqual(RicardoRStage.SkyCarry, r4.Stage);
             Assert.AreEqual(RicardoComboStage.Holding, g5.Stage);
             Assert.AreEqual(RicardoFStage.CounterDash, f6.Stage);
+            Assert.AreEqual(RicardoWStage.Dashing, w7.Stage);
+            Assert.IsNotNull(ric7.Dash);
 
             // Snapshot 1 round-trip.
             var m1 = new Simulation(isAuthority: false);
@@ -994,6 +1153,20 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(f6.CounterHadMark, RicardoF.Of(mRic6).CounterHadMark);
             Assert.AreEqual(f6.CounterExtraStun, RicardoF.Of(mRic6).CounterExtraStun, 1e-4f);
 
+            var mRic7 = m1.GetUnit(ric7.Id);
+            var mW7 = RicardoW.Of(mRic7);
+            Assert.AreEqual(w7.Stage, mW7.Stage);
+            Assert.AreEqual(w7.Elapsed, mW7.Elapsed, 1e-4f);
+            Assert.AreEqual(w7.Traveled, mW7.Traveled, 1e-4f);
+            Assert.AreEqual(w7.AimPoint.X, mW7.AimPoint.X, 1e-3f);
+            Assert.AreEqual(w7.AimPoint.Y, mW7.AimPoint.Y, 1e-3f);
+            Assert.IsNotNull(mRic7.Dash);
+            Assert.AreEqual(ric7.Dash.Elapsed, mRic7.Dash.Elapsed, 1e-4f);
+            Assert.AreEqual(ric7.Dash.Speed, mRic7.Dash.Speed, 1e-4f);
+            Assert.AreEqual(ric7.Dash.Destination.X, mRic7.Dash.Destination.X, 1e-2f);
+            Assert.AreEqual(ric7.Dash.Destination.Y, mRic7.Dash.Destination.Y, 1e-2f);
+            Assert.AreEqual(ric7.Dash.Params.Level, mRic7.Dash.Params.Level);
+
             // Snapshot 2: recast G into ThrowFollow + StrictRules enemy penalty modifier.
             Assert.IsTrue(sim.Apply(ric5, Order.Cast(7, enemy5b.Position)));
             Assert.IsTrue(sim.TryAddItem(enemy1b, ItemId.CraftBeer) && sim.Apply(enemy1b, Order.UseItem(0)));
@@ -1013,8 +1186,11 @@ namespace Fbt.Core.Tests
             var mRHold = RicardoGrabHoldModifier.Of(m1.GetUnit(enemy4.Id), m1.GetUnit(ric4.Id));
             Assert.IsNotNull(mRHold);
             Assert.IsTrue(mRHold.AllowSupportTeleport);
-            Assert.IsTrue(GetRuleState(m2, m2.GetUnit(ric1.Id)).Violated);
-            Assert.AreEqual(enemy1b.Id, GetRuleState(m2, m2.GetUnit(ric1.Id)).ViolatorUnitId);
+            var mRuleState2 = GetRuleState(m2, m2.GetUnit(ric1.Id));
+            Assert.IsTrue(mRuleState2.Violated);
+            Assert.IsTrue(mRuleState2.IsActive, "Rule must remain active with reduced timer after first violation.");
+            Assert.AreEqual(GetRuleState(sim, ric1).ActiveRemaining, mRuleState2.ActiveRemaining, 1e-4f);
+            Assert.AreEqual(enemy1b.Id, mRuleState2.ViolatorUnitId);
             var mPen = RicardoStrictRulePenaltyModifier.Of(m2.GetUnit(enemy1b.Id));
             Assert.IsTrue(mPen.HasStrictMark && mPen.RevealsToEnemies && mPen.BlinkAvailable);
             Assert.AreEqual(RicardoStrictRulePenaltyModifier.Of(enemy1b).Remaining, mPen.Remaining, 1e-4f);
@@ -1039,6 +1215,7 @@ namespace Fbt.Core.Tests
                 var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
                 var ric = SpawnRic(sim, houseEast);
                 var vic = SpawnIkki(sim, nearWall, hp: 3000f);
+                IkkiD.Of(vic).CooldownRemaining = 20f;
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(1, houseWest)));
                 for (int i = 0; i < TestTime.Ticks(1.60); i++)
                 {

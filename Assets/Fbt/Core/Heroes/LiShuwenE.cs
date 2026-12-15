@@ -438,9 +438,13 @@ namespace Fbt.Core
             CloneSpeed = 0f;
         }
 
+        static bool SameOrSharedPartner(Simulation sim, Unit target, int otherId) =>
+            target != null && otherId >= 0
+            && (target.Id == otherId || sim.GetSharedHealthPartner(target)?.Id == otherId);
+
         bool WillCloneSandwichThisTick(Simulation sim, Unit caster, Unit target)
         {
-            if (CloneStage != LiShuwenECloneStage.Dashing || target == null || target.Id == CloneHitTargetId)
+            if (CloneStage != LiShuwenECloneStage.Dashing || target == null || SameOrSharedPartner(sim, target, CloneHitTargetId))
                 return false;
             float dt = Simulation.TickDt * caster.TimeScaleFor(TimeChannel.Dash) * caster.DashSpeedMultiplier;
             if (dt <= 0f) return false;
@@ -527,7 +531,7 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Id == CloneHitTargetId || !sim.CanHitEnemy(caster, u, isDirect: true)) continue;
+                if (SameOrSharedPartner(sim, u, CloneHitTargetId) || !sim.CanHitEnemy(caster, u, isDirect: true)) continue;
                 if (Simulation.ContactDistance(dp, from, ClonePos, u.Position, fallbackForward: CloneDir) is float c && c < bestDist)
                 {
                     bestDist = c;
@@ -557,7 +561,7 @@ namespace Fbt.Core
         void ResolveCloneHit(Simulation sim, Unit caster, Unit target)
         {
             var seen = sim.SeenPosition(caster, target);
-            bool isSandwich = target.Id == RealHitTargetId;
+            bool isSandwich = SameOrSharedPartner(sim, target, RealHitTargetId);
             float dmgMult = isSandwich ? EffectiveWallDamageMultiplier(caster) : DamageMultiplier;
             var def = sim.ResolveDefense(target, EffectiveCombatLevel(caster), CloneDir, ClonePos, canParry: false, out _, seen,
                 blockedDamage: LiShuwenTalents.EstimateSkillDamage(sim, caster, target, caster.Strength * dmgMult, ClonePos, forceBackstab: isSandwich), attacker: caster);
@@ -588,7 +592,7 @@ namespace Fbt.Core
 
         protected internal override float EstimateDashHitDamage(Simulation sim, Unit caster, DashState dash, Unit target)
         {
-            bool isSandwich = target != null && target.Id == CloneHitTargetId;
+            bool isSandwich = SameOrSharedPartner(sim, target, CloneHitTargetId);
             bool forceBackstab = isSandwich || (target != null && WillCloneSandwichThisTick(sim, caster, target));
             return LiShuwenTalents.EstimateSkillDamage(sim, caster, target,
                 caster.Strength * (isSandwich ? EffectiveWallDamageMultiplier(caster) : DamageMultiplier),
@@ -597,7 +601,7 @@ namespace Fbt.Core
 
         protected internal override void OnDashHit(Simulation sim, Unit caster, Unit target)
         {
-            if (target.Id == CloneHitTargetId)
+            if (SameOrSharedPartner(sim, target, CloneHitTargetId))
             {
                 RealHitTargetId = target.Id;
                 if (!WallSlammedThisCast)

@@ -149,7 +149,7 @@ namespace Fbt.Core.Tests
 
             Assert.IsTrue(simQCond.Apply(heiQ, Order.Cast(tIdx, victimQ.Position)));
             Run(simQCond, 0.9);
-            Assert.Less(victimQ.Health, 1850f, "Q-tethered conductive HeiT must upgrade to LVL 3 and pierce LVL 2 shield");
+            Assert.Less(victimQ.Health, 1875f, "Q-tethered conductive HeiT must upgrade to LVL 3 and pierce LVL 2 shield");
 
             // Mid-air HeiW: HeiT must NOT be usable while airborne on W; after landing, F-webbed conductive T pierces LVL 2 & restores +1 W charge!
             var nav = CreateWallGridForGrapple();

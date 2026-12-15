@@ -397,8 +397,8 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(0f, sp0, 1e-4f);
             Assert.AreEqual(0f, sp100, 1e-4f, "Unbroken T must completely strip Fighting Spirit on slam.");
             Assert.IsTrue(alive0 && alive100);
-            // At 100 Spirit: STR is 72 + 25 = 97 (vs 72) AND +75% damage bonus (x1.75) -> > 2.3x higher!
-            Assert.Greater(dmg100, dmg0 * 2.25f, "Unbroken T must boost damage by +0.75% per Spirit spent plus Spirit Strength.");
+            // At 100 Spirit: STR is 72 + 20 = 92 (vs 72) AND +75% damage bonus (x1.75) -> ~2.19x higher after 0.58 s windup heal!
+            Assert.Greater(dmg100, dmg0 * 2.15f, "Unbroken T must boost damage by +0.75% per Spirit spent plus Spirit Strength.");
 
             // Undying with tiny Spirit (8 Spirit) still completes the 0.58 s Windup slam before dying at 0 Spirit!
             float dmgUndying = RunUnbrokenTSlam(8f, undying: true, out float spUndying, out bool aliveUndying);
@@ -419,12 +419,12 @@ namespace Fbt.Core.Tests
 
             mb.Health = mb.MaxHealth * 0.25f;
             var tUnbroken = MetalBatTUnbroken.Of(mb);
+
+            // Zenitsu charges Q enough to exceed the 75 post-MR counter threshold, then dashes straight through Metal Bat toward (+1200, 0).
+            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f))));
+            Run(sim, 1.40);
             Assert.IsTrue(sim.Apply(mb, Order.Cast(7, Vector2.Zero)));
             Assert.AreEqual(MetalBatUnbrokenStage.Stance, tUnbroken.Stage);
-
-            // Zenitsu charges Q and dashes straight through Metal Bat toward (+1200, 0).
-            Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f))));
-            Run(sim, 0.35);
             Assert.IsTrue(sim.Apply(zen, Order.Cast(0, new Vector2(1200f, 0f)))); // release Q dash!
 
             bool procced = false;
@@ -448,6 +448,23 @@ namespace Fbt.Core.Tests
             Run(sim, 0.72);
             Assert.AreEqual(MetalBatUnbrokenStage.None, tUnbroken.Stage);
             Assert.Less(zen.Health, zenHpBeforeSlam - 125f, "Staggered Zenitsu must take full Red 1 T Unbroken counter slam damage.");
+
+            // Interrupt safety: countering an enemy under Reaction Charm or active combo (MetalBatCombo) must NOT cancel their cast/combo or stagger them.
+            var simSafe = new Simulation();
+            var mbSafe = simSafe.Spawn(0, Vector2.Zero, 2300f, 315f, Loadouts.MetalBat);
+            var charmFoe = simSafe.Spawn(1, new Vector2(260f, 0f), 3000f, 320f, Loadouts.Ikki);
+            Assert.IsTrue(simSafe.AddTalentCurrency(mbSafe, TalentTier.Red, 1));
+            Assert.IsTrue(simSafe.UnlockTalent(mbSafe, MetalBatTalents.UnbrokenSpirit));
+            mbSafe.Health = mbSafe.MaxHealth * 0.25f;
+            var charm = simSafe.ApplyModifier<ReactionCharmModifier>(charmFoe, charmFoe, 3f);
+            charm.StunGuardActive = true;
+            Assert.IsTrue(simSafe.Apply(charmFoe, Order.Cast(0, mbSafe.Position)));
+            Assert.IsNotNull(charmFoe.Casting);
+            Assert.IsTrue(simSafe.Apply(mbSafe, Order.Cast(7, Vector2.Zero)));
+            Assert.AreEqual(0f, simSafe.ApplyDamage(charmFoe, mbSafe, 150f), 1e-4f);
+            Assert.AreEqual(MetalBatUnbrokenStage.Windup, MetalBatTUnbroken.Of(mbSafe).Stage);
+            Assert.IsNotNull(charmFoe.Casting, "T Unbroken must not cancel a cast protected by Reaction Charm.");
+            Assert.IsFalse(charmFoe.IsStunned, "T Unbroken must not stagger a target protected by Reaction Charm.");
         }
 
         [Test]

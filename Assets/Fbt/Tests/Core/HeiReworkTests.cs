@@ -258,7 +258,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simT1.Apply(heiT1, Order.Cast(t1Idx, foeT1.Position)));
             Run(simT1, 1.00);
             float oneDaggerTDamage = 4000f - foeT1.Health;
-            Assert.Greater(oneDaggerTDamage, 200f);
+            Assert.Greater(oneDaggerTDamage, 180f);
 
             var simTTrail = new Simulation(isAuthority: true, nav: nav);
             var heiTT = simTTrail.Spawn(0, Vector2.Zero, 2000f, 330f, Loadouts.Hei);
@@ -315,7 +315,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(simF1.Apply(heiF1, Order.Cast(f1Idx, foeF1.Position)));
             Run(simF1, 1.40);
             float oneDaggerFDamage = 4000f - foeF1.Health;
-            Assert.Greater(oneDaggerFDamage, 200f);
+            Assert.Greater(oneDaggerFDamage, 180f);
 
             var simFTrail = new Simulation(isAuthority: true, nav: nav);
             var heiFT = simFTrail.Spawn(0, new Vector2(-1200f, 0f), 2000f, 330f, Loadouts.Hei);

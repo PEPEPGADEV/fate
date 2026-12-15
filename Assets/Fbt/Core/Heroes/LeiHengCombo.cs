@@ -617,7 +617,7 @@ namespace Fbt.Core
                 bool pinned = u.Id == VictimId || HasComboHoldFrom(u, caster);
                 if (!pinned && (!sim.CanHitEnemy(caster, u) || u.IsProtected || Simulation.DistanceToSegment(u.Position, segA, segB) > halfW))
                     continue;
-                bool nonLethal = u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master;
+                bool nonLethal = u.Kind == UnitKind.Hero || u.Kind == UnitKind.Master || u.SharesOwnerHealth;
                 ApplyComboDamage(sim, caster, u, raw, lethal: !nonLethal);
                 if (IsVictimAliveForCombo(u))
                 {
@@ -661,7 +661,7 @@ namespace Fbt.Core
                 float expectedRaw = raw;
                 if (d != null)
                 {
-                    int burnStacks = Math.Min(d.EffectiveBurnMaxStacks(caster), (LeiHengBurnModifier.Of(t)?.Stacks ?? 0) + FinisherBurnStacks);
+                    int burnStacks = Math.Min(d.EffectiveBurnMaxStacks(caster), (LeiHengBurnModifier.Of(sim.HealthPoolUnit(t))?.Stacks ?? 0) + FinisherBurnStacks);
                     if (burnStacks > 0)
                         expectedRaw += burnStacks * d.ScorchDamagePerBurn;
                 }

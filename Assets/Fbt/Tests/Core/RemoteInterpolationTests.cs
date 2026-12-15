@@ -433,5 +433,42 @@ namespace Fbt.Core.Tests
             Assert.That(DelaySeconds(interp), Is.LessThan(0.06),
                 "150 ms client hitch burst with 100 µs Stopwatch steps must collapse and keep delay low");
         }
+
+        [Test]
+        public void PrunesLoadedStatesImmediately_AndPoolsStaleProjectileLists()
+        {
+            var server = new Simulation();
+            var caster = server.Spawn(0, Vector2.Zero, 1000f, 300f);
+            server.LaunchProjectile(caster, null, Vector2.UnitX, 500f, 200f, 0.25f, ProjectileParams.Linear(32f, 1));
+            var mirror = new Simulation(isAuthority: false);
+            var interp = new RemoteInterpolation();
+
+            for (int t = 1; t <= 120; t++)
+            {
+                server.Step();
+                double now = t * (double)Simulation.TickDt;
+                var bytes = Snapshot(server);
+                using (var r = new BinaryReader(new MemoryStream(bytes))) mirror.ReadState(r);
+                // Mix rawState == null (pooled internal serialization) and rawState != null paths.
+                interp.Record(mirror, ownUnitId: 0, now, (t & 1) == 0 ? bytes : null);
+                interp.Advance(now);
+            }
+
+            Assert.LessOrEqual(interp.BufferedStateCount, 6,
+                "Snapshots strictly older than worldTick must be pruned immediately after LoadState (never lingering to HistoryLength)");
+            Assert.GreaterOrEqual(interp.PooledProjectileListCount, 1,
+                "Expired projectile sample lists must be returned to projectileListPool for reuse");
+
+            // Launching a fresh projectile after cleanup must reuse the pooled list.
+            int pooledBefore = interp.PooledProjectileListCount;
+            server.LaunchProjectile(caster, null, Vector2.UnitY, 500f, 600f, 1.0f, ProjectileParams.Linear(32f, 1));
+            server.Step();
+            double nextNow = 121 * (double)Simulation.TickDt;
+            var nextBytes = Snapshot(server);
+            using (var r = new BinaryReader(new MemoryStream(nextBytes))) mirror.ReadState(r);
+            interp.Record(mirror, ownUnitId: 0, nextNow, nextBytes);
+            Assert.AreEqual(pooledBefore - 1, interp.PooledProjectileListCount,
+                "New projectile ID must rent from projectileListPool instead of allocating");
+        }
     }
 }

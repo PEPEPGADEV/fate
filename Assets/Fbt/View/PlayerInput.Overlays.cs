@@ -31,6 +31,7 @@ namespace Fbt.View
                 hud.ClearCursorRing();
                 hud.ClearAimCone();
                 hud.ClearVectorFanPreview();
+                hud.ClearPlacementLinkCircles();
                 hud.ClearHoverRing();
                 hud.ClearDashRoute();
                 views.ClearHoveredUnit();
@@ -43,8 +44,10 @@ namespace Fbt.View
                 hud.ClearCursorRing();
                 hud.ClearAimCone();
                 hud.ClearVectorFanPreview();
+                hud.ClearPlacementLinkCircles();
                 hud.ClearHoverRing();
                 ClearGrapplePreview();
+                ClearSurfacePreview();
                 if (views != null) views.ClearHoveredUnit();
                 GameCursor.Apply(CursorState.Default);
                 return;
@@ -149,7 +152,9 @@ namespace Fbt.View
                 float range = ItemCatalog.CastRange(itemId);
                 if (range > 0f && settings.RangeOnAim)
                 {
-                    hud.ShowRangeCircle(commandHeroPos, range, new Color(0.45f, 0.86f, 1f, 0.55f));
+                    var itemOrigin = world.TryGetItemCastOrigin(commandHero, itemId, point, out var portalOrigin)
+                        ? portalOrigin : commandHeroPos;
+                    hud.ShowRangeCircle(itemOrigin, range, new Color(0.45f, 0.86f, 1f, 0.55f));
                     showedRange = true;
                 }
             }
@@ -189,10 +194,13 @@ namespace Fbt.View
             else if (aimSlot < 0 && settings.RangeOnHover && HoveredItemSlot >= 0
                 && HoveredItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[HoveredItemSlot].IsEmpty)
             {
-                float range = ItemCatalog.CastRange(commandHero.Inventory[HoveredItemSlot].Id);
+                var hoverItemId = commandHero.Inventory[HoveredItemSlot].Id;
+                float range = ItemCatalog.CastRange(hoverItemId);
                 if (range > 0f)
                 {
-                    hud.ShowRangeCircle(commandHeroPos, range, new Color(0.45f, 0.86f, 1f, 0.55f));
+                    var itemOrigin = world.TryGetItemCastOrigin(commandHero, hoverItemId, point, out var portalOrigin)
+                        ? portalOrigin : commandHeroPos;
+                    hud.ShowRangeCircle(itemOrigin, range, new Color(0.45f, 0.86f, 1f, 0.55f));
                     showedRange = true;
                 }
             }
@@ -214,9 +222,11 @@ namespace Fbt.View
                     {
                         var origin = active is ZenitsuRouteOrder ro && ro.Owner.Points.Count > 0
                             ? ro.Owner.Points[ro.Owner.Points.Count - 1]
-                            : active.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
-                                ? masterTargetPos
-                                : casterPos;
+                            : active.TryGetRangeOrigin(world, caster, out var customOrigin)
+                                ? customOrigin
+                                : active.CenterRangeOnOwnerHero || (caster.Kind == UnitKind.Master && caster.MasterState == MasterState.Parked)
+                                    ? masterTargetPos
+                                    : casterPos;
                         hud.ShowRangeCircle(origin, hint, new Color(0.45f, 0.86f, 1f, 0.52f));
                         showedRange = true;
                         float innerHint = active.InnerRangeHintFor(caster);
@@ -248,10 +258,9 @@ namespace Fbt.View
             // Cursor AoE ring or frontal aim cone
             bool showedOuterCursor = false;
             bool showedAimCone = false;
-            if (DraggingShareableItem && HasAllyRequiringTransferRange(world, commandHero))
+            if (DraggingShareableItem)
             {
-                hud.ShowRangeCircle(commandHeroPos, ItemCatalog.ItemTransferRange, new Color(0.32f, 0.94f, 0.62f, 0.68f));
-                showedRange = true;
+                hud.ClearCursorRing();
             }
             else if (aimItemSlot >= 0 && aimItemSlot < ItemCatalog.MainSlotCount && !commandHero.Inventory[aimItemSlot].IsEmpty)
             {
@@ -309,6 +318,83 @@ namespace Fbt.View
             if (!showedOuterCursor) hud.ClearOuterCursorRing();
             if (!showedAimCone) hud.ClearAimCone();
             UpdateGrapplePreviewOverlay(world, caster, slots, mousePos, overWorld, worldInput, point, aimSlot);
+            UpdateSurfacePreviewOverlay(world, caster, slots, mousePos, overWorld, worldInput, point, aimSlot);
+            UpdatePlacementLinkOverlays(world, caster, slots, settings, aimSlot, worldInput, point);
+        }
+
+        void UpdatePlacementLinkOverlays(
+            Simulation world,
+            Unit caster,
+            System.Collections.Generic.IReadOnlyList<int> slots,
+            GameSettings settings,
+            int aimSlot,
+            bool worldInput,
+            System.Numerics.Vector2 groundPoint)
+        {
+            hud.ClearPlacementLinkCircles();
+            if (world == null || caster == null || !caster.IsAlive || slots == null) return;
+
+            bool activelyAiming = aimSlot >= 0;
+            int inspectSlot = activelyAiming ? aimSlot : (settings.RangeOnHover ? HoveredSlot : -1);
+            if (inspectSlot < 0 || inspectSlot >= slots.Count || slots[inspectSlot] < 0) return;
+
+            var active = world.ActiveForm(caster, slots[inspectSlot]);
+            if (!(active is IPlacementLinkPreviewAbility linkPreview)) return;
+
+            System.Span<PlacementLinkAnchor> anchors = stackalloc PlacementLinkAnchor[8];
+            int count = linkPreview.GetPlacementLinkAnchors(caster, anchors);
+            if (count <= 0) return;
+
+            bool hasCandidate = activelyAiming && (HasSurfacePreview || worldInput);
+            System.Numerics.Vector2 candidateSim = default;
+            if (hasCandidate)
+            {
+                if (HasSurfacePreview)
+                {
+                    candidateSim = SurfacePreviewEntrySim;
+                }
+                else
+                {
+                    float range = active.RangeHintFor(caster);
+                    var origin = active.TryGetRangeOrigin(world, caster, out var customOrigin)
+                        ? customOrigin
+                        : caster.Position;
+                    var dir = Simulation.SafeDirection(origin, groundPoint, caster.Facing, out double rawDist);
+                    float dist = range > 0f ? (float)System.Math.Min(rawDist, range) : (float)rawDist;
+                    candidateSim = dist > 1e-3f ? origin + dir * dist : origin;
+                }
+                hud.SetPlacementLinkCandidate(candidateSim);
+            }
+
+            var connectedCol = new Color(1.00f, 0.84f, 0.30f, 0.82f);
+            var disconnectedCol = new Color(1.00f, 0.36f, 0.32f, 0.68f);
+            var hoverNeutralCol = new Color(1.00f, 0.84f, 0.30f, 0.50f);
+            var evictCol = new Color(1.00f, 0.44f, 0.24f, 0.82f);
+
+            for (int i = 0; i < count; i++)
+            {
+                var a = anchors[i];
+                if (a.WillEvict)
+                {
+                    if (a.EvictMarkerRadius > 0f)
+                        hud.AddPlacementLinkCircle(a.Center, a.EvictMarkerRadius, evictCol, 2.2f, dashed: true, drawConnector: false);
+                    continue;
+                }
+                if (a.LinkRadius <= 0f) continue;
+
+                if (!hasCandidate)
+                {
+                    hud.AddPlacementLinkCircle(a.Center, a.LinkRadius, hoverNeutralCol, 1.8f, dashed: true, drawConnector: false);
+                }
+                else
+                {
+                    bool inRange = System.Numerics.Vector2.DistanceSquared(a.Center, candidateSim) <= a.LinkRadius * a.LinkRadius;
+                    if (inRange)
+                        hud.AddPlacementLinkCircle(a.Center, a.LinkRadius, connectedCol, 2.2f, dashed: false, drawConnector: true);
+                    else
+                        hud.AddPlacementLinkCircle(a.Center, a.LinkRadius, disconnectedCol, 1.9f, dashed: true, drawConnector: false);
+                }
+            }
         }
 
         System.Numerics.Vector2 DrawnSimPos(Unit u) =>
@@ -357,6 +443,7 @@ namespace Fbt.View
                 hud.ClearCursorRing();
                 hud.ClearAimCone();
                 hud.ClearVectorFanPreview();
+                hud.ClearPlacementLinkCircles();
                 hud.ClearHoverRing();
                 hud.ClearGroundClicks();
             }
@@ -802,6 +889,15 @@ namespace Fbt.View
                 SetInspectedUnit(-1);
         }
 
+        static bool HasDirectSlotInterceptModifier(Unit unit, int slot)
+        {
+            if (unit == null) return false;
+            var mods = unit.Modifiers;
+            for (int i = 0; i < mods.Count; i++)
+                if (mods[i].InterceptsDirectSlotCast(unit, slot)) return true;
+            return false;
+        }
+
         static bool TryFindGroundAttackAbility(Simulation world, Unit caster, out IAttackMoveGroundAbility found)
         {
             found = null;
@@ -864,20 +960,118 @@ namespace Fbt.View
             UpdateOverlays(world, commandHero, controlled, slots, GameSettings.Current, mousePos, overWorld, worldInput, point);
         }
 
-        bool TryInteractGroundZone(Unit unit, System.Numerics.Vector2 point, bool fromAttackMove)
+        bool TryInteractGroundZone(Simulation world, Unit unit, System.Numerics.Vector2 point, Vector2 mousePos, bool fromAttackMove, bool allowAllyAttackMoveFallback = false)
         {
             if (unit == null) return false;
-            for (int i = 0; i < unit.Abilities.Count; i++)
+            System.Span<System.Numerics.Vector4> zones = stackalloc System.Numerics.Vector4[8];
+            Ray? camRay = cam != null ? cam.ScreenPointToRay(mousePos) : (Ray?)null;
+            bool useAttackClickSetting = GameSettings.Current.GroundZoneInteractByAttackClick;
+
+            bool hit2D = false;
+            float best2DDistSq = float.PositiveInfinity;
+            bool hit3D = false;
+            float best3DDist = float.MaxValue;
+            System.Numerics.Vector2 best3DPoint = default;
+
+            if (!allowAllyAttackMoveFallback)
             {
-                if (unit.Abilities[i] is IGroundZoneInteractAbility zone
-                    && zone.UsesAttackMoveInteract(unit) == fromAttackMove
-                    && zone.TryGetInteractiveZone(unit, out var center, out float radius, out float maxClickRange)
-                    && System.Numerics.Vector2.DistanceSquared(point, center) <= radius * radius
-                    && (maxClickRange <= 0f || System.Numerics.Vector2.DistanceSquared(unit.Position, point) <= maxClickRange * maxClickRange))
+                for (int i = 0; i < unit.Abilities.Count; i++)
                 {
-                    QueueCommandOrder(Order.Interact(point));
-                    return true;
+                    if (!(unit.Abilities[i] is IGroundZoneInteractAbility zone))
+                        continue;
+                    bool wantsAttackMove = zone.UsesUserInteractSetting(unit)
+                        ? useAttackClickSetting
+                        : zone.UsesAttackMoveInteract(unit);
+                    if (wantsAttackMove != fromAttackMove)
+                        continue;
+                    if (zone.MatchesInteractiveZone(unit, point))
+                    {
+                        float dSq = zone.InteractiveZoneDistanceSq(unit, point);
+                        if (!hit2D || dSq < best2DDistSq)
+                        {
+                            hit2D = true;
+                            best2DDistSq = dSq;
+                        }
+                        continue;
+                    }
+                    if (!hit2D && camRay.HasValue)
+                    {
+                        int zoneCount = zone.GetInteractiveZones(unit, zones);
+                        for (int z = 0; z < zoneCount; z++)
+                        {
+                            var zv = zones[z];
+                            var zSim = new System.Numerics.Vector2(zv.X, zv.Y);
+                            var zWorld = WorldScale.ToWorld(zSim) + Vector3.up * (zv.Z * WorldScale.MetersPerUnit);
+                            float radM = zv.W * WorldScale.MetersPerUnit;
+                            if (RayIntersectsSphere(camRay.Value.origin, camRay.Value.direction, zWorld, radM * radM, out float d) && d < best3DDist)
+                            {
+                                best3DDist = d;
+                                best3DPoint = zSim;
+                                hit3D = true;
+                            }
+                        }
+                    }
                 }
+            }
+
+            if (!hit2D && !hit3D && world != null)
+            {
+                var units = world.Units;
+                for (int u = 0; u < units.Count; u++)
+                {
+                    var owner = units[u];
+                    if (owner == null || owner == unit || !owner.IsAlive || owner.Team != unit.Team) continue;
+                    for (int a = 0; a < owner.Abilities.Count; a++)
+                    {
+                        if (!(owner.Abilities[a] is IAllyGroundZoneInteractAbility allyZone) || !allyZone.CanAllyInteract(world, owner, unit))
+                            continue;
+                        bool wantsAttackMove = allyZone.UsesUserInteractSettingForAlly(owner) && useAttackClickSetting;
+                        bool allowHere = allowAllyAttackMoveFallback
+                            ? (fromAttackMove && !wantsAttackMove && allyZone.AcceptsAllyAttackMoveFallback(owner))
+                            : (wantsAttackMove == fromAttackMove);
+                        if (!allowHere)
+                            continue;
+                        float dSq = allyZone.AllyInteractiveZoneDistanceSq(world, owner, unit, point);
+                        if (dSq < best2DDistSq)
+                        {
+                            hit2D = true;
+                            best2DDistSq = dSq;
+                            continue;
+                        }
+                        if (!hit2D && camRay.HasValue)
+                        {
+                            int zoneCount = allyZone.GetAllyInteractiveZones(world, owner, unit, zones);
+                            for (int z = 0; z < zoneCount; z++)
+                            {
+                                var zv = zones[z];
+                                var zSim = new System.Numerics.Vector2(zv.X, zv.Y);
+                                var zWorld = WorldScale.ToWorld(zSim) + Vector3.up * (zv.Z * WorldScale.MetersPerUnit);
+                                float radM = zv.W * WorldScale.MetersPerUnit;
+                                if (RayIntersectsSphere(camRay.Value.origin, camRay.Value.direction, zWorld, radM * radM, out float d) && d < best3DDist)
+                                {
+                                    best3DDist = d;
+                                    best3DPoint = zSim;
+                                    hit3D = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (hit2D)
+            {
+                QueueCommandOrder(Order.Interact(point));
+                if (hud != null)
+                    hud.ShowGroundClick(point, fromAttackMove ? GameHud.GroundClickKind.AttackMove : GameHud.GroundClickKind.Move, 0.9f);
+                return true;
+            }
+            if (hit3D)
+            {
+                QueueCommandOrder(Order.Interact(best3DPoint));
+                if (hud != null)
+                    hud.ShowGroundClick(best3DPoint, fromAttackMove ? GameHud.GroundClickKind.AttackMove : GameHud.GroundClickKind.Move, 0.9f);
+                return true;
             }
             return false;
         }

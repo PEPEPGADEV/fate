@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: BrunoZipperVoidRef
+  m_Shader: {fileID: 4800000, guid: 3d1cfed0b72dbe146a6beae3e07d4b96, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _Alpha: 1
+    - _DepthScale: 1
+    - _DstBlend: 10
+    - _FlashIntensity: 0.65
+    - _Mode: 0
+    - _Phase: 0
+    - _SliderU: 0.75
+    - _SrcBlend: 5
+    - _ZOffset: -1
+    m_Colors:
+    - _EdgeEnergyColor: {r: 0.35, g: 0.78, b: 2.2, a: 1}
+    - _SparkGoldColor: {r: 3.4, g: 2.35, b: 0.55, a: 1}
+    - _TapeColor: {r: 0.93, g: 0.9, b: 0.8399999, a: 1}
+    - _TapeInkColor: {r: 0.079999976, g: 0.049999982, b: 0.089999996, a: 1}
+    - _VoidDeepColor: {r: 0.022, g: 0.01, b: 0.067999974, a: 1}
+    - _VoidNebulaColor: {r: 0.27999997, g: 0.13999996, b: 0.62, a: 1}
+    - _VoidVioletColor: {r: 0.23999995, g: 0.079999976, b: 0.56, a: 1}
+    - _VoidWallColor: {r: 0.14499995, g: 0.067999974, b: 0.30499998, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

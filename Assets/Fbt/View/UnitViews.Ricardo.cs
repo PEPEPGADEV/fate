@@ -279,12 +279,15 @@ namespace Fbt.View
             // W steerable dash hand trails (first-version AvengerMissile on both hands).
             var rw = RicardoW.Of(unit);
             bool wDashing = visibleAlive && rw != null && rw.Stage == RicardoWStage.Dashing;
+            float wDashRateScale = wDashing ? Mathf.Max(0.10f, unit.DashSpeedMultiplier * (unit.Dash?.Clock.Scale ?? 1f)) : 1f;
             var lhPos = rv.LeftHand != null ? rv.LeftHand.position : origin + Vector3.up * 1.0f;
             var rhPos = rv.RightHand != null ? rv.RightHand.position : origin + Vector3.up * 1.0f;
             SyncLoopEffect(ref rv.DashHandLeftFx, wDashing, AbilityVisual.RicardoAvengerTrailMdx, unit.Id,
                 lhPos, rot, destroyOnEnd: true, fx => fx.SetUniformScale(0.95f));
             SyncLoopEffect(ref rv.DashHandRightFx, wDashing, AbilityVisual.RicardoAvengerTrailMdx, unit.Id,
                 rhPos, rot, destroyOnEnd: true, fx => fx.SetUniformScale(0.95f));
+            if (rv.DashHandLeftFx != null && rv.DashHandLeftFx.IsAlive) rv.DashHandLeftFx.ClockMultiplier = wDashRateScale;
+            if (rv.DashHandRightFx != null && rv.DashHandRightFx.IsAlive) rv.DashHandRightFx.ClockMultiplier = wDashRateScale;
 
             // T ground-slam windup & G post-throw ground energy charge loops.
             var rt = RicardoT.Of(unit);
@@ -410,10 +413,24 @@ namespace Fbt.View
             // Keep active dash / counter-dash walk clip running cleanly.
             bool fCounterDash = rf != null && rf.Stage == RicardoFStage.CounterDash;
             bool anyChasing = wDashing || eDashing || fCounterDash || rDashing || gDashing;
-            if (anyChasing && unit.IsAlive && e.Animation != null && e.Clip != "walk")
+            if (anyChasing && unit.IsAlive && e.Animation != null)
             {
-                float walkRate = (eDashing || gDashing) ? 1.85f : (rDashing || fCounterDash ? 1.75f : 1.65f);
-                PlayRicardoClip(e, unit, "walk", walkRate, 0.25f, ignoresStun: true, ignoresInterrupt: true);
+                float walkRate = (eDashing || gDashing) ? 1.85f
+                    : (rDashing || fCounterDash ? 1.75f : 1.65f * wDashRateScale);
+                if (e.Clip != "walk")
+                {
+                    PlayRicardoClip(e, unit, "walk", walkRate, 0.25f, ignoresStun: true, ignoresInterrupt: true);
+                }
+                else if (wDashing && e.Animation["walk"] is AnimationState wState)
+                {
+                    e.ActionBaseRate = walkRate;
+                    e.ActionRemaining = Mathf.Max(e.ActionRemaining, 0.15f);
+                    wState.speed = walkRate * unit.TimeScale;
+                }
+            }
+            else if (!anyChasing && e.Clip == "walk" && e.ActionRemaining > 0f)
+            {
+                e.ActionRemaining = 0f;
             }
 
             // W 3-hit driving choreography:
@@ -435,7 +452,7 @@ namespace Fbt.View
                 && (rr.Stage == RicardoRStage.SkyCarry || rr.Stage == RicardoRStage.Dive || rr.Stage == RicardoRStage.Recovery))
             {
                 if (e.Clip != "spell_four_one")
-                    PlayRicardoClip(e, unit, "spell_four_one", 0.68f, 1.65f, ignoresStun: true, ignoresInterrupt: true, fade: 0.04f);
+                    PlayRicardoClip(e, unit, "spell_four_one", 0.68f, 0.25f, ignoresStun: false, ignoresInterrupt: false, fade: 0.04f);
                 if (e.Animation["spell_four_one"] is AnimationState rState)
                 {
                     float targetRate;
@@ -457,6 +474,10 @@ namespace Fbt.View
                     e.ActionRemaining = Mathf.Max(e.ActionRemaining, 0.15f);
                     rState.speed = targetRate * unit.TimeScale;
                 }
+            }
+            else if (rr != null && !rr.Active && e.Clip == "spell_four_one" && e.ActionRemaining > 0f)
+            {
+                e.ActionRemaining = 0f;
             }
 
             // Preserve Q punch/kick clips (attack_2 / attack_1) across Q's forward lunge so movement-cancel doesn't truncate the kick.

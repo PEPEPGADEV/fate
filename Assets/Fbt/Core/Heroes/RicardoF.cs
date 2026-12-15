@@ -31,18 +31,19 @@ namespace Fbt.Core
         public const int CueCounterTrigger = 5;
         public const int CueCounterHitBase = 100;
         public const float CounterEBaseStun = 0.40f;
+        public const float DefaultCounterMinDamage = 75f;
 
         public int CombatLevel { get; set; } = 2;
         public float GuardDuration { get; private set; } = 1.50f;
         public float BarrierMissingHpPct { get; private set; } = 18f;
         public float BarrierMinAmount { get; private set; } = 140f;
         public float BarrierDuration { get; private set; } = 3.0f;
-        public float CounterMinDamage { get; private set; } = 100f;
+        public float CounterMinDamage { get; private set; } = DefaultCounterMinDamage;
         public float CounterMaxRange { get; private set; } = 950f;
         public float CounterDashSpeed { get; private set; } = 1850f;
         public float CounterDashMaxDuration { get; private set; } = 0.50f;
         public float CounterContactDistance { get; private set; } = 105f;
-        public float CounterDamageMultiplier { get; private set; } = 1.15f;
+        public float CounterDamageMultiplier { get; private set; } = 1.04f;
         public float CounterStun { get; private set; } = 0.25f;
         public float MarkBonusStun { get; private set; } = 0.55f;
         public float CounterRecovery { get; private set; } = 0.30f;
@@ -69,17 +70,17 @@ namespace Fbt.Core
             {
                 CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.05f)),
-                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 15.0f)),
+                Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 18.0f)),
                 GuardDuration = Math.Max(0.3f, Kv1.Float(v, "guard_duration", 1.50f)),
                 BarrierMissingHpPct = Math.Clamp(Kv1.Float(v, "barrier_missing_hp_pct", 18f), 0f, 80f),
                 BarrierMinAmount = Math.Max(0f, Kv1.Float(v, "barrier_min_amount", 140f)),
                 BarrierDuration = Math.Max(0.5f, Kv1.Float(v, "barrier_duration", 3.0f)),
-                CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", 100f)),
+                CounterMinDamage = Math.Max(0f, Kv1.Float(v, "counter_min_damage", DefaultCounterMinDamage)),
                 CounterMaxRange = Math.Max(200f, Kv1.Float(v, "counter_max_range", 950f)),
                 CounterDashSpeed = Math.Max(500f, Kv1.Float(v, "counter_dash_speed", 1850f)),
                 CounterDashMaxDuration = Math.Max(0.15f, Kv1.Float(v, "counter_dash_max_duration", 0.50f)),
                 CounterContactDistance = Math.Max(50f, Kv1.Float(v, "counter_contact_distance", 105f)),
-                CounterDamageMultiplier = Math.Max(0f, Kv1.Float(v, "counter_damage_multiplier", 1.15f)),
+                CounterDamageMultiplier = Math.Max(0f, Kv1.Float(v, "counter_damage_multiplier", 1.04f)),
                 CounterStun = Math.Max(0f, Kv1.Float(v, "counter_stun", 0.25f)),
                 MarkBonusStun = Math.Max(0f, Kv1.Float(v, "mark_bonus_stun", 0.55f)),
                 CounterRecovery = Math.Max(0.05f, Kv1.Float(v, "counter_recovery", 0.30f)),
@@ -103,6 +104,7 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => CounterMaxRange;
+        public override bool IsCounterAbility(Unit caster) => true;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {
@@ -145,7 +147,7 @@ namespace Fbt.Core
         }
 
         bool MeetsCounterDamageThreshold(float amount) =>
-            CounterMinDamage > 0f ? amount > CounterMinDamage + 1e-4f : amount > 0f;
+            CounterMinDamage > 0f ? amount >= CounterMinDamage - 1e-4f : amount > 0f;
 
         /// <summary>Invoked by Red talent "The Family" («БРАТАААН!») when protecting an ally at 10 stacks.</summary>
         internal void TriggerFreeCounterFromFamily(Simulation sim, Unit caster, Unit attacker, float receivedDamage)

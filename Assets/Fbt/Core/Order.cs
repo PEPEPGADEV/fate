@@ -110,18 +110,20 @@ namespace Fbt.Core
                         {
                             var tail = discrete[discrete.Count - 1];
                             if (tail.ForMaster != order.ForMaster
-                                || (tail.Kind != OrderKind.Move && tail.Kind != OrderKind.AttackMove))
+                                || (tail.Kind != OrderKind.Move && tail.Kind != OrderKind.AttackMove && tail.Kind != OrderKind.Interact))
                                 break;
                             discrete.RemoveAt(discrete.Count - 1);
                         }
                     }
-                    else if (last.Kind == OrderKind.Move
+                    else if ((last.Kind == OrderKind.Move
                         && (order.Kind == OrderKind.Move
                             || order.Kind == OrderKind.Cast
                             || order.Kind == OrderKind.AttackMove
+                            || order.Kind == OrderKind.Interact
                             || order.Kind == OrderKind.UseItem
                             || order.Kind == OrderKind.ReleaseCast
                             || order.Kind == OrderKind.WeaponSwitch))
+                        || (last.Kind == OrderKind.Interact && order.Kind == OrderKind.Interact))
                     {
                         if (last.RequestsJump && order.Kind == OrderKind.Move && (order.AbilityIndex == 1 || order.IsStandFacing))
                             order = new Order(OrderKind.Move, order.Point, order.IsStandFacing ? 4 : 2,

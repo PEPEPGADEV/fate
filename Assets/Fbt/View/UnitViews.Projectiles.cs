@@ -13,6 +13,7 @@ namespace Fbt.View
             public System.Numerics.Vector2 CurPos;
             public System.Numerics.Vector2 VelocityStep;
             public bool HasMoved;
+            public bool PortalTeleported;
             public bool Seen;
         }
 
@@ -63,24 +64,43 @@ namespace Fbt.View
                 {
                     if (world.Tick > tr.Tick)
                     {
-                        long dticks = world.Tick - tr.Tick;
-                        var delta = p.Position - tr.CurPos;
-                        tr.PrevPos = dticks == 1 ? tr.CurPos : p.Position - delta / dticks;
-                        tr.CurPos = p.Position;
-                        tr.VelocityStep = tr.CurPos - tr.PrevPos;
+                        bool warped = !tr.PortalTeleported && p.PortalTeleported;
+                        if (warped)
+                        {
+                            tr.PrevPos = p.Position;
+                            tr.CurPos = p.Position;
+                            tr.VelocityStep = default;
+                        }
+                        else
+                        {
+                            long dticks = world.Tick - tr.Tick;
+                            var delta = p.Position - tr.CurPos;
+                            tr.PrevPos = dticks == 1 ? tr.CurPos : p.Position - delta / dticks;
+                            tr.CurPos = p.Position;
+                            tr.VelocityStep = tr.CurPos - tr.PrevPos;
+                        }
                         tr.HasMoved = true;
+                        tr.PortalTeleported = p.PortalTeleported;
                         tr.Tick = world.Tick;
                     }
                     else if (world.Tick < tr.Tick)
                     {
-                        tr.PrevPos = p.Position - tr.VelocityStep;
+                        bool warped = !tr.PortalTeleported && p.PortalTeleported;
+                        tr.PrevPos = warped ? p.Position : p.Position - tr.VelocityStep;
                         tr.CurPos = p.Position;
+                        tr.PortalTeleported = p.PortalTeleported;
                         tr.Tick = world.Tick;
                     }
                     else
                     {
                         // Same tick updated by snapshot reconciliation: keep previous tick anchor steady.
+                        if (!tr.PortalTeleported && p.PortalTeleported)
+                        {
+                            tr.PrevPos = p.Position;
+                            tr.VelocityStep = default;
+                        }
                         tr.CurPos = p.Position;
+                        tr.PortalTeleported = p.PortalTeleported;
                         if (tr.VelocityStep.LengthSquared() <= 1e-4f)
                             tr.VelocityStep = tr.CurPos - tr.PrevPos;
                     }
@@ -98,6 +118,7 @@ namespace Fbt.View
                         CurPos = p.Position,
                         VelocityStep = backStep,
                         HasMoved = !freshSpawn,
+                        PortalTeleported = p.PortalTeleported,
                         Seen = true,
                     };
                 }

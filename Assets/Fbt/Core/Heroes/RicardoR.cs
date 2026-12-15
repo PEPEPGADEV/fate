@@ -20,10 +20,12 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Ricardo R (ricardo_r — Big Brother's Reprisal / «Расправа Большого брата»): LVL 3 steerable
-    /// dash-grab into cursor-steerable Sky-Carry and Meteor Dive slam. Empowered when grabbing a
-    /// marked enemy or at full passive stacks, dealing bonus primary/splash damage, longer stun,
-    /// and bleed stacks; refunds partial cooldown on miss.
+    /// Ricardo R (ricardo_r — Big Brother's Reprisal / «Небесное взыскание»): LVL 2 steerable
+    /// dash-grab into cursor-steerable Sky-Carry and Meteor Dive slam. During Sky-Carry and Dive
+    /// Ricardo holds a 360-degree LVL 2 defense bypassed by unit-targeted abilities and shattered by
+    /// higher-LVL attacks (neither Ricardo nor the carried victim is invulnerable). Empowered when
+    /// grabbing a marked enemy or at full passive stacks, dealing bonus primary/splash damage, longer
+    /// stun, and bleed stacks; refunds partial cooldown on miss.
     /// </summary>
     public sealed class RicardoR : Ability, ICaptureZoneExcludedAbility
     {
@@ -36,7 +38,7 @@ namespace Fbt.Core
         public const int CueDiveStart = 5;
         public const int CueImpact = 6;
 
-        public int CombatLevel { get; set; } = 3;
+        public int CombatLevel { get; set; } = 2;
         public float MissCooldown { get; private set; } = 8.0f;
         public float DashDistance { get; private set; } = 720f;
         public float DashSpeed { get; private set; } = 2200f;
@@ -47,10 +49,10 @@ namespace Fbt.Core
         public float ThrowRange { get; private set; } = 420f;
         public float DiveDuration { get; private set; } = 0.28f;
         public float RecoveryDuration { get; private set; } = 0.42f;
-        public float PrimaryDamageMultiplier { get; private set; } = 4.20f;
-        public float SplashDamageMultiplier { get; private set; } = 2.40f;
-        public float MarkedPrimaryBonusMultiplier { get; private set; } = 1.20f;
-        public float MarkedSplashBonusMultiplier { get; private set; } = 0.70f;
+        public float PrimaryDamageMultiplier { get; private set; } = 3.78f;
+        public float SplashDamageMultiplier { get; private set; } = 2.16f;
+        public float MarkedPrimaryBonusMultiplier { get; private set; } = 1.08f;
+        public float MarkedSplashBonusMultiplier { get; private set; } = 0.63f;
         public float SplashRadius { get; private set; } = 260f;
         public float PrimaryStun { get; private set; } = 1.15f;
         public float SplashStun { get; private set; } = 0.65f;
@@ -69,7 +71,7 @@ namespace Fbt.Core
         public bool GrabHadMark { get; private set; }
 
         public bool Active => Stage != RicardoRStage.None;
-        public bool Protected => Stage == RicardoRStage.SkyCarry || Stage == RicardoRStage.Dive;
+        public bool Carrying => Stage == RicardoRStage.SkyCarry || Stage == RicardoRStage.Dive;
 
         public static RicardoR Of(Unit unit) => unit?.FindAbility<RicardoR>();
 
@@ -79,7 +81,7 @@ namespace Fbt.Core
             var v = Kv1.Block(kv, "AbilityValues");
             return new RicardoR
             {
-                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 3f)),
+                CombatLevel = Math.Max(1, (int)Kv1.Float(kv, "CombatLevel", 2f)),
                 CastTime = Math.Max(0.02f, Kv1.Float(v, "custom_cast_time", 0.08f)),
                 Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 22.0f)),
                 MissCooldown = Math.Max(1f, Kv1.Float(v, "miss_cooldown", 8.0f)),
@@ -92,10 +94,10 @@ namespace Fbt.Core
                 ThrowRange = Math.Max(120f, Kv1.Float(v, "throw_range", 420f)),
                 DiveDuration = Math.Max(0.10f, Kv1.Float(v, "dive_duration", 0.28f)),
                 RecoveryDuration = Math.Max(0.05f, Kv1.Float(v, "recovery_duration", 0.42f)),
-                PrimaryDamageMultiplier = Math.Max(0f, Kv1.Float(v, "primary_damage_multiplier", 4.20f)),
-                SplashDamageMultiplier = Math.Max(0f, Kv1.Float(v, "splash_damage_multiplier", 2.40f)),
-                MarkedPrimaryBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_primary_bonus_multiplier", 1.20f)),
-                MarkedSplashBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_splash_bonus_multiplier", 0.70f)),
+                PrimaryDamageMultiplier = Math.Max(0f, Kv1.Float(v, "primary_damage_multiplier", 3.78f)),
+                SplashDamageMultiplier = Math.Max(0f, Kv1.Float(v, "splash_damage_multiplier", 2.16f)),
+                MarkedPrimaryBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_primary_bonus_multiplier", 1.08f)),
+                MarkedSplashBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_splash_bonus_multiplier", 0.63f)),
                 SplashRadius = Math.Max(80f, Kv1.Float(v, "splash_radius", 260f)),
                 PrimaryStun = Math.Max(0f, Kv1.Float(v, "primary_stun", 1.15f)),
                 SplashStun = Math.Max(0f, Kv1.Float(v, "splash_stun", 0.65f)),
@@ -103,11 +105,11 @@ namespace Fbt.Core
             };
         }
 
-        public bool IsExcludedFromCaptureZone(Unit caster) =>
-            Stage == RicardoRStage.SkyCarry || Stage == RicardoRStage.Dive;
+        public bool IsExcludedFromCaptureZone(Unit caster) => Carrying;
 
         public override int BaseCombatLevel => CombatLevel;
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
+        public int EffectiveDefenseLevel(Unit caster) => Simulation.BoostDefenseLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override bool AimOnHudClick => true;
         public override float RangeHint => DashDistance;
@@ -121,13 +123,10 @@ namespace Fbt.Core
         internal override bool BlocksOrder(Unit caster, Order order) =>
             Active && !(CanSteerActive(caster) && order.Kind == OrderKind.Aim);
         internal override bool AllowsOrderBuffering(Unit caster) => !Active && caster?.Casting != this;
-        internal override bool IsComboProtectedActive(Unit caster) => Protected;
-        internal override bool IgnoresStunDuringActive(Unit caster) => Protected;
-        internal override bool GrantsFreePathingActive(Unit caster) => Protected;
-        internal override bool IsComboAnchoredActive(Unit caster) => Protected;
+        internal override bool GrantsFreePathingActive(Unit caster) => Carrying;
         internal override bool RevealsOwnerToEnemiesActive(Unit caster) => Active || (caster != null && caster.Casting == this);
         internal override bool BlocksTargetKnockback(Unit owner, Unit target) =>
-            Protected && VictimId >= 0 && target != null && target.Id == VictimId;
+            Carrying && VictimId >= 0 && target != null && target.Id == VictimId;
 
         protected internal override bool OnActiveAim(Simulation sim, Unit caster, Vector2 point)
         {
@@ -186,12 +185,7 @@ namespace Fbt.Core
         internal override void StepAbility(Simulation sim, Unit caster, float dt, float cdDt)
         {
             if (!Active) return;
-            if (!caster.IsAlive)
-            {
-                End(sim, caster);
-                return;
-            }
-            if ((Stage == RicardoRStage.Dashing || Stage == RicardoRStage.Recovery) && caster.IsStunned)
+            if (!caster.IsAlive || Simulation.IsEffectivelyStunned(caster))
             {
                 End(sim, caster);
                 return;
@@ -262,7 +256,8 @@ namespace Fbt.Core
                 {
                     float holdDur = CarryDuration + DiveDuration + 0.15f;
                     ApplyRGrabHold(sim, caster, caught, holdDur, this, allowSupportTeleport: true);
-                    sim.ApplyModifier<ProtectionModifier>(caught, caster, holdDur, isDirect: true);
+                    sim.ApplyDefense(caster, caster, EffectiveDefenseLevel(caster), holdDur, 360f, ParryKind.None,
+                        source: this, persistent: false, projectilesOnly: false, bypassedByUnitTarget: true);
                 }
                 EmitCue(sim, caster, CueGrab, caught.Position);
                 return;
@@ -361,6 +356,7 @@ namespace Fbt.Core
 
                 if (sim.IsAuthority)
                 {
+                    sim.RemoveDefense(caster, this);
                     var d = RicardoD.Of(caster);
                     int lvl = Simulation.BoostCombatLevel(caster, CombatLevel, out int clampDelta);
 
@@ -380,11 +376,12 @@ namespace Fbt.Core
                     }
 
                     float radSq = SplashRadius * SplashRadius;
+                    var victimPartner = sim.GetSharedHealthPartner(victim);
                     var units = sim.Units;
                     for (int i = 0; i < units.Count; i++)
                     {
                         var u = units[i];
-                        if (u == victim || !sim.CanHitEnemy(caster, u, isDirect: false)) continue;
+                        if (u == victim || u == victimPartner || !sim.CanHitEnemy(caster, u, isDirect: false)) continue;
                         var seen = sim.SeenPosition(caster, u);
                         if (Vector2.DistanceSquared(LandingPoint, seen) > radSq) continue;
 
@@ -618,8 +615,6 @@ namespace Fbt.Core
                 var m = victim.modifiers[i];
                 if (m is RicardoGrabHoldModifier && (m.Caster == null || m.Caster == caster))
                     victim.modifiers.RemoveAt(i);
-                else if (m is ProtectionModifier && m.Caster == caster)
-                    victim.modifiers.RemoveAt(i);
             }
         }
 
@@ -631,7 +626,9 @@ namespace Fbt.Core
 
         void End(Simulation sim, Unit caster)
         {
-            if (VictimId >= 0)
+            if (sim != null && caster != null && sim.IsAuthority)
+                sim.RemoveDefense(caster, this);
+            if (VictimId >= 0 && sim != null)
             {
                 var victim = sim.GetUnit(VictimId);
                 ReleaseVictim(victim, caster);
@@ -646,14 +643,29 @@ namespace Fbt.Core
             CarryMask = 0;
             GrabEmpowered = false;
             GrabHadMark = false;
-            if (sim.Nav != null && sim.Nav.IsLoaded && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
+            if (sim != null && caster != null && sim.Nav != null && sim.Nav.IsLoaded
+                && !sim.Nav.IsWalkablePoint(caster.Position.X, caster.Position.Y))
                 caster.Position = sim.SettleOnNav(caster.Position);
+        }
+
+        protected internal override void OnDefensePierced(Simulation sim, Unit caster)
+        {
+            if (Carrying) End(sim, caster);
+        }
+
+        protected internal override void OnDefenseEnded(Simulation sim, Unit caster)
+        {
+            if (Carrying) End(sim, caster);
         }
 
         internal override void OnUnitDisplaced(Simulation sim, Unit owner, Unit displaced, Ability source)
         {
-            if ((Stage == RicardoRStage.SkyCarry || Stage == RicardoRStage.Dive)
-                && displaced != null && displaced.Id == VictimId && source != this)
+            if (Active && displaced == owner && source != this)
+            {
+                End(sim, owner);
+                return;
+            }
+            if (Carrying && displaced != null && displaced.Id == VictimId && source != this)
             {
                 ReleaseVictim(displaced, owner);
                 VictimId = -1;
@@ -662,7 +674,7 @@ namespace Fbt.Core
 
         internal override void OnOwnerStunned(Simulation sim, Unit owner, bool subTick)
         {
-            if (Active && !Protected) End(sim, owner);
+            if (Active && Simulation.IsEffectivelyStunned(owner)) End(sim, owner);
         }
 
         internal override void CancelActive(Simulation sim, Unit caster) => End(sim, caster);

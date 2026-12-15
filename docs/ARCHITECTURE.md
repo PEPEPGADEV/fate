@@ -88,18 +88,19 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
   ("RendSpace"), Sumi-E calligraphy/impact frames, and first-person Noir/viewmodel pass
   (`Assets/Fbt/View/Resources/NoirAim.shader`).
 - **Camera, input & settings**: `FollowCamera` (free/edge-pan/lock, zoom, 60 Hz WC3 shake),
-  `PlayerInput` (`CastMode`, vector bounce, 3D grapple raycast, hover picking, `GameCursor`,
+  `PlayerInput` (`CastMode`, vector bounce, 3D grapple/surface raycast, hover picking, `GameCursor`,
   Hero/Master switching), `GameSettings` / `SettingsMenu` (hotkeys, `HudVisualStyle`, custom
   `HealthBarTeam` colors, audio/graphics), and `Assets/Fbt/View/Audio` (`GameAudioManager`,
   `MusicLibrary`).
 - **Visual descriptors & HUD**: `AbilityVisual`, `HeroVisual`, `ItemVisual`, `TalentVisual`,
   `DescriptionBlocks`, and `HudModifiers` store UI copy/descriptors outside Core. `GameHud` hosts
   `DuelTopBar`, `HudMinimap`, `MatchMenu` (`LobbyStagePreview`, `KitInspectorView`), `CodexPanel`
-  (`CodexCatalog`), `PatchNotesPanel`, `StrictRulesPanel`, `ScoreboardPanel`, `MatchPodiumStage`
-  (3D end-of-match podium), `FirstPersonAimOverlay`, hero-agnostic `HeroPanel`, `BlackMarketPanel`,
-  `DuelMerchantPanel`, `EventBriefingPanel`, `EventEncyclopediaPanel` (sharing `EventEncyclopediaCatalog`),
-  fullscreen `TalentTreePanel`, `UnitBars`, and procedural 3-style chrome (`HudStyleEngine`,
-  `HudChrome`, `HudBars.cs`). Details: `.agents/rules/view.md`.
+  (`CodexCatalog`), `PatchNotesPanel`, `StrictRulesPanel`, `DeathRecapPanel`, `MapPingController`,
+  `ScoreboardPanel`, `MatchPodiumStage` (3D end-of-match podium), `FirstPersonAimOverlay`,
+  hero-agnostic `HeroPanel`, `BlackMarketPanel`, `DuelMerchantPanel`, `EventBriefingPanel`,
+  `EventEncyclopediaPanel` (sharing `EventEncyclopediaCatalog`), fullscreen `TalentTreePanel`,
+  `UnitBars`, and procedural 3-style chrome (`HudStyleEngine`, `HudChrome`, `HudBars.cs`).
+  Details: `.agents/rules/view.md`.
 
 ## Models, VFX & Importers (`Assets/Art`, `Assets/Data`, `Assets/Fbt/Vfx`, `Assets/Fbt/Tools/Editor`)
 
@@ -119,11 +120,12 @@ Code lives under `Assets/Fbt`, one folder and `.asmdef` per assembly.
 
 ## Map & Navigation (`Assets/Fbt/Core/Map`, `Assets/Fbt/View/Map`, `Assets/Fbt/Tools/Editor/Map`)
 
-- **Nav grid (`Fbt.Core`)**: `MapNavGrid` loads FNAV v1 (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`)
-  plus the optional JUMP trailer (`MapNavGrid.CanTraverseJump`), providing 32 u ground height,
-  64 u walkability/sight/dash flags, DDA sight/fog stamping (`MapNavGrid.HasLineOfSight`,
-  `MapNavGrid.StampSightMask`), dash/projectile traces, zone ids (`arena`/`aotk`/`ubw`/`snow`/`duel`), and
-  smoothed A* (`NavPathfinder`).
+- **Nav grid (`Fbt.Core`)**: `MapNavGrid` (`MapNavGrid.DynamicProps.cs`) loads FNAV v1
+  (`Assets/Data/Resources/Maps/fuyuki.nav.bytes`) plus the optional JUMP trailer
+  (`MapNavGrid.CanTraverseJump`), providing 32 u ground height, 64 u walkability/sight/dash flags,
+  lazy per-`Simulation` dynamic prop nav unblocking, DDA sight/fog stamping
+  (`MapNavGrid.HasLineOfSight`, `MapNavGrid.StampSightMask`), dash/projectile traces, zone ids
+  (`arena`/`aotk`/`ubw`/`snow`/`duel`), and smoothed A* (`NavPathfinder`).
 - **Scene & lighting (`Fbt.View`)**: `MapWorld` binds `GameNet.ActiveNav`, ground/obstacle queries,
   zone switching (incl. procedural `LenSnowArenaView` for `snow`), and occluder dither fades in `Assets/Scenes/Fuyuki.unity` (`Assets/Scenes/SampleScene.unity`
   stays flat fallback); `MapSky` drives round lighting presets alongside `MapNightLight` fixtures.

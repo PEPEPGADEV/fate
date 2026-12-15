@@ -25,10 +25,13 @@ namespace Fbt.View
                         {
                             string stackPart = v.MaxStacks > 1 ? $"Зарядов: {v.Stacks}/{v.MaxStacks}. " : "";
                             string permPart = permanent ? " Не спадает по времени до поглощения." : "";
-                            string vengeancePart = v.Caster != null && RicardoTalents.HasVengeance(v.Caster)
-                                ? $" Талант «Месть»: +{RicardoTalents.VengeanceMarkedDamagePct:0}% урона и ×{RicardoTalents.VengeanceMarkedBleedMultiplier} кровотечения."
-                                : "";
-                            desc = $"{stackPart}Следующая способность Рикардо по цели усилена и поглощает метку.{permPart}{vengeancePart}";
+                            float basePct = RicardoD.Of(v.Caster)?.MarkedDamageBonusPct ?? 10f;
+                            bool hasVengeance = v.Caster != null && RicardoTalents.HasVengeance(v.Caster);
+                            float totalPct = basePct + (hasVengeance ? RicardoTalents.VengeanceMarkedDamagePct : 0f);
+                            string bonusPart = hasVengeance
+                                ? $" Способности Рикардо наносят +{totalPct:0}% урона и накладывают ×{RicardoTalents.VengeanceMarkedBleedMultiplier} кровотечения."
+                                : $" Способности Рикардо наносят +{totalPct:0}% урона.";
+                            desc = $"{stackPart}Следующая способность Рикардо по цели усилена и поглощает метку.{permPart}{bonusPart}";
                         }
                         results.Add(new HudBuffInfo
                         {
@@ -47,6 +50,7 @@ namespace Fbt.View
                     case RicardoFamilyGuardModifier fg:
                     {
                         var famIcon = AbilityVisual.For(RicardoDFamily.Of(fg.Caster))?.IconTexture ?? AbilityVisual.RicardoTattooIcon;
+                        float counterMin = RicardoF.Of(fg.Caster)?.CounterMinDamage ?? RicardoF.DefaultCounterMinDamage;
                         results.Add(new HudBuffInfo
                         {
                             Key = "ricardo-family-guard",
@@ -58,7 +62,7 @@ namespace Fbt.View
                             Fraction = fg.TotalDuration > 0f ? Mathf.Clamp01(fg.Remaining / fg.TotalDuration) : -1f,
                             Title = "БРАТАААН!",
                             Description = includeTooltipText
-                                ? "При следующем вражеском ударе Рикардо перенесётся к вам, оттолкнёт в сторону и примет удар на себя. При 10 зарядах Мести и полученном уроне > 100 он бесплатно контратакует с помощью F."
+                                ? $"При следующем вражеском ударе Рикардо перенесётся к вам, оттолкнёт в сторону и примет удар на себя. При 10 зарядах Мести и полученном уроне ≥ {counterMin:0} он бесплатно контратакует с помощью F."
                                 : null,
                         });
                         break;
@@ -235,7 +239,7 @@ namespace Fbt.View
                     CombatLevel = rf.EffectiveCombatLevel(unit),
                     Title = "Стойка Среднего",
                     Description = includeTooltipText
-                        ? $"Прямой удар врага (урон > {rf.CounterMinDamage:0}) активирует очищение и контратаку. При 0–4 зарядах Мести Рикардо совершает рывок, при 5–9 бесплатно применяет E, при 10 — T."
+                        ? $"Прямой удар врага (урон ≥ {rf.CounterMinDamage:0}) активирует очищение и контратаку. При 0–4 зарядах Мести Рикардо совершает рывок, при 5–9 бесплатно применяет E, при 10 — T."
                         : null,
                 });
             }

@@ -66,6 +66,7 @@ namespace Fbt.Core
         public override float RangeHint => MaxRange;
         public override float ConeAngleHintFor(Unit caster) => ConeAngle;
         public override bool AimOnHudClick => true;
+        public override bool IsCounterAbility(Unit caster) => true;
         internal override bool IsHiddenSlot(Unit caster) => !BillyTalents.HasThunderer(caster);
         protected internal override bool CanCast(Simulation sim, Unit caster) => BillyTalents.HasThunderer(caster);
 

@@ -13,6 +13,12 @@ namespace Fbt.View
         internal bool HasGrappleCursorGround { get; private set; }
         internal System.Numerics.Vector2 GrappleCursorGround { get; private set; }
 
+        internal bool HasSurfacePreview { get; private set; }
+        internal Vector3 SurfacePreviewWorld { get; private set; }
+        internal Vector3 SurfacePreviewNormal { get; private set; } = Vector3.up;
+        internal bool SurfacePreviewIsWall { get; private set; }
+        internal System.Numerics.Vector2 SurfacePreviewEntrySim { get; private set; }
+
         Vector2 lastGrapplePreviewMouse;
         Vector3 lastGrapplePreviewCaster;
         float nextGrapplePreviewTime;
@@ -23,6 +29,12 @@ namespace Fbt.View
             GrapplePreviewValid = false;
             HasGrappleCursorGround = false;
             nextGrapplePreviewTime = 0f;
+        }
+
+        void ClearSurfacePreview()
+        {
+            HasSurfacePreview = false;
+            SurfacePreviewIsWall = false;
         }
 
         bool TrySnapToPriorityAirPoints(
@@ -318,6 +330,161 @@ namespace Fbt.View
             }
 
             ClearGrapplePreview();
+        }
+
+        bool TryResolveSurfaceWallHit(
+            Simulation world,
+            Unit caster,
+            Ability ability,
+            float maxRangeUnits,
+            Vector2 mousePos,
+            out System.Numerics.Vector2 wallSimPos,
+            out float wallNormalAngle,
+            out Vector3 worldHit,
+            out Vector3 worldNormal)
+        {
+            wallSimPos = default;
+            wallNormalAngle = 0f;
+            worldHit = default;
+            worldNormal = Vector3.up;
+            if (caster == null || cam == null || MapWorld.Current == null) return false;
+
+            var casterWorld = ability != null && ability.TryGetRangeOrigin(world, caster, out var customOrigin)
+                ? WorldScale.ToWorld(customOrigin)
+                : (views != null && views.Drawn(caster.Id, out _) is Transform tr && tr != null
+                    ? tr.position
+                    : WorldScale.ToWorld(caster.Position));
+            float maxRangeMeters = Mathf.Max(1f, maxRangeUnits * WorldScale.MetersPerUnit);
+            var ray = cam.ScreenPointToRay(mousePos);
+            if (!MapWorld.Current.TryRayObstacle(ray, casterWorld, maxRangeMeters, out var hit, out var nrm))
+                return false;
+
+            // If cursor hovered a building's sloped roof/overhang instead of its facade, shoot horizontally from Bruno
+            // at chest height to cleanly hit the building's true front exterior wall instead of falling back to jagged nav cells.
+            if (Mathf.Abs(nrm.y) >= 0.48f)
+            {
+                Vector3 toRoof = new Vector3(hit.x - casterWorld.x, 0f, hit.z - casterWorld.z);
+                if (toRoof.sqrMagnitude < 0.25f) return false;
+                float cNavG = WorldScale.GroundY(casterWorld.x, casterWorld.z);
+                float cGroundY = MapWorld.Current.TrySampleVisualGroundY(casterWorld.x, casterWorld.z, cNavG, out float cVisG) ? cVisG : cNavG;
+                var horizRay = new Ray(new Vector3(casterWorld.x, cGroundY + 1.12f, casterWorld.z), toRoof.normalized);
+                if (!MapWorld.Current.TryRayObstacle(horizRay, casterWorld, maxRangeMeters, out hit, out nrm))
+                    return false;
+                if (Mathf.Abs(nrm.y) >= 0.48f)
+                    return false;
+            }
+
+            // Enforce exact core cast range (TryRayObstacle allows +0.65 m slack for grapples).
+            Vector2 toHit = new Vector2(hit.x - casterWorld.x, hit.z - casterWorld.z);
+            float horizDistSq = toHit.sqrMagnitude;
+            if (horizDistSq < 0.16f || horizDistSq > maxRangeMeters * maxRangeMeters)
+                return false;
+
+            var horizN = new Vector2(nrm.x, nrm.z);
+            if (horizN.sqrMagnitude < 1e-4f) return false;
+            horizN.Normalize();
+
+            // Wall face must actually face toward Bruno (never back-facing or edge-on sideways cheeks).
+            if (Vector2.Dot(horizN, toHit / Mathf.Sqrt(horizDistSq)) > -0.25f)
+                return false;
+
+            float sx = hit.x + horizN.x * 0.55f;
+            float sz = hit.z + horizN.y * 0.55f;
+            float navG = WorldScale.GroundY(sx, sz);
+            float groundY = MapWorld.Current.TrySampleVisualGroundY(sx, sz, navG, out float visG) ? visG : navG;
+            float relY = hit.y - groundY;
+            if (relY < 0.12f || relY > 4.2f)
+                return false;
+
+            // Reject thin poles, lampposts, tree trunks, narrow pillars, and balcony side cheeks; snap flat onto the real facade!
+            if (!MapWorld.Current.TryValidateFlatWallFace(hit, new Vector3(horizN.x, 0f, horizN.y), groundY, 0.42f, out var flatHit, out var flatN))
+                return false;
+
+            Vector2 snappedToHit = new Vector2(flatHit.x - casterWorld.x, flatHit.z - casterWorld.z);
+            if (snappedToHit.sqrMagnitude > maxRangeMeters * maxRangeMeters)
+                return false;
+
+            wallSimPos = WorldScale.ToSim(flatHit);
+            wallNormalAngle = Mathf.Atan2(flatN.z, flatN.x);
+            worldHit = new Vector3(flatHit.x, groundY + 1.12f, flatHit.z);
+            worldNormal = new Vector3(flatN.x, 0f, flatN.z);
+            return true;
+        }
+
+        bool TryCastSurfaceAnchorAbility(
+            Simulation world,
+            Unit caster,
+            int abilityIndex,
+            ISurfaceAnchorAbility surfaceAnchor,
+            System.Numerics.Vector2 groundPoint,
+            Vector2 mousePos,
+            bool forMaster)
+        {
+            float range = surfaceAnchor.SurfaceMaxRange(caster);
+            var active = surfaceAnchor as Ability;
+            if (surfaceAnchor.WantsSurfacePreview(caster)
+                && TryResolveSurfaceWallHit(world, caster, active, range, mousePos, out var wallSimPos, out float wallAngle, out _, out _))
+            {
+                QueueCommandOrder(Order.CastVector(abilityIndex, wallSimPos, wallAngle).WithMaster(forMaster));
+                return true;
+            }
+            QueueCommandOrder(Order.Cast(abilityIndex, groundPoint).WithMaster(forMaster));
+            return true;
+        }
+
+        void UpdateSurfacePreviewOverlay(
+            Simulation world,
+            Unit caster,
+            IReadOnlyList<int> slots,
+            Vector2 mousePos,
+            bool overWorld,
+            bool worldInput,
+            System.Numerics.Vector2 groundPoint,
+            int aimSlot)
+        {
+            if (!overWorld || world == null || caster == null || !caster.IsAlive || slots == null)
+            {
+                ClearSurfacePreview();
+                return;
+            }
+            int inspectSlot = aimSlot >= 0 ? aimSlot : -1;
+            if (inspectSlot < 0 || inspectSlot >= slots.Count || slots[inspectSlot] < 0
+                || !(world.ActiveForm(caster, slots[inspectSlot]) is ISurfaceAnchorAbility surface)
+                || !surface.WantsSurfacePreview(caster))
+            {
+                ClearSurfacePreview();
+                return;
+            }
+            var active = surface as Ability;
+            float range = surface.SurfaceMaxRange(caster);
+            if (TryResolveSurfaceWallHit(world, caster, active, range, mousePos, out var wallSimPos, out _, out var wallHit, out var wallNrm))
+            {
+                HasSurfacePreview = true;
+                SurfacePreviewWorld = wallHit;
+                SurfacePreviewNormal = wallNrm;
+                SurfacePreviewIsWall = true;
+                SurfacePreviewEntrySim = wallSimPos + new System.Numerics.Vector2(wallNrm.x, wallNrm.z) * 48f;
+                return;
+            }
+            if (worldInput)
+            {
+                var origin = active != null && active.TryGetRangeOrigin(world, caster, out var customOrigin)
+                    ? customOrigin
+                    : caster.Position;
+                var dir = Simulation.SafeDirection(origin, groundPoint, caster.Facing, out double rawDist);
+                float dist = (float)System.Math.Min(rawDist, range);
+                var clamped = dist > 1e-3f ? origin + dir * dist : origin + dir * 120f;
+                Vector3 w = WorldScale.ToWorld(clamped);
+                if (MapWorld.Current != null && MapWorld.Current.TrySampleVisualGroundY(w.x, w.z, w.y, out float visY))
+                    w.y = visY;
+                HasSurfacePreview = true;
+                SurfacePreviewWorld = w;
+                SurfacePreviewNormal = Vector3.up;
+                SurfacePreviewIsWall = false;
+                SurfacePreviewEntrySim = clamped;
+                return;
+            }
+            ClearSurfacePreview();
         }
     }
 }

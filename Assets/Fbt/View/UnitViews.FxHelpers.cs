@@ -67,6 +67,7 @@ namespace Fbt.View
             ClearRicardoWorldFx();
             ClearDecapitations();
             ClearBisections();
+            ClearBrunoArrivederciShatters();
             ClearTeterivBeerFx();
             HideShiroWorldVisuals();
             ClearProjectilePoseTracks();
@@ -78,6 +79,7 @@ namespace Fbt.View
             StepLiShuwenTPoses();
             StepDecapitations();
             StepBisections();
+            StepBrunoArrivederciShatters();
             StepVespaMangRings();
             StepVespaShinAuras();
             StepBillyBulletTrails(wasWorldPaused);
@@ -161,7 +163,7 @@ namespace Fbt.View
             {
                 string path = defaultIkkiFolder && !name.Contains("/") ? "Audio/Ikki/" + name : "Audio/" + name;
                 clip = Resources.Load<AudioClip>(path);
-                if (clip != null && clip.loadState == AudioDataLoadState.Unloaded)
+                if (clip != null && clip.loadType != AudioClipLoadType.Streaming && clip.loadState == AudioDataLoadState.Unloaded)
                     clip.LoadAudioData();
                 soundClips[name] = clip;
                 if (clip == null && defaultIkkiFolder) Debug.LogWarning($"Missing ability audio: {name}");
@@ -169,9 +171,10 @@ namespace Fbt.View
             return clip;
         }
 
-        internal static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f)
+        internal static AudioSource ConfigureAudioSource(AudioSource source, bool spatial, float minDist = 12f, float maxDist = 95f, int priority = -1)
         {
             source.playOnAwake = false;
+            if (priority >= 0) source.priority = priority;
             source.spatialBlend = spatial ? 1f : 0f;
             source.dopplerLevel = 0f;
             if (spatial)
@@ -183,8 +186,8 @@ namespace Fbt.View
             return source;
         }
 
-        internal static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f) =>
-            ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist);
+        internal static AudioSource AddAudioSource(GameObject host, bool spatial, float minDist = 12f, float maxDist = 95f, int priority = 64) =>
+            ConfigureAudioSource(host.AddComponent<AudioSource>(), spatial, minDist, maxDist, priority);
 
         static IUnitLoadoutView CreateLoadoutView(string loadout) => loadout switch
         {
@@ -197,6 +200,8 @@ namespace Fbt.View
             Loadouts.Hei => new HeiLoadoutView(),
             Loadouts.Billy => new BillyLoadoutView(),
             Loadouts.Ricardo => new RicardoLoadoutView(),
+            Loadouts.Bruno => new BrunoLoadoutView(),
+            Loadouts.BrunoStand => new BrunoStandLoadoutView(),
             Loadouts.Kiritsugu or Loadouts.Rin or Loadouts.Ilyasviel or Loadouts.Len or Loadouts.Shiro or Loadouts.HeraclesSummon => new MasterLoadoutView(),
             _ => null,
         };
@@ -213,6 +218,8 @@ namespace Fbt.View
             if (unit.Loadout == Loadouts.Hei || HeiD.Of(unit) != null) return new HeiLoadoutView();
             if (unit.Loadout == Loadouts.Billy || BillyD.Of(unit) != null) return new BillyLoadoutView();
             if (unit.Loadout == Loadouts.Ricardo || RicardoD.Of(unit) != null) return new RicardoLoadoutView();
+            if (unit.Loadout == Loadouts.Bruno || BrunoD.Of(unit) != null) return new BrunoLoadoutView();
+            if (unit.Loadout == Loadouts.BrunoStand || BrunoStandCore.Of(unit) != null) return new BrunoStandLoadoutView();
             if (unit.Kind == UnitKind.Master || unit.Loadout == Loadouts.HeraclesSummon) return new MasterLoadoutView();
             return null;
         }
@@ -221,7 +228,7 @@ namespace Fbt.View
 
         internal GameObject GetPreviewPrefab(string loadout) => loadout switch
         {
-            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo => ResolveHeroPrefab(loadout),
+            Loadouts.Zenitsu or Loadouts.Vespa or Loadouts.LiShuwen or Loadouts.LeiHeng or Loadouts.MetalBat or Loadouts.Hei or Loadouts.Billy or Loadouts.Ricardo or Loadouts.Bruno => ResolveHeroPrefab(loadout),
             Loadouts.Kiritsugu => kiritsuguModel != null ? kiritsuguModel : unitModel,
             Loadouts.Rin => rinModel != null ? rinModel : unitModel,
             Loadouts.Ilyasviel => ilyasvielModel != null ? ilyasvielModel : unitModel,
@@ -237,6 +244,7 @@ namespace Fbt.View
         readonly List<int> lightningOwners = new List<int>();
         readonly List<float> lightningBaseVolumes = new List<float>();
         readonly List<float> lightningTimeScales = new List<float>();
+        readonly List<float> lightningPitchScales = new List<float>();
         readonly List<bool> lightningBypassMuffle = new List<bool>();
         int nextLightningVoice;
 
@@ -270,7 +278,7 @@ namespace Fbt.View
         {
             var voiceGo = new GameObject("Positional ability sound");
             voiceGo.transform.SetParent(transform);
-            var source = AddAudioSource(voiceGo, spatial: true);
+            var source = AddAudioSource(voiceGo, spatial: true, priority: 140);
             var lowPass = voiceGo.AddComponent<AudioLowPassFilter>();
             lowPass.cutoffFrequency = 22000f;
             lowPass.lowpassResonanceQ = 1.15f;
@@ -280,11 +288,12 @@ namespace Fbt.View
             lightningOwners.Add(-1);
             lightningBaseVolumes.Add(1f);
             lightningTimeScales.Add(1f);
+            lightningPitchScales.Add(1f);
             lightningBypassMuffle.Add(false);
             return source;
         }
 
-        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f, bool spatial = true, bool bypassEnvironmentMuffle = false)
+        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f, bool spatial = true, bool bypassEnvironmentMuffle = false, float pitchScale = 1f)
         {
             if (string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath, defaultIkkiFolder: true);
@@ -315,11 +324,13 @@ namespace Fbt.View
             float baseVol = GameSettings.Current.SfxVolume * volumeScale;
             lightningBaseVolumes[idx] = baseVol;
             lightningTimeScales[idx] = unitTimeScale;
+            lightningPitchScales[idx] = pitchScale;
             lightningBypassMuffle[idx] = bypassEnvironmentMuffle;
             ConfigureAudioSource(source, spatial, minDist, maxDist);
             source.transform.position = position;
             source.volume = bypassEnvironmentMuffle ? baseVol : baseVol * ViewClock.EnvironmentSfxScale;
-            ViewClock.ApplyBulletTimeAudio(source, null, lightningLowPassPool[idx], unitTimeScale, allowEnvironmentMuffle: !bypassEnvironmentMuffle);
+            ViewClock.ApplyBulletTimeAudio(null, null, lightningLowPassPool[idx], unitTimeScale, allowEnvironmentMuffle: !bypassEnvironmentMuffle);
+            source.pitch = ViewClock.EffectiveAudioPitch(unitTimeScale) * pitchScale;
             source.clip = clip;
             source.Play();
             if (wasWorldPaused) source.Pause();
@@ -390,7 +401,10 @@ namespace Fbt.View
                 bool bypass = i < lightningBypassMuffle.Count && lightningBypassMuffle[i];
                 src.volume = bypass ? lightningBaseVolumes[i] : lightningBaseVolumes[i] * sfxScale;
                 float ts = lightningOwners[i] >= 0 ? ResolveUnitClock(lightningOwners[i]) : lightningTimeScales[i];
-                ViewClock.ApplyBulletTimeAudio(src, null, lightningLowPassPool[i], ts, allowEnvironmentMuffle: !bypass);
+                float pitchScale = i < lightningPitchScales.Count ? lightningPitchScales[i] : 1f;
+                ViewClock.ApplyBulletTimeAudio(null, null, lightningLowPassPool[i], ts, allowEnvironmentMuffle: !bypass);
+                float targetPitch = ViewClock.EffectiveAudioPitch(ts) * pitchScale;
+                if (Mathf.Abs(src.pitch - targetPitch) > 1e-3f) src.pitch = targetPitch;
             }
 
             muffleAudioStale.Clear();
@@ -443,7 +457,10 @@ namespace Fbt.View
                 bool bypass = i < lightningBypassMuffle.Count && lightningBypassMuffle[i];
                 src.volume = lightningBaseVolumes[i];
                 float ts = lightningOwners[i] >= 0 ? ResolveUnitClock(lightningOwners[i]) : lightningTimeScales[i];
-                ViewClock.ApplyBulletTimeAudio(src, null, lightningLowPassPool[i], ts, allowEnvironmentMuffle: !bypass);
+                float pitchScale = i < lightningPitchScales.Count ? lightningPitchScales[i] : 1f;
+                ViewClock.ApplyBulletTimeAudio(null, null, lightningLowPassPool[i], ts, allowEnvironmentMuffle: !bypass);
+                float targetPitch = ViewClock.EffectiveAudioPitch(ts) * pitchScale;
+                if (Mathf.Abs(src.pitch - targetPitch) > 1e-3f) src.pitch = targetPitch;
             }
 
             for (int i = 0; i < entries.Count; i++)

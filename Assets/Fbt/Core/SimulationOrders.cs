@@ -118,6 +118,8 @@ namespace Fbt.Core
                     using (BeginAbilityDamageScope(unit, i))
                         if (unit.abilities[i].OnOwnerOrder(this, unit, order)) return true;
                 }
+                for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                    if (i < unit.modifiers.Count && unit.modifiers[i].OnParentOrder(this, unit, order)) return true;
             }
             if (order.Kind == OrderKind.Stop)
             {
@@ -126,6 +128,8 @@ namespace Fbt.Core
                     using (BeginAbilityDamageScope(unit, i))
                         if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
                 }
+                for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                    if (i < unit.modifiers.Count && unit.modifiers[i].TryInterceptParentOrder(this, unit, order)) return true;
                 return IssueStop(unit);
             }
             if (unit.Kind == UnitKind.Master && order.Kind == OrderKind.AttackMove
@@ -138,11 +142,15 @@ namespace Fbt.Core
             }
             for (int i = 0; i < unit.abilities.Count; i++)
                 if (unit.abilities[i].BlocksOrder(unit, order)) return false;
+            for (int i = 0; i < unit.modifiers.Count; i++)
+                if (unit.modifiers[i].BlocksParentOrder(unit, order)) return false;
             for (int i = 0; i < unit.abilities.Count; i++)
             {
                 using (BeginAbilityDamageScope(unit, i))
                     if (unit.abilities[i].TryInterceptOrder(this, unit, order)) return true;
             }
+            for (int i = unit.modifiers.Count - 1; i >= 0; i--)
+                if (i < unit.modifiers.Count && unit.modifiers[i].TryInterceptParentOrder(this, unit, order)) return true;
             bool allowCancel = !order.NoCancel;
             switch (order.Kind)
             {
@@ -195,17 +203,97 @@ namespace Fbt.Core
                             && releaseHandled;
                 case OrderKind.Interact:
                     if (Rounds.InBuyPhase || Rounds.Duel.IsPreFight || IsMasterWithDeadHero(unit) || IsBenchedInDuel(unit)) return false;
-                    for (int i = 0; i < unit.abilities.Count; i++)
-                        if (unit.abilities[i] is IGroundZoneInteractAbility zone)
+                    if (!OrderCancelsCurrentAction(unit, null, allowCancel) && CanBufferOrder(unit))
+                    {
+                        unit.BufferOrder(order);
+                        return true;
+                    }
+                    if (allowCancel)
+                    {
+                        if (HasLenOrderCancel(unit) && unit.Casting != null && !unit.Casting.IsCombo && !unit.Casting.IgnoresStunDuringCast(unit) && !unit.IsStunned)
                         {
-                            using (BeginAbilityDamageScope(unit, i))
-                                if (zone.TryInteractGroundZone(this, unit, order.Point))
-                                    return true;
+                            unit.ClearBufferedOrders();
+                            CancelCast(unit, startCooldown: false);
                         }
-                    return false;
+                        else if (unit.Casting != null && unit.Casting.CancelsOnMoveOrOtherCastFor(unit))
+                        {
+                            unit.ClearBufferedOrders();
+                            CancelCast(unit, startCooldown: true);
+                        }
+                        CancelDashOnOrder(unit);
+                    }
+                    return TryApplyGroundZoneInteract(unit, order.Point);
                 default:
                     return false;
             }
+        }
+
+        bool TryApplyGroundZoneInteract(Unit unit, Vector2 point)
+        {
+            int bestIdx = -1;
+            float bestDistSq = float.PositiveInfinity;
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                if (!(unit.abilities[i] is IGroundZoneInteractAbility zone)) continue;
+                float dSq = zone.InteractiveZoneDistanceSq(unit, point);
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx >= 0)
+            {
+                using (BeginAbilityDamageScope(unit, bestIdx))
+                    if (((IGroundZoneInteractAbility)unit.abilities[bestIdx]).TryInteractGroundZone(this, unit, point))
+                        return true;
+            }
+            for (int i = 0; i < unit.abilities.Count; i++)
+            {
+                if (i == bestIdx) continue;
+                if (unit.abilities[i] is IGroundZoneInteractAbility zone)
+                {
+                    using (BeginAbilityDamageScope(unit, i))
+                        if (zone.TryInteractGroundZone(this, unit, point))
+                            return true;
+                }
+            }
+            return TryApplyAllyGroundZoneInteract(unit, point);
+        }
+
+        bool TryApplyAllyGroundZoneInteract(Unit unit, Vector2 point, bool requireAttackMoveFallback = false)
+        {
+            Unit bestAllyOwner = null;
+            int bestAllyAbilityIdx = -1;
+            IAllyGroundZoneInteractAbility bestAllyZone = null;
+            float bestAllyDistSq = float.PositiveInfinity;
+            for (int u = 0; u < units.Count; u++)
+            {
+                var owner = units[u];
+                if (owner == null || owner == unit || !owner.IsAlive || owner.Team != unit.Team) continue;
+                for (int a = 0; a < owner.abilities.Count; a++)
+                {
+                    if (!(owner.abilities[a] is IAllyGroundZoneInteractAbility allyZone) || !allyZone.CanAllyInteract(this, owner, unit))
+                        continue;
+                    if (requireAttackMoveFallback && !allyZone.AcceptsAllyAttackMoveFallback(owner))
+                        continue;
+                    float dSq = allyZone.AllyInteractiveZoneDistanceSq(this, owner, unit, point);
+                    if (dSq < bestAllyDistSq)
+                    {
+                        bestAllyDistSq = dSq;
+                        bestAllyOwner = owner;
+                        bestAllyAbilityIdx = a;
+                        bestAllyZone = allyZone;
+                    }
+                }
+            }
+            if (bestAllyZone != null)
+            {
+                using (BeginAbilityDamageScope(bestAllyOwner, bestAllyAbilityIdx))
+                    if (bestAllyZone.TryAllyInteractGroundZone(this, bestAllyOwner, unit, point))
+                        return true;
+            }
+            return false;
         }
 
         bool IssueCastAim(Unit unit, Vector2 point)
@@ -223,6 +311,9 @@ namespace Fbt.Core
                     using (BeginAbilityDamageScope(unit, i))
                         return unit.abilities[i].OnActiveAim(this, unit, point);
                 }
+            for (int i = 0; i < unit.modifiers.Count; i++)
+                if (unit.modifiers[i].CanSteerParentActive(unit))
+                    return unit.modifiers[i].OnParentAim(this, unit, point);
             return false;
         }
 
@@ -290,6 +381,7 @@ namespace Fbt.Core
         public float UnitHeight(Unit unit)
         {
             if (unit == null) return 0f;
+            EnsureAbilityCapabilities();
             float h = unit.Knockback?.CurrentHeight ?? 0f;
             if (!anyUnitHasHeightAbility && unit.modifiers.Count == 0)
                 return h;
@@ -406,6 +498,11 @@ namespace Fbt.Core
                 CancelDashOnOrder(unit);
             }
             if (!CanAct(unit)) return false;
+            if (unit.IsRooted)
+            {
+                unit.MoveTarget = null;
+                return false;
+            }
             CancelAbilityShadow(unit);
             unit.AttackWardId = -1;
             unit.AttackSwingRemaining = 0f;
@@ -743,6 +840,9 @@ namespace Fbt.Core
             if (!Rounds.InBuyPhase && CanAct(unit) && TryAbilityAttackMoveGround(unit, point))
                 return true;
             if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
+                && TryApplyAllyGroundZoneInteract(unit, point, requireAttackMoveFallback: true))
+                return true;
+            if (!Rounds.InBuyPhase && unit.Kind == UnitKind.Hero && CanAct(unit)
                 && FindAttackMoveTarget(unit, point) is Unit target)
                 return IssueAttackTarget(unit, target, allowCancel);
             return IssueMove(unit, point, allowCancel);
@@ -990,12 +1090,28 @@ namespace Fbt.Core
                     using (BeginAbilityDamageScope(caster, i))
                         caster.abilities[i].OnOwnerOtherCastExecute(this, caster, ability);
                 }
+            var prePos = caster.Position;
             int prevCode = activeDamageAbilityCode;
             bool prevMaster = activeDamageFromMaster;
             activeDamageAbilityCode = execIdx;
             activeDamageFromMaster = caster.Kind == UnitKind.Master;
             try { ability.Execute(this, caster, target); }
             finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
+            if (caster.IsRooted && !ability.IsCombo && !caster.IsComboAnchored
+                && caster.LastTeleportTick != Tick && caster.LastBlinkTick != Tick
+                && caster.Position != prePos)
+                caster.Position = prePos;
+        }
+
+        byte[] hullCollisionScratch = Array.Empty<byte>();
+
+        bool HasCachedUnitCollision(int index, Unit other)
+        {
+            byte state = hullCollisionScratch[index];
+            if (state != 0) return state == 2;
+            bool solid = HasUnitCollision(other);
+            hullCollisionScratch[index] = solid ? (byte)2 : (byte)1;
+            return solid;
         }
 
         bool IsGoalOccupiedByBlockingUnit(Unit unit, Vector2 desired, Vector2 goal)
@@ -1006,9 +1122,11 @@ namespace Fbt.Core
             for (int i = 0; i < units.Count; i++)
             {
                 var other = units[i];
-                if (other == unit || !HasUnitCollision(other)) continue;
-                if (Vector2.DistanceSquared(goal, other.Position) < minDistSq
-                    && Vector2.DistanceSquared(desired, other.Position) < minDistSq)
+                if (other == unit || !other.IsAlive) continue;
+                if (Vector2.DistanceSquared(goal, other.Position) >= minDistSq
+                    || Vector2.DistanceSquared(desired, other.Position) >= minDistSq)
+                    continue;
+                if (HasUnitCollision(other))
                     return true;
             }
             return false;
@@ -1019,19 +1137,24 @@ namespace Fbt.Core
         {
             blockedByHull = false;
             if (!HasUnitCollision(unit)) return desired;
+            int unitCount = units.Count;
+            if (hullCollisionScratch.Length < unitCount)
+                hullCollisionScratch = new byte[Math.Max(unitCount, 32)];
+            Array.Clear(hullCollisionScratch, 0, unitCount);
             float minDist = HullRadius * 2f;
             float minDistSq = minDist * minDist;
             var pos = desired;
             for (int pass = 0; pass < 2; pass++)
             {
                 bool pushed = false;
-                for (int i = 0; i < units.Count; i++)
+                for (int i = 0; i < unitCount; i++)
                 {
                     var other = units[i];
-                    if (other == unit || !HasUnitCollision(other)) continue;
+                    if (other == unit || !other.IsAlive) continue;
                     var d = pos - other.Position;
                     float dSq = d.LengthSquared();
                     if (dSq >= minDistSq) continue;
+                    if (!HasCachedUnitCollision(i, other)) continue;
                     // Only resist walking closer when already overlapping from spawn.
                     float fromSq = Vector2.DistanceSquared(from, other.Position);
                     if (fromSq < minDistSq && dSq > fromSq) continue;
@@ -1061,12 +1184,16 @@ namespace Fbt.Core
         {
             Unit blocker = null;
             float closestSq = minDistSq;
-            for (int i = 0; i < units.Count; i++)
+            int unitCount = units.Count;
+            for (int i = 0; i < unitCount; i++)
             {
                 var other = units[i];
-                if (other == unit || !HasUnitCollision(other)) continue;
+                if (other == unit || !other.IsAlive) continue;
                 float d2 = Vector2.DistanceSquared(desired, other.Position);
-                if (d2 < closestSq) { closestSq = d2; blocker = other; }
+                if (d2 >= closestSq) continue;
+                if (!HasCachedUnitCollision(i, other)) continue;
+                closestSq = d2;
+                blocker = other;
             }
             if (blocker == null) { slid = from; return false; }
 
@@ -1107,11 +1234,13 @@ namespace Fbt.Core
         bool HasHullOverlapExcept(Unit unit, Unit ignored, Vector2 pos)
         {
             float minDistSq = (HullRadius * 2f - 0.1f) * (HullRadius * 2f - 0.1f);
-            for (int i = 0; i < units.Count; i++)
+            int unitCount = units.Count;
+            for (int i = 0; i < unitCount; i++)
             {
                 var other = units[i];
-                if (other == unit || other == ignored || !HasUnitCollision(other)) continue;
-                if (Vector2.DistanceSquared(other.Position, pos) < minDistSq) return true;
+                if (other == unit || other == ignored || !other.IsAlive) continue;
+                if (Vector2.DistanceSquared(other.Position, pos) >= minDistSq) continue;
+                if (HasCachedUnitCollision(i, other)) return true;
             }
             return false;
         }
@@ -1206,6 +1335,12 @@ namespace Fbt.Core
             state = default;
             if (unit == null) return false;
             for (int i = unit.abilities.Count - 1; i >= 0; i--) if (unit.abilities[i].TryGetSecondaryResourceBar(unit, out state)) return true;
+            if (unit.SharesOwnerHealth)
+            {
+                var owner = GetHero(unit);
+                if (owner != null && owner != unit)
+                    return TryGetSecondaryResourceBar(owner, out state);
+            }
             return false;
         }
     }

@@ -5,7 +5,7 @@ namespace Fbt.Core
 {
     public enum DamageKind : byte { None, Magical, Pure, Adaptive }
 
-    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance }
+    public enum ResourceBarStyle : byte { None, Charge, Overcharge, ComboFlight, Seals, Shin, ShinActive, Harmony, Destruction, FightingSpirit, Vengeance, Barrier }
 
     public readonly struct ResourceBarState
     {
@@ -260,8 +260,15 @@ namespace Fbt.Core
         /// <summary>A defense this ability gave its caster was dispelled or ended externally.</summary>
         protected internal virtual void OnDefenseEnded(Simulation sim, Unit caster) { }
 
+        /// <summary>A defense this ability gave its caster blocked or parried an attack (including zero-damage CC/utility hits).</summary>
+        protected internal virtual void OnDefenseBlocked(Simulation sim, Unit caster, Unit attacker, bool parried) { }
+
         /// <summary>A defense this ability gave its caster blocked or reflected an attack/projectile with the given estimated damage.</summary>
         protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried) { }
+
+        /// <summary>Attacker-aware overload of <see cref="OnDefenseBlockedDamage(Simulation, Unit, float, bool)"/>.</summary>
+        protected internal virtual void OnDefenseBlockedDamage(Simulation sim, Unit caster, float blockedDamage, bool parried, Unit attacker) =>
+            OnDefenseBlockedDamage(sim, caster, blockedDamage, parried);
 
         /// <summary>An attack or dash from this ability was blocked or parried by <paramref name="defender"/>'s defense.</summary>
         protected internal virtual void OnAttackBlockedByDefense(Simulation sim, Unit caster, Unit defender, float estimatedDamage, bool parried) { }
@@ -322,6 +329,9 @@ namespace Fbt.Core
         internal virtual int VisualSnapCount => 0;
         internal virtual bool IsDirectOnlyActive(Unit caster) => false;
         internal virtual bool IsHiddenFromMapActive(Unit caster) => false;
+        /// <summary>True when this unit is a targetable companion that shares its owner hero's HP pool.</summary>
+        internal virtual bool SharesOwnerHealth => false;
+        internal virtual float RefundBarrierCharge(Unit owner, float amount) => 0f;
         internal virtual bool GrantsFreePathingActive(Unit caster) => false;
         internal virtual bool IsComboProtectedActive(Unit caster) => false;
         internal virtual bool PausesDefeatTimer(Unit caster) => IsComboProtectedActive(caster);
@@ -390,7 +400,15 @@ namespace Fbt.Core
         public virtual float AmbientRangeHintFor(Unit caster) => 0f;
         public virtual float InnerRangeHintFor(Unit caster) => 0f;
         public virtual bool CenterRangeOnOwnerHero => false;
+        /// <summary>Optional custom world-space origin for range indicators (e.g. an active Stand/companion); false uses default caster/owner origin.</summary>
+        public virtual bool TryGetRangeOrigin(Simulation sim, Unit caster, out Vector2 origin)
+        {
+            origin = default;
+            return false;
+        }
         public virtual bool IsCombo => false;
+        /// <summary>True when casting this ability enters a counter-attack or reactive ambush stance.</summary>
+        public virtual bool IsCounterAbility(Unit caster) => false;
         public virtual bool CanBypassCooldown(Unit caster) => false;
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool CanUseWhileStunned => false;

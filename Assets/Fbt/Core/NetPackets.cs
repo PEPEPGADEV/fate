@@ -144,6 +144,7 @@ namespace Fbt.Core
         public const int HeaderBytes = 10;
         internal const byte CompressedFlag = 0x80;
         internal const byte CountMask = 0x7F;
+        const int MaxChunkPoolSize = 64;
         /// <summary>
         /// The server sends a snapshot every tick (60 Hz) so remote interpolation needs only 1 tick of baseline
         /// delay.
@@ -206,30 +207,56 @@ namespace Fbt.Core
                 int offset = i * payload;
                 int length = Math.Min(payload, srcLength - offset);
                 int chunkSize = HeaderBytes + length;
-                byte[] chunk;
-                if (chunkPool != null && i < chunkPool.Count && chunkPool[i] != null && chunkPool[i].Length == chunkSize)
-                {
-                    chunk = chunkPool[i];
-                }
-                else
-                {
-                    chunk = new byte[chunkSize];
-                    if (chunkPool != null)
-                    {
-                        if (i < chunkPool.Count) chunkPool[i] = chunk;
-                        else
-                        {
-                            while (chunkPool.Count < i) chunkPool.Add(null);
-                            chunkPool.Add(chunk);
-                        }
-                    }
-                }
+                byte[] chunk = chunkPool != null ? RentExactChunk(chunkPool, i, chunkSize) : new byte[chunkSize];
                 BinaryPrimitives.WriteInt64LittleEndian(chunk, tick);
                 chunk[8] = (byte)i;
                 chunk[9] = (byte)(count | countFlags);
                 Buffer.BlockCopy(srcBuffer, offset, chunk, HeaderBytes, length);
                 into.Add(chunk);
             }
+        }
+
+        // Keeps exact-length chunk arrays in chunkPool with a bounded tail LRU cache so fluctuating
+        // LZ4 last-chunk sizes hit cached arrays instead of allocating a new byte[] every tick.
+        static byte[] RentExactChunk(List<byte[]> pool, int slot, int chunkSize)
+        {
+            if (slot < pool.Count)
+            {
+                var current = pool[slot];
+                if (current != null && current.Length == chunkSize)
+                    return current;
+                for (int j = slot + 1; j < pool.Count; j++)
+                {
+                    var cand = pool[j];
+                    if (cand != null && cand.Length == chunkSize)
+                    {
+                        pool[j] = current;
+                        pool[slot] = cand;
+                        return cand;
+                    }
+                }
+                var fresh = new byte[chunkSize];
+                pool[slot] = fresh;
+                if (current != null)
+                {
+                    int insertAt = slot + 1;
+                    if (pool.Count < MaxChunkPoolSize)
+                    {
+                        pool.Insert(insertAt, current);
+                    }
+                    else if (insertAt < pool.Count)
+                    {
+                        for (int k = pool.Count - 1; k > insertAt; k--)
+                            pool[k] = pool[k - 1];
+                        pool[insertAt] = current;
+                    }
+                }
+                return fresh;
+            }
+            while (pool.Count < slot) pool.Add(null);
+            var added = new byte[chunkSize];
+            pool.Add(added);
+            return added;
         }
     }
 
@@ -256,6 +283,7 @@ namespace Fbt.Core
         // Fixed-capacity sorted active slots + free pool (at most MaxPartial entries, zero per-snapshot node/array churn).
         readonly Partial[] active = new Partial[MaxPartial];
         readonly Partial[] freePool = new Partial[MaxPartial];
+        byte[] assembleScratch;
         int activeCount;
         int freeCount;
         long completed = -1;
@@ -349,20 +377,30 @@ namespace Fbt.Core
 
             int length = 0;
             for (int i = 0; i < count; i++) length += parts[i].Length - SnapshotChunks.HeaderBytes;
-            var assembled = new byte[length];
+            byte[] target;
+            if (compressed)
+            {
+                if (assembleScratch == null || assembleScratch.Length < length)
+                    assembleScratch = new byte[Math.Max(length, assembleScratch != null ? assembleScratch.Length * 2 : 2048)];
+                target = assembleScratch;
+            }
+            else
+            {
+                target = new byte[length];
+            }
             int at = 0;
             for (int i = 0; i < count; i++)
             {
                 var p = parts[i];
                 int payloadLen = p.Length - SnapshotChunks.HeaderBytes;
-                Buffer.BlockCopy(p, SnapshotChunks.HeaderBytes, assembled, at, payloadLen);
+                Buffer.BlockCopy(p, SnapshotChunks.HeaderBytes, target, at, payloadLen);
                 at += payloadLen;
             }
 
-            byte[] state = assembled;
+            byte[] state = target;
             if (compressed)
             {
-                if (!SnapshotCompressor.TryDecompress(assembled, 0, assembled.Length, out state)
+                if (!SnapshotCompressor.TryDecompress(target, 0, length, out state)
                     || BinaryPrimitives.ReadInt64LittleEndian(state) != tick)
                 {
                     accepted = false;

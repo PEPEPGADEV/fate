@@ -675,12 +675,15 @@ namespace Fbt.View
             }
             else
             {
+                var hpPool = world != null && unit != null ? world.HealthPoolUnit(unit) : unit;
                 int hp = unit != null ? Mathf.CeilToInt(unit.Health) : 0;
-                int max = unit != null ? Mathf.CeilToInt(unit.MaxHealth) : 0;
-                bool infiniteHp = world != null && unit != null && world.Dummy.IsInfiniteHpTarget(world, unit);
-                int barrier = unit != null ? Mathf.CeilToInt(unit.Barrier) : 0;
-                float hpFraction = max > 0 ? Mathf.Clamp01((float)hp / max) : 0f;
-                float barrierFraction = max > 0 && unit != null ? Mathf.Clamp01(unit.Barrier / unit.MaxHealth) : 0f;
+                float maxF = hpPool != null ? hpPool.MaxHealth : 0f;
+                int max = Mathf.CeilToInt(maxF);
+                bool infiniteHp = world != null && hpPool != null && world.Dummy.IsInfiniteHpTarget(world, hpPool);
+                float barrierVal = hpPool != null ? hpPool.Barrier : 0f;
+                int barrier = Mathf.CeilToInt(barrierVal);
+                float hpFraction = maxF > 0f ? Mathf.Clamp01((float)hp / maxF) : 0f;
+                float barrierFraction = maxF > 0f ? Mathf.Clamp01(barrierVal / maxF) : 0f;
 
                 if (hp != shownHp || max != shownMaxHp || barrier != shownBarrier || infiniteHp != shownInfiniteHp)
                 {

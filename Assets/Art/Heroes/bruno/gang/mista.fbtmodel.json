@@ -1,0 +1,81 @@
+{
+  "primaryMeshSource": "mista.fbx",
+  "scale": 100.0,
+  "materials": [
+    {
+      "from": "Mat_Mista",
+      "texture": "mista.png",
+      "twoSided": true,
+      "alphaClip": false
+    },
+    {
+      "from": "Mat_MistaEye",
+      "texture": "mista_iris.png",
+      "twoSided": true,
+      "alphaClip": false
+    }
+  ],
+  "hiddenNodes": [],
+  "clips": [
+    {
+      "name": "stand",
+      "source": "mista.fbx",
+      "startFrame": 0,
+      "endFrame": 41,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "appeal",
+      "source": "mista.fbx",
+      "startFrame": 0,
+      "endFrame": 41,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "walk",
+      "source": "mista.fbx",
+      "startFrame": 52,
+      "endFrame": 89,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "kick_stomp",
+      "source": "mista.fbx",
+      "startFrame": 100,
+      "endFrame": 122,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    },
+    {
+      "name": "kick_alt",
+      "source": "mista.fbx",
+      "startFrame": 133,
+      "endFrame": 154,
+      "framerate": 30.0,
+      "looping": true,
+      "smoothLoop": true,
+      "fadeIn": 0.14,
+      "fadeOut": 0.14,
+      "bodygroups": []
+    }
+  ]
+}

@@ -139,6 +139,8 @@ namespace Fbt.Core
         public float DamageScale { get; internal set; } = 1f;
         /// <summary>Ability-defined projectile subtype/visual variant (default 0; serialized when non-zero).</summary>
         public byte Variant { get; internal set; }
+        /// <summary>True once this projectile has warped through an allied wall portal (prevents infinite portal loops).</summary>
+        public bool PortalTeleported { get; internal set; }
 
         public Vector2 From { get; internal set; }
         internal ProjectileEnd? PendingEnd;
@@ -263,11 +265,13 @@ namespace Fbt.Core
         public float ProjectileSpeedScale(Projectile p)
         {
             if (p == null) return 1f;
+            EnsureAbilityCapabilities();
+            if (!anyProjectileSpeedModifier) return 1f;
             float slowScale = 1f;
             for (int uIdx = 0; uIdx < units.Count; uIdx++)
             {
                 var u = units[uIdx];
-                if (!u.IsAlive || u.ArePassivesDisabled) continue;
+                if (!u.hasProjectileSpeedModifier || !u.IsAlive || u.ArePassivesDisabled) continue;
                 for (int aIdx = 0; aIdx < u.abilities.Count; aIdx++)
                 {
                     float s = u.abilities[aIdx].ModifyProjectileSpeedScale(this, u, p);
@@ -324,6 +328,15 @@ namespace Fbt.Core
                     }
                 }
                 var nextPos = p.Position + p.Direction * step;
+                if (!p.PortalTeleported && p.Params.HitUnits && step > 1e-4f
+                    && TryRedirectProjectileThroughPortals(p, p.Position, nextPos, out var warpedPos))
+                {
+                    p.PortalTeleported = true;
+                    p.Position = warpedPos;
+                    p.From = warpedPos;
+                    p.Traveled += step;
+                    continue;
+                }
                 if ((p.Params.StopOnTerrain || p.Params.StopOnProps) && step > 1e-4f)
                 {
                     bool hitTerrain = false;
@@ -355,10 +368,7 @@ namespace Fbt.Core
                         var srcAb = p.SourceItem == ItemId.None && source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
                             ? source.abilities[p.AbilityIndex]
                             : null;
-                        Func<int, MapPropKind, bool> propFilter = srcAb != null
-                            ? (pid, kind) => srcAb.ShouldStopProjectileOnProp(this, source, p, pid, kind)
-                            : null;
-                        if (TryFindPropSegmentHit(p.Position, nextPos, Math.Max(16f, p.Params.Radius * 0.5f), propFilter, out propHitId, out propHit, out propNormal))
+                        if (TryFindPropSegmentHitCore(p.Position, nextPos, Math.Max(16f, p.Params.Radius * 0.5f), filter: null, srcAb, source, p, out propHitId, out propHit, out propNormal))
                         {
                             hitProp = true;
                             propDistSq = Vector2.DistanceSquared(p.Position, propHit);
@@ -407,6 +417,26 @@ namespace Fbt.Core
                     finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                 }
             }
+        }
+
+        bool TryRedirectProjectileThroughPortals(Projectile p, Vector2 fromPos, Vector2 toPos, out Vector2 exitPos)
+        {
+            exitPos = default;
+            if (p == null || p.PortalTeleported) return false;
+            EnsureAbilityCapabilities();
+            if (!anyProjectilePortalRedirect) return false;
+            for (int u = 0; u < units.Count; u++)
+            {
+                var owner = units[u];
+                if (owner == null || !owner.hasProjectilePortalRedirect || !owner.IsAlive || owner.Team != p.Team) continue;
+                for (int a = 0; a < owner.abilities.Count; a++)
+                {
+                    if (owner.abilities[a] is IProjectilePortalRedirectAbility redir
+                        && redir.TryRedirectAllyProjectile(this, owner, p, fromPos, toPos, out exitPos))
+                        return true;
+                }
+            }
+            return false;
         }
 
         // Lua ProjectileManagerEx:Parry: mirrors heading (or re-homes tracking projectile on previous sender / redirect target),
@@ -701,25 +731,27 @@ namespace Fbt.Core
             }
             else
             {
+                if (Rounds.Duel.IsPreFight) return;
                 float queryRadius = Math.Max(p.Params.Radius, p.Params.ForwardRadius) + HullRadius;
                 for (int i = 0; i < units.Count; i++)
                 {
                     var other = units[i];
-                    bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
-                    if (!other.IsAlive || !targetable || other.Team == p.Team || other.IsComboProtected) continue;
-                    if (Rounds.Duel.IsPreFight || IsBenchedInDuel(other)) continue;
-                    if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
-                    if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
+                    if (!other.IsAlive || other.Team == p.Team) continue;
                     if (!p.Parried && other.Id == p.SourceId) continue;
+                    if (IsBenchedInDuel(other)) continue;
                     var at = !p.Parried && source != null ? SeenPosition(source, other) : other.Position;
                     if (DistanceToSegment(at, p.From, p.Position) > queryRadius) continue;
                     if (p.Params.FrontOnly && Vector2.Dot(at - p.From, p.Direction) < 0f) continue;
                     if (p.Params.ForwardRadius >= 0f && !IsInsideProjectileEllipse(p, at)) continue;
+                    if (!CanRehit(p, other.Id)) continue;
+                    bool targetable = other.IsTargetable || (p.Params.CanHitWards && other.Kind == UnitKind.Ward);
+                    if (!targetable || other.IsComboProtected) continue;
+                    if (other.IsProtected && !(p.Params.BypassInvulnerability && other.Kind == UnitKind.Hero)) continue;
+                    if (!p.Params.DirectOnly && IsDirectOnlyFrom(other, p.Team)) continue;
                     if (!p.Parried && p.SourceItem == ItemId.None && source != null
                         && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count
                         && !source.abilities[p.AbilityIndex].CanProjectileHitTarget(this, source, p, other))
                         continue;
-                    if (!CanRehit(p, other.Id)) continue;
                     hitCandidates.Add((other, at));
                 }
                 if (hitCandidates.Count > 1)
@@ -729,11 +761,14 @@ namespace Fbt.Core
             foreach (var (target, at) in hitCandidates)
             {
                 if (p.PendingEnd != null) break;
+                if (!CanRehit(p, target.Id)) continue;
                 if (!target.IsAlive || (!target.IsTargetable && !(p.Params.CanHitWards && target.Kind == UnitKind.Ward))
                     || target.IsComboProtected || Rounds.Duel.IsPreFight || IsBenchedInDuel(target)
                     || (target.IsProtected && !(p.Params.BypassInvulnerability && target.Kind == UnitKind.Hero))
                     || (!p.Params.DirectOnly && IsDirectOnlyFrom(target, p.Team))) continue;
                 p.hitTimes[target.Id] = p.Elapsed;
+                if (GetSharedHealthPartner(target) is Unit sharedPartner)
+                    p.hitTimes[sharedPartner.Id] = p.Elapsed;
                 var contact = p.TargetUnitId >= 0 ? p.Position : p.From + delta * HitProgress(at, p.From, delta, lengthSq);
                 bool reflectedByAbility = false;
                 if (p.Speed > 1e-4f && (p.Params.CollideWithAttacks || p.Params.Level > 0))
@@ -781,11 +816,15 @@ namespace Fbt.Core
                 if (result == DefenseResult.Parried || result == DefenseResult.Blocked)
                 {
                     float blockedDmg = 0f;
+                    Ability srcAb = null;
                     if (p.SourceItem != ItemId.None)
                         blockedDmg = EstimateItemProjectileHitDamage(source, p, target);
                     else if (source != null && p.AbilityIndex >= 0 && p.AbilityIndex < source.abilities.Count)
-                        blockedDmg = source.abilities[p.AbilityIndex].EstimateProjectileHitDamage(this, source, p, target);
-                    NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried);
+                    {
+                        srcAb = source.abilities[p.AbilityIndex];
+                        blockedDmg = srcAb.EstimateProjectileHitDamage(this, source, p, target);
+                    }
+                    NotifyDefenseBlockedDamage(target, resolvedDefense, blockedDmg, result == DefenseResult.Parried, srcAb, EffectiveProjectileAttacker(p, source));
                 }
                 if (result == DefenseResult.Parried)
                 {
@@ -806,7 +845,9 @@ namespace Fbt.Core
                 }
                 p.HitEnemy = true;
                 bool prevProjDmg = activeDamageIsProjectile;
+                var prevProjTravel = activeDamageTravelDir;
                 activeDamageIsProjectile = true;
+                activeDamageTravelDir = p.Direction;
                 try
                 {
                     if (p.SourceItem != ItemId.None)
@@ -821,7 +862,11 @@ namespace Fbt.Core
                         finally { activeDamageAbilityCode = prevCode; activeDamageFromMaster = prevMaster; }
                     }
                 }
-                finally { activeDamageIsProjectile = prevProjDmg; }
+                finally
+                {
+                    activeDamageIsProjectile = prevProjDmg;
+                    activeDamageTravelDir = prevProjTravel;
+                }
                 if (p.PendingEnd != null || !projectiles.Contains(p)) break;
                 if (p.Params.DestroyOnHit)
                 {

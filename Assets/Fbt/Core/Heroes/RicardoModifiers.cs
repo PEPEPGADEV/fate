@@ -292,7 +292,7 @@ namespace Fbt.Core
             var counterE = RicardoE.Of(Caster);
             var counterT = RicardoT.Of(Caster);
             bool held = (combo != null && combo.Protected && combo.VictimId == unit.Id)
-                || (carry != null && carry.Protected && carry.VictimId == unit.Id)
+                || (carry != null && carry.Carrying && carry.VictimId == unit.Id)
                 || (counterF != null && counterF.IsCounterLocking(unit.Id))
                 || (counterE != null && counterE.IsCounterLocking(unit.Id))
                 || (counterT != null && counterT.IsCounterLocking(unit.Id));
@@ -400,7 +400,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Post-overload crash debuff from "Tatoos Overload": -30 all stats, -30% MR, -50 Move Speed.
+    /// Post-overload crash debuff from "Tatoos Overload": -20 all stats, -30% MR, -50 Move Speed (25 s).
     /// </summary>
     public sealed class RicardoTattooCrashModifier : Modifier
     {

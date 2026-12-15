@@ -60,11 +60,11 @@ namespace Fbt.Tools
                 for (int i = 0; i < carFilters.Count; i++)
                     AppendClusteredProps(carFilters[i], MapPropKind.Car, clusterDistMeters: 0.45f, minVerts: 80, arenaWalk, grid, coreProps);
 
-                // 2. Existing vending machines (9 pairs under CityDress).
+                // 2. Existing vending machines (18 individually stitched machines across 9 pairs under CityDress).
                 foreach (var mf in map.CityDress.GetComponentsInChildren<MeshFilter>(true))
                 {
                     if (mf.sharedMesh != null && mf.gameObject.activeInHierarchy && mf.gameObject.name == "vending_machines")
-                        AppendClusteredProps(mf, MapPropKind.VendingMachine, clusterDistMeters: 0.22f, minVerts: 12, arenaWalk, grid, coreProps);
+                        AppendClusteredProps(mf, MapPropKind.VendingMachine, clusterDistMeters: -1f, minVerts: 12, arenaWalk, grid, coreProps);
                 }
             }
 
@@ -507,7 +507,7 @@ namespace Fbt.Tools
                 merged[i] = true;
                 var b = rawList[i].b;
                 int vCount = rawList[i].count;
-                bool grew = true;
+                bool grew = clusterDistMeters >= 0f;
                 while (grew)
                 {
                     grew = false;

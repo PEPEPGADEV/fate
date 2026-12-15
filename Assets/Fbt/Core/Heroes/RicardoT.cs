@@ -27,8 +27,8 @@ namespace Fbt.Core
         public int DefenseLevel { get; private set; } = 1;
         public int FullStacksDefenseLevel { get; private set; } = 2;
         public float AoeRadius { get; private set; } = 460f;
-        public float DamageMultiplier { get; private set; } = 3.68f;
-        public float MarkedBonusDamageMultiplier { get; private set; } = 1.28f;
+        public float DamageMultiplier { get; private set; } = 3.31f;
+        public float MarkedBonusDamageMultiplier { get; private set; } = 1.15f;
         public float PushDistance { get; private set; } = 180f;
         public float PushDuration { get; private set; } = 0.28f;
         public float StunDuration { get; private set; } = 0.30f;
@@ -60,8 +60,8 @@ namespace Fbt.Core
                 CastTime = Math.Max(0.2f, Kv1.Float(v, "custom_cast_time", 0.75f)),
                 Cooldown = Math.Max(1f, Kv1.Float(v, "custom_cooldown", 30.0f)),
                 AoeRadius = Math.Max(150f, Kv1.Float(v, "aoe_radius", 460f)),
-                DamageMultiplier = Math.Max(0f, Kv1.Float(v, "damage_multiplier", 3.68f)),
-                MarkedBonusDamageMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_damage_multiplier", 1.28f)),
+                DamageMultiplier = Math.Max(0f, Kv1.Float(v, "damage_multiplier", 3.31f)),
+                MarkedBonusDamageMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_damage_multiplier", 1.15f)),
                 PushDistance = Math.Max(0f, Kv1.Float(v, "push_distance", 180f)),
                 PushDuration = Math.Max(0.05f, Kv1.Float(v, "push_duration", 0.28f)),
                 StunDuration = Math.Max(0f, Kv1.Float(v, "stun_duration", 0.30f)),

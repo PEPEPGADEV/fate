@@ -89,6 +89,7 @@ namespace Fbt.View.Tests
             Assert.AreEqual(20, s.EdgePanWidth);
             Assert.AreEqual(3000, s.FreeCameraSpeed);
             Assert.AreEqual(true, s.AutoRepeatRightMouse);
+            Assert.AreEqual(false, s.GroundZoneInteractByAttackClick);
             Assert.AreEqual(false, s.RightClickCancelsAim);
             Assert.AreEqual(false, s.CancelActionOnlyWithStop);
             Assert.AreEqual(CastMode.Quick, s.DefaultCastMode);
@@ -255,8 +256,10 @@ namespace Fbt.View.Tests
             s.ResetTab("camera");
             Assert.AreEqual(false, s.CameraLock);
             s.CancelActionOnlyWithStop = true;
+            s.GroundZoneInteractByAttackClick = true;
             s.ResetTab("control");
             Assert.AreEqual(false, s.CancelActionOnlyWithStop);
+            Assert.AreEqual(false, s.GroundZoneInteractByAttackClick);
             Assert.GreaterOrEqual(store.SaveCount, 1);
         }
 

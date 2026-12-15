@@ -144,6 +144,16 @@ namespace Fbt.Core
                 w.Write((short)u.MasterMana);
                 w.Write((short)u.MasterMaxMana);
             }
+            else if (u.Kind == UnitKind.Decoy)
+            {
+                bool hasAttack = u.AttackSwingRemaining > 0f || u.LastAttackTick >= 0;
+                w.Write(hasAttack);
+                if (hasAttack)
+                {
+                    w.Write(u.AttackSwingRemaining);
+                    w.Write(u.LastAttackTick);
+                }
+            }
             w.Write(u.LockRemaining);
 
             byte evMask = 0;
@@ -187,6 +197,7 @@ namespace Fbt.Core
                 byte kbFlags = 0;
                 if (k.PassThroughTerrain) kbFlags |= 1 << 0;
                 if (k.SweepEnemies) kbFlags |= 1 << 1;
+                if (k.SuppressImpactCallback) kbFlags |= 1 << 2;
                 w.Write(kbFlags);
                 if (k.PassThroughTerrain)
                 {
@@ -482,6 +493,22 @@ namespace Fbt.Core
                 u.MasterMana = mana;
                 u.MasterMaxMana = maxMana;
             }
+            else if (u.Kind == UnitKind.Decoy)
+            {
+                if (r.ReadBoolean())
+                {
+                    float swingRem = ReadFiniteNonNegative(r, "decoy attack swing remaining");
+                    long attackTick = r.ReadInt64();
+                    if (attackTick < -1 || attackTick > Tick) throw new InvalidDataException("Bad decoy attack tick.");
+                    u.AttackSwingRemaining = swingRem;
+                    u.LastAttackTick = attackTick;
+                }
+                else
+                {
+                    u.AttackSwingRemaining = 0f;
+                    u.LastAttackTick = -1;
+                }
+            }
             u.LockRemaining = ReadFiniteNonNegative(r, "lock");
 
             byte evMask = r.ReadByte();
@@ -550,9 +577,10 @@ namespace Fbt.Core
                 float height = ReadFiniteNonNegative(r, "knockback height");
                 int sourceAbility = r.ReadInt32();
                 byte kbFlags = r.ReadByte();
-                if ((kbFlags & ~0x03) != 0) { u.Knockback = null; throw new InvalidDataException("Bad knockback flags."); }
+                if ((kbFlags & ~0x07) != 0) { u.Knockback = null; throw new InvalidDataException("Bad knockback flags."); }
                 bool passThrough = (kbFlags & (1 << 0)) != 0;
                 bool sweepEnemies = (kbFlags & (1 << 1)) != 0;
+                bool suppressImpact = (kbFlags & (1 << 2)) != 0;
                 byte kbZone = passThrough ? r.ReadByte() : (byte)0;
                 ushort kbComp = passThrough ? r.ReadUInt16() : (ushort)0;
                 var kbOwner = GetUnit(owner);
@@ -567,9 +595,12 @@ namespace Fbt.Core
                     && kb.Duration == duration && kb.ClockOwnerId == owner && kb.Height == height
                     && kb.SourceAbilityIndex == sourceAbility && kb.PassThroughTerrain == passThrough
                     && kb.StartZone == kbZone && kb.StartComponent == kbComp && kb.SweepEnemies == sweepEnemies)
+                {
                     kb.Elapsed = elapsed;
+                    kb.SuppressImpactCallback = suppressImpact;
+                }
                 else
-                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height, sourceAbility, passThrough, kbZone, kbComp, sweepEnemies);
+                    u.Knockback = new KnockbackState(start, end, duration, owner, elapsed, height, sourceAbility, passThrough, kbZone, kbComp, sweepEnemies, suppressImpact);
             }
             else
             {
@@ -674,7 +705,7 @@ namespace Fbt.Core
                     ushort startComp = r.ReadUInt16();
                     if (startZone > MapNavGrid.MaxZoneId) throw new InvalidDataException("Bad dash start zone.");
                     float elapsed = ReadFiniteNonNegative(r, "dash elapsed");
-                    var clock = AttackClock.Read(r, this, nextAttackId);
+                    var clock = AttackClock.ReadInto(r, this, nextAttackId, u.Dash?.Clock);
                     bool parried = r.ReadBoolean();
                     bool dealtSkillDamage = r.ReadBoolean();
                     int ignore = r.ReadInt32();
@@ -740,14 +771,38 @@ namespace Fbt.Core
             for (int i = 0; i < modifiers; i++)
             {
                 int modTypeId = r.ReadInt32();
-                Modifier m;
-                if (i < u.modifiers.Count && ModifierTypes.IdOf(u.modifiers[i]) == modTypeId)
-                    m = u.modifiers[i];
+                Modifier m = null;
+                if (i < u.modifiers.Count)
+                {
+                    if (ModifierTypes.IdOf(u.modifiers[i]) == modTypeId)
+                    {
+                        m = u.modifiers[i];
+                    }
+                    else
+                    {
+                        for (int j = i + 1; j < u.modifiers.Count; j++)
+                        {
+                            if (ModifierTypes.IdOf(u.modifiers[j]) == modTypeId)
+                            {
+                                m = u.modifiers[j];
+                                u.modifiers[j] = u.modifiers[i];
+                                u.modifiers[i] = m;
+                                break;
+                            }
+                        }
+                        if (m == null)
+                        {
+                            m = u.RentPooledModifier(modTypeId) ?? ModifierTypes.Create(modTypeId);
+                            var displaced = u.modifiers[i];
+                            u.modifiers[i] = m;
+                            u.modifiers.Add(displaced);
+                        }
+                    }
+                }
                 else
                 {
-                    m = ModifierTypes.Create(modTypeId);
-                    if (i < u.modifiers.Count) u.modifiers[i] = m;
-                    else u.modifiers.Add(m);
+                    m = u.RentPooledModifier(modTypeId) ?? ModifierTypes.Create(modTypeId);
+                    u.modifiers.Add(m);
                 }
                 m.Parent = u;
                 m.Caster = GetUnit(r.ReadInt32());
@@ -755,7 +810,11 @@ namespace Fbt.Core
                 m.Read(r);
             }
             if (u.modifiers.Count > modifiers)
+            {
+                for (int i = modifiers; i < u.modifiers.Count; i++)
+                    u.ReturnPooledModifier(u.modifiers[i]);
                 u.modifiers.RemoveRange(modifiers, u.modifiers.Count - modifiers);
+            }
             for (int i = 0; i < u.abilities.Count; i++) u.abilities[i].ValidateSnapshotState(u);
         }
 
@@ -830,7 +889,7 @@ namespace Fbt.Core
             var point = new Vector2(r.ReadSingle(), r.ReadSingle());
             int target = r.ReadInt32();
             float angle = r.ReadSingle();
-            if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast)
+            if ((kind != OrderKind.Move && kind != OrderKind.AttackMove && kind != OrderKind.Cast && kind != OrderKind.Interact)
                 || !IsFinite(point) || !float.IsFinite(angle)
                 || (kind == OrderKind.Cast && (ability < 0 || ability >= caster.Abilities.Count || (!allowPassiveCast && caster.Abilities[ability].IsPassiveFor(caster) && !caster.Abilities[ability].HasActiveForm)))
                 || (target != -1 && sim.GetUnit(target) == null))
