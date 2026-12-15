@@ -392,6 +392,21 @@ namespace Fbt.View
             }
         }
 
+        /// <summary>Seamlessly hands a manually-opened zipper over to its fully open hold state without replaying the open animation.</summary>
+        public void SetOpenHold(ZipperHandle handle)
+        {
+            var z = Find(handle);
+            if (z == null) return;
+            z.ManualProgress = false;
+            z.OpenFrontU = 0.94f;
+            z.CloseTailU = 0f;
+            z.Alpha = 1f;
+            z.WidthScale = 1f;
+            z.Elapsed = z.OpenDur;
+            z.GeometryDirty = true;
+            UpdateZipperVisuals(z, 0f);
+        }
+
         public void BeginClose(ZipperHandle handle, float closeDur = 0.26f)
         {
             var z = Find(handle);

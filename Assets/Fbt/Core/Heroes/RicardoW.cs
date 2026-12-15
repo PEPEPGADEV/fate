@@ -40,9 +40,9 @@ namespace Fbt.Core
         public float SteerTurnRate { get; private set; } = 2.8f;
         public float DriveDuration { get; private set; } = 1.14f;
         public float DriveSpeed { get; private set; } = 420f;
-        public float Hit12DamageMultiplier { get; private set; } = 0.95f;
-        public float Hit3DamageMultiplier { get; private set; } = 1.30f;
-        public float MarkedBonusMultiplier { get; private set; } = 0.65f;
+        public float Hit12DamageMultiplier { get; private set; } = 0.85f;
+        public float Hit3DamageMultiplier { get; private set; } = 1.17f;
+        public float MarkedBonusMultiplier { get; private set; } = 0.58f;
         public float HitStun { get; private set; } = 0.40f;
         public float Hit3Stun { get; private set; } = 0.25f;
         public float EmpoweredBonusStun { get; private set; } = 0.25f;
@@ -80,9 +80,9 @@ namespace Fbt.Core
                 SteerTurnRate = Math.Max(0.5f, Kv1.Float(v, "steer_turn_rate", 2.8f)),
                 DriveDuration = Math.Max(0.4f, Kv1.Float(v, "drive_duration", 1.14f)),
                 DriveSpeed = Math.Max(100f, Kv1.Float(v, "drive_speed", 420f)),
-                Hit12DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit12_damage_multiplier", 0.95f)),
-                Hit3DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit3_damage_multiplier", 1.30f)),
-                MarkedBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_multiplier", 0.65f)),
+                Hit12DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit12_damage_multiplier", 0.85f)),
+                Hit3DamageMultiplier = Math.Max(0f, Kv1.Float(v, "hit3_damage_multiplier", 1.17f)),
+                MarkedBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_multiplier", 0.58f)),
                 HitStun = Math.Max(0f, Kv1.Float(v, "hit_stun", 0.40f)),
                 Hit3Stun = Math.Max(0f, Kv1.Float(v, "hit3_stun", 0.25f)),
                 EmpoweredBonusStun = Math.Max(0f, Kv1.Float(v, "empowered_bonus_stun", 0.25f)),

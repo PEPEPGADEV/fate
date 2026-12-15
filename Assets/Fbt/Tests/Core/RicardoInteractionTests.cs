@@ -437,7 +437,9 @@ namespace Fbt.Core.Tests
             Assert.IsNotNull(RicardoTattooCrashModifier.Of(ric));
             Assert.AreEqual(72f + 20f + RicardoTalents.TheMiddleCrashAllStats, ric.Strength, 0.01f);
             Assert.AreEqual(42f + RicardoTalents.TheMiddleCrashAllStats, ric.Agility, 0.01f);
-            Assert.AreEqual(0f, ric.Intelligence, 0.01f);
+            Assert.AreEqual(30f + RicardoTalents.TheMiddleCrashAllStats, ric.Intelligence, 0.01f);
+            Assert.AreEqual(25.0f, RicardoTalents.TheMiddleCrashDuration, 0.001f);
+            Assert.AreEqual(-20f, RicardoTalents.TheMiddleCrashAllStats, 0.001f);
             Assert.AreEqual(baseMr + RicardoTalents.TheMiddleCrashMr, ric.MagicResistance, 0.001f);
             Assert.AreEqual(320f + RicardoTalents.TheMiddleCrashMs, ric.CurrentMoveSpeed, 0.5f);
             Run(sim, RicardoTalents.TheMiddleCrashDuration);
@@ -496,22 +498,26 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(4, d.Stacks);
             }
 
-            // 2. Skills vs marked targets deal +20% damage and 2x bleed stacks.
-            (float dmg, int bleed) HitMarkedWithT(bool hasVengeance)
+            // 2. Base Mark grants +10% skill damage; Vengeance adds +20% (total +30%) and 2x bleed stacks.
+            (float dmg, int bleed) HitWithTAtFullStacks(bool applyMark, bool hasVengeance)
             {
                 var sim = new Simulation();
                 var ric = SpawnRic(sim, Vector2.Zero);
                 var enemy = SpawnIkki(sim, new Vector2(200f, 0f));
                 if (hasVengeance) Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.Vengeance);
-                RicardoD.Of(ric).ApplyVendettaMark(sim, ric, enemy);
+                var d = RicardoD.Of(ric);
+                d.GrantStacks(sim, ric, 10);
+                if (applyMark) d.ApplyVendettaMark(sim, ric, enemy);
                 Assert.IsTrue(sim.Apply(ric, Order.Cast(6, Vector2.Zero)));
                 Run(sim, 0.85);
                 return (5000f - enemy.Health, VespaBleedModifier.Of(enemy).Stacks);
             }
 
-            var (baseDmg, baseBleed) = HitMarkedWithT(false);
-            var (vengDmg, vengBleed) = HitMarkedWithT(true);
-            Assert.AreEqual(baseDmg * 1.20f, vengDmg, 1.5f);
+            var (unmarkedDmg, _) = HitWithTAtFullStacks(applyMark: false, hasVengeance: false);
+            var (baseMarkedDmg, baseBleed) = HitWithTAtFullStacks(applyMark: true, hasVengeance: false);
+            var (vengMarkedDmg, vengBleed) = HitWithTAtFullStacks(applyMark: true, hasVengeance: true);
+            Assert.AreEqual(unmarkedDmg * 1.10f, baseMarkedDmg, 1.5f, "Mark of Vengeance must grant +10% base skill damage.");
+            Assert.AreEqual(unmarkedDmg * 1.30f, vengMarkedDmg, 1.5f, "Vengeance must stack +20% on top of base +10% (+30% total).");
             Assert.AreEqual(baseBleed * 2, vengBleed);
         }
 
@@ -538,7 +544,7 @@ namespace Fbt.Core.Tests
                 return (sim, ric, ally, enemy, enemy2);
             }
 
-            // 1. RuleNoMaster (enemy in fog on Fuyuki nav): non-removable Mark + fog reveal + -15 stats/-15% MR + once/round cap.
+            // 1. RuleNoMaster (enemy in fog on Fuyuki nav): non-removable Mark + fog reveal + -15 stats/-15% MR + 0.5 s enemy stun + multi-violator (-2 s each).
             {
                 var origin = FindOpenArenaOrigin(fuyukiNav);
                 var sim = new Simulation(isAuthority: true, nav: fuyukiNav);
@@ -552,6 +558,7 @@ namespace Fbt.Core.Tests
                 sim.SpawnMaster(enemy, Loadouts.Rin);
                 sim.SpawnMaster(enemy2, Loadouts.Rin);
 
+                float remBefore = GetRuleState(sim, ric).ActiveRemaining;
                 float bStr = enemy.Strength, bAgi = enemy.Agility, bInt = enemy.Intelligence, bMr = enemy.MagicResistance;
                 Assert.IsTrue(sim.Apply(enemy, Order.Cast(3, Vector2.Zero).WithMaster()));
 
@@ -564,13 +571,26 @@ namespace Fbt.Core.Tests
                 Assert.AreEqual(bAgi - 15f, enemy.Agility, 0.01f);
                 Assert.AreEqual(bInt - 15f, enemy.Intelligence, 0.01f);
                 Assert.AreEqual(bMr - 0.15f, enemy.MagicResistance, 0.001f);
+                Assert.IsTrue(enemy.IsStunned, "Enemy violator must be instantly stunned for 0.5 s.");
+                Assert.AreEqual(RicardoTalents.StrictRuleEnemyStunDuration, MaxStunRemaining(enemy), 0.05f);
+
+                var stateAfter1 = GetRuleState(sim, ric);
+                Assert.IsTrue(stateAfter1.IsActive, "Rule must remain active after first violation.");
+                Assert.AreEqual(remBefore - RicardoTalents.StrictRuleViolationDurationPenalty, stateAfter1.ActiveRemaining, 0.05f);
+
+                // Repeat offense by the same hero does not re-trigger or shave another 2 s.
+                Assert.IsTrue(sim.Apply(enemy, Order.Cast(0, enemy.Position).WithMaster()));
+                Assert.AreEqual(stateAfter1.ActiveRemaining, GetRuleState(sim, ric).ActiveRemaining, 0.05f);
 
                 sim.Dispel(enemy, strong: true, buffs: true, debuffs: true);
                 Assert.IsTrue(RicardoD.Of(ric).TryConsumeEmpowered(sim, ric, enemy, out bool hadMark, forceConsumeMark: true) && hadMark);
                 Assert.IsTrue(RicardoD.Of(ric).HasMark(ric, enemy), "StrictRules enemy mark is non-removable.");
 
+                // Second distinct violator also gets punished and shaves another 2 s.
                 Assert.IsTrue(sim.Apply(enemy2, Order.Cast(3, Vector2.Zero).WithMaster()));
-                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy2));
+                Assert.IsNotNull(RicardoStrictRulePenaltyModifier.Of(enemy2));
+                Assert.IsTrue(enemy2.IsStunned);
+                Assert.AreEqual(stateAfter1.ActiveRemaining - RicardoTalents.StrictRuleViolationDurationPenalty, GetRuleState(sim, ric).ActiveRemaining, 0.05f);
                 Assert.IsFalse(sim.SelectRoundRule(ric, RicardoTalents.RuleNoBeer, 25));
             }
 
@@ -582,7 +602,7 @@ namespace Fbt.Core.Tests
                 Assert.IsNotNull(RicardoStrictRulePenaltyModifier.Of(enemy));
             }
 
-            // 3. RuleNoBeer: CraftBeer (ally: no Mark!) + TeterivBeer (enemy) + self-violation (0 stacks + 3 s stun + debuff).
+            // 3. RuleNoBeer: CraftBeer (ally: no Mark, no stun!) + TeterivBeer (enemy: 0.5 s stun) + self-violation (0 stacks + 3 s stun + debuff).
             {
                 var (sim, ric, ally, _, _) = SetupStrictMatch(RicardoTalents.RuleNoBeer);
                 RicardoD.Of(ric).GrantStacks(sim, ric, 5);
@@ -590,6 +610,7 @@ namespace Fbt.Core.Tests
                 var pen = RicardoStrictRulePenaltyModifier.Of(ally);
                 Assert.IsNotNull(pen);
                 Assert.IsFalse(pen.HasStrictMark);
+                Assert.IsFalse(ally.IsStunned, "Ally violator must NOT be stunned.");
                 Assert.IsFalse(RicardoD.Of(ric).HasMark(ric, ally));
                 Assert.AreEqual(5, RicardoD.Of(ric).Stacks);
             }
@@ -597,6 +618,8 @@ namespace Fbt.Core.Tests
                 var (sim, _, _, enemy, _) = SetupStrictMatch(RicardoTalents.RuleNoBeer);
                 Assert.IsTrue(sim.TryAddItem(enemy, ItemId.TeterivBeer) && sim.Apply(enemy, Order.UseItem(0)));
                 Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy).HasStrictMark);
+                Assert.IsTrue(enemy.IsStunned);
+                Assert.AreEqual(RicardoTalents.StrictRuleEnemyStunDuration, MaxStunRemaining(enemy), 0.05f);
             }
             {
                 var (sim, ric, _, _, _) = SetupStrictMatch(RicardoTalents.RuleNoBeer);
@@ -634,6 +657,79 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(sim.Apply(enemy, order));
                 Run(sim, 0.25);
                 Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy).HasStrictMark, $"RuleHaram failed on {pigItem}.");
+            }
+
+            // 6. RuleDontTouchDad: > 500 cumulative damage to Ricardo tracked per attacker individually; violation shortens rule by 2 s.
+            {
+                var (sim, ric, _, enemy, enemy2) = SetupStrictMatch(RicardoTalents.RuleDontTouchDad);
+                ric.MaxHealth = ric.Health = 5000f;
+                float rem0 = GetRuleState(sim, ric).ActiveRemaining;
+
+                sim.ApplyDamage(enemy, ric, 500f, isDirect: true);
+                sim.ApplyDamage(enemy2, ric, 300f, isDirect: true);
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy), "Exactly 500 damage must not violate 'more than 500'.");
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy2));
+
+                sim.ApplyDamage(enemy, ric, 10f, isDirect: true);
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy)?.HasStrictMark == true);
+                Assert.IsTrue(enemy.IsStunned);
+                Assert.AreEqual(RicardoTalents.StrictRuleEnemyStunDuration, MaxStunRemaining(enemy), 0.05f);
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemy2), "Damage is tracked per hero individually.");
+                Assert.AreEqual(rem0 - RicardoTalents.StrictRuleViolationDurationPenalty, GetRuleState(sim, ric).ActiveRemaining, 0.05f);
+
+                sim.ApplyDamage(enemy2, ric, 250f, isDirect: true);
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemy2)?.HasStrictMark == true);
+                Assert.IsTrue(enemy2.IsStunned);
+                Assert.AreEqual(rem0 - 2f * RicardoTalents.StrictRuleViolationDurationPenalty, GetRuleState(sim, ric).ActiveRemaining, 0.05f);
+            }
+
+            // 7. RuleEndure: forbids counter abilities (Ricardo F, Li Shuwen F, Metal Bat T Unbroken, Billy T, Lei Heng D w/ Capo IIII) but allows normal skills, items, and base Lei Heng D.
+            {
+                var sim = new Simulation();
+                sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
+                var ric = SpawnRic(sim, Vector2.Zero);
+                var enemyRic = SpawnRic(sim, new Vector2(300f, 0f), team: 1);
+                var enemyLi = sim.Spawn(1, new Vector2(300f, 150f), 3000f, 320f, Loadouts.LiShuwen);
+                Unlock(sim, enemyLi, TalentTier.Red, LiShuwenTalents.GrandmasterFlow);
+                var enemyLeiBase = sim.Spawn(1, new Vector2(300f, 300f), 3000f, 320f, Loadouts.LeiHeng);
+                var enemyLeiCapo = sim.Spawn(1, new Vector2(300f, 450f), 3000f, 320f, Loadouts.LeiHeng);
+                Unlock(sim, enemyLeiCapo, TalentTier.Yellow, LeiHengTalents.CapoIIII);
+                var enemyBilly = sim.Spawn(1, new Vector2(300f, 600f), 3000f, 320f, Loadouts.Billy);
+                Unlock(sim, enemyBilly, TalentTier.Yellow, BillyTalents.Thunderer);
+                var enemyMb = sim.Spawn(1, new Vector2(300f, 750f), 3000f, 320f, Loadouts.MetalBat);
+                Unlock(sim, enemyMb, TalentTier.Red, MetalBatTalents.UnbrokenSpirit);
+                enemyMb.Health = 1000f; // < 50% HP so T Unbroken can be cast
+
+                Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
+                ActivateStrictRule(sim, ric, RicardoTalents.RuleEndure);
+
+                // Non-counter skill & Reaction Charm item must NOT trigger RuleEndure.
+                Assert.IsTrue(sim.Apply(enemyRic, Order.Cast(0, ric.Position)));
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemyRic), "Normal skill Q must not violate RuleEndure.");
+                Assert.IsTrue(sim.TryAddItem(enemyLi, ItemId.TohsakaTokiomi) && sim.Apply(enemyLi, Order.UseItem(0)));
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemyLi), "Counter items must not violate RuleEndure.");
+                // Lei Heng D (index 4) without Capo IIII is a plain reload, not a counter.
+                LeiHengD.Of(enemyLeiBase).Ammo = 0;
+                Assert.IsTrue(sim.Apply(enemyLeiBase, Order.Cast(4, Vector2.Zero)));
+                Assert.IsNull(RicardoStrictRulePenaltyModifier.Of(enemyLeiBase), "Lei Heng D without Capo IIII must not violate RuleEndure.");
+
+                Run(sim, 0.35); // finish enemyRic Q cast
+
+                // All 5 counter abilities must trigger RuleEndure.
+                Assert.IsTrue(sim.Apply(enemyRic, Order.Cast(4, Vector2.Zero)));
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemyRic)?.HasStrictMark == true);
+
+                Assert.IsTrue(sim.Apply(enemyLi, Order.Cast(4, Vector2.Zero)));
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemyLi)?.HasStrictMark == true);
+
+                Assert.IsTrue(sim.Apply(enemyLeiCapo, Order.Cast(4, Vector2.Zero)));
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemyLeiCapo)?.HasStrictMark == true);
+
+                Assert.IsTrue(sim.Apply(enemyBilly, Order.Cast(6, ric.Position)));
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemyBilly)?.HasStrictMark == true);
+
+                Assert.IsTrue(sim.Apply(enemyMb, Order.Cast(7, Vector2.Zero)));
+                Assert.IsTrue(RicardoStrictRulePenaltyModifier.Of(enemyMb)?.HasStrictMark == true);
             }
         }
 
@@ -773,14 +869,15 @@ namespace Fbt.Core.Tests
         }
 
         [Test]
-        public void YellowTalent_StrictRules_AttackMoveBlinkOnceUpTo700_GatedByDistanceAllyAndTeleportLock()
+        public void YellowTalent_StrictRules_AttackMoveBlinkOnceUpTo1000_GatedByDistanceAllyAndTeleportLock()
         {
-            // 1. Enemy violator grants 1-time A-blink up to 700 u; blocked past 700 u, blocked while teleport-locked, consumed on first use.
+            // 1. Enemy violator grants 1-time A-blink up to 1000 u; blocked past 1000 u, blocked while teleport-locked, consumed on first use; multi-violator picks clicked target.
             {
                 var sim = new Simulation();
                 sim.StartMatch(new Vector2(-2000f, 0f), new Vector2(2000f, 0f), startRoundImmediately: true, buyTime: 0f, zoneActivationDelay: 120f);
                 var ric = SpawnRic(sim, Vector2.Zero);
-                var enemy = SpawnIkki(sim, new Vector2(820f, 0f), team: 1);
+                var enemy = SpawnIkki(sim, new Vector2(1120f, 0f), team: 1);
+                var enemy2 = SpawnIkki(sim, new Vector2(-850f, 0f), team: 1);
                 Unlock(sim, ric, TalentTier.Yellow, RicardoTalents.StrictRules);
                 ActivateStrictRule(sim, ric, RicardoTalents.RuleNoBeer);
 
@@ -789,16 +886,16 @@ namespace Fbt.Core.Tests
                 Assert.IsNotNull(pen);
                 Assert.IsTrue(pen.BlinkAvailable);
                 Assert.IsTrue(((IAttackMoveBlinkAbility)RicardoD.Of(ric)).HasAttackMoveBlinkReady(sim, ric, out float blinkRange));
-                Assert.AreEqual(700f, blinkRange, 0.01f);
+                Assert.AreEqual(1000f, blinkRange, 0.01f);
 
-                // Past 700 u: A-move does not blink and keeps charge intact.
+                // Past 1000 u: A-move does not blink and keeps charge intact.
                 long tpBefore = ric.LastTeleportTick;
                 Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
                 Assert.AreEqual(tpBefore, ric.LastTeleportTick);
                 Assert.IsTrue(pen.BlinkAvailable);
 
-                // Within 700 u while teleport-locked: does not blink.
-                ric.Position = new Vector2(180f, 0f); // 640 u away
+                // Within 1000 u while teleport-locked: does not blink.
+                ric.Position = new Vector2(180f, 0f); // 940 u away
                 ric.MoveTarget = null;
                 ric.AttackWardId = -1;
                 var seal = sim.ApplyModifier<BillyDimensionalLockModifier>(ric, enemy, 2.0f, isDirect: true);
@@ -808,7 +905,20 @@ namespace Fbt.Core.Tests
                 Assert.IsTrue(pen.BlinkAvailable);
                 ric.modifiers.Remove(seal);
 
-                // Clear and within 700 u: A-move blinks right beside the violator and consumes the single charge.
+                // Second violator also gets independent A-blink charge; clicking near enemy2 blinks to enemy2 without consuming enemy1's charge.
+                ric.Position = Vector2.Zero;
+                Assert.IsTrue(sim.TryAddItem(enemy2, ItemId.CraftBeer) && sim.Apply(enemy2, Order.UseItem(0)));
+                var pen2 = RicardoStrictRulePenaltyModifier.Of(enemy2);
+                Assert.IsNotNull(pen2);
+                Assert.IsTrue(pen2.BlinkAvailable);
+                Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy2.Position)));
+                Assert.AreEqual(sim.Tick, ric.LastTeleportTick);
+                Assert.Less(Vector2.Distance(ric.Position, enemy2.Position), 115f);
+                Assert.IsFalse(pen2.BlinkAvailable);
+                Assert.IsTrue(pen.BlinkAvailable, "Blinking to enemy2 must preserve enemy1's blink charge.");
+
+                // Clear and within 1000 u of enemy1: A-move blinks right beside enemy1 and consumes its single charge.
+                ric.Position = new Vector2(180f, 0f); // 940 u away from enemy (1120, 0)
                 Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
                 Assert.AreEqual(sim.Tick, ric.LastTeleportTick);
                 Assert.Less(Vector2.Distance(ric.Position, enemy.Position), 115f);
@@ -816,7 +926,7 @@ namespace Fbt.Core.Tests
                 Assert.IsFalse(((IAttackMoveBlinkAbility)RicardoD.Of(ric)).HasAttackMoveBlinkReady(sim, ric, out _));
 
                 // Second attempt from 500 u away cannot blink again.
-                ric.Position = new Vector2(320f, 0f);
+                ric.Position = new Vector2(620f, 0f);
                 long tpUsed = ric.LastTeleportTick;
                 Assert.IsTrue(sim.Apply(ric, Order.AttackMove(enemy.Position)));
                 Assert.AreEqual(tpUsed, ric.LastTeleportTick);
@@ -1090,7 +1200,8 @@ namespace Fbt.Core.Tests
             else if (stacks >= 5)
             {
                 var e = RicardoE.Of(ric);
-                float expectedE = ric.Strength * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier) * (1f - zen.MagicResistance);
+                float markScale = 1f + RicardoD.Of(ric).MarkedDamageBonusPct / 100f;
+                float expectedE = ric.Strength * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier) * markScale * (1f - zen.MagicResistance);
                 Assert.AreEqual(expectedE, hpBeforeFollowUp - zen.Health, 1.5f, "5-stack marked counter E must land both strikes.");
             }
             else

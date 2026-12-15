@@ -11,7 +11,7 @@ namespace Fbt.View
         const string BrunoHitHeavySfx = "Bruno/Sfx/S_hit_std_L";
         const string BrunoDoubleHitSfx = "Bruno/Sfx/S_doubleHit";
 
-        static readonly Color BrunoHiddenPlaceOuterStart = new Color(1.00f, 0.84f, 0.30f, 0.55f);
+        static readonly Color BrunoHiddenPlaceOuterStart = new Color(1.00f, 0.84f, 0.30f, 0.88f);
         static readonly Color BrunoMineReadyOuter = new Color(1.00f, 0.28f, 0.24f, 0.94f);
         static readonly Color BrunoMineReadyInner = new Color(1.00f, 0.82f, 0.26f, 0.92f);
 
@@ -36,6 +36,11 @@ namespace Fbt.View
             public LineRenderer HiddenPlaceOuterRing;
             public LineRenderer HiddenPlaceInnerRing;
             public readonly LineRenderer[] MineReadyRings = new LineRenderer[BrunoD.MaxPortalsCap];
+            public BrunoZipperVfx.ZipperHandle HiddenPlaceZipperHandle;
+            public System.Numerics.Vector2 HiddenPlaceZipperPos;
+            public bool HiddenPlaceZipperIsWall;
+            public Vector3 HiddenPlaceCenterWorld;
+            public Vector3 HiddenPlaceNormalWorld = Vector3.up;
             readonly List<UnzipMarkEnemyVisual> unzipMarkSlashes = new List<UnzipMarkEnemyVisual>(6);
             int lastBeatdownHitIdx;
 
@@ -43,9 +48,9 @@ namespace Fbt.View
             {
                 if (OverlayRoot == null) return;
                 if (HiddenPlaceOuterRing == null)
-                    HiddenPlaceOuterRing = CreateBrunoLine(OverlayRoot.transform, "HiddenPlaceOuterRing", 0.085f, loop: true);
+                    HiddenPlaceOuterRing = CreateBrunoLine(OverlayRoot.transform, "HiddenPlaceOuterRing", 0.105f, loop: true);
                 if (HiddenPlaceInnerRing == null)
-                    HiddenPlaceInnerRing = CreateBrunoLine(OverlayRoot.transform, "HiddenPlaceInnerRing", 0.060f, loop: true);
+                    HiddenPlaceInnerRing = CreateBrunoLine(OverlayRoot.transform, "HiddenPlaceInnerRing", 0.075f, loop: true);
                 for (int i = 0; i < BrunoD.MaxPortalsCap; i++)
                 {
                     if (MineReadyRings[i] == null)
@@ -81,15 +86,45 @@ namespace Fbt.View
             {
                 if (!resetActive) return;
                 ClearAllUnzipMarkSlashes();
+                HiddenPlaceZipperHandle = default;
+                HiddenPlaceZipperPos = default;
+                HiddenPlaceZipperIsWall = false;
                 lastBeatdownHitIdx = 0;
             }
 
             void CleanupBrunoTalents()
             {
                 ClearAllUnzipMarkSlashes();
+                HiddenPlaceZipperHandle = default;
+                HiddenPlaceZipperPos = default;
+                HiddenPlaceZipperIsWall = false;
                 HiddenPlaceOuterRing = HiddenPlaceInnerRing = null;
                 System.Array.Clear(MineReadyRings, 0, MineReadyRings.Length);
                 lastBeatdownHitIdx = 0;
+            }
+
+            public static bool IsHiddenPlacementVisible(UnitViews owner, BrunoD d, bool sameTeam)
+            {
+                if (d == null || !d.PendingHiddenPlacement) return false;
+                if (sameTeam) return true;
+                if (owner == null) return false;
+                if (owner.IsPointVisible(d.HiddenPlacementPreviewPos)) return true;
+                if (d.HiddenPlacementPreviewIsWall)
+                {
+                    var frontPos = d.HiddenPlacementPreviewPos + d.HiddenPlacementPreviewNormal * BrunoD.WallEntryStandOffset;
+                    if (owner.IsPointVisible(frontPos)) return true;
+                }
+                return false;
+            }
+
+            public static void ResolveHiddenPlacementPose(BrunoD d, out Vector3 center, out Vector3 normal)
+            {
+                var surfPos = d.HiddenPlacementPreviewPos;
+                var nrmSim = d.HiddenPlacementPreviewNormal;
+                bool isWall = d.HiddenPlacementPreviewIsWall;
+                var entryPos = isWall ? surfPos + nrmSim * BrunoD.WallEntryStandOffset : surfPos;
+                var synthetic = new BrunoZipperPortal(0, entryPos, surfPos, nrmSim, isWall);
+                ResolvePortalWorldPose(synthetic, out center, out normal);
             }
 
             bool IsBrunoPortalCueVisible(UnitViews owner, Unit unit, BrunoD d, int portalId, System.Numerics.Vector2 evPos, bool posVisible)
@@ -109,17 +144,41 @@ namespace Fbt.View
                 switch (cue)
                 {
                     case BrunoD.CueHiddenPlacementStart:
-                        if (posVisible)
+                    {
+                        bool cueVisible = posVisible || (d != null && d.HiddenPlacementPreviewIsWall
+                            && owner.IsPointVisible(ev.Position + d.HiddenPlacementPreviewNormal * BrunoD.WallEntryStandOffset));
+                        if (cueVisible)
                         {
-                            bool isWall = d != null && d.HiddenPlacementPreviewIsWall;
-                            Vector3 fxPos = isWall ? worldPos + Vector3.up * 1.12f : worldPos + Vector3.up * 0.15f;
-                            Vector3 fxNrm = isWall
-                                ? new Vector3(d.HiddenPlacementPreviewNormal.X, 0f, d.HiddenPlacementPreviewNormal.Y)
-                                : Vector3.up;
-                            if (fxNrm.sqrMagnitude < 1e-4f) fxNrm = Vector3.up;
-                            else fxNrm.Normalize();
-                            owner.PlayPositionalSound(BrunoZipperOpenSfx, fxPos, unit.TimeScale, unit.Id, volumeScale: 0.45f);
-                            ZipperVfx.SpawnBurstSparks(fxPos, fxNrm, Vector3.forward, 6, 0.72f);
+                            Vector3 fxPos;
+                            Vector3 fxNrm;
+                            if (d != null && d.PendingHiddenPlacement)
+                            {
+                                ResolveHiddenPlacementPose(d, out fxPos, out fxNrm);
+                                if (!d.HiddenPlacementPreviewIsWall) fxPos += Vector3.up * 0.15f;
+                            }
+                            else
+                            {
+                                bool isWall = d != null && d.HiddenPlacementPreviewIsWall;
+                                fxPos = isWall ? worldPos + Vector3.up * 1.12f : worldPos + Vector3.up * 0.15f;
+                                fxNrm = isWall
+                                    ? new Vector3(d.HiddenPlacementPreviewNormal.X, 0f, d.HiddenPlacementPreviewNormal.Y)
+                                    : Vector3.up;
+                                if (fxNrm.sqrMagnitude < 1e-4f) fxNrm = Vector3.up;
+                                else fxNrm.Normalize();
+                            }
+                            owner.PlayPositionalSound(BrunoZipperOpenSfx, fxPos, unit.TimeScale, unit.Id, volumeScale: 0.96f, pitchScale: 0.62f);
+                            ZipperVfx.SpawnBurstSparks(fxPos, fxNrm, Vector3.forward, 10, 0.88f);
+                            KatakanaVfx.SpawnZipperCue(fxPos + fxNrm * 0.22f, Vector3.forward, count: 1, scale: 0.78f);
+                        }
+                        return true;
+                    }
+
+                    case BrunoD.CueHiddenZipperOpened:
+                        if (IsBrunoPortalCueVisible(owner, unit, d, portalId, ev.Position, posVisible))
+                        {
+                            owner.PlayPositionalSound(BrunoGroundHitSfx, worldPos, unit.TimeScale, unit.Id, volumeScale: 0.68f);
+                            ZipperVfx.SpawnBurstSparks(worldPos, Vector3.up, Vector3.forward, 10, 0.98f);
+                            KatakanaVfx.SpawnZipperCue(worldPos + Vector3.up * 0.25f, Vector3.forward, count: 1, scale: 0.90f);
                         }
                         return true;
 
@@ -380,33 +439,35 @@ namespace Fbt.View
                 }
             }
 
-            public void SyncBrunoTalentOverlays(UnitViews owner, Simulation drawnWorld, Unit unit, BrunoD d, bool ownHeroUnit, bool hiddenInside, Unit viewer)
+            public void SyncBrunoTalentOverlays(UnitViews owner, Simulation drawnWorld, Unit unit, BrunoD d, bool ownHeroUnit, bool sameTeam, bool hiddenInside, Unit viewer)
             {
                 if (d == null || unit == null || !unit.IsAlive) return;
 
-                // 1. Red 1 (Old opezdal memories): pulsing golden forming-zipper ring during the 0.26 s hidden placement castpoint.
-                if (d.PendingHiddenPlacement && (ownHeroUnit || owner.IsPointVisible(d.HiddenPlacementPreviewPos)))
+                // 1. Red 1 (Old opezdal memories): pulsing golden forming-zipper ring during the 0.46 s enemy-visible hidden placement delay.
+                if (IsHiddenPlacementVisible(owner, d, sameTeam))
                 {
                     float total = Mathf.Max(0.01f, d.HiddenPlacementTotal);
                     float progress = Mathf.Clamp01(1f - d.HiddenPlacementRemaining / total);
-                    Vector3 center = WorldScale.ToWorld(d.HiddenPlacementPreviewPos);
+                    Vector3 center;
                     Vector3 normal;
-                    if (d.HiddenPlacementPreviewIsWall)
+                    if (HiddenPlaceZipperHandle.IsValid
+                        && System.Numerics.Vector2.DistanceSquared(HiddenPlaceZipperPos, d.HiddenPlacementPreviewPos) <= 1f
+                        && HiddenPlaceZipperIsWall == d.HiddenPlacementPreviewIsWall)
                     {
-                        normal = new Vector3(d.HiddenPlacementPreviewNormal.X, 0f, d.HiddenPlacementPreviewNormal.Y);
-                        if (normal.sqrMagnitude < 1e-4f) normal = Vector3.forward;
-                        else normal.Normalize();
-                        center.y += 1.12f;
-                        center += normal * 0.08f;
+                        center = HiddenPlaceCenterWorld;
+                        normal = HiddenPlaceNormalWorld;
                     }
                     else
                     {
-                        center.y = BrunoZipperVfx.SampleGroundConformed(center.x, center.z) + 0.06f;
-                        normal = Vector3.up;
+                        ResolveHiddenPlacementPose(d, out center, out normal);
                     }
+                    if (d.HiddenPlacementPreviewIsWall)
+                        center += normal * 0.04f;
+                    else
+                        center.y += 0.06f;
 
-                    float pulse = 1f + 0.06f * Mathf.Sin(OverlayPhase * 18f);
-                    float outerR = Mathf.Lerp(1.55f, 0.92f, progress) * pulse;
+                    float pulse = 1f + 0.07f * Mathf.Sin(OverlayPhase * 18f);
+                    float outerR = Mathf.Lerp(1.62f, 0.92f, progress) * pulse;
                     float innerR = Mathf.Lerp(0.28f, 0.92f, progress);
                     Color outerCol = Color.Lerp(BrunoHiddenPlaceOuterStart, BrunoExitGold, progress);
                     Color innerCol = Color.Lerp(BrunoExitSapphire, Color.white, progress * 0.55f);
@@ -599,21 +660,38 @@ namespace Fbt.View
 
                 if (vis == null)
                 {
-                    ResolvePortalWorldPose(portal, out Vector3 center, out Vector3 nrm);
-                    Vector3 fwd = portal.IsWall
-                        ? Vector3.up
-                        : new Vector3(portal.Normal.X, 0f, portal.Normal.Y).normalized;
-                    if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
+                    BrunoZipperVfx.ZipperHandle handle;
+                    Vector3 center;
+                    Vector3 nrm;
+                    if (bv.HiddenPlaceZipperHandle.IsValid
+                        && bv.HiddenPlaceZipperIsWall == portal.IsWall
+                        && System.Numerics.Vector2.DistanceSquared(portal.SurfacePosition, bv.HiddenPlaceZipperPos) <= 64f * 64f)
+                    {
+                        // Seamlessly adopt the already-unzipped forming zipper (one continuous slowed open, zero second unzip!).
+                        handle = bv.HiddenPlaceZipperHandle;
+                        center = bv.HiddenPlaceCenterWorld;
+                        nrm = bv.HiddenPlaceNormalWorld;
+                        bv.HiddenPlaceZipperHandle = default;
+                        bv.ZipperVfx.SetOpenHold(handle);
+                    }
+                    else
+                    {
+                        ResolvePortalWorldPose(portal, out center, out nrm);
+                        Vector3 fwd = portal.IsWall
+                            ? Vector3.up
+                            : new Vector3(portal.Normal.X, 0f, portal.Normal.Y).normalized;
+                        if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
 
-                    var handle = portal.IsWall
-                        ? bv.ZipperVfx.SpawnSurfaceZipper(center, nrm, Vector3.up,
-                            length: 2.05f, maxHalfWidth: 0.44f, curveBend: 0f,
-                            openDur: 0.26f, holdDur: 9999f, closeDur: 0.26f,
-                            toothScale: 0.94f, sampleGround: false)
-                        : bv.ZipperVfx.SpawnGroundZipper(center, fwd,
-                            length: 2.35f, maxHalfWidth: 0.48f,
-                            openDur: 0.26f, holdDur: 9999f, closeDur: 0.26f,
-                            toothScale: 0.96f, curveBend: 0f, sampleGround: true);
+                        handle = portal.IsWall
+                            ? bv.ZipperVfx.SpawnSurfaceZipper(center, nrm, Vector3.up,
+                                length: 2.05f, maxHalfWidth: 0.44f, curveBend: 0f,
+                                openDur: 0.26f, holdDur: 9999f, closeDur: 0.26f,
+                                toothScale: 0.94f, sampleGround: false)
+                            : bv.ZipperVfx.SpawnGroundZipper(center, fwd,
+                                length: 2.35f, maxHalfWidth: 0.48f,
+                                openDur: 0.26f, holdDur: 9999f, closeDur: 0.26f,
+                                toothScale: 0.96f, curveBend: 0f, sampleGround: true);
+                    }
 
                     vis = new BrunoPortalVisual
                     {
@@ -641,6 +719,60 @@ namespace Fbt.View
                 bv.ZipperVfx.SetIgnoreFow(vis.Handle, sameTeam);
                 bv.ZipperVfx.SetAlphaMultiplier(vis.Handle, stealthPortals && sameTeam ? 0.58f : 1.0f);
                 bv.ZipperVfx.SetWidthScale(vis.Handle, portal.IsMineSnapped ? 0.36f : 1.0f);
+            }
+
+            // Sync enemy-visible 3D slowed-unzip zipper during Red 1 (Old opezdal memories) 0.46 s hidden placement delay.
+            bool formingActive = unit != null && unit.IsAlive && d != null && d.PendingHiddenPlacement;
+            if (formingActive)
+            {
+                bool needsRespawn = !bv.HiddenPlaceZipperHandle.IsValid
+                    || System.Numerics.Vector2.DistanceSquared(bv.HiddenPlaceZipperPos, d.HiddenPlacementPreviewPos) > 1f
+                    || bv.HiddenPlaceZipperIsWall != d.HiddenPlacementPreviewIsWall;
+                if (needsRespawn)
+                {
+                    if (bv.HiddenPlaceZipperHandle.IsValid)
+                        bv.ZipperVfx.Destroy(bv.HiddenPlaceZipperHandle);
+
+                    BrunoLoadoutView.ResolveHiddenPlacementPose(d, out Vector3 center, out Vector3 nrm);
+                    Vector3 fwd = d.HiddenPlacementPreviewIsWall
+                        ? Vector3.up
+                        : new Vector3(d.HiddenPlacementPreviewNormal.X, 0f, d.HiddenPlacementPreviewNormal.Y).normalized;
+                    if (fwd.sqrMagnitude < 1e-4f) fwd = Vector3.forward;
+
+                    bv.HiddenPlaceZipperHandle = d.HiddenPlacementPreviewIsWall
+                        ? bv.ZipperVfx.SpawnSurfaceZipper(center, nrm, Vector3.up,
+                            length: 2.05f, maxHalfWidth: 0.44f, curveBend: 0f,
+                            openDur: 0.26f, holdDur: 9999f, closeDur: 0.26f,
+                            toothScale: 0.94f, sampleGround: false)
+                        : bv.ZipperVfx.SpawnGroundZipper(center, fwd,
+                            length: 2.35f, maxHalfWidth: 0.48f,
+                            openDur: 0.26f, holdDur: 9999f, closeDur: 0.26f,
+                            toothScale: 0.96f, curveBend: 0f, sampleGround: true);
+                    bv.HiddenPlaceZipperPos = d.HiddenPlacementPreviewPos;
+                    bv.HiddenPlaceZipperIsWall = d.HiddenPlacementPreviewIsWall;
+                    bv.HiddenPlaceCenterWorld = center;
+                    bv.HiddenPlaceNormalWorld = nrm;
+                }
+
+                bool formingVisible = BrunoLoadoutView.IsHiddenPlacementVisible(this, d, sameTeam);
+                float total = Mathf.Max(0.01f, d.HiddenPlacementTotal);
+                float progress = Mathf.Clamp01(1f - d.HiddenPlacementRemaining / total);
+                float ripT = Mathf.Clamp01((progress - 0.06f) / 0.94f);
+                float openU = 0.08f + 0.86f * (1f - (1f - ripT) * (1f - ripT));
+                bv.ZipperVfx.SetVisible(bv.HiddenPlaceZipperHandle, formingVisible);
+                bv.ZipperVfx.SetIgnoreFow(bv.HiddenPlaceZipperHandle, sameTeam);
+                bv.ZipperVfx.SetWidthScale(bv.HiddenPlaceZipperHandle, Mathf.Lerp(0.45f, 1.0f, ripT));
+                bv.ZipperVfx.SetAlphaMultiplier(bv.HiddenPlaceZipperHandle, 1.0f);
+                bv.ZipperVfx.SetProgress(bv.HiddenPlaceZipperHandle,
+                    openFrontU: openU,
+                    closeTailU: 0f,
+                    alpha: Mathf.Clamp01(progress * 8f + 0.45f));
+            }
+            else if (bv.HiddenPlaceZipperHandle.IsValid)
+            {
+                // Only reached when cancelled (Stop / hide expired) because completed portals adopt the handle above.
+                bv.ZipperVfx.BeginClose(bv.HiddenPlaceZipperHandle, 0.14f);
+                bv.HiddenPlaceZipperHandle = default;
             }
         }
     }

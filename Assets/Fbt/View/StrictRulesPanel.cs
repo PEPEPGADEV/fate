@@ -39,6 +39,8 @@ namespace Fbt.View
             new RuleOption(3, "Никакой выпивки", "Запрещено применять Пиво и Пиво «Тетерів»."),
             new RuleOption(4, "Не прохлаждаться", "Запрещено стоять на месте более 3 с (время в оглушении не считается)."),
             new RuleOption(5, "Харам", "Запрещено применять все варианты свиней."),
+            new RuleOption(6, "Папу не трожь", "Запрещено наносить Рикардо более 500 урона за время действия правила (учитывается отдельно для каждого)."),
+            new RuleOption(7, "Терпи", "Запрещено применять способности контратаки."),
         };
 
         static readonly int[] TimePresets = { 10, 15, 20, 25, 30, 45, 60, 75 };
@@ -351,7 +353,7 @@ namespace Fbt.View
             if (mode != shownMode) ApplyBannerModeStyle(mode);
             UpdateBannerContent(world, mode, s, ownHero);
 
-            float fadeMult = mode == BannerMode.Violated && s.BannerRemaining < 1.0f ? Mathf.Clamp01(s.BannerRemaining) : 1f;
+            float fadeMult = mode == BannerMode.Violated && !s.IsActive && s.BannerRemaining < 1.0f ? Mathf.Clamp01(s.BannerRemaining) : 1f;
             ApplyBannerAnimation(slideProgress, expandProgress, fadeMult, mode);
         }
 
@@ -448,6 +450,29 @@ namespace Fbt.View
             }
             else if (mode == BannerMode.Violated)
             {
+                bool stillActive = s.IsActive && s.ActiveRemaining > 0f;
+                HudChrome.SetDisplay(progressTrack, stillActive);
+                if (stillActive)
+                {
+                    int tenths = Mathf.Max(0, Mathf.CeilToInt(s.ActiveRemaining * 10f));
+                    if (shownActiveTenths != tenths)
+                    {
+                        shownActiveTenths = tenths;
+                        bannerBadgeLabel.text = $"КАРА · {tenths / 10}.{tenths % 10} с";
+                    }
+                    float frac = Mathf.Clamp01(s.ActiveRemaining / (s.ActiveDuration > 0.01f ? s.ActiveDuration : 15f));
+                    if (Mathf.Abs(frac - shownProgressFrac) > 0.0015f)
+                    {
+                        shownProgressFrac = frac;
+                        progressFill.style.scale = new Scale(new Vector2(frac, 1f));
+                    }
+                }
+                else if (shownActiveTenths != -2)
+                {
+                    shownActiveTenths = -2;
+                    bannerBadgeLabel.text = "КАРА СРЕДНЕГО";
+                }
+
                 int kind = s.ViolatorIsOwner ? 0 : (s.ViolatorTeam == s.OwnerTeam ? 1 : 2);
                 var violator = world != null && s.ViolatorUnitId >= 0 ? world.GetUnit(s.ViolatorUnitId) : null;
                 var violatorLoadout = violator?.Loadout;
@@ -466,16 +491,15 @@ namespace Fbt.View
 
                     string heroName = visual != null && !string.IsNullOrEmpty(visual.ShortName) ? visual.ShortName : null;
                     bannerHeader.text = "ПРАВИЛО НАРУШЕНО!";
-                    bannerBadgeLabel.text = "КАРА СРЕДНЕГО";
                     bannerDesc.text = kind == 0
-                        ? "Рикардо нарушил собственное правило — стаки сброшены, оглушение 3 с!"
+                        ? "Рикардо нарушил собственное правило — заряды Мести сброшены, оглушение 3 с!"
                         : kind == 1
                             ? (heroName != null
                                 ? $"{heroName} (союзник) нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления!"
                                 : "Союзник нарушил правило — раскрыт, −15 характеристик и −15% маг. сопротивления!")
                             : (heroName != null
-                                ? $"{heroName} нарушил правило — неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 700)!"
-                                : "Враг нарушил правило — неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 700)!");
+                                ? $"{heroName} нарушил правило — оглушение 0,5 с, неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 1000)!"
+                                : "Враг нарушил правило — оглушение 0,5 с, неснимаемая Метка мести, раскрыт, −15 характеристик, −15% маг. сопротивления и перенос через A (до 1000)!");
                 }
             }
         }
@@ -741,7 +765,7 @@ namespace Fbt.View
             window.Add(BuildTimePickerBox());
 
             var note = HudChrome.AddLabel(window,
-                "Правило видят все игроки · время активации видят только вы и ваша команда · действует 15 с",
+                "Правило видят все игроки · время активации видят только вы и ваша команда · действует 15 с (−2 с за каждое нарушение)",
                 10.5f, HudTheme.Muted, center: true);
             note.style.whiteSpace = WhiteSpace.Normal; note.style.marginBottom = 10f;
 
@@ -801,8 +825,8 @@ namespace Fbt.View
                 int ruleId = opt.Id;
                 var card = MakeBox(ignorePick: false, name: $"strict-rule-card-{ruleId}");
                 card.style.flexDirection = FlexDirection.Row; card.style.alignItems = Align.Center;
-                card.style.marginBottom = i < Rules.Length - 1 ? 6f : 0f;
-                HudChrome.StyleBox(card, 8f, 11f, CardIdleBg, CardIdleBorder, 4f);
+                card.style.marginBottom = i < Rules.Length - 1 ? 5f : 0f;
+                HudChrome.StyleBox(card, 6f, 10f, CardIdleBg, CardIdleBorder, 4f);
 
                 var badge = MakeBox(ignorePick: true);
                 badge.style.width = badge.style.height = 24f; badge.style.marginRight = 10f; badge.style.flexShrink = 0f;

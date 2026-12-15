@@ -28,29 +28,30 @@ outline/decals/Sumi-E/NoirAim (`HoverOutlineRenderFeature`, `HoverOutlineRenderF
 
 ## Last session (2026-12-15)
 
+- **Ricardo balance & `RicardoTalents.StrictRules` rework + Bruno `0.6.7` polish** (`ricardo_abilities.kv.txt`,
+  `RicardoTalents.cs`, `RicardoD.cs`, `RicardoDForms.cs`, `Ability.cs`, `StrictRulesPanel.cs`, `BrunoD.Talents.cs`,
+  `BrunoE.cs`, `BrunoTalents.cs`, `UnitViews.BrunoTalents.cs`, `BrunoZipperVfx.cs`, `PatchNotesPanel.cs`,
+  `Ricardo*Tests.cs`, `BrunoTalentTests.cs`): Ricardo −10% skill multipliers, base `+10%` skill dmg vs marked
+  (`+30%` w/ Vengeance), `RicardoTalents.TheMiddle` crash 5→25 s / −30→−20 stats, multi-violators (−2 s each),
+  1000-u A-blink, 0.5 s enemy stun (no ally stun), new `RicardoTalents.RuleDontTouchDad` (>500 dmg) &
+  `RicardoTalents.RuleEndure` (`Ability.IsCounterAbility`); Bruno `BrunoTalents.OldOpezdalMemories` hidden F
+  0.46 s enemy-visible forming zipper + `BrunoE` Unzip facing/anim polish.
 - **Fuyuki vending machines 3D model, scale & 2K PBR upgrade** (`Tools/FuyukiVending/`,
-  `FuyukiVendingMachine.fbx`, `FuyukiVendingMachinesBuilder.cs`, `FuyukiSWParkBuilder.cs`,
-  `FuyukiWorldPolishBuilder.cs`, `FuyukiNavBaker.Props.cs`, `MapPropViews.SceneBinding.cs`,
-  `fuyuki_vending_cabinet.mat`, `fuyuki_vending_drinks.mat`, `CityDress.prefab`, `FuyukiMap.prefab`,
-  `fuyuki.nav.bytes`): replaced the 0.74 m 64×128 legacy boxes with 5 color-themed 0.90×1.58×0.58 m
-  Blender 3D Japanese jihanki (18 3D bottles/cans & push-buttons per unit, 2K PBR+Normal+Metallic+Emission
-  atlases, 2 draw calls), cleared poles/curbs across all 9 pairs, wired day/night `MapSky` emission, and
-  split `vending_machines` into 18 stitched single-machine interactive props.
-- **Fuyuki road streetlamp lights & diffuser emission** (`FuyukiWorldPolishBuilder.cs`,
-  `FuyukiMapOptimizer.cs`, `MapPropViews.SceneBinding.cs`, `StreetLamps.prefab`, `FuyukiMap.prefab`,
-  `light_pole_000.mat`, `light_pole_000_emission.png`): removed floating glow boxes, aligned all 28 road
-  lamp point lights under each `o_light_pole_*` diffuser lens, and wired diffuser `_EmissionMap` into `MapSky`.
-- **4v4 FPS-spike optimization pass across Core, FoW, VFX, HUD, and Audio** (`MapNavGrid.Sight.cs`,
-  `FogOfWarView.cs`, `MapNightLight.cs`, `RemoteInterpolation.cs`, `SnapshotCompression.cs`,
-  `VfxPlayer.cs`, `HudBars.cs`, `PerfSpikeTracker.cs`, `PerfSpikeOverlay.cs`, `SyncTests.cs`,
-  `RemoteInterpolationTests.cs`, `docs/API_INDEX.md`): per-source cached FoW stamps + 20 Hz `MapNightLight`,
-  zero-alloc snapshot reuse, cached ability flags & distance-before-vision checks, larger 4v4 `VfxPlayer`
-  buffers, 651 reimported AudioClips (-132.1 MB PCM) + audio prewarm, F8/Shift+F8 >20 ms spike overlay.
-- **Bruno balance/shields/`BrunoTalents.OldOpezdalMemories` rework & Ricardo W standard dash (`0.6.7`)**
-  (`BrunoStand.cs`, `BrunoW.cs`, `BrunoE.cs`, `BrunoR.cs`, `BrunoTArrivederci.cs`, `BrunoD*.cs`,
-  `BrunoTalents.cs`, `RicardoW.cs`, `PatchNotesPanel*.cs`, `Bruno*Tests.cs`, `RicardoTests.cs`):
-  Bruno T CD 7→3 s, MR 0→10%/30%, LVL 1 shield on `BrunoR`/`BrunoTArrivederci`, `BrunoW` 0.20 s kick stun,
-  `BrunoE` 600-u dash, hidden portal rework, `RicardoW` standard dash; opened `0.6.7`.
+  `FuyukiVendingMachine.fbx`, `FuyukiVendingMachinesBuilder.cs`, `FuyukiNavBaker.Props.cs`,
+  `MapPropViews.SceneBinding.cs`, `CityDress.prefab`, `FuyukiMap.prefab`, `fuyuki.nav.bytes`):
+  replaced legacy boxes with 5 color-themed 3D Japanese jihanki (2K PBR, 2 draw calls), wired day/night
+  `MapSky` emission, and split `vending_machines` into 18 single-machine interactive props.
+- **Fuyuki road streetlamp lights & diffuser emission** (`FuyukiWorldPolishBuilder.cs`, `FuyukiMapOptimizer.cs`,
+  `MapPropViews.SceneBinding.cs`, `StreetLamps.prefab`, `FuyukiMap.prefab`, `light_pole_000.mat`):
+  aligned all 28 road lamp point lights under each `o_light_pole_*` lens and wired diffuser `_EmissionMap` into `MapSky`.
+- **4v4 FPS-spike optimization pass** (`MapNavGrid.Sight.cs`, `FogOfWarView.cs`, `MapNightLight.cs`,
+  `RemoteInterpolation.cs`, `SnapshotCompression.cs`, `VfxPlayer.cs`, `HudBars.cs`, `PerfSpikeOverlay.cs`,
+  `SyncTests.cs`, `RemoteInterpolationTests.cs`): cached FoW stamps, 20 Hz `MapNightLight`, zero-alloc snapshots,
+  651 reimported AudioClips (-132 MB PCM) + audio prewarm, F8/Shift+F8 >20 ms spike overlay.
+- **Bruno `0.6.7` balance & `BrunoTalents.OldOpezdalMemories` rework + `RicardoW` standard dash**
+  (`BrunoStand.cs`, `BrunoW.cs`, `BrunoE.cs`, `BrunoR.cs`, `BrunoTArrivederci.cs`, `BrunoD*.cs`, `RicardoW.cs`,
+  `PatchNotesPanel*.cs`, `Bruno*Tests.cs`, `RicardoTests.cs`): Bruno T CD 7→3 s, MR 0→10%/30%, LVL 1 shield on
+  `BrunoR`/`BrunoTArrivederci`, `BrunoW` 0.20 s kick stun, `BrunoE` 600-u dash, hidden portal rework, `RicardoW` standard dash.
 
 ## Not committed
 

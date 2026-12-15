@@ -25,16 +25,16 @@ namespace Fbt.Core
         public float LungeDurationConfig { get; private set; } = 0.14f;
         public float HitRange { get; private set; } = 195f;
         public float HitWidth { get; private set; } = 135f;
-        public float PunchDamageMultiplier { get; private set; } = 0.90f;
-        public float KickDamageMultiplier { get; private set; } = 1.45f;
-        public float MarkedBonusMultiplier { get; private set; } = 0.45f;
+        public float PunchDamageMultiplier { get; private set; } = 0.81f;
+        public float KickDamageMultiplier { get; private set; } = 1.30f;
+        public float MarkedBonusMultiplier { get; private set; } = 0.40f;
         public float PunchPushDistance { get; private set; } = 145f;
         public float PunchPushDuration { get; private set; } = 0.16f;
         public float KickPushDistance { get; private set; } = 420f;
         public float KickPushDuration { get; private set; } = 0.30f;
         public float PunchStun { get; private set; } = 0f;
         public float KickStun { get; private set; } = 0f;
-        public float WallSlamDamageMultiplier { get; private set; } = 1.30f;
+        public float WallSlamDamageMultiplier { get; private set; } = 1.17f;
         public float WallSlamStun { get; private set; } = 0.75f;
 
         public int ChainStep { get; private set; }
@@ -67,16 +67,16 @@ namespace Fbt.Core
                 LungeDurationConfig = Math.Clamp(Kv1.Float(v, "lunge_duration", 0.14f), 0.04f, 0.50f),
                 HitRange = Math.Max(80f, Kv1.Float(v, "hit_range", 195f)),
                 HitWidth = Math.Max(40f, Kv1.Float(v, "hit_width", 135f)),
-                PunchDamageMultiplier = Math.Max(0f, Kv1.Float(v, "punch_damage_multiplier", 0.90f)),
-                KickDamageMultiplier = Math.Max(0f, Kv1.Float(v, "kick_damage_multiplier", 1.45f)),
-                MarkedBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_multiplier", 0.45f)),
+                PunchDamageMultiplier = Math.Max(0f, Kv1.Float(v, "punch_damage_multiplier", 0.81f)),
+                KickDamageMultiplier = Math.Max(0f, Kv1.Float(v, "kick_damage_multiplier", 1.30f)),
+                MarkedBonusMultiplier = Math.Max(0f, Kv1.Float(v, "marked_bonus_multiplier", 0.40f)),
                 PunchPushDistance = Math.Max(0f, Kv1.Float(v, "punch_push_distance", 145f)),
                 PunchPushDuration = Math.Max(0.05f, Kv1.Float(v, "punch_push_duration", 0.16f)),
                 KickPushDistance = Math.Max(0f, Kv1.Float(v, "kick_push_distance", 420f)),
                 KickPushDuration = Math.Max(0.05f, Kv1.Float(v, "kick_push_duration", 0.30f)),
                 PunchStun = Math.Max(0f, Kv1.Float(v, "punch_stun", 0f)),
                 KickStun = Math.Max(0f, Kv1.Float(v, "kick_stun", 0f)),
-                WallSlamDamageMultiplier = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_multiplier", 1.30f)),
+                WallSlamDamageMultiplier = Math.Max(0f, Kv1.Float(v, "wall_slam_damage_multiplier", 1.17f)),
                 WallSlamStun = Math.Max(0f, Kv1.Float(v, "wall_slam_stun", 0.75f)),
             };
         }

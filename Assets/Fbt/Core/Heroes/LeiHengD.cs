@@ -62,6 +62,7 @@ namespace Fbt.Core
         public float DashSpeedMultiplierWithSavage => 1f + Math.Max(0f, SavageDashSpeedBonusPct) * 0.01f;
         public override DamageKind DamageKind => DamageKind.Magical;
         public override int BaseCombatLevel => 0;
+        public override bool IsCounterAbility(Unit caster) => LeiHengTalents.HasCapoIIII(caster);
         public int EffectiveDefenseLevel(Unit caster) =>
             LeiHengTalents.HasCapoIIII(caster)
                 ? Simulation.BoostDefenseLevel(caster, LeiHengTalents.CapoProjectileDefenseLevel)

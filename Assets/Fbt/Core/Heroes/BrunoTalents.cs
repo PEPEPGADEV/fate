@@ -52,7 +52,7 @@ namespace Fbt.Core
         // Red talents (12..13, mutually exclusive)
         /// <summary>
         /// Red 1 — Old opezdal memories: Bruno may place new zipper portals (F) while hidden inside a portal
-        /// (originating from the linked portal nearest the cursor, keeping the 0.26 s castpoint delay),
+        /// (originating from the linked portal nearest the cursor, with a 0.26 + 0.20 = 0.46 s enemy-visible forming delay),
         /// gains 2 portal-enter charges, stays hidden +1.0 s longer, and entering a portal is no longer
         /// interrupted by stuns (still cannot initiate while stunned).
         /// </summary>
@@ -91,6 +91,7 @@ namespace Fbt.Core
         // Red 1 (Old opezdal memories) tuning
         public const int OldOpezdalEnterCharges = 2;
         public const float OldOpezdalBonusHideDuration = 1.0f;
+        public const float OldOpezdalHiddenPlaceExtraDelay = 0.20f;
 
         // Red 2 (Random bullshit go) tuning
         public const float RandomBullshitBonusCastRange = 200f;

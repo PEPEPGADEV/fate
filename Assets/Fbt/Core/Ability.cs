@@ -395,6 +395,8 @@ namespace Fbt.Core
             return false;
         }
         public virtual bool IsCombo => false;
+        /// <summary>True when casting this ability enters a counter-attack or reactive ambush stance.</summary>
+        public virtual bool IsCounterAbility(Unit caster) => false;
         public virtual bool CanBypassCooldown(Unit caster) => false;
         public virtual bool IsToggleOn(Unit caster) => false;
         public virtual bool CanUseWhileStunned => false;

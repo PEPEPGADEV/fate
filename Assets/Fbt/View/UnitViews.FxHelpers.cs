@@ -273,7 +273,7 @@ namespace Fbt.View
             return source;
         }
 
-        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f)
+        internal void PlayPositionalSound(string clipPath, Vector3 position, float unitTimeScale = 1f, int unitId = -1, float volumeScale = 1f, float minDist = 12f, float maxDist = 95f, float pitchScale = 1f)
         {
             if (string.IsNullOrEmpty(clipPath)) return;
             var clip = LoadClip(clipPath, defaultIkkiFolder: true);
@@ -293,6 +293,7 @@ namespace Fbt.View
             source.maxDistance = maxDist;
             source.volume = GameSettings.Current.SfxVolume * volumeScale;
             ViewClock.ApplyBulletTimeAudio(source, null, lightningLowPassPool[idx], unitTimeScale);
+            if (pitchScale != 1f) source.pitch *= pitchScale;
             source.clip = clip;
             source.Play();
             if (wasWorldPaused) source.Pause();

@@ -241,6 +241,7 @@ namespace Fbt.Core
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => SlamForwardOffset + SlamRadius;
         public override float AreaHint => SlamRadius;
+        public override bool IsCounterAbility(Unit caster) => true;
         internal override bool CollidesKnockbackWithUnits => true;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)

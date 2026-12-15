@@ -43,7 +43,7 @@ namespace Fbt.Core
         public float CounterDashSpeed { get; private set; } = 1850f;
         public float CounterDashMaxDuration { get; private set; } = 0.50f;
         public float CounterContactDistance { get; private set; } = 105f;
-        public float CounterDamageMultiplier { get; private set; } = 1.15f;
+        public float CounterDamageMultiplier { get; private set; } = 1.04f;
         public float CounterStun { get; private set; } = 0.25f;
         public float MarkBonusStun { get; private set; } = 0.55f;
         public float CounterRecovery { get; private set; } = 0.30f;
@@ -80,7 +80,7 @@ namespace Fbt.Core
                 CounterDashSpeed = Math.Max(500f, Kv1.Float(v, "counter_dash_speed", 1850f)),
                 CounterDashMaxDuration = Math.Max(0.15f, Kv1.Float(v, "counter_dash_max_duration", 0.50f)),
                 CounterContactDistance = Math.Max(50f, Kv1.Float(v, "counter_contact_distance", 105f)),
-                CounterDamageMultiplier = Math.Max(0f, Kv1.Float(v, "counter_damage_multiplier", 1.15f)),
+                CounterDamageMultiplier = Math.Max(0f, Kv1.Float(v, "counter_damage_multiplier", 1.04f)),
                 CounterStun = Math.Max(0f, Kv1.Float(v, "counter_stun", 0.25f)),
                 MarkBonusStun = Math.Max(0f, Kv1.Float(v, "mark_bonus_stun", 0.55f)),
                 CounterRecovery = Math.Max(0.05f, Kv1.Float(v, "counter_recovery", 0.30f)),
@@ -104,6 +104,7 @@ namespace Fbt.Core
         public override int EffectiveCombatLevel(Unit caster) => Simulation.BoostCombatLevel(caster, CombatLevel);
         public override DamageKind DamageKind => DamageKind.Magical;
         public override float RangeHint => CounterMaxRange;
+        public override bool IsCounterAbility(Unit caster) => true;
 
         public override float ActiveWindowFraction(Simulation sim, Unit caster, out float remainingSeconds)
         {

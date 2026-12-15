@@ -563,8 +563,9 @@ namespace Fbt.Core.Tests
 
                 Assert.AreEqual(RicardoEStage.None, e.Stage);
                 Assert.IsNull(RicardoVendettaModifier.Of(enemy, ric), "Marked E at < 10 stacks consumes mark.");
+                float markScale = 1f + RicardoD.Of(ric).MarkedDamageBonusPct / 100f;
                 float expected = 72f * (e.Hit1DamageMultiplier + e.Hit2DamageMultiplier + e.WallSlamDamageMultiplier)
-                    * (1f - enemy.MagicResistance);
+                    * markScale * (1f - enemy.MagicResistance);
                 Assert.AreEqual(5000f - expected, enemy.Health, 1.5f);
                 Assert.GreaterOrEqual(peakStun, e.WallSlamStun - 0.05f);
                 Assert.Less(enemy.Position.X, wallEnemyPos.X - 20f);
@@ -794,8 +795,8 @@ namespace Fbt.Core.Tests
 
                 Assert.AreEqual(1, t.DefenseLevel);
                 Assert.AreEqual(2, t.FullStacksDefenseLevel);
-                Assert.AreEqual(3.68f, t.DamageMultiplier, 1e-4f);
-                Assert.AreEqual(1.28f, t.MarkedBonusDamageMultiplier, 1e-4f);
+                Assert.AreEqual(3.31f, t.DamageMultiplier, 1e-4f);
+                Assert.AreEqual(1.15f, t.MarkedBonusDamageMultiplier, 1e-4f);
 
                 d.GrantStacks(sim, ric, 10);
                 Assert.AreSame(t, sim.ActiveForm(ric, 6), "T is standalone with no T2 swap.");
@@ -821,8 +822,9 @@ namespace Fbt.Core.Tests
 
                 float unmarkedDmg = 5000f - unmarked.Health;
                 float markedDmg = 5000f - marked.Health;
+                float markScale = 1f + d.MarkedDamageBonusPct / 100f;
                 Assert.AreEqual(72f * t.DamageMultiplier * (1f - unmarked.MagicResistance), unmarkedDmg, 1.5f);
-                Assert.AreEqual(72f * (t.DamageMultiplier + t.MarkedBonusDamageMultiplier) * (1f - marked.MagicResistance), markedDmg, 1.5f);
+                Assert.AreEqual(72f * (t.DamageMultiplier + t.MarkedBonusDamageMultiplier) * markScale * (1f - marked.MagicResistance), markedDmg, 1.5f);
                 Assert.AreEqual(0.30f, t.StunDuration, 1e-4f);
                 Assert.AreEqual(1.00f, t.MarkedStunDuration, 1e-4f);
                 Assert.AreEqual(t.StunDuration, MaxStunRemaining(unmarked), 0.12f);
@@ -1184,8 +1186,11 @@ namespace Fbt.Core.Tests
             var mRHold = RicardoGrabHoldModifier.Of(m1.GetUnit(enemy4.Id), m1.GetUnit(ric4.Id));
             Assert.IsNotNull(mRHold);
             Assert.IsTrue(mRHold.AllowSupportTeleport);
-            Assert.IsTrue(GetRuleState(m2, m2.GetUnit(ric1.Id)).Violated);
-            Assert.AreEqual(enemy1b.Id, GetRuleState(m2, m2.GetUnit(ric1.Id)).ViolatorUnitId);
+            var mRuleState2 = GetRuleState(m2, m2.GetUnit(ric1.Id));
+            Assert.IsTrue(mRuleState2.Violated);
+            Assert.IsTrue(mRuleState2.IsActive, "Rule must remain active with reduced timer after first violation.");
+            Assert.AreEqual(GetRuleState(sim, ric1).ActiveRemaining, mRuleState2.ActiveRemaining, 1e-4f);
+            Assert.AreEqual(enemy1b.Id, mRuleState2.ViolatorUnitId);
             var mPen = RicardoStrictRulePenaltyModifier.Of(m2.GetUnit(enemy1b.Id));
             Assert.IsTrue(mPen.HasStrictMark && mPen.RevealsToEnemies && mPen.BlinkAvailable);
             Assert.AreEqual(RicardoStrictRulePenaltyModifier.Of(enemy1b).Remaining, mPen.Remaining, 1e-4f);

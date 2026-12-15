@@ -65,6 +65,7 @@ namespace Fbt.Core
         public int BleedMaxStacks { get; set; } = 10;
         public float BleedStrMultiplier { get; set; } = 0.15f;
         public int BleedStackDecay { get; set; } = 2;
+        public float MarkedDamageBonusPct { get; set; } = 10f;
 
         public static RicardoD Of(Unit unit)
         {
@@ -89,6 +90,7 @@ namespace Fbt.Core
                 BleedMaxStacks = Math.Clamp((int)Kv1.Float(v, "bleed_max_stacks", 10f), 1, 30),
                 BleedStrMultiplier = Math.Max(0f, Kv1.Float(v, "bleed_str_multiplier", 0.15f)),
                 BleedStackDecay = Math.Clamp((int)Kv1.Float(v, "bleed_stack_decay", 2f), 1, 10),
+                MarkedDamageBonusPct = Math.Clamp(Kv1.Float(v, "marked_damage_bonus_pct", 10f), 0f, 100f),
             };
         }
 
@@ -215,10 +217,13 @@ namespace Fbt.Core
             return true;
         }
 
-        public float ScaleSkillDamage(Unit caster, Unit target, float rawDamage, bool targetWasMarked) =>
-            targetWasMarked && RicardoTalents.HasVengeance(caster)
-                ? rawDamage * (1f + RicardoTalents.VengeanceMarkedDamagePct / 100f)
-                : rawDamage;
+        public float ScaleSkillDamage(Unit caster, Unit target, float rawDamage, bool targetWasMarked)
+        {
+            if (!targetWasMarked) return rawDamage;
+            float bonusPct = MarkedDamageBonusPct
+                + (RicardoTalents.HasVengeance(caster) ? RicardoTalents.VengeanceMarkedDamagePct : 0f);
+            return bonusPct > 0f ? rawDamage * (1f + bonusPct / 100f) : rawDamage;
+        }
 
         public void ApplyBleed(Simulation sim, Unit caster, Unit target, int baseStacks = 2, bool targetWasMarked = false)
         {
@@ -408,7 +413,9 @@ namespace Fbt.Core
 
         internal override void OnOwnerTookDamage(Simulation sim, Unit owner, Unit source, float damage)
         {
-            if (!sim.IsAuthority || owner == null || !owner.IsAlive || owner.ArePassivesDisabled || !(damage > 0f)) return;
+            if (!sim.IsAuthority || owner == null || !(damage > 0f)) return;
+            strictRules.OnOwnerTookDamage(sim, owner, source, damage, this);
+            if (!owner.IsAlive || owner.ArePassivesDisabled) return;
             if (sim.IsInRedirectedDamage && !inFamilyGuardRedirect) return;
             var attackerHero = ResolveEnemyHero(sim, owner, source);
             if (attackerHero == null) return;
@@ -546,7 +553,7 @@ namespace Fbt.Core
 
         bool IAttackMoveBlinkAbility.HasAttackMoveBlinkReady(Simulation sim, Unit caster, out float range)
         {
-            if (CanStrictRuleBlinkCaster(caster) && FindStrictRuleBlinkTarget(sim, caster, out _, requireInRange: false) != null)
+            if (CanStrictRuleBlinkCaster(caster) && HasAnyStrictRuleBlinkTarget(sim, caster))
             {
                 range = RicardoTalents.StrictRuleBlinkRange;
                 return true;
@@ -558,7 +565,7 @@ namespace Fbt.Core
         bool IAttackMoveBlinkAbility.TryAttackMoveBlink(Simulation sim, Unit caster, Vector2 point)
         {
             if (sim == null || !CanStrictRuleBlinkCaster(caster)) return false;
-            var target = FindStrictRuleBlinkTarget(sim, caster, out var penalty, requireInRange: true);
+            var target = FindStrictRuleBlinkTargetForPoint(sim, caster, point, out var penalty);
             if (target == null || penalty == null) return false;
 
             float clickToTargetSq = Vector2.DistanceSquared(point, target.Position);
@@ -603,25 +610,52 @@ namespace Fbt.Core
             caster != null && caster.IsAlive && !caster.IsStunned && !Simulation.IsEffectivelyStunned(caster)
             && !caster.IsAnchored && !caster.IsTeleportLocked && !caster.IsHiddenByItem && !caster.HasModifierActionBlocker;
 
-        static Unit FindStrictRuleBlinkTarget(Simulation sim, Unit caster, out RicardoStrictRulePenaltyModifier penalty, bool requireInRange)
+        static bool IsValidStrictRuleBlinkTarget(Simulation sim, Unit caster, Unit u, out RicardoStrictRulePenaltyModifier penalty)
+        {
+            penalty = null;
+            if (u == null || u.Kind != UnitKind.Hero || u.Team == caster.Team || !u.IsAlive) return false;
+            if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || u.IsHiddenByItem) return false;
+            if (!sim.IsVisibleToTeam(u, caster.Team)) return false;
+            var pen = RicardoStrictRulePenaltyModifier.Of(u);
+            if (pen == null || pen.Caster != caster || !pen.HasStrictMark || !pen.BlinkAvailable) return false;
+            penalty = pen;
+            return true;
+        }
+
+        static bool HasAnyStrictRuleBlinkTarget(Simulation sim, Unit caster)
+        {
+            if (sim == null || caster == null) return false;
+            var units = sim.Units;
+            for (int i = 0; i < units.Count; i++)
+                if (IsValidStrictRuleBlinkTarget(sim, caster, units[i], out _))
+                    return true;
+            return false;
+        }
+
+        static Unit FindStrictRuleBlinkTargetForPoint(Simulation sim, Unit caster, Vector2 point, out RicardoStrictRulePenaltyModifier penalty)
         {
             penalty = null;
             if (sim == null || caster == null) return null;
             float maxDistSq = RicardoTalents.StrictRuleBlinkRange * RicardoTalents.StrictRuleBlinkRange;
+            Unit best = null;
+            RicardoStrictRulePenaltyModifier bestPen = null;
+            float bestClickDistSq = float.PositiveInfinity;
             var units = sim.Units;
             for (int i = 0; i < units.Count; i++)
             {
                 var u = units[i];
-                if (u.Kind != UnitKind.Hero || u.Team == caster.Team || !u.IsAlive) continue;
-                if (!u.IsTargetable || u.IsProtected || u.IsComboProtected || u.IsHiddenByItem) continue;
-                if (!sim.IsVisibleToTeam(u, caster.Team)) continue;
-                var pen = RicardoStrictRulePenaltyModifier.Of(u);
-                if (pen == null || pen.Caster != caster || !pen.HasStrictMark || !pen.BlinkAvailable) continue;
-                if (requireInRange && Vector2.DistanceSquared(caster.Position, u.Position) > maxDistSq) continue;
-                penalty = pen;
-                return u;
+                if (!IsValidStrictRuleBlinkTarget(sim, caster, u, out var pen)) continue;
+                if (Vector2.DistanceSquared(caster.Position, u.Position) > maxDistSq) continue;
+                float clickDistSq = Vector2.DistanceSquared(point, u.Position);
+                if (clickDistSq < bestClickDistSq)
+                {
+                    bestClickDistSq = clickDistSq;
+                    best = u;
+                    bestPen = pen;
+                }
             }
-            return null;
+            penalty = bestPen;
+            return best;
         }
 
         // --- Round & death lifecycle ---

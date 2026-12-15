@@ -400,7 +400,7 @@ namespace Fbt.Core
     }
 
     /// <summary>
-    /// Post-overload crash debuff from "Tatoos Overload": -30 all stats, -30% MR, -50 Move Speed.
+    /// Post-overload crash debuff from "Tatoos Overload": -20 all stats, -30% MR, -50 Move Speed (25 s).
     /// </summary>
     public sealed class RicardoTattooCrashModifier : Modifier
     {

@@ -217,6 +217,16 @@ namespace Fbt.Core
             return src != null && src.HasDetonatableMarkInRange(sim, caster, requireMinDelay: false);
         }
 
+        protected internal override void OnCastStart(Simulation sim, Unit caster)
+        {
+            var src = Source ?? BrunoE.Of(caster);
+            if (src != null && src.TryGetNearestDetonatableMarkPosition(sim, caster, out var markPos))
+            {
+                var dir = Simulation.SafeDirection(caster.Position, markPos, caster.Facing, out _);
+                Simulation.Face(caster, dir, instant: true);
+            }
+        }
+
         protected internal override void Execute(Simulation sim, Unit caster, CastTarget target)
         {
             var src = Source ?? BrunoE.Of(caster);
@@ -373,6 +383,30 @@ namespace Fbt.Core
                 {
                     maxRemaining = m.Remaining;
                     totalDuration = m.TotalDuration;
+                }
+            }
+            return found;
+        }
+
+        public bool TryGetNearestDetonatableMarkPosition(Simulation sim, Unit caster, out Vector2 position)
+        {
+            position = default;
+            if (sim == null || caster == null || !caster.IsAlive) return false;
+            float rangeSq = UnzipRange * UnzipRange;
+            float bestDistSq = float.PositiveInfinity;
+            bool found = false;
+            for (int i = 0; i < sim.Units.Count; i++)
+            {
+                var u = sim.Units[i];
+                if (!u.IsAlive || u.Team == caster.Team || u.IsHiddenFromMap || u.IsHiddenByItem) continue;
+                var m = BrunoBodyZipperModifier.Of(u, caster);
+                if (m == null || m.IsDetonating) continue;
+                float dSq = Vector2.DistanceSquared(caster.Position, u.Position);
+                if (dSq <= rangeSq && dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    position = u.Position;
+                    found = true;
                 }
             }
             return found;

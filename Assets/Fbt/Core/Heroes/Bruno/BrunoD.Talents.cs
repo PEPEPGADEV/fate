@@ -7,6 +7,7 @@ namespace Fbt.Core
     public sealed partial class BrunoD
     {
         public const int CueHiddenPlacementStart = 13;
+        public const int CueHiddenZipperOpened = 14;
         public const int CueHiddenItemCast = 15;
         public const int CueProjectileWarpIn = 16;
         public const int CueProjectileWarpOut = 17;
@@ -286,9 +287,12 @@ namespace Fbt.Core
             return EntryPosition;
         }
 
+        public float EffectiveHiddenPlacementDelay(Unit caster) =>
+            Math.Max(0.01f, CastTimeFor(caster) + BrunoTalents.OldOpezdalHiddenPlaceExtraDelay);
+
         void BeginHiddenPlacement(Simulation sim, Unit caster, CastTarget target)
         {
-            float castDur = Math.Max(0.01f, CastTimeFor(caster));
+            float castDur = EffectiveHiddenPlacementDelay(caster);
             var aimPt = Simulation.IsFinite(target.Point)
                 ? target.Point
                 : (HasAimPoint ? AimPoint : new Vector2(float.NaN, float.NaN));

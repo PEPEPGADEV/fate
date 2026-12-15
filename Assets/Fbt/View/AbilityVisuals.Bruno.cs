@@ -187,11 +187,11 @@ namespace Fbt.View
         {
             Icon = "Hud/bruno_e_unzip",
             Title = "Расстегнуть!",
-            Clip = "stand_command",
+            Clip = "attack_stand_heavy",
             CastFadeIn = 0.04f,
             Rate = 2.2f,
-            Tail = 0.12f,
-            PlayOutRate = 1.4f,
+            Tail = 0.22f,
+            PlayOutRate = 1.8f,
             RejectReason = (sim, hero, caster, ability) =>
             {
                 var src = (ability as Core.BrunoEUnzip)?.Source ?? Core.BrunoE.Of(hero);
@@ -312,7 +312,7 @@ namespace Fbt.View
                 if (BrunoTalents.HasDeepPocket(u))
                     b.Talent("white", "ГЛУБОКИЙ КАРМАН", $"+{BrunoTalents.DeepPocketBonusPortals} макс. портал и +{BrunoTalents.DeepPocketBonusPortals} заряд F, дальность связи +{DescriptionBlocks.Num(BrunoTalents.DeepPocketLinkRangeBonus, "0")}, урон выходов F → W и F → E +{DescriptionBlocks.Num(BrunoTalents.DeepPocketExitDamageAgiBonus, "0.##")} × ЛОВ.");
                 if (BrunoTalents.HasOldOpezdalMemories(u))
-                    b.Talent("red", "OLD OPEZDAL MEMORIES", $"установка новых порталов {DescriptionBlocks.Val("F")} прямо изнутри портала в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(effRange, "0"))} от связанных порталов {DescriptionBlocks.Muted($"(подготовка {DescriptionBlocks.Sec(d.CastTimeFor(u), "0.##")})")}, {DescriptionBlocks.Guard($"{BrunoTalents.OldOpezdalEnterCharges} заряда входа")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")}")} укрытия и защита входа от прерывания оглушением и отбрасыванием.");
+                    b.Talent("red", "OLD OPEZDAL MEMORIES", $"установка новых порталов {DescriptionBlocks.Val("F")} прямо изнутри портала в радиусе {DescriptionBlocks.Val(DescriptionBlocks.Num(effRange, "0"))} от связанных порталов {DescriptionBlocks.Muted($"(видимая врагам подготовка {DescriptionBlocks.Sec(d.EffectiveHiddenPlacementDelay(u), "0.##")})")}, {DescriptionBlocks.Guard($"{BrunoTalents.OldOpezdalEnterCharges} заряда входа")}, {DescriptionBlocks.Guard($"+{DescriptionBlocks.Sec(BrunoTalents.OldOpezdalBonusHideDuration, "0.#")}")} укрытия и защита входа от прерывания оглушением и отбрасыванием.");
                 if (BrunoTalents.HasRandomBullshitGo(u))
                     b.Talent("red", "RANDOM BULLSHIT GO", $"порталы невидимы для врагов (видны истинным зрением) и ставятся на {DescriptionBlocks.Guard("+200")} дальше; внутри портала можно применять не-телепортационные предметы от портала у курсора, а порталы на стенах перенаправляют союзные снаряды.");
                 if (BrunoTalents.HasFreeTaxi(u))

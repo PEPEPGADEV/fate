@@ -74,7 +74,7 @@ namespace Fbt.Core
         public const int CueGrabSubmerged = 11;
         public const int CueGrabEmerge = 12;
 
-        const float WallEntryStandOffset = 48f;
+        public const float WallEntryStandOffset = 48f;
         const float WallMaxSettleDrift = 160f;
         const float WallClickHeightUnits = 115f;
 
@@ -547,7 +547,7 @@ namespace Fbt.Core
             if (nextPortalId > 30000) nextPortalId = 1;
             var portal = new BrunoZipperPortal(id, entryPos, surfacePos, normal, isWall);
             portals[portalCount++] = portal;
-            EmitCue(sim, caster, CueZipperOpened, portal.SurfacePosition, portal.Id);
+            EmitCue(sim, caster, fromHidden ? CueHiddenZipperOpened : CueZipperOpened, portal.SurfacePosition, portal.Id);
 
             if (fromHidden && Phase == BrunoZipperPhase.Hidden)
             {

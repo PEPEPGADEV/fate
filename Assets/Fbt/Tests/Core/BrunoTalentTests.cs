@@ -177,21 +177,23 @@ namespace Fbt.Core.Tests
             var targetSpot = new Vector2(1100f, 0f); // 450 u east of p2 (within 500 u cast range from p2)
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, targetSpot)), "F cast while hidden must start castpoint");
             Assert.IsTrue(d.PendingHiddenPlacement, "Hidden F cast must enter PendingHiddenPlacement castpoint");
+            Assert.AreEqual(d.CastTimeFor(bruno) + BrunoTalents.OldOpezdalHiddenPlaceExtraDelay, d.HiddenPlacementTotal, 1e-4f,
+                "Hidden F placement delay must be base cast time + 0.20 s (0.46 s)");
             Assert.AreEqual(2, d.PortalCount, "Portal must NOT spawn immediately before castpoint");
             Assert.AreEqual(chargesBefore, d.Charges, "Charge must NOT be spent before castpoint completes");
             Assert.IsFalse(sim.Apply(bruno, Order.Cast(wIdx, enemy.Position)),
                 "Q/W/E exit must be blocked while hidden placement castpoint is in progress");
 
-            // At 0.15 s (< 0.26 s CastTime): still forming, no portal & no charge spent yet.
-            StepSeconds(sim, 0.15f);
-            Assert.IsTrue(d.PendingHiddenPlacement, "Castpoint must still be active at 0.15 s");
-            Assert.AreEqual(2, d.PortalCount, "Portal must NOT spawn at 0.15 s");
-            Assert.AreEqual(chargesBefore, d.Charges, "Charge must NOT be spent at 0.15 s");
+            // At 0.30 s (> base 0.26 s, < 0.46 s extended delay): still forming, no portal & no charge spent yet.
+            StepSeconds(sim, 0.30f);
+            Assert.IsTrue(d.PendingHiddenPlacement, "Extended 0.46 s delay must still be active at 0.30 s");
+            Assert.AreEqual(2, d.PortalCount, "Portal must NOT spawn at 0.30 s");
+            Assert.AreEqual(chargesBefore, d.Charges, "Charge must NOT be spent at 0.30 s");
 
-            // After 0.26 s CastTime completes: portal spawns at targetSpot and spends 1 charge.
-            StepSeconds(sim, 0.15f);
-            Assert.IsFalse(d.PendingHiddenPlacement, "Castpoint must finish after 0.26 s");
-            Assert.AreEqual(3, d.PortalCount, "New portal must spawn after 0.26 s castpoint");
+            // After full 0.46 s delay completes: portal spawns at targetSpot and spends 1 charge.
+            StepSeconds(sim, 0.20f);
+            Assert.IsFalse(d.PendingHiddenPlacement, "Delay must finish after 0.46 s");
+            Assert.AreEqual(3, d.PortalCount, "New portal must spawn after 0.46 s delay");
             Assert.AreEqual(chargesBefore - 1, d.Charges, "Completing hidden placement must spend 1 charge");
             Assert.Greater(d.CooldownRemaining, 0f, "Completing hidden placement must start inter-cast cooldown");
             var p3 = d.GetPortal(2);
@@ -210,7 +212,7 @@ namespace Fbt.Core.Tests
         [Test]
         public void OldOpezdalMemories_StopCancelsHiddenPlacement_WithoutSpendingCharge_AndBaseBrunoCannotPlaceWhileHidden()
         {
-            // 1. With OldOpezdalMemories, Stop during the 0.26 s delay cancels without spending a charge or spawning a portal.
+            // 1. With OldOpezdalMemories, Stop during the 0.46 s delay cancels without spending a charge or spawning a portal.
             var sim = new Simulation();
             var bruno = SpawnBruno(sim, 0, Vector2.Zero);
             Unlock(sim, bruno, BrunoTalents.OldOpezdalMemories);
@@ -225,13 +227,13 @@ namespace Fbt.Core.Tests
 
             int chargesBefore = d.Charges;
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(450f, 0f))));
-            StepSeconds(sim, 0.12f);
+            StepSeconds(sim, 0.25f);
             Assert.IsTrue(d.PendingHiddenPlacement);
 
             Assert.IsTrue(sim.Apply(bruno, Order.Stop()), "Stop must cancel pending hidden portal placement");
             Assert.IsFalse(d.PendingHiddenPlacement, "PendingHiddenPlacement must clear on Stop");
             Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase, "Cancelling hidden placement must keep Bruno hidden");
-            StepSeconds(sim, 0.30f);
+            StepSeconds(sim, 0.50f);
             Assert.AreEqual(1, d.PortalCount, "Cancelled hidden placement must NOT spawn a portal");
             Assert.AreEqual(chargesBefore, d.Charges, "Cancelled hidden placement must NOT spend a charge");
             Assert.AreEqual(0f, d.CooldownRemaining, 1e-4f, "Cancelled hidden placement must NOT trigger cooldown");
@@ -287,7 +289,7 @@ namespace Fbt.Core.Tests
             Assert.AreEqual(p1.Id, d.ActiveZipperId);
             Assert.IsTrue(sim.Apply(bruno, Order.Aim(p3.Position)));
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(1450f, 0f))));
-            StepSeconds(sim, 0.30f);
+            StepSeconds(sim, 0.50f);
 
             Assert.AreEqual(BrunoZipperPhase.Hidden, d.Phase, "Evicting entry portal while hidden must keep Bruno hidden");
             Assert.AreEqual(3, d.PortalCount);
@@ -327,14 +329,14 @@ namespace Fbt.Core.Tests
             EnterPortalUntilHidden(sim, bruno, p1);
             enemy.Position = p2.Position;
 
-            // 1. Casting F on empty ground (away from p2) places a new portal after 0.26 s without triggering ZipperMine!
+            // 1. Casting F on empty ground (away from p2) places a new portal after 0.46 s without triggering ZipperMine!
             int chargesBeforePlace = d.Charges;
             Assert.IsTrue(sim.Apply(bruno, Order.Cast(dIdx, new Vector2(80f, 400f))));
             Assert.IsTrue(d.PendingHiddenPlacement, "Casting F on empty ground must start hidden placement even when ZipperMine is unlocked");
             Assert.IsNull(BrunoZipperMineModifier.Of(enemy, bruno), "Empty-ground F must NOT snap ZipperMine on p2");
             Assert.IsFalse(d.GetPortal(1).IsMineSnapped);
-            StepSeconds(sim, 0.30f);
-            Assert.AreEqual(3, d.PortalCount, "Empty-ground F must place 3rd portal after 0.26 s");
+            StepSeconds(sim, 0.50f);
+            Assert.AreEqual(3, d.PortalCount, "Empty-ground F must place 3rd portal after 0.46 s");
             Assert.AreEqual(chargesBeforePlace - 1, d.Charges);
             Assert.IsNull(BrunoZipperMineModifier.Of(enemy, bruno));
 
@@ -845,7 +847,7 @@ namespace Fbt.Core.Tests
             Assert.IsTrue(dst.HasTrueSightAtPoint(enemy.Position, enemy.Team));
 
             // Stepping the deserialized simulation must complete the pending wall portal placement cleanly!
-            StepSeconds(dst, 0.25f);
+            StepSeconds(dst, 0.45f);
             Assert.IsFalse(dstD.PendingHiddenPlacement);
             Assert.AreEqual(2, dstD.PortalCount, "Deserialized PendingHiddenPlacement must spawn its portal on completion");
             Assert.IsTrue(dstD.GetPortal(1).IsWall);

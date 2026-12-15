@@ -25,10 +25,13 @@ namespace Fbt.View
                         {
                             string stackPart = v.MaxStacks > 1 ? $"Зарядов: {v.Stacks}/{v.MaxStacks}. " : "";
                             string permPart = permanent ? " Не спадает по времени до поглощения." : "";
-                            string vengeancePart = v.Caster != null && RicardoTalents.HasVengeance(v.Caster)
-                                ? $" Талант «Месть»: +{RicardoTalents.VengeanceMarkedDamagePct:0}% урона и ×{RicardoTalents.VengeanceMarkedBleedMultiplier} кровотечения."
-                                : "";
-                            desc = $"{stackPart}Следующая способность Рикардо по цели усилена и поглощает метку.{permPart}{vengeancePart}";
+                            float basePct = RicardoD.Of(v.Caster)?.MarkedDamageBonusPct ?? 10f;
+                            bool hasVengeance = v.Caster != null && RicardoTalents.HasVengeance(v.Caster);
+                            float totalPct = basePct + (hasVengeance ? RicardoTalents.VengeanceMarkedDamagePct : 0f);
+                            string bonusPart = hasVengeance
+                                ? $" Способности Рикардо наносят +{totalPct:0}% урона и накладывают ×{RicardoTalents.VengeanceMarkedBleedMultiplier} кровотечения."
+                                : $" Способности Рикардо наносят +{totalPct:0}% урона.";
+                            desc = $"{stackPart}Следующая способность Рикардо по цели усилена и поглощает метку.{permPart}{bonusPart}";
                         }
                         results.Add(new HudBuffInfo
                         {
